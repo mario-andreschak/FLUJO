@@ -61,8 +61,6 @@ export interface MeetingParticipant {
   behaviorRevisionId?: string;
   /** A participant owns a private, durable flow conversation. */
   conversationId: string;
-  /** The chat whose messages this participant starts from; that chat itself stays as it is. */
-  startsFromConversationId?: string;
   role: MeetingParticipantRole;
   status: MeetingParticipantStatus;
   /** Last public/private meeting event delivered to this participant. */
@@ -195,7 +193,6 @@ export interface CreateMeetingParticipantInput {
   behaviorName?: string;
   /** An id for the participant's own chat. If that chat exists already, the participant starts from a copy of it. */
   conversationId?: string;
-  startsFromConversationId?: string;
   role?: MeetingParticipantRole;
 }
 

@@ -3,11 +3,15 @@ import { stepToolSetNames } from '@/backend/execution/flow/toolSets';
 
 const startUltrateam = jest.fn();
 const listChatUltrateams = jest.fn();
+const boardCall = jest.fn();
+const stopUltrateam = jest.fn();
+const recentUltrateamEvents = jest.fn();
 jest.mock('@/backend/services/ultrateam/teamRunner', () => ({
   startUltrateam: (...args: unknown[]) => startUltrateam(...args),
-  stopUltrateam: jest.fn(),
+  stopUltrateam: (...args: unknown[]) => stopUltrateam(...args),
   stopUltrateamMember: jest.fn(),
-  withUltrateamBoard: jest.fn(),
+  recentUltrateamEvents: (...args: unknown[]) => recentUltrateamEvents(...args),
+  withUltrateamBoard: (teamId: string, action: (board: unknown) => unknown) => action({ supervisor: () => ({ call: (...args: unknown[]) => boardCall(teamId, ...args) }) }),
 }));
 jest.mock('@/backend/services/ultrateam/teamView', () => ({ viewUltrateam: jest.fn() }));
 const memberActions = { addUltrateamMember: jest.fn(), setUltrateamMember: jest.fn(), replaceUltrateamMember: jest.fn(), retireUltrateamMember: jest.fn() };
@@ -17,7 +21,10 @@ jest.mock('@/backend/services/ultrateam/teamMembers', () => ({
   replaceUltrateamMember: (...args: unknown[]) => memberActions.replaceUltrateamMember(...args),
   retireUltrateamMember: (...args: unknown[]) => memberActions.retireUltrateamMember(...args),
 }));
-jest.mock('@/backend/services/ultrateam/teamStore', () => ({ listChatUltrateams: (...args: unknown[]) => listChatUltrateams(...args) }));
+jest.mock('@/backend/services/ultrateam/teamStore', () => ({
+  listChatUltrateams: (...args: unknown[]) => listChatUltrateams(...args),
+  hasUltrateamEnded: ({ status }: { status: string }) => !['working', 'paused'].includes(status),
+}));
 jest.mock('@/utils/storage/backend', () => ({
   loadCollectionItem: jest.fn(async (_collection: string, _id: string, fallback: unknown) => fallback),
   saveCollectionItem: jest.fn(async () => undefined),
@@ -67,6 +74,49 @@ describe('the chat\'s team tools (#1706)', () => {
     const again = await executeUltrateamTool('team_start', team, 'chat-1');
     expect(again.success).toBe(true);
     expect(startUltrateam).toHaveBeenCalledTimes(2);
+  });
+
+  describe('with two teams in one chat', () => {
+    const older = { teamId: 'team-old', goal: 'Write a guide', status: 'working', members: team.members };
+    const newer = { teamId: 'team-new', goal: 'Build a page', status: 'working', members: [...team.members, { name: 'kim', role: 'builder' }] };
+    beforeEach(() => {
+      boardCall.mockReset().mockResolvedValue({ sent: true });
+      stopUltrateam.mockReset();
+      listChatUltrateams.mockResolvedValue([older, newer]);
+      recentUltrateamEvents.mockImplementation(async (teamId: string) => teamId === 'team-old'
+        ? [{ topic: 'message', type: 'message_sent', messageId: 'question-1', from: 'ana', to: 'root' }] : []);
+    });
+
+    it('brings an answer to the older team that asked, although the newer one has a member of the same name', async () => {
+      const answer = { recipient: 'ana', text: 'Short and friendly', replyTo: 'question-1' };
+      expect(await executeUltrateamTool('team_message', { ...answer, teamId: 'team-old' }, 'chat-1')).toMatchObject({ success: true });
+      expect(await executeUltrateamTool('team_message', answer, 'chat-1')).toMatchObject({ success: true });
+      expect(boardCall.mock.calls.map(([teamId]) => teamId)).toEqual(['team-old', 'team-old']);
+    });
+
+    it('finds the team by its member when only one team has it', async () => {
+      await executeUltrateamTool('team_message', { recipient: 'kim', text: 'Go on' }, 'chat-1');
+      expect(boardCall).toHaveBeenCalledWith('team-new', 'factory_message', expect.objectContaining({ recipient: 'kim' }));
+    });
+
+    it.each([
+      ['team_message', { recipient: 'ana', text: 'Hurry up' }],
+      ['team_message', { recipient: 'team', text: 'Hurry up' }],
+      ['team_member', { action: 'add', name: 'kim' }],
+      ['team_stop', {}],
+    ])('%s %j names the teams instead of guessing', async (name, args) => {
+      const outcome = await executeUltrateamTool(name, args, 'chat-1');
+      expect(outcome.success).toBe(false);
+      expect(outcome.error).toMatch(/teamId[\s\S]*team-old: Write a guide \(members: boss, ana, rita\)[\s\S]*team-new: Build a page/);
+      expect(boardCall).not.toHaveBeenCalled();
+      expect(stopUltrateam).not.toHaveBeenCalled();
+    });
+
+    it('means the team at work once the other one has finished', async () => {
+      listChatUltrateams.mockResolvedValue([older, { ...newer, status: 'finished' }]);
+      await executeUltrateamTool('team_stop', {}, 'chat-1');
+      expect(stopUltrateam).toHaveBeenCalledWith('team-old');
+    });
   });
 
   it('refuses outside members while they are switched off', async () => {

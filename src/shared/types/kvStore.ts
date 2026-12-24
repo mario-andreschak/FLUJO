@@ -48,6 +48,9 @@ export interface KvEntry {
   expiresAt?: number;
 }
 
+/** A key as its board's index holds it: with the value, or with the name of the file that holds a long one. */
+export type KvRecord = Omit<KvEntry, 'value'> & ({ value: string; valueFile?: undefined } | { value?: undefined; valueFile: string });
+
 export interface KvStoreSettings {
   /** Master switch. When false, reads resolve to '' and writes are skipped. */
   enabled: boolean;

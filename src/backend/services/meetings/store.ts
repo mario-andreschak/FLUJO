@@ -16,9 +16,13 @@ import {
 } from '@/shared/types/meeting';
 import {
   assertSafeCollectionId,
+  deleteCollectionItem,
   listCollectionItemEntriesStrict,
+  loadCollectionItem,
+  saveCollectionItem,
 } from '@/utils/storage/backend';
 import { HeldCollection } from '@/utils/storage/heldRecords';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { createLogger } from '@/utils/logger';
 import {
   anonymizeMeetingParticipantEvents,
@@ -146,9 +150,6 @@ function normalizeParticipants(
       conversationId: candidate.conversationId === undefined
         ? randomUUID()
         : requireSafeId(candidate.conversationId, `participants[${index}].conversationId`),
-      ...(candidate.startsFromConversationId === undefined ? {} : {
-        startsFromConversationId: requireSafeId(candidate.startsFromConversationId, `participants[${index}].startsFromConversationId`),
-      }),
       role: candidate.role ?? 'participant',
       status: 'idle',
       lastDeliveredSeq: -1,
@@ -588,10 +589,27 @@ export async function listMeetingSummaries(): Promise<MeetingSummary[]> {
   return (await listMeetings()).map(summarizeMeeting);
 }
 
-/** Delete both the projection snapshot and its lossless transcript. */
+const COPIED_CHATS_COLLECTION = 'meeting-copied-chats';
+
+/** Messages a participant starts from, copied from another chat; kept until the participant has a chat of its own. */
+export function keepCopiedChat(participantConversationId: string, messages: FlujoChatMessage[]): Promise<void> {
+  return saveCollectionItem(COPIED_CHATS_COLLECTION, participantConversationId, messages);
+}
+
+export function loadCopiedChat(participantConversationId: string): Promise<FlujoChatMessage[]> {
+  return loadCollectionItem(COPIED_CHATS_COLLECTION, participantConversationId, []);
+}
+
+export function deleteCopiedChat(participantConversationId: string): Promise<void> {
+  return deleteCollectionItem(COPIED_CHATS_COLLECTION, participantConversationId);
+}
+
+/** Delete the projection snapshot, its lossless transcript and what its participants would have started from. */
 export async function deleteMeeting(meetingId: string): Promise<void> {
   assertSafeCollectionId(meetingId);
+  const participants = (await getMeeting(meetingId))?.participants ?? [];
   await Promise.all([
+    ...participants.map((participant) => deleteCopiedChat(participant.conversationId)),
     meetingRecords.delete(meetingId),
     deleteMeetingEventLog(meetingId),
   ]);

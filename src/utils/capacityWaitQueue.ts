@@ -19,8 +19,6 @@ export interface CapacityWaitOptions {
   /** `Date.now()` value after which the caller gets the last refusal; without it the wait has no end. */
   deadline?: number;
   signal?: AbortSignal;
-  /** Told once, when the caller has to wait: how many wait before it. */
-  onWait?: (before: number) => void;
 }
 
 export interface CapacityRules {
@@ -114,7 +112,6 @@ export class CapacityWaitQueue {
       }
       if (firstRefusal === undefined) this.wake();
       if (options.signal?.aborted) giveUp();
-      if (this.waiters.has(waiter)) options.onWait?.(this.waiters.size - 1);
     });
   }
 

@@ -70,14 +70,14 @@ describe('formatHandoffDescription', () => {
     expect(out).toContain('Leaf');
   });
 
-  it('notes when a flow comes up again below itself', () => {
+  it('only names a flow that the description already lists', () => {
     const out = formatHandoffDescription({
       label: 'Deep',
       type: 'subflow',
       subflowName: 'Deep Flow',
-      goesInACircle: true,
+      alreadyDescribed: true,
     });
-    expect(out).toContain('this flow already runs above');
+    expect(out).toContain('Runs the subflow "Deep Flow" (described above).');
   });
 
   it('notes when subflow contents are unavailable (preview)', () => {

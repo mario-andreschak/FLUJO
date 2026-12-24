@@ -27,8 +27,6 @@ export interface WaitRequest {
   group?: string;
   /** What the work is expected to use of the room. */
   size?: number;
-  /** Told once, when the caller has to wait: how many wait before it. */
-  onWait?: (before: number) => void;
 }
 
 /** A share of a line's room. What is under way may always use more; only newcomers wait for it. */
@@ -67,14 +65,14 @@ export class WaitingLine {
 
   /** Runs `task` as soon as it is its turn. */
   async run<T>(task: (share: RoomShare) => Promise<T> | T, request: WaitRequest = {}): Promise<T> {
-    const { signal, group, size = 0, onWait } = request;
+    const { signal, group, size = 0 } = request;
     signal?.throwIfAborted();
     if (this.placeHeld.getStore()?.open) {
       const share = this.takeRoom(size);
       try { return await task(share); } finally { share.release(); }
     }
     const since = Date.now();
-    const share = await this.queue.acquire(() => this.takePlace(size, group, since), { ...rules, group: () => group ?? '' }, { signal, onWait })
+    const share = await this.queue.acquire(() => this.takePlace(size, group, since), { ...rules, group: () => group ?? '' }, { signal })
       .catch((refusal: unknown) => { throw signal?.aborted ? signal.reason : refusal; });
     const place = { open: true };
     try {

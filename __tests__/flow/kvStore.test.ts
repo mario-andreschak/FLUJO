@@ -93,6 +93,56 @@ describe('saves whatever an agent gives it', () => {
   });
 });
 
+describe('a board with long values', () => {
+  const files = (scope: string) => fs.readdir(path.join(tmpDir, scope, 'values'));
+
+  it('writes only the small index when a short value changes, however much is stored', async () => {
+    const long = 'x'.repeat(2 * 1024 * 1024);
+    for (let index = 0; index < 5; index += 1) await kvSet('heavy', `long${index}`, `${index}${long}`);
+    jest.mocked(writeFileAtomic).mockClear();
+    await kvSet('heavy', 'short', '1');
+    const written = jest.mocked(writeFileAtomic).mock.calls;
+    expect(written).toHaveLength(1);
+    expect(String(written[0][1]).length).toBeLessThan(5_000);
+    _setKvStoreDirForTests(tmpDir);
+    expect(await kvGet('heavy', 'long3')).toBe(`3${long}`);
+    expect((await listKv('heavy')).map(({ name, value }) => [name, value.length])).toContainEqual(['long0', long.length + 1]);
+  });
+
+  it('keeps no file of a value that was replaced or deleted', async () => {
+    const long = 'y'.repeat(10_000);
+    await kvSet('tidy', 'a', long);
+    await kvSet('tidy', 'b', long);
+    expect(await files('tidy')).toHaveLength(2);
+    await kvSet('tidy', 'a', `${long}!`);
+    expect(await files('tidy')).toHaveLength(2);
+    await kvSet('tidy', 'a', 'short');
+    await kvDelete('tidy', 'b');
+    expect(await files('tidy')).toEqual([]);
+    expect(await kvGet('tidy', 'a')).toBe('short');
+  });
+
+  it('never loses a value to a reader that looks while it is replaced', async () => {
+    await kvSet('race', 'k', `0${'z'.repeat(10_000)}`);
+    const writing = (async () => { for (let index = 1; index <= 20; index += 1) await kvSet('race', 'k', `${index}${'z'.repeat(10_000)}`); })();
+    let done = false;
+    void writing.finally(() => { done = true; });
+    while (!done) expect(await kvGet('race', 'k')).toMatch(/^\d+z+$/);
+    await writing;
+    expect(await kvGet('race', 'k')).toMatch(/^20z/);
+  });
+
+  it('reads a board of an older version, which held long values in its index', async () => {
+    const value = 'w'.repeat(10_000);
+    await fs.mkdir(path.join(tmpDir, 'old'), { recursive: true });
+    await fs.writeFile(path.join(tmpDir, 'old', 'index.json'), JSON.stringify([{ scope: 'old', name: 'k', value, size: value.length, createdAt: 1, updatedAt: 1 }]));
+    expect(await kvGet('old', 'k')).toBe(value);
+    await kvSet('old', 'other', '1');
+    expect(await fs.readFile(path.join(tmpDir, 'old', 'index.json'), 'utf8')).not.toContain(value);
+    expect(await kvGet('old', 'k')).toBe(value);
+  });
+});
+
 describe('delete + safety + persistence', () => {
   it('deletes a key idempotently', async () => {
     await kvSet('del', 'k', 'v');

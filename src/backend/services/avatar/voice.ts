@@ -5,11 +5,10 @@ import { PublicError } from '@/vendor/avatar/server/support.mjs';
 import { synthesizePocket, validatePocketSpeech, POCKET_MAX_TEXT } from '@/vendor/avatar/server/pocket-speech.mjs';
 import { createHash } from 'node:crypto';
 import { assertExecutionConversationAccess, assertExecutionStateAccess } from '@/backend/execution/extensions';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { recoverConversationTranscript } from '@/backend/execution/flow/conversationLog';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { loadItem } from '@/utils/storage/backend';
-import type { StorageKey } from '@/shared/types/storage';
 import { waitingLine } from '@/utils/waitingLine';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { waitFor } from '@/backend/services/fleet/providers/request';
@@ -107,13 +106,18 @@ async function boundedBody(request: Request, signal: AbortSignal, maximum = 12 *
   } finally { void reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
 
+const notCurrent = () => new PublicError(409, 'result_not_current', 'That reply is no longer current.');
+const visibleMessages = (messages: SharedState['messages']) => messages.filter(message => !message.disabled && !message.depth && ['user', 'assistant'].includes(message.role));
+
 async function readConversation(conversationId: string) {
-  const state = FlowExecutor.conversationStates.get(conversationId)
-    ?? await loadItem<SharedState | undefined>(`conversations/${conversationId}` as StorageKey, undefined);
+  const state = await loadConversationState(conversationId);
   if (!state || state.conversationId !== conversationId) throw new PublicError(404, 'result_unavailable', 'The result is unavailable.');
   await assertExecutionStateAccess(state, conversationId);
   return state;
 }
+
+/** Only a run that is really going on counts as work; a chat an old crash left as "running" does not. */
+const isAtWork = (state: SharedState, conversationId: string) => !FINISHED.includes(state.status ?? '') && hasRegisteredRun(conversationId);
 
 /** Narration receives only a terminal, root-level public Chat reply, and waits
  * for work still in progress. It cannot accept browser-supplied results, tool
@@ -122,16 +126,21 @@ export async function canonicalVoiceResult(conversationId: string, messageId: st
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(conversationId) || !/^[A-Za-z0-9_-]{1,128}$/.test(messageId)) throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded result.');
   await assertExecutionConversationAccess(conversationId);
   let state = await readConversation(conversationId);
-  while (!FINISHED.includes(state.status ?? '')) {
+  while (isAtWork(state, conversationId)) {
+    const visible = visibleMessages(state.messages);
+    if (visible.at(-1)?.id !== messageId && visible.some(message => message.id === messageId)) throw notCurrent();
     await waitFor(LOOK_AGAIN_MS, signal);
     state = await readConversation(conversationId);
   }
+  return finishedReply(state, conversationId, messageId);
+}
+
+async function finishedReply(state: SharedState, conversationId: string, messageId: string) {
   const { messages } = await recoverConversationTranscript(state);
   await assertExecutionConversationAccess(conversationId);
   await assertExecutionStateAccess(state, conversationId);
-  const visible = messages.filter(message => !message.disabled && !message.depth && ['user', 'assistant'].includes(message.role));
-  const latest = visible.at(-1);
-  if (latest?.id !== messageId || latest.role !== 'assistant') throw new PublicError(409, 'result_not_current', 'That reply is no longer current.');
+  const latest = visibleMessages(messages).at(-1);
+  if (latest?.id !== messageId || latest.role !== 'assistant') throw notCurrent();
   const content = typeof latest.content === 'string' ? latest.content : Array.isArray(latest.content) ? latest.content.flatMap(part => 'text' in part ? [part.text] : []).join('\n') : '';
   const reply = content.replace(/<flujo-ui-actions>[\s\S]*?<\/flujo-ui-actions>/g, '').trim().slice(0, 8000);
   if (!reply) throw new PublicError(409, 'result_unavailable', 'There is no public reply to speak.');
@@ -187,9 +196,12 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
   const checkResult = async () => {
     await check();
     if (provenance) {
-      const result = await abortable(canonicalVoiceResult(provenance.conversationId, provenance.messageId, owned.signal), owned.signal);
+      const { conversationId, messageId } = provenance;
+      const state = await abortable(readConversation(conversationId), owned.signal);
+      if (isAtWork(state, conversationId)) throw notCurrent();
+      const result = await abortable(finishedReply(state, conversationId, messageId), owned.signal);
       await check();
-      if (provenance.expires <= Date.now() || resultDigest(result) !== provenance.digest) throw new PublicError(409, 'result_not_current', 'That reply is no longer current.');
+      if (provenance.expires <= Date.now() || resultDigest(result) !== provenance.digest) throw notCurrent();
     }
   };
   // Both provider headers and provider reads are scoped. Even a fetch double
@@ -247,18 +259,19 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
     }
     if (action === 'native-played') return Response.json(session.ledger.played(body));
     if (action === 'local-speech') {
-      await takeTurn(speaking, owner); await check();
-      let speech;
+      let speech, reply: Omit<ResultProvenance, 'expires'> | undefined;
       if ('conversationId' in body || 'messageId' in body) {
         if (Object.keys(body).some(key => !['conversationId', 'messageId', 'locale'].includes(key)) || typeof body.conversationId !== 'string' || typeof body.messageId !== 'string')
           throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded reply.');
         const result = await abortable(canonicalVoiceResult(body.conversationId, body.messageId, owned.signal), owned.signal); await check();
-        provenance = { conversationId: body.conversationId, messageId: body.messageId, digest: resultDigest(result), expires: Date.now() + 60_000 };
+        reply = { conversationId: body.conversationId, messageId: body.messageId, digest: resultDigest(result) };
         // The conversation flow must author a short utterance. Never turn a
         // background report into speech by clipping its first paragraph.
         if (result.reply.length > POCKET_MAX_TEXT) throw new PublicError(409, 'conversation_reply_required', 'A short conversation reply is needed before speaking. The full work result stays in Chat.');
         speech = validatePocketSpeech({ text: result.reply, locale: body.locale });
       } else speech = validatePocketSpeech(body);
+      await takeTurn(speaking, owner); await check();
+      if (reply) provenance = { ...reply, expires: Date.now() + 60_000 };
       const audio = await abortable(synthesizePocket(speech, process.env.FLUJO_AVATAR_POCKET_ORIGIN, scopedFetch, owned.signal), owned.signal);
       await checkResult();
       return new Response(new Uint8Array(audio), { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' } });
@@ -272,7 +285,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       const conversationId = String(body.conversationId), messageId = String(body.messageId);
       const result = await abortable(canonicalVoiceResult(conversationId, messageId, owned.signal), owned.signal); await check();
       const digest = resultDigest(result);
-      if (body.expectedResultDigest !== undefined && body.expectedResultDigest !== digest) throw new PublicError(409, 'result_not_current', 'That reply is no longer current.');
+      if (body.expectedResultDigest !== undefined && body.expectedResultDigest !== digest) throw notCurrent();
       if (session.results.has(resultKey)) throw new PublicError(409, 'result_already_offered', 'This result has already been offered.');
       const taskId = session.ledger.receipt(result, owner);
       if (!taskId) throw new PublicError(409, 'result_unavailable', 'The result is unavailable.');

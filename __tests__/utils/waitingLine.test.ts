@@ -25,17 +25,6 @@ it('works through ten thousand callers in the order they came, never more at onc
   expect(line.state).toEqual({ working: 0, waiting: 0, used: 0 });
 });
 
-it('says how many wait before a caller, and says nothing to one who does not wait', async () => {
-  const line = new WaitingLine({ places: () => 1 });
-  const { opened, open } = gate();
-  const told: Array<[string, number]> = [];
-  const first = line.run(() => opened, { onWait: before => told.push(['first', before]) });
-  const others = ['second', 'third', 'fourth'].map(name => line.run(() => undefined, { onWait: before => told.push([name, before]) }));
-  expect(told).toEqual([['second', 0], ['third', 1], ['fourth', 2]]);
-  open();
-  await Promise.all([first, ...others]);
-});
-
 it('lets a caller leave with its own reason, runs nothing for it, and lets the next one move up', async () => {
   const line = new WaitingLine({ places: () => 1 });
   const { opened, open } = gate();

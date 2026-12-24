@@ -60,8 +60,8 @@ export interface HandoffNodeSummary {
   subflowMissing?: boolean;
   /** Process/Subflow nodes inside the referenced flow (recursive). */
   children?: HandoffNodeSummary[];
-  /** True when this flow already runs further above, so its nodes are not listed again. */
-  goesInACircle?: boolean;
+  /** True when the same description lists this flow further above, so its nodes are not listed again. */
+  alreadyDescribed?: boolean;
   /**
    * Set by callers that cannot resolve a subflow's contents (the FlowBuilder
    * preview only has the current flow in memory). Renders a note that the full
@@ -99,11 +99,11 @@ function renderLines(summary: HandoffNodeSummary, depth: number, lines: string[]
       lines.push(`${indent}Runs a subflow${named} (contents summarised when the flow runs).`);
       return;
     }
-    lines.push(`${indent}Runs the subflow "${summary.subflowName ?? 'unknown'}", which contains:`);
-    if (summary.goesInACircle) {
-      lines.push(`${indent}  (nested subflows omitted — this flow already runs above)`);
+    if (summary.alreadyDescribed) {
+      lines.push(`${indent}Runs the subflow "${summary.subflowName ?? 'unknown'}" (described above).`);
       return;
     }
+    lines.push(`${indent}Runs the subflow "${summary.subflowName ?? 'unknown'}", which contains:`);
     const children = summary.children ?? [];
     if (children.length === 0) {
       lines.push(`${indent}  (no process or subflow steps)`);

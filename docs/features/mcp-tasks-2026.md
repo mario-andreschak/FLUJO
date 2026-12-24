@@ -84,8 +84,10 @@ cleanup window; a timeout or crash cannot guarantee that no remote job exists.
 
 ## Durability, privacy, and bounds
 
-The server persists a handle and encrypted envelope **before** starting a flow.
-The global ledger is under the data root's `.mcp-server-tasks/ledger.json`.
+The server persists a handle **before** starting a flow, and checks first that it can encrypt.
+The global ledger is under the data root's `.mcp-server-tasks/ledger.json`; each
+encrypted payload is a file of its own beside it, named by the ledger, so checking on
+a running task costs the same however large the finished answers are.
 Results, input requests and response mailboxes are encrypted with the workspace
 key and cryptographically bound to task/credential/workspace/policy identity.
 The ledger does not store bearer tokens, original arguments, plaintext results,

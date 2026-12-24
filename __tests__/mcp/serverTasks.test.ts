@@ -204,6 +204,36 @@ describe('durable MCP server Tasks', () => {
     const created = await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({ text, rows }) }));
     expect((await waitFor(created.taskId, 'completed')).result).toEqual({ text, rows });
   });
+  it('keeps each answer in a file of its own, so looking at the ledger costs the same however much is stored', async () => {
+    const directory = path.join(root, '.mcp-server-tasks');
+    const payloads = async () => (await fs.readdir(directory)).filter(file => file.endsWith('.payload'));
+    const large = 'x'.repeat(1_000_000);
+    const created = await inWorkspace(() => Promise.all([1, 2, 3].map(() => store.create(auth, 'tasks-workspace', { run: async () => ({ large }) }))));
+    for (const { taskId } of created) await waitFor(taskId, 'completed');
+    expect((await fs.stat(path.join(directory, 'ledger.json'))).size).toBeLessThan(10_000);
+    expect(await payloads()).toHaveLength(3);
+    store = new ServerTaskStore({ directory: root, now: () => now });
+    expect((await inWorkspace(() => store.get(auth, 'tasks-workspace', created[1].taskId))).result).toEqual({ large });
+    now += 10 * 60 * 1000 + 1;
+    const next = await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({ ok: true }) }));
+    await waitFor(next.taskId, 'completed');
+    expect(await payloads()).toHaveLength(1);
+  });
+  it('reads a ledger of an older version, which held the answers itself', async () => {
+    const created = await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({ kept: 'from before' }) }));
+    await waitFor(created.taskId, 'completed');
+    const file = path.join(root, '.mcp-server-tasks', 'ledger.json');
+    const ledger = JSON.parse(await fs.readFile(file, 'utf8'));
+    const { payloadFile, ...task } = ledger.tasks[0];
+    const payload = await fs.readFile(path.join(root, '.mcp-server-tasks', payloadFile), 'utf8');
+    await inWorkspace(() => writeFileAtomic(file, JSON.stringify({ ...ledger, tasks: [{ ...task, payload }] })));
+    const read = () => inWorkspace(() => store.get(auth, 'tasks-workspace', created.taskId));
+    expect((await read()).result).toEqual({ kept: 'from before' });
+    const next = await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({}) }));
+    await waitFor(next.taskId, 'completed');
+    expect(await fs.readFile(file, 'utf8')).not.toContain(payload);
+    expect((await read()).result).toEqual({ kept: 'from before' });
+  });
   it('lets running tasks watch the ledger without queueing for its lock every tick', async () => {
     const gate = deferred<Record<string, unknown>>();
     const recheck = jest.fn(async () => null);
@@ -370,7 +400,7 @@ describe('durable MCP server Tasks', () => {
     const task = await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({ secret: 'terminal' }) }));
     await waitFor(task.taskId, 'completed');
     const file = path.join(root, '.mcp-server-tasks', 'ledger.json'), raw = await fs.readFile(file, 'utf8');
-    const truncated = JSON.parse(raw); delete truncated.tasks[0].payload;
+    const truncated = JSON.parse(raw); delete truncated.tasks[0].payloadFile;
     await inWorkspace(() => writeFileAtomic(file, JSON.stringify(truncated)));
     await expect(inWorkspace(() => store.get(auth, 'tasks-workspace', task.taskId))).rejects.toMatchObject({ code: 'TASK_STORAGE_UNAVAILABLE' });
     const changed = JSON.parse(raw); changed.tasks[0].policyRevision = 'changed';

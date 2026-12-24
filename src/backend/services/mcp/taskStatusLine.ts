@@ -1,7 +1,11 @@
 import { onePerProcessor, waitingLine } from '@/utils/waitingLine';
 import { workspaceCacheKey } from '@/utils/workspace';
 
-/** Most of a status request is waiting for the other side, so there are more places than processors. */
+/**
+ * Most of a status request is waiting for the other side, so there are more places than processors.
+ * Four at once per app is about the app, not this machine: many small apps answer one request after the
+ * other, and an app that lets four hang still gets the next one when nothing moves for a while.
+ */
 const line = waitingLine('app tasks: status requests', {
   places: () => 4 * onePerProcessor(),
   placesPerGroup: () => 4,
