@@ -1,6 +1,7 @@
-import { AppStates, liveClient, scopedRegistry } from './serviceRegistries';
+import { AppStates, isStartingUp, liveClient, scopedRegistry, setStartingUp } from './serviceRegistries';
 import { readServerStatus, type ServerStatusHost } from './serverStatus';
-import { countTools, currentToolCount, lastToolCount, rememberToolCount } from './toolCounts';
+import { readAppStatuses } from './appStatuses';
+import { rememberToolCount } from './toolCounts';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import * as serviceSkills from './serviceSkills';
 import { isUnparsableStdioLine, transportForHostInspection } from './transportInspection';
@@ -22,7 +23,6 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { v4 as uuidv4 } from "uuid";
 import { createLogger } from "@/utils/logger";
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace } from "@/utils/workspace";
-import { tellChange } from "@/utils/workspaceChanges";
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import { assertExecutionExtensionCurrent, assertExecutionServerConfig, assertExecutionToolDispatch, executionExtensionProtectedServer, executionProtectedServerConfig, type ExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertMcpIsolationDispatch } from './isolation';
@@ -146,7 +146,6 @@ import {
   confirmExternalAuthorization,
   declineExternalAuthorization,
   getExternalAuthorizationStatus,
-  knownExternalAuthorizationStatus,
   prepareExternalAuthorization,
   registerExternalAuthorizationClient,
   serverSupportsExternalAuthorization,
@@ -299,7 +298,6 @@ export class MCPService {
     invalidateMcpLists(this.clients.get(serverName), 'resources');
     const prev = this.resourceListVersion.get(serverName) ?? 0;
     this.resourceListVersion.set(serverName, prev + 1);
-    tellChange('servers');
     log.debug(
       `onResourceListChanged: server=${serverName} version=${prev + 1}`,
     );
@@ -376,7 +374,7 @@ export class MCPService {
       forceReconnect: (name) => this.forceReconnect(name),
       connectServer: (config) => this.connectServer(config),
       loadServerConfigs: () => this.loadServerConfigs(),
-      setStartingUp: (value) => this.setStartingUp(value),
+      setStartingUp: (value) => setStartingUp(value),
     };
   }
 
@@ -392,28 +390,7 @@ export class MCPService {
    * Check if the backend is currently starting up
    */
   isStartingUp(): boolean {
-    const workspace = getCurrentWorkspace();
-    return workspace === DEFAULT_WORKSPACE
-      ? global.__mcp_starting_up === true
-      : global.__mcp_starting_up_by_workspace?.get(workspace) === true;
-  }
-
-  /**
-   * Set the backend startup state
-   */
-  private setStartingUp(value: boolean): void {
-    const workspace = getCurrentWorkspace();
-    if (workspace === DEFAULT_WORKSPACE) {
-      global.__mcp_starting_up = value;
-    } else {
-      const states = global.__mcp_starting_up_by_workspace ??=
-        new Map<string, boolean>();
-      states.set(workspace, value);
-    }
-    tellChange('servers');
-    log.info(
-      `Backend startup state set to: ${value ? "starting" : "complete"}`,
-    );
+    return isStartingUp();
   }
 
   /**
@@ -2330,45 +2307,17 @@ export class MCPService {
    * Get the connection status of an MCP server
    */
   async getServerStatus(serverName: string): ReturnType<typeof readServerStatus> {
-    return readServerStatus(this.statusHost((name) => this.getServerConfig(name)), serverName);
+    return readServerStatus(this.statusHost(), serverName);
   }
 
   /** The status of every app by name, for the page that lists them all. It never waits for an app. */
-  async getAllServerStatuses(): Promise<AppStatuses> {
-    const configs = await this.loadServerConfigs();
-    if (!Array.isArray(configs)) throw new Error(configs.error || 'The apps could not be read.');
-    const byName = new Map(configs.map((config) => [config.name, config]));
-    const host = {
-      ...this.statusHost(async (name) => byName.get(name) ?? null),
-      externalAuthorization: knownExternalAuthorizationStatus,
-    };
-    return Object.fromEntries(await Promise.all(configs.map(async ({ name }) => {
-      const status = await readServerStatus(host, name);
-      return [name, {
-        ...status,
-        ...this.toolCountFor(name, status.status),
-        resourceListVersion: this.getResourceListVersion(name),
-      }] as const;
-    })));
+  getAllServerStatuses(): Promise<AppStatuses> {
+    return readAppStatuses(this, this.statusHost());
   }
 
-  /** Counts the tools of a running app in the background; the next look at the status has them. */
-  private toolCountFor(name: string, status: string): { toolCount?: number; countingTools?: true } {
-    if (status !== 'connected') {
-      const toolCount = lastToolCount(name);
-      return toolCount === undefined ? {} : { toolCount };
-    }
-    const generation = this.getClientGeneration(name);
-    const counted = currentToolCount(name, generation);
-    if (typeof counted === 'number') return { toolCount: counted };
-    if (counted === null) return {};
-    countTools(name, generation, () => this.listServerTools(name));
-    return { countingTools: true };
-  }
-
-  private statusHost(getServerConfig: (name: string) => Promise<MCPServerConfig | null>): ServerStatusHost {
+  private statusHost(): ServerStatusHost {
     return {
-      getServerConfig,
+      getServerConfig: (name) => this.getServerConfig(name),
       getClient: (name) => this.getClient(name),
       isStartingUp: () => this.isStartingUp(),
       approvalFailures: () => this.approvalFailures,
