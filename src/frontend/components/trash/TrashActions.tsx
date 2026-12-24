@@ -96,21 +96,25 @@ export function TrashUndoToast({
   );
 }
 
-/** What was deleted of one kind of thing, or of several that stand in one list: bring it back, or delete it for good. */
-export function RecentlyDeletedDialog({ kind, ownerId, open, onClose, onRestored }: {
+interface Deleted {
+  /** One kind of thing, or several that stand in one list. */
   kind: string | readonly string[];
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
+  onRestored: () => void | Promise<void>;
+}
+
+/** What was deleted: bring it back, or delete it for good. */
+export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: Deleted & {
   open: boolean;
   onClose: () => void;
-  onRestored: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
   const titleId = useId();
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={titleId}>
       <DialogTitle id={titleId}>{t('trash.recentlyDeleted')}</DialogTitle>
-      <DialogContent><DeletedItems kinds={[kind].flat().join()} ownerId={ownerId} onRestored={onRestored} /></DialogContent>
+      <DialogContent><DeletedItems kinds={[kind].flat().join()} {...deleted} /></DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('common.close')}</Button>
       </DialogActions>
@@ -123,7 +127,7 @@ const listDeleted = async (kinds: string, ownerId?: string) => {
   return found.flat().sort((a, b) => b.deletedAt - a.deletedAt);
 };
 
-function DeletedItems({ kinds, ownerId, onRestored }: { kinds: string; ownerId?: string; onRestored: () => void | Promise<void> }) {
+function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { kinds: string }) {
   const { t, formatDate } = useI18n();
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -201,15 +205,7 @@ function DeletedItems({ kinds, ownerId, onRestored }: { kinds: string; ownerId?:
 }
 
 /** "Recently deleted" behind a button of its own, for pages without a menu. */
-export function RecentlyDeletedMenu({
-  kind,
-  ownerId,
-  onRestored,
-}: {
-  kind: string;
-  ownerId?: string;
-  onRestored: () => void | Promise<void>;
-}) {
+export function RecentlyDeletedMenu(deleted: Deleted) {
   const { t } = useI18n();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -227,7 +223,7 @@ export function RecentlyDeletedMenu({
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         <MenuItem onClick={() => { setAnchor(null); setOpen(true); }}>{t('trash.recentlyDeleted')}</MenuItem>
       </Menu>
-      <RecentlyDeletedDialog kind={kind} ownerId={ownerId} open={open} onClose={() => setOpen(false)} onRestored={onRestored} />
+      <RecentlyDeletedDialog {...deleted} open={open} onClose={() => setOpen(false)} />
     </>
   );
 }

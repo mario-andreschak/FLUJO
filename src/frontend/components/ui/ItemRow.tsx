@@ -8,24 +8,24 @@ interface ItemRowContent {
   primary: React.ReactNode;
   secondary?: React.ReactNode;
   leading?: React.ReactNode;
-  /** Goes below the text where the row is narrow. */
-  state?: React.ReactNode;
-  /** A sibling of the row's own button, so it may hold buttons. */
-  trailing?: React.ReactNode;
   /** A row of a page has more air than one in a side list or a sheet. */
   roomy?: boolean;
+  /** A state at the end of the clickable part. It goes below the name when there is no room beside it. */
+  state?: React.ReactNode;
+  /** Stands beside the clickable part, so it may hold buttons, a menu or a switch of its own. */
+  trailing?: React.ReactNode;
   selected?: boolean;
 }
 
-/** With neither, nothing opens: the row is text, with its buttons in `trailing`. */
-export type ItemRowProps = ItemRowContent & (
-  /** With both, a plain click selects and the address is for a new tab. */
-  | { href: string; onSelect?: () => void }
-  | { href?: undefined; onSelect?: () => void }
-);
+/**
+ * With both, a plain click selects and the address is for a new tab.
+ * With neither, nothing opens: the row is text, with its buttons in `trailing`.
+ */
+export type ItemRowProps = ItemRowContent & { href?: string; onSelect?: () => void };
 
 export default function ItemRow({ primary, secondary, leading, state, trailing, roomy = false, selected = false, onSelect, href }: ItemRowProps) {
   const opens = Boolean(href || onSelect);
+  const gap = roomy ? 1.5 : 1;
   const text = (
     <>
       {leading ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{leading}</Box> : null}
@@ -57,14 +57,14 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
             onSelect();
           }) } : { component: 'button', type: 'button', onClick: onSelect })}
           aria-current={selected ? 'true' : undefined}
-          sx={{ minWidth: 0, gap: roomy ? 1.5 : 1, ...(roomy ? { p: 1.5 } : {}), textAlign: 'left', '&, &:hover': { bgcolor: 'transparent' } }}
+          sx={{ minWidth: 0, gap, ...(roomy ? { p: 1.5 } : {}), textAlign: 'left', '&, &:hover': { bgcolor: 'transparent' } }}
         >
           {text}
         </ListItemButton>
       ) : (
-        <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, gap: 1, minHeight: 32, ...(roomy ? { p: 1.5 } : { py: 0.5, px: 1 }) }}>{text}</Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, gap, minHeight: 32, py: roomy ? 1.5 : 0.5, px: gap }}>{text}</Box>
       )}
-      {trailing ? <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, pr: roomy ? 1.5 : 1 }}>{trailing}</Box> : null}
+      {trailing ? <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, pr: gap }}>{trailing}</Box> : null}
     </Stack>
   );
 }

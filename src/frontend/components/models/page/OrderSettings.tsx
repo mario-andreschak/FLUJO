@@ -55,7 +55,7 @@ export default function OrderSettings({ model, models, isOpen, onOpen, onChange 
     order(next);
   };
   const others = models.filter(item => !modelIds.includes(item.id)
-    && !validateFallbackPolicy({ ...model, fallbackPolicy: { modelIds: [modelIds[0], item.id] } }, [...models]));
+    && !validateFallbackPolicy({ ...model, fallbackPolicy: { modelIds: [modelIds[0], item.id] } }, [...models], { savedMembers: modelIds }));
 
   return (
     <Stack spacing={2}>
@@ -96,7 +96,7 @@ export default function OrderSettings({ model, models, isOpen, onOpen, onChange 
         </Field>
       )}
       <Fold title={t('aiModels.details.technical')} open={isOpen} onToggle={onOpen}>
-        <Stack spacing={2} sx={{ pt: 1 }}>
+        <Stack spacing={2}>
           <div role="group" aria-label={t('aiModels.order.when')}>
             <Typography component="h4" sx={{ fontWeight: 570 }}>{t('aiModels.order.when')}</Typography>
             <Typography variant="body2" color="textSecondary">{t('aiModels.order.whenHelp')}</Typography>

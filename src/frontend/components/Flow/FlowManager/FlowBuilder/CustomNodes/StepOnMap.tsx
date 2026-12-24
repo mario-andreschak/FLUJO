@@ -50,7 +50,7 @@ const StepOnMap = memo(function StepOnMap({ id, type, data, selected }: NodeProp
           map?.addFrom({ nodeId: id, handleId }, side, { x: left, y: bottom });
         }}
         sx={{ width: 24, height: 24, p: 0, bgcolor: 'background.paper', border: 1, borderColor: 'divider', '&:hover, &:focus-visible': { bgcolor: 'background.paper', borderColor: 'primary.main', color: 'primary.main' } }}
-      ><AddRounded sx={{ fontSize: 16 }} /></IconButton>
+      ><AddRounded fontSize="small" /></IconButton>
     );
   };
 

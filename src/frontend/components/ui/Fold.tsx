@@ -2,36 +2,36 @@
 
 import React, { useId, useState } from 'react';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
-import { Box, Collapse } from '@mui/material';
+import { Box } from '@mui/material';
 import QuietButton from './QuietButton';
 
 export type FoldProps = {
   title: React.ReactNode;
   children: React.ReactNode;
 } & (
-  | { open: boolean; onToggle: (open: boolean) => void; defaultOpen?: never }
-  | { open?: never; onToggle?: never; defaultOpen?: boolean }
+  | { defaultOpen?: boolean; open?: never; onToggle?: never }
+  /** For a page that remembers it, or opens it itself. */
+  | { defaultOpen?: never; open: boolean; onToggle: (open: boolean) => void }
 );
 
 /** One line that opens in place, for what most people do not need. Its content is made when it opens. */
-export default function Fold({ title, children, defaultOpen = false, open: chosen, onToggle }: FoldProps) {
+export default function Fold({ title, children, defaultOpen = false, open: openFromPage, onToggle }: FoldProps) {
   const id = useId();
-  const [own, setOwn] = useState(defaultOpen);
-  const open = chosen ?? own;
+  const [ownOpen, setOwnOpen] = useState(defaultOpen);
+  const open = openFromPage ?? ownOpen;
+  const toggle = onToggle ?? setOwnOpen;
   return (
     <Box sx={{ minWidth: 0 }}>
       <QuietButton
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        onClick={() => (onToggle ?? setOwn)(!open)}
-        startIcon={<ChevronRightRounded sx={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 150ms' }} />}
+        onClick={() => toggle(!open)}
+        startIcon={<ChevronRightRounded sx={{ transform: open ? 'rotate(90deg)' : undefined }} />}
         sx={{ ml: -1, px: 1, textAlign: 'left', justifyContent: 'flex-start', color: 'text.secondary', fontWeight: 'fontWeightRegular' }}
       >
         {title}
       </QuietButton>
-      <Collapse in={open} timeout={150} unmountOnExit>
-        <Box id={id} sx={{ minWidth: 0, py: 1 }}>{children}</Box>
-      </Collapse>
+      {open ? <Box id={id} sx={{ minWidth: 0, pt: 1, pb: 1 }}>{children}</Box> : null}
     </Box>
   );
 }
