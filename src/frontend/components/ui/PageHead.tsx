@@ -1,56 +1,45 @@
 "use client";
 
 import React from 'react';
-import { Box, Stack, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 
 export interface PageHeadProps {
   title: React.ReactNode;
   description?: React.ReactNode;
   action?: React.ReactNode;
+  /** Before the title, for example a way back. */
+  leading?: React.ReactNode;
+  /** After the title, for example a state. */
+  badge?: React.ReactNode;
+  /** One low bar for pages that need the height: smaller title, no description. */
+  compact?: boolean;
 }
 
-export default function PageHead({ title, description, action }: PageHeadProps) {
+export default function PageHead({ title, description, action, leading, badge, compact = false }: PageHeadProps) {
   return (
-    <Box component="header" sx={{ mb: 3 }}>
-      <Stack
-        direction="column"
-        spacing={2}
-        sx={(theme) => ({
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          [theme.breakpoints.up('sm')]: { flexDirection: 'row' },
-        })}
-      >
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-          <Typography component="h1" variant="h1">
+    <Box
+      component="header"
+      sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 3, rowGap: 1.5 }}
+    >
+      <Box sx={{ minWidth: 0, flex: '1 1 260px' }}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, minHeight: 36 }}>
+          {leading}
+          <Typography component="h1" variant={compact ? 'h3' : 'h1'} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
             {title}
           </Typography>
-          {description ? (
-            <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-              {description}
-            </Typography>
-          ) : null}
+          {badge}
         </Box>
-        {action ? (
-          <Box
-            data-testid="page-head-actions"
-            sx={(theme) => ({
-              width: '100%',
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 1,
-              justifyContent: 'flex-start',
-              flexShrink: 0,
-              [theme.breakpoints.up('sm')]: {
-                width: 'auto',
-                justifyContent: 'flex-end',
-              },
-            })}
-          >
-            {action}
-          </Box>
+        {description && !compact ? (
+          <Typography color="textSecondary" sx={{ mt: 0.5, maxWidth: 720 }}>
+            {description}
+          </Typography>
         ) : null}
-      </Stack>
+      </Box>
+      {action ? (
+        <Box sx={{ minWidth: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+          {action}
+        </Box>
+      ) : null}
     </Box>
   );
 }

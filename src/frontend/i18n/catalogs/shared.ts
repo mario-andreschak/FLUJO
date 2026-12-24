@@ -35,8 +35,6 @@ export const sharedMessageRows = {
   'scrollNav.group': ['Scroll navigation', 'Navegación de desplazamiento', 'Scroll-Navigation', 'Navigation de défilement', 'Navigazione di scorrimento', 'Navegação de rolagem', '滚动导航'],
   'scrollNav.top': ['Scroll to top', 'Ir al principio', 'Nach oben scrollen', 'Aller en haut', 'Scorri in alto', 'Ir para o topo', '滚动到顶部'],
   'scrollNav.bottom': ['Scroll to bottom', 'Ir al final', 'Nach unten scrollen', 'Aller en bas', 'Scorri in basso', 'Ir para o fim', '滚动到底部'],
-  'scrollNav.previousGroup': ['Previous folder', 'Carpeta anterior', 'Vorheriger Ordner', 'Dossier précédent', 'Cartella precedente', 'Pasta anterior', '上一个文件夹'],
-  'scrollNav.nextGroup': ['Next folder', 'Carpeta siguiente', 'Nächster Ordner', 'Dossier suivant', 'Cartella successiva', 'Próxima pasta', '下一个文件夹'],
   'scrollNav.pageUp': ['Scroll up', 'Desplazar hacia arriba', 'Nach oben blättern', 'Défiler vers le haut', 'Scorri verso l’alto', 'Rolar para cima', '向上滚动'],
   'scrollNav.pageDown': ['Scroll down', 'Desplazar hacia abajo', 'Nach unten blättern', 'Défiler vers le bas', 'Scorri verso il basso', 'Rolar para baixo', '向下滚动'],
   'cardPicker.empty': ['Nothing to choose from.', 'No hay opciones disponibles.', 'Keine Auswahl verfügbar.', 'Aucun choix disponible.', 'Nessuna opzione disponibile.', 'Nenhuma opção disponível.', '没有可选项。'],

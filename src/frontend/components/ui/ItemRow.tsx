@@ -1,48 +1,47 @@
 "use client";
 
 import React from 'react';
+import Link from 'next/link';
 import { Box, ListItemButton, Stack, Typography } from '@mui/material';
 
-export interface ItemRowProps {
+interface ItemRowContent {
   primary: React.ReactNode;
   secondary?: React.ReactNode;
   leading?: React.ReactNode;
+  /** Stands beside the clickable part, so it may hold buttons, a menu or a switch of its own. */
   trailing?: React.ReactNode;
   selected?: boolean;
-  onSelect?: () => void;
-  href?: string;
 }
 
-export default function ItemRow({
-  primary,
-  secondary,
-  leading,
-  trailing,
-  selected = false,
-  onSelect,
-  href,
-}: ItemRowProps) {
+export type ItemRowProps = ItemRowContent & (
+  | { href: string; onSelect?: never }
+  | { href?: never; onSelect: () => void }
+);
+
+export default function ItemRow({ primary, secondary, leading, trailing, selected = false, onSelect, href }: ItemRowProps) {
   return (
-    <ListItemButton
-      component={href ? 'a' : 'button'}
-      href={href}
-      selected={selected}
-      aria-current={selected ? 'true' : undefined}
-      onClick={onSelect}
-      sx={{ width: '100%', minWidth: 0 }}
+    <Stack
+      direction="row"
+      sx={{
+        alignItems: 'center',
+        minWidth: 0,
+        borderRadius: 1,
+        bgcolor: selected ? 'action.selected' : undefined,
+        '&:hover': { bgcolor: selected ? 'action.selected' : 'action.hover' },
+      }}
     >
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%', minWidth: 0 }}>
+      <ListItemButton
+        {...(href ? { component: Link, href } : { component: 'button', type: 'button', onClick: onSelect })}
+        aria-current={selected ? 'true' : undefined}
+        sx={{ minWidth: 0, gap: 1, textAlign: 'left', '&, &:hover': { bgcolor: 'transparent' } }}
+      >
         {leading ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{leading}</Box> : null}
-        <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
           <Typography component="div">{primary}</Typography>
-          {secondary ? (
-            <Typography component="div" variant="body2" color="text.secondary">
-              {secondary}
-            </Typography>
-          ) : null}
+          {secondary ? <Typography component="div" variant="body2" color="textSecondary">{secondary}</Typography> : null}
         </Box>
-        {trailing ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{trailing}</Box> : null}
-      </Stack>
-    </ListItemButton>
+      </ListItemButton>
+      {trailing ? <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, pr: 1 }}>{trailing}</Box> : null}
+    </Stack>
   );
 }

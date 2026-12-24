@@ -85,7 +85,7 @@ export const themeColors = {
     good: '#63d29b',
     goodSoft: '#12281e',
     code: '#0c0d12',
-    shadow: '0 1px 2px rgba(0,0,0,.22), 0 8px 24px rgba(0,0,0,.22)',
+    shadow: '0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35)',
     background: '#12131a',
     foreground: '#eceef5',
     surface: '#1a1c25',
@@ -126,6 +126,3 @@ export const themeColors = {
 } as const;
 
 export type ThemeColors = typeof themeColors;
-
-export const legacyThemeColors = themeColors;
-export type LegacyThemeColors = ThemeColors;

@@ -1,15 +1,21 @@
-import { createTheme, type PaletteMode, type Shadows } from '@mui/material/styles';
+import { createTheme, type Palette, type PaletteMode, type Shadows } from '@mui/material/styles';
 import { themeColors } from './paletteTokens';
 
-export type VisualThemeStyle = 'modern' | 'legacy';
-
 const noShadows = Array.from({ length: 25 }, () => 'none') as Shadows;
+const TOUCH = '@media (pointer: coarse)';
 
 export function createAppTheme(mode: PaletteMode) {
   const colors = themeColors[mode];
   const focusRing = `2px solid ${colors.accent}`;
+  const overlay = {
+    color: colors.text,
+    backgroundColor: colors.raised,
+    backgroundImage: 'none',
+    border: `1px solid ${colors.line}`,
+    boxShadow: colors.shadow,
+  };
 
-  return createTheme({
+  const theme = createTheme({
     palette: {
       mode,
       primary: {
@@ -46,7 +52,7 @@ export function createAppTheme(mode: PaletteMode) {
         main: colors.accent,
         dark: colors.accentText,
         light: colors.accentSoft,
-        contrastText: colors.text,
+        contrastText: colors.onAccent,
       },
       background: {
         default: colors.page,
@@ -194,14 +200,13 @@ export function createAppTheme(mode: PaletteMode) {
             minHeight: 36,
             borderRadius: 8,
             padding: '6px 12px',
-            gap: 8,
             boxShadow: 'none',
             textTransform: 'none',
             '&:focus-visible': {
               outline: focusRing,
               outlineOffset: 2,
             },
-            '@media (pointer: coarse)': {
+            [TOUCH]: {
               minHeight: 44,
             },
             '&.MuiButton-contained.MuiButton-colorPrimary': {
@@ -249,6 +254,7 @@ export function createAppTheme(mode: PaletteMode) {
             minHeight: 32,
             padding: '4px 10px',
             fontSize: 12.5,
+            [TOUCH]: { minHeight: 44 },
           },
         },
       },
@@ -261,11 +267,12 @@ export function createAppTheme(mode: PaletteMode) {
             color: colors.text2,
             '&:hover': { color: colors.text, backgroundColor: colors.hover },
             '&:focus-visible': { outline: focusRing, outlineOffset: 2 },
-            '@media (pointer: coarse)': { width: 44, height: 44 },
+            [TOUCH]: { width: 44, height: 44 },
           },
           sizeSmall: {
             width: 32,
             height: 32,
+            [TOUCH]: { width: 44, height: 44 },
           },
         },
       },
@@ -304,10 +311,17 @@ export function createAppTheme(mode: PaletteMode) {
           },
           input: {
             padding: '8px 12px',
-            '&::placeholder': { color: colors.text3, opacity: 1 },
+            [TOUCH]: { paddingTop: 12, paddingBottom: 12 },
+            '&.MuiInputBase-inputAdornedStart': { paddingLeft: 0 },
+            '&.MuiInputBase-inputAdornedEnd': { paddingRight: 0 },
           },
+          adornedStart: { paddingLeft: 12 },
+          adornedEnd: { paddingRight: 12 },
           multiline: {
             padding: 0,
+          },
+          notchedOutline: {
+            '& legend': { fontSize: '0.86em' },
           },
         },
       },
@@ -327,6 +341,16 @@ export function createAppTheme(mode: PaletteMode) {
             fontSize: 14,
             '&.Mui-focused': { color: colors.accentText },
           },
+          outlined: {
+            '&:not(.MuiInputLabel-shrink)': {
+              transform: 'translate(13px, 8px) scale(1)',
+              [TOUCH]: { transform: 'translate(13px, 12px) scale(1)' },
+            },
+            '&.MuiInputLabel-shrink': {
+              maxWidth: 'calc(116% - 32px)',
+              transform: 'translate(14px, -9px) scale(0.86)',
+            },
+          },
         },
       },
       MuiFormLabel: {
@@ -345,8 +369,24 @@ export function createAppTheme(mode: PaletteMode) {
       },
       MuiSelect: {
         styleOverrides: {
-          select: { minHeight: 20, paddingTop: 8, paddingBottom: 8 },
+          select: { minHeight: 20 },
           icon: { color: colors.text2 },
+        },
+      },
+      MuiAutocomplete: {
+        styleOverrides: {
+          root: {
+            '& .MuiOutlinedInput-root, & .MuiOutlinedInput-root.MuiInputBase-sizeSmall': {
+              paddingTop: 0,
+              paddingBottom: 0,
+              paddingLeft: 7,
+              '& .MuiAutocomplete-input': {
+                padding: '7px 5px',
+                [TOUCH]: { paddingTop: 11, paddingBottom: 11 },
+              },
+            },
+          },
+          paper: { ...overlay, borderRadius: 10 },
         },
       },
       MuiCheckbox: {
@@ -354,7 +394,7 @@ export function createAppTheme(mode: PaletteMode) {
           root: {
             color: colors.strong,
             '&.Mui-checked': { color: colors.accent },
-            '&:focus-visible': { outline: focusRing, outlineOffset: 0 },
+            '&.Mui-focusVisible': { outline: focusRing, outlineOffset: -4 },
           },
         },
       },
@@ -363,21 +403,43 @@ export function createAppTheme(mode: PaletteMode) {
           root: {
             color: colors.strong,
             '&.Mui-checked': { color: colors.accent },
-            '&:focus-visible': { outline: focusRing, outlineOffset: 0 },
+            '&.Mui-focusVisible': { outline: focusRing, outlineOffset: -4 },
           },
         },
       },
       MuiSwitch: {
         styleOverrides: {
+          root: {
+            width: 56,
+            height: 40,
+            padding: 8,
+            [TOUCH]: { height: 44, padding: '10px 8px' },
+          },
           switchBase: {
-            color: colors.strong,
+            padding: 11,
+            color: colors.page,
+            [TOUCH]: { padding: '13px 11px' },
             '&.Mui-checked': {
-              color: colors.accent,
+              color: colors.onAccent,
+              transform: 'translateX(16px)',
               '& + .MuiSwitch-track': { backgroundColor: colors.accent, opacity: 1 },
             },
-            '&:focus-visible': { outline: focusRing, outlineOffset: 0 },
+            '&.Mui-focusVisible + .MuiSwitch-track': { outline: focusRing, outlineOffset: 2 },
+            '&.Mui-disabled, &.Mui-checked.Mui-disabled': { color: colors.text3 },
+            '&.Mui-disabled + .MuiSwitch-track': { backgroundColor: colors.line, opacity: 1 },
           },
-          track: { backgroundColor: colors.strong, opacity: 1 },
+          thumb: { width: 18, height: 18, boxShadow: 'none' },
+          track: { borderRadius: 12, backgroundColor: colors.strong, opacity: 1 },
+          sizeSmall: {
+            width: 40,
+            height: 28,
+            padding: 4,
+            '& .MuiSwitch-thumb': { width: 14, height: 14 },
+            '& .MuiSwitch-switchBase': {
+              padding: 7,
+              '&.Mui-checked': { transform: 'translateX(12px)' },
+            },
+          },
         },
       },
       MuiListItemButton: {
@@ -386,6 +448,7 @@ export function createAppTheme(mode: PaletteMode) {
             minHeight: 32,
             borderRadius: 8,
             padding: '4px 8px',
+            [TOUCH]: { minHeight: 44 },
             '&:hover': { backgroundColor: colors.hover },
             '&.Mui-selected': {
               color: colors.text,
@@ -403,13 +466,7 @@ export function createAppTheme(mode: PaletteMode) {
       },
       MuiMenu: {
         styleOverrides: {
-          paper: {
-            color: colors.text,
-            backgroundColor: colors.raised,
-            border: `1px solid ${colors.line}`,
-            borderRadius: 10,
-            boxShadow: colors.shadow,
-          },
+          paper: { ...overlay, borderRadius: 10 },
           list: { padding: 4 },
         },
       },
@@ -421,31 +478,18 @@ export function createAppTheme(mode: PaletteMode) {
             fontSize: 14,
             '&:hover': { backgroundColor: colors.hover },
             '&.Mui-selected': { backgroundColor: colors.selected },
-            '@media (pointer: coarse)': { minHeight: 44 },
+            [TOUCH]: { minHeight: 44 },
           },
         },
       },
       MuiPopover: {
         styleOverrides: {
-          paper: {
-            color: colors.text,
-            backgroundColor: colors.raised,
-            border: `1px solid ${colors.line}`,
-            borderRadius: 10,
-            boxShadow: colors.shadow,
-          },
+          paper: { ...overlay, borderRadius: 10 },
         },
       },
       MuiDialog: {
         styleOverrides: {
-          paper: {
-            color: colors.text,
-            backgroundColor: colors.raised,
-            backgroundImage: 'none',
-            border: `1px solid ${colors.line}`,
-            borderRadius: 12,
-            boxShadow: colors.shadow,
-          },
+          paper: { ...overlay, borderRadius: 12 },
         },
       },
       MuiDialogTitle: {
@@ -476,25 +520,17 @@ export function createAppTheme(mode: PaletteMode) {
       },
       MuiSnackbarContent: {
         styleOverrides: {
-          root: {
-            color: colors.text,
-            backgroundColor: colors.raised,
-            border: `1px solid ${colors.line}`,
-            borderRadius: 10,
-            boxShadow: colors.shadow,
-          },
+          root: { ...overlay, borderRadius: 10 },
         },
       },
       MuiTooltip: {
         styleOverrides: {
           tooltip: {
-            color: colors.text,
-            backgroundColor: colors.raised,
-            border: `1px solid ${colors.line}`,
+            ...overlay,
             borderRadius: 8,
-            boxShadow: colors.shadow,
             fontSize: 12.5,
             lineHeight: 1.5,
+            overflowWrap: 'anywhere',
           },
           arrow: { color: colors.raised },
         },
@@ -531,6 +567,22 @@ export function createAppTheme(mode: PaletteMode) {
             '&.Mui-selected': { color: colors.text },
             '&:focus-visible': { outline: focusRing, outlineOffset: -2 },
           },
+        },
+      },
+      MuiToggleButton: {
+        styleOverrides: {
+          root: {
+            minHeight: 36,
+            padding: '6px 12px',
+            color: colors.text2,
+            borderColor: colors.strong,
+            textTransform: 'none',
+            [TOUCH]: { minHeight: 44 },
+            '&:hover': { backgroundColor: colors.hover },
+            '&.Mui-selected, &.Mui-selected:hover': { color: colors.text, backgroundColor: colors.selected },
+            '&:focus-visible': { outline: focusRing, outlineOffset: -2 },
+          },
+          sizeSmall: { minHeight: 32, padding: '4px 10px', fontSize: 12.5, [TOUCH]: { minHeight: 44 } },
         },
       },
       MuiTableCell: {
@@ -591,14 +643,16 @@ export function createAppTheme(mode: PaletteMode) {
       },
     },
   });
+
+  theme.components!.MuiTypography = { variants: dottedTextColours(theme.palette) };
+  return theme;
 }
 
-export function createLegacyAppTheme(mode: PaletteMode) {
-  return createAppTheme(mode);
-}
+const DOTTED_COLOURS = ['text.primary', 'text.secondary', 'text.disabled', ...(['primary', 'secondary', 'error', 'warning', 'success', 'info'] as const).flatMap(name => [`${name}.main`, `${name}.dark`, `${name}.light`])];
 
-export function getThemeOptions(mode: PaletteMode, _visualStyle: VisualThemeStyle = 'modern') {
-  return createAppTheme(mode);
+function dottedTextColours(palette: Palette) {
+  return DOTTED_COLOURS.map(color => {
+    const [group, shade] = color.split('.');
+    return { props: { color }, style: { color: (palette as unknown as Record<string, Record<string, string>>)[group][shade] } };
+  });
 }
-
-export default createAppTheme;

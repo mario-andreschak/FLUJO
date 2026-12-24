@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from 'react';
-import { Box, Button, Stack, Typography } from '@mui/material';
+import React, { useEffect, useState } from 'react';
+import CloseRounded from '@mui/icons-material/CloseRounded';
+import { Box, IconButton, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
+import QuietButton from './QuietButton';
 
 const UNDO_TIME_MS = 10_000;
 
@@ -13,98 +15,73 @@ export interface UndoToastItem {
   onUndo: (id: string) => void;
 }
 
+/** Render it all the time, also with no items: a screen reader only announces what is added to a region it knows. */
 export interface UndoToastProps {
   items: UndoToastItem[];
   onDismiss: (id: string) => void;
 }
 
-function Toast({
-  item,
-  onDismiss,
-}: {
-  item: UndoToastItem;
-  onDismiss: (id: string) => void;
-}) {
+function Toast({ item, onDismiss }: { item: UndoToastItem; onDismiss: (id: string) => void }) {
   const { t } = useI18n();
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [remaining, setRemaining] = useState(UNDO_TIME_MS);
-  const startedAt = useRef<number | null>(null);
-  const root = useRef<HTMLDivElement>(null);
+  const running = !hovered && !focused;
 
   useEffect(() => {
-    startedAt.current = Date.now();
-  }, [item.id]);
+    if (!running) return undefined;
+    const startedAt = Date.now();
+    return () => setRemaining((value) => Math.max(0, value - (Date.now() - startedAt)));
+  }, [running]);
 
-  useTimeout(
-    () => onDismiss(item.id),
-    paused ? null : remaining,
-    `${item.id}:${remaining}:${paused}`,
-  );
-
-  const pause = () => {
-    if (paused) return;
-    const elapsed = startedAt.current === null ? 0 : Date.now() - startedAt.current;
-    setRemaining((value) => Math.max(0, value - elapsed));
-    setPaused(true);
-  };
-
-  const resume = () => {
-    startedAt.current = Date.now();
-    setPaused(false);
-  };
-
-  const onBlur = (event: React.FocusEvent) => {
-    if (root.current?.contains(event.relatedTarget as Node | null)) return;
-    resume();
-  };
+  useTimeout(() => onDismiss(item.id), running ? remaining : null);
 
   return (
-    <Box
-      ref={root}
-      data-undo-toast
-      role="status"
-      onMouseEnter={pause}
-      onMouseLeave={resume}
-      onFocus={pause}
-      onBlur={onBlur}
+    <Stack
+      direction="row"
+      spacing={1}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
       sx={{
-        minWidth: 280,
-        maxWidth: 'min(420px, calc(100vw - 32px))',
-        p: 1.5,
+        alignItems: 'center',
+        py: 0.75,
+        pl: 2,
+        pr: 0.75,
         border: 1,
         borderColor: 'divider',
         borderRadius: 1.25,
-        color: 'text.primary',
-        backgroundColor: 'background.paper',
-        boxShadow: 2,
+        bgcolor: 'background.paper',
+        boxShadow: 'var(--overlay-shadow)',
       }}
     >
-      <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-        <Typography>{item.message}</Typography>
-        <Button variant="text" onClick={() => item.onUndo(item.id)}>
-          {t('ui.undo')}
-        </Button>
-      </Stack>
-    </Box>
+      <Typography component="div" sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>{item.message}</Typography>
+      <QuietButton onClick={() => item.onUndo(item.id)} sx={{ flexShrink: 0 }}>{t('ui.undo')}</QuietButton>
+      <IconButton aria-label={t('ui.close')} onClick={() => onDismiss(item.id)}>
+        <CloseRounded fontSize="small" />
+      </IconButton>
+    </Stack>
   );
 }
 
 export default function UndoToast({ items, onDismiss }: UndoToastProps) {
   return (
-    <Stack
+    <Box
       aria-live="polite"
-      spacing={1}
       sx={{
         position: 'fixed',
         zIndex: 'snackbar',
         right: 16,
         bottom: 16,
-        alignItems: 'flex-end',
+        display: 'grid',
+        gap: 1,
+        width: 'min(420px, calc(100vw - 32px))',
+        pointerEvents: 'none',
+        '& > *': { pointerEvents: 'auto' },
       }}
     >
-      {items.map((item) => (
-        <Toast key={item.id} item={item} onDismiss={onDismiss} />
-      ))}
-    </Stack>
+      {items.map((item) => <Toast key={item.id} item={item} onDismiss={onDismiss} />)}
+    </Box>
   );
 }

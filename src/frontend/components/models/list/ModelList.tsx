@@ -261,7 +261,6 @@ export const ModelList = ({
                 groups.map((group) => (
                     <CollapsibleCardSection
                         key={group.key}
-                        groupKey={group.key}
                         label={group.label}
                         count={group.items.length}
                         expanded={!collapsedKeys.has(group.key)}

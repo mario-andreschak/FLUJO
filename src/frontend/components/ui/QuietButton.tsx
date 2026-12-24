@@ -1,10 +1,11 @@
 "use client";
 
 import React from 'react';
+import Link from 'next/link';
 import { Button, type ButtonProps } from '@mui/material';
 
-export type QuietButtonProps = Omit<ButtonProps, 'variant'>;
+export type QuietButtonProps = Omit<ButtonProps, 'variant' | 'color'>;
 
 export default function QuietButton(props: QuietButtonProps) {
-  return <Button {...props} variant="text" />;
+  return <Button LinkComponent={Link} {...props} variant="text" />;
 }

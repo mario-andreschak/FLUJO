@@ -1,38 +1,55 @@
 "use client";
 
-import React from 'react';
-import { Box, Stack, Typography } from '@mui/material';
+import React, { useId } from 'react';
+import { Box, Typography } from '@mui/material';
+
+/** Ids that tie the control to the words of its row. */
+export interface SettingRowIds {
+  /** Give it to the control, then the label names it and a click on the label reaches it. */
+  id: string;
+  /** For controls a label cannot reach by `id`, such as Select (`labelId`) or a group (`aria-labelledby`). */
+  labelId: string;
+  /** Undefined without a description. */
+  descriptionId: string | undefined;
+}
 
 export interface SettingRowProps {
   label: React.ReactNode;
   description?: React.ReactNode;
-  children: React.ReactNode;
+  children: (ids: SettingRowIds) => React.ReactNode;
 }
 
 export default function SettingRow({ label, description, children }: SettingRowProps) {
+  const id = useId();
+  const labelId = `${id}-label`;
+  const descriptionId = description ? `${id}-description` : undefined;
+
   return (
-    <Stack
-      direction={{ xs: 'column', sm: 'row' }}
-      spacing={2}
+    <Box
       sx={{
-        alignItems: { xs: 'stretch', sm: 'center' },
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
         justifyContent: 'space-between',
-        py: 1.5,
-        borderBottom: 1,
+        columnGap: 3,
+        rowGap: 1,
+        py: 1.75,
+        borderTop: 1,
         borderColor: 'divider',
+        '&:first-of-type': { borderTop: 0 },
       }}
     >
-      <Box sx={{ minWidth: 0 }}>
-        <Typography component="div" sx={{ fontWeight: 570 }}>
+      <Box sx={{ minWidth: 0, flex: '1 1 220px', overflowWrap: 'anywhere' }}>
+        <Typography component="label" id={labelId} htmlFor={id} sx={{ display: 'block', fontWeight: 570 }}>
           {label}
         </Typography>
         {description ? (
-          <Typography component="div" variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          <Typography id={descriptionId} variant="body2" color="textSecondary">
             {description}
           </Typography>
         ) : null}
       </Box>
-      <Box sx={{ flexShrink: 0 }}>{children}</Box>
-    </Stack>
+      <Box sx={{ minWidth: 0, maxWidth: '100%' }}>{children({ id, labelId, descriptionId })}</Box>
+    </Box>
   );
 }

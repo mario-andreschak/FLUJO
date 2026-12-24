@@ -9,7 +9,7 @@ export type { StatusLabelProps, StatusState } from './StatusLabel';
 export { default as Field } from './Field';
 export type { FieldProps } from './Field';
 export { default as SettingRow } from './SettingRow';
-export type { SettingRowProps } from './SettingRow';
+export type { SettingRowIds, SettingRowProps } from './SettingRow';
 export { default as QuietButton } from './QuietButton';
 export type { QuietButtonProps } from './QuietButton';
 export { default as MainButton } from './MainButton';

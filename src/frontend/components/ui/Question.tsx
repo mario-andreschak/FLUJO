@@ -48,9 +48,7 @@ export default function Question({
         <QuietButton autoFocus onClick={onClose}>
           {safeLabel}
         </QuietButton>
-        <MainButton onClick={onAction}>
-          {actionLabel}
-        </MainButton>
+        <MainButton onClick={onAction}>{actionLabel}</MainButton>
       </DialogActions>
     </Dialog>
   );

@@ -223,7 +223,6 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
       <PageHeader
         compact
         icon={WavesRoundedIcon}
-        eyebrowKey="waves.mapEyebrow"
         titleKey="waves.title"
         descriptionKey={view === 'day' ? 'waves.dayDescription' : 'waves.playgroundDescription'}
         badge={data?.paused && view !== 'day' ? <Chip size="small" color="warning" label={t('waves.schedulerPaused')} /> : undefined}

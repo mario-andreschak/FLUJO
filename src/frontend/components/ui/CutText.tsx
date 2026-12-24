@@ -1,100 +1,84 @@
 "use client";
 
-import React, { useId, useState } from 'react';
-import { Box, Typography, type TypographyProps } from '@mui/material';
+import React, { useEffect, useRef, useState } from 'react';
+import { Tooltip, Typography, type TypographyProps } from '@mui/material';
 
-export interface CutTextProps extends Omit<TypographyProps, 'children'> {
+const CONTROLS = 'a, button, [role="button"], [role^="menuitem"], [role="option"], [role="tab"], [role="treeitem"]';
+const TOUCH_READING_MS = 5_000;
+
+export interface CutTextProps extends Omit<TypographyProps, 'children' | 'title'> {
   children: string;
   lines?: number;
 }
 
-export default function CutText({
-  children,
-  lines = 1,
-  component = 'span',
-  onBlur,
-  onFocus,
-  onMouseEnter,
-  onMouseLeave,
-  onTouchStart,
-  sx,
-  title,
-  ...props
-}: CutTextProps) {
-  const [open, setOpen] = useState(false);
-  const tooltipId = useId();
-  const oneLine = lines === 1;
+function isCut(element: HTMLElement, lines: number) {
+  if (lines === 1) return element.scrollWidth > element.clientWidth;
+  return element.scrollHeight - element.clientHeight > element.clientHeight / lines / 2;
+}
 
+/** A name that may be too long for its place: one line or `lines` lines, and the full name on hover, focus and touch. */
+export default function CutText({ children, lines = 1, component = 'span', sx, ...props }: CutTextProps) {
+  const text = useRef<HTMLElement>(null);
+  const [cut, setCut] = useState(false);
+  const [insideControl, setInsideControl] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const element = text.current;
+    if (!element || typeof ResizeObserver === 'undefined') return undefined;
+    const control = element.parentElement?.closest(CONTROLS);
+    const showOnFocus = () => setOpen(control?.matches(':focus-visible') ?? false);
+    const hide = () => setOpen(false);
+    const observer = new ResizeObserver(() => {
+      setCut(isCut(element, lines));
+      setInsideControl(Boolean(control));
+    });
+    observer.observe(element);
+    control?.addEventListener('focus', showOnFocus);
+    control?.addEventListener('blur', hide);
+    return () => {
+      observer.disconnect();
+      control?.removeEventListener('focus', showOnFocus);
+      control?.removeEventListener('blur', hide);
+    };
+  }, [children, lines]);
+
+  const standsAlone = cut && !insideControl;
   return (
-    <Box component="span" sx={{ position: 'relative', display: 'inline-block', minWidth: 0, maxWidth: '100%' }}>
+    <Tooltip
+      title={cut ? children : ''}
+      open={cut && open}
+      onOpen={() => setOpen(true)}
+      onClose={() => setOpen(false)}
+      placement="bottom-start"
+      leaveTouchDelay={TOUCH_READING_MS}
+      slotProps={{ popper: { onClick: (event) => event.stopPropagation() } }}
+    >
       <Typography
         {...props}
+        ref={text}
         component={component}
-        tabIndex={0}
-        title={title ?? children}
-        aria-describedby={open ? tooltipId : undefined}
-        onMouseEnter={(event: React.MouseEvent<HTMLElement>) => {
-          setOpen(true);
-          onMouseEnter?.(event);
-        }}
-        onMouseLeave={(event: React.MouseEvent<HTMLElement>) => {
-          setOpen(false);
-          onMouseLeave?.(event);
-        }}
-        onFocus={(event: React.FocusEvent<HTMLElement>) => {
-          setOpen(true);
-          onFocus?.(event);
-        }}
-        onBlur={(event: React.FocusEvent<HTMLElement>) => {
-          setOpen(false);
-          onBlur?.(event);
-        }}
-        onTouchStart={(event: React.TouchEvent<HTMLElement>) => {
-          setOpen(true);
-          onTouchStart?.(event);
+        aria-label={props['aria-label']}
+        tabIndex={standsAlone ? 0 : undefined}
+        onClick={(event: React.MouseEvent<HTMLElement>) => {
+          if (standsAlone) setOpen(true);
+          props.onClick?.(event);
         }}
         sx={[
           {
-            display: oneLine ? 'block' : '-webkit-box',
             minWidth: 0,
             maxWidth: '100%',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
-            whiteSpace: oneLine ? 'nowrap' : 'normal',
-            WebkitBoxOrient: oneLine ? undefined : 'vertical',
-            WebkitLineClamp: String(lines),
           },
+          lines === 1
+            ? { display: 'block', whiteSpace: 'nowrap' }
+            : { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: String(lines), overflowWrap: 'anywhere' },
           ...(Array.isArray(sx) ? sx : [sx]),
         ]}
       >
         {children}
       </Typography>
-      {open ? (
-        <Box
-          id={tooltipId}
-          component="span"
-          role="tooltip"
-          sx={{
-            position: 'absolute',
-            zIndex: 'tooltip',
-            top: '100%',
-            left: 0,
-            width: 'max-content',
-            maxWidth: 'min(320px, 90vw)',
-            mt: 0.5,
-            p: 1,
-            border: 1,
-            borderColor: 'divider',
-            borderRadius: 1,
-            color: 'text.primary',
-            backgroundColor: 'background.paper',
-            boxShadow: 2,
-            whiteSpace: 'normal',
-          }}
-        >
-          {children}
-        </Box>
-      ) : null}
-    </Box>
+    </Tooltip>
   );
 }

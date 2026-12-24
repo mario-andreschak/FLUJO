@@ -6,15 +6,15 @@ import { themeColors } from './paletteTokens';
 
 const log = createLogger('frontend/utils/theme');
 
-export { legacyThemeColors, themeColors } from './paletteTokens';
-export type { LegacyThemeColors, ThemeColors } from './paletteTokens';
+export { themeColors } from './paletteTokens';
+export type { ThemeColors } from './paletteTokens';
 
 export function getCssVar(variableName: string): string {
   return `var(--${variableName})`;
 }
 
 export function useThemeUtils() {
-  const { isDarkMode, visualStyle } = useOptionalTheme();
+  const { isDarkMode } = useOptionalTheme();
   const colors = isDarkMode ? themeColors.dark : themeColors.light;
 
   const getThemeValue = <T,>(lightValue: T, darkValue: T): T => (
@@ -40,7 +40,6 @@ export function useThemeUtils() {
     getThemeColor,
     colors,
     isDarkMode,
-    visualStyle,
   };
 }
 

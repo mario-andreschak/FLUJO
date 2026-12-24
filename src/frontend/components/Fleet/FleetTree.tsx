@@ -79,14 +79,14 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
           <KindLogo kind={machine.kind} isThis={machine.isThis} size={30} dimmed={machine.state === 'sleeping' || machine.state === 'offline'} />
           <Box sx={{ minWidth: 0, flex: 1 }}>
             <CutText variant="body2" sx={{ fontWeight: 700 }}>{machine.name}</CutText>
-            <CutText
+            <Typography
               id={stateId}
               variant="caption"
               component="div"
-              sx={{ color: machine.state === 'failed' ? 'error.main' : 'text.secondary' }}
+              sx={{ color: machine.state === 'failed' ? 'error.main' : 'text.secondary', overflowWrap: 'anywhere' }}
             >
               {machineState}
-            </CutText>
+            </Typography>
           </Box>
           <Dot color={STATE_COLORS[machine.state]} glow={machine.state === 'online' || machine.state === 'failed'} />
         </ListItemButton>
@@ -118,9 +118,9 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
             <GroupsRounded sx={{ fontSize: 18, color: '#c4b5fd' }} />
             <Box sx={{ minWidth: 0, flex: 1 }}>
               <CutText variant="body2" sx={{ fontWeight: 650 }}>{swarm.title}</CutText>
-              <CutText variant="caption" color="text.secondary" component="div">
+              <Typography variant="caption" color="textSecondary" component="div">
                 {swarmState}
-              </CutText>
+              </Typography>
             </Box>
           </ListItemButton>
           {swarm.members.length > 0 && (
@@ -152,10 +152,10 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
                     sx={rowSx(agentSelected, 2)}
                   >
                     <Dot color={MEMBER_COLORS[member.state]} glow={member.state === 'working'} />
-                    <CutText variant="body2" sx={{ flex: 1, minWidth: 0 }}>{member.name}</CutText>
-                    <CutText variant="caption" color={member.state === 'failed' ? 'error.main' : 'text.secondary'}>
+                    <CutText variant="body2" sx={{ flex: 1 }}>{member.name}</CutText>
+                    <Typography variant="caption" color={member.state === 'failed' ? 'error' : 'textSecondary'} sx={{ flexShrink: 0 }}>
                       {t(MEMBER_STATE_KEYS[member.state])}
-                    </CutText>
+                    </Typography>
                   </ListItemButton>
                 </Box>
               );

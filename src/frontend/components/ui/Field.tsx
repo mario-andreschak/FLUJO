@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useId } from 'react';
-import { Stack, TextField, type TextFieldProps, Typography } from '@mui/material';
+import { Box, FormLabel, TextField, type TextFieldProps, Typography } from '@mui/material';
 
 export interface FieldProps extends Omit<TextFieldProps, 'label' | 'helperText' | 'error'> {
   label: React.ReactNode;
@@ -9,35 +9,34 @@ export interface FieldProps extends Omit<TextFieldProps, 'label' | 'helperText' 
   error?: React.ReactNode;
 }
 
-export default function Field({ label, help, error, id, ...props }: FieldProps) {
+export default function Field({ label, help, error, id, slotProps, ...props }: FieldProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
-  const helpId = help ? `${inputId}-help` : undefined;
-  const errorId = error ? `${inputId}-error` : undefined;
-  const describedBy = [helpId, errorId].filter(Boolean).join(' ') || undefined;
+  const labelId = `${inputId}-label`;
 
   return (
-    <Stack spacing={0.5}>
+    <Box sx={{ minWidth: 0 }}>
+      <FormLabel
+        id={labelId}
+        htmlFor={inputId}
+        required={props.required}
+        sx={{ display: 'block', mb: 0.75, color: 'text.primary', fontWeight: 570, overflowWrap: 'anywhere' }}
+      >
+        {label}
+      </FormLabel>
       <TextField
+        fullWidth
         {...props}
         id={inputId}
-        label={label}
         error={Boolean(error)}
-        slotProps={{
-          ...props.slotProps,
-          htmlInput: { 'aria-describedby': describedBy },
-        }}
+        helperText={help || error ? (
+          <>
+            {error ? <Typography component="span" variant="inherit" role="alert" sx={{ display: 'block' }}>{error}</Typography> : null}
+            {help ? <Typography component="span" variant="inherit" color="textSecondary" sx={{ display: 'block' }}>{help}</Typography> : null}
+          </>
+        ) : undefined}
+        slotProps={{ ...slotProps, select: { labelId, ...slotProps?.select } }}
       />
-      {help ? (
-        <Typography id={helpId} variant="body2" color="text.secondary">
-          {help}
-        </Typography>
-      ) : null}
-      {error ? (
-        <Typography id={errorId} variant="body2" color="error.main" role="alert">
-          {error}
-        </Typography>
-      ) : null}
-    </Stack>
+    </Box>
   );
 }

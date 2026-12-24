@@ -11,13 +11,13 @@ export interface PageHeaderProps {
   titleKey?: TranslationKey;
   description?: ReactNode;
   descriptionKey?: TranslationKey;
-  eyebrow?: string;
-  eyebrowKey?: TranslationKey;
   icon?: ElementType;
   leading?: ReactNode;
   badge?: ReactNode;
   actions?: ReactNode;
+  /** One low bar without the description, for pages that need the height (the agent editor, Fleet). */
   compact?: boolean;
+  /** Width of the content below, so the title starts where it starts. */
   maxWidth?: number | string;
 }
 
@@ -30,34 +30,26 @@ export default function PageHeader({
   leading,
   badge,
   actions,
-  maxWidth = 1200,
+  compact = false,
+  maxWidth = 'none',
 }: PageHeaderProps) {
   const { t } = useI18n();
-  const resolvedTitle = titleKey ? t(titleKey) : title;
-  const resolvedDescription = descriptionKey ? t(descriptionKey) : description;
-  const heading = (
-    <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-      {leading}
-      {Icon ? <Icon aria-hidden="true" fontSize="small" /> : null}
-      <Box component="span" sx={{ minWidth: 0 }}>{resolvedTitle}</Box>
-      {badge}
-    </Box>
-  );
 
   return (
     <Box
       data-page-header
-      sx={{
-        width: '100%',
-        maxWidth,
-        mx: 'auto',
-        px: { xs: 2, sm: 3, lg: 4 },
-        pt: 2,
-        borderBottom: 1,
-        borderColor: 'divider',
-      }}
+      sx={{ borderBottom: 1, borderColor: 'divider', px: compact ? 1.5 : { xs: 2, md: 3 }, py: compact ? 0.25 : 2 }}
     >
-      <PageHead title={heading} description={resolvedDescription} action={actions} />
+      <Box sx={{ maxWidth, mx: 'auto' }}>
+        <PageHead
+          title={titleKey ? t(titleKey) : title}
+          description={descriptionKey ? t(descriptionKey) : description}
+          action={actions}
+          leading={leading ?? (Icon && !compact ? <Icon aria-hidden="true" fontSize="small" sx={{ color: 'text.secondary' }} /> : null)}
+          badge={badge}
+          compact={compact}
+        />
+      </Box>
     </Box>
   );
 }

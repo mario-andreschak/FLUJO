@@ -105,9 +105,9 @@ export default function PersonaSummaryCard({
         <Stack spacing={1.25}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <BoltRounded fontSize="small" color={summary.currentWork ? 'primary' : 'disabled'} />
-            <CutText variant="body2" sx={{ fontWeight: 650 }}>
+            <Typography variant="body2" sx={{ minWidth: 0, fontWeight: 570, overflowWrap: 'anywhere' }}>
               {currentWork}
-            </CutText>
+            </Typography>
           </Box>
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }} useFlexGap>
             <Chip
