@@ -1,29 +1,10 @@
-import { execFile } from 'node:child_process';
-import path from 'node:path';
-import { promisify } from 'node:util';
-import { createLogger } from '@/utils/logger';
 import { endProcessGroup } from '@/utils/process/killProcessTree';
+import { endWindowsTree, windowsPrograms, windowsProgramsOf, type RunningProgram } from '@/utils/process/windowsPrograms';
 
 /**
  * Ends what a test started and left behind, such as a server. FACTORY's runner stops only the test's own program at
  * its time limit, and then waits for as long as a helper of that program keeps the output open.
  */
-
-const log = createLogger('backend/services/ultrateam/testPrograms');
-const run = promisify(execFile);
-
-export interface RunningProgram { pid: number; parent: number; started: number; name: string }
-
-const LIST = 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }) $($_.Name)" }';
-
-async function windowsPrograms(): Promise<RunningProgram[]> {
-  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const { stdout } = await run(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', LIST], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
-  return stdout.split(/\r?\n/).filter(Boolean).map((line) => {
-    const [pid, parent, started, ...name] = line.split(' ');
-    return { pid: Number(pid), parent: Number(parent), started: Number(started), name: name.join(' ') };
-  });
-}
 
 /**
  * The programs the runner started, once there are any. Windows only: its helpers name just their parent, so when that
@@ -31,7 +12,7 @@ async function windowsPrograms(): Promise<RunningProgram[]> {
  */
 export async function programsOfRunner(runner: number): Promise<RunningProgram[] | null> {
   if (process.platform !== 'win32') return null;
-  return (await windowsPrograms()).filter((program) => program.parent === runner && program.name !== 'conhost.exe');
+  return windowsProgramsOf(runner);
 }
 
 /** What still runs of `programs`: the program itself, or what it started when it is gone itself. */
@@ -41,11 +22,6 @@ export function leftOf(programs: readonly RunningProgram[], running: readonly Ru
     if (now?.started === program.started) return [now];
     return running.filter(({ parent, started }) => parent === program.pid && started >= program.started && started < (now?.started ?? Infinity));
   });
-}
-
-async function endWindowsTree(pid: number): Promise<void> {
-  await run('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true })
-    .catch((error) => log.debug('A program of a test was already gone', { pid, error }));
 }
 
 /** Ends everything of a run that still goes on. Elsewhere than on Windows that includes the runner itself. */

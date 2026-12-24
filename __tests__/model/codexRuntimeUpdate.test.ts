@@ -47,7 +47,7 @@ beforeEach(async () => {
     return method === 'model/list' ? { data: [{ model: 'future-model' }], nextCursor: null } : {};
   });
   stop = jest.fn(async () => {});
-  jest.mocked(startOwnedCodexAppServer).mockResolvedValue({ request, notify: jest.fn(), stop } as unknown as Awaited<ReturnType<typeof startOwnedCodexAppServer>>);
+  jest.mocked(startOwnedCodexAppServer).mockResolvedValue({ request, notify: jest.fn(), stop, registration: { settle: jest.fn(async () => ({ code: 0, signal: null })) } } as unknown as Awaited<ReturnType<typeof startOwnedCodexAppServer>>);
 });
 
 async function sdkVersion(version: string) {
