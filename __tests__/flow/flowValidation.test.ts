@@ -1177,3 +1177,24 @@ describe('validateFlow — static node re-entry & placeholders (#381)', () => {
     expect(codes(r)).not.toContain('static-injectonce-without-loop');
   });
 });
+
+describe('validateFlow — deleted things', () => {
+  const flow: VFlow = {
+    nodes: [startNode(), processNode('p', { boundModel: 'gone' }), { ...subflowNode('ask'), data: { label: 'ask', type: 'subflow', properties: { subflowId: 'helper' } } }, finishNode()],
+    edges: [edge('start', 'p'), edge('p', 'ask'), edge('ask', 'finish')],
+  };
+  const models = [{ id: 'other', name: 'other' }];
+
+  it('says that another model answers for a deleted one, and stops only when none may', () => {
+    expect(validateFlow(flow, { models, standInForDeletedModels: true })).toMatchObject({ isRunnable: true });
+    expect(codes(validateFlow(flow, { models, standInForDeletedModels: true }))).toContain('process-model-stand-in');
+    expect(codes(validateFlow({ ...flow, allowedModels: ['gone'] }, { models, standInForDeletedModels: true }))).toContain('process-model-missing');
+    expect(codes(validateFlow(flow, { models }))).toContain('process-model-missing');
+  });
+
+  it('names a step whose agent was deleted without stopping the flow', () => {
+    const missing = validateFlow(flow, { flows: [{ id: 'something-else' }] });
+    expect(missing.issues).toContainEqual(expect.objectContaining({ code: 'subflow-target-missing', severity: 'warning' }));
+    expect(codes(validateFlow(flow, { flows: [{ id: 'helper' }] }))).not.toContain('subflow-target-missing');
+  });
+});

@@ -18,10 +18,14 @@ no policy is selected, has no browser login flow yet, and needs installed-client
 and independent security acceptance. Keep existing browser-dependent installs on
 their current profile until a compatible login/migration path is accepted.
 
-MCP Apps require no additional configuration on localhost or a plain-HTTP Local
+App views require no additional configuration on localhost or a plain-HTTP Local
 Network install. FLUJO discovers the browser-visible host automatically and uses
-port `4201` for the sandbox. Hosted HTTPS deployments can optionally configure
-`FLUJO_MCP_APP_SANDBOX_PUBLIC_URL` with `{app}` as one complete hostname label,
+port `4201` for the sandbox. Behind HTTPS it tries the same host name on port
+`4201` over HTTPS. When that does not answer, the app view says so and leads to
+**Settings > Network access > Address for app views**; an address entered there
+works at once. Whoever starts FLUJO can set it as
+`FLUJO_MCP_APP_SANDBOX_PUBLIC_URL` instead, which wins over the field. Use
+`{app}` as one complete hostname label,
 for example `https://{app}.sandbox.example.com/sandbox.html`, and proxy those
 wildcard hostnames to FLUJO's plain HTTP port `4201`. Without wildcard
 DNS/TLS, set the same variable to a single shared sandbox origin instead
@@ -60,8 +64,10 @@ What the gateway does with each request:
 FLUJO then hands out the sandbox address only to requests that come through
 the gateway. A browser on the machine itself keeps using
 `<app>.localhost:4201`, and the listed origins are added to, not swapped for,
-the local ones. Localhost chosen only on the Settings page ignores these two
-variables, so values left over from an older hosted setup stay switched off.
+the local ones. With Localhost chosen only on the Settings page, the address
+still works, because it can be entered there under **Address for app views**;
+`FLUJO_MCP_APP_HOST_ORIGINS` is ignored, so origins left over from an older
+hosted setup stay switched off.
 At startup FLUJO writes one line starting with `[FLUJO] MCP Apps sandbox` to
 its output, saying which values it uses or ignores and why; a wrong value is
 ignored and app views keep the local address.

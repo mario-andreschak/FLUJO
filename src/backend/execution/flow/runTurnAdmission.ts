@@ -1,16 +1,19 @@
 // Admits a turn's messages into the conversation and pins the flow of a new one.
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { getConversationStates, workStartedAt } from './conversationStateRegistry';
 import { traceMark, traceSpan } from './turnTrace';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { ERROR_ACTION, type SharedState } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { flowService } from '@/backend/services/flow/index';
+import { readTrashItems } from '@/backend/services/trash';
 import { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
 import { stampTurnClock } from './messageClock';
+import { tellWorkingFolder } from './workingFolder';
 import { giveToolCallsOwnIds } from './toolCallIds';
 import { nameByFirstWords } from './chatName';
 
@@ -34,6 +37,14 @@ export type TurnAdmission = {
   finalizeRun: (result: Omit<FlowRunResult, 'runId'>) => FlowRunResult;
 };
 
+/** A helper that was deleted while the agent that starts it was already at work. */
+async function flowKeptForParent(flowId: string, parentRunId: string | undefined): Promise<Flow | undefined> {
+  const parentStartedAt = parentRunId && workStartedAt(getConversationStates().get(parentRunId));
+  if (!parentStartedAt) return undefined;
+  const deleted = await readTrashItems<Flow>({ kind: 'flow', itemId: flowId });
+  return deleted.find((item) => item.deletedAt >= parentStartedAt)?.payload;
+}
+
 /**
  * Admits this request's messages: a new conversation resolves and pins its
  * flow, takes the caller's messages and saves its first snapshot; an existing
@@ -44,6 +55,7 @@ export type TurnAdmission = {
  */
 export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowRunResult | undefined> {
   const { sharedState, stateSource, input, data, effectiveConvId, storageKey, userTurn, flujodebug, admittedMessageIds, finalizeRun } = admission;
+  const previous = [...sharedState.messages];
   // --- Configure State Based on Source ---
   if (stateSource === 'new') {
     // Quick-Chats (issue #61): an in-memory flow definition is snapshotted onto
@@ -74,6 +86,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
       }
       resolvedFlowId = reactFlow.id;
       resolvedFlow = reactFlow;
+      sharedState.statisticsFlowName = reactFlow.name;
     }
     if (!resolvedFlowId) {
       log.error('No flow specified for run (neither flowId nor model provided).');
@@ -95,7 +108,24 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     // Loaded conversations deliberately keep their original snapshot (or its
     // absence for legacy runs); current catalog data is not historical proof.
     if (!input.flowDefinition) {
-      resolvedFlow ??= await flowService.getFlow(resolvedFlowId) ?? undefined;
+      resolvedFlow ??= await flowService.getFlow(resolvedFlowId)
+        ?? await flowKeptForParent(resolvedFlowId, input.parentRunId);
+      const [deleted] = resolvedFlow ? [] : await readTrashItems({ kind: 'flow', itemId: resolvedFlowId });
+      if (deleted) {
+        return finalizeRun({
+          status: 'error',
+          conversationId: effectiveConvId,
+          outputText: '',
+          messages: sharedState.messages,
+          flowNotFound: { name: deleted.label },
+          error: {
+            message: `The agent "${deleted.label}" was deleted. Choose another agent, or restore it under "Recently deleted" on the Agents page.`,
+            statusCode: 400,
+          },
+          finalAction: ERROR_ACTION,
+          sharedState,
+        });
+      }
       if (resolvedFlow) sharedState.flowSnapshot = structuredClone(resolvedFlow);
       traceMark('flow.resolved');
     }
@@ -118,6 +148,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
         return normalized;
       }), []);
     sharedState.messages = initialMessages;
+    await tellWorkingFolder(initialMessages, effectiveConvId, { previous, rootConversationId: sharedState.rootConversationId });
     // Stamp lastUserMessageAt for the initial user turn
     const _initLastUser = [...initialMessages].reverse().find(m => m.role === 'user');
     if (_initLastUser) {
@@ -168,6 +199,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
         }
       }
     }
+    await tellWorkingFolder(sharedState.messages, effectiveConvId, { previous, rootConversationId: sharedState.rootConversationId });
     nameByFirstWords(sharedState);
     if (userTurn || sharedState.debugMode === undefined) {
       sharedState.debugMode = flujodebug;

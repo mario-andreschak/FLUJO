@@ -143,7 +143,7 @@ const ServerModal: React.FC<ServerModalProps> = ({
     >
       <DialogHeaderActions
         title={initialConfig
-          ? t('mcp.modal.editTitle', { name: initialConfig.name })
+          ? t('mcp.modal.editTitle', { name: initialConfig.shownName ?? initialConfig.name })
           : t('mcp.modal.addTitle')}
         onClose={handleClose}
       />

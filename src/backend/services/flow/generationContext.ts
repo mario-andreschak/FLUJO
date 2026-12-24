@@ -16,6 +16,7 @@
  */
 import { createLogger } from '@/utils/logger';
 import { Flow } from '@/shared/types/flow';
+import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { flowService } from '@/backend/services/flow';
@@ -34,6 +35,8 @@ export interface BuildingBlockModel {
   id: string;
   name: string;
   displayName?: string;
+  /** Its name for programs, when another model has the same name. */
+  apiName?: string;
   description?: string;
 }
 
@@ -47,6 +50,8 @@ export interface BuildingBlockServer {
 export interface BuildingBlockFlow {
   id: string;
   name: string;
+  /** Its name for programs, when another flow has the same name. */
+  apiName?: string;
   description?: string;
   nodeCount: number;
 }
@@ -83,6 +88,7 @@ export async function gatherGenerationContext(): Promise<GenerationContext> {
     id: m.id,
     name: m.name,
     ...(m.displayName ? { displayName: m.displayName } : {}),
+    ...(m.apiName ? { apiName: m.apiName } : {}),
     ...(m.description ? { description: truncate(m.description, MAX_TOOL_DESCRIPTION_CHARS) } : {}),
   }));
 
@@ -128,6 +134,7 @@ export async function gatherGenerationContext(): Promise<GenerationContext> {
   const blockFlows: BuildingBlockFlow[] = flows.map((f) => ({
     id: f.id,
     name: f.name,
+    ...(f.apiName ? { apiName: f.apiName } : {}),
     ...(f.description ? { description: truncate(f.description, MAX_FLOW_DESCRIPTION_CHARS) } : {}),
     nodeCount: f.nodes?.length ?? 0,
   }));
@@ -136,10 +143,10 @@ export async function gatherGenerationContext(): Promise<GenerationContext> {
   return {
     blocks,
     compile: {
-      models: models.map((m) => ({ id: m.id, name: m.name, displayName: m.displayName })),
+      models: models.map((m) => ({ id: m.id, name: m.name, displayName: m.displayName, ...(m.apiName ? { apiName: m.apiName } : {}) })),
       servers: blockServers.map((s) => ({ name: s.name })),
       serverTools,
-      flows: flows.map((f) => ({ id: f.id, name: f.name })),
+      flows: flows.map((f) => ({ id: f.id, name: f.name, ...(f.apiName ? { apiName: f.apiName } : {}) })),
     },
     catalog: renderCatalog(blocks),
     validatorServers: blockServers.map((s) => ({
@@ -181,8 +188,10 @@ export function renderCatalog(blocks: BuildingBlocks): string {
   lines.push('', 'EXISTING FLOWS (usable as subflow targets via "flow"):');
   if (blocks.flows.length === 0) lines.push('  (none)');
   for (const flow of blocks.flows.slice(0, MAX_FLOWS_LISTED)) {
+    const which = flowsMeantBy(flow.name, blocks.flows).length > 1
+      ? ` (id: ${flow.id}${flow.apiName ? `, for programs "${flow.apiName}"` : ''})` : '';
     const desc = flow.description ? ` — ${flow.description}` : ` — ${flow.nodeCount} nodes`;
-    lines.push(`  - "${flow.name}"${desc}`);
+    lines.push(`  - "${flow.name}"${which}${desc}`);
   }
   if (blocks.flows.length > MAX_FLOWS_LISTED) {
     lines.push(`  - …and ${blocks.flows.length - MAX_FLOWS_LISTED} more`);

@@ -1,4 +1,5 @@
 import fixtureJson from '../fixtures/memory-ranking/golden-v1.json';
+import { findConfirmedSameNote } from '@/backend/services/enduringAgents/memoryDeduplication';
 import {
   createMemoryExperimentVariant,
   runMemoryExperiment,
@@ -12,7 +13,6 @@ import {
   MEMORY_DEDUP_SETTINGS,
   MEMORY_RANKING_WEIGHTS,
   scoreMemoryCandidate,
-  selectNearDuplicateCandidate,
 } from '@/backend/services/enduringAgents/memoryRanking';
 
 const fixture = fixtureJson as unknown as MemoryExperimentDataset;
@@ -85,7 +85,7 @@ describe('memory ranking experiment harness (issue #466)', () => {
     });
     const strictDedup = createMemoryExperimentVariant({
       id: 'strict-dedup',
-      dedup: { nearDuplicateThreshold: 0.99 },
+      dedup: { enabled: false },
     });
 
     const sequential = runMemoryExperiment(fixture, [
@@ -161,7 +161,7 @@ describe('memory ranking experiment harness (issue #466)', () => {
       .toBeGreaterThan(score(candidate({ content: 'x'.repeat(1_000) }), []));
   });
 
-  it('uses a deterministic comparison window and survivor tie-break', () => {
+  it('takes the newest note that says the same, then the first ID', () => {
     const candidates = [
       {
         id: 'new-unrelated',
@@ -193,19 +193,12 @@ describe('memory ranking experiment harness (issue #466)', () => {
       kind: 'semantic' as const,
       scope: 'persona' as const,
     };
-    const windowOne = createMemoryExperimentVariant({
-      id: 'window-one',
-      dedup: { comparisonWindow: 1 },
-    });
-    const windowThree = createMemoryExperimentVariant({
-      id: 'window-three',
-      dedup: { comparisonWindow: 3 },
-    });
 
-    expect(selectNearDuplicateCandidate(candidates, incoming, windowOne.dedup)).toBeNull();
-    expect(
-      selectNearDuplicateCandidate(candidates, incoming, windowThree.dedup)?.candidate.id,
-    ).toBe('a-duplicate');
+    expect(findConfirmedSameNote(candidates, incoming)?.id).toBe('a-duplicate');
+    expect(findConfirmedSameNote(
+      [...candidates, { ...candidates[1], id: 'z-newest', updatedAt: 11 }],
+      incoming,
+    )?.id).toBe('z-newest');
   });
 
   it('rejects unknown, invalid, and duplicate variant IDs', () => {
@@ -214,8 +207,8 @@ describe('memory ranking experiment harness (issue #466)', () => {
       ranking: { surprise: 1 },
     })).toThrow(/unknown key/i);
     expect(() => createMemoryExperimentVariant({
-      id: 'invalid-threshold',
-      dedup: { nearDuplicateThreshold: 2 },
+      id: 'invalid-floor',
+      ranking: { recencyFloor: 2 },
     })).toThrow(/between 0 and 1/i);
     expect(() => runMemoryExperiment(fixture, [
       CURRENT_MEMORY_VARIANT,

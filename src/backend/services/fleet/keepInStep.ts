@@ -185,30 +185,26 @@ async function forgetKept(machineId: string): Promise<void> {
   });
 }
 
-/** A workspace has a new name, or is gone (`to` null). Never throws: that change itself is already done. */
-export async function keptWorkspaceMoved(from: string, to: string | null): Promise<void> {
-  await moveKept(from, to).catch(error => log.warn(`Could not follow the workspace ${from} to its new name`, error));
+/** A workspace was deleted here. Never throws: the deletion itself is already done. */
+export async function forgetKeptWorkspace(workspace: string): Promise<void> {
+  await forgetWorkspace(workspace).catch(error => log.warn(`Could not forget the deleted workspace ${workspace}`, error));
 }
 
-async function moveKept(from: string, to: string | null): Promise<void> {
-  const moved = (await readInStep()).kept.filter(kept => kept.workspace === from);
-  if (moved.length === 0) return;
-  await changeInStep(file => {
-    file.kept = file.kept.flatMap(kept => kept.workspace !== from ? [kept] : to === null ? [] : [{ ...kept, workspace: to }]);
-  });
-  if (to !== null) for (const kept of moved) passIn(to, kept.machineId, AFTER_SAVE_MS);
+async function forgetWorkspace(workspace: string): Promise<void> {
+  if (!(await readInStep()).kept.some(kept => kept.workspace === workspace)) return;
+  await changeInStep(file => { file.kept = file.kept.filter(kept => kept.workspace !== workspace); });
 }
 
 const quietly = (work: Promise<void>): void => { void work.catch(error => log.warn('Could not follow a change for the machines kept in step', error)); };
 
-/** FLUJO may have stopped after a workspace was renamed or deleted and before that was written down here. */
+/** FLUJO may have stopped after a workspace was deleted and before that was written down here. */
 async function compareEverything(): Promise<void> {
   const { kept } = await readInStep();
   if (kept.length === 0) return;
   const workspaces = new Set((await listWorkspaces()).map(({ name }) => name));
   for (const { workspace, machineId } of kept) {
     if (workspaces.has(workspace)) passIn(workspace, machineId, AFTER_SAVE_MS);
-    else await moveKept(workspace, null);
+    else await forgetWorkspace(workspace);
   }
 }
 

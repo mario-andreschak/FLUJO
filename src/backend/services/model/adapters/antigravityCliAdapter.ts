@@ -20,7 +20,7 @@ import {
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { CompletionAdapter, CompletionInput, CompletionResult, observeSdkRequest, type SteeringDelivery } from './types';
-import { steeringSource, UncertainSteeringSubmissionError, watchSteering } from './liveSteering';
+import { steeringMessages, steeringSource, UncertainSteeringSubmissionError, watchSteering } from './liveSteering';
 import { normalizeMessageInput } from './messageNormalization';
 import type { BridgeTool } from './codexToolBridge';
 import { callerToolNames, callerToolResultText } from './callerTools';
@@ -562,7 +562,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             const uiLink = await resolveInvokedToolUiLink(
               server,
               originalTool,
-              uiResourceUri,
+              result.errorType === 'not-allowed' ? undefined : uiResourceUri,
               result.data,
               args ?? {},
             );
@@ -697,7 +697,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         steering = batch;
         flushText();
         for (const message of batch.messages) recordSteeringMessage(message);
-        const steer = normalizeMessageInput(batch.messages as OpenAI.ChatCompletionMessageParam[], runResourceMarkers);
+        const steer = normalizeMessageInput(steeringMessages(batch), runResourceMarkers);
         turn.steer(frameAntigravityPrompt(steer.text), result => {
           steering = undefined;
           if (result === 'accepted') { void batch.acknowledge(); return; }

@@ -116,6 +116,26 @@ it('uses another AI and fewer apps when asked, and keeps the result for the call
   expect(publish).not.toHaveBeenCalled();
 });
 
+it('starts after the parent step\'s AI and one of its apps were deleted, with what is left', async () => {
+  seedParent({ flowSnapshot: compileFlowSpec({
+    name: 'Parent',
+    nodes: [
+      { key: 'start', type: 'start' },
+      { key: 'chat', type: 'process', model: 'gone', servers: [{ name: 'files', tools: ['read'] }, { name: 'deleted-app' }] },
+      { key: 'finish', type: 'finish' },
+    ],
+    edges: [{ from: 'start', to: 'chat' }, { from: 'chat', to: 'finish' }],
+  }, { models: [{ id: 'gone' }], servers: [{ name: 'files' }, { name: 'deleted-app' }], serverTools: { files: ['read'], 'deleted-app': ['x'] } }).flow! });
+  runFlow.mockResolvedValue(answer('ok'));
+  const parentFlowNow = getConversationStates().get('parent')!.flowSnapshot!;
+  getConversationStates().get('parent')!.currentNodeId = parentFlowNow.nodes.find((node) => node.type === 'process')!.id;
+  expect(await startHelper({ parentConversationId: 'parent', prompt: 'p' })).toMatchObject({ status: 'completed' });
+  const { nodes } = runFlow.mock.calls[0][0].flowDefinition;
+  expect(nodes.find((node: { type: string }) => node.type === 'process').data.properties.boundModel).toBe('m1');
+  expect(nodes.filter((node: { type: string }) => node.type === 'mcp').map((node: { data: { properties: { boundServer: string } } }) => node.data.properties.boundServer)).toEqual(['files']);
+  expect(await startHelper({ parentConversationId: 'parent', prompt: 'p', model: 'gone' })).toMatchObject({ status: 'failed' });
+});
+
 it('refuses apps the parent step does not have, before any child starts', async () => {
   seedParent();
   const result = await startHelper({ parentConversationId: 'parent', prompt: 'p', apps: [{ server: 'mail' }] });

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
+import { theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
+import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { Model } from '@/shared/types/model';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
@@ -9,11 +11,13 @@ import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { createTask } from '@/backend/services/subflowTasks';
 import { modelService } from '@/backend/services/model';
+import { answeringModel } from '@/backend/services/model/catalogAdmission';
 import { mcpService } from '@/backend/services/mcp';
+import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { flowService } from '@/backend/services/flow';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { executionEventBus } from '../engine/ExecutionEventBus';
-import { getConversationStates } from '../conversationStateRegistry';
+import { getConversationStates, workStartedAt } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
 import { requireApprovalOf } from '../toolApprovalGate';
 import { agentCapacityNow } from '../agentCapacityNow';
@@ -133,12 +137,9 @@ async function serverToolNames(servers: Array<{ name: string; tools?: string[] }
   return { tools };
 }
 
-async function findSavedAgent(ref: string): Promise<Flow | null> {
-  const byId = await flowService.getFlow(ref).catch(() => null);
-  if (byId) return byId;
-  const lower = ref.trim().toLowerCase();
-  const flows = await flowService.loadFlows();
-  return flows.find((flow) => flow.name?.trim().toLowerCase() === lower) ?? null;
+async function findSavedAgent(ref: string): Promise<Flow | undefined> {
+  return await flowService.getFlow(ref).catch(() => null)
+    ?? theOneMeant(ref, flowsMeantBy(ref, await flowService.loadFlows()));
 }
 
 interface PreparedHelper {
@@ -172,25 +173,29 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
   const step = findParentStep(parentFlow, [request.parentNodeId, parent.currentNodeId]);
   const modelRef = request.model?.trim() || step?.model;
   if (!modelRef) return { error: 'This step has no AI a helper could use. Name one with "model".' };
-  const model = resolveHelperModel(modelRef, models);
+  const named = resolveHelperModel(modelRef, models);
+  const model = request.model?.trim() ? named : await answeringModel(named?.id ?? modelRef, models, {
+    startedAt: workStartedAt(parent), allowedModels: parent.allowedModels,
+  });
   if (!model) return { error: `There is no AI called "${modelRef}".` };
   const apps = narrowApps(step?.servers ?? [], request.apps);
   if (!apps.ok) return { error: apps.error };
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) return { error: configs.error ?? 'Could not load the connected apps.' };
-  const enabled = configs.filter((config) => !config.disabled).map((config) => config.name);
-  const missing = apps.servers.find((server) => !enabled.includes(server.name));
+  const configOf = (server: { name: string }) => serverConfigInUse(configs, server.name);
+  const servers = request.apps ? apps.servers : apps.servers.filter(configOf);
+  const missing = servers.find((server) => !configOf(server) || configOf(server)?.disabled);
   if (missing) return { error: `The app "${missing.name}" is not connected right now.` };
-  const listed = await serverToolNames(apps.servers);
+  const listed = await serverToolNames(servers);
   if ('error' in listed) return listed;
   const built = buildHelperFlow({
     childConversationId,
     label: request.label,
     model,
-    servers: apps.servers,
+    servers,
     serverTools: listed.tools,
-    knownServers: enabled,
-    models,
+    knownServers: servers.map(({ name }) => name),
+    models: models.includes(model) ? models : [...models, model],
     outputSchema: request.outputSchema,
     enableTodoTool: Boolean(request.checklist?.length),
     toolSets,
@@ -316,18 +321,18 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     if (prepared.model && modelHasStructuredOutput(prepared.model)) {
       // The AI's own structured output: ask it to put its answer into the schema.
       try {
-        const [{ ModelHandler }, { admitCatalogModel, withModelCatalogLease }] = await Promise.all([
+        const [{ ModelHandler }, { admitCatalogModel }] = await Promise.all([
           import('../handlers/ModelHandler'), import('@/backend/services/model/catalogAdmission'),
         ]);
-        const reply = await withModelCatalogLease(async () => ModelHandler.askOnce(
-          await admitCatalogModel(prepared.model!.id),
+        const reply = await ModelHandler.askOnce(
+          await admitCatalogModel(prepared.model!.id, {}),
           {
             system: 'Put the answer below into JSON that matches the given schema. Keep every fact; invent nothing.',
             user: `Schema:\n${JSON.stringify(schema)}\n\nAnswer:\n${text}`,
             outputSchema: schema,
             shouldAbort: () => signal.aborted,
           },
-        ), { modelIds: [prepared.model.id] });
+        );
         if (reply.success && reply.value.content) {
           const structured = checkAgainstSchema(reply.value.content, schema);
           if (structured.ok) { json = structured.json; return { ok: true, text: reply.value.content }; }
