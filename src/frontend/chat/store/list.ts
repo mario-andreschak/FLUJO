@@ -1,4 +1,5 @@
 import type { ChatPageApi } from '@/frontend/chat/api';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
   compareChats,
   isInChatList,
@@ -33,6 +34,8 @@ interface Options {
   onMoved: () => void;
   /** The list was read again and has these chats. What the page knew about others may be old. */
   onReadAgain: (known: ReadonlySet<string>) => void;
+  /** Something happened in these chats. */
+  onChanged: (chatIds: readonly string[]) => void;
 }
 
 function rowsOf(answer: ChatListAnswer): ConversationListItem[] {
@@ -51,7 +54,7 @@ function keyOf(query: ChatListQuery): string {
  * The chat list, whole or with a search or filter. All lists share the same rows, so a list that was read once stays
  * right by the server's words and is there at once when it is shown again.
  */
-export function createChatList({ api, asking, core, device, openedChat, onMoved, onReadAgain }: Options) {
+export function createChatList({ api, asking, core, device, openedChat, onMoved, onReadAgain, onChanged }: Options) {
   const { server } = core;
   const lists = new Map<string, LoadedList>();
   const pages = new Map<string, Promise<void>>();
@@ -152,6 +155,15 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     }
   };
 
+  /** The helpers of a chat. Their rows are in the state then. */
+  const readHelpers = async (chatId: string): Promise<ChatHelper[]> => {
+    const helpers = await api.helpers(chatId);
+    keepHelpers(helpers);
+    onMoved();
+    core.publish();
+    return helpers;
+  };
+
   const readOn = async (isEnough: () => boolean) => {
     const key = keyOf(query);
     const isRead = () => lists.get(key)?.loaded && lists.get(key)?.cursor === undefined;
@@ -202,6 +214,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       const whole = lists.get(keyOf(everything));
       if (whole) lists.set(keyOf(everything), { ...whole, total: word.total });
       show();
+      onChanged(word.rows.map(row => row.id));
     },
     onMoved,
     onFailed: trouble,
@@ -233,19 +246,17 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     },
     /** Shows the whole list, however long it is. */
     showAll: () => readOn(() => false),
-    /** The helpers of a chat, or nothing when the server said no. Their rows are in the state then. */
+    readHelpers,
+    /** Asks for the helpers of a chat until they come. Nothing when the server said no. */
     async helpersOf(chatId: string): Promise<ChatHelper[] | undefined> {
-      const say = (key?: string, error?: unknown) =>
+      const say = (key?: TranslationKey, error?: unknown) =>
         core.setProblem('helpers', chatId, key ? { key, detail: detailOf(error) } : undefined);
       try {
-        const helpers = await asking.until(() => api.helpers(chatId), {
+        const helpers = await asking.until(() => readHelpers(chatId), {
           isFinal: isRefusal,
           onTrouble: error => say(error ? 'chat.page.listNotLoaded' : undefined, error),
         });
         say();
-        keepHelpers(helpers);
-        onMoved();
-        core.publish();
         return helpers;
       } catch (error) {
         say('chat.page.helpersNotLoaded', error);

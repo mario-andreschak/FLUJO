@@ -1,0 +1,28 @@
+.apps {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 4px 12px 8px;
+}
+
+.choice {
+  flex: 1;
+  min-width: 0;
+}
+
+.app {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.app[hidden] {
+  display: none;
+}

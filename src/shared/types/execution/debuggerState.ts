@@ -58,4 +58,6 @@ export interface DebuggerStateView {
   flowSnapshot?: Flow;
   executionTrace?: DebuggerStepView[];
   debugBoundary?: DebuggerBoundaryView;
+  /** Somebody asked for a pause that has not come yet. */
+  debugPauseRequested?: boolean;
 }

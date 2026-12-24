@@ -1,4 +1,5 @@
 // Saves one goal per agent chat and changes it one writer at a time.
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { workspaceCacheKey } from '@/utils/workspace';
@@ -42,6 +43,7 @@ export async function mutateChatGoal<T>(
     } else if (goal) {
       await goals.save(conversationId, goal);
     }
+    if (goal || (goal === null && current)) void executionEventBus.announce(conversationId, { type: 'goal:update' });
     return result;
   });
   chains().set(key, run);
