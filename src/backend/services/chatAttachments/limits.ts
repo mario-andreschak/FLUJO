@@ -1,7 +1,7 @@
+import { constants } from 'node:buffer';
 import os from 'node:os';
 import { getRunInputLimitBytes } from '@/backend/execution/flow/runAdmission';
 import {
-  defaultMaxFileBytes,
   inlineBytesForRunInputLimit,
   resolveChatAttachmentLimits,
   type ChatAttachmentLimits,
@@ -9,13 +9,28 @@ import {
 import { StorageKey, type Settings } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
+import type { ExtractLimits } from './officeText';
 
 const log = createLogger('backend/services/chatAttachments/limits');
 
-export function machineAttachmentDefaults(): { defaultMaxFileBytes: number; maxInlineBytes: number } {
+export function machineAttachmentDefaults(): { maxInlineBytes: number } {
+  return { maxInlineBytes: inlineBytesForRunInputLimit(getRunInputLimitBytes()) };
+}
+
+/**
+ * What can be unpacked and read now. A document is opened whole in memory, so
+ * the free memory decides, and the longest text the program can hold. Plain
+ * text needs none of this: it stays on the disk.
+ */
+export function readableNow(): { fileBytes: number; extract: ExtractLimits } {
+  const share = Math.floor(os.freemem() / 4);
   return {
-    defaultMaxFileBytes: defaultMaxFileBytes(os.totalmem()),
-    maxInlineBytes: inlineBytesForRunInputLimit(getRunInputLimitBytes()),
+    fileBytes: share,
+    extract: {
+      maxPages: Infinity,
+      maxTextCharacters: Math.min(constants.MAX_STRING_LENGTH, share),
+      maxPartBytes: Math.min(constants.MAX_STRING_LENGTH, share),
+    },
   };
 }
 
@@ -28,9 +43,4 @@ export async function currentChatAttachmentLimits(): Promise<ChatAttachmentLimit
     log.warn('Could not read chat attachment settings; using defaults', error);
   }
   return resolveChatAttachmentLimits(settings?.chatAttachments, machineAttachmentDefaults());
-}
-
-/** Largest XML part or archive member unpacked while extracting text. */
-export function maxPartBytes(limits: ChatAttachmentLimits): number {
-  return Math.min(256 * 1024 * 1024, Math.max(16 * 1024 * 1024, limits.maxTextCharacters * 16));
 }
