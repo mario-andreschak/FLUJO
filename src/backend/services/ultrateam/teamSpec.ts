@@ -63,8 +63,6 @@ const ROLE_WORDS: Record<string, UltrateamRole> = {
   builder: 'builder', developer: 'builder', worker: 'builder', writer: 'builder', researcher: 'builder', member: 'builder',
   reviewer: 'reviewer', verifier: 'reviewer', critic: 'reviewer', checker: 'reviewer', auditor: 'reviewer',
 };
-const GOAL_LIMIT = 20_000;
-export const INSTRUCTIONS_LIMIT = 8_000;
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -116,7 +114,6 @@ export function checkUltrateamMember(input: unknown, context: MemberContext): { 
   const apps = appsOf(entry.apps, name);
   if (apps && 'error' in apps) return fail(apps.error);
   const instructions = text(entry.instructions);
-  if (instructions.length > INSTRUCTIONS_LIMIT) return fail(`${name}: keep the instructions under ${INSTRUCTIONS_LIMIT} characters.`);
   const effort = text(entry.effort).toLowerCase();
   if (effort && !ULTRATEAM_EFFORTS.includes(effort as ModelReasoningEffort)) return fail(`${name}: effort is one of ${ULTRATEAM_EFFORTS.join(', ')}.`);
   const machineId = text(entry.machineId);
@@ -154,7 +151,6 @@ export function checkUltrateamProposal(input: unknown, options: { outsideAllowed
   const raw = (input && typeof input === 'object' ? input : {}) as { goal?: unknown; members?: unknown; checklist?: unknown };
   const goal = text(raw.goal);
   if (!goal) errors.push('goal: say what the team should achieve.');
-  else if (goal.length > GOAL_LIMIT) errors.push(`goal: keep it under ${GOAL_LIMIT} characters.`);
   const members: UltrateamMember[] = [];
   const roles: UltrateamRole[] = [];
   const taken = new Set<string>();

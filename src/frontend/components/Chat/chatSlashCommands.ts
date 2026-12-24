@@ -1,7 +1,7 @@
 import type { TranslationValues } from '@/frontend/i18n/core';
 import type { PluralTranslationKey, TranslationKey } from '@/frontend/i18n/messages';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
-import { CHAT_GOAL_TEXT_LIMIT, type ChatGoal, type ChatGoalAction, type ChatGoalUpdate } from '@/shared/types/chatGoal';
+import { type ChatGoal, type ChatGoalAction, type ChatGoalUpdate } from '@/shared/types/chatGoal';
 import type { CreatePersonaWorkItemInput, PersonaGoalLifecycleState, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import type { ConversationContextInfo } from '@/shared/types/model/contextUsage';
 import type { WorkflowRunView } from '@/shared/types/workflow';
@@ -284,9 +284,6 @@ export function createChatSlashCommands(
         return removed
           ? { tone: 'success', title: t('chat.slash.goal.cleared', { text: shortGoalText(removed.text) }) }
           : chatGoalStatus(null);
-      }
-      if (args.length > CHAT_GOAL_TEXT_LIMIT) {
-        return { tone: 'warning', title: '/goal', lines: [t('chat.slash.goal.tooLong', { limit: formatNumber(CHAT_GOAL_TEXT_LIMIT) })] };
       }
       const { goal, running } = await services.setChatGoal(conversationId, args);
       actions.goalChanged?.();
