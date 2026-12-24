@@ -1,6 +1,8 @@
 import { activateHarnessVersion, configureHarnessProfile, getHarnessProfile, readHarnessVersionFlow, saveHarnessProfile, noteHarnessPersonaSelection } from '@/backend/services/harness/profiles';
 import { captureHarnessTarget } from '@/backend/services/harness/targets';
-import { hashBehaviorFlow } from '@/backend/services/enduringAgents/behaviorRevisions';
+import { createHash } from 'node:crypto';
+import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
+import { canonicalJson, hashBehaviorFlow } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { harnessDigest } from '@/backend/services/harness/executionScope';
 import { flowService } from '@/backend/services/flow';
 import type { Flow } from '@/shared/types/flow';
@@ -62,6 +64,22 @@ it('stores immutable snapshots separately and supports forward, rollback and for
     expect(profile.policy.automatic).toBe(false);
   }
   expect(captureHarnessTarget).toHaveBeenLastCalledWith(target, 4, 'source');
+});
+
+it('activates versions of an agent whose calling step names its session scope since the update', async () => {
+  mockFlow.nodes.push({ id: 'calls', type: 'subflow', position: { x: 1, y: 1 }, data: { type: 'subflow', label: 'Calls', properties: { subflowId: 'other' } } });
+  mockFlow.executionDependencies = { schemaVersion: 1, workspaceId: 'default-workspace', flows: [] };
+  const other: Flow = { id: 'other', name: 'Other', nodes: structuredClone(mockFlow.nodes.slice(0, 3)), edges: structuredClone(mockFlow.edges) };
+  mockFlow.executionDependencies.flows = [{ flowId: 'other', flowSnapshot: other, contentHash: createHash('sha256').update(canonicalJson({
+    ...other, nodes: other.nodes.map(({ position: _position, ...node }) => node),
+  })).digest('hex') }];
+  let profile = await versions();
+  mockFlow = withSavedSessionScopes(mockFlow);
+  for (const index of [1, 0]) {
+    profile = await activateHarnessVersion(profile.id, profile.versions[index].id, profile.updatedAt);
+    expect(mockFlow.nodes[1].data.properties!.promptTemplate).toBe(index ? 'improved' : 'baseline');
+    mockFlow = withSavedSessionScopes(mockFlow);
+  }
 });
 
 it('rejects stale UI state and external edits instead of replacing them', async () => {

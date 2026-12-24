@@ -87,7 +87,7 @@ export function registerSamplingHandler(client: Client, config: MCPServerConfig)
 
 /**
  * The `sampling/createMessage` handler body, shared by the v1 registration
- * above and the v2-beta client (betaClient.ts). Each created handler carries
+ * above and the v2 client (negotiatingClient.ts). Each created handler carries
  * its own rolling-window rate-limit state, matching the per-client lifetime
  * the state had when it lived inside registerSamplingHandler.
  */

@@ -74,7 +74,7 @@ const ToolTester: React.FC<ToolTesterProps> = ({
   const toolSelectLabelId = useId();
   const timeoutInputId = useId();
   const { settings } = useStorage();
-  const autoOpenMcpApps = settings?.experimental?.requireMcpAppLaunchClick !== true;
+  const autoOpenMcpApps = settings?.mcp?.requireAppLaunchClick !== true;
   log.debug('Props:', { serverName, toolsCount: tools?.length });
   // Ensure tools is always an array
   const toolsArray = Array.isArray(tools) ? tools : [];

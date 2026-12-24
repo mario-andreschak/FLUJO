@@ -27,9 +27,9 @@ and lane08 handover. Source/fixture evidence is distinct from release qualificat
 | Surface | Protocol/transport | Extensions and qualification boundary |
 | --- | --- | --- |
 | Default SDK1 client | Legacy stdio, SSE, Streamable HTTP, application WebSocket | Retained legacy negotiation; full catalogs, trust policies and optional Apps/Skills. Not a 2026-07-28 claim. |
-| Protocol-beta split client | HTTP auto discovery with specified legacy fallback; stdio deliberately legacy | Modern remote Tasks are separately gated; roots/sampling deprecated but retained; Skills and Apps only per-server opt-in. Modern-only stdio is deliberately unsupported until process-owned lifecycle qualification. |
+| Negotiating client | HTTP auto discovery with specified legacy fallback; stdio deliberately legacy | Modern remote Tasks are separately gated; roots/sampling deprecated but retained; Skills and Apps only per-server opt-in. Modern-only stdio is deliberately unsupported until process-owned lifecycle qualification. |
 | Bundled standalone servers | Existing SDK1/process-owned profiles | This batch changes no native Source, package runner, consent or execution authority. Lane04/#905 owns that integration. Installed artifacts require release proof. |
-| Flows ingress | Legacy synchronous route; strict modern HTTP when protocol-beta or Tasks serving is enabled | Modern routing headers are mandatory. Core serving does not require optional Tasks. Explicit owner bearer/workspace admission and per-task policy remain. |
+| Flows ingress | Legacy synchronous route; strict modern HTTP when the newer protocol or Tasks serving is enabled | Modern routing headers are mandatory. Core serving does not require optional Tasks. Explicit owner bearer/workspace admission and per-task policy remain. |
 | Per-server proxy | Legacy sessionless HTTP | Tools/resources/templates/Apps/Skills forwarding, complete default inventories and explicit catalog cursors. No advertised modern/Tasks serving; no blanket modern conformance. |
 | Skills | Final SEP-2640 transport shapes under local opt-in, both client generations | Direct URI retrieval, SHA256/frontmatter verification, 512 files/16MiB, scoped consent retained. Dynamic skills and unsupported URI shapes remain explicit host restrictions. Nested supporting files do not inherit activation authority. |
 | Apps | 2026-01-26 wire on Apps 2.0.3 | Outer separate-origin iframe has `allow-scripts allow-same-origin`; inner permissions/CSP remain consented. The October 15 source-production Tool Tester profile qualifies SDK1 desktop and SDK2 phone origin/CSP/consent/teardown, exact ports and runtime restart recovery. Other embeddings and hosted/installed profiles are not inferred. |
@@ -300,7 +300,7 @@ release.
 | OAuth: discovery order (path metadata, then root; OAuth then OpenID) | SDK already correct; the capability preview probe **fixed now** | `oauthProbe.ts`; `oauthProbe.test.ts` |
 | OAuth: real code exchange and refresh (formerly "needs a third-party provider") | **Fixed and tested on November 27** without a person: a local authorization server from the official SDK handlers, plus the official conformance suite | `oauthReferenceServer.test.ts`, `mcpClientConformance.test.ts`; see the November 27 section |
 | Sampling: requested, policy and model token caps; real stop reason | Fixed earlier (#1119, live check #1157) | `sampling.test.ts` |
-| Sampling/elicitation: v2 handlers keep request context | Fixed earlier | `betaClient.ts` |
+| Sampling/elicitation: v2 handlers keep request context | Fixed earlier | `negotiatingClient.ts` |
 | Errors: same codes and data from both SDK generations | Fixed earlier | `protocolErrors.ts`; `conformanceAdapters.test.ts` |
 | Tool arguments: explicit `null` kept | Fixed earlier | `toolArguments.ts`; `conformanceAdapters.test.ts` |
 | Tasks: first-round input, opaque state, fresh IDs, no repeated effects | Fixed earlier | `tasksExtensionSession.test.ts`, `modernTasksDispatch.test.ts` |
