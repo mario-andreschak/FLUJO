@@ -130,7 +130,7 @@ export const fleetMessageRows = {
 
   'fleet.scope.all': ['Everything', 'Todo', 'Alles', 'Tout', 'Tutto', 'Tudo', '全部'],
   'fleet.scope.none': ['Nothing yet', 'Nada todavía', 'Noch nichts', 'Rien pour l’instant', 'Ancora niente', 'Nada ainda', '暂无'],
-  'fleet.scope.read': ['See what it has', 'Ver lo que tiene', 'Sehen, was es hat', 'Voir ce qu’il contient', 'Vedere cosa contiene', 'Ver o que tem', '查看内容'],
+  'fleet.scope.read': ['See what it has', 'Ver lo que tiene', 'Sehen, was er hat', 'Voir ce qu’il contient', 'Vedere cosa contiene', 'Ver o que tem', '查看内容'],
   'fleet.scope.chat': ['Chat', 'Chatear', 'Chatten', 'Discuter', 'Chattare', 'Conversar', '对话'],
   'fleet.scope.models': ['Use AI models', 'Usar modelos de IA', 'KI-Modelle nutzen', 'Utiliser les modèles d’IA', 'Usare i modelli di IA', 'Usar modelos de IA', '使用 AI 模型'],
   'fleet.scope.tools': ["Use apps", "Usar apps", "Apps nutzen", "Utiliser les applis", "Usare le app", "Usar apps", "使用应用"],

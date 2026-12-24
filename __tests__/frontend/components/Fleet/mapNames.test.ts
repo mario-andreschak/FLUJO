@@ -41,6 +41,13 @@ it('are there for every machine as soon as there is room', () => {
   expect(namesThatFit(places, 0.1).size).toBeLessThan(3);
 });
 
+it('take the room that nobody else needs', () => {
+  const places = placesOf(47, worker);
+  const zoom = 0.45;
+  const middle = places.find(({ data }) => data.isThis)!;
+  expect(namesThatFit(places, zoom).get(middle.id)!.half * 2).toBeGreaterThan(middle.data.nameRoom * zoom);
+});
+
 it('are there for the open machine also far away', () => {
   expect([...namesThatFit(placesOf(200, worker, 150), 0.15).keys()]).toEqual(['fm-150']);
 });

@@ -112,6 +112,12 @@ function manyMachines({ overview }) {
   overview.machines.push(...Array.from({ length: 40 }, (_, index) => ({ ...machine, machineId: `m_worker${index}`, name: `Fleet worker node ${String(index + 1).padStart(2, '0')}`, swarms: [] })));
 }
 
+function mayNotManage({ overview }) {
+  const home = overview.machines.find(({ name }) => name === 'Home server');
+  home.scopesHeld = ['read', 'chat'];
+  home.controls.copy = { available: false, reason: 'no-copy-scope' };
+}
+
 async function copyWithSecrets(page) {
   await choose(page, 'Travel laptop', 'Copy to it');
   const sheet = page.getByRole('dialog', { name: 'Copy to Travel laptop' });
@@ -267,7 +273,7 @@ const SCENES = [
     },
   },
   { name: '17-older-machine', at: machineAt('flyBackup') },
-  { name: '17e-choices-off', at: machineAt('flyBackup'), run: async (page) => { await page.getByRole('button', { name: 'More for Fly backup', exact: true }).click(); await page.getByRole('menu').waitFor({ timeout: WAIT }); } },
+  { name: '17e-choices-off', prepare: mayNotManage, at: machineAt('home'), run: async (page) => { await page.getByRole('button', { name: 'More for Home server', exact: true }).click(); await page.getByRole('menu').waitFor({ timeout: WAIT }); } },
   { name: '17a-size', at: machineAt('flyEdge'), run: async (page) => { await choose(page, 'Fly edge', 'Change size'); } },
   { name: '17b-power', at: machineAt('flyEdge'), run: async (page) => { await choose(page, 'Fly edge', 'When it sleeps'); } },
   { name: '17c-delete', at: machineAt('flyEdge'), run: async (page) => { await choose(page, 'Fly edge', 'Delete'); await page.getByRole('dialog').waitFor({ timeout: WAIT }); } },
