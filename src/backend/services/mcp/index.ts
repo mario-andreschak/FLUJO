@@ -2207,7 +2207,7 @@ export class MCPService {
   private async readResourceUncached(serverName: string, uri: string, source: ToolCallSource): Promise<MCPServiceResponse<MCPReadResourceResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
     const acquired = await this.acquireServerLease(serverName);
-    if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected' };
+    if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected', errorCode: acquired.errorCode };
     try {
       const result = await readResourceFn(acquired.lease.client, serverName, uri, source);
       log.info(`readResource: Read resource ${uri} on ${serverName}`);
@@ -2303,7 +2303,7 @@ export class MCPService {
       `getPrompt: Entering method for server ${serverName}, prompt ${promptName}`,
     );
     const acquired = await this.acquireServerLease(serverName);
-    if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected' };
+    if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected', errorCode: acquired.errorCode };
     try {
       const result = await getPromptFn(acquired.lease.client, serverName, promptName, args);
       log.info(`getPrompt: Got prompt ${promptName} on ${serverName}`);

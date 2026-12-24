@@ -14,6 +14,8 @@ import { getManagedTrustedHost } from '@/backend/services/mcp/trustedHost';
 import { trustedHostMcpPolicyDigest } from '@/backend/services/security/trustedHostMcp';
 import { fingerprintTrustedHostExecutable, fingerprintTrustedHostSource } from './fixtures/trustedHostFingerprint';
 import { callTool } from '@/backend/services/mcp/tools';
+import { readResource } from '@/backend/services/mcp/resources';
+import { getPrompt } from '@/backend/services/mcp/prompts';
 import { createRootsListHandler, setNodeRoots, _resetNodeRootsForTests } from '@/backend/services/mcp/roots';
 import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import { getMcpAppRuntimeBrokerSnapshot, revokeMcpAppRuntimeBrokerForServer } from '@/backend/mcpApps/runtimeBroker';
@@ -179,6 +181,18 @@ test('tool dispatch denies shared-secret references before calling the SDK', asy
   const client = { transport, callTool: sdkCall, close: () => transport.close() } as unknown as Client;
   expect(await callTool(client, config.name, 'probe', { secret: '${global:UNAPPROVED}' }, 5)).toMatchObject({ success: false, error: 'HOST_POLICY_INVALID', statusCode: 403 });
   expect(sdkCall).not.toHaveBeenCalled();
+  expect(resolveGlobalVars).not.toHaveBeenCalled();
+  await transport.close();
+});
+
+test('resource reads and prompts say by code that a global variable is not sent', async () => {
+  const transport = await createStdioTransport(config);
+  const client = { transport, readResource: jest.fn(), getPrompt: jest.fn(), close: () => transport.close() } as unknown as Client;
+  const denied = { success: false, errorCode: 'GLOBAL_VARIABLE_NOT_SENT', errorType: 'mcp-host-consent', statusCode: 403 };
+  expect(await readResource(client, config.name, 'file:///${global:UNAPPROVED}')).toMatchObject(denied);
+  expect(await getPrompt(client, config.name, 'greet', { who: '${global:UNAPPROVED}' })).toMatchObject(denied);
+  expect(client.readResource).not.toHaveBeenCalled();
+  expect(client.getPrompt).not.toHaveBeenCalled();
   expect(resolveGlobalVars).not.toHaveBeenCalled();
   await transport.close();
 });
