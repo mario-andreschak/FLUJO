@@ -40,7 +40,8 @@ import {
   plannedExecutionsService,
   PlannedExecutionListEntry,
 } from '@/frontend/services/plannedExecutions';
-import { RecentlyDeletedMenu, TrashUndoToast, type DeletedNotice } from '@/frontend/components/trash/TrashActions';
+import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
+import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import { createLogger } from '@/utils/logger';
 import {
   CardGroup,
@@ -88,7 +89,7 @@ const PlannedExecutionsManager = () => {
   const [refreshing, setRefreshing] = useState(true);
   const [changingPause, setChangingPause] = useState(false);
   const [pauseRetry, setPauseRetry] = useState<boolean | null>(null);
-  const [deleted, setDeleted] = useState<DeletedNotice | null>(null);
+  const { notices, showDeleted, hideDeleted } = useDeletedNotices();
   const requestId = useRef(0);
   const refreshingRef = useRef(false);
   const pausePendingRef = useRef(false);
@@ -231,7 +232,7 @@ const PlannedExecutionsManager = () => {
       const result = await plannedExecutionsService.delete(execution.id);
       if (!result.success) throw new Error(result.error || 'Delete failed');
       setEntries((current) => current.filter((entry) => entry.execution.id !== execution.id));
-      if (result.undoId) setDeleted({ trashId: result.undoId, message: t('trash.deleted') });
+      if (result.undoId) showDeleted(execution.name, { trashId: result.undoId });
     } catch (error) {
       log.warn('Failed to delete automation', error);
       setToggleError(t('automations.list.deleteFailed'));
@@ -736,7 +737,7 @@ const PlannedExecutionsManager = () => {
         </Alert>
       </Snackbar>
 
-      <TrashUndoToast notice={deleted} onClose={() => setDeleted(null)} onRestored={refresh} />
+      <TrashUndoToast notices={notices} onClose={hideDeleted} onRestored={refresh} />
       </Box>
     </Box>
   );

@@ -12,6 +12,7 @@ import {
 } from '@/backend/services/flow/flowDeletion';
 import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { parseFlowDeletePlan } from '@/shared/types/flow/flowUsage';
+import { deletedHeaders } from '@/shared/types/trash';
 import { parseFlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { setFlowLabels } from '@/backend/services/flow/flowLabels';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -139,10 +140,12 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
 
 /**
  * DELETE /api/flow/{id}
- * Delete a flow by ID (204). When Personas, automations or other flows still
- * use it, the answer is 409 `FLOW_IN_USE` with every place. Send the person's
- * choices as `{ plan: { choices: { [place key]: { replaceWith } | { remove: true } } } }`
- * to switch or release each place first; the flow is deleted last (200).
+ * Move a flow to the trash (204). What it did is in the `X-FLUJO-Deleted`
+ * header: a URI-encoded JSON `DeletedSummary` with the `trashId` to restore.
+ * Places that use the flow stay as they are and say that they need another one.
+ * To change them first, send `{ plan: { choices: { [place key]:
+ * { replaceWith } | { remove: true } } } }` (200); when the plan no longer
+ * covers every place the answer is 409 `FLOW_IN_USE` with all of them.
  */
 async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const _lock = await assertUnlocked();
@@ -155,20 +158,12 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
       return json({ error: 'The choices for deleting this flow could not be read.' }, 400);
     }
 
-    const usage = await findFlowUsage(id);
-    if (!usage) {
-      return json({ error: `Flow "${id}" not found` }, 404);
-    }
-
-    // Changing a Persona needs the same access as the Persona pages.
-    const changesPlaces = plan !== null || (usage.uses.length === 0 && usage.copySources.length > 0);
-    const touches = flowDeleteTouchesPersonas(usage);
-    if (changesPlaces && touches.personas) {
-      const notLocal = assertLocalRequest(request);
-      if (notLocal) return notLocal;
-    }
-    if (changesPlaces && touches.personaAutomations) {
-      const notLocal = assertLocalRequest(request, { strictLoopback: true });
+    const usage = plan && await findFlowUsage(id);
+    if (usage) {
+      // Changing a Persona needs the same access as the Persona pages.
+      const touches = flowDeleteTouchesPersonas(usage);
+      const notLocal = touches.personas || touches.personaAutomations
+        ? assertLocalRequest(request, { strictLoopback: touches.personaAutomations }) : null;
       if (notLocal) return notLocal;
     }
 
@@ -181,7 +176,9 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
       case 'refused':
         return json({ error: outcome.error, code: outcome.busy ? 'PERSONA_BUSY' : 'FLOW_DELETE_REFUSED' }, 409);
       case 'deleted':
-        return plan ? json({ deleted: true, summary: outcome.summary }, 200) : new Response(null, { status: 204 });
+        return plan
+          ? json({ deleted: true, summary: outcome.summary }, 200, deletedHeaders(outcome.deleted))
+          : new Response(null, { status: 204, headers: deletedHeaders(outcome.deleted) });
     }
   } catch (error) {
     log.error('Error handling DELETE request', error);

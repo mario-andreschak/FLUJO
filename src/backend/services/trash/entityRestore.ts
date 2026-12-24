@@ -1,14 +1,43 @@
+import { flowService } from '@/backend/services/flow';
+import { mcpService } from '@/backend/services/mcp';
+import { modelService } from '@/backend/services/model';
+import type { DeletedModel } from '@/backend/services/model/catalogAdmission';
+import { restoreInstalledPackage, type DeletedPackage } from '@/backend/services/packages/installPackage';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
+import type { SharedItemKind } from '@/backend/services/sharedItems/kinds';
+import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { ticketService } from '@/backend/services/ticket';
+import type { Flow } from '@/shared/types/flow';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import type { Ticket } from '@/shared/types/ticket';
+import { createLogger } from '@/utils/logger';
 import { restoreTrashItem, type TrashEntry } from './index';
+
+const log = createLogger('backend/services/trash/entityRestore');
+
+/** Runs after the thing is back, so nothing here may fail the restore. */
+async function noteRestored(kind: SharedItemKind, itemId: string): Promise<void> {
+  const editor = await currentSharedEditor();
+  if (!editor) return;
+  const after = await loadSharedItem(kind, itemId);
+  await recordChange(editor, { kind, itemId, action: 'restored', before: null, after });
+}
 
 /** Brings a deleted thing back through the service that owns it. */
 export function restoreDeletedEntity(id: string): Promise<TrashEntry | null> {
+  const shared = async (kind: SharedItemKind, restored: Promise<string>) => {
+    const itemId = await restored;
+    await noteRestored(kind, itemId).catch(error => log.warn(`Could not note that ${kind} ${itemId} was restored`, error));
+  };
   return restoreTrashItem<unknown>(id, async (payload, { kind }) => {
     if (kind === 'automation') return getSchedulerService().restore(payload as PlannedExecution);
     if (kind === 'ticket') return ticketService.restoreTickets(payload as Ticket[]);
+    if (kind === 'flow') return shared(kind, flowService.restoreFlow(payload as Flow));
+    if (kind === 'mcp-server') return shared(kind, mcpService.restoreServerConfig(payload as MCPServerConfig));
+    if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel));
+    if (kind === 'package') return restoreInstalledPackage(payload as DeletedPackage);
     throw new Error(`FLUJO cannot restore "${kind}"`);
   });
 }

@@ -244,6 +244,25 @@ describe('ModelConnectionWizard', () => {
     expect(props.onCreateModels).not.toHaveBeenCalled();
   });
 
+  it('finds an Ollama on another machine through the address field', async () => {
+    let address = '';
+    (global.fetch as jest.Mock).mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') address = JSON.parse(String(init.body)).value;
+      return { ok: true, json: async () => url === '/api/local-models/capability'
+        ? { enabled: true, ollamaReachable: address === 'http://box:11434', ollamaUrl: address, platform: 'linux', suggestedModel: 'fixture-model', installedModels: ['fixture-model'] }
+        : url === '/api/runtime-environment' ? { active: {}, configured: {} }
+          : { platform: 'linux', installMode: 'container', oneClickInstall: false } };
+    });
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
+    fireEvent.click(screen.getByRole('button', { name: /let’s start free/i }));
+    fireEvent.click(screen.getByRole('heading', { name: /^Offline$/i }).closest('button')!);
+    const field = await screen.findByLabelText('Address of Ollama');
+    fireEvent.change(field, { target: { value: 'http://box:11434' } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Connect fixture-model' })).toBeEnabled());
+  });
+
   it('ignores an old Ollama capability response after reopening', async () => {
     let complete!: (value: Response) => void;
     let capabilityCalls = 0;

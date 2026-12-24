@@ -1,5 +1,7 @@
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({ recoverConversationTranscript: jest.fn() }));
+jest.mock('@/utils/storage/backend', () => ({ loadItem: jest.fn(), saveItem: jest.fn(async () => {}) }));
+jest.mock('@/backend/services/model/encryption', () => ({ resolveAndDecryptApiKey: jest.fn(async (value: string) => value.replace('sealed:', '')) }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: jest.fn() }));
 jest.mock('@/backend/execution/flow/cancellationCoordinator', () => ({ hasRegisteredRun: jest.fn(() => false) }));
 jest.mock('@/utils/workspace', () => ({ getCurrentWorkspace: jest.fn(() => 'default-workspace') }));
@@ -18,8 +20,10 @@ import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinat
 import { modelService } from '@/backend/services/model';
 import { discoverAvatarConnections } from '@/backend/services/avatar/connectionDiscovery';
 import { readAvatarWorkModel } from '@/backend/services/avatar/workModel';
+import { avatarVoiceKey, chooseAvatarVoice, readAvatarVoiceChoice } from '@/backend/services/avatar/voiceConnection';
 import { createHash } from 'node:crypto';
 import { nextTurn } from '../helpers/waitFor';
+import { loadItem, saveItem } from '@/utils/storage/backend';
 
 const request = (body: object, id = crypto.randomUUID()) => new Request('http://localhost/api/avatar/native-turn', { method: 'POST', headers: { 'x-flujo-avatar-client': id, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const state = (status = 'completed') => ({ conversationId: 'conversation', status, messages: [] });
@@ -460,5 +464,48 @@ describe('avatar native voice uses canonical Flujo results', () => {
       expect(global.fetch).toHaveBeenCalledTimes(1);
       await waitForCondition(() => !provider.body!.locked);
     } finally { global.fetch = original; auth.controller.abort(); }
+  });
+});
+
+describe('the connection the World voice uses', () => {
+  const models = [
+    { id: 'claude', name: 'claude', provider: 'anthropic', ApiKey: 'sealed:other' },
+    { id: 'first', name: 'a/model', displayName: 'First', provider: 'openrouter', ApiKey: 'sealed:key-one' },
+    { id: 'same-key', name: 'b/model', provider: 'openrouter', ApiKey: 'sealed:key-one' },
+    { id: 'second', name: 'c/model', provider: 'openrouter', ApiKey: 'sealed:key-two' },
+  ];
+  beforeEach(() => {
+    delete process.env.FLUJO_AVATAR_OPENROUTER_KEY; delete process.env.OPENROUTER_API_KEY;
+    jest.mocked(modelService.loadModels).mockResolvedValue(models as never);
+    jest.mocked(loadItem).mockResolvedValue(null as never);
+  });
+  afterEach(() => { delete process.env.FLUJO_AVATAR_OPENROUTER_KEY; jest.mocked(modelService.loadModels).mockResolvedValue([]); });
+
+  it('works with a saved OpenRouter model, offering each key once', async () => {
+    expect(await avatarVoiceKey()).toBe('key-one');
+    expect(await readAvatarVoiceChoice()).toEqual({ setByAdministrator: false, selected: 'first',
+      options: [{ modelId: 'first', label: 'First' }, { modelId: 'second', label: 'c/model' }] });
+  });
+  it('uses the chosen connection and falls back when that model was deleted', async () => {
+    expect(await chooseAvatarVoice('second')).toBe(true);
+    jest.mocked(loadItem).mockResolvedValue(jest.mocked(saveItem).mock.lastCall![1] as never);
+    expect(await avatarVoiceKey()).toBe('key-two');
+    jest.mocked(modelService.loadModels).mockResolvedValue(models.slice(0, 2) as never);
+    expect(await avatarVoiceKey()).toBe('key-one');
+    expect(await chooseAvatarVoice('claude')).toBe(false);
+  });
+  it('stays with the chosen key when the chosen model is deleted but another one with that key remains', async () => {
+    const third = { id: 'third', name: 'd/model', provider: 'openrouter', ApiKey: 'sealed:key-two' };
+    jest.mocked(modelService.loadModels).mockResolvedValue([...models, third] as never);
+    expect(await chooseAvatarVoice('second')).toBe(true);
+    jest.mocked(loadItem).mockResolvedValue(jest.mocked(saveItem).mock.lastCall![1] as never);
+    jest.mocked(modelService.loadModels).mockResolvedValue([...models.slice(0, 3), third] as never);
+    expect(await avatarVoiceKey()).toBe('key-two');
+    expect((await readAvatarVoiceChoice()).selected).toBe('third');
+  });
+  it('lets the key given by the administrator win without showing it', async () => {
+    process.env.FLUJO_AVATAR_OPENROUTER_KEY = 'TEST_ONLY';
+    expect(await avatarVoiceKey()).toBe('TEST_ONLY');
+    expect(await readAvatarVoiceChoice()).toEqual({ setByAdministrator: true, selected: null, options: [] });
   });
 });

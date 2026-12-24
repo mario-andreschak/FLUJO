@@ -37,3 +37,10 @@ export interface AvatarWorldSnapshot {
   unavailable: string[];
   truncated: string[];
 }
+
+/** Which saved OpenRouter connection the World voice uses. */
+export interface AvatarVoiceChoice {
+  setByAdministrator: boolean;
+  selected: string | null;
+  options: Array<{ modelId: string; label: string }>;
+}

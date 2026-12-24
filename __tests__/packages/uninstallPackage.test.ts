@@ -10,12 +10,16 @@
 
 const deleteFlowMock = jest.fn();
 jest.mock('@/backend/services/flow', () => ({
-  flowService: { deleteFlow: (...a: unknown[]) => deleteFlowMock(...a) },
+  flowService: { deleteFlow: (...a: unknown[]) => deleteFlowMock(...a), getFlow: async () => null },
 }));
 
 const deleteModelMock = jest.fn();
+const modelTrashParents = new Map<string, unknown>();
 jest.mock('@/backend/services/model', () => ({
-  modelService: { deleteModel: (...a: unknown[]) => deleteModelMock(...a) },
+  modelService: { deleteModel: (id: string, trashParentId: unknown) => {
+    modelTrashParents.set(id, trashParentId);
+    return deleteModelMock(id);
+  } },
 }));
 
 const deleteServerConfigMock = jest.fn();
@@ -29,13 +33,17 @@ const flowUses = new Map<string, FlowUse[]>();
 const serverUses = new Map<string, McpServerUse[]>();
 const flowPlans = new Map<string, unknown>();
 const serverPlans = new Map<string, unknown>();
+const flowTrashParents = new Map<string, unknown>();
+const serverTrashParents = new Map<string, unknown>();
 const checkedOutcome = (result: { success: boolean; error?: string }) => (result.success
-  ? { status: 'deleted' as const, summary: {} }
+  ? { status: 'deleted' as const }
   : /not found/i.test(result.error ?? '') ? { status: 'not-found' as const } : { status: 'refused' as const, error: result.error ?? 'failed' });
 const inUseNext = { flow: false };
 jest.mock('@/backend/services/flow/flowDeletion', () => ({
+  ...jest.requireActual('@/backend/services/flow/flowDeletion'),
   findFlowUsage: async (flowId: string) => ({ flowId, flowName: flowId, uses: flowUses.get(flowId) ?? [], copySources: [] }),
-  deleteFlowAndMoveUses: async (flowId: string, plan: unknown) => {
+  deleteFlowAndMoveUses: async (flowId: string, plan: unknown, _editor: unknown, trashParentId: unknown) => {
+    flowTrashParents.set(flowId, trashParentId);
     if (inUseNext.flow) {
       inUseNext.flow = false;
       return { status: 'in-use', usage: { flowId, flowName: flowId, uses: flowUses.get(flowId) ?? [], copySources: [] }, changed: true };
@@ -45,9 +53,11 @@ jest.mock('@/backend/services/flow/flowDeletion', () => ({
   },
 }));
 jest.mock('@/backend/services/mcp/serverDeletion', () => ({
+  ...jest.requireActual('@/backend/services/mcp/serverDeletion'),
   findMcpServerUsage: async (serverName: string) => ({ serverName, uses: serverUses.get(serverName) ?? [] }),
-  deleteMcpServerAndMoveUses: async (serverName: string, plan: unknown) => {
+  deleteMcpServerAndMoveUses: async (serverName: string, plan: unknown, _editor: unknown, trashParentId: unknown) => {
     serverPlans.set(serverName, plan);
+    serverTrashParents.set(serverName, trashParentId);
     return checkedOutcome(await deleteServerConfigMock(serverName));
   },
 }));
@@ -68,8 +78,22 @@ jest.mock('@/utils/storage/backend', () => ({
   saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, value); }),
 }));
 
+const mockPutInTrash = jest.fn(async (input: { id: string; payload: unknown }) => ({
+  id: input.id,
+  kind: 'package',
+  itemId: 'my-pkg',
+  label: 'my-pkg',
+  deletedAt: 1,
+  expiresAt: 2,
+}));
+jest.mock('@/backend/services/trash', () => ({
+  putInTrash: (input: { id: string; payload: unknown }) => mockPutInTrash(input),
+}));
+
 import {
   inspectPackageUninstall,
+  restoreInstalledPackage,
+  type DeletedPackage,
   uninstallPackage,
 } from '@/backend/services/packages/installPackage';
 import type { FlowUse } from '@/shared/types/flow/flowUsage';
@@ -106,6 +130,9 @@ beforeEach(() => {
   serverUses.clear();
   flowPlans.clear();
   serverPlans.clear();
+  flowTrashParents.clear();
+  serverTrashParents.clear();
+  modelTrashParents.clear();
   inUseNext.flow = false;
   deleteFlowMock.mockResolvedValue({ success: true });
   deleteModelMock.mockResolvedValue({ success: true });
@@ -124,7 +151,7 @@ describe('uninstallPackage — happy path', () => {
     expect(summary.hasErrors).toBe(false);
     expect(summary.errors).toHaveLength(0);
 
-    expect(schedulerDeleteMock).toHaveBeenCalledWith('pkg-my-pkg-nightly');
+    expect(schedulerDeleteMock).toHaveBeenCalledWith('pkg-my-pkg-nightly', expect.any(String));
     expect(deleteFlowMock).toHaveBeenCalledWith('pkg-my-pkg-local-root');
     expect(deleteFlowMock).toHaveBeenCalledWith('pkg-my-pkg-local-child');
     expect(deleteServerConfigMock).toHaveBeenCalledWith('web-search');
@@ -198,7 +225,7 @@ describe('uninstallPackage — Persona control-plane boundary', () => {
     });
 
     expect(summary.ok).toBe(true);
-    expect(schedulerDeleteMock).toHaveBeenCalledWith('pkg-my-pkg-nightly');
+    expect(schedulerDeleteMock).toHaveBeenCalledWith('pkg-my-pkg-nightly', expect.any(String));
     expect(deleteFlowMock).toHaveBeenCalled();
   });
 });
@@ -315,7 +342,7 @@ describe('uninstallPackage — legacy ledger without provenance', () => {
     const summary = await uninstallPackage('legacy-pkg');
 
     expect(deleteFlowMock).toHaveBeenCalledWith('pkg-legacy-pkg-local-root');
-    expect(schedulerDeleteMock).toHaveBeenCalledWith('pkg-legacy-pkg-nightly');
+    expect(schedulerDeleteMock).toHaveBeenCalledWith('pkg-legacy-pkg-nightly', expect.any(String));
     expect(deleteServerConfigMock).toHaveBeenCalledWith('web-search');
     expect(deleteModelMock).not.toHaveBeenCalled();
     expect(summary.skipped.some((s) => s.kind === 'model' && s.reason === 'legacy-ledger-no-provenance')).toBe(true);
@@ -358,19 +385,23 @@ describe('uninstallPackage — places outside the package (#1389)', () => {
     canRemove: true,
   };
 
-  it('removes nothing and lists the place while a Persona outside the package uses one of its flows', async () => {
+  it('uninstalls at once without a plan while outside places keep their missing reference', async () => {
     store.set(LEDGER_KEY, recordWithProvenance());
     flowUses.set(ROOT, [personaCore]);
 
     const summary = await uninstallPackage('my-pkg');
 
-    expect(summary).toMatchObject({ ok: false, changed: false, removed: [] });
-    expect(summary.usage?.flows).toEqual([expect.objectContaining({ flowId: ROOT, uses: [personaCore] })]);
-    expect(summary.usage?.leaving.flowIds).toEqual([ROOT, CHILD]);
-    expect(schedulerDeleteMock).not.toHaveBeenCalled();
-    expect(deleteFlowMock).not.toHaveBeenCalled();
-    expect(deleteServerConfigMock).not.toHaveBeenCalled();
-    expect((store.get(LEDGER_KEY) as Record<string, unknown>)['my-pkg']).toBeDefined();
+    expect(summary).toMatchObject({
+      ok: true,
+      hasErrors: false,
+      deleted: { trashId: mockPutInTrash.mock.calls[0][0].id, needsReplacement: 1, needsReplacementNames: ['Jim'] },
+    });
+    expect(mockPutInTrash).toHaveBeenCalledWith(expect.objectContaining({ kind: 'package', itemId: 'my-pkg' }));
+    expect(flowPlans.get(ROOT)).toBeNull();
+    expect(schedulerDeleteMock).toHaveBeenCalledWith('pkg-my-pkg-nightly', mockPutInTrash.mock.calls[0][0].id);
+    expect(deleteFlowMock).toHaveBeenCalledWith(ROOT);
+    expect(deleteServerConfigMock).toHaveBeenCalledWith('web-search');
+    expect((store.get(LEDGER_KEY) as Record<string, unknown>)['my-pkg']).toBeUndefined();
   });
 
   it("carries out the person's answers and removes everything once each outside place is answered", async () => {
@@ -391,7 +422,7 @@ describe('uninstallPackage — places outside the package (#1389)', () => {
     expect((store.get(LEDGER_KEY) as Record<string, unknown>)['my-pkg']).toBeUndefined();
   });
 
-  it('lets places inside the package go without asking', async () => {
+  it('lets places inside the package go automatically without a plan', async () => {
     store.set(LEDGER_KEY, recordWithProvenance());
     const rootCallsChild: FlowUse = {
       key: `flow:${ROOT}`,
@@ -411,8 +442,16 @@ describe('uninstallPackage — places outside the package (#1389)', () => {
 
     expect(summary).toMatchObject({ ok: true });
     expect(summary.usage).toBeUndefined();
-    expect(flowPlans.get(CHILD)).toEqual({ choices: { [rootCallsChild.key]: { remove: true } } });
-    expect(serverPlans.get('web-search')).toEqual({ choices: { [rootUsesApp.key]: { remove: true } } });
+    expect(flowPlans.get(CHILD)).toBeNull();
+    expect(serverPlans.get('web-search')).toBeNull();
+    const { id: entry } = mockPutInTrash.mock.calls[0][0];
+    expect([...flowTrashParents.values()]).toEqual([entry, entry]);
+    expect(serverTrashParents.get('web-search')).toBe(entry);
+    expect(modelTrashParents.get('model-created')).toBe(entry);
+    expect(summary.deleted).toMatchObject({ needsReplacement: 0 });
+
+    await restoreInstalledPackage(mockPutInTrash.mock.calls[0][0].payload as DeletedPackage);
+    expect(store.get(LEDGER_KEY)).toEqual(recordWithProvenance());
   });
 
   it('refuses a replacement that leaves with the package, before removing anything', async () => {
@@ -435,8 +474,10 @@ describe('uninstallPackage — places outside the package (#1389)', () => {
 
     const first = await uninstallPackage('my-pkg');
 
-    expect(first).toMatchObject({ ok: false, changed: true });
+    expect(first).toMatchObject({ ok: false });
     expect(first.usage).toBeDefined();
+    expect(first.deleted).toBeUndefined();
+    expect(mockPutInTrash).not.toHaveBeenCalled();
     expect(first.removed).toEqual([expect.objectContaining({ kind: 'plannedExecution' })]);
     expect((store.get(LEDGER_KEY) as Record<string, unknown>)['my-pkg']).toBeDefined();
 

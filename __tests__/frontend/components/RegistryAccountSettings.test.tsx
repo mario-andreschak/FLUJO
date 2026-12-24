@@ -117,3 +117,14 @@ describe.each([
     expect(saveSettingsMock).toHaveBeenNthCalledWith(2, 'https://my-catalogue.example.com');
   });
 });
+
+test('says when the administrator set the address, and offers no field that would do nothing', async () => {
+  getSettingsMock.mockResolvedValue({
+    defaultUrl: 'https://catalogue.example.com', usingDefault: false, baseUrl: 'https://own.example.com', setByAdministrator: true,
+  });
+  render(<I18nProvider><RegistryAccountSettings /></I18nProvider>);
+  const field = await screen.findByDisplayValue('https://own.example.com');
+  expect(field).toBeDisabled();
+  expect(screen.getByText(/Set by the administrator/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+});
