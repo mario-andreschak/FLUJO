@@ -31,6 +31,16 @@ import { useMapSteps } from './useMapSteps';
 /** An automation is added on its own page, and an agent starts in one place. */
 const canFollow = (type: NodeType): type is FollowingKind => type !== 'trigger' && type !== 'start';
 
+const SURFACES = {
+  '--xy-background-color': 'transparent',
+  '--xy-attribution-background-color': 'transparent',
+  '--xy-minimap-background-color': 'var(--raised)',
+  '--xy-controls-button-background-color': 'var(--raised)',
+  '--xy-controls-button-background-color-hover': 'var(--hover)',
+  '--xy-controls-button-border-color': 'var(--line)',
+  '--xy-controls-box-shadow': 'none',
+};
+
 const ALL_OF_IT = { maxZoom: 1, padding: '8%' } as const;
 
 type OpenMenu = { at: MapPoint } & (
@@ -165,7 +175,7 @@ function TheMap({ shown }: { shown?: string }) {
 
   return (
     <MapEditingContext value={onMap}>
-      <Box sx={{ height: '100%', minHeight: 440, border: 1, borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden', bgcolor: 'background.paper' }}>
+      <Box sx={{ height: '100%', minHeight: 440, border: 1, borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden', bgcolor: 'background.default', '& .react-flow': SURFACES }}>
         <ReactFlow<FlowNode, Edge>
           aria-label={t('agentEdit.map')}
           ariaLabelConfig={spoken}
