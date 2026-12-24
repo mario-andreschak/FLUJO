@@ -42,6 +42,12 @@ function remember(news: LastSetup): void {
   });
 }
 
+/** The message box keeps only what the person chose. The rest is as in the last new chat. */
+function completed(chosen: Partial<ChatSetup> | undefined, first: ChatSetup): ChatSetup {
+  const { answerer, apps, level } = chosen ?? {};
+  return answerer && apps && level ? { ...chosen, answerer, apps, level } : { ...first, ...chosen };
+}
+
 /** Another AI has other levels, and another agent other steps. */
 function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {
   const isAnother = change.answerer !== undefined && change.answerer.id !== setup.answerer.id;
@@ -110,7 +116,7 @@ export function useSetupOfNewChat(): SetupInHand & {
     (): ChatSetup => ({ answerer: NOBODY, apps: [], level: usualLevel, ...last }),
     [last, usualLevel],
   );
-  const chosen = own ?? first;
+  const chosen = useMemo(() => completed(own, first), [own, first]);
 
   const { value: answerer, readAgain: lookAgain } = useLoaded(
     useCallback((known: string) => answererNow(services, JSON.parse(known) as Answerer), [services]),
@@ -128,10 +134,10 @@ export function useSetupOfNewChat(): SetupInHand & {
   }), [answerer, place, chosen]);
   const setup = useMemo(() => asItIsNow(chosen), [asItIsNow, chosen]);
   const change = useCallback(async (next: SetupChange) => {
-    const newest = getState().drafts.get(NEW_CHAT)?.setup ?? chosen;
+    const newest = completed(getState().drafts.get(NEW_CHAT)?.setup, first);
     changeDraft(NEW_CHAT, { setup: withChange(asItIsNow(newest), next) });
     return true;
-  }, [changeDraft, getState, chosen, asItIsNow]);
+  }, [changeDraft, getState, first, asItIsNow]);
 
   return {
     setup,
