@@ -32,8 +32,10 @@ const READS = /^(promises\.(open|readFile|readdir|opendir|stat|lstat|access|real
 
 const ONCE_TAKES_AT_MOST = 60;
 
-/** Each window keeps a connection on which it hears what changed. Opening it again once is its sign of life. */
+/** Each window keeps a connection on which it hears what changed. Opening it again every ten minutes is its sign of life. */
 const SIGNS_OF_LIFE = /^GET \/(v1\/chat\/stream|api\/fleet\/events)\b/;
+const MINUTES_BETWEEN_SIGNS = 10;
+const LOOKS_A_MINUTE = 12;
 
 /** The windows a person leaves open, and what each shows. */
 const WINDOWS = {
@@ -228,13 +230,16 @@ export function requestName(method, url) {
   return `${method} ${pathname}${names.length ? `?${names.join('&')}` : ''}`;
 }
 
-/** Reads that belong to a sign of life: those of the minutes in which a window gave one. Any other read needs a reason. */
-export async function readsOfSignsOfLife(readsSoFar, signsSoFar, waitAMinute, minutes) {
+/** Reads that belong to a sign of life: those between the looks before and after one. Any other read needs a reason. */
+export async function readsOfSignsOfLife(readsSoFar, signsSoFar, waitForNextLook, looks) {
   let explained = 0;
-  for (let minute = 0; minute < minutes; minute += 1) {
-    const [reads, signs] = [readsSoFar(), signsSoFar()];
-    await waitAMinute();
-    if (signsSoFar() > signs) explained += readsSoFar() - reads;
+  let [reads, signs, justGiven] = [readsSoFar(), signsSoFar(), false];
+  for (let look = 0; look < looks; look += 1) {
+    await waitForNextLook();
+    const [readsNow, signsNow] = [readsSoFar(), signsSoFar()];
+    const given = signsNow > signs;
+    if (given || justGiven) explained += readsNow - reads;
+    [reads, signs, justGiven] = [readsNow, signsNow, given];
   }
   return explained;
 }
@@ -251,11 +256,11 @@ export async function untilNothingIsRead(readsSoFar, waitAMinute, atMost = ONCE_
   return null;
 }
 
-/** What the windows asked for, without the one sign of life each may give. */
-export function askedAtRest(requestsByWindow) {
+/** What the windows asked for, without the signs of life each may give in that time. */
+export function askedAtRest(requestsByWindow, minutes) {
   return Object.values(requestsByWindow).reduce((all, asked) => {
     const alive = sum(asked, (name) => SIGNS_OF_LIFE.test(name));
-    return all + sum(asked) - Math.min(1, alive);
+    return all + sum(asked) - Math.min(Math.ceil(minutes / MINUTES_BETWEEN_SIGNS), alive);
   }, 0);
 }
 
@@ -320,7 +325,7 @@ async function measure({ minutes, settleMinutes, size, keptData }, log = console
     const filesBefore = readCounts(counts);
     const requestsBefore = structuredClone(windows);
     log(`Watching for ${minutes} minutes ...`);
-    const explained = await readsOfSignsOfLife(readsSoFar, signsSoFar, () => wait(1), minutes);
+    const explained = await readsOfSignsOfLife(readsSoFar, signsSoFar, () => wait(1 / LOOKS_A_MINUTE), minutes * LOOKS_A_MINUTE);
     const filesAfter = readCounts(counts);
     const calls = grown(filesBefore.calls, filesAfter.calls);
     const requests = Object.fromEntries(Object.entries(windows).map(([name, asked]) => [name, grown(requestsBefore[name], asked)]));
@@ -331,7 +336,7 @@ async function measure({ minutes, settleMinutes, size, keptData }, log = console
       fileReads: sum(calls, (name) => READS.test(name)),
       readsOfSignsOfLife: explained,
       fileWrites: sum(calls, (name) => !READS.test(name)),
-      requests: askedAtRest(requests),
+      requests: askedAtRest(requests, minutes),
       calls,
       requestsByWindow: requests,
       callSites: grown(filesBefore.sites, filesAfter.sites),
