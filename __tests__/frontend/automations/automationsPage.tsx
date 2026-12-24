@@ -39,8 +39,10 @@ export const flows = [{ id: 'research', name: 'Research assistant' }, { id: 'wri
 const emptyMap = { paused: false, flows: [], executions: [], relations: [], waves: [] } as unknown as AutomationMapResponse;
 
 /** A FLUJO that keeps what the page changes. */
-export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', runs = [], map = emptyMap, locale = 'en', teams = false, timezone }: {
-  address?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; teams?: boolean; timezone?: string;
+export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', before, runs = [], map = emptyMap, locale = 'en', teams = false, timezone, readFlows }: {
+  address?: string; /** Where the person was before. */ before?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; teams?: boolean; timezone?: string;
+  /** For a window that knows no agents yet. */
+  readFlows?: () => Promise<Flow[]>;
 } = {}) {
   const flujo = { entries: saved, paused: false, trash: new Map<string, PlannedExecutionListEntry>(), runs };
   const changed = (id: string, changes: PlannedExecutionPatch) => {
@@ -64,12 +66,16 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   jest.spyOn(plannedExecutionsService, 'previewSchedule').mockResolvedValue({ valid: true, nextRuns: [new Date(NOW + 60_000).toISOString()] });
   jest.spyOn(trashService, 'restore').mockImplementation(async trashId => { flujo.entries = [...flujo.entries, flujo.trash.get(trashId)!]; });
   jest.spyOn(automationMapService, 'load').mockResolvedValue(map);
-  jest.spyOn(flowService, 'loadFlows').mockResolvedValue(flows);
+  jest.spyOn(flowService, 'loadFlows').mockResolvedValue(readFlows ? [] : flows);
+  if (readFlows) jest.spyOn(flowService, 'readFlows').mockImplementation(readFlows);
   jest.spyOn(personasService, 'list').mockResolvedValue([]);
   jest.spyOn(mcpService, 'loadServerConfigs').mockResolvedValue([]);
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ configured: teams, tickets: [] }) }) as Response) as typeof fetch;
   window.localStorage.setItem('flujo.locale', locale);
-  window.history.replaceState(null, '', address);
+  if (before) {
+    window.history.replaceState(null, '', before);
+    window.history.pushState(null, '', address);
+  } else window.history.replaceState(null, '', address);
   const page = <I18nProvider><ThemeProvider theme={createAppTheme('light')}><AutomationsPage /></ThemeProvider></I18nProvider>;
   return { flujo, list, update, create, remove, setPaused, runNow, loadRuns, ...render(page) };
 }

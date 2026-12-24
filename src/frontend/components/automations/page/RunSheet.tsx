@@ -67,6 +67,7 @@ function RunFacts({ record, execution, names, onRunAgain }: {
   const { t } = i18n;
   const { durationOf, sizeOf } = useRunFacts();
   const { state, text, detail, fix, technical } = runState(record, i18n, names);
+  const chat = magicLinkPath({ kind: 'conversation', id: record.conversationId });
   const keepsChats = execution.saveConversations || execution.approvalPolicy === 'pause';
   return (
     <Stack useFlexGap spacing={2.5}>
@@ -81,9 +82,7 @@ function RunFacts({ record, execution, names, onRunAgain }: {
       </div>
       <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', mx: -1.5, '&:empty': { display: 'none' } }}>
         {record.interrupted && <QuietButton onClick={() => onRunAgain(record.runId)}>{t('automations.run.again')}</QuietButton>}
-        {keepsChats && record.conversationId && (
-          <QuietButton href={magicLinkPath({ kind: 'conversation', id: record.conversationId })}>{t('automations.run.openChat')}</QuietButton>
-        )}
+        {keepsChats && record.conversationId && fix?.href !== chat && <QuietButton href={chat}>{t('automations.run.openChat')}</QuietButton>}
       </Stack>
       {record.stalled && <Typography>{t('automations.run.stalledWhy')}</Typography>}
       {record.problemReports?.length ? (

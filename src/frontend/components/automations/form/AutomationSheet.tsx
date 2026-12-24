@@ -17,11 +17,13 @@ export default function AutomationSheet({ work, onLeft, onSaved, ...form }: Auto
   const { t } = useI18n();
   const unsaved = useRef<AutomationWork>(undefined);
   const openId = work?.id;
+  const resumed = work?.isChanged ? work : undefined;
   useEffect(() => {
-    if (openId || !unsaved.current) return;
+    if (!unsaved.current || unsaved.current.id === openId) return;
     onLeft(unsaved.current);
     unsaved.current = undefined;
   }, [openId, onLeft]);
+  useEffect(() => { if (resumed) unsaved.current = resumed; }, [resumed]);
   return (
     <Sheet open={work !== undefined} title={t(work?.isSaved ? 'automations.form.change' : 'automations.page.add')} onClose={form.onCancel}>
       {work && (

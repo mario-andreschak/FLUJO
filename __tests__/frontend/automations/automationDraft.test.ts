@@ -1,4 +1,5 @@
-import { copyOf, draftOf, inputOf, missingIn, missingInStart, newStart, patchOf, START_TYPES, suggestedName } from '@/frontend/components/automations/form/automationDraft';
+import omit from 'lodash/omit';
+import { changesOf, copyOf, draftOf, inputOf, missingIn, missingInStart, newStart, patchOf, START_TYPES, suggestedName } from '@/frontend/components/automations/form/automationDraft';
 import { cronOf, rhythmOf } from '@/utils/shared/cron';
 import { automation } from './automations';
 
@@ -29,6 +30,32 @@ it('gives a copy its own secret address', () => {
   expect(copy.trigger).toMatchObject({ type: 'webhook', token: expect.not.stringMatching('secret-of-a') });
 });
 
+it('copies everything but the id, the name and the secrets, also what the form does not show', () => {
+  const source = automation('a', {
+    approvalPolicy: 'pause', folder: 'Office', enabled: false, favorite: true, prompt: 'Sort my mail.', saveConversations: true, overlapStrategy: 'skip',
+    startRestriction: 'unrestricted', superExclusive: true, emergency: false, nonExclusiveBehavior: 'skip',
+    aiGate: { mode: 'llm-gate', condition: 'It is urgent', modelId: 'm' }, trigger: { type: 'webhook', token: 'secret-of-a' },
+    generationId: 'g', startedBy: 'someone',
+  });
+  const own = ['id', 'name', 'trigger', 'createdAt', 'updatedAt', 'generationId', 'startedBy'];
+  const copy = inputOf(copyOf(source, 'Copy of a'), 'Copy of a', source);
+  expect(omit(copy, own)).toEqual(omit(source, own));
+  expect(Object.keys(copy)).not.toEqual(expect.arrayContaining(['id']));
+  expect(copy).not.toHaveProperty('generationId');
+  expect(copy).not.toHaveProperty('startedBy');
+});
+
+it('gives a copy the agent that was chosen for it', () => {
+  const source = automation('a', { personaId: 'jim', behaviorSlotKey: 'mail' });
+  expect(inputOf({ ...copyOf(source, 'b'), personaId: undefined, flowId: 'write' }, 'b', source)).not.toHaveProperty('personaId');
+});
+
+it('sends only what was changed', () => {
+  const before = automation('a', { prompt: 'Old', overlapStrategy: 'skip' });
+  expect(changesOf(draftOf(before), 'a', before)).toEqual({});
+  expect(changesOf({ ...draftOf(before), prompt: 'New' }, 'a', before)).toEqual({ prompt: 'New' });
+});
+
 it('says what a change takes away', () => {
   const draft = draftOf(automation('a', { personaId: 'jim', behaviorSlotKey: 'mail' }));
   expect(patchOf(draft, 'a')).toMatchObject({ personaId: 'jim', behaviorSlotKey: 'mail' });
@@ -52,6 +79,6 @@ it.each(['30 7 * * *', '0 9 * * 1-5', '0 9 * * 0', '15 6 31 * *', '*/15 * * * *'
   expect(cronOf(rhythmOf(pattern)!)).toBe(pattern);
 });
 
-it.each(['0 9 * * 1,3', '0 9 1 1 *', '5 0 * * * *', '@daily', '', '0 9-17 * * *'])('leaves %s as a pattern of its own', pattern => {
+it.each(['*/45 * * * *', '0 */5 * * *', '*/40 * * * * *', '0 9 * * 1,3', '0 9 1 1 *', '5 0 * * * *', '@daily', '', '0 9-17 * * *'])('leaves %s as a pattern of its own', pattern => {
   expect(rhythmOf(pattern)).toBeUndefined();
 });

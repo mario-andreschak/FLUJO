@@ -1,11 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { Autocomplete, FormControlLabel, MenuItem, Stack, Switch, Typography } from '@mui/material';
 import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
 import { Field, Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { useAnswer } from '@/frontend/hooks/useAnswer';
 import { mcpService } from '@/frontend/services/mcp';
 import {
   mcpEventDelivery,
@@ -17,8 +16,6 @@ import {
 } from '@/shared/types/plannedExecution';
 import AppField from './AppField';
 
-type Offered = Awaited<ReturnType<typeof mcpService.listServerEvents>>;
-
 const FRESH = { eventName: '', arguments: {}, delivery: undefined };
 
 /** The chat's id, also from the whole address of the chat. */
@@ -26,6 +23,12 @@ export function chatIdOf(text: string): string {
   const typed = text.trim();
   if (!typed.includes('conversation=') || !URL.canParse(typed, 'http://localhost')) return typed;
   return new URL(typed, 'http://localhost').searchParams.get('conversation')?.trim() ?? typed;
+}
+
+async function eventsOf(app: string) {
+  const { error, ...offered } = await mcpService.listServerEvents(app);
+  if (error) throw new Error(error);
+  return offered;
 }
 
 interface AppEventStartProps {
@@ -37,15 +40,9 @@ interface AppEventStartProps {
 export default function AppEventStart({ config, onChange }: AppEventStartProps) {
   const { t } = useI18n();
   const { serverName } = config;
-  const [offered, setOffered] = useState<Offered>();
+  const offer = useAnswer(serverName || undefined, () => eventsOf(serverName));
+  const offered = offer.answer;
   const isMessages = mcpEventSource(config) === 'claude-channel';
-  useResetOnChange(serverName, () => setOffered(undefined));
-  useEffect(() => {
-    if (!serverName) return undefined;
-    let isShown = true;
-    void mcpService.listServerEvents(serverName).then(answer => { if (isShown) setOffered(answer); });
-    return () => { isShown = false; };
-  }, [serverName]);
 
   const event = offered?.events.find(({ name }) => name === config.eventName);
   const ways = event ? mcpEventDeliveryModes(event.delivery) : [];
@@ -54,14 +51,14 @@ export default function AppEventStart({ config, onChange }: AppEventStartProps) 
 
   return (
     <Stack useFlexGap spacing={1.5}>
-      <AppField app={serverName} onPick={app => onChange({ ...config, ...FRESH, serverName: app })} />
+      <AppField app={serverName} offer={offer} onPick={app => onChange({ ...config, ...FRESH, serverName: app })} />
       {isUnable && <Typography role="status" color="error">{t(isMessages ? 'automations.start.noMessages' : 'automations.start.noEvents')}</Typography>}
       {!isMessages && (
         <Autocomplete
           disabled={!serverName}
-          loading={!offered}
+          loading={!offered && !offer.isFailed}
           loadingText={t('common.loading')}
-          noOptionsText={t('ui.list.nothingFound')}
+          noOptionsText={t(offer.isFailed ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
           options={offered?.events.map(({ name }) => name) ?? []}
           value={config.eventName || null}
           onChange={(_event, picked) => onChange({

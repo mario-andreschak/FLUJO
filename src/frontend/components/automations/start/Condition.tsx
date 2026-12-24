@@ -1,12 +1,13 @@
 'use client';
 
-import { Autocomplete, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
+import { Autocomplete, FormControlLabel, Stack, Switch } from '@mui/material';
 import NumberField from '@/frontend/components/models/page/NumberField';
-import { Field, QuietButton } from '@/frontend/components/ui';
+import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { AutomationAiGate } from '@/shared/types/plannedExecution';
 import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
+import NotRead from './NotRead';
 import { useModelChoices } from './useModelChoices';
 
 const CHECKS_A_DAY = 500;
@@ -27,11 +28,11 @@ export default function Condition({ condition, onChange, flows }: ConditionProps
   const { t } = useI18n();
   const models = useModelChoices(condition !== null);
   const checkers: Checker[] = [
-    ...[...distinctModelNames(models.list ?? [])].map(([id, name]) => ({ kind: 'llm-gate' as const, id, name })),
+    ...[...distinctModelNames(models.answer ?? [])].map(([id, name]) => ({ kind: 'llm-gate' as const, id, name })),
     ...[...distinctFlowNames(flows)].map(([id, name]) => ({ kind: 'flow-gate' as const, id, name })),
   ];
   const checker = condition && checkers.find(({ kind, id }) => kind === condition.mode && id === checkerIdOf(condition));
-  const isGone = condition && checkerIdOf(condition) && !checker && (condition.mode === 'llm-gate' ? models.list : flows.length > 0);
+  const isGone = condition && checkerIdOf(condition) && !checker && (condition.mode === 'llm-gate' ? models.answer : flows.length > 0);
 
   return (
     <Stack useFlexGap spacing={1.5}>
@@ -55,7 +56,7 @@ export default function Condition({ condition, onChange, flows }: ConditionProps
             onChange={({ target }) => onChange({ ...condition, condition: target.value })}
           />
           <Autocomplete
-            loading={!models.list}
+            loading={!models.answer && !models.isFailed}
             noOptionsText={t('ui.list.nothingFound')}
             options={checkers}
             value={checker ?? null}
@@ -71,11 +72,7 @@ export default function Condition({ condition, onChange, flows }: ConditionProps
               <Field {...params} label={t('automations.start.checker')} error={isGone ? t('automations.start.checkerGone') : undefined} help={condition.mode === 'flow-gate' ? t('automations.start.checkerAgentHelp', AGENT_ANSWERS) : t('automations.start.checkerHelp')} />
             )}
           />
-          {models.isFailed && (
-            <Typography role="alert" variant="body2" color="error">
-              {t('models.error.description')} <QuietButton size="small" onClick={models.readAgain}>{t('common.tryAgain')}</QuietButton>
-            </Typography>
-          )}
+          {models.isFailed && !models.answer && <NotRead onAgain={models.readAgain}>{t('models.error.description')}</NotRead>}
           <NumberField
             label={t('automations.start.checksADay')}
             help={t('automations.start.checksADayHelp')}

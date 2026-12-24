@@ -1,3 +1,6 @@
+import isEqual from 'lodash/isEqual';
+import omit from 'lodash/omit';
+import pickBy from 'lodash/pickBy';
 import { v4 as uuid } from 'uuid';
 import type { PlannedExecutionInput, PlannedExecutionPatch } from '@/frontend/services/plannedExecutions';
 import {
@@ -119,12 +122,20 @@ export function missingIn({ trigger, condition, flowId }: AutomationDraft): Miss
   return condition?.condition.trim() ? 'checker' : 'condition';
 }
 
-export function inputOf({ condition, personaId, behaviorSlotKey, ...draft }: AutomationDraft, name: string): PlannedExecutionInput {
+/** What a copy does not take over as it is: what FLUJO gives each automation itself, and what the draft says in its own words. */
+const NOT_COPIED = [
+  'id', 'generationId', 'createdAt', 'updatedAt', 'startedBy', 'personaRetired', 'personaArchived',
+  'personaId', 'behaviorSlotKey', 'exclusive',
+] as const satisfies readonly (keyof PlannedExecution)[];
+
+/** A copy also has what the form does not show, such as asking before it uses tools, its folder, and being switched off. */
+export function inputOf({ condition, personaId, behaviorSlotKey, ...draft }: AutomationDraft, name: string, copied?: PlannedExecution): PlannedExecutionInput {
   return {
+    enabled: true,
+    ...(copied && omit(copied, NOT_COPIED)),
     ...draft,
     name,
     aiGate: condition,
-    enabled: true,
     ...(personaId ? { personaId, ...(behaviorSlotKey ? { behaviorSlotKey } : {}) } : {}),
   };
 }
@@ -132,4 +143,10 @@ export function inputOf({ condition, personaId, behaviorSlotKey, ...draft }: Aut
 /** Says also what is no longer there, because a change leaves out what it does not name. */
 export function patchOf({ condition, personaId, behaviorSlotKey, ...draft }: AutomationDraft, name: string): PlannedExecutionPatch {
   return { ...draft, name, aiGate: condition, personaId: personaId ?? null, behaviorSlotKey: (personaId && behaviorSlotKey) || null };
+}
+
+/** Only what the person changed, so what somebody else changed meanwhile stays. */
+export function changesOf(draft: AutomationDraft, name: string, before: PlannedExecution): PlannedExecutionPatch {
+  const known: Record<string, unknown> = patchOf(draftOf(before), before.name);
+  return pickBy(patchOf(draft, name), (value, key) => !isEqual(value, known[key]));
 }

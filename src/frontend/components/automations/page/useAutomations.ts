@@ -73,14 +73,19 @@ export function useAutomations() {
     }
   };
 
-  const change = async (id: string, changes: AutomationChanges) => {
+  /** One after another, so hundreds do not ask at the same time. */
+  const change = async (ids: readonly string[], changes: AutomationChanges) => {
     setRefused(undefined);
     setLoaded(shown => shown && {
       ...shown,
-      entries: shown.entries.map(entry => entry.execution.id === id ? { ...entry, execution: { ...entry.execution, ...changes } } : entry),
+      entries: shown.entries.map(entry => ids.includes(entry.execution.id) ? { ...entry, execution: { ...entry.execution, ...changes } } : entry),
     });
-    const answer = await write(() => plannedExecutionsService.update(id, changes));
-    if (!answer.success) setRefused(answer.error);
+    await write(async () => {
+      for (const id of ids) {
+        const answer = await plannedExecutionsService.update(id, changes);
+        if (!answer.success) setRefused(answer.error);
+      }
+    });
   };
 
   const setPaused = async (paused: boolean) => {

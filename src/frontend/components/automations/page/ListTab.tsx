@@ -5,6 +5,7 @@ import { Typography } from '@mui/material';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { ChosenBar, ListAndDetails, ListTools, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { whenText } from '@/frontend/utils/automationText';
@@ -22,7 +23,7 @@ export interface ListTabProps {
   at: number;
   names: PageNames;
   address: ReturnType<typeof useAutomationAddress>;
-  onChange: (id: string, changes: AutomationChanges) => void;
+  onChange: (ids: readonly string[], changes: AutomationChanges) => void;
   onDelete: (ids: readonly string[]) => void;
   onRecentlyDeleted: () => void;
   onRan: () => void;
@@ -70,7 +71,12 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
   const folders = useMemo(() => collectFolders([...entries], folderOf), [entries]);
 
   const wanted = entries.find(({ execution }) => execution.id === address.openId);
-  const open = wanted ?? sections[0]?.entries[0];
+  /** Beside the list until the person chooses one. It stays the same one, wherever the next answer puts it in the list. */
+  const [suggestedId, setSuggestedId] = useState<string>();
+  const suggested = entries.find(({ execution }) => execution.id === suggestedId) ?? sections[0]?.entries[0];
+  if (suggested?.execution.id !== suggestedId) setSuggestedId(suggested?.execution.id);
+  useResetOnChange(`${view}:${search}`, () => setSuggestedId(undefined));
+  const open = wanted ?? suggested;
   const openId = open?.execution.id;
   const select = (id: string) => {
     if (!chosen) return address.open(id);
@@ -109,10 +115,14 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
             onSelect={select}
           />
           {chosen && (
-            <ChosenBar count={chosen.size} onDone={() => setChosen(undefined)}>
+            <ChosenBar
+              count={chosen.size}
+              onAll={() => setChosen(new Set(sections.flatMap(section => section.entries.map(({ execution }) => execution.id))))}
+              onDone={() => setChosen(undefined)}
+            >
               <ForChosen
                 folders={folders}
-                onChange={changes => chosen.forEach(id => onChange(id, changes))}
+                onChange={changes => onChange([...chosen], changes)}
                 onDelete={() => { onDelete([...chosen]); setChosen(undefined); }}
               />
             </ChosenBar>
@@ -129,15 +139,15 @@ export default function ListTab({ entries, at, names, address, onChange, onDelet
             <AutomationMenu
               execution={open.execution}
               folders={folders}
-              onChange={changes => onChange(openId, changes)}
+              onChange={changes => onChange([openId], changes)}
               onDuplicate={() => address.add(openId)}
               onShowOnMap={() => address.showOnMap(openId)}
               onDelete={() => onDelete([openId])}
             />
           )}
           onEdit={() => address.edit(openId)}
-          onSwitch={enabled => onChange(openId, { enabled })}
-          onTakeOver={() => onChange(openId, { enabled: open.execution.enabled })}
+          onSwitch={enabled => onChange([openId], { enabled })}
+          onTakeOver={() => onChange([openId], { enabled: open.execution.enabled })}
           onRan={onRan}
         />
       )}

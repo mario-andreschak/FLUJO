@@ -17,7 +17,8 @@ import { newStart, START_TYPES } from './automationDraft';
 interface WhenPartProps {
   trigger: TriggerConfig;
   onChange: (trigger: TriggerConfig) => void;
-  flows: readonly Flow[];
+  /** Missing until they are read. */
+  flows?: readonly Flow[];
   automationId: string;
   isSaved: boolean;
 }

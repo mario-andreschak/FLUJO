@@ -10,6 +10,7 @@ import type { Flow } from '@/frontend/types/flow/flow';
 import type { FlowEventTriggerConfig } from '@/shared/types/plannedExecution';
 import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import { buildTopicEmitterIndex } from '@/shared/utils/signalTopics';
+import NotRead from './NotRead';
 import { useOtherAutomations } from './useOtherAutomations';
 
 type Watched = 'flowId' | 'executionId' | 'topic';
@@ -19,13 +20,16 @@ const CHAIN_LIMIT = 100;
 
 const EMPTY: Record<Watched, FlowEventTriggerConfig['source']> = { flowId: { flowId: '' }, executionId: { executionId: '' }, topic: { topic: '' } };
 
+const NO_FLOWS: readonly Flow[] = [];
+
 const watchedOf = ({ source }: FlowEventTriggerConfig): Watched =>
   source.topic !== undefined ? 'topic' : source.executionId !== undefined ? 'executionId' : 'flowId';
 
 interface AgentStartProps {
   config: FlowEventTriggerConfig;
   onChange: (config: FlowEventTriggerConfig) => void;
-  flows: readonly Flow[];
+  /** Missing until they are read. */
+  flows?: readonly Flow[];
   /** The automation being changed: it cannot wait for itself. */
   currentExecutionId?: string;
 }
@@ -67,9 +71,9 @@ function SignalField({ topic, flows, others, onPick }: {
 }
 
 /** Which other agent, automation or signal to wait for. */
-export default function AgentStart({ config, onChange, flows, currentExecutionId }: AgentStartProps) {
+export default function AgentStart({ config, onChange, flows = NO_FLOWS, currentExecutionId }: AgentStartProps) {
   const { t } = useI18n();
-  const others = useOtherAutomations(currentExecutionId);
+  const { others, isLoading, isFailed, readAgain } = useOtherAutomations(currentExecutionId);
   const watched = watchedOf(config);
   const { source, on = [] } = config;
   const agents = useMemo(() => {
@@ -77,7 +81,9 @@ export default function AgentStart({ config, onChange, flows, currentExecutionId
     return [...names].map(([id, name]) => ({ id, name }));
   }, [flows]);
   const choices = watched === 'executionId' ? others.map(({ execution: { id, name } }) => ({ id, name })) : agents;
-  const chosenId = watched === 'executionId' ? source.executionId : source.flowId;
+  const chosen = watched === 'executionId'
+    ? choices.find(({ id }) => id === source.executionId)
+    : choices.find(({ id }) => id === source.flowId) ?? agents.find(({ name }) => name === source.flowName);
 
   return (
     <Stack useFlexGap spacing={1.5}>
@@ -92,15 +98,18 @@ export default function AgentStart({ config, onChange, flows, currentExecutionId
         <>
           <Autocomplete
             key={watched}
-            noOptionsText={t('ui.list.nothingFound')}
+            loading={watched === 'executionId' ? isLoading : flows === NO_FLOWS}
+            loadingText={t('common.loading')}
+            noOptionsText={t(watched === 'executionId' && isFailed ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
             options={choices}
-            value={choices.find(({ id }) => id === chosenId) ?? null}
+            value={chosen ?? null}
             getOptionKey={({ id }) => id}
             getOptionLabel={({ name }) => name}
             isOptionEqualToValue={(option, value) => option.id === value.id}
             onChange={(_event, picked) => onChange({ ...config, source: { [watched]: picked?.id ?? '' } })}
             renderInput={params => <Field {...params} label={t(watched === 'executionId' ? 'automations.start.otherAutomation' : 'automations.start.otherAgent')} />}
           />
+          {watched === 'executionId' && isFailed && <NotRead onAgain={readAgain}>{t('automations.page.notRead')}</NotRead>}
           <div role="group" aria-label={t('automations.start.ends')}>
             <FormLabel component="p" sx={{ m: 0, color: 'text.primary', fontWeight: 570 }}>{t('automations.start.ends')}</FormLabel>
             <FormGroup row>

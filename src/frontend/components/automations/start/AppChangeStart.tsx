@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Autocomplete, Box, Stack, Typography } from '@mui/material';
 import SchemaParamsForm from '@/frontend/components/shared/SchemaParamsForm';
 import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { useAnswer } from '@/frontend/hooks/useAnswer';
 import { mcpService } from '@/frontend/services/mcp';
 import type { McpPollTriggerConfig } from '@/shared/types/plannedExecution';
 import { intervalMsToCron } from '@/utils/shared/cron';
@@ -51,29 +51,28 @@ function TryNow({ config }: { config: McpPollTriggerConfig }) {
   );
 }
 
+async function toolsOf(app: string): Promise<Tool[]> {
+  const { tools, error } = await mcpService.listServerTools(app) as { tools: Tool[]; error?: string };
+  if (error) throw new Error(error);
+  return tools;
+}
+
 /** Asks a tool of an app again and again and starts when it answers something new. */
 export default function AppChangeStart({ config, onChange }: AppChangeStartProps) {
   const { t } = useI18n();
   const { serverName, toolName } = config;
-  const [tools, setTools] = useState<Tool[]>();
-  useResetOnChange(serverName, () => setTools(undefined));
-  useEffect(() => {
-    if (!serverName) return undefined;
-    let isShown = true;
-    const keep = (found: Tool[] | undefined) => { if (isShown) setTools(found ?? []); };
-    void mcpService.listServerTools(serverName).then(({ tools: found }: { tools: Tool[] }) => keep(found), () => keep([]));
-    return () => { isShown = false; };
-  }, [serverName]);
+  const offer = useAnswer(serverName || undefined, () => toolsOf(serverName));
+  const tools = offer.answer;
   const tool = tools?.find(({ name }) => name === toolName);
 
   return (
     <Stack spacing={1.5}>
-      <AppField app={serverName} onPick={app => onChange({ ...config, serverName: app, toolName: '', args: {} })} />
+      <AppField app={serverName} offer={offer} onPick={app => onChange({ ...config, serverName: app, toolName: '', args: {} })} />
       <Autocomplete
         disabled={!serverName}
-        loading={!tools}
+        loading={!tools && !offer.isFailed}
         loadingText={t('common.loading')}
-        noOptionsText={t('ui.list.nothingFound')}
+        noOptionsText={t(offer.isFailed ? 'automations.plan.notRead' : 'ui.list.nothingFound')}
         options={tools?.map(({ name }) => name) ?? []}
         value={toolName || null}
         onChange={(_event, picked) => onChange({ ...config, toolName: picked ?? '', args: {} })}

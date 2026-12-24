@@ -25,6 +25,16 @@ export type Rhythm =
   | { every: 'week'; on: number; at: string }
   | { every: 'month'; on: number; at: string };
 
+/** How many of them fit into the next larger unit. A pattern starts anew with each of those, so only these steps keep the same distance. */
+const ROUND = { seconds: 60, minutes: 60, hours: 24 } as const;
+
+export const evenSteps = (every: keyof typeof ROUND): number[] =>
+  Array.from({ length: ROUND[every] - 1 }, (_, index) => index + 1).filter(count => ROUND[every] % count === 0);
+
+function stepOf(every: keyof typeof ROUND, count: string): Rhythm | undefined {
+  return evenSteps(every).includes(Number(count)) ? { every, count: Number(count) } : undefined;
+}
+
 const AT = String.raw`(\d{1,2}) (\d{1,2})`;
 
 export function rhythmOf(cron: string): Rhythm | undefined {
@@ -33,10 +43,10 @@ export function rhythmOf(cron: string): Rhythm | undefined {
   const time = ([, minute, hour]: RegExpExecArray) => `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
   let found: RegExpExecArray | null;
   if (match(String.raw`(?:0 )?\* \* \* \* \*`)) return { every: 'minutes', count: 1 };
-  if ((found = match(String.raw`\*/(\d+) \* \* \* \* \*`))) return { every: 'seconds', count: Number(found[1]) };
-  if ((found = match(String.raw`\*/(\d+) \* \* \* \*`))) return { every: 'minutes', count: Number(found[1]) };
+  if ((found = match(String.raw`\*/(\d+) \* \* \* \* \*`))) return stepOf('seconds', found[1]);
+  if ((found = match(String.raw`\*/(\d+) \* \* \* \*`))) return stepOf('minutes', found[1]);
   if (match(String.raw`0 \* \* \* \*`)) return { every: 'hours', count: 1 };
-  if ((found = match(String.raw`0 \*/(\d+) \* \* \*`))) return { every: 'hours', count: Number(found[1]) };
+  if ((found = match(String.raw`0 \*/(\d+) \* \* \*`))) return stepOf('hours', found[1]);
   if ((found = match(String.raw`${AT} \* \* \*`))) return { every: 'day', at: time(found) };
   if ((found = match(String.raw`${AT} \* \* 1-5`))) return { every: 'weekday', at: time(found) };
   if ((found = match(String.raw`${AT} \* \* ([0-7])`))) return { every: 'week', on: Number(found[3]) % 7, at: time(found) };

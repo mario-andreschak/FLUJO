@@ -43,7 +43,8 @@ export default function AutomationRow({ execution, sentence, shown, href, isOpen
     <li data-automation-id={execution.id}>
       <ItemRow
         roomy
-        href={href}
+        href={isChosen === undefined ? href : undefined}
+        checked={isChosen}
         onSelect={onSelect}
         selected={isChosen ?? isOpen}
         leading={isChosen === undefined ? (
@@ -51,7 +52,7 @@ export default function AutomationRow({ execution, sentence, shown, href, isOpen
             <Icon fontSize="small" />
           </Box>
         ) : (
-          <Checkbox checked={isChosen} tabIndex={-1} slotProps={{ input: { 'aria-label': execution.name } }} sx={{ p: 0.75 }} />
+          <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />
         )}
         primary={(
           <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>

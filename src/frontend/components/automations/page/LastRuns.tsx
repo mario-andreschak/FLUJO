@@ -61,7 +61,12 @@ export default function LastRuns({ execution, lastRunId, at, names, onRunAgain }
 
   const read = useCallback(() => plannedExecutionsService.loadRuns(id).then(answer => {
     setIsFailed(!answer);
-    if (answer) setRuns({ shown: answer.runs.toReversed(), older: answer.older });
+    if (!answer) return;
+    const newest = answer.runs.toReversed();
+    setRuns(before => {
+      const known = before?.shown.findIndex(({ runId }) => runId === newest.at(-1)?.runId) ?? -1;
+      return before && known >= 0 ? { shown: [...newest, ...before.shown.slice(known + 1)], older: before.older } : { shown: newest, older: answer.older };
+    });
   }), [id]);
   useEffect(() => { void read(); }, [read, lastRunId]);
 

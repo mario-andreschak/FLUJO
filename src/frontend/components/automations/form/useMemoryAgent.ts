@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { useAnswer } from '@/frontend/hooks/useAnswer';
 import { personasService } from '@/frontend/services/personas';
 import type { PersonaComposition } from '@/shared/types/enduringAgent';
 
@@ -34,18 +33,6 @@ export interface MemoryAgentSkills {
 
 /** What an agent with memory can be asked to do. */
 export function useMemoryAgent(id: string | undefined): MemoryAgentSkills {
-  const [skills, setSkills] = useState<Skill[]>();
-  const [isFailed, setIsFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useResetOnChange(id, () => { setSkills(undefined); setIsFailed(false); });
-  useEffect(() => {
-    if (!id) return undefined;
-    let isShown = true;
-    personasService.getComposition(id).then(
-      composition => { if (isShown) { setSkills(skillsOf(composition)); setIsFailed(false); } },
-      () => { if (isShown) setIsFailed(true); },
-    );
-    return () => { isShown = false; };
-  }, [id, attempt]);
-  return { skills, isFailed, readAgain: () => setAttempt(attempt + 1) };
+  const { answer, isFailed, readAgain } = useAnswer(id, async () => skillsOf(await personasService.getComposition(id!)));
+  return { skills: answer, isFailed: isFailed && !answer, readAgain };
 }

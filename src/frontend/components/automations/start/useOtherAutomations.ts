@@ -1,14 +1,10 @@
-import { useEffect, useState } from 'react';
-import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
+import { useMemo } from 'react';
+import { useAnswer } from '@/frontend/hooks/useAnswer';
+import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 
-export function useOtherAutomations(currentId?: string): PlannedExecutionListEntry[] {
-  const [entries, setEntries] = useState<PlannedExecutionListEntry[]>([]);
-  useEffect(() => {
-    let isShown = true;
-    void plannedExecutionsService.list().then(({ executions }) => {
-      if (isShown) setEntries(executions.filter(({ execution }) => execution.id !== currentId));
-    });
-    return () => { isShown = false; };
-  }, [currentId]);
-  return entries;
+/** Every automation but the one that is being changed. */
+export function useOtherAutomations(currentId?: string) {
+  const { answer, isFailed, readAgain } = useAnswer('automations', () => plannedExecutionsService.list({ throwOnError: true }));
+  const others = useMemo(() => answer?.executions.filter(({ execution }) => execution.id !== currentId) ?? [], [answer, currentId]);
+  return { others, isLoading: !answer && !isFailed, isFailed: isFailed && !answer, readAgain };
 }

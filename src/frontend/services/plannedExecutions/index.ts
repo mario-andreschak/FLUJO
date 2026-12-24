@@ -108,18 +108,21 @@ class PlannedExecutionsService {
 
   async create(
     input: PlannedExecutionInput
-  ): Promise<{ success: boolean; execution?: PlannedExecution; error?: string }> {
+  ): Promise<{ success: boolean; execution?: PlannedExecution; error?: string; /** One with this id is saved already. */ exists?: boolean }> {
     try {
-      const response = await fetch('/api/planned-executions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
+      return await withRequestDeadline(async (signal) => {
+        const response = await fetch('/api/planned-executions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+          signal,
+        });
+        const body = await response.json();
+        if (!response.ok) {
+          return { success: false, exists: response.status === 409, error: body?.error || `HTTP ${response.status}` };
+        }
+        return { success: true, execution: body.execution };
       });
-      const body = await response.json();
-      if (!response.ok) {
-        return { success: false, error: body?.error || `HTTP ${response.status}` };
-      }
-      return { success: true, execution: body.execution };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
     }
@@ -130,16 +133,19 @@ class PlannedExecutionsService {
     patch: PlannedExecutionPatch
   ): Promise<{ success: boolean; execution?: PlannedExecution; error?: string }> {
     try {
-      const response = await fetch(`/api/planned-executions/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
+      return await withRequestDeadline(async (signal) => {
+        const response = await fetch(`/api/planned-executions/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+          signal,
+        });
+        const body = await response.json();
+        if (!response.ok) {
+          return { success: false, error: body?.error || `HTTP ${response.status}` };
+        }
+        return { success: true, execution: body.execution };
       });
-      const body = await response.json();
-      if (!response.ok) {
-        return { success: false, error: body?.error || `HTTP ${response.status}` };
-      }
-      return { success: true, execution: body.execution };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
     }

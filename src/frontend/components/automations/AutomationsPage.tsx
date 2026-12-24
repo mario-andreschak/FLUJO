@@ -35,7 +35,7 @@ export default function AutomationsPage() {
   const { t, tp } = i18n;
   const address = useAutomationAddress();
   const { entries, paused, at, timezone, isStale, load, write, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
-  const { flows, withMemory, names } = useAutomationNames(entries, timezone);
+  const { agents, names } = useAutomationNames(entries, timezone);
   const hasTeams = useFactoryConfigured();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
@@ -50,12 +50,13 @@ export default function AutomationsPage() {
     if (editId) {
       if (resumed?.id === editId) return resumed;
       const execution = find(editId);
-      return execution && { id: editId, isSaved: true, draft: draftOf(execution) };
+      return execution && { id: editId, isSaved: true, source: execution, draft: draftOf(execution) };
     }
     if (!isAdding || !entries) return undefined;
     if (resumed && !resumed.isSaved) return resumed;
     const source = find(sourceId);
-    return { id: newId, isSaved: false, draft: source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf(undefined, ownZoneIfNot(timezone)) };
+    const draft = source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf(undefined, ownZoneIfNot(timezone));
+    return { id: newId, isSaved: false, source, draft };
   };
   const work = workOf();
   const whenOf = useCallback((id: string) => {
@@ -71,7 +72,7 @@ export default function AutomationsPage() {
     else address.add();
   };
   const remove = (ids: readonly string[]) => {
-    if (openId && ids.includes(openId)) address.closeDetails();
+    if (openId && ids.includes(openId)) address.leaveDetails();
     void deletion.remove(entries?.filter(({ execution }) => ids.includes(execution.id)) ?? []);
   };
   const saved = (id: string) => {
@@ -106,7 +107,7 @@ export default function AutomationsPage() {
         at={at}
         names={names}
         address={address}
-        onChange={(id, changes) => void change(id, changes)}
+        onChange={(ids, changes) => void change(ids, changes)}
         onDelete={remove}
         onRecentlyDeleted={() => setIsTrashOpen(true)}
         onRan={() => void load()}
@@ -166,8 +167,7 @@ export default function AutomationsPage() {
       </Box>
       <AutomationSheet
         work={work}
-        flows={flows}
-        withMemory={withMemory}
+        agents={agents}
         write={write}
         onLeft={leave}
         onSaved={saved}

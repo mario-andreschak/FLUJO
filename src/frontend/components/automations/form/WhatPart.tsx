@@ -2,11 +2,13 @@
 
 import { useMemo } from 'react';
 import { Autocomplete, MenuItem, Stack, Typography } from '@mui/material';
-import { Field, QuietButton } from '@/frontend/components/ui';
+import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { Persona } from '@/shared/types/enduringAgent';
 import { distinctFlowNames } from '@/utils/shared/distinctNames';
+import type { Agents } from '../page/useAutomationNames';
+import NotRead from '../start/NotRead';
 import type { AutomationDraft } from './automationDraft';
 import type { MemoryAgentSkills, Skill } from './useMemoryAgent';
 
@@ -19,11 +21,13 @@ export interface AgentChoice {
 
 const isReady = ({ provisioningState, lifecycleState }: Persona) => provisioningState === 'ready' && lifecycleState !== 'disabled';
 
-/** Every agent a person can choose, those with memory last. */
+const byName = (a: AgentChoice, b: AgentChoice) => a.name.localeCompare(b.name);
+
+/** Every agent a person can choose, by name, those with memory last. */
 export function useAgentChoices(flows: readonly Flow[], withMemory: readonly Persona[]): AgentChoice[] {
   return useMemo(() => [
-    ...[...distinctFlowNames(flows)].map(([id, name]) => ({ id, name, hasMemory: false, isReady: true })),
-    ...withMemory.map(persona => ({ id: persona.id, name: persona.name, hasMemory: true, isReady: isReady(persona) })),
+    ...[...distinctFlowNames(flows)].map(([id, name]) => ({ id, name, hasMemory: false, isReady: true })).sort(byName),
+    ...withMemory.map(persona => ({ id: persona.id, name: persona.name, hasMemory: true, isReady: isReady(persona) })).sort(byName),
   ], [flows, withMemory]);
 }
 
@@ -31,20 +35,28 @@ interface WhatPartProps {
   draft: AutomationDraft;
   onChange: (changes: Partial<AutomationDraft>) => void;
   choices: readonly AgentChoice[];
-  isLoading: boolean;
+  agents: Agents;
   /** What the chosen agent with memory can do. */
   memoryAgent: MemoryAgentSkills;
+  /** The person wants to save, and there is no agent that can take on work. */
+  isMissing: boolean;
 }
 
 /** Which agent, for what, and the message it gets each time. */
-export default function WhatPart({ draft, onChange, choices, isLoading, memoryAgent }: WhatPartProps) {
+export default function WhatPart({ draft, onChange, choices, agents, memoryAgent, isMissing }: WhatPartProps) {
   const { t } = useI18n();
   const { personaId, behaviorSlotKey, flowId, prompt } = draft;
   const { skills, isFailed, readAgain } = memoryAgent;
   const chosen = choices.find(({ id, hasMemory }) => hasMemory ? id === personaId : !personaId && id === flowId);
   const skill = skills?.find(({ key }) => key === behaviorSlotKey);
-  const isGone = !isLoading && Boolean(personaId ?? flowId) && !chosen;
+  const isRead = Boolean(personaId ? agents.withMemory : agents.flows);
+  const isGone = isRead && Boolean(personaId ?? flowId) && !chosen;
   const isUnready = chosen && (!chosen.isReady || (skills && !skill?.isReady));
+  const problem = () => {
+    if (isGone) return t('automations.form.agentGone');
+    if (isUnready) return t('automations.form.agentNotReady');
+    return isMissing ? t('automations.form.missing.agent') : undefined;
+  };
 
   const skillName = ({ name }: Skill) => name ?? t('automations.form.mainWork');
 
@@ -52,9 +64,9 @@ export default function WhatPart({ draft, onChange, choices, isLoading, memoryAg
     <Stack spacing={1.5}>
       <Typography component="h3" variant="h2">{t('automations.form.what')}</Typography>
       <Autocomplete
-        loading={isLoading}
+        loading={!agents.flows && !agents.isFailed}
         loadingText={t('common.loading')}
-        noOptionsText={t('ui.list.nothingFound')}
+        noOptionsText={t(agents.flows ? 'ui.list.nothingFound' : 'automations.plan.notRead')}
         options={choices}
         value={chosen ?? null}
         groupBy={choices.some(({ hasMemory }) => hasMemory) ? ({ hasMemory }) => t(hasMemory ? 'automations.form.withMemory' : 'automations.form.agents') : undefined}
@@ -71,15 +83,12 @@ export default function WhatPart({ draft, onChange, choices, isLoading, memoryAg
           <Field
             {...params}
             label={t('automations.form.agent')}
-            error={isGone ? t('automations.form.agentGone') : isUnready ? t('automations.form.agentNotReady') : undefined}
+            error={problem()}
           />
         )}
       />
-      {isFailed && (
-        <Typography role="alert" variant="body2" color="error">
-          {t('automations.form.skillsNotRead')} <QuietButton size="small" onClick={readAgain}>{t('common.tryAgain')}</QuietButton>
-        </Typography>
-      )}
+      {agents.isFailed && !isRead && <NotRead onAgain={agents.readAgain}>{t('automations.form.agentsNotRead')}</NotRead>}
+      {isFailed && <NotRead onAgain={readAgain}>{t('automations.form.skillsNotRead')}</NotRead>}
       {skills && skills.length > 1 && (
         <Field
           select

@@ -75,6 +75,24 @@ test('old addresses lead to the same places, and Back leads to the list', async 
   await expect(rows(page).first()).toBeVisible();
 });
 
+test('Back and Delete stay on the page after a change of the tab', async ({ page }) => {
+  await closeNotice(page);
+  await open(page);
+  await rows(page).filter({ hasText: 'Weekly report' }).click();
+  await page.getByRole('tab', { name: 'Day' }).click();
+  await page.getByRole('button', { name: /Morning news/ }).first().click();
+  await expect(page).toHaveURL(/\?automation=news$/);
+  await page.goBack();
+  await expect(page.getByRole('tab', { name: 'Day', selected: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'List' }).click();
+  await page.getByRole('button', { name: 'More for Weekly report' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
+  await expect(page.getByText(/no longer exists/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(rows(page).filter({ hasText: 'Weekly report' })).toHaveCount(1);
+});
+
 test('a sheet that is closed too early brings everything back', async ({ page }) => {
   await closeNotice(page);
   await open(page, `${PAGE}?add=1`);

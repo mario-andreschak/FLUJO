@@ -460,6 +460,7 @@ export type AutomationReason =
   | { kind: 'chain-limit'; limit: number }
   | { kind: 'person-may-not' }
   | { kind: 'agent-gone' }
+  | { kind: 'had-to-ask' }
   | { kind: 'ai-signed-out'; modelId?: string }
   | { kind: 'ai-limit'; modelId?: string }
   | { kind: 'app-off'; app: string }

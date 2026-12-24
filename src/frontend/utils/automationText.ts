@@ -160,6 +160,16 @@ function appChangeText({ from = '', found = 'change' }: RunCause, count: number,
   return found === 'new-entries' ? tp('automations.cause.new-entries', count, { app }) : t(`automations.cause.${found}`, { app });
 }
 
+export type AppProblem = 'app-off' | 'app-signed-out' | 'app-silent';
+
+/** Why an app cannot be asked, with the way to the app. */
+export function appReason(problem: AppProblem, id: string, app: string, t: Words['t']): { text: string; fix: Required<Fix> } {
+  return {
+    text: t(`automations.reason.${problem}`, { app }),
+    fix: { label: t('automations.fix.app', { app }), href: magicLinkPath({ kind: 'mcp-server', id }) },
+  };
+}
+
 /** Why a run did not happen or an automation cannot start, and where that is solved. */
 export function reasonOf(reason: AutomationReason, { t, tp }: Pick<Words, 't' | 'tp'>, names: AutomationNames): Reason {
   const change: Fix = { label: t('automations.fix.edit') };
@@ -171,10 +181,7 @@ export function reasonOf(reason: AutomationReason, { t, tp }: Pick<Words, 't' | 
         : reason.kind === 'ai-limit' ? { label: t('automations.fix.usage'), href: '/statistics' } : { label: t('automations.fix.ai'), href: '/models' },
     };
     case 'app-off':
-    case 'app-signed-out': {
-      const app = names.app(reason.app);
-      return { text: t(`automations.reason.${reason.kind}`, { app }), fix: { label: t('automations.fix.app', { app }), href: magicLinkPath({ kind: 'mcp-server', id: reason.app }) } };
-    }
+    case 'app-signed-out': return appReason(reason.kind, reason.app, names.app(reason.app), t);
     case 'agent-gone': return { text: t('automations.reason.agent-gone'), fix: { label: t('automations.fix.agent') } };
     case 'condition-not-met': {
       const text = t('automations.reason.condition-not-met');
@@ -191,11 +198,6 @@ export function reasonOf(reason: AutomationReason, { t, tp }: Pick<Words, 't' | 
 
 /** The best a page can say when FLUJO kept no reason; the saved text stands behind "Details". */
 export function unknownProblemOf(trigger: TriggerConfig, { t }: Pick<Words, 't'>, names: AutomationNames): Reason {
-  const app = 'serverName' in trigger ? names.app(trigger.serverName) : '';
-  return {
-    text: t(`automations.reason.unknown.${trigger.type}`, { app }),
-    fix: app && 'serverName' in trigger
-      ? { label: t('automations.fix.app', { app }), href: magicLinkPath({ kind: 'mcp-server', id: trigger.serverName }) }
-      : { label: t('automations.fix.edit') },
-  };
+  if ('serverName' in trigger) return appReason('app-silent', trigger.serverName, names.app(trigger.serverName), t);
+  return { text: t(`automations.reason.unknown.${trigger.type}`), fix: { label: t('automations.fix.edit') } };
 }

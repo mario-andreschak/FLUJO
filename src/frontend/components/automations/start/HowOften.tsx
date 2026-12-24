@@ -2,23 +2,21 @@
 
 import { useState } from 'react';
 import { Autocomplete, Checkbox, FormControlLabel, MenuItem, Stack, Typography } from '@mui/material';
-import NumberField from '@/frontend/components/models/page/NumberField';
 import { Field, Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { plannedExecutionsService, type SchedulePreviewResult } from '@/frontend/services/plannedExecutions';
 import { dayAndTime, weekdayName } from '@/frontend/utils/automationText';
-import { cronOf, rhythmOf, type Rhythm } from '@/utils/shared/cron';
+import { cronOf, evenSteps, rhythmOf, type Rhythm } from '@/utils/shared/cron';
 
 const HOW_OFTEN = ['day', 'weekday', 'week', 'month', 'hours', 'minutes', 'seconds', 'pattern'] as const;
 type HowOftenKind = typeof HOW_OFTEN[number];
 
-const LAST = { seconds: 59, minutes: 59, hours: 23 } as const;
 const MONDAY_FIRST = [1, 2, 3, 4, 5, 6, 0];
 const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, index) => index + 1);
 const TYPING_MS = 300;
 
-const isCounted = (kind: HowOftenKind): kind is keyof typeof LAST => kind in LAST;
+const isCounted = (kind: HowOftenKind) => kind === 'hours' || kind === 'minutes' || kind === 'seconds';
 
 /** The same time of day in another rhythm. */
 function changedTo(kind: Exclude<HowOftenKind, 'pattern'>, before: Rhythm | undefined): Rhythm {
@@ -85,15 +83,9 @@ export default function HowOften({ cron, timezone, onChange, catchUp, onCatchUpC
           {HOW_OFTEN.map(item => <MenuItem key={item} value={item}>{t(`automations.start.every.${item}`)}</MenuItem>)}
         </Field>
         {rhythm && 'count' in rhythm && (
-          <NumberField
-            key={rhythm.every}
-            label={t(`automations.start.count.${rhythm.every}`)}
-            value={rhythm.count}
-            min={1}
-            max={LAST[rhythm.every]}
-            wrong={t('automations.start.countWrong', { last: LAST[rhythm.every] })}
-            onNumber={count => { if (count !== null) put({ every: rhythm.every, count: Math.floor(count) }); }}
-          />
+          <Field select label={t(`automations.start.count.${rhythm.every}`)} value={rhythm.count} onChange={event => put({ every: rhythm.every, count: Number(event.target.value) })}>
+            {evenSteps(rhythm.every).map(count => <MenuItem key={count} value={count}>{count}</MenuItem>)}
+          </Field>
         )}
         {rhythm?.every === 'week' && (
           <Field select label={t('automations.start.weekday')} value={rhythm.on} onChange={event => put({ ...rhythm, on: Number(event.target.value) })}>

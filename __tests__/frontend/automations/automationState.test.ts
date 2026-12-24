@@ -20,7 +20,7 @@ describe('what the list says about an automation', () => {
   it('shows a failed run with its reason and the way to the solution, and what a program said apart from it', () => {
     const lastRun = run('1', { status: 'error', error: 'HTTP 401 invalid_grant', reason: { kind: 'ai-signed-out', modelId: 'm1' }, finishedAt: minutesAgo(20) });
     expect(stateOf('a', {}, { lastRun })).toEqual({
-      state: 'failed', text: 'Failed 20 minutes ago', detail: 'The AI model is signed out', fix: { label: 'Open the AI model', href: '/models?edit=m1' }, technical: 'HTTP 401 invalid_grant',
+      state: 'failed', text: 'Failed 20 minutes ago', detail: 'The AI model does not accept the sign-in or the key', fix: { label: 'Open the AI model', href: '/models?edit=m1' }, technical: 'HTTP 401 invalid_grant',
     });
   });
 
@@ -34,6 +34,29 @@ describe('what the list says about an automation', () => {
     expect(stateOf('a', {}, { status: { lastTriggerError: 'x', startProblem: { kind: 'reconnecting' } } })).toEqual({ text: 'Connecting again' });
     expect(stateOf('a', { enabled: false }, { status: { lastTriggerError: 'x' } })).toEqual({ text: 'Switched off' });
     expect(stateOf('a', {}, { status: { armed: false, notArmedReason: 'paused' } })).toMatchObject({ state: 'paused' });
+  });
+
+  it.each([
+    ['paused', {}, { status: { armed: false, notArmedReason: 'paused' as const } }],
+    ['switched off', { enabled: false }, {}],
+    ['held back', {}, { status: { blockedByExclusive: true } }],
+    ['working', {}, { status: { running: true } }],
+    ['unable to start', {}, { status: { lastTriggerError: 'x' } }],
+    ['failed', {}, { lastRun: run('1', { status: 'error' }) }],
+    ['asking', {}, { lastRun: run('1', { status: 'needs_approval' }) }],
+    ['without its agent', {}, { missing: 'agent' as const }],
+  ])('says how many starts wait and since when while it is %s', (_name, more, facts: Parameters<typeof entry>[2] = {}) => {
+    const { detail } = stateOf('a', more, { ...facts, status: { ...facts.status, waitingStarts: 7, oldestWaitingAt: minutesAgo(24 * 60) } });
+    expect(detail).toMatch(/7 starts waiting since yesterday /);
+  });
+
+  it('leads to the chat where it waits for an answer, and says so when nobody could answer', () => {
+    const asked = { status: 'needs_approval' as const, conversationId: 'c1' };
+    expect(stateOf('a', {}, { lastRun: run('1', asked) })).toMatchObject({ state: 'needs-you', fix: { label: 'Open the chat', href: '/chat?conversation=c1' } });
+    expect(stateOf('a', { enabled: false }, { lastRun: run('1', asked) }).detail).toBe('Last: waits for your answer, 3 hours ago');
+    const ended = stateOf('a', {}, { lastRun: run('1', { ...asked, reason: { kind: 'had-to-ask' } }) });
+    expect(ended).toMatchObject({ state: 'failed', text: 'Failed 3 hours ago', detail: expect.stringMatching(/nobody can answer/) });
+    expect(ended.fix).toBeUndefined();
   });
 
   it('asks for another agent when its agent was deleted', () => {
