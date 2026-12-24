@@ -167,7 +167,9 @@ function failed(goal: ChatGoal, failure: { retryable: boolean; message: string; 
   const failedRounds = goal.failedRounds + 1;
   if (!failure.retryable) return paused({ ...goal, failedRounds }, 'error', failure.message, now);
   const backoff = Math.min(GOAL_RETRY_MAX_MS, GOAL_RETRY_BASE_MS * 2 ** (failedRounds - 1));
-  return { ...goal, failedRounds, retryAt: failure.retryAfterAt ?? now + backoff };
+  // The time a provider names is followed; when it fails again right after that wait, the growing pause is the shortest one.
+  const named = failure.retryAfterAt;
+  return { ...goal, failedRounds, retryAt: named === undefined ? now + backoff : failedRounds === 1 ? named : Math.max(named, now + backoff) };
 }
 
 /**

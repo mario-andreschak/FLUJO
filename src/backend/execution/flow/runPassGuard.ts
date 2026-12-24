@@ -1,10 +1,12 @@
-// The run-level limit: stops loops that make no progress, never long tool work, and lands calmly.
+// The run-level limit: ends a real circle calmly and slows a run that only talks; never cuts off work.
+import { createHash } from 'node:crypto';
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SharedState } from './types';
 import { countStepNotice, limitLandingMessages, logLandingMessages } from './flujoControlMessage';
 import { GRACEFUL_CAP_SUMMARY_INSTRUCTION } from './handlers/gracefulCap';
-import { unansweredOrdinaryCalls } from './stagedHandoff';
+import { isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
+import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { createLogger } from '@/utils/logger';
 import { landsAfterRuntimeTurnLimit } from './runtimeTurnLimit';
 
@@ -13,9 +15,8 @@ export { isRuntimeTurnLimit } from './runtimeTurnLimit';
 const log = createLogger('backend/execution/flow/runPassGuard');
 
 /**
- * Sent when a run keeps passing between steps without any tool work, or a
- * runtime that drives its own tool loop (Claude subscription) used up the
- * step's rounds. Worded as firmly as the turn-limit notice: it is a backstop.
+ * Sent when a run went round the same steps with the same words and no tool
+ * work. Worded as firmly as the turn-limit notice.
  */
 export const RUN_LIMIT_SUMMARY_INSTRUCTION =
   'This run is repeating the same steps with the same results, so no more tool calls are possible in this circle. ' +
@@ -27,43 +28,72 @@ export const RUN_LIMIT_SUMMARY_INSTRUCTION =
 
 export type RunPassDecision = 'continue' | 'land' | 'stop';
 
-function passFingerprint(state: SharedState): string {
-  const message = state.messages.at(-1);
-  const lastMessage = message ? {
-    role: message.role,
-    content: message.content,
-    toolCalls: message.tool_calls?.map((call) => [call.function.name, call.function.arguments]),
-    toolCallId: 'tool_call_id' in message ? message.tool_call_id : undefined,
-  } : null;
-  return JSON.stringify([state.currentNodeId ?? null, state.lastResponse ?? null, lastMessage]);
+/** Passes a landing may take to reach its summary before the run ends without one. */
+const LANDING_PASSES = 3;
+const LONGEST_IDLE_PAUSE_MS = 60_000;
+
+function didToolWork(message: FlujoChatMessage): boolean {
+  return message.role === 'assistant' && Boolean(message.tool_calls?.length)
+    && requireFunctionToolCalls(message.tool_calls!).some((call) => !isHandoffToolCall(call));
 }
 
+/** What one pass added, without the ids and times that differ between two equal passes. */
+function passContent(state: SharedState, added: FlujoChatMessage[]): string {
+  return createHash('sha256').update(JSON.stringify([state.lastResponse ?? null, added.map((message) => [
+    message.role,
+    message.content,
+    message.role === 'assistant' && message.tool_calls
+      ? requireFunctionToolCalls(message.tool_calls).map((call) => [call.function.name, call.function.arguments]) : null,
+  ])])).digest('base64');
+}
+
+/** Passes without tool work before the run slows down; it grows with the flow, whose steps may hand off more often. */
+function unhurriedPasses(state: SharedState): number {
+  const steps = state.flowSnapshot?.nodes.filter((node) => node.type === 'process' || node.type === 'subflow').length ?? 0;
+  return 50 + 10 * Math.max(1, steps);
+}
+
+/**
+ * One guard per runFlow call; `next` runs at the top of every loop pass. A
+ * round is everything the run did since it last stood at the same step. When a
+ * whole round comes back word for word with no tool work since, the run is in
+ * a circle and lands. Tool work of any kind starts the comparison again.
+ */
 export function createRunPassGuard(state: () => SharedState) {
-  const seen = new Set<string>();
-  const landingSeen = new Set<string>();
-  let progressed = false;
-  let landing = false;
+  const knownMessages = new Set<string>();
+  const rounds = new Set<string>();
+  let passes: Array<{ step: string; content: string }> = [];
   let action: string | undefined;
+  let landingPasses: number | undefined;
   return {
-    progressed(): void { progressed = true; },
     recordAction(nextAction: string): void { action = nextAction; },
+    /** A long run of passes without tool work goes on, with growing pauses between them. */
+    pauseMs(): number {
+      const over = passes.length - unhurriedPasses(state());
+      return landingPasses !== undefined || over <= 0 ? 0 : Math.min(LONGEST_IDLE_PAUSE_MS, 1_000 * 2 ** (over - 1));
+    },
     next(): RunPassDecision {
-      if (landing) {
-        const fingerprint = JSON.stringify([action, passFingerprint(state())]);
-        if (landingSeen.has(fingerprint)) return 'stop';
-        landingSeen.add(fingerprint);
+      if (landingPasses !== undefined) {
+        landingPasses += 1;
+        return landingPasses > LANDING_PASSES ? 'stop' : 'continue';
+      }
+      const current = state();
+      const added = current.messages.filter((message) => !knownMessages.has(message.id));
+      for (const message of added) knownMessages.add(message.id);
+      if (added.some(didToolWork)) {
+        passes = [];
+        rounds.clear();
+      }
+      const step = JSON.stringify([current.currentNodeId ?? null, action ?? null]);
+      const lastHere = passes.findLastIndex((pass) => pass.step === step);
+      passes.push({ step, content: passContent(current, added) });
+      if (lastHere < 0) return 'continue';
+      const round = passes.slice(lastHere + 1).map((pass) => pass.content).join();
+      if (!rounds.has(round)) {
+        rounds.add(round);
         return 'continue';
       }
-      if (progressed) {
-        progressed = false;
-        seen.clear();
-      }
-      const fingerprint = JSON.stringify([action, passFingerprint(state())]);
-      if (!seen.has(fingerprint)) {
-        seen.add(fingerprint);
-        return 'continue';
-      }
-      landing = true;
+      landingPasses = 0;
       return 'land';
     },
   };

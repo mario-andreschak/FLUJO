@@ -24,13 +24,16 @@ export async function answers(url, request = fetch) {
   } catch { return false; }
 }
 
-/** group: the process was started detached and leads a group of its own (macOS and Linux). */
-export function endTree(child, { group = false } = {}) {
+/**
+ * group: the process was started detached and leads a group of its own (macOS and Linux).
+ * @returns {Promise<void>} settles once the system was told to end all of it
+ */
+export async function endTree(child, { group = false } = {}) {
   if (process.platform !== 'win32') {
     try { process.kill(group ? -child.pid : child.pid, 'SIGKILL'); } catch { /* It ended in the meantime. */ }
     return;
   }
-  execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
+  await new Promise((resolve) => { execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, resolve); });
 }
 
 /**
@@ -78,7 +81,9 @@ export class FlujoServer extends EventEmitter {
     this.#set({ name: 'starting' });
     const { node, launcher, environment } = this.#options;
     const log = this.#openLog();
-    const child = spawn(node, [launcher, '--no-open'], { stdio: ['ignore', log, log, 'ipc'], env: environment, windowsHide: true });
+    const child = spawn(node, [launcher, '--no-open'], {
+      stdio: ['ignore', log, log, 'ipc'], env: environment, windowsHide: true, detached: process.platform !== 'win32',
+    });
     closeSync(log);
     this.#child = child;
     let shared = false;
@@ -141,9 +146,11 @@ export class FlujoServer extends EventEmitter {
     if (child && child.exitCode === null && child.signalCode === null) {
       const gone = new Promise((resolve) => { child.once('exit', resolve); });
       if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
-      const force = setTimeout(() => endTree(child), this.#timing.stopMs);
+      let forced;
+      const force = setTimeout(() => { forced = endTree(child, { group: true }); }, this.#timing.stopMs);
       await gone;
       clearTimeout(force);
+      await forced;
     }
     this.#child = null;
     this.#set({ name: 'stopped' });

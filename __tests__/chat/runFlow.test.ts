@@ -164,7 +164,7 @@ import { getFlowRunEventBus, type FlowEvent } from '@/backend/services/scheduler
 import { recordStatisticsEvent } from '@/backend/services/statistics';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { readConversationLog, projectMessages } from '@/backend/execution/flow/conversationLog';
-import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { acquireWorkspaceRunBarrier, registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { withConversationExecutionLock, isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { acquireFlowRunAdmission, getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
 import { saveItem } from '@/utils/storage/backend';
@@ -722,6 +722,31 @@ describe('Flow run admission at the public execution boundary', () => {
       expect(persistedStates).toHaveLength(0);
       drained();
     } finally { execute.mockImplementation(previousExecute); }
+  });
+
+  it('runs a subflow of the run that holds the start barrier, while an unrelated run waits without a run place', async () => {
+    const execute = FlowExecutor.executeStep as jest.Mock;
+    const previousExecute = execute.getMockImplementation()!;
+    execute.mockImplementationOnce(async (state: SharedState) => {
+      expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(1);
+      const child = await runFlowWithContext({ flowId: FLOW_ID, conversationId: 'barrier-child',
+        parentRunId: state.conversationId, source: 'subflow', depth: 1, prompt: 'Nested work', mode: 'ephemeral' });
+      expect(child.status).toBe('completed');
+      return previousExecute(state);
+    });
+    const release = acquireWorkspaceRunBarrier('barrier-holder');
+    try {
+      const unrelated = runFlow({ flowId: FLOW_ID, conversationId: 'barrier-unrelated', prompt: 'Later', mode: 'ephemeral' });
+      const holder = await runFlow({ flowId: FLOW_ID, conversationId: 'barrier-parent', runId: 'barrier-holder',
+        prompt: 'Super-Exclusive work', mode: 'ephemeral' });
+      expect(holder.status).toBe('completed');
+      drained();
+      release();
+      expect((await unrelated).status).toBe('completed');
+    } finally {
+      release();
+      execute.mockImplementation(previousExecute);
+    }
   });
 
   it('releases its permit when actual cancellation registration rejects an aborted request', async () => {
@@ -1897,7 +1922,7 @@ describe('Persona execution authority', () => {
       }],
       debugPendingAction: { action: 'old-edge', nodeId: PROCESS, phase: 'after-model' },
       debugPauseRequested: true,
-      debugResumeAfterDetach: true,
+      resumesPausedRun: true,
       breakpoints: [PROCESS, 'tool:old_tool'],
       lastBreakNodeId: PROCESS,
       debugMode: true,

@@ -61,7 +61,7 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | No run, no tag, nothing on npm, and main has carried the version for 15 minutes | Start the release run at main's head (the PC stopped before it could). |
 | The newest run started at a commit other than the one in its title (#1616) | Start the run at main's head at once. |
 | The run is still going | Wait. |
-| The run failed on its first attempt, and every failed job shows a passing glitch: the runner went away, GitHub had no machine, or the network failed (`scripts/release-failure.mjs`) | Rerun its failed jobs once, at once. |
+| The run failed on its first attempt, and every failed job shows a passing glitch: the runner went away, GitHub had no machine, the network failed, or GitHub did not move the test results from one machine to the next (`scripts/release-failure.mjs`) | Rerun its failed jobs once, at once. |
 | The run failed for a real reason (a red test, a build error, anything not a passing glitch), or failed again after its one rerun | Do not rerun: the same step fails with the same error however often it runs (#1823). Open or update the release issue with what is red, by job, step and test. |
 | The log of a failed job cannot be read, and no other job failed for a real reason | Do not rerun on a guess. Open the release issue, which says that the log could not be read and why, and read it again on the next run. |
 | The run failed without being rerun, nothing of the version was ever published, and main has moved on to a commit that still contains it with the same version | Start the run at main's new head, which may carry a fix. Once any run started publishing, that run owns the version, even while npm still hides the upload. |
@@ -71,7 +71,8 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | Another release run waits in GitHub's queue | Start or rerun no release run: one joining the queue cancels the one already waiting there. For the same reason, at most one release run is started or rerun per tick. |
 | The run succeeded, 10 minutes passed, and no evidence or sweep run for the version ran after it | Start `release-evidence.yml` and `release-sweep.yml` for the version. Skipped runs left by failed attempts do not count: a rerun started with the built-in token starts no follow-up workflows. |
 | GitHub only had no machine free for some jobs of the release run, a full check, Scorecard, the release evidence, the sweep or the desktop apps, and nothing else failed | Ask again after a pause, as often as GitHub allows. This uses up none of the tries below. See "Waiting for a machine at GitHub". |
-| The full check or Scorecard on the tag failed | Rerun its failed jobs, up to 3 tries. Then the release issue names the jobs that are red. Only runs started on the tag count, never the nightly run on the same commit. When one turns green after a rerun, collect the evidence once more. |
+| The full check or Scorecard on the tag failed, and every failed job shows a passing glitch or never started | Rerun its failed jobs, up to 3 tries. Then the release issue names the jobs that are red. Only runs started on the tag count, never the nightly run on the same commit. When one turns green after a rerun, collect the evidence once more. |
+| The full check or Scorecard on the tag failed for a real reason, or its log cannot be read | Do not rerun. A tag always runs its own code, so the same test fails again: for 3.51.4 two reruns, 54 minutes in all, said the same thing (#2004). The release issue names the job, the step and the test at once, and closes when a newer version is complete. A log that cannot be read is read again on the next run, and so is a failed run in which GitHub lists no failed job. If it was a race in a test, a person can still rerun the failed jobs by hand. |
 | The release evidence failed | Rerun it once. Still red: keep one `release-evidence-red` issue open until an evidence run passes. |
 | The release pull request has been open for an hour | Report it in the issue. |
 | Everything is done: tag, image, installer, signed inventory, full checks | Close the issue. If any of these needed a rerun, note it once in the `release-flaky` issue with the failed job names, because a check that passes on a second try may hide a real race. A job GitHub found no machine for (it ended "cancelled" with no machine and no steps, and GitHub says it was "not acquired by Runner") ran no FLUJO code: it is listed apart as "GitHub had no machine free", never as a possible race, and the `verification` job of the full check that failed only because of it is left out (#1697). |
@@ -85,7 +86,7 @@ acquired by Runner"). Nothing of FLUJO ran in that job, so it says nothing about
 given up after three attempts of its full check although only the first had a failed test.
 
 - **An attempt in which GitHub only had no machine free is not a try.** An attempt in which any job ran and failed is
-  one, also when other jobs of it got no machine. So a check that is really red still stops after its tries.
+  one, also when other jobs of it got no machine. A failed test then ends it at once, and passing trouble after its tries.
 - **The next attempt starts after a quarter of the time the run has taken so far, at most a day.** After 20 minutes
   that is 5 minutes, after a day 6 hours. The first attempts follow each other closely, because waiting in GitHub's queue
   is how a job gets a machine; the later ones are spread so that 40 to 46 attempts last the whole 29 days in which GitHub
@@ -117,7 +118,7 @@ given up after three attempts of its full check although only the first had a fa
   had already failed in that attempt. So does a `release-hold` issue. A cancelled evidence run or sweep is started anew;
   only a hold stops those.
 
-How bad luck is told from a real failure, here and in the last step of the release run, which follows the image
+How bad luck is told from a real failure, here (for the release run and for the full checks) and in the last step of the release run, which follows the image
 and the installer:
 
 - **Only the step that failed first says why.** Its part of the log is cut out by the step's start and end time, and

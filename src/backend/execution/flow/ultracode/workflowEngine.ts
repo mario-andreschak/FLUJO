@@ -16,6 +16,7 @@ import { invokeStepTool } from '../toolLoading/stepToolInvoker';
 import { liveSessionToolIdentities } from '../handlers/liveToolIdentities';
 import type { SessionToolIdentities } from '../handlers/toolNamespace';
 import { combineAbortSignals } from '../combineAbortSignals';
+import { MAX_TIMER_MS } from '../retryAfter';
 import type { StepToolsSnapshot } from '../toolSets';
 import { startHelper, type HelperRequest } from '../helperAgents/startHelper';
 import { deliverWorkflowResult } from './workflowDelivery';
@@ -54,7 +55,7 @@ const log = createLogger('backend/execution/flow/ultracode/workflowEngine');
 
 const FIRST_USAGE_LIMIT_PAUSE_MS = 5_000;
 const MAX_USAGE_LIMIT_PAUSE_MS = 5 * 60_000;
-const ACTIVE_STATUSES = new Set<WorkflowRunStatus>(['running', 'paused', 'waiting_for_go_ahead']);
+const ACTIVE_STATUSES = new Set<WorkflowRunStatus>(['running', 'paused']);
 
 type ApproveFn = (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean>;
 
@@ -124,18 +125,19 @@ function notify(run: LiveRun): void {
   for (const wake of [...run.waiters]) wake();
 }
 
-function waitForChange(run: LiveRun, until?: number): Promise<void> {
+function waitForChange(run: LiveRun, signal: AbortSignal, until?: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     const finish = () => {
       run.waiters.delete(finish);
       if (timer) clearTimeout(timer);
-      run.controller.signal.removeEventListener('abort', finish);
+      signal.removeEventListener('abort', finish);
       resolve();
     };
-    const timer = until ? setTimeout(finish, Math.max(0, until - Date.now())) : undefined;
+    const timer = until ? setTimeout(finish, Math.min(MAX_TIMER_MS, Math.max(0, until - Date.now()))) : undefined;
     timer?.unref?.();
     run.waiters.add(finish);
-    run.controller.signal.addEventListener('abort', finish, { once: true });
+    signal.addEventListener('abort', finish, { once: true });
   });
 }
 
@@ -148,19 +150,29 @@ function setStatus(run: LiveRun, status: WorkflowRunStatus, extra: { pauseReason
   notify(run);
 }
 
+/** Nothing new starts until the run goes on; running helpers finish. */
+function pauseRun(run: LiveRun, extra: { pauseReason: string; pausedUntil?: number }): void {
+  if (run.record.status === 'running') setStatus(run, 'paused', extra);
+}
+
+/** Gives a promise while the run is paused; it settles when to ask again. A pause whose time passed ends here. */
+function whilePaused(run: LiveRun, signal: AbortSignal): Promise<void> | undefined {
+  const { status, pausedUntil } = run.record;
+  if (status !== 'paused') return undefined;
+  if (!pausedUntil || Date.now() < pausedUntil) return waitForChange(run, signal, pausedUntil);
+  setStatus(run, 'running');
+  return undefined;
+}
+
 /** Wait while the run is paused. False when it was stopped meanwhile. */
 async function mayStart(run: LiveRun): Promise<boolean> {
-  for (;;) {
-    if (run.controller.signal.aborted) return false;
-    const { status, pausedUntil } = run.record;
-    if (status === 'paused') {
-      if (pausedUntil && Date.now() >= pausedUntil) { setStatus(run, 'running'); continue; }
-      await waitForChange(run, pausedUntil);
-      continue;
-    }
-    if (status === 'waiting_for_go_ahead') setStatus(run, 'running');
-    return true;
+  const { signal } = run.controller;
+  while (!signal.aborted) {
+    const paused = whilePaused(run, signal);
+    if (!paused) return true;
+    await paused;
   }
+  return false;
 }
 
 function nextKey(run: LiveRun, hash: string): string {
@@ -258,13 +270,13 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
   }
   run.diverged = true;
   if (!await mayStart(run)) return { value: null };
+  run.record.helpersStarted += 1;
 
   const entry: WorkflowCallEntry = {
     position, key, kind: 'agent', ...(options.label ? { label: options.label } : {}), ...(options.phase ? { phase: options.phase } : {}),
     state: 'waiting', startedAt: Date.now(), attempts: 0,
   };
   putEntry(run, entry);
-  run.record.helpersStarted += 1;
   void persist(run);
   emit(run, { change: 'helper', helper: helperView(entry), helperCount: run.record.helpersStarted });
 
@@ -285,6 +297,7 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
       ...(run.record.nodeId ? { parentNodeId: run.record.nodeId } : {}),
       signal: combineAbortSignals(run.controller.signal, helper.controller.signal),
       deliverToParent: false,
+      heldBack: (signal) => whilePaused(run, signal),
     };
     const result = await startHelper(request, {
       onProgress: (event) => {
@@ -314,15 +327,13 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
     if (!run.controller.signal.aborted && result.status === 'failed') {
       const kind = classifyHelperFailure(result.error);
       if (kind !== 'other') {
-        const namedReset = kind === 'usage-limit' ? usageLimitResetAt(result.error ?? '') : undefined;
-        const pauseMs = Math.min(MAX_USAGE_LIMIT_PAUSE_MS, FIRST_USAGE_LIMIT_PAUSE_MS * 2 ** Math.max(0, entry.attempts - 1));
-        const pausedUntil = kind === 'usage-limit' ? namedReset ?? Date.now() + pauseMs : undefined;
-        if (run.record.status === 'running') {
-          setStatus(run, 'paused', {
-            pauseReason: kind === 'usage-limit' ? 'An AI reached its usage limit; the run goes on after the reset.' : 'An AI has no credits left. Add credits, then continue the run.',
-            ...(pausedUntil ? { pausedUntil } : {}),
-          });
-        }
+        // A usage limit pauses the whole run; it goes on after the reset (or a click when credits ran out).
+        const growingPauseMs = Math.min(MAX_USAGE_LIMIT_PAUSE_MS, FIRST_USAGE_LIMIT_PAUSE_MS * 2 ** (entry.attempts - 1));
+        const pausedUntil = kind === 'usage-limit' ? usageLimitResetAt(result.error ?? '') ?? Date.now() + growingPauseMs : undefined;
+        pauseRun(run, {
+          pauseReason: kind === 'usage-limit' ? 'An AI reached its usage limit; the run goes on after the reset.' : 'An AI has no credits left. Add credits, then continue the run.',
+          ...(pausedUntil ? { pausedUntil } : {}),
+        });
         if (await mayStart(run)) continue;
       }
     }
@@ -404,7 +415,7 @@ async function execute(run: LiveRun): Promise<void> {
   record.error = undefined;
   record.finishedAt = undefined;
   record.result = undefined;
-  if (!ACTIVE_STATUSES.has(record.status) || record.status === 'waiting_for_go_ahead') record.status = 'running';
+  if (!ACTIVE_STATUSES.has(record.status)) record.status = 'running';
   void persist(run);
   emit(run, { change: 'started', name: record.meta.name, status: record.status, phases: record.meta.phases ?? [], helperCount: record.helpersStarted });
 
@@ -416,8 +427,8 @@ async function execute(run: LiveRun): Promise<void> {
         ? scriptBindingsFor(run.stepTools.toolNameMap, allowedStepToolNames(run.stepTools))
         : [],
       prelude: buildWorkflowPrelude({ args: record.args, budgetTotal: record.budgetTotal }),
-      slotPool: 'workflow',
       signal: run.controller.signal,
+      limits: { maxParallelCalls: Number.POSITIVE_INFINITY },
       invoke: (name, args) => handleCall(run, name, args),
     })
     : { ok: false as const, error: parsed.error, logs: '', logsTrimmed: false, calls: [], durationMs: 0 };
@@ -584,11 +595,10 @@ function belongs(record: WorkflowRunRecord | undefined | null, conversationId?: 
   return Boolean(record && (!conversationId || record.conversationId === conversationId));
 }
 
-/** Let new helpers wait; running helpers finish. */
 export async function pauseWorkflowRun(runId: string, conversationId?: string): Promise<WorkflowControlResult> {
   const run = runs.get(runKey(runId));
   if (!run || !belongs(run.record, conversationId)) return { ok: false, error: 'That workflow is not running.' };
-  if (run.record.status === 'running') setStatus(run, 'paused', { pauseReason: 'Paused by a person.' });
+  pauseRun(run, { pauseReason: 'Paused by a person.' });
   return { ok: true, run: workflowRunView(run.record) };
 }
 
@@ -600,7 +610,7 @@ export async function continueWorkflowRun(
   const live = runs.get(runKey(runId));
   if (live) {
     if (!belongs(live.record, options.conversationId)) return { ok: false, error: 'There is no such workflow in this chat.' };
-    if (live.record.status === 'paused' || live.record.status === 'waiting_for_go_ahead') setStatus(live, 'running');
+    if (live.record.status === 'paused') setStatus(live, 'running');
     if (options.stepTools && !live.stepTools) live.stepTools = options.stepTools;
     return { ok: true, run: workflowRunView(live.record) };
   }
@@ -633,7 +643,7 @@ export async function stopWorkflowRun(runId: string, conversationId?: string): P
   if (!run) {
     const stored = await loadWorkflowRun(runId);
     if (!belongs(stored, conversationId)) return { ok: false, error: 'There is no such workflow in this chat.' };
-    if (stored.status === 'paused' || stored.status === 'waiting_for_go_ahead' || stored.status === 'running') {
+    if (ACTIVE_STATUSES.has(stored.status)) {
       stored.status = 'stopped';
       stored.finishedAt = Date.now();
       await saveWorkflowRun(stored);

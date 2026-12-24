@@ -3,6 +3,7 @@ import { constants, promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
 import { getPersonaFilesystemClock } from './runtimeClock';
 import { PERSONA_RECOVERY_ZIP_LIMITS } from './personaRecoveryZip';
+import { canonicalRealpath } from '../../../utils/realpath';
 
 type Fingerprint = Pick<Stats, 'dev' | 'ino' | 'size' | 'mtimeMs' | 'ctimeMs' | 'nlink'>;
 const same = (a: Fingerprint, b: Fingerprint) => a.dev === b.dev && a.ino === b.ino
@@ -76,8 +77,8 @@ export class PersonaRecoveryFileReader {
       }
       if (!prior) this.directories.set(current, { stats });
     }
-    const canonicalRoot = await fs.realpath(this.root);
-    const canonical = await fs.realpath(target);
+    const canonicalRoot = await canonicalRealpath(this.root);
+    const canonical = await canonicalRealpath(target);
     const canonicalRelative = path.relative(canonicalRoot, canonical);
     if (canonicalRelative.startsWith('..') || path.isAbsolute(canonicalRelative)) throw new PersonaRecoveryError('Recovery directory resolves outside its workspace.');
     return true;

@@ -21,7 +21,8 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
    asking.
 2. The workflow runs in the background, so you can keep chatting. A card above the message box shows its phases and
    every helper with its state, time and tokens. From there you can pause and continue the run, stop or restart one
-   helper, or stop everything. Above 25 helpers or about 1.5 million tokens the card notes that the workflow is large.
+   helper, or stop everything. During a pause no new helper starts, not even one that already waits for a free place;
+   helpers that already work finish. Above 25 helpers or about 1.5 million tokens the card notes that the workflow is large.
 3. Each helper is its own conversation: Chain Chat shows them, and their approval cards appear in your chat and in the
    approval inbox. When you stop the chat, its helpers stop too.
 4. When the workflow ends, its result arrives in the chat as "Result from Workflow: …" and the AI answers with it, even

@@ -6,6 +6,5 @@ export {
   loadItem,
   clearItem,
   useLocalStorage,
-  setEncryptionKey,
-  getEncryptionKey,
+  StorageSaveError,
 } from './frontend';

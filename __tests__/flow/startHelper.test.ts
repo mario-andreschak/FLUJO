@@ -182,6 +182,21 @@ it('stops with its caller', async () => {
   expect(await pending).toMatchObject({ status: 'cancelled' });
 });
 
+it('does not run when its caller stopped while it was being prepared or held back', async () => {
+  seedParent();
+  const controller = new AbortController();
+  const pending = startHelper({ parentConversationId: 'parent', prompt: 'p', signal: controller.signal });
+  controller.abort();
+  expect(await pending).toMatchObject({ status: 'cancelled' });
+
+  const later = new AbortController();
+  expect(await startHelper({
+    parentConversationId: 'parent', prompt: 'p', signal: later.signal,
+    heldBack: async () => later.abort(),
+  })).toMatchObject({ status: 'cancelled' });
+  expect(runFlow).not.toHaveBeenCalled();
+});
+
 it('refuses a Persona parent and an unknown parent', async () => {
   seedParent({ personaAttribution: { personaId: 'p', activityId: 'a' } } as Partial<SharedState>);
   expect(await startHelper({ parentConversationId: 'parent', prompt: 'p' })).toMatchObject({ status: 'failed' });

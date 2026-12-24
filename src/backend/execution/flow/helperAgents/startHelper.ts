@@ -18,6 +18,7 @@ import { loadConversationState } from '../loadConversationState';
 import { requireApprovalOf } from '../toolApprovalGate';
 import { agentCapacityNow } from '../agentCapacityNow';
 import { providerPlaceKey } from '../backgroundPlaces';
+import { waitForRetryWindow } from '../retryAfter';
 import { runBackgroundChildJob, type BackgroundAttempt, type BackgroundJobState } from '../backgroundChildJob';
 import { detachedJobKey, detachedJobRegistry } from '../handlers/subflowDetachedInvocation';
 import type { FlowRunInput, FlowRunResult } from '../runFlowContract';
@@ -40,6 +41,7 @@ import { linkHandedDownTodo } from '../handedDownTodos';
  */
 
 const log = createLogger('backend/execution/flow/helperAgents/startHelper');
+const MAX_CORRECTION_PAUSE_MS = 5 * 60_000;
 
 export interface HelperRequest {
   parentConversationId: string;
@@ -70,6 +72,8 @@ export interface HelperRequest {
   continueConversation?: boolean;
   /** The child conversation's own model settings (for example an Ultrateam member's reasoning effort); null clears them. */
   modelOverrides?: ConversationModelOverrides | null;
+  /** Gives a promise while the helper may not start (a paused workflow); it settles when to ask again. */
+  heldBack?(signal: AbortSignal): Promise<void> | undefined;
 }
 
 export interface HelperUsage {
@@ -267,6 +271,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
   const controller = new AbortController();
   const stopWithCaller = () => controller.abort();
   request.signal?.addEventListener('abort', stopWithCaller, { once: true });
+  if (request.signal?.aborted) stopWithCaller();
   const { approvalConversationId, owner } = chatOf(parent);
   const childEmit = executionEventBus.emitterFor(childConversationId);
   const progress = (state: BackgroundJobState) => {
@@ -332,11 +337,12 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
       }
     }
     const seenAnswers = new Set([text.trim()]);
-    while (!check.ok) {
-      if (signal.aborted) return { ok: false, error: 'Stopped.' };
-      const reasons = check.reasons;
+    for (let corrections = 0; ; corrections++) {
+      const pauseMs = corrections === 0 ? 0 : Math.min(MAX_CORRECTION_PAUSE_MS, 1_000 * 2 ** (corrections - 1));
+      touch(Date.now() + pauseMs);
+      if (await waitForRetryWindow(pauseMs, { signal }) === 'aborted') return { ok: false, error: 'Stopped.' };
       const again = await runChild(signal, touch, {
-        messages: [{ role: 'user', content: schemaRetryPrompt(reasons, schema) }],
+        messages: [{ role: 'user', content: schemaRetryPrompt(check.reasons, schema) }],
         resumeAsNewTurn: true,
       });
       if (again.status !== 'completed' && again.status !== 'capped') return { ok: false, error: again.error?.message ?? 'The helper stopped.' };
@@ -349,7 +355,6 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
       }
       seenAnswers.add(fingerprint);
     }
-    return { ok: false, error: 'The helper stopped before its answer matched the schema.' };
   };
 
   const launch = bindToCurrentWorkspace(() => runBackgroundChildJob({
@@ -360,6 +365,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     stallMs: agentCapacityNow().stallMinutes * 60_000,
     approvalConversationId,
     deliverToParent,
+    heldBack: request.heldBack,
     canRestart: async () => !getConversationStates().get(childConversationId)?.recovery?.manualActionRequired,
     onState: (state) => progress(state),
     run: async ({ signal, touch, restart }) => {

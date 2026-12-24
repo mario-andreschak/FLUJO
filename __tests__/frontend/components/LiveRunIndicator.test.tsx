@@ -112,7 +112,7 @@ describe('working chat messages', () => {
       <LiveRunIndicator
         liveStats={{ totalTokens: 0, activeNode: 'Reply', startedAt: now, lastEventAt: now }}
         onStop={() => undefined}
-        retryWait={{ attempt: 1, waitingSince, retryAt }}
+        retryWait={{ attempt: 1, waitingSince, retryAt, busy: false }}
       />,
     );
 
@@ -124,6 +124,20 @@ describe('working chat messages', () => {
 
     unmount();
     jest.useRealTimers();
+  });
+
+  it('names the day of a next try that is not today, and says when the AI refuses for now', () => {
+    const retryAt = now + 6 * 24 * 60 * 60 * 1000;
+    render(
+      <LiveRunIndicator
+        liveStats={{ totalTokens: 0, activeNode: 'Reply', startedAt: now, lastEventAt: now }}
+        onStop={() => undefined}
+        retryWait={{ attempt: 1, waitingSince: now, retryAt, busy: true }}
+      />,
+    );
+    const status = screen.getByTestId('retry-wait');
+    expect(status).toHaveTextContent(/The AI has taken no more requests since/);
+    expect(status).toHaveTextContent(new Date(retryAt).toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' }));
   });
 
   it('keeps a spinner on each running Subflow child and shows queued children', () => {

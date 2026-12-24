@@ -61,7 +61,7 @@ import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import { withSubflowOutputConsumption } from '../subflowOutputBudget';
-import type { ModelStreamDelta, ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
+import type { ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -90,7 +90,7 @@ import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
 import { buildWireContext } from '../context/wireContext';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
-import { createLiveModelProjection } from './liveModelProjection';
+import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
 import { materializeModelTurn } from './modelTurnResult';
 import { prepareProviderWire } from './providerWire';
@@ -542,8 +542,6 @@ export class ModelHandler {
     // streamed delta, transcript message, or in-loop tool execution flips this
     // flag and permanently disables replay for that attempt.
     let attemptProducedOutput = false;
-    let automaticRetryAttempts = 0;
-    let retryWaitingSince: number | undefined;
     let singlePhysicalAttempt = false;
     let archiveSnapshotReservation: ArchiveMemoryReservation | undefined;
 
@@ -812,29 +810,9 @@ export class ModelHandler {
         // Same guard for streamed deltas and for virtual tools executed in-loop
         // by self-orchestrating adapters: a side effect (or user-visible text)
         // means the call must fail terminally instead of being replayed.
-        // Blank leading deltas are not an answer. Withhold them until visible
-        // content arrives so an empty/length response can retry without leaving
-        // a blank assistant draft. Bound this transient buffer; the final message
-        // still retains the provider's complete content.
-        let pendingWhitespace: ModelStreamDelta | undefined;
-        const onModelDelta = opts?.onModelDelta
-          ? (delta: ModelStreamDelta) => {
-              if (!attemptProducedOutput && !delta.mediaPart && !delta.toolCallDelta
-                && !delta.contentDelta?.trim()) {
-                const prefix = pendingWhitespace?.messageId === delta.messageId
-                  ? pendingWhitespace.contentDelta ?? '' : '';
-                pendingWhitespace = { messageId: delta.messageId,
-                  contentDelta: (prefix + (delta.contentDelta ?? '')).slice(0, 8192) };
-                return;
-              }
-              attemptProducedOutput = true;
-              if (pendingWhitespace?.messageId === delta.messageId && pendingWhitespace.contentDelta) {
-                opts.onModelDelta!(pendingWhitespace);
-              }
-              pendingWhitespace = undefined;
-              opts.onModelDelta!(delta);
-            }
-          : undefined;
+        const { onModelDelta, finishedToolCalls } = createAttemptDeltas(canonicalSource, {
+          started: () => attemptProducedOutput, start: () => { attemptProducedOutput = true; },
+        }, opts?.onModelDelta);
         const onToolProgress = opts?.onToolProgress
           ? (progress: ModelToolProgress) => {
               // A live tool has started; retrying this provider attempt could
@@ -1281,6 +1259,9 @@ export class ModelHandler {
           // instead of a silent empty message keeps the flow from advancing on
           // nothing.
           const hasToolCalls = !!choice.message?.tool_calls?.length;
+          if (hasToolCalls && !transcript?.length && !providerMetadata) {
+            choice.message.tool_calls = finishedToolCalls(choice.message.tool_calls!, liveMessageId);
+          }
           const fallbackMedia = extractAssistantMedia(choice.message);
           const generatedMedia = media?.length ? media : fallbackMedia;
           const hasGeneratedMedia = generatedMedia.length > 0;
@@ -1406,6 +1387,8 @@ export class ModelHandler {
         attemptTools: OpenAI.ChatCompletionFunctionTool[] | undefined,
         attemptTemperature = temperature,
       ): Promise<Result<ModelCallResult>> => {
+        let automaticRetryAttempts = 0;
+        let retryWaitingSince: number | undefined;
         for (;;) {
           attemptProducedOutput = false;
           const attemptResult = await attempt(attemptMessages, attemptTools, attemptTemperature);

@@ -18,12 +18,11 @@ import { createLogger } from '@/utils/logger';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { scanConversationLogSequence, scanConversationLogSequenceAsync, requireAllocatableSequence, getConversationSequenceScanDiagnostics } from './conversationLogSequence';
-import { insertSequenceRegistryKey, newSequenceRegistryAccounting, releaseSequenceRegistryKey, sequenceRegistryDiagnostics,
-  type SequenceRegistryAccounting } from './conversationSequenceRegistry';
 import { publishConversation, publishConversationBatch, flushConversationPublication, conversationPublicationSnapshotCommits, retryConversationPublication,
   fenceConversationPublication, conversationPublicationIsFenced, ConversationPublicationError } from './conversationPublication';
 import { withConversationLogWriter, withConversationPublicationIntent } from './conversationPublicationIO';
 import { traceSpan } from './turnTrace';
+import { answersOpenToolCallsItself, parkedToolCallIds } from './toolCallIds';
 
 const log = createLogger('backend/execution/flow/conversationLog');
 
@@ -114,9 +113,6 @@ export function _setConversationLogDirForTests(dir: string): string {
   // Counters are seeded from the store on cold start; switching stores must
   // re-seed from the new directory rather than reuse a stale counter.
   nextSeq.clear();
-  sequenceAccounting.keyBytes = 0;
-  sequenceAccounting.accountedCount = 0;
-  sequenceAccounting.releasedKeys = 0;
   sequenceReleaseRequests.clear();
   return previous ?? dir;
 }
@@ -133,7 +129,6 @@ declare global {
     appendChains: Map<string, Promise<unknown>>;
     nextSeq: Map<string, number>;
     pendingCommits: Map<string, Set<Promise<unknown>>>;
-    sequenceAccounting?: SequenceRegistryAccounting;
     sequenceReleaseRequests?: Set<string>;
   } | undefined;
 }
@@ -142,7 +137,7 @@ declare global {
 // separate chains also fail to serialize their writes. Share both for the whole
 // process, retaining the existing workspace-qualified keys and disk cold start.
 const processLogState = globalThis.__flujo_conversation_log_state_v1
-  ??= { appendChains: new Map(), nextSeq: new Map(), pendingCommits: new Map(), sequenceAccounting: newSequenceRegistryAccounting(), sequenceReleaseRequests: new Set() };
+  ??= { appendChains: new Map(), nextSeq: new Map(), pendingCommits: new Map(), sequenceReleaseRequests: new Set() };
 const appendChains = processLogState.appendChains;
 const pendingCommits = processLogState.pendingCommits;
 const sequenceReleaseRequests = processLogState.sequenceReleaseRequests ??= new Set();
@@ -173,13 +168,11 @@ function trackCommit(conversationId: string, pending: Promise<void>): Promise<vo
 // live replay channel and pending writes are gone, the entry is released and a
 // later run reads the chat's own log again.
 const nextSeq = processLogState.nextSeq;
-const sequenceAccounting = processLogState.sequenceAccounting ??= newSequenceRegistryAccounting();
-sequenceAccounting.releasedKeys ??= 0;
 
 function forgetReleasedSequence(key: string): void {
   if (!sequenceReleaseRequests.has(key) || appendChains.has(key) || pendingCommits.get(key)?.size) return;
   sequenceReleaseRequests.delete(key);
-  releaseSequenceRegistryKey(nextSeq, sequenceAccounting, key);
+  nextSeq.delete(key);
 }
 
 export function releaseConversationSequence(conversationId: string): void {
@@ -192,7 +185,7 @@ export function releaseConversationSequence(conversationId: string): void {
 export function getConversationSequenceDiagnostics() {
   let pendingCommitCount = 0;
   for (const commits of pendingCommits.values()) pendingCommitCount += commits.size;
-  return { ...sequenceRegistryDiagnostics(nextSeq, sequenceAccounting), ...getConversationSequenceScanDiagnostics(),
+  return { keys: nextSeq.size, ...getConversationSequenceScanDiagnostics(),
     pendingAppendChains: appendChains.size, pendingCommitConversations: pendingCommits.size, pendingCommits: pendingCommitCount };
 }
 
@@ -207,7 +200,7 @@ function initSeqIfNeeded(conversationId: string): string {
   // for a durable log path; keep their process HWM without touching storage.
   const max = SAFE_ID.test(conversationId) ? scanConversationLogSequence(logFilePath(conversationId)) : -1;
   requireAllocatableSequence(max + 1);
-  insertSequenceRegistryKey(nextSeq, sequenceAccounting, key, max + 1);
+  nextSeq.set(key, max + 1);
   return key;
 }
 
@@ -225,7 +218,7 @@ export async function warmConversationSequence(conversationId: string): Promise<
   if (nextSeq.has(key) || ck(conversationId) !== key) return;
   try {
     requireAllocatableSequence(max + 1);
-    insertSequenceRegistryKey(nextSeq, sequenceAccounting, key, max + 1);
+    nextSeq.set(key, max + 1);
   } catch { /* the synchronous path reports storage or arithmetic failures */ }
 }
 
@@ -727,6 +720,7 @@ function messageSignature(m: FlujoChatMessage): string {
     m.role,
     m.content,
     (m as { tool_calls?: unknown }).tool_calls ?? null,
+    (m as { tool_call_id?: string }).tool_call_id ?? null,
     m.disabled ?? false,
     m.processNodeId ?? null,
   ]);
@@ -813,28 +807,8 @@ export function repairDanglingToolCalls(
   state: SharedState,
   content: string = INTERRUPTED_TOOL_RESULT_CONTENT,
 ): FlujoChatMessage[] {
-  // An approval/debug pause intentionally persists an unanswered assistant
-  // tool-call turn. It is not crash damage: the parked state carries the exact
-  // calls/action that resume must process. Repairing it here would insert fake
-  // "interrupted" results before Step/Continue and either duplicate execution
-  // or erase the approval boundary.
-  const intentionallyPending =
-    (state.status === 'paused_debug'
-      && (!!state.debugPendingAction || !!state.debugPendingToolCalls?.length))
-    || (state.status === 'awaiting_tool_approval' && !!state.pendingToolCalls?.length)
-    // A mixed tool batch keeps its handoff unanswered until all ordinary calls
-    // finish. runFlow resumes this persisted staged operation deterministically.
-    || !!state.handoffRequested
-    // A person decided on a Static node's wait. The node answers the call when it
-    // resumes, and a crash before that leaves this decision to be picked up.
-    || !!state.staticHold?.decision
-    // The same for a Human step: the node applies the saved answer when it resumes.
-    || !!state.humanTask?.decision;
-  if (intentionallyPending) return [];
-  // Continue leaves the debugger before the run picks up its parked calls, so
-  // the run is already `running` here. Those calls are still waiting, not lost
-  // (#1649). A stopped run never runs them, so it answers them like any other.
-  const parked = new Set(state.status === 'running' ? (state.debugPendingToolCalls ?? []).map((call) => call.id) : []);
+  if (answersOpenToolCallsItself(state)) return [];
+  const parked = parkedToolCallIds(state);
 
   const messages = state.messages ?? [];
   if (messages.length === 0) return [];

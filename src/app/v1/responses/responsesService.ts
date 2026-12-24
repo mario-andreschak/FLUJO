@@ -4,6 +4,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { createLogger } from '@/utils/logger';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
 import { finishChatInputParsing, isChatIngressError, readChatJson, type ChatIngressPermit } from '@/utils/http/chatIngress';
+import { leftOutToolsHeaders } from '@/shared/leftOutTools';
 import { completionToResponse, type ChatCompletionBody } from '@/shared/openaiResponses/completionToResponse';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
 import { translateResponsesRequest, type TranslatedResponsesRequest } from '@/shared/openaiResponses/requestToChat';
@@ -135,6 +136,7 @@ async function toResponsesReply(chat: Response, translated: TranslatedResponsesR
   }
   const context = createResponseContext(translated.chat.model, translated.echo, previousResponseId);
   const bindings = translated.bindings;
+  const headers = { ...responsesCorsHeaders, ...leftOutToolsHeaders(translated.ignoredTools) };
   const conversationId = chat.headers.get(CONVERSATION_ID_HEADER) ?? undefined;
   const fleet = keeping.fleet;
   if (translated.chat.stream || fleet) {
@@ -150,13 +152,13 @@ async function toResponsesReply(chat: Response, translated: TranslatedResponsesR
     };
     const builder = new ResponsesStreamBuilder(context, bindings, translated.exposesClientTools || Boolean(fleet), options);
     const stream = toResponsesSse(chat.body, builder);
-    if (translated.chat.stream) return new NextResponse(stream, { status: 200, headers: { ...STREAM_HEADERS, ...responsesCorsHeaders } });
-    return NextResponse.json(await finalResponseOf(stream, settled), { headers: responsesCorsHeaders });
+    if (translated.chat.stream) return new NextResponse(stream, { status: 200, headers: { ...STREAM_HEADERS, ...headers } });
+    return NextResponse.json(await finalResponseOf(stream, settled), { headers });
   }
   const completion = (await chat.json()) as ChatCompletionBody;
   const response = completionToResponse(completion, context, bindings, translated.exposesClientTools);
   keepIfWaiting(response, [], keeping, conversationId);
-  return NextResponse.json(response, { headers: responsesCorsHeaders });
+  return NextResponse.json(response, { headers });
 }
 
 type JsonObject = Record<string, unknown>;

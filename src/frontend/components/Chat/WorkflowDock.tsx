@@ -16,7 +16,7 @@ const ACTIVE_REFRESH_MS = 2_500;
 export const LARGE_WORKFLOW_HELPERS = 25;
 export const LARGE_WORKFLOW_TOKENS = 1_500_000;
 const RUNS_SHOWN = 3;
-const ACTIVE = new Set(['running', 'paused', 'waiting_for_go_ahead']);
+const ACTIVE = new Set(['running', 'paused']);
 
 interface WorkflowDockProps {
   conversationId: string;
@@ -154,7 +154,7 @@ function RunCard({ run, conversationId, onOpenConversation, onChanged }: {
         {run.status === 'running' && (
           <Button size="small" startIcon={<PauseRoundedIcon />} disabled={busy} onClick={() => void runAction('pause')}>{t('chat.workflow.pause')}</Button>
         )}
-        {(run.status === 'paused' || run.status === 'waiting_for_go_ahead' || run.status === 'stopped' || run.status === 'failed') && (
+        {(run.status === 'paused' || run.status === 'stopped' || run.status === 'failed') && (
           <Button size="small" startIcon={<ActionIcon.Resume />} disabled={busy} onClick={() => void runAction('continue')}>{t('chat.workflow.continue')}</Button>
         )}
         {active && (

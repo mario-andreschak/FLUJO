@@ -6,15 +6,19 @@ import { startStallWatch } from './stallWatch';
 import { combineAbortSignals } from './combineAbortSignals';
 import { BACKGROUND_CHILD_STALLED_REASON, isCancelledByAncestry } from './cancellation';
 import { getConversationStates } from './conversationStateRegistry';
+import { listInFlightToolCalls } from './toolCancelRegistry';
 import { publishSubflowCompletion } from './subflowCommunication';
 import { waitForRetryWindow } from './retryAfter';
 
 /**
  * Runs one background child to its end (#1706): `start_subflow_*` children and
  * helpers started from a prompt share it. The child first waits for a free
- * place (it never gets "limit reached"), then runs. A child that shows no
- * progress is continued after growing pauses. Work ends only when it finishes,
- * the person stops it, or the same tool call returns the same result again.
+ * place (it never gets "limit reached"), then runs. A child is only continued
+ * afresh when it went quiet with nothing under way: an open request to its AI
+ * or an app, or a child of its own, watches its own life and is never cut off.
+ * Each time, the child may stay quiet for longer. Work ends only when it
+ * finishes, the person stops it, or the same tool call returns the same result
+ * again.
  */
 
 const log = createLogger('backend/execution/flow/backgroundChildJob');
@@ -54,6 +58,8 @@ export interface BackgroundJobSpec {
   canRestart?(): Promise<boolean>;
   /** Send the result to the parent conversation like any background child's. */
   deliverToParent: boolean;
+  /** Gives a promise while the child may not start (a paused workflow); it settles when to ask again. */
+  heldBack?(signal: AbortSignal): Promise<void> | undefined;
   onState?(state: BackgroundJobState, task: SubflowTaskRecord): void;
 }
 
@@ -86,7 +92,23 @@ function continuationPauseMs(stallMs: number, attempt: number): number {
   return Math.min(stallMs, Math.max(250, Math.min(1_000, stallMs / 4)) * 2 ** attempt);
 }
 
+/** Background children still at work, by their own conversation, with the conversation that started them. */
+const workingChildren = new Map<string, string>();
+
+function hasOpenWork(conversationId: string): boolean {
+  return listInFlightToolCalls(conversationId).length > 0 || [...workingChildren.values()].includes(conversationId);
+}
+
 export async function runBackgroundChildJob(spec: BackgroundJobSpec): Promise<SubflowTaskRecord> {
+  workingChildren.set(spec.task.childConversationId, spec.task.originConversationId);
+  try {
+    return await runChildJob(spec);
+  } finally {
+    workingChildren.delete(spec.task.childConversationId);
+  }
+}
+
+async function runChildJob(spec: BackgroundJobSpec): Promise<SubflowTaskRecord> {
   const { task, controller } = spec;
   let current = task;
   const report = (state: BackgroundJobState) => {
@@ -104,47 +126,78 @@ export async function runBackgroundChildJob(spec: BackgroundJobSpec): Promise<Su
     report(current.status === 'completed' ? 'completed' : current.status === 'cancelled' ? 'cancelled' : 'failed');
     return current;
   };
+  const note = async (statusMessage: string | undefined) => {
+    const updated = await patchTask(task.taskId, { statusMessage, waitingSince: undefined }, { ifStatus: 'working' });
+    if (updated) current = updated;
+  };
   const cancelledRecord = () => terminal({ status: 'cancelled', failureReason: 'cancelled', cancelRequestedAt: Date.now() });
 
   let place: BackgroundPlace | undefined;
+  let waitedInLine = false;
   try {
-    try {
-      place = await acquireBackgroundPlace({
-        owner: spec.owner,
-        provider: spec.provider,
-        signal: controller.signal,
-        onWaiting: () => {
-          report('waiting');
-          void patchTask(task.taskId, { statusMessage: WAITING_FOR_A_PLACE, waitingSince: Date.now() }, { ifStatus: 'working' })
-            .then(updated => { if (updated) current = updated; });
-        },
-      });
-    } catch (error) {
-      if (error instanceof BackgroundPlaceStopped) return await cancelledRecord();
-      throw error;
+    let held = spec.heldBack?.(controller.signal);
+    for (;;) {
+      while (held) {
+        report('waiting');
+        await held;
+        if (stopped()) return await cancelledRecord();
+        held = spec.heldBack?.(controller.signal);
+      }
+      try {
+        place = await acquireBackgroundPlace({
+          owner: spec.owner,
+          provider: spec.provider,
+          signal: controller.signal,
+          onWaiting: () => {
+            waitedInLine = true;
+            report('waiting');
+            void patchTask(task.taskId, { statusMessage: WAITING_FOR_A_PLACE, waitingSince: Date.now() }, { ifStatus: 'working' })
+              .then(updated => { if (updated) current = updated; });
+          },
+        });
+      } catch (error) {
+        if (error instanceof BackgroundPlaceStopped) return await cancelledRecord();
+        throw error;
+      }
+      if (stopped() || (await getTask(task.taskId))?.status === 'cancelled') return await cancelledRecord();
+      held = spec.heldBack?.(controller.signal);
+      if (!held) break;
+      place.release();
+      place = undefined;
     }
-    if (stopped() || (await getTask(task.taskId))?.status === 'cancelled') return await cancelledRecord();
-    if (place.waitedMs > 0) {
-      const updated = await patchTask(task.taskId, { statusMessage: undefined, waitingSince: undefined }, { ifStatus: 'working' });
-      if (updated) current = updated;
-    }
+    if (waitedInLine) await note(undefined);
     report('running');
 
     let previousCycle: ToolCycle | undefined;
     for (let attempt = 0; ; attempt++) {
       const attemptController = new AbortController();
       let stalled = false;
+      let toldQuiet = false;
+      const checkQuietChild = async (since: number) => {
+        const canRestart = await (spec.canRestart?.() ?? true);
+        if (stalled || stopped()) return;
+        const busy = hasOpenWork(task.childConversationId);
+        if (canRestart && !busy) {
+          stalled = true;
+          log.warn('A background child shows no progress; continuing it after a pause', { taskId: task.taskId, attempt });
+          attemptController.abort(STALLED);
+          return;
+        }
+        if (!busy) place?.release();
+        if (toldQuiet) return;
+        toldQuiet = true;
+        await note(`no news since ${new Date(since).toISOString()}`);
+      };
       const watch = startStallWatch({
         conversationId: task.childConversationId,
-        stallMs: spec.stallMs,
+        stallMs: spec.stallMs * 2 ** attempt,
         approvalConversationId: spec.approvalConversationId,
-        onStall: () => {
-          void Promise.resolve(spec.canRestart?.() ?? true).then((canRestart) => {
-            if (!canRestart || stopped()) return;
-            stalled = true;
-            log.warn('A background child shows no progress; continuing it after a pause', { taskId: task.taskId, attempt });
-            attemptController.abort(STALLED);
-          }).catch(error => log.warn('Could not check whether a background child can continue', { taskId: task.taskId, error }));
+        onQuiet: (since) => {
+          void checkQuietChild(since).catch(error => log.warn('Could not check a quiet background child', { taskId: task.taskId, error }));
+        },
+        onMoving: () => {
+          toldQuiet = false;
+          void note(undefined).catch(error => log.warn('Could not clear the note of a quiet background child', { taskId: task.taskId, error }));
         },
       });
       let result: BackgroundAttemptResult;

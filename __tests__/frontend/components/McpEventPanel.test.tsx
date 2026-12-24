@@ -9,7 +9,7 @@ import type { McpEventTriggerConfig } from '@/shared/types/plannedExecution';
 
 jest.mock('@/frontend/services/mcp', () => ({
   mcpService: {
-    loadServerConfigs: jest.fn(async () => [{ name: 'chat' }]),
+    loadServerConfigs: jest.fn(async () => [{ name: 'chat', shownName: 'chat · Studio PC' }, { name: 'mail' }]),
     listServerEvents: jest.fn(async () => ({
       supported: true,
       channel: false,
@@ -41,6 +41,15 @@ async function options(label: string) {
   await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
   return names;
 }
+
+it('names the apps as the Apps page does and saves their key', async () => {
+  const onChange = jest.fn();
+  render(<Harness onChange={onChange} />);
+  await waitFor(() => expect(screen.getByRole('combobox', { name: 'Server' })).toHaveTextContent('chat · Studio PC'));
+  await pick('Server', 'mail');
+  await pick('Server', 'chat · Studio PC');
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ serverName: 'chat' }));
+});
 
 describe('McpEventPanel delivery mode', () => {
   it('preselects push when the event offers it and lists only offered modes', async () => {

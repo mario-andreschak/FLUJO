@@ -3,6 +3,8 @@ import path from 'path';
 import { createLogger } from '@/utils/logger';
 import { getHarnessExecution, harnessResourceSnapshot } from '@/backend/services/harness/executionScope';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { registerWorkspaceCache } from '@/utils/workspaceCaches';
+import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { loadItem, writeFileAtomic, runInWriteChain } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import {
@@ -73,6 +75,7 @@ const chainKey = (scope: KvScopeId) => `kv-store/${scope}`;
 // Keyed by workspace: kv-store settings are ordinary workspace-owned storage, so
 // caching a single value would leak workspace A's caps into workspace B.
 const settingsCache = new Map<string, { value: KvStoreSettings; at: number }>();
+registerWorkspaceCache(settingsCache);
 const SETTINGS_TTL_MS = 30_000;
 
 export async function getKvStoreSettings(options?: { fresh?: boolean }): Promise<KvStoreSettings> {
@@ -108,9 +111,15 @@ export function _clearKvStoreSettingsCache(): void {
 // cache. Disk is the cold-start source of truth.
 declare global {
   var __flujo_kv_store: Map<string, KvEntry[]> | undefined;
+  var __flujo_kv_store_loads: Map<string, Promise<KvEntry[]>> | undefined;
 }
 const indexCache: Map<string, KvEntry[]> =
   global.__flujo_kv_store ?? (global.__flujo_kv_store = new Map());
+registerWorkspaceCache(indexCache);
+// Readers and writers share one load, so only one of them can set a damaged file aside.
+const indexLoads: Map<string, Promise<KvEntry[]>> =
+  global.__flujo_kv_store_loads ?? (global.__flujo_kv_store_loads = new Map());
+registerWorkspaceCache(indexLoads);
 
 // Scope ids are unique only WITHIN a workspace, so the shared process-wide cache
 // must be keyed by workspace as well — otherwise workspace B reads workspace A's
@@ -128,22 +137,64 @@ async function loadIndex(scope: KvScopeId): Promise<KvEntry[]> {
 }
 
 async function loadLiveIndex(scope: KvScopeId): Promise<KvEntry[]> {
-  const cached = indexCache.get(cacheKey(scope));
+  const key = cacheKey(scope);
+  const cached = indexCache.get(key);
   if (cached) return cached;
-  let entries: KvEntry[] = [];
+  const underWay = indexLoads.get(key);
+  if (underWay) return underWay;
+  // A workspace that was renamed or deleted meanwhile is forgotten, so its values must not come back into memory.
+  const stillWanted = () => indexLoads.get(key) === loading;
+  const loading: Promise<KvEntry[]> = readIndex(scope).then((entries) => {
+    if (stillWanted()) indexCache.set(key, entries);
+    return entries;
+  }).finally(() => { if (stillWanted()) indexLoads.delete(key); });
+  indexLoads.set(key, loading);
+  return loading;
+}
+
+function parseIndex(content: string): KvEntry[] | undefined {
   try {
-    const content = await fs.readFile(indexPath(scope), 'utf-8');
-    if (content.trim().length > 0) {
-      const parsed = JSON.parse(content);
-      if (Array.isArray(parsed)) entries = parsed as KvEntry[];
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      log.error(`Failed to read kv index for scope ${scope}; treating as empty`, error);
-    }
+    const parsed: unknown = JSON.parse(content);
+    return Array.isArray(parsed) ? parsed as KvEntry[] : undefined;
+  } catch {
+    return undefined;
   }
-  indexCache.set(cacheKey(scope), entries);
-  return entries;
+}
+
+async function readIndex(scope: KvScopeId): Promise<KvEntry[]> {
+  const file = indexPath(scope);
+  let content: string;
+  try {
+    content = await retryTransientFileOperation(() => fs.readFile(file, 'utf-8'), { label: 'kv-index-read' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+  if (content.trim().length === 0) return [];
+  const entries = parseIndex(content);
+  if (entries) return entries;
+
+  const setAside = `${file}.corrupted.${Date.now()}.bak`;
+  await replaceFileWithRetry(file, setAside, { label: 'kv-index-set-aside' });
+  log.error(`The kv index for scope ${scope} was damaged; it was set aside and the scope starts empty`, { setAside });
+  await reportDamagedIndex(scope, setAside);
+  return [];
+}
+
+async function reportDamagedIndex(scope: KvScopeId, setAside: string): Promise<void> {
+  try {
+    const { ticketService } = await import('@/backend/services/ticket');
+    const filed = await ticketService.createTicket({
+      title: 'Saved values could not be read',
+      message: 'A file with values that flows keep between runs was damaged. FLUJO moved it aside and starts with an empty list, so your flows keep running. '
+        + `Set the values you still need again. The damaged file is kept here: ${setAside}`,
+      labels: ['saved-values'],
+      source: 'host',
+    });
+    if (!filed.success) log.warn('No ticket was filed for the damaged kv index', { scope, error: filed.error });
+  } catch (error) {
+    log.warn('No ticket was filed for the damaged kv index', { scope, error });
+  }
 }
 
 /**
@@ -168,9 +219,9 @@ async function mutateIndex<T>(
       return result;
     }
     if (next !== entries) {
-      indexCache.set(cacheKey(scope), next);
       await fs.mkdir(scopeDir(scope), { recursive: true });
       await writeFileAtomic(indexPath(scope), JSON.stringify(next, null, 2));
+      indexCache.set(cacheKey(scope), next);
     }
     return result;
   });

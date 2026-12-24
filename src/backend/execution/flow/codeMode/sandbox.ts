@@ -16,7 +16,8 @@ import type { ScriptBinding } from './codeModeTool';
  * isolated-vm needs a native build per Node/Electron version.
  *
  * The worker keeps the program off the app's event loop. The program ends when
- * it finishes, the run stops, or the CPU interrupt catches an endless loop.
+ * it finishes, the run stops, the CPU interrupt catches an endless loop, or it
+ * waits for something that can never happen.
  */
 
 export interface ScriptLimits {
@@ -39,25 +40,25 @@ export function defaultScriptMemoryBytes(totalMemory = os.totalmem()): number {
 }
 
 export function defaultScriptLimits(): ScriptLimits {
+  const memoryBytes = defaultScriptMemoryBytes();
   return {
     busyMs: 10 * 1000,
-    memoryBytes: defaultScriptMemoryBytes(),
+    memoryBytes,
     stackBytes: 1 * MB,
     maxParallelCalls: defaultScriptParallelCalls(),
-    maxLogChars: Number.POSITIVE_INFINITY,
+    maxLogChars: Math.floor(memoryBytes / 16),
   };
 }
 
+/** Calls mostly wait for an app, so a small machine runs several per processor. */
 export function defaultScriptParallelCalls(processors = os.availableParallelism?.() ?? os.cpus().length): number {
-  return Math.max(1, processors);
+  return Math.max(8, processors);
 }
 
-/** How many programs may run at once: half the available processors. */
+/** How many programs may compute at once: half the available processors. */
 export function scriptSlotCount(processors = os.availableParallelism?.() ?? os.cpus().length): number {
   return Math.max(1, Math.floor(processors / 2));
 }
-
-export const SCRIPT_SLOT_WAIT_MS = Number.POSITIVE_INFINITY;
 
 export type ScriptCallReply = { ok: true; value: unknown } | { ok: false; error: string };
 
@@ -75,8 +76,6 @@ export interface ScriptRunInput {
   limits?: Partial<ScriptLimits>;
   /** JavaScript run after code mode's prelude, before the program (Ultracode's workflow API). */
   prelude?: string;
-  /** Workflow scripts use their own slots and wait for one without a time limit. */
-  slotPool?: 'tools' | 'workflow';
 }
 
 export interface ScriptRunOutcome {
@@ -90,43 +89,36 @@ export interface ScriptRunOutcome {
   durationMs: number;
 }
 
-interface Waiter {
-  grant: () => void;
-}
-
-/** Program slots. A slot is always given back in `finally`, so a failure never keeps one. */
+/**
+ * Program slots. A program holds one only while it computes: while it just
+ * waits for its calls the slot is free for others, so a program whose call
+ * starts another program (an agent, a workflow helper, an approval in another
+ * chat) never blocks it.
+ */
 class ScriptSlots {
   private used = 0;
-  private readonly waiters: Waiter[] = [];
+  private readonly waiters: Array<() => void> = [];
 
   constructor(private readonly capacity: () => number) {}
 
-  async acquire(waitMs: number, signal?: AbortSignal): Promise<() => void> {
+  async acquire(signal?: AbortSignal): Promise<() => void> {
     if (this.used < this.capacity()) return this.take();
     return new Promise<() => void>((resolve, reject) => {
-      const waiter: Waiter = {
-        grant: () => {
-          cleanup();
-          resolve(this.take());
-        },
-      };
-      const cleanup = () => {
-        clearTimeout(timer);
+      const leave = () => {
         signal?.removeEventListener('abort', onAbort);
-        const index = this.waiters.indexOf(waiter);
+        const index = this.waiters.indexOf(grant);
         if (index >= 0) this.waiters.splice(index, 1);
       };
+      const grant = () => {
+        leave();
+        resolve(this.take());
+      };
       const onAbort = () => {
-        cleanup();
+        leave();
         reject(new Error('The run stopped before the program started.'));
       };
-      const timer = Number.isFinite(waitMs) ? setTimeout(() => {
-        cleanup();
-        reject(new Error(`FLUJO is running ${this.capacity()} programs already and none finished within ${Math.round(waitMs / 1000)} seconds. Try again shortly.`));
-      }, waitMs) : undefined;
-      timer?.unref?.();
       signal?.addEventListener('abort', onAbort, { once: true });
-      this.waiters.push(waiter);
+      this.waiters.push(grant);
     });
   }
 
@@ -137,23 +129,12 @@ class ScriptSlots {
       if (released) return;
       released = true;
       this.used--;
-      this.waiters[0]?.grant();
+      this.waiters[0]?.();
     };
   }
 }
 
 const slots = new ScriptSlots(() => scriptSlotCount());
-
-/**
- * Workflow scripts (#1706) mostly wait for their helpers, so they have their
- * own slots and never take a code-mode program's: one per 512 MB of memory,
- * at least four. A workflow waits for a slot as long as it takes (until it is
- * stopped), because it runs in the background.
- */
-export function workflowSlotCount(totalMemory = os.totalmem()): number {
-  return Math.max(1, Math.floor(totalMemory / (512 * MB)));
-}
-const workflowSlots = new ScriptSlots(() => workflowSlotCount());
 
 interface SandboxModulePaths {
   corePath: string;
@@ -200,11 +181,9 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
   });
   if (input.signal?.aborted) return failed('The run stopped before the program started.');
 
-  let release: () => void;
+  let release: (() => void) | undefined;
   try {
-    release = input.slotPool === 'workflow'
-      ? await workflowSlots.acquire(Number.POSITIVE_INFINITY, input.signal)
-      : await slots.acquire(SCRIPT_SLOT_WAIT_MS, input.signal);
+    release = await slots.acquire(input.signal);
   } catch (error) {
     return failed(error instanceof Error ? error.message : String(error));
   }
@@ -220,6 +199,8 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
   return new Promise<ScriptRunOutcome>((resolve) => {
     let settled = false;
     let running = 0;
+    let repliesSent = 0;
+    let claiming: Promise<void> | undefined;
     const queue: Array<() => void> = [];
     const worker = new Worker(SANDBOX_WORKER_SOURCE, {
       eval: true,
@@ -242,15 +223,22 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
       input.signal?.removeEventListener('abort', onAbort);
       queue.length = 0;
       void worker.terminate().catch(() => undefined);
-      release();
+      release?.();
       resolve({ ...outcome, calls, durationMs: Date.now() - started });
     };
 
     const onAbort = () => finish({ ok: false, error: 'The run stopped, so the program was stopped.', logs: '', logsTrimmed: false });
     input.signal?.addEventListener('abort', onAbort, { once: true });
 
-    const reply = (id: number, answer: ScriptCallReply) => {
+    const claimSlot = (): Promise<void> => claiming ??= slots.acquire(input.signal).then((granted) => {
+      if (settled) granted();
+      else release = granted;
+    }).catch(() => undefined).finally(() => { claiming = undefined; });
+
+    const reply = async (id: number, answer: ScriptCallReply) => {
+      if (!release) await claimSlot();
       if (settled) return;
+      repliesSent++;
       worker.postMessage(answer.ok
         ? { type: 'result', id, ok: true, value: serialize(answer.value) }
         : { type: 'result', id, ok: false, error: answer.error });
@@ -271,18 +259,25 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
         }
         calls.push({ name, ok: answer.ok });
         running--;
-        reply(id, answer);
         queue.shift()?.();
+        await reply(id, answer);
       })();
     };
 
-    worker.on('message', (message: { type?: string; id?: number; name?: string; args?: string; ok?: boolean; result?: string; error?: string; logs?: string; logsTrimmed?: boolean }) => {
+    worker.on('message', (message: { type?: string; id?: number; answered?: number; name?: string; args?: string; ok?: boolean; result?: string; error?: string; logs?: string; logsTrimmed?: boolean }) => {
       if (settled || !message) return;
       if (message.type === 'call' && typeof message.id === 'number' && typeof message.name === 'string') {
         const { id, name } = message;
         const argsText = typeof message.args === 'string' ? message.args : '{}';
         if (running < limits.maxParallelCalls) startCall(id, name, argsText);
         else queue.push(() => startCall(id, name, argsText));
+        return;
+      }
+      if (message.type === 'waiting') {
+        // An older note crosses a reply on its way; the program computes again then.
+        if (message.answered !== repliesSent) return;
+        release?.();
+        release = undefined;
         return;
       }
       if (message.type === 'done') {

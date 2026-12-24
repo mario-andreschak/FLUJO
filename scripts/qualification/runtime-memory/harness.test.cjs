@@ -306,9 +306,9 @@ test('settlement rejects quarantined scanners, leaked output owners and missing 
     ingress: { active: 0, parsing: 0, reservedBytes: 0, rejectedSize: 3 },
     allocation: { run: 0, preparation: 0, output: 0, ingress: 0, publication: 0, total: 0 },
     rate: { keys: 1, keyBytes: 128, maxKeys: 4096, maxKeyBytes: 1048576, capacityRefusals: 0, rateRefusals: 0, expired: 20 }, streams: { active: 0, replayReads: 0, workspaces: 0, conversations: 0 },
-    gate: { activeMutations: 0, blocked: false }, sequence: { keys: 4, keyBytes: 512, maxKeys: 4096, maxTotalKeyBytes: 4194304,
+    gate: { activeMutations: 0, blocked: false }, sequence: { keys: 4,
       scanActive: 0, scanQuarantined: 0, pendingAppendChains: 0, pendingCommitConversations: 0, pendingCommits: 0,
-      rejectedNewKeys: 0, scanRefusals: 0 }, sessions: 0, cancellable: 0, conversationLocks: 0 };
+      scanRefusals: 0 }, sessions: 0, cancellable: 0, conversationLocks: 0 };
   assertSettledDiagnostics(d);
   for (const [group, field] of [['sequence', 'scanQuarantined'], ['sequence', 'scanActive'], ['sequence', 'pendingCommits'],
     ['subflowOutput', 'active'], ['subflowOutput', 'reservedBytes'], ['streams', 'conversations'],

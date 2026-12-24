@@ -30,6 +30,7 @@ import { simpleGit, type SimpleGit } from 'simple-git';
 import { createLogger } from '@/utils/logger';
 import { _setSnapshotStoreDirForTests, snapshotStore } from './SnapshotStore';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { canonicalRealpath } from '@/utils/realpath';
 
 const log = createLogger('backend/services/snapshot/ShadowRepoService');
 
@@ -66,7 +67,7 @@ function resolveShadowRootDir(): string {
  */
 async function canonicalPath(target: string): Promise<string> {
   const resolved = path.resolve(target);
-  return fs.realpath(resolved).catch(() => resolved);
+  return canonicalRealpath(resolved).catch(() => resolved);
 }
 
 /** Deterministic shadow gitdir for a confinement root. */

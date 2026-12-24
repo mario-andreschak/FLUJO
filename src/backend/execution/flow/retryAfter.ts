@@ -4,19 +4,23 @@
  * A valid Retry-After is the provider's schedule and is followed exactly.
  * Busy and unreachable providers that name no time are tried again with
  * growing pauses of at most five minutes until the person stops the run.
- * Used-up plans and permanent errors stay final so durable plan waiting can
- * resume them separately.
+ * The HTTP status decides first: a refused request (any other 4xx) stays final
+ * whatever its text says, so the person sees the real error. Used-up plans stay
+ * final too, so durable plan waiting can resume them separately.
  */
 
-const UNAVAILABLE_STATUSES = new Set([502, 503, 504]);
 const BUSY_STATUSES = new Set([429, 529]);
-const TIMED_RETRY_STATUSES = new Set([...UNAVAILABLE_STATUSES, ...BUSY_STATUSES]);
+const TEMPORARY_STATUSES = new Set([408, 425, 502, 503, 504, ...BUSY_STATUSES]);
 const BUSY_SIGNATURE = /concurren|overload|too many requests|rate[\s_-]?limit|throttl|try again (later|shortly)|server is busy|capacity/i;
-const UNREACHABLE_SIGNATURE = /ECONN|ENET|EHOST|ETIMEDOUT|timed? ?out|fetch failed|network error|connection (failed|lost|reset|refused)|socket hang up/i;
+const UNREACHABLE_SIGNATURE = /ECONN|ENET|EHOST|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR|timed out|fetch failed|network error|connection[\s_](error|failed|lost|reset|refused)|socket hang up/i;
+/** The address answers, but no wait makes this connection work: a certificate, an encryption or an address problem. */
+const PERMANENT_CONNECTION_CODE = /CERT|SIGNATURE|ERR_TLS|ERR_SSL|EPROTO|ERR_INVALID/;
 const NOT_BUSY_SIGNATURE = /insufficient[\s_-]?(quota|credits?|balance)|out of credits|credit balance|quota exceeded|exceeded your [a-z ]{0,24}quota|(usage|session|message|token)[\s_-]{0,3}limit|reached your limit|resets? (at|in|on)\b/i;
 const LIMIT_SIGNATURE = /(session|usage|rate|quota|message|token)[\s_-]{0,3}limit|limit reached|reached your limit|too many requests|rate[\s_-]?limited|quota exceeded|exceeded your [a-z ]{0,24}quota|resets? (at|in|on)\b/i;
 const MAX_RETRY_PAUSE_MS = 5 * 60 * 1000;
 const FIRST_RETRY_PAUSE_MS = 5_000;
+/** The shortest pause after a provider refused again at the very time it had named: 1, 2, 4 ... seconds, at most a minute. */
+const LONGEST_REPEATED_FLOOR_MS = 60_000;
 
 /** Purely numeric delta-seconds, per RFC 9110 (integers; we tolerate decimals). */
 const DELTA_SECONDS = /^\d+(?:\.\d+)?$/;
@@ -66,14 +70,6 @@ export function parseRetryAfterMs(value: unknown, now: number = Date.now()): num
   return delta;
 }
 
-/** Parse a provider's Retry-After without changing the wait it named. */
-export function resolveAutomaticRetryDelayMs(
-  value: unknown,
-  now: number = Date.now(),
-): number | undefined {
-  return parseRetryAfterMs(value, now);
-}
-
 /** The subset of a normalized error this module reads. */
 interface RetryErrorFacts {
   status?: number;
@@ -120,41 +116,6 @@ export function looksLikeUsageLimit(error: { status?: number; code?: string; typ
   return LIMIT_SIGNATURE.test(text) || USED_UP_SIGNATURE.test(text);
 }
 
-/**
- * True when the failure carries the session/usage/rate-limit signature this
- * feature targets. Status 429 counts on its own; otherwise the provider must
- * say so in the code/type/message.
- */
-export function isSessionLimitFailure(error: unknown): boolean {
-  const facts = extractRetryErrorFacts(error);
-  if (facts.status === 429) return true;
-  
-  // Also check for provider-specific rate limit patterns
-  // AtlasCloud 400 "bad request" with rate limit context
-  // Nvidia "Service temporarily overloaded"
-  // Connection errors with undefined status
-  const combined = `${facts.code ?? ''} ${facts.message}`.toLowerCase();
-  
-  // Check for the standard limit signature
-  if (LIMIT_SIGNATURE.test(combined)) return true;
-  
-  // Additional provider-specific patterns that indicate rate limiting
-  const providerRateLimitPatterns = [
-    'service temporarily overloaded',
-    'temporarily overloaded',
-    'provider returned error',
-    'upstream error',
-    'bad request',
-    'rate limit',
-    'quota',
-    'too many requests',
-    'throttle',
-    'throttled',
-  ];
-  
-  return providerRateLimitPatterns.some(pattern => combined.includes(pattern));
-}
-
 export interface AutomaticRetryPlan {
   delayMs: number;
   retryAt: number;
@@ -193,27 +154,21 @@ export function planAutomaticRetry(
   const now = options.now ?? Date.now();
   const facts = extractRetryErrorFacts(error);
   const text = `${facts.code ?? ''} ${facts.message}`;
+  const retriesUsed = options.retriesUsed ?? 0;
+  const temporaryStatus = facts.status !== undefined && TEMPORARY_STATUSES.has(facts.status);
+  if (facts.status !== undefined && facts.status < 500 && !temporaryStatus) return undefined;
+  if (facts.code && PERMANENT_CONNECTION_CODE.test(facts.code)) return undefined;
   const announced = announcedDelayMs(facts, now);
-  if (announced !== undefined) {
-    return {
-      delayMs: announced,
-      retryAt: now + announced,
-      reason: facts.status === 429 ? 'session_limit' : 'provider_interruption',
-      status: facts.status,
-      code: facts.code,
-    };
+  if (announced === undefined) {
+    if (NOT_BUSY_SIGNATURE.test(text)) return undefined;
+    const interrupted = [
+      'provider_response_not_completed', 'provider_stream_incomplete',
+      'server_error', 'internal_server_error', 'temporarily_unavailable',
+    ].includes(facts.code ?? '');
+    if (!temporaryStatus && !interrupted && !isProviderBusyFailure(error) && !UNREACHABLE_SIGNATURE.test(text)) return undefined;
   }
-  if (NOT_BUSY_SIGNATURE.test(text)) return undefined;
-
-  const busy = isProviderBusyFailure(error);
-  const unreachable = UNREACHABLE_SIGNATURE.test(text);
-  const interrupted = (facts.status === undefined || facts.status >= 500) && [
-    'provider_response_not_completed', 'provider_stream_incomplete',
-    'server_error', 'internal_server_error', 'temporarily_unavailable',
-  ].includes(facts.code ?? '');
-  const retryableStatus = facts.status !== undefined && TIMED_RETRY_STATUSES.has(facts.status);
-  if (!retryableStatus && !busy && !unreachable && !interrupted) return undefined;
-  const delayMs = busyRetryDelayMs(options.retriesUsed ?? 0);
+  const repeatedFloorMs = retriesUsed === 0 ? 0 : Math.min(LONGEST_REPEATED_FLOOR_MS, 1_000 * 2 ** (retriesUsed - 1));
+  const delayMs = announced === undefined ? busyRetryDelayMs(retriesUsed) : Math.max(announced, repeatedFloorMs);
   return {
     delayMs,
     retryAt: now + delayMs,
@@ -224,7 +179,8 @@ export function planAutomaticRetry(
 }
 
 const RETRY_WAIT_POLL_MS = 250;
-const MAX_TIMER_MS = 2 ** 31 - 1;
+/** The longest wait one Node timer can represent; longer ones fire at once. */
+export const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export async function waitForRetryWindow(
   delayMs: number,

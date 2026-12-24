@@ -119,6 +119,9 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   if (global.__flujo_shutdown_promise) return global.__flujo_shutdown_promise;
   const promise = (async () => {
     log.info(`Shutting down backend services (${reason})`);
+    const activitySaved = import('@/backend/services/fleet/events')
+      .then(fleet => fleet.flushFleetEvents())
+      .catch(error => log.warn('Could not save the Fleet activity:', error));
     if (isWorkerMode()) {
       await import('@/backend/services/workspace/workerMcpServers')
         .then(worker => worker.stopWorkerMcpRecheck())
@@ -141,6 +144,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     // A server that stopped by itself started its cleanup without anyone
     // waiting. Finish it here, while the process may still run async work.
     await settleMcpRuntimeRetirements();
+    await activitySaved;
   })().catch(error => {
     log.warn('Backend shutdown encountered an error:', error);
   });
@@ -155,7 +159,9 @@ export function shutdownBackendServices(reason: string): Promise<void> {
  * suppresses Node's default terminate behaviour, so failing to exit would turn
  * Ctrl+C into "nothing happens". The timeout race guarantees a wedged server can
  * delay exit but never prevent it - shutdown that hangs forever is worse than
- * shutdown that force-exits with one orphan.
+ * shutdown that force-exits with one orphan. They stay armed: Ctrl+C arrives
+ * twice, from the terminal and from the launcher, and a second signal without a
+ * listener would end the process in the middle of the teardown.
  */
 function registerProcessShutdownHooks(): void {
   if (global.__flujo_shutdown_hooks_registered) return;
@@ -181,7 +187,7 @@ function registerProcessShutdownHooks(): void {
 
   for (const signal of signals) {
     try {
-      process.once(signal, () => stop(signal));
+      process.on(signal, () => stop(signal));
     } catch (error) {
       log.debug(`Could not arm ${signal} shutdown hook:`, error);
     }

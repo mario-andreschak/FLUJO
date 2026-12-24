@@ -43,7 +43,7 @@ const NODE_TEST_NAME = '[A-Za-z0-9_./-]+\\.test\\.[cm]?js';
 const JEST_PATHSPECS = ['*.test.ts', '*.test.tsx', '*.test.js', '*.test.jsx'];
 const STARTABLE = /^(?!src\/).+\.(?:[cm]?[jt]s|sh|ps1|cmd|bat)$/;
 /** A Jest suite with neither a script's name, an npm script nor a neighbouring import cannot start one, so it is not parsed. */
-const MAY_START = String.raw`\.([cm]?js|sh|ps1|cmd|bat)\b|npm|['"\`]\.\.?/`;
+const MAY_START = `\\.([cm]?js|sh|ps1|cmd|bat)([^[:alnum:]_]|$)|npm|['"\`]\\.\\.?/`;
 const WORKFLOW_FOLDER = '.github/workflows';
 const MANIFESTS = ['package.json', 'package-lock.json'];
 const MANIFEST_READ = 'package(-lock)?\\.json';
@@ -74,9 +74,23 @@ export function changedFiles(options) {
   return changedPaths(options).filter((file) => CODE.test(file));
 }
 
-function grepFiles(git, args, pathspecs) {
+/**
+ * A macOS git searches with the system's own pattern engine, which knows no "\b" or "\w": there the pattern silently matches
+ * something else, and tests are skipped without a word (#2004). So only what every engine reads the same way goes in.
+ */
+export function portablePattern(pattern) {
+  const [found] = /\\[A-Za-z0-9<>`']/.exec(pattern.replace(/\\[^A-Za-z0-9<>`']/g, '')) ?? [];
+  if (found) {
+    throw new Error(`git grep -E reads "${found}" differently on macOS than on Linux and Windows, so the pattern ${pattern} would miss files there. `
+      + 'Spell it out in scripts/test-related.mjs: ([^[:alnum:]_]|$) for a word end, [[:alnum:]_] for a letter, [[:space:]] for a space, [0-9] for a digit.');
+  }
+  return pattern;
+}
+
+/** The names of the files among `pathspecs` that match one of these extended regular expressions; `options` go to git grep. */
+function grepFiles(git, options, patterns, pathspecs) {
   try {
-    return lines(git(['grep', ...args, '--', ...pathspecs]));
+    return lines(git(['grep', ...options, '-E', ...patterns.flatMap((pattern) => ['-e', portablePattern(pattern)]), '--', ...pathspecs]));
   } catch (error) {
     if (error.status !== 1) throw error;
     return [];
@@ -91,7 +105,7 @@ export function neighbourTests(files, git) {
     byFolder.set(parsed.dir, [...(byFolder.get(parsed.dir) ?? []), parsed.name]);
   }
   return [...byFolder].flatMap(([folder, names]) => grepFiles(git,
-    ['--untracked', '-l', '-E', ...names.flatMap((name) => ['-e', `['"]\\./${escapeRegExp(name)}(\\.[cm]?[jt]sx?)?['"]`])],
+    ['--untracked', '-l'], names.map((name) => `['"]\\./${escapeRegExp(name)}(\\.[cm]?[jt]sx?)?['"]`),
     NODE_TEST_PATHSPECS.map((spec) => `:(glob)${folder ? `${folder}/` : ''}${spec}`)));
 }
 
@@ -104,8 +118,8 @@ function importingNodeTests(paths, suites, git) {
   const code = paths.filter((file) => CODE.test(file));
   const picked = new Set([...directTests(code, git), ...neighbourTests(code, git)].filter((file) => suites.has(file)));
   if (paths.some((file) => MANIFESTS.includes(file))) {
-    const scripted = new Set(grepFiles(git, ['-h', '-o', '-E', NODE_TEST_NAME], ['package.json']));
-    for (const file of grepFiles(git, ['--untracked', '-l', '-E', MANIFEST_READ], NODE_TEST_PATHSPECS)) {
+    const scripted = new Set(grepFiles(git, ['-h', '-o'], [NODE_TEST_NAME], ['package.json']));
+    for (const file of grepFiles(git, ['--untracked', '-l'], [MANIFEST_READ], NODE_TEST_PATHSPECS)) {
       if (suites.has(file) && scripted.has(file)) picked.add(file);
     }
   }
@@ -135,7 +149,7 @@ export function checkout(paths, git, root = ROOT) {
  * @returns {{ run: string[], through: Map<string, string[]>, leftOut: { suite: string, why: string, chain: string[] }[], wrappers: Map<string, string[]> }}
  */
 export function nodeSelection(paths, git, root = ROOT, shared = undefined) {
-  const suites = new Set(grepFiles(git, ['--untracked', '-l', '-E', NODE_TEST_IMPORT], NODE_TEST_PATHSPECS));
+  const suites = new Set(grepFiles(git, ['--untracked', '-l'], [NODE_TEST_IMPORT], NODE_TEST_PATHSPECS));
   if (!suites.size) return { run: [], through: new Map(), leftOut: [], wrappers: new Map() };
   const repository = shared ?? checkout(paths, git, root);
   const run = importingNodeTests(paths, suites, git);
@@ -165,7 +179,7 @@ export function nodeSelection(paths, git, root = ROOT, shared = undefined) {
 /** Node suites that a Jest suite runs with `node --test`, each with that Jest suite. */
 function jestWrappers(git, { references }) {
   const wrappers = new Map();
-  for (const file of grepFiles(git, ['--untracked', '-l', '-E', `['"]--test['"]`], JEST_PATHSPECS)) {
+  for (const file of grepFiles(git, ['--untracked', '-l'], [`['"]--test['"]`], JEST_PATHSPECS)) {
     for (const suite of references(file).testsRun) wrappers.set(suite, file);
   }
   return wrappers;
@@ -187,7 +201,7 @@ export function startedJestTests(paths, git, root = ROOT, shared = undefined) {
   const patterns = changed.some((file) => STARTABLE.test(file)) ? [MAY_START] : [];
   const importing = new Set(directTests(paths.filter((file) => CODE.test(file)), git));
   const suites = batches([...patterns, ...names])
-    .flatMap((batch) => grepFiles(git, ['--untracked', '-l', '-E', ...batch.flatMap((pattern) => ['-e', pattern])], JEST_PATHSPECS));
+    .flatMap((batch) => grepFiles(git, ['--untracked', '-l'], batch, JEST_PATHSPECS));
   return reachedFiles([...new Set(suites)].filter((file) => !importing.has(file)), changed, shared ?? checkout(paths, git, root), { wide: false });
 }
 
@@ -207,18 +221,13 @@ export function importPattern(name) {
   return `['"\`/]${escapeRegExp(name)}(\\.[cm]?[jt]sx?)?(/index(\\.[cm]?[jt]sx?)?)?['"\`]`;
 }
 
+const importPatterns = (sources) => [...new Set(sources.map(importName))].map(importPattern);
+
 export function directTests(files, git) {
   const changedTests = files.filter((file) => TEST_FILE.test(file));
   const sources = files.filter((file) => !TEST_FILE.test(file));
   if (!sources.length) return changedTests;
-  const patterns = [...new Set(sources.map(importName))].flatMap((name) => ['-e', importPattern(name)]);
-  let importers = '';
-  try {
-    importers = git(['grep', '-l', '-E', ...patterns, '--', ...TEST_PATHSPECS]);
-  } catch (error) {
-    if (error.status !== 1) throw error;
-  }
-  return [...new Set([...changedTests, ...lines(importers)])];
+  return [...new Set([...changedTests, ...grepFiles(git, ['-l'], importPatterns(sources), TEST_PATHSPECS)])];
 }
 
 /** What the narrowed ESLint run needs: files deleted or renamed away since the merge base, and files importing a changed one. */
@@ -226,8 +235,7 @@ export function lintScope({ mergeBase, paths, git }) {
   const removed = removedSince(mergeBase, git);
   const sources = paths.filter((file) => CODE.test(file));
   if (!sources.length) return { removed, importers: [] };
-  const patterns = [...new Set(sources.map(importName))].flatMap((name) => ['-e', importPattern(name)]);
-  return { removed, importers: grepFiles(git, ['--untracked', '-l', '-E', ...patterns], LINTED_FOLDERS) };
+  return { removed, importers: grepFiles(git, ['--untracked', '-l'], importPatterns(sources), LINTED_FOLDERS) };
 }
 
 export function testFiles(listing) {

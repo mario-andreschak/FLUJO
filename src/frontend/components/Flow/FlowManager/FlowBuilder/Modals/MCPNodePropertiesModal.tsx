@@ -102,6 +102,7 @@ export const MCPNodePropertiesModal = ({
   const isCompactLayout = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
   const isPhoneLayout = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const [nodeData, setNodeData] = useState<MCPNodeData | null>(null);
+  const [timeoutDraft, setTimeoutDraft] = useState<string | null>(null);
   const [retryingServers, setRetryingServers] = useState<Record<string, boolean>>({});
   const [retryingAll, setRetryingAll] = useState(false);
   const [serverPickerOpen, setServerPickerOpen] = useState(false);
@@ -267,12 +268,14 @@ export const MCPNodePropertiesModal = ({
     ? nodeData.properties.enabledTools as string[]
     : [];
   const selectedServerConfig = servers.find((server) => server.name === boundServer);
+  const boundServerName = selectedServerConfig?.shownName || boundServer;
   const toolTimeout = nodeData.properties?.toolTimeout;
   const isTimeoutInfinite = (toolTimeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS) === TOOL_CALL_TIMEOUT_INFINITE;
 
   const renderServerCard = (server: ServerState) => (
     <ServerCard
       name={server.name}
+      shownName={server.shownName}
       status={toServerCardStatus(server.status)}
       path={server.path || server.rootPath || ''}
       enabled={!server.disabled}
@@ -324,7 +327,7 @@ export const MCPNodePropertiesModal = ({
       </Box>
       {serverGrid}
       <FormHelperText sx={{ mt: 1 }}>
-        {boundServer ? t('flows.mcpNode.bound', { server: boundServer }) : t('flows.mcpNode.select')}
+        {boundServer ? t('flows.mcpNode.bound', { server: boundServerName }) : t('flows.mcpNode.select')}
       </FormHelperText>
     </Box>
   );
@@ -344,7 +347,7 @@ export const MCPNodePropertiesModal = ({
         sx={{ justifyContent: 'flex-start', textTransform: 'none', py: 1.25 }}
       >
         <Box component="span" sx={{ flex: 1, minWidth: 0, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {boundServer || t('flows.mcpNode.chooseServer')}
+          {boundServerName || t('flows.mcpNode.chooseServer')}
         </Box>
         {selectedServerConfig && (
           <Chip
@@ -368,7 +371,7 @@ export const MCPNodePropertiesModal = ({
         </Button>
       </Box>
       <FormHelperText>
-        {boundServer ? t('flows.mcpNode.bound', { server: boundServer }) : t('flows.mcpNode.select')}
+        {boundServer ? t('flows.mcpNode.bound', { server: boundServerName }) : t('flows.mcpNode.select')}
       </FormHelperText>
     </Box>
   );
@@ -477,22 +480,19 @@ export const MCPNodePropertiesModal = ({
               type="number"
               size="small"
               sx={{ width: { xs: '100%', sm: 220 } }}
-              value={isTimeoutInfinite ? '' : (toolTimeout ?? '')}
+              value={timeoutDraft ?? (isTimeoutInfinite ? '' : toolTimeout)}
               placeholder={String(SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS)}
               disabled={isTimeoutInfinite}
               slotProps={{ htmlInput: { min: 1 } }}
               onChange={(event) => {
-                const raw = event.target.value;
-                if (raw === '') {
-                  handlePropertyChange('toolTimeout', undefined);
-                  return;
-                }
-                const parsed = Number.parseInt(raw, 10);
-                if (!Number.isNaN(parsed) && parsed > 0) handlePropertyChange('toolTimeout', parsed);
+                setTimeoutDraft(event.target.value);
+                const parsed = Number.parseInt(event.target.value, 10);
+                if (parsed > 0) handlePropertyChange('toolTimeout', parsed);
               }}
+              onBlur={() => setTimeoutDraft(null)}
               helperText={isTimeoutInfinite
                 ? t('flows.mcpNode.noTimeoutHelp')
-                : t('flows.mcpNode.defaultTimeout', { seconds: SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS })}
+                : t('flows.mcpNode.timeoutSilence')}
             />
             <FormControlLabel
               control={(
@@ -514,7 +514,7 @@ export const MCPNodePropertiesModal = ({
             onChange={(roots) => handlePropertyChange('roots', roots)}
           />
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-            {t('flows.mcpNode.rootsHelp', { server: boundServer })}
+            {t('flows.mcpNode.rootsHelp', { server: boundServerName })}
           </Typography>
         </>
       )}
@@ -542,7 +542,7 @@ export const MCPNodePropertiesModal = ({
         } }}
       >
         <DialogHeaderActions
-          title={t('flows.modal.properties', { name: nodeData.label || t('flows.mcpNode.title') })}
+          title={t('flows.modal.properties', { name: (nodeData.label === boundServer ? boundServerName : nodeData.label) || t('flows.mcpNode.title') })}
           onClose={onClose}
           titleProps={{ sx: { minWidth: 0, overflowWrap: 'anywhere' } }}
         />

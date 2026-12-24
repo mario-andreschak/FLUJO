@@ -61,7 +61,7 @@ interface LiveRunIndicatorProps {
    * the next run and attaching to a run already in flight — two controls for
    * one concept was the confusing part. */
   /** A temporary provider failure is being waited out. */
-  retryWait?: { attempt: number; waitingSince: number; retryAt: number } | null;
+  retryWait?: { attempt: number; waitingSince: number; retryAt: number; busy: boolean } | null;
   /** Docked, single-row treatment used above the phone composer. */
   compact?: boolean;
 }
@@ -154,8 +154,8 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
 
   const elapsed = liveStats ? Math.max(0, Math.round((nowTick - liveStats.startedAt) / 1000)) : 0;
   const sinceLast = liveStats ? Math.round((nowTick - liveStats.lastEventAt) / 1000) : 0;
-  // A deliberate session-limit wait is not a stall: suppress the "may be stuck"
-  // warning while the server is counting down to its own retry (issue #400).
+  // A deliberate wait for the AI is not a stall: suppress the "may be stuck"
+  // warning until the server's own next try (issue #400).
   const stuck = !awaitingApproval && !retryWait && !!liveStats && sinceLast >= 60;
   const messageStartedAt = liveStats?.startedAt ?? mountedAt;
   const messageSequence = Math.floor(
@@ -165,13 +165,15 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
     ? getWorkingMessage(messageSequence, messageStartedAt)
     : t(`chat.live.working.${messageSequence % 6}` as TranslationKey);
 
-  const retryTime = (value: number) => new Date(value).toLocaleTimeString(locale, {
+  const today = new Date(nowTick).toDateString();
+  const retryTime = (value: number) => new Date(value).toLocaleString(locale, {
+    ...(new Date(value).toDateString() === today ? {} : { weekday: 'short', day: 'numeric', month: 'short' }),
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
   });
   const retryMessage = retryWait
-    ? t('chat.live.retryWait', {
+    ? t(retryWait.busy ? 'chat.live.retryBusy' : 'chat.live.retryWait', {
         since: retryTime(retryWait.waitingSince),
         next: retryTime(retryWait.retryAt),
       })
@@ -235,8 +237,8 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
           {/* THE live region of this component (see the normal-mode twin
             * below). It carries the only text a screen-reader user needs while
             * a run is in flight: the active node, the approval wait, or the
-            * #400 session-limit countdown. aria-atomic keeps the sentence
-            * intact instead of announcing the changed seconds in isolation. */}
+            * #400 wait for the AI. aria-atomic keeps the sentence intact
+            * instead of announcing a changed time in isolation. */}
           <Typography
             variant="body2"
             noWrap
