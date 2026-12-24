@@ -2021,7 +2021,7 @@ export async function runSubflowLanes(
       } else if (lane.goesOn) {
         const child = await loadConversationState(laneConversationId!, { throwOnReadError: true });
         const finished = { conversationId: laneConversationId } as SubflowInvocation['lanes'][number];
-        if (await syncLaneFromPersistedChild(finished, outputBudget) || child?.status === 'error') {
+        if (await syncLaneFromPersistedChild(finished) || child?.status === 'error') {
           const { outputText, outputMedia } = finished;
           results[i] = {
             subflowId: lane.subflowId, subflowName: lane.subflowName, laneTitle: lane.laneTitle, conversationId: laneConversationId,
