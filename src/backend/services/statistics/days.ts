@@ -1,0 +1,347 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { gunzip, gzip } from 'node:zlib';
+import { missingDiskSpace } from '@/backend/services/storageCare/diskSpace';
+import { sanitizeStatisticsEvent, type StatisticsEvent, type StatisticsFilters } from '@/shared/types/statistics';
+import { createLogger } from '@/utils/logger';
+import { DayFolder, isWhole, type DayRecords, type RunPart } from './dayRecords';
+import {
+  absentAs,
+  dayFiles,
+  dayName,
+  dayNumber,
+  inTurn,
+  lateLines,
+  linesOf,
+  listDays,
+  packedFile,
+  recordLines,
+  recordsFile,
+  replacePackedLines,
+  replaceStatisticsFile,
+  runsFile,
+  totalsFile,
+  utcToday,
+  type DayFiles,
+} from './files';
+import { METRICS, tallyReader } from './numbers';
+import { totalsOfDay, type RangeTotals, type TotalsHead, type TotalsRows } from './rangeTotals';
+
+const log = createLogger('backend/services/statistics/days');
+const pack = promisify(gzip);
+const unpack = promisify(gunzip);
+
+/**
+ * Raise it when the meaning of the files changes. Days whose records are still
+ * there are then added up again; a day without records keeps its runs file,
+ * so {@link readRuns} must go on reading every earlier format.
+ */
+const FORMAT = 1;
+
+interface MadeFrom {
+  format: number;
+  /** The unpacked records a file was made from. */
+  recordStamp?: string;
+  /**
+   * There once the packed records of the day made room on the disk: the runs
+   * file is then all that is left of them. It takes in records that come later
+   * and names them here, so none counts twice.
+   */
+  added?: string[];
+}
+interface KeptDay { made: MadeFrom; records: DayRecords }
+
+function eventOf(line: string): StatisticsEvent | undefined {
+  if (!line.trim()) return undefined;
+  try {
+    return sanitizeStatisticsEvent(JSON.parse(line) as unknown);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The records of one day, each once. Damaged lines are left out. */
+export async function* eventsOf(directory: string, day: string): AsyncGenerator<StatisticsEvent> {
+  const folder = new DayFolder();
+  let damaged = 0;
+  for await (const lines of recordLines(directory, day)) {
+    for (const line of lines) {
+      const event = eventOf(line);
+      if (event && folder.add(event)) yield event;
+      else if (!event && line.trim()) damaged += 1;
+    }
+  }
+  if (damaged > 0) log.warn('Ignored invalid statistics records', { day, count: damaged });
+}
+
+interface LiveDay { file: number; reached: number; folder: DayFolder; turn: Promise<unknown> }
+/** Today, read on from where the last question stopped. */
+const liveDays = new Map<string, LiveDay>();
+
+async function readLiveDay(directory: string, day: string): Promise<DayRecords> {
+  const key = recordsFile(directory, day);
+  for (const other of liveDays.keys()) {
+    if (path.basename(other) < `${utcToday()}.jsonl`) liveDays.delete(other);
+  }
+  const live = liveDays.get(key) ?? { file: 0, reached: 0, folder: new DayFolder(), turn: Promise.resolve() };
+  liveDays.set(key, live);
+  const turn = live.turn.catch(() => undefined).then(async () => {
+    const stat = await fs.stat(key).catch(absentAs(undefined));
+    if (stat?.ino !== live.file || stat.size < live.reached) {
+      Object.assign(live, { file: stat?.ino ?? 0, reached: 0, folder: new DayFolder() });
+    }
+    if (!stat || stat.size === live.reached) return;
+    for await (const { lines, reached } of linesOf(key, { from: live.reached, unfinished: false })) {
+      for (const line of lines) {
+        const event = eventOf(line);
+        if (event) live.folder.add(event);
+      }
+      live.reached = reached;
+    }
+  });
+  live.turn = turn;
+  await turn;
+  return withEarlierParts(directory, day, live.folder.day);
+}
+
+/**
+ * Looks up the runs that did not start on this day where they did: a helper
+ * left in the background can end long after its run was counted. Records from
+ * before each of them named its run learn it from the day before.
+ */
+async function withEarlierParts(directory: string, day: string, records: DayRecords): Promise<DayRecords> {
+  const late = records.runs.filter(run => !run.started && run.before === undefined);
+  const byDay = Map.groupBy(late, run => run.head.startedOn ?? dayName(dayNumber(day) - 1));
+  for (const [earlierDay, runs] of byDay) {
+    const wanted = { runs: new Set(runs.map(run => run.id)) };
+    const found = earlierDay < day
+      ? (await dayRecords(directory, await dayFiles(directory, earlierDay), wanted)).runs
+      : [];
+    const parts = new Map(found.map(run => [run.id, run]));
+    for (const run of runs) {
+      const part = parts.get(run.id);
+      run.head = { ...part?.head, ...run.head };
+      run.before = part && isWhole(part) ? part : null;
+    }
+  }
+  return records;
+}
+
+/** Today is still being written, unless the clock went back to a day that was finished already. */
+const isLive = ({ day, runsStamp }: DayFiles): boolean => day >= utcToday() && !runsStamp;
+
+function isCurrent(made: MadeFrom, files: DayFiles): boolean {
+  if (files.recordStamp) return made.format === FORMAT && made.recordStamp === files.recordStamp;
+  return made.format === FORMAT || !files.packed;
+}
+
+/** The first line of a runs file; every run that started and finished on this day follows in a line of its own. */
+interface RunsHead extends MadeFrom, Omit<DayRecords, 'runs'> { metrics: readonly string[]; open: RunPart[] }
+
+const withEarlier = (runs: readonly RunPart[]): RunPart[] => runs.flatMap(run => (run.before ? [run, run.before] : [run]));
+
+/** The runs a question is about: those that can match its filters, and those it names. */
+interface Wanted { filters?: StatisticsFilters; runs?: { has: (runId: string) => boolean } }
+
+const idOf = (line: string): string => JSON.parse(/^\{"id":("(?:[^"\\]|\\.)*")/.exec(line)?.[1] ?? '""') as string;
+
+/** A run can only match when each filter finds one of its values in it, so the other lines need no parsing. */
+function mayMatch({ filters, runs }: Wanted): (line: string) => boolean {
+  const wanted = filters
+    && Object.values(filters).map((values: readonly string[]) => values.map(value => JSON.stringify(value)));
+  return line => Boolean(wanted?.every(values => values.some(value => line.includes(value))) || runs?.has(idOf(line)));
+}
+
+/** What the runs file of a day holds, when it is up to date or nothing else is left; unwanted runs may be missing. */
+async function readKept(directory: string, files: DayFiles, wanted?: Wanted): Promise<KeptDay | undefined> {
+  const packed = await fs.readFile(runsFile(directory, files.day)).catch(absentAs(undefined));
+  if (!packed) return undefined;
+  try {
+    const [first, ...lines] = (await unpack(packed)).toString('utf8').split('\n');
+    const head = JSON.parse(first) as RunsHead;
+    const { format, recordStamp, added } = head;
+    if (!isCurrent(head, files) && !added) return undefined;
+    const some = wanted ? lines.filter(mayMatch(wanted)) : lines;
+    const runs = [...head.open, ...some.map(line => JSON.parse(line) as RunPart)];
+    const read = tallyReader(head.metrics);
+    for (const run of withEarlier(runs)) for (const cell of run.cells) Object.assign(cell, read(cell));
+    for (const skip of head.skips) Object.assign(skip, read(skip));
+    return { made: { format, recordStamp, added }, records: { runs, skips: head.skips, names: head.names } };
+  } catch (error) {
+    log.warn('A day of statistics is added up again', { day: files.day, error });
+    return undefined;
+  }
+}
+
+/**
+ * Adds a finished day up from its records, or its totals from its runs once
+ * the records are gone. `makesRoom` says that they are about to go.
+ */
+async function buildDay(
+  directory: string, day: string, options: { mustSave: boolean; makesRoom?: boolean },
+): Promise<KeptDay> {
+  const files = await dayFiles(directory, day);
+  const kept = await readKept(directory, files);
+  const { recordStamp } = files;
+  let records = kept?.records ?? { runs: [], skips: [], names: {} };
+  let added = kept?.made.added ?? (options.makesRoom ? [] : undefined);
+  if (!kept || !isCurrent(kept.made, files)) {
+    if (!recordStamp && !files.packed) return { made: { format: FORMAT }, records };
+    const folder = new DayFolder(records, added);
+    for await (const lines of kept ? lateLines(directory, day) : recordLines(directory, day)) {
+      for (const line of lines) {
+        const event = eventOf(line);
+        if (event) folder.add(event);
+      }
+    }
+    if (added && recordStamp) added = folder.counted;
+    records = await withEarlierParts(directory, day, folder.day);
+  }
+  const made = { format: FORMAT, recordStamp, added };
+  try {
+    await saveDay(directory, day, made, records);
+  } catch (error) {
+    if (options.mustSave) throw error;
+    log.warn('The totals of a day could not be saved and are added up again next time', { day, error });
+  }
+  return { made, records };
+}
+
+async function saveDay(
+  directory: string, day: string, { recordStamp, added }: MadeFrom, records: DayRecords,
+): Promise<void> {
+  const made: MadeFrom = { format: FORMAT, recordStamp };
+  const { runs, skips, names } = records;
+  const runsHead: RunsHead = { ...made, added, metrics: METRICS, names, skips, open: runs.filter(run => !isWhole(run)) };
+  await replaceStatisticsFile(
+    runsFile(directory, day), await pack([runsHead, ...runs.filter(isWhole)].map(line => JSON.stringify(line)).join('\n')),
+  );
+  const { head, dimensions } = totalsOfDay(day, records);
+  await replaceStatisticsFile(
+    totalsFile(directory, day),
+    [{ ...made, ...head }, ...dimensions.filter(({ rows }) => Object.keys(rows).length > 0)]
+      .map(line => JSON.stringify(line)).join('\n'),
+  );
+}
+
+/** The runs of one day, from memory while it lasts and from its file afterwards, at least the wanted ones. */
+export async function dayRecords(directory: string, files: DayFiles, wanted?: Wanted): Promise<DayRecords> {
+  if (isLive(files)) return readLiveDay(directory, files.day);
+  const kept = await readKept(directory, files, wanted);
+  return kept && isCurrent(kept.made, files) ? kept.records : addUp(directory, files.day);
+}
+
+const addUp = (directory: string, day: string): Promise<DayRecords> =>
+  inTurn(directory, day, async () => (await buildDay(directory, day, { mustSave: false })).records);
+
+/** Reads what a whole day adds to a range, without looking at its single runs when their totals are known. */
+export async function readWholeDay(directory: string, files: DayFiles): Promise<(totals: RangeTotals) => void> {
+  if (isLive(files)) {
+    const records = await readLiveDay(directory, files.day);
+    return totals => totals.addRuns(files.day, records);
+  }
+  const text = await fs.readFile(totalsFile(directory, files.day), 'utf8').catch(absentAs(''));
+  const lines = text.split('\n');
+  const head = parseLine<TotalsHead & MadeFrom>(lines[0]);
+  if (head?.format === FORMAT && isCurrent(head, files)) {
+    return (totals) => {
+      totals.addHead(head);
+      for (const line of lines.slice(1)) {
+        // The name stands first, so rows nobody asked for are never read.
+        const dimension = /^\{"dimension":"(\w+)"/.exec(line)?.[1] as TotalsRows['dimension'] | undefined;
+        if (dimension && totals.wants(dimension)) totals.addDimension(head.metrics, JSON.parse(line) as TotalsRows);
+      }
+    };
+  }
+  const records = await addUp(directory, files.day);
+  return totals => totals.addRuns(files.day, records);
+}
+
+function parseLine<T>(line: string): T | undefined {
+  try {
+    return JSON.parse(line) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Packs the records of a finished day; late ones join those packed before.
+ * Where those made room the late ones go too, once they are counted: a list of
+ * single calls has all of a day or none.
+ */
+async function packDay(directory: string, day: string): Promise<void> {
+  const files = await dayFiles(directory, day);
+  if (!files.recordStamp) return;
+  const { made } = await buildDay(directory, day, { mustSave: true });
+  if (!made.added) {
+    await replacePackedLines(packedFile(directory, day), async function* () {
+      for await (const lines of recordLines(directory, day)) yield lines.filter(line => parseLine(line) !== undefined);
+    });
+  }
+  if ((await dayFiles(directory, day)).recordStamp === files.recordStamp) await fs.rm(recordsFile(directory, day));
+}
+
+/** Deletes the packed records of a day after its numbers were read back from the file that stays. */
+async function dropRecords(directory: string, day: string): Promise<void> {
+  await buildDay(directory, day, { mustSave: true, makesRoom: true });
+  if (!(await readKept(directory, await dayFiles(directory, day)))?.made.added) {
+    throw new Error('The numbers of the day could not be read back.');
+  }
+  await fs.rm(packedFile(directory, day));
+}
+
+/**
+ * While the disk is nearly full the oldest packed records go; the numbers of
+ * those days stay. Nothing goes when all of them together would not be enough.
+ */
+async function makeRoom(directory: string): Promise<void> {
+  let missing = await missingDiskSpace();
+  if (missing <= 0) return;
+  const days = (await listDays(directory)).filter(files => files.packed && !files.recordStamp);
+  const sizes = await Promise.all(days.map(async ({ day }) => (await fs.stat(packedFile(directory, day))).size));
+  if (sizes.reduce((total, size) => total + size, 0) < missing) return;
+  for (const [index, { day }] of days.entries()) {
+    if (missing <= 0) return;
+    try {
+      await inTurn(directory, day, () => dropRecords(directory, day));
+      missing -= sizes[index];
+    } catch (error) {
+      log.warn('The records of a day stay, because its numbers are not safe without them', { day, error });
+    }
+  }
+}
+
+/** Part of the hourly clean-up: finished days are added up and packed. */
+export async function packFinishedDays(directory: string): Promise<{ packed: number }> {
+  const today = utcToday();
+  const finished = (await listDays(directory)).filter(files => files.day < today && files.recordStamp);
+  let packed = 0;
+  for (const { day } of finished) {
+    try {
+      await inTurn(directory, day, () => packDay(directory, day));
+      packed += 1;
+    } catch (error) {
+      log.warn('The records of a day are packed on the next hourly clean-up', { day, error });
+    }
+  }
+  await makeRoom(directory);
+  return { packed };
+}
+
+/** Takes a deleted agent with memory out of what is kept about one day. */
+export async function forgetPersonaInTotals(directory: string, day: string, personaId: string): Promise<void> {
+  const files = await dayFiles(directory, day);
+  const kept = await readKept(directory, files);
+  if (!kept) {
+    // Made from records that changed since; they are made again from the records without the persona.
+    await Promise.all([runsFile, totalsFile].map(file => fs.rm(file(directory, day), { force: true })));
+    return;
+  }
+  const itsRuns = withEarlier(kept.records.runs)
+    .filter(run => run.head.persona?.personaId === personaId);
+  if (itsRuns.length === 0) return;
+  for (const run of itsRuns) delete run.head.persona;
+  await saveDay(directory, day, kept.made, kept.records);
+}

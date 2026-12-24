@@ -43,14 +43,14 @@ async function main() {
   await fixture.unlockPrivateFixtureInCurrentWorkspace();
   const stored = require(path.join(sourceRoot, 'src/backend/services/mcp/config.ts'));
   const ordinary = require(path.join(sourceRoot, 'src/backend/services/mcp/connection.ts'));
-  const beta = require(path.join(sourceRoot, 'src/backend/services/mcp/betaClient.ts'));
+  const v2 = require(path.join(sourceRoot, 'src/backend/services/mcp/negotiatingClient.ts'));
   const dispatch = require(path.join(sourceRoot, 'src/backend/services/mcp/isolation.ts'));
   const tools = require(path.join(sourceRoot, 'src/backend/services/mcp/tools.ts'));
   const packageRoot = path.join(workspace.getWorkspaceDataDir(), 'mcp-servers', 'controlled-node');
   fs.mkdirSync(packageRoot, { recursive: true });
   const entry = path.join(packageRoot, 'server.cjs');
   fs.writeFileSync(entry, `const fs=require('node:fs');fs.writeFileSync(process.env.WITNESS_PATH,JSON.stringify({pid:process.pid,token:process.env.APPROVED_TOKEN,secret:process.env.HOST_PRIVATE_SYNTHETIC_SECRET,home:process.env.HOME,nodeOptions:process.env.NODE_OPTIONS}));require('node:readline').createInterface({input:process.stdin}).on('line',line=>{const q=JSON.parse(line);if(q.id===undefined)return;let result;if(q.method==='initialize')result={protocolVersion:q.params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'controlled-synthetic',version:'1'}};if(q.method==='tools/list')result={tools:[{name:'probe',inputSchema:{type:'object'}}]};if(q.method==='tools/call')result={content:[{type:'text',text:JSON.stringify(q.params.arguments)}]};process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:q.id,result})+'\\n');});process.stdin.on('end',()=>process.exit(0));`);
-    for (const era of ['v1', 'beta']) {
+    for (const era of ['v1', 'v2']) {
       const witness = path.join(directory, `${era}-witness.json`);
       const env = { APPROVED_TOKEN: 'synthetic-scoped-token', WITNESS_PATH: witness, ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot || 'C:\\Windows' } : {}) };
       const config = { name: `controlled-${era}`, transport: 'stdio', command: process.execPath, args: [entry], cwd: packageRoot,
@@ -65,8 +65,8 @@ async function main() {
       const persisted = await stored.loadServerConfigs();
       assert.ok(Array.isArray(persisted));
       assert.equal(policy.trustedHostMcpPolicyDigest(persisted[0]), grant.approvals[0].policyDigest);
-      transport = await (era === 'v1' ? ordinary.createStdioTransport(config) : beta.createBetaTransport(config));
-      const client = era === 'v1' ? ordinary.createNewClient(config) : beta.createNewBetaClient(config);
+      transport = await (era === 'v1' ? ordinary.createStdioTransport(config) : v2.createNegotiatingTransport(config));
+      const client = era === 'v1' ? ordinary.createNewClient(config) : v2.createNegotiatingClient(config);
       await client.connect(transport);
       const deadline = Date.now() + 5000;
       while (!fs.existsSync(witness) && Date.now() < deadline) await sleep(20);
@@ -108,8 +108,8 @@ async function main() {
       } finally { release(); fs.promises.open = originalOpen; }
       assert.equal((await stored.saveConfig(new Map([[config.name, config]]))).success, true);
       fs.unlinkSync(witness);
-      transport = await (era === 'v1' ? ordinary.createStdioTransport(config) : beta.createBetaTransport(config));
-      const replacement = era === 'v1' ? ordinary.createNewClient(config) : beta.createNewBetaClient(config);
+      transport = await (era === 'v1' ? ordinary.createStdioTransport(config) : v2.createNegotiatingTransport(config));
+      const replacement = era === 'v1' ? ordinary.createNewClient(config) : v2.createNegotiatingClient(config);
       await replacement.connect(transport);
       const restartedDeadline = Date.now() + 5000;
       while (!fs.existsSync(witness) && Date.now() < restartedDeadline) await sleep(20);
@@ -130,7 +130,7 @@ async function main() {
       const ownedCapabilities = () => broker.getMcpAppRuntimeBrokerSnapshot().capabilities.filter(item => item.serverName === apps.name);
       assert.equal(ownedCapabilities().length, 0);
       await assert.rejects(era === 'v1' ? ordinary.createStdioTransport(apps, { enableRuntimeBroker: true })
-        : beta.createBetaTransport(apps, { enableRuntimeBroker: true }), error => error.code === 'HOST_POLICY_INVALID');
+        : v2.createNegotiatingTransport(apps, { enableRuntimeBroker: true }), error => error.code === 'HOST_POLICY_INVALID');
       assert.equal(ownedCapabilities().length, 0, 'Issued broker lease survived a refused environment');
       console.log(JSON.stringify({ sourceControl: 'trusted-host-owned-process', sdk: era, realApprovedChildStarted: true,
         actualStoredProfileRetained: true, scopedEnvironmentObserved: true, unapprovedInheritedSecretAbsent: true,

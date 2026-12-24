@@ -13,6 +13,7 @@ import {
 } from '@/utils/storage/backend';
 import { readPackedJson, writePackedJson } from '@/utils/storage/packedPages';
 import { StorageKey } from '@/shared/types/storage';
+import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import {
   DEFAULT_SUBFLOW_TASK_SETTINGS,
   SUBFLOW_TASK_SCHEME,
@@ -252,7 +253,7 @@ async function reconcileTaskInterruption(task: SubflowTaskRecord): Promise<Subfl
       if (live && ['running', 'paused_debug', 'awaiting_tool_approval'].includes(live.status ?? '')) return current;
       assertSafeCollectionId(current.childConversationId);
       const key = `conversations/${current.childConversationId}` as StorageKey;
-      let child = await loadItem<SharedState | undefined>(key, undefined);
+      let child = await loadConversationFile<SharedState | undefined>(current.childConversationId, undefined);
       if (!child && current.waitingSince) {
         // It waited in line for a free place when FLUJO stopped and never started.
         const now = Date.now();
@@ -274,7 +275,7 @@ async function reconcileTaskInterruption(task: SubflowTaskRecord): Promise<Subfl
         await reconcileInterruptedRecovery(key, child);
         // Persistence can legitimately refuse a deleted/ephemeral snapshot.
         // An in-memory transition alone is never evidence for task recovery.
-        child = await loadItem<SharedState | undefined>(key, undefined);
+        child = await loadConversationFile<SharedState | undefined>(current.childConversationId, undefined);
       }
       const recovery = child?.recovery;
       if (child?.conversationId !== current.childConversationId || child.flowId !== current.flowId

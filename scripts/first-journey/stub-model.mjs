@@ -16,6 +16,7 @@ export const STUB_SCRIPT_TOOL = 'run_tool_script';
 /** Goal turns (#1225) the stub works through before it says the goal is met. */
 export const STUB_GOAL_ROUNDS = 2;
 export const STUB_GOAL_DONE = 'GOAL ACHIEVED';
+export const STUB_CHAT_NAME = 'Chat with the stub model';
 /** The stub's words in goal round `round`, before any verdict line. */
 export function stubGoalReply(round) {
   return round >= STUB_GOAL_ROUNDS ? `Round ${round}: checked the result again.` : `Round ${round}: made progress.`;
@@ -26,6 +27,11 @@ function text(content) {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) return content.map((part) => (typeof part === 'string' ? part : part?.text ?? '')).join('');
   return content == null ? '' : JSON.stringify(content);
+}
+
+/** After a chat's first answer FLUJO asks the same model for the chat's name; that is no turn of the chat. */
+export function asksForChatName(systemText) {
+  return systemText.includes('You name chats, so that a person finds them again');
 }
 
 /**
@@ -114,9 +120,10 @@ export async function startStubModel({ port = 0, host = '127.0.0.1', onEvent = (
         chunks.push(chunk);
       }
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-      const message = await plan(body);
+      const naming = asksForChatName(text(body.messages?.[0]?.content));
+      const message = naming ? { role: 'assistant', content: STUB_CHAT_NAME } : await plan(body);
       record({
-        kind: 'completion',
+        kind: naming ? 'chat-name' : 'completion',
         model: body.model,
         offeredTools: (body.tools ?? []).length,
         calledTools: message.tool_calls?.map((call) => call.function.name) ?? [],

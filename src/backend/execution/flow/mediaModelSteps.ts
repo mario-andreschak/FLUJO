@@ -26,13 +26,13 @@ export function hasChosenTools(tools: readonly ToolDefinition[], conversationId:
 }
 
 /** Marks the step's latest answer, so the chat says the step ran without its tools. */
-export function markToolsLeftOut(messages: readonly FlujoChatMessage[] | undefined, nodeId: string | undefined): void {
+export function markToolsLeftOut(messages: FlujoChatMessage[] | undefined, nodeId: string | undefined): void {
   for (let index = (messages?.length ?? 0) - 1; index >= 0; index--) {
     const message = messages![index];
     if (message.depth) continue;
     if (message.role === 'user') return;
     if (message.role !== 'assistant' || message.processNodeId !== nodeId) continue;
-    message.toolsLeftOut = 'media-model';
+    messages![index] = { ...message, toolsLeftOut: 'media-model' };
     return;
   }
 }

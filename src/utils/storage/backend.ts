@@ -2,13 +2,13 @@ import { assertBundledFlujoWorkloadEffectCurrent } from '@/backend/services/secu
 import { constants, promises as fs, type BigIntStats } from 'fs';
 import path from 'path';
 import { randomUUID, createHash } from 'node:crypto';
-import { withConversationLogReadAdmission, type ConversationReadReservation } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
 import { StorageKey } from '../../shared/types/storage';
-import { withoutRetiredSettings } from '@/shared/config/retiredSettings';
+import { readSavedSettings, settingsToSave } from '@/shared/config/savedSettings';
 import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
 import { createLogger } from '@/utils/logger';
 import { getDataDir } from '@/utils/paths';
@@ -124,13 +124,14 @@ function readStoredText(filePath: string): Promise<string> {
 }
 
 type ConversationJson = { conversation: true; value: unknown };
-export async function writeFileAtomic(filePath: string, data: string | ConversationJson, assertCurrent?: () => Promise<void>): Promise<void> {
+export async function writeFileAtomic(filePath: string, content: string | Iterable<Uint8Array> | ConversationJson, assertCurrent?: () => Promise<void>): Promise<void> {
+  const snapshot = typeof content === 'object' && 'conversation' in content ? content : undefined;
   let authorityFailed = false;
   let authorityFailure: unknown;
   const authority = async (task: () => Promise<void>) => {
     try { await task(); } catch (error) { authorityFailed = true; authorityFailure = error; throw error; }
   };
-  const io = <T>(task: () => Promise<T>) => typeof data === 'string' ? task() : conversationPublicationIO(task);
+  const io = <T>(task: () => Promise<T>) => snapshot ? conversationPublicationIO(task) : task();
   await assertCredentialStoreReady(filePath);
   await withWorkspaceMutation(async () => {
     await assertCredentialStoreReady(filePath);
@@ -173,11 +174,11 @@ export async function writeFileAtomic(filePath: string, data: string | Conversat
           await authority(() => assertWorkspaceMutationOwned());
           await authority(() => assertBundledFlujoWorkloadEffectCurrent());
         }
-        if (typeof data === 'string') await handle.writeFile(data);
+        if (!snapshot) await handle.writeFile(content as string | Iterable<Uint8Array>);
         else {
           let position = 0;
           const hash = createHash('sha256');
-          for (const bytes of conversationJsonChunks([data.value], false)) {
+          for (const bytes of conversationJsonChunks([snapshot.value], false)) {
             hash.update(bytes);
             let offset = 0;
             while (offset < bytes.length) {
@@ -196,14 +197,14 @@ export async function writeFileAtomic(filePath: string, data: string | Conversat
       } catch (error) {
         try { await handle.close(); } catch {
           closeUncertain = true;
-          if (typeof data !== 'string') fenceConversationPublication('snapshot descriptor closure is uncertain', undefined, true);
+          if (snapshot) fenceConversationPublication('snapshot descriptor closure is uncertain', undefined, true);
         }
         throw error;
       }
       if (!closeUncertain) {
         try { await handle.close(); } catch (error) {
           closeUncertain = true;
-          if (typeof data !== 'string') throw fenceConversationPublication('snapshot descriptor closure is uncertain', error, true);
+          if (snapshot) throw fenceConversationPublication('snapshot descriptor closure is uncertain', error, true);
           throw error;
         }
       }
@@ -240,10 +241,10 @@ export async function writeFileAtomic(filePath: string, data: string | Conversat
       } });
       created = false;
       published = true;
-      if (typeof data !== 'string') recordConversationSnapshotCommit();
+      if (snapshot) recordConversationSnapshotCommit();
       await authority(() => assertWorkspaceMutationOwned());
     } catch (error) {
-      if (typeof data !== 'string' && renameStarted && !published && owned) {
+      if (snapshot && renameStarted && !published && owned) {
         // A rejected rename/acknowledgement can follow an actual commit. Only
         // exact owned identities distinguish committed from not committed.
         const readIdentity = async (filename: string) => {
@@ -325,7 +326,10 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
       owned => retryConversationPublication(() => withWorkspaceMutation(() => withConversationPublicationIntent(id,
         () => writeFileAtomic(filePath, { conversation: true, value: owned }, assertCurrent)))));
   }
-  if (key === StorageKey.SPEECH_SETTINGS) value = withoutRetiredSettings(value);
+  if (key.startsWith('conversation-messages/')) {
+    return retryConversationPublication(() => writeFileAtomic(filePath, conversationJsonChunks([value], false), assertCurrent));
+  }
+  if (key === StorageKey.SPEECH_SETTINGS) value = settingsToSave(value);
   await assertCredentialStoreReady(filePath);
   await withWorkspaceMutation(async () => {
     // Serialize against any in-flight write for the same key. We chain off the
@@ -395,7 +399,7 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
     try {
       const parsedContent = JSON.parse(content);
       log.verbose(`Successfully loaded item from: ${filePath}`);
-      return key === StorageKey.SPEECH_SETTINGS ? withoutRetiredSettings(parsedContent) : parsedContent;
+      return key === StorageKey.SPEECH_SETTINGS ? readSavedSettings(parsedContent) : parsedContent;
     } catch (error) {
       // If JSON parsing fails, this is a critical error - don't return default
       const parseError = error as Error;
@@ -430,9 +434,7 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
  * The descriptor is closed before parsing/consumer work so recovery writes can rename on Windows.
  */
 export async function withConversationSnapshot<T, R>(conversationId: string,
-  consume: (state: T | undefined, reservation: ConversationReadReservation) => Promise<R>,
-  options: { signal?: AbortSignal } = {}): Promise<R> {
-  options.signal?.throwIfAborted();
+  consume: (state: T | undefined) => Promise<R>): Promise<R> {
   assertSafeCollectionId(conversationId);
   const key = `conversations/${conversationId}` as StorageKey;
   const filePath = getFilePath(key);
@@ -442,15 +444,14 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
   try { expected = await fs.lstat(filePath, { bigint: true }); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return withConversationLogReadAdmission(0, reservation => consume(undefined, reservation));
+      return withConversationLogReadAdmission(0, () => consume(undefined));
     }
     throw error;
   }
   const size = Number(expected.size);
-  return withConversationLogReadAdmission(size, async reservation => {
-    const content = (await readPlainFile(filePath, { expected, signal: options.signal })).toString('utf8');
-    options.signal?.throwIfAborted();
-    if (!content.trim()) return consume(undefined, reservation);
+  return withConversationLogReadAdmission(size, async () => {
+    const content = (await readPlainFile(filePath, { expected })).toString('utf8');
+    if (!content.trim()) return consume(undefined);
     let state: T;
     try { state = JSON.parse(content) as T; }
     catch (error) {
@@ -460,7 +461,7 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
       catch (backupError) { log.error('Failed to back up corrupted conversation snapshot:', backupError); }
       throw new Error(`Failed to parse JSON from ${filePath}. A backup has been created at ${backupPath}. Original error: ${error.message}`);
     }
-    return consume(state, reservation);
+    return consume(state);
   });
 }
 

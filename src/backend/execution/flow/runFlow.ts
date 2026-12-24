@@ -41,6 +41,7 @@ import { EmitFn } from '@/shared/types/execution/events';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
+import { ensureMessageId } from './conversationMessages';
 import { approvalForBatch } from './approvalSetting';
 import { stepToolLoadingHooks } from './toolLoading/learnedTools';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
@@ -53,7 +54,7 @@ import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResult
 import { StorageKey } from '@/shared/types/storage';
 import { CIRCLE_MESSAGE, startsInACircle } from '@/backend/execution/flow/flowCallChain';
 import { createRunAbortGuard, isConversationDeleted } from '@/backend/execution/flow/cancellation';
-import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
+import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
 import { withToolRoundNotice } from './toolRoundNotice';
@@ -376,10 +377,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   );
 
   const emitNewMessages = (inputMessageIds?: ReadonlySet<string>) => {
-    for (const msg of sharedState.messages) {
-      // Strengthen the id invariant at the emission boundary: a message
-      // without an id could never be tracked (or deduped by any consumer).
-      if (!msg.id) msg.id = crypto.randomUUID();
+    for (let index = 0; index < sharedState.messages.length; index++) {
+      const msg = ensureMessageId(sharedState.messages, index);
       if (emittedMessageIds.has(msg.id)) continue;
       // The node's system prompt (prepended into the transcript by
       // ProcessNode.post's write-back) is model plumbing, not conversation
@@ -579,13 +578,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
     try {
       sharedState.updatedAt = Date.now();
-      if (isDefaultConversationTitle(sharedState.title) && sharedState.messages.length > 0) {
-        const firstUserMessage = sharedState.messages.find(m => m.role === 'user');
-        if (firstUserMessage && typeof firstUserMessage.content === 'string') {
-          sharedState.title = buildConversationTitle(firstUserMessage.content);
-          log.verbose(`Updated conversation title for ${effectiveConvId} before pausing to: ${sharedState.title}`);
-        }
-      }
       await persistState(storageKey, sharedState); // chokepoint refuses ephemeral states
       log.verbose(`Saved state before pausing for approval for conv ${effectiveConvId}`);
     } catch (error) {
@@ -886,13 +878,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           }, recoveryEmit);
         }
         sharedState.updatedAt = Date.now();
-        if (isDefaultConversationTitle(sharedState.title) && sharedState.messages.length > 0) {
-          const firstUserMessage = sharedState.messages.find(m => m.role === 'user');
-          if (firstUserMessage && typeof firstUserMessage.content === 'string') {
-            sharedState.title = buildConversationTitle(firstUserMessage.content);
-            log.verbose(`Updated conversation title for ${effectiveConvId} after step ${internalIterations} to: ${sharedState.title}`);
-          }
-        }
 
         log.info(`Step ${internalIterations} completed for conv ${effectiveConvId}. Action: ${currentAction}`, { currentNodeId: sharedState.currentNodeId });
         log.verbose(`Shared state after step ${internalIterations}`, sharedState);
@@ -1752,8 +1737,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   // Flush any trailing messages and signal terminal completion to live consumers.
   try {
-    for (const msg of sharedState.messages) {
-      if (!msg.id) msg.id = crypto.randomUUID();
+    for (let index = 0; index < sharedState.messages.length; index++) {
+      const msg = ensureMessageId(sharedState.messages, index);
       if (emittedMessageIds.has(msg.id) || msg.role === 'system') continue;
       await publishTerminalEvent({ type: 'message', message: msg, messageOrigin: 'internal',
         node: msg.processNodeId ? { nodeId: msg.processNodeId } : undefined });
@@ -1811,13 +1796,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   let finalSnapshotFailure: ConversationSequenceSafetyError | ConversationPublicationError | undefined;
   try {
     sharedState.updatedAt = Date.now();
-    if (isDefaultConversationTitle(sharedState.title) && sharedState.messages.length > 0) {
-      const firstUserMessage = sharedState.messages.find(m => m.role === 'user');
-      if (firstUserMessage && typeof firstUserMessage.content === 'string') {
-        sharedState.title = buildConversationTitle(firstUserMessage.content);
-        log.verbose(`Updated conversation title for ${effectiveConvId} before final return to: ${sharedState.title}`);
-      }
-    }
     traceMark('terminal.events');
     await persistState(storageKey, sharedState); // chokepoint refuses ephemeral + deleted states
     finalSnapshotPersisted = true;
@@ -1877,6 +1855,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         }
       }));
     }
+    if (finalSnapshotPersisted && sharedState.status !== 'error') nameChatByItsAi(sharedState);
   }
 
   if (!finalSnapshotPersisted && finalSnapshotFailure) recordTerminalSequenceFailure(finalSnapshotFailure);

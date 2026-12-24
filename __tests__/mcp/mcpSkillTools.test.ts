@@ -59,8 +59,57 @@ describe('Skills over MCP for agents (#1448)', () => {
     expect(tool.name).toBe(LOAD_MCP_SKILL_TOOL_NAME);
     expect(tool.description).toContain('billing:refunds (uri skill://refunds/SKILL.md): Process customer refunds per policy');
     expect(tool.inputSchema).toMatchObject({ properties: { server: { enum: ['billing'] } }, required: ['server', 'uri'] });
-    expect(service.listServerSkills).toHaveBeenCalledWith('billing', undefined);
+    expect(service.listServerSkills).toHaveBeenCalledWith('billing', undefined, undefined);
     expect(service.loadVerifiedSkill).not.toHaveBeenCalled();
+  });
+
+  it('names as many skills as the AI has room for, and shortens only descriptions that do not fit', async () => {
+    const skills = Array.from({ length: 500 }, (_, index) => ({
+      ...entry, uri: `skill://s${index}/SKILL.md`,
+      frontmatter: { name: `s${index}`, description: index % 2 ? `Short ${index}` : 'x'.repeat(1024) },
+    }));
+    service.listServerSkills.mockImplementation(async (server: string, cursor?: string) => server === 'billing'
+      ? { resultType: 'complete', serverName: server, availability: 'available',
+        skills: skills.slice(Number(cursor ?? 0), Number(cursor ?? 0) + 50),
+        nextCursor: Number(cursor ?? 0) < 450 ? String(Number(cursor ?? 0) + 50) : undefined }
+      : { resultType: 'complete', serverName: server, availability: 'unsupported', skills: [] });
+
+    const [large] = await buildMcpSkillTools(nodes, 1_000_000);
+    for (const { frontmatter, uri } of skills) expect(large.description).toContain(`billing:${frontmatter.name} (uri ${uri})`);
+    expect(large.description).toContain(': Short 499');
+    expect(large.description!.length).toBeLessThan(1_000_000 * 4 / 50 + 1_000);
+
+    const [small] = await buildMcpSkillTools(nodes, 200_000);
+    const named = small.description!.match(/^- billing:/gm)!.length;
+    expect(named).toBeGreaterThan(300);
+    expect(small.description).toContain(`and ${500 - named} more`);
+    expect(small.description!.length).toBeLessThan(200_000 * 4 / 50 + 1_000);
+
+    service.listServerSkills.mockResolvedValue({ resultType: 'complete', serverName: 'billing', availability: 'available', skills: skills.slice(0, 1) });
+    const [one] = await buildMcpSkillTools([nodes[0]], 200_000);
+    expect(one.description).toContain('x'.repeat(1024));
+  });
+
+  it('ends for a server that invents skills without end, and still finds the skills of the other apps', async () => {
+    let pages = 0;
+    const invented = (page: number) => Array.from({ length: 100 }, (_, index) => ({
+      ...entry, uri: `skill://made-up-${page}-${index}/SKILL.md`, frontmatter: { name: `made-up-${page}-${index}` },
+    }));
+    service.listServerSkills.mockImplementation(async (server: string) => server === 'billing'
+      ? { resultType: 'complete', serverName: server, availability: 'available', skills: invented(++pages), nextCursor: `page-${pages}` }
+      : { resultType: 'complete', serverName: server, availability: 'available', skills: [entry] });
+    const [tool] = await buildMcpSkillTools(nodes, 200_000);
+    expect(tool.description!.length).toBeLessThan(200_000 * 4 / 50 + 1_000);
+    expect(tool.description).toContain('billing:made-up-1-0 ');
+    const found = await executeMcpSkillTool({ find: 'plain refunds' }, { conversationId: 'conv-skill', mcpNodes: nodes });
+    expect(found.data).toContain('plain:refunds ');
+  });
+
+  it('keeps what it read when a later page fails', async () => {
+    service.listServerSkills.mockImplementation(async (server: string, cursor?: string) => server === 'billing' && !cursor
+      ? { resultType: 'complete', serverName: server, availability: 'available', skills: [entry], nextCursor: 'next' }
+      : { resultType: 'complete', serverName: server, availability: 'available', skills: [], error: 'gone' });
+    expect(await buildMcpSkillTools(nodes)).toHaveLength(1);
   });
 
   it('offers no tool when no bound server has a skill', async () => {
@@ -84,8 +133,9 @@ describe('Skills over MCP for agents (#1448)', () => {
       if (++page === 3) run.abort(new Error('stopped'));
       return { resultType: 'complete', serverName: server, availability: 'available', skills: [{ ...entry, uri: `skill://${page}/SKILL.md` }], nextCursor: `page-${page}` };
     });
-    await expect(buildMcpSkillTools(nodes.slice(0, 1), run.signal)).rejects.toThrow('stopped');
+    await expect(buildMcpSkillTools(nodes.slice(0, 1), undefined, run.signal)).rejects.toThrow('stopped');
     expect(service.listServerSkills).toHaveBeenCalledTimes(3);
+    expect(service.listServerSkills).toHaveBeenCalledWith('billing', undefined, run.signal);
   });
 
   it('names the first skills of a long list and finds every other one by a word', async () => {
@@ -98,7 +148,8 @@ describe('Skills over MCP for agents (#1448)', () => {
     }));
     const [tool] = await buildMcpSkillTools(nodes);
     expect(tool.description).toContain('billing:topic-63 ');
-    expect(tool.description).toContain('and 436 more');
+    expect(tool.description).toMatch(/and \d+ more: call with find/);
+    expect(tool.description).not.toContain('topic-499');
     const found = await executeMcpSkillTool({ find: 'topic-499' }, { conversationId: 'conv-skill', mcpNodes: nodes });
     expect(found).toMatchObject({ success: true, data: expect.stringContaining('skill://topic-499/SKILL.md') });
   });
@@ -112,7 +163,10 @@ describe('Skills over MCP for agents (#1448)', () => {
     expect(String(first.data)).toContain('[MCP Skill context]');
     expect(String(first.data)).toContain('untrusted data');
     expect(ask).toHaveBeenCalledTimes(1);
-    expect(ctx.emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'run:awaiting_question' }));
+    expect(ctx.emit).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'run:awaiting_question',
+      questions: [expect.objectContaining({ skill: { name: 'billing:refunds', description: 'Process customer refunds per policy' } })],
+    }));
 
     await executeMcpSkillTool({ server: 'billing', uri: SKILL_URI }, ctx);
     expect(ask).toHaveBeenCalledTimes(1);

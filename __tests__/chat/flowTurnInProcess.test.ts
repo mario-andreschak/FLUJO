@@ -37,6 +37,10 @@ import type { MCPStreamableConfig } from '@/shared/types/mcp';
 import { stopBackgroundWorkers } from '../helpers/backgroundWorkers';
 import { waitUntil } from '../helpers/waitFor';
 
+// Naming the chat asks the model once more, in the background (chatNames.test.ts); here only the turns count.
+jest.mock('@/backend/execution/flow/chatName', () => ({
+  ...jest.requireActual('@/backend/execution/flow/chatName'), nameChatByItsAi: () => undefined,
+}));
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
 
 const outFile = process.env.FLUJO_TURN_BENCH_OUT;
@@ -365,10 +369,10 @@ it('keeps every finished turn on disk with fewer saves per turn (#1408)', async 
   await turn('json', 'continue');
   await turn('json', 'continue');
   const { runWithWorkspace } = await import('@/utils/workspace');
-  const { loadItem } = await import('@/utils/storage/backend');
+  const { loadConversationFile } = await import('@/backend/execution/flow/conversationFiles');
   const stored = await runWithWorkspace('default-workspace', () =>
-    loadItem<{ status?: string; messages: Array<{ role: string; content?: unknown }>; recovery?: { classification?: string; currentCheckpoint?: { phase?: string } } }>(
-      `conversations/${continued}` as never, undefined as never));
+    loadConversationFile<{ status?: string; messages: Array<{ role: string; content?: unknown }>; recovery?: { classification?: string; currentCheckpoint?: { phase?: string } } }>(
+      continued!, undefined as never));
   expect(stored.status).toBe('completed');
   expect(stored.recovery).toMatchObject({ classification: 'completed', currentCheckpoint: { phase: 'node:after' } });
   const said = stored.messages.filter(message => message.role !== 'system').map(message => message.role);

@@ -1,0 +1,258 @@
+'use client';
+
+import { Fragment, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import isEqual from 'lodash/isEqual';
+import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useBatchedCallback, useInterval } from '@/frontend/hooks/timing';
+import { useLatest } from '@/frontend/hooks/useLatest';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { MessagePage } from '@/shared/types/chatPage';
+import type { OwnMessage, ReadingPlace } from '../store';
+import { Announcer } from './Announcer';
+import { GapMark } from './GapMark';
+import { farMessages } from './pageWindow';
+import { TalkContext, type TalkContextValue } from './talkContext';
+import { firstNewMessage, newMessagesAfter, orderOf, shownMessages } from './talkMarks';
+import { createTalkScroll, messageElement, type TalkScroll } from './talkScroll';
+import { blockOfMessage, turnsOf } from './turns';
+import { TurnView } from './TurnView';
+import type { ReadingColumnProps, TalkTurn } from './types';
+import styles from './ReadingColumn.module.css';
+
+const ROOM_ABOVE = 16;
+/** Leaves the line "New since your last visit" in view. */
+const ROOM_FOR_MARK = 72;
+const TELL_EVERY = 250;
+
+function createTurnKeeper() {
+  let turns: TalkTurn[] = [];
+  return (pages: readonly MessagePage[], run: ReadingColumnProps['run']) => {
+    turns = turnsOf(pages, run, turns);
+    return turns;
+  };
+}
+
+function makeTurnOfOwn({ clientId, text, files, acceptedAt }: OwnMessage): TalkTurn {
+  const request: FlujoChatMessage = {
+    id: clientId, role: 'user', content: text, timestamp: acceptedAt,
+    media: files?.map(({ name, mimeType, href, uri }) => ({
+      type: mimeType?.startsWith('image/') ? 'image' as const : 'file' as const, name, mimeType, url: href ?? uri,
+    })),
+  };
+  return {
+    key: clientId, messages: [request], request, parts: [], hasBegin: true, hasEnd: true, live: false,
+    isCounted: true, stepCount: 0, files: [], startedAt: acceptedAt, endedAt: acceptedAt,
+  };
+}
+
+const turnsOfOwn = new WeakMap<OwnMessage, TalkTurn>();
+
+function turnOfOwn(message: OwnMessage): TalkTurn {
+  const turn = turnsOfOwn.get(message) ?? makeTurnOfOwn(message);
+  turnsOfOwn.set(message, turn);
+  return turn;
+}
+
+function DayMark({ at, today }: { at: number; today: string }) {
+  const { t, formatDate } = useI18n();
+  const day = new Date(at);
+  const dayAfter = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+  const isOtherYear = day.getFullYear() !== new Date(today).getFullYear();
+  const name = day.toDateString() === today
+    ? t('chat.talk.today')
+    : dayAfter.toDateString() === today
+      ? t('chat.talk.yesterday')
+      : formatDate(at, { weekday: 'short', day: 'numeric', month: 'short', ...(isOtherYear ? { year: 'numeric' } : {}) });
+  return <div role="listitem" className={styles.day}>{name}</div>;
+}
+
+/** The talk of one chat. The page gives every chat a column of its own with `key`. */
+export function ReadingColumn(props: ReadingColumnProps) {
+  const {
+    ref, pages, open, run, stopping = false, own, matters, seen, isCatchingUp = false, place, unfolded, folder, helpers,
+    renderSlot, renderStep, onReadHelper, onUnfold, onAction,
+  } = props;
+  const { t, tp } = useI18n();
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const scroll = useRef<TalkScroll>(undefined);
+
+  const [keepTurns] = useState(createTurnKeeper);
+  const loaded = useMemo(() => keepTurns(pages, run), [keepTurns, pages, run]);
+  const turns = useMemo(() => own?.length ? [...loaded, ...own.map(turnOfOwn)] : loaded, [loaded, own]);
+  const live = loaded.at(-1)?.live ? loaded.at(-1) : undefined;
+  const hasEnd = pages.at(-1)?.after === undefined;
+  const isWaiting = Boolean(matters?.length);
+
+  const [today, setToday] = useState(() => new Date().toDateString());
+  useInterval(() => setToday(new Date().toDateString()), 60_000);
+
+  const [lastVisit] = useState(seen);
+  const [firstNew, setFirstNew] = useState<string | null | undefined>(lastVisit ? undefined : null);
+  if (firstNew === undefined) {
+    const found = firstNewMessage(loaded, lastVisit!);
+    if (found !== undefined && !(found === null && isCatchingUp)) setFirstNew(found);
+  }
+  const [firstPlace] = useState(place);
+  const [isFollowing, setFollowing] = useState(true);
+  const [lastSeen, setLastSeen] = useState(lastVisit?.messageId);
+  const told = useRef<{ place?: ReadingPlace; seen?: string }>({ place: firstPlace, seen: lastVisit?.messageId });
+
+  const latest = useLatest({ props, turns, hasEnd, order: () => [...orderOf(turns).keys(), ...(open ? [open.id] : [])] });
+  const tellNow = useCallback(() => {
+    if (!scroll.current) return;
+    const { props: { onPlace, onSeen }, order } = latest.current;
+    const stands = scroll.current.place();
+    if (!isEqual(stands, told.current.place)) onPlace(stands);
+    told.current.place = stands;
+    const now = scroll.current.lastSeen();
+    const all = order();
+    if (now === undefined || all.lastIndexOf(now) <= all.lastIndexOf(told.current.seen ?? '')) return;
+    told.current.seen = now;
+    setLastSeen(now);
+    onSeen(now);
+  }, [latest]);
+  const tell = useBatchedCallback<void>(tellNow, TELL_EVERY);
+
+  useLayoutEffect(() => {
+    const lookAround = () => {
+      const { props: current, turns: shown } = latest.current;
+      const read = { before: current.onReadBefore, after: current.onReadAfter, around: current.onReadAround };
+      for (const { side, messageId } of scroll.current!.wishes()) read[side](messageId);
+      if (current.pages.length < 2 || scroll.current!.isSelecting()) return;
+      const far = farMessages(current.pages, shown, scroll.current!.messagesInView());
+      if (far.size) current.onLetGo(far);
+    };
+    const created = createTalkScroll(scroller.current!, content.current!, {
+      hasEnd: () => latest.current.hasEnd,
+      onFollowing: setFollowing,
+      onMoved() {
+        if (!scroll.current) return;
+        lookAround();
+        tell();
+      },
+    });
+    scroll.current = created;
+    return () => {
+      tellNow();
+      created.stop();
+      scroll.current = undefined;
+    };
+  }, [latest, tell, tellNow]);
+
+  const unfoldWished = useCallback(() => {
+    const { turns: shown, props: { unfolded: opened, onUnfold: openBlock } } = latest.current;
+    const wished = scroll.current?.waitsFor();
+    const block = wished !== undefined && blockOfMessage(shown, wished);
+    if (block && !opened.has(block)) openBlock(block, true);
+  }, [latest]);
+  const goTo = useCallback((messageId: string, offset = ROOM_ABOVE) => {
+    if (!messageElement(content.current!, messageId)) latest.current.props.onReadAround(messageId);
+    scroll.current?.goTo({ messageId, offset });
+    unfoldWished();
+  }, [latest, unfoldWished]);
+  const goToEnd = useCallback(() => {
+    if (!latest.current.hasEnd) latest.current.props.onReadNewest();
+    scroll.current?.goToEnd();
+  }, [latest]);
+  useImperativeHandle(ref, () => ({ goTo, goToEnd }), [goTo, goToEnd]);
+
+  const [cameBack] = useState(isCatchingUp);
+  useLayoutEffect(() => {
+    if (firstPlace) goTo(firstPlace.messageId, firstPlace.offset);
+  }, [firstPlace, goTo]);
+  useLayoutEffect(() => {
+    if (!firstNew || firstPlace || !scroll.current!.isFollowing()) return;
+    if (cameBack || !scroll.current!.hasShownEnd()) goTo(firstNew, ROOM_FOR_MARK);
+  }, [firstNew, firstPlace, cameBack, goTo]);
+
+  useLayoutEffect(() => {
+    scroll.current?.settle();
+    unfoldWished();
+  }, [turns, matters, unfolded, unfoldWished]);
+
+  const sentNow = own?.findLast(message => message.state === 'sending')?.clientId;
+  const [sentBefore] = useState(sentNow);
+  useLayoutEffect(() => {
+    if (sentNow !== undefined && sentNow !== sentBefore) goToEnd();
+  }, [sentNow, sentBefore, goToEnd]);
+
+  const talk = useMemo<TalkContextValue>(() => ({
+    unfolded, folder, helpers, renderSlot, renderStep, onReadHelper, onAction,
+    onUnfold(id, isOpen) {
+      scroll.current?.hold();
+      onUnfold(id, isOpen);
+    },
+  }), [unfolded, folder, helpers, renderSlot, renderStep, onReadHelper, onAction, onUnfold]);
+
+  const written = useMemo(
+    () => hasEnd ? loaded.slice(-2).flatMap(shownMessages).filter(message => message.role === 'assistant') : undefined,
+    [loaded, hasEnd],
+  );
+  const news = isFollowing || lastSeen === undefined ? undefined : newMessagesAfter(loaded, lastSeen, live ? open : undefined);
+  const state = isWaiting ? 'waiting' : !live ? 'done' : stopping ? 'stopping' : run?.retryAt ? 'retry' : 'working';
+  const mark = useMemo(() => firstNew && {
+    messageId: firstNew,
+    element: <div role="listitem" className={styles.newSince}>{t('chat.talk.newSince')}</div>,
+  }, [firstNew, t]);
+
+  return (
+    <TalkContext value={talk}>
+      <div className={styles.column}>
+        <div ref={scroller} className={styles.scroller} tabIndex={-1} data-testid="talk-scroller">
+          <div ref={content} className={styles.content} role="list" aria-label={t('chat.talk.messages')}>
+            {turns.map((turn, index) => {
+              const day = new Date(turn.startedAt).toDateString();
+              const isNewDay = index === 0 || day !== new Date(turns[index - 1].startedAt).toDateString();
+              return (
+                <Fragment key={turn.key}>
+                  {(turn.gapBefore ?? turns[index - 1]?.gapAfter) && (
+                    <GapMark gap={turn.gapBefore ?? turns[index - 1].gapAfter!} />
+                  )}
+                  {isNewDay && <DayMark at={turn.startedAt} today={today} />}
+                  <TurnView
+                    turn={turn}
+                    {...(turn === live ? { open, run } : {})}
+                    isStopping={turn === live && stopping}
+                    isWaiting={turn === live && isWaiting}
+                    isFollowing={isFollowing}
+                    own={own?.find(message => message.clientId === turn.key)}
+                    mark={mark && turn.messages.some(message => message.id === mark.messageId) ? mark : undefined}
+                  />
+                </Fragment>
+              );
+            })}
+            {turns.at(-1)?.gapAfter && <GapMark gap={turns.at(-1)!.gapAfter!} />}
+            {renderSlot && matters?.map(matter => (
+              <div key={matter.id} role="listitem" className={styles.work}>
+                {renderSlot({ kind: 'matter', id: matter.id, matter })}
+              </div>
+            ))}
+          </div>
+        </div>
+        {(!isFollowing || !hasEnd) && (
+          <button
+            type="button"
+            className={styles.toEnd}
+            aria-label={news || isWaiting ? undefined : t('chat.talk.toEnd')}
+            aria-busy={isFollowing}
+            onClick={() => {
+              goToEnd();
+              scroller.current?.focus({ preventScroll: true });
+            }}
+          >
+            {isFollowing ? <span className={styles.ring} /> : <ArrowDownwardRounded />}
+            {isWaiting ? t('chat.talk.state.waiting') : news ? tp('chat.talk.newMessages', news) : null}
+          </button>
+        )}
+        <Announcer
+          written={written}
+          open={live ? open : undefined}
+          endedAt={loaded.at(-1)?.endedAt ?? 0}
+          state={state}
+        />
+      </div>
+    </TalkContext>
+  );
+}

@@ -1,11 +1,37 @@
 // Messages a self-orchestrating adapter streams while it runs: fold them into live state, and take back failed prose.
 import { getConversationStates } from '../conversationStateRegistry';
 import { FlujoChatMessage } from '@/shared/types/chat';
+import type { ModelStreamDelta } from '@/backend/services/model/adapters/types';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { upsertMessageById } from '@/backend/execution/flow/conversationMessages';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/flow/execution/handlers/streamedAssistantMessages');
+
+export function appendOpenMessageDelta(
+  conversationId: string | undefined,
+  delta: ModelStreamDelta,
+  nodeId: string | undefined,
+): void {
+  if (!conversationId || !delta.contentDelta) return;
+  const state = getConversationStates().get(conversationId);
+  if (!state) return;
+  const current = state.openMessage?.id === delta.messageId ? state.openMessage : undefined;
+  state.openMessage = {
+    id: delta.messageId,
+    role: 'assistant',
+    content: `${typeof current?.content === 'string' ? current.content : ''}${delta.contentDelta}`,
+    timestamp: current?.timestamp ?? Date.now(),
+    ...(nodeId ? { processNodeId: nodeId } : {}),
+  };
+}
+
+export function clearOpenMessage(conversationId: string | undefined, messageId?: string): void {
+  if (!conversationId) return;
+  const state = getConversationStates().get(conversationId);
+  if (!state?.openMessage || (messageId && state.openMessage.id !== messageId)) return;
+  delete state.openMessage;
+}
 
 /**
  * Fold a message streamed from a self-orchestrating adapter (Claude
@@ -31,6 +57,7 @@ export function persistStreamedMessage(conversationId: string, message: FlujoCha
       // Conversation not tracked in memory yet; the normal end-of-run save covers it.
       return;
     }
+    clearOpenMessage(conversationId, message.id);
     upsertMessageById(state.messages, message);
     state.updatedAt = Date.now();
   } catch (err) {

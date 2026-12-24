@@ -29,6 +29,10 @@ import { stopBackgroundWorkers } from '../helpers/backgroundWorkers';
 import { waitUntil } from '../helpers/waitFor';
 import { startAnthropicStandIn, systemTextOf, textOf } from '../../scripts/anthropic-stand-in.mjs';
 
+// Naming the chat asks the model once more, in the background (chatNames.test.ts); here only the turns count.
+jest.mock('@/backend/execution/flow/chatName', () => ({
+  ...jest.requireActual('@/backend/execution/flow/chatName'), nameChatByItsAi: () => undefined,
+}));
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
 const queryMock = jest.fn();
 jest.mock('@anthropic-ai/claude-agent-sdk', () => ({
@@ -248,9 +252,9 @@ it('#1092: a refused token ends the chat turn with an error, and Claude Code\'s 
   expect(refused.answer).not.toMatch(/OAuth token has expired|Invalid API key|Please run \/login/);
   expect(refused.status === 200 ? refused.answer : refused.error).toBeTruthy();
   if (refused.conversationId) {
-    const { loadItem } = await import('@/utils/storage/backend');
-    const stored = await inWorkspace(() => loadItem<{ messages?: Array<{ role: string; content?: unknown }> }>(
-      `conversations/${refused.conversationId}` as never, undefined as never));
+    const { loadConversationFile } = await import('@/backend/execution/flow/conversationFiles');
+    const stored = await inWorkspace(() => loadConversationFile<{ messages?: Array<{ role: string; content?: unknown }> } | undefined>(
+      refused.conversationId!, undefined));
     const answers = (stored?.messages ?? []).filter(message => message.role === 'assistant').map(message => JSON.stringify(message.content));
     expect(answers.filter(text => /OAuth token has expired|Invalid API key/.test(text))).toEqual([]);
   }

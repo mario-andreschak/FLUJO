@@ -120,6 +120,8 @@ import { getSubflowPreparationDiagnostics } from '@/backend/execution/flow/subfl
 import { saveItem } from '@/utils/storage/backend';
 import { SubflowOutputBudget, SubflowOutputPressureError, getSubflowOutputDiagnostics,
   holdSubflowOutput, retainConsumedSubflowOutput, withSubflowOutputConsumption } from '@/backend/execution/flow/subflowOutputBudget';
+import { chatInOnePiece } from '../helpers/savedChat';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { reportSubflowRunOutcome } from '@/backend/execution/flow/subflowRecovery';
 import { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
 
@@ -197,8 +199,10 @@ describe('runFlow handoff capture — queued Subflow jobs', () => {
       return { success: true, value: { toolCallMessages: [{ role: 'tool', tool_call_id: call.id, content }] } } as any;
     }));
     let checkpointWrites = 0;
-    jest.mocked(saveItem).mockImplementation(async (_key, value) => {
-      const shared = value as SharedState;
+    const messageFiles = new Map<string, FlujoChatMessage[]>();
+    jest.mocked(saveItem).mockImplementation(async (key, value) => {
+      if (key.startsWith('conversation-messages/')) { messageFiles.set(key, value as FlujoChatMessage[]); return; }
+      const shared = chatInOnePiece<SharedState>(key, value as never, messageFiles);
       if (shared.recovery?.currentCheckpoint?.phase === 'tool:after' && shared.messages.some(message => message.content === content)
         && getSubflowOutputDiagnostics().active > 0) {
         checkpointWrites++;

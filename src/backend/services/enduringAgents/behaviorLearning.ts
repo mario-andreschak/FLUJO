@@ -31,6 +31,7 @@ import {
 import {
   behaviorRevisionId,
   canonicalJson,
+  behaviorFlowMatchesContentHash,
   hashBehaviorFlow,
   snapshotBehaviorFlow,
   snapshotBehaviorFlowDependencies,
@@ -808,7 +809,7 @@ async function revisionForProposal(proposal: BehaviorProposal, persona: Persona)
     .filter((revision) => revision.behaviorId === proposal.behaviorId);
   const ordinal = Math.max(0, ...revisions.map((revision) => revision.revision)) + 1;
   const contentHash = hashBehaviorFlow(proposal.candidateFlow);
-  if (contentHash !== proposal.candidateContentHash) {
+  if (!behaviorFlowMatchesContentHash(proposal.candidateFlow, proposal.candidateContentHash)) {
     throw new BehaviorProposalConflictError(
       'Proposal candidate Flow no longer matches its audit hash.',
     );

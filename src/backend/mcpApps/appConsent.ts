@@ -55,7 +55,7 @@ export function mcpAppConsentKey(serverName: string, uri: string): string {
  */
 export async function isMcpAppConsentRequired(): Promise<boolean> {
   const settings = await loadItem<Settings | null>(StorageKey.SPEECH_SETTINGS, null);
-  return settings?.experimental?.requireMcpAppLaunchClick === true;
+  return settings?.mcp?.requireAppLaunchClick === true;
 }
 
 export function isInternalMcpAppServer(config: MCPServerConfig | undefined): boolean {

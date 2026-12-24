@@ -41,6 +41,7 @@ jest.mock('@/backend/execution/flow/conversationStateRegistry', () => ({
 }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
   appendRawForState: jest.fn(async () => undefined), flushConversationLog: jest.fn(async () => undefined),
+  recoverMessagesFromLog: jest.fn(async () => undefined),
 }));
 jest.mock('@/backend/execution/flow/persistConversationState', () => ({
   persistConversationState: jest.fn(async (key: string, value: unknown) => items.set(`${getCurrentWorkspace()}:${key}`, JSON.stringify(value))),

@@ -3,9 +3,9 @@ import { listPersonaActivities } from '@/backend/services/enduringAgents/store';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
-import { loadCollectionItem } from '@/utils/storage/backend';
 import { markConversationDeleted, unmarkConversationDeleted } from './cancellation';
 import { withConversationExecutionLock } from './conversationExecutionLock';
+import { loadConversationFileMetadata, type ConversationMetadata } from './conversationFiles';
 import { openConversationIndex } from './conversationIndex';
 import { helpersBelow } from './conversationList';
 import { CONVERSATION_LOG_READ_CONCURRENCY } from './conversationLogReadAdmission';
@@ -33,7 +33,7 @@ export interface ConversationDeletion {
  * conversation whose every matching Activity is terminal; active work and
  * anonymized retention archives remain protected.
  */
-async function personaConversationDeleteConflict(state: SharedState, conversationId: string): Promise<string | null> {
+async function personaConversationDeleteConflict(state: ConversationMetadata<SharedState>, conversationId: string): Promise<string | null> {
   if (state.personaArchived) {
     return 'An anonymized Persona archive is retained by lifecycle policy and cannot be deleted from Chat.';
   }
@@ -97,7 +97,7 @@ export async function deleteConversations(
         const live = getConversationStates().get(id);
         const summary = chats.get(id);
         if (ofPersona(id, summary) || !summary) {
-          const state = live ?? await loadCollectionItem<SharedState | undefined>('conversations', id, undefined);
+          const state = live ?? await loadConversationFileMetadata<SharedState>(id);
           if (state && isPersonaOwnedConversationState(state)) {
             const conflict = personaChats === 'never'
               ? 'The chat belongs to a Persona.'

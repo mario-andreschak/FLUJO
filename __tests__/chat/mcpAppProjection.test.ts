@@ -65,8 +65,14 @@ describe('groupMcpAppOccurrences', () => {
   });
 
   it('uses forwarded App tool arguments when present', () => {
-    const item = pair('outer', 'browser', 'ui://browser/view', 'result');
-    item.result!.ui!.toolArgs = JSON.stringify({ forwarded: true });
+    const original = pair('outer', 'browser', 'ui://browser/view', 'result');
+    const item = {
+      ...original,
+      result: {
+        ...original.result!,
+        ui: { ...original.result!.ui!, toolArgs: JSON.stringify({ forwarded: true }) },
+      },
+    };
 
     expect(groupMcpAppOccurrences([item])[0].latest.toolArgs)
       .toBe(JSON.stringify({ forwarded: true }));

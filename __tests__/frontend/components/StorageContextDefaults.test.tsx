@@ -57,7 +57,7 @@ describe('StorageProvider fresh-install defaults', () => {
     await waitFor(() => {
       const value = JSON.parse(screen.getByTestId('settings').textContent ?? '{}');
       expect(value.settingsHydrated).toBe(true);
-      expect(value.settings.experimental).toEqual({});
+      expect(value.settings).toEqual({ speech: { enabled: true }, update: { checkOnStartup: false } });
     });
 
     const settingsWrite = fetchMock.mock.calls.find(([input, init]) => (
@@ -66,9 +66,7 @@ describe('StorageProvider fresh-install defaults', () => {
     expect(settingsWrite).toBeDefined();
     expect(JSON.parse(String(settingsWrite?.[1]?.body))).toEqual({
       key: StorageKey.SPEECH_SETTINGS,
-      value: expect.objectContaining({
-        experimental: {},
-      }),
+      value: { speech: { enabled: true }, update: { checkOnStartup: false } },
     });
   });
 
@@ -145,7 +143,7 @@ describe('StorageProvider fresh-install defaults', () => {
     const storedSettings = {
       speech: { enabled: false },
       update: { checkOnStartup: true },
-      experimental: { enabled: false, claudeSessionResume: false },
+      context: { compactionThresholdPercent: 60 },
     };
     const fetchMock = jest.fn(async (
       input: Parameters<typeof fetch>[0],

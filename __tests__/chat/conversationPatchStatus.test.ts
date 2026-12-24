@@ -25,7 +25,10 @@ import { waitUntil } from '../helpers/waitFor';
 // The route module imports the flow engine and services at top level; none of
 // them are exercised by PATCH, so stub them to keep the test hermetic.
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
-  FlowExecutor: { conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates(), clearFlowCache: jest.fn() },
+  FlowExecutor: {
+    conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates(),
+    clearFlowCache: jest.fn(),
+  },
 }));
 jest.mock('@/backend/services/flow', () => ({ flowService: {} }));
 jest.mock('@/backend/services/model', () => ({ modelService: {} }));
@@ -56,8 +59,17 @@ const mockRecoverConversationTranscript = jest.fn<Promise<RecoveredTranscriptMoc
   messages: (state.messages ?? []).filter(message => message.role !== 'system') as SharedState['messages'],
   source: 'snapshot' as const,
 }));
+const mockReplaceConversationTranscript = jest.fn(async (
+  state: SharedState,
+  messages: SharedState['messages'],
+) => {
+  state.messages = messages;
+  stored[`conversations/${state.conversationId}`] = state;
+});
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
   recoverConversationTranscript: (...args: [SharedState]) => mockRecoverConversationTranscript(...args),
+  replaceConversationTranscript: (...args: [SharedState, SharedState['messages']]) =>
+    mockReplaceConversationTranscript(...args),
 }));
 jest.mock('@/backend/services/runResources', () => ({
   listRunResources: jest.fn(async () => []),
@@ -90,7 +102,9 @@ import {
   GET,
   PATCH,
 } from '@/app/v1/chat/conversations/[conversationId]/route';
+import { GET as GET_MESSAGES } from '@/app/v1/chat/conversations/[conversationId]/messages/route';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { registerPendingQuestion, clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { registerPendingElicitation, clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { waitForLiveToolDecision } from '@/backend/execution/flow/toolApprovalGate';
@@ -224,6 +238,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
 
   beforeEach(async () => {
     for (const key of Object.keys(stored)) delete stored[key];
+    FlowExecutor.conversationStates.clear();
     mockPersonaDeleted = false;
     mockGetPersona.mockClear();
     mockGetPersonaDeletionTombstone.mockClear();
@@ -305,7 +320,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     }
   });
 
-  it('hydrates a bounded suffix from the automatically recovered durable transcript', async () => {
+  it('answers the newest messages a chat shows and how many there are', async () => {
     seedConversation('conv-fast', 'completed');
     stored['conversations/conv-fast'].messages = [
       { id: 'system-1', role: 'system', content: 'model plumbing' },
@@ -313,16 +328,6 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       { id: 'message-2', role: 'assistant', content: 'second' },
       { id: 'message-3', role: 'user', content: 'third' },
     ] as SharedState['messages'];
-    mockRecoverConversationTranscript.mockResolvedValueOnce({
-      messages: [
-        { id: 'message-from-log', role: 'assistant', content: 'recovered' },
-        { id: 'message-1', role: 'user', content: 'first' },
-        { id: 'message-2', role: 'assistant', content: 'second' },
-        { id: 'message-3', role: 'user', content: 'third' },
-      ] as SharedState['messages'],
-      source: 'durable-log',
-    });
-
     const response = await GET(new NextRequest(
       'http://localhost/v1/chat/conversations/conv-fast?compactToolPayloads=1&messageLimit=2',
       { headers: { host: 'localhost', origin: 'http://localhost' } },
@@ -336,11 +341,56 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     expect(body.transcriptWindow).toEqual({
       truncated: true,
       loadedCount: 2,
-      totalCount: 4,
-      source: 'durable-log',
+      totalCount: 3,
+      source: 'snapshot',
     });
-    expect(mockRecoverConversationTranscript).toHaveBeenCalledWith(stored['conversations/conv-fast']);
-    expect(body.messageProvenanceVersion).toBe(1);
+  });
+
+  it.each([['abc', 600], ['0', 1], ['550', 550]])('answers messageLimit=%s with %i of 600 messages', async (limit, count) => {
+    seedConversation('conv-limit', 'completed');
+    stored['conversations/conv-limit'].messages = Array.from({ length: 600 }, (_, index) =>
+      ({ id: `message-${index}`, role: 'user', content: 'text', timestamp: index })) as SharedState['messages'];
+    const response = await GET(new NextRequest(
+      `http://localhost/v1/chat/conversations/conv-limit?messageLimit=${limit}`,
+      { headers: { host: 'localhost', origin: 'http://localhost' } },
+    ), { params: Promise.resolve({ conversationId: 'conv-limit' }) });
+    expect((await response.json()).messages).toHaveLength(count);
+  });
+
+  it('returns a message page around an exact message id', async () => {
+    seedConversation('conv-pages', 'completed');
+    stored['conversations/conv-pages'].messages = Array.from({ length: 7 }, (_, index) => ({
+      id: `message-${index}`,
+      role: index % 2 === 0 ? 'user' : 'assistant',
+      content: `text-${index}`,
+      timestamp: index,
+    })) as SharedState['messages'];
+
+    const response = await GET_MESSAGES(new NextRequest(
+      'http://localhost/v1/chat/conversations/conv-pages/messages?around=message-3&limit=3',
+      { headers: { host: 'localhost', origin: 'http://localhost' } },
+    ), { params: Promise.resolve({ conversationId: 'conv-pages' }) });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.messages.map((message: { id: string }) => message.id)).toEqual(['message-2', 'message-3', 'message-4']);
+    expect(body).toMatchObject({ totalCount: 7, hasMoreBefore: true, hasMoreAfter: true });
+  });
+
+  it('returns the answer written so far while a chat is running', async () => {
+    seedConversation('conv-open', 'running');
+    const live = stored['conversations/conv-open'];
+    live.messages = [{ id: 'message-1', role: 'user', content: 'question', timestamp: 1 }] as SharedState['messages'];
+    live.openMessage = { id: 'answer-1', role: 'assistant', content: 'Still writing', timestamp: 2 };
+    FlowExecutor.conversationStates.set('conv-open', live);
+
+    const response = await GET(new NextRequest(
+      'http://localhost/v1/chat/conversations/conv-open?messageLimit=2',
+      { headers: { host: 'localhost', origin: 'http://localhost' } },
+    ), { params: Promise.resolve({ conversationId: 'conv-open' }) });
+    expect(await response.json()).toMatchObject({
+      openMessage: { id: 'answer-1', content: 'Still writing' },
+    });
   });
 
   it('reports terminal output tied to the completed run and leaves legacy snapshots without provenance', async () => {
@@ -634,3 +684,4 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     expect(stored[`conversations/${id}`]).toBeDefined();
   });
 });
+
