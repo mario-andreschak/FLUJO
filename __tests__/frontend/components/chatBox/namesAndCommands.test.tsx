@@ -34,6 +34,7 @@ describe('names and commands', () => {
     await openBox({ server, chat: 'a' });
     await user.type('@cal');
     await user.click(await option(/^calendar$/));
+    expect(jest.mocked(global.fetch).mock.calls.flat()).toContain('/api/reference-search/apps?conversationId=a');
     await waitFor(() => expect(server.talk('a').setup.apps).toEqual([{ server: 'calendar' }]));
   });
 

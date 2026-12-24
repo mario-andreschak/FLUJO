@@ -16,11 +16,11 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
 }));
 jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({
   __esModule: true,
-  default: ({ onStep, onCancel, breakpoints, executionEvents }: {
-    onStep: () => void; onCancel: () => void; breakpoints: string[]; executionEvents: readonly { type: string }[];
+  default: ({ onStep, onCancel, isLoading, breakpoints, executionEvents }: {
+    onStep: () => void; onCancel: () => void; isLoading: boolean; breakpoints: string[]; executionEvents: readonly { type: string }[];
   }) => (
     <>
-      <button onClick={onStep}>{`Debugger ${breakpoints.join()} ${executionEvents.map(({ type }) => type).join()}`}</button>
+      <button onClick={onStep} disabled={isLoading}>{`Debugger ${breakpoints.join()} ${executionEvents.map(({ type }) => type).join()}`}</button>
       <button onClick={onCancel}>Stop the held work</button>
     </>
   ),
@@ -587,6 +587,29 @@ describe('Test', () => {
     await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
     await click(await screen.findByRole('button', { name: 'Debugger work run:start,subflow:start,breakpoint:hit' }));
     expect(await screen.findByRole('button', { name: 'Pause at my next message' })).toBeVisible();
+  });
+});
+
+describe('the next step', () => {
+  it('waits until it is known where the work stands now, and Stop does not', async () => {
+    const held = { status: 'paused_debug', breakpoints: ['work'], debugState: {} };
+    let state: object = held;
+    let finishStep: (value: object) => void = () => undefined;
+    const chat = await openedAt('test', ({ server, reads }) => {
+      server.startRun('a');
+      reads.give('debug/state', () => state);
+      reads.give('POST debug/step', () => new Promise<object>(resolve => { finishStep = resolve; }));
+    });
+    const next = await screen.findByRole('button', { name: /^Debugger work/ });
+    await click(next);
+    state = { ...held, status: 'running' };
+    await says(chat, { type: 'breakpoint:hit', node: { nodeId: 'work' } });
+    expect(next).toBeInTheDocument();
+    expect(next).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stop the held work' })).toBeEnabled();
+    state = { ...held, breakpoints: ['check'] };
+    await doing(() => finishStep({}));
+    expect(await screen.findByRole('button', { name: /^Debugger check/ })).toBeEnabled();
   });
 });
 

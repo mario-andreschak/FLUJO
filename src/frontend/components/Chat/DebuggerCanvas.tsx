@@ -920,7 +920,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
             <Button variant="contained" color="secondary" size="small" onClick={onContinue} disabled={isLoading}>
                 {t('chat.debug.continue')}
             </Button>
-            <Button variant="outlined" color="error" size="small" onClick={onCancel} disabled={isLoading}>{t('chat.debug.stop')}</Button>
+            <Button variant="outlined" color="error" size="small" onClick={onCancel}>{t('chat.debug.stop')}</Button>
        </Box>
     </Box>
   );

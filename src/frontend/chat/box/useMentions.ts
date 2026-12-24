@@ -32,7 +32,7 @@ const linkTo = (kind: MagicLinkKind, name: string, id: string) =>
 /** Says what it finds, the best so far, until it is through or `signal` breaks it off. */
 type Look = (query: string, onFound: (items: Mentionable[]) => void, signal: AbortSignal) => Promise<void>;
 
-const readKnown: Look = async (_query, onFound, signal) => {
+const knownIn = (chatId: string | undefined): Look => async (_query, onFound, signal) => {
   const [flows, personas, servers] = await Promise.all([
     flowService.loadFlows().catch(() => []),
     personasService.list().catch(() => []),
@@ -51,7 +51,7 @@ const readKnown: Look = async (_query, onFound, signal) => {
     })),
   ];
   onFound([...items]);
-  const response = await fetch('/api/reference-search/apps', { signal });
+  const response = await fetch(`/api/reference-search/apps${chatId === undefined ? '' : `?conversationId=${encodeURIComponent(chatId)}`}`, { signal });
   if (!response.ok) return;
   await readJsonEventStream<AppParts>(response, ({ app, parts }) => {
     items.push(...parts.map(({ kind, id, name, about }): Mentionable => ({
@@ -125,7 +125,7 @@ const nothing: { items: Mentionable[]; isSearching: boolean } = { items: [], isS
  * Files, chats, agents, apps with their tools and resources, and saved variables with this name. Where nothing has it,
  * the "@" is no name: writing on behind it does not search again.
  */
-export function useMentions(search: Search | undefined, folder: string | undefined) {
+export function useMentions(search: Search | undefined, { chatId, folder }: { chatId?: string; folder?: string }) {
   const { findChats } = useChatActions();
   const [noName, setNoName] = useState<Search & { folder?: string }>();
   const { globalEnvVars } = useStorage();
@@ -135,6 +135,7 @@ export function useMentions(search: Search | undefined, folder: string | undefin
   const isOpen = query !== undefined;
   const asked = useDebouncedValue(query?.trim(), 120);
 
+  const lookForKnown = useMemo(() => knownIn(chatId), [chatId]);
   const lookForFiles = useMemo(() => filesIn(folder), [folder]);
   const lookForChats = useCallback<Look>(async (title, onFound) => {
     const rows = await findChats(title);
@@ -142,7 +143,7 @@ export function useMentions(search: Search | undefined, folder: string | undefin
       kind: 'chat', id: row.id, name: row.title, words: linkTo('conversation', row.title, row.id),
     })));
   }, [findChats]);
-  const known = useFound(isOpen ? '' : undefined, readKnown);
+  const known = useFound(isOpen ? '' : undefined, lookForKnown);
   const found = [useFound(asked, lookForFiles), useFound(asked, lookForChats)];
 
   if (!search || !isOpen) return nothing;

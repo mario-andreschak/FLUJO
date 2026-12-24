@@ -1,4 +1,5 @@
 import {
+  createChatStore,
   messagesAtTheEnd,
   NEW_CHAT,
   waitingMessages,

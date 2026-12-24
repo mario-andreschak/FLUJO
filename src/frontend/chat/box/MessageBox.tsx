@@ -147,6 +147,7 @@ export function MessageBox({
   const search = cursor === undefined ? undefined : searchAt(text, cursor, draft?.mentions);
   const suggestions = useSuggestions({
     search,
+    chatId,
     folder: setup?.folder?.path,
     commands,
     skills,

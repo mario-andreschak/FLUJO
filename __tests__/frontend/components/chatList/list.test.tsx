@@ -97,6 +97,17 @@ describe('the chats in the left column', () => {
   });
 });
 
+it('the full words of a chat stand beside its row and never catch the click on another one', async () => {
+  await openPage(serverWith({ id: 'A long name' }, { id: 'Another' }));
+  const name = rowOf('A long name').querySelector('[data-part="title"]')!;
+  Object.defineProperty(name, 'scrollWidth', { value: 500 });
+  fireEvent.pointerOver(name);
+  await pass(1_000);
+  const hint = screen.getByRole('tooltip');
+  expect(hint).toHaveTextContent('A long name');
+  expect(getComputedStyle(hint).pointerEvents).toBe('none');
+});
+
 describe('under the pointer', () => {
   const holdThree = async () => {
     const page = await openPage(threeChats());

@@ -87,6 +87,14 @@ describe('ReadingColumn', () => {
     expect(screen.queryByText(/SYSTEM NOTICE/)).toBeNull();
   });
 
+  it.each([
+    ['cutOff', 'The answer was cut off because it hit the length limit. Ask it to continue.', 'It goes'],
+    ['noAnswer', 'The AI finished without writing an answer. Ask again.', ''],
+  ])('says under an answer what is wrong with it: %s', (fact, remark, words) => {
+    show({ pages: pagesOf([asks('1'), answers('2', words, { [fact]: true })]) });
+    expect(screen.getByText(remark)).toBeTruthy();
+  });
+
   it('says when the AI is asked again, with the day when that is not today', () => {
     const retryAt = Date.now() + 3 * 24 * 60 * 60_000;
     show({ pages: pagesOf([asks('1')]), run: { id: 'r', startedAt: 1000, steps: [], retryAt } });

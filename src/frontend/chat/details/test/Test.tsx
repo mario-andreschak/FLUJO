@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import DebuggerCanvas from '@/frontend/components/Chat/DebuggerCanvas';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -28,8 +28,14 @@ export default function Test({ chatId }: PartProps) {
   }, [chatId]);
   const copy = useServerCopy(read, useChangesOf(chatId, 'debugger'));
   const events = useStepEvents(chatId);
-  const act = (work: () => Promise<unknown>) => void start(work).then(copy.reload);
-  const setBreakpoints = (breakpoints: string[]) => act(() => chatService.setBreakpoints(chatId, breakpoints));
+  /** Where the work stood when it was let go on. The buttons wait until it is known where it stands now. */
+  const [letGoFrom, setLetGoFrom] = useState<DebuggerStateView>();
+  const act = (work: () => Promise<unknown>) => start(() => work().finally(copy.reload));
+  const setBreakpoints = (breakpoints: string[]) => void act(() => chatService.setBreakpoints(chatId, breakpoints));
+  const letGo = (work: () => Promise<unknown>) => {
+    setLetGoFrom(copy.value?.debugState);
+    void act(work).finally(() => setLetGoFrom(undefined));
+  };
 
   if (!copy.value) return <Waiting copy={copy} />;
   const { status, breakpoints, debugState } = copy.value;
@@ -37,22 +43,22 @@ export default function Test({ chatId }: PartProps) {
     ? <Trouble says={t('chat.details.notDone')} detail={problem} />
     : notStopped && <Trouble says={t(notStopped.key)} detail={notStopped.detail} />;
 
-  if (status === 'paused_debug') {
+  if (letGoFrom || status === 'paused_debug') {
     return (
       <div className={styles.paused}>
         {trouble}
         <DebuggerCanvas
-          debugState={debugState}
+          debugState={letGoFrom ?? debugState}
           executionEvents={events}
           conversationId={chatId}
-          isLoading={isBusy}
+          isLoading={isBusy || letGoFrom !== undefined}
           breakpoints={breakpoints}
           onToggleBreakpoint={nodeId => setBreakpoints(
             breakpoints.includes(nodeId) ? breakpoints.filter(id => id !== nodeId) : [...breakpoints, nodeId])}
           onSetBreakpoints={setBreakpoints}
-          onStep={() => act(() => chatService.debugStep(chatId))}
-          onContinue={() => act(() => chatService.debugContinue(chatId))}
-          onCancel={() => act(() => stopChat(chatId))}
+          onStep={() => letGo(() => chatService.debugStep(chatId))}
+          onContinue={() => letGo(() => chatService.debugContinue(chatId))}
+          onCancel={() => void act(() => stopChat(chatId))}
         />
       </div>
     );
@@ -65,12 +71,12 @@ export default function Test({ chatId }: PartProps) {
       <Buttons>
         {isAsked
           ? (
-              <QuietButton size="small" disabled={isBusy} onClick={() => act(() => chatService.detachDebugger(chatId))}>
+              <QuietButton size="small" disabled={isBusy} onClick={() => void act(() => chatService.detachDebugger(chatId))}>
                 {t('chat.details.test.dont')}
               </QuietButton>
             )
           : (
-              <MainButton size="small" disabled={isBusy} onClick={() => act(() => chatService.attachDebugger(chatId))}>
+              <MainButton size="small" disabled={isBusy} onClick={() => void act(() => chatService.attachDebugger(chatId))}>
                 {t(isWorking ? 'chat.details.test.pause' : 'chat.details.test.pauseNext')}
               </MainButton>
             )}
