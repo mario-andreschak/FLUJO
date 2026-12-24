@@ -71,18 +71,6 @@ export function buildingMachine(creation: FleetMachineCreationView, why: string)
   };
 }
 
-/**
- * Whether the page should keep asking how creations are getting on: one is still running, or a live step names a
- * creation the last answer did not list yet.
- */
-export function buildingPollNeeded(
-  info: { creations: readonly FleetMachineCreationView[] } | null, events: readonly FleetEvent[], machineIds: ReadonlySet<string>, stepsSeen: ReadonlySet<string>,
-): boolean {
-  const reported = info?.creations ?? [];
-  if ([...stepsSeen].some((creationId) => !reported.some((creation) => creation.creationId === creationId))) return true;
-  return liveCreations(reported, events, machineIds).some((creation) => creation.state !== 'failed');
-}
-
 /** The overview with the machines being built added, for the map and the list. */
 export function withBuilding(overview: FleetOverview, building: readonly BuildingMachine[]): FleetOverview {
   if (building.length === 0) return overview;

@@ -1,5 +1,6 @@
 import { Cron } from 'croner';
-import { ScheduleTriggerConfig } from '@/shared/types/plannedExecution';
+import { ScheduleTriggerConfig, type TriggerConfig } from '@/shared/types/plannedExecution';
+import { intervalMsToCron } from '@/utils/shared/cron';
 import { ArmedTrigger } from './types';
 
 /**
@@ -40,6 +41,16 @@ export function scheduleNextRuns(
     return job.nextRuns(count).map(d => d.toISOString());
   } finally {
     job.stop();
+  }
+}
+
+/** When a trigger with a timetable is due next, armed or not; null for every other trigger. */
+export function plannedNextRun(trigger: TriggerConfig): string | null {
+  if (trigger.type !== 'schedule' && trigger.type !== 'url-watch' && trigger.type !== 'mcp-poll') return null;
+  try {
+    return scheduleNextRuns(trigger.cron ?? intervalMsToCron(trigger.type === 'mcp-poll' ? trigger.intervalMs : undefined), trigger.timezone, 1)[0] ?? null;
+  } catch {
+    return null;
   }
 }
 

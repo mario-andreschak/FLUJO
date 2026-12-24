@@ -56,9 +56,10 @@ Persona reads for mailbox, Activity, and lease history; flow-dispatch statistics
 remain workspace-global until that collection has its own index.
 
 Persona gallery projections use the memory, mailbox, Activity, and work-item
-sidecars for the requested page. Role versions remain global because they are
-shared immutable records, while behavior bindings and app grants remain residual
-global collections pending their own ownership/cardinality decision.
+sidecars for the requested page, and open only the record of what a Persona does
+right now. Role versions, behavior bindings and app grants are global collections;
+a small index of owners ([quiet at rest](./quiet-at-rest.md)) names the bindings
+and grants of the Personas on the page, so only those are read.
 
 ## Performance tests
 

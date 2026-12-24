@@ -42,7 +42,7 @@ export function TrashUndoToast({
 }: {
   notices: readonly DeletedNotice[];
   onClose: (trashId: string) => void;
-  onRestored: () => void | Promise<void>;
+  onRestored: () => unknown;
 }) {
   const { t } = useI18n();
   const restoring = useRef(new Set<string>());
@@ -100,7 +100,7 @@ export function RecentlyDeletedMenu({
   kind: string;
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
-  onRestored: () => void | Promise<void>;
+  onRestored: () => unknown;
 }) {
   const { t, formatDate } = useI18n();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);

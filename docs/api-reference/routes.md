@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 358.
+Route files: 359.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -165,6 +165,7 @@ Route files: 358.
 | `/api/mcp/servers/{name}/tools` | GET | [source](../../src/app/api/mcp/servers/[name]/tools/route.ts) |
 | `/api/mcp/servers/{name}/tools/{toolName}` | POST | [source](../../src/app/api/mcp/servers/[name]/tools/[toolName]/route.ts) |
 | `/api/mcp/servers/{name}/tools/{toolName}/stream` | POST | [source](../../src/app/api/mcp/servers/[name]/tools/[toolName]/stream/route.ts) |
+| `/api/mcp/status` | GET | [source](../../src/app/api/mcp/status/route.ts) |
 | `/api/mcp/test-connection` | POST | [source](../../src/app/api/mcp/test-connection/route.ts) |
 | `/api/mcp/test-connection/stream` | POST | [source](../../src/app/api/mcp/test-connection/stream/route.ts) |
 | `/api/model` | GET, POST | [source](../../src/app/api/model/route.ts) |

@@ -29,9 +29,9 @@ jest.mock('@/backend/services/fleet/swarms', () => ({
 }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: async () => ({ models: [{ id: 'gpt', name: 'gpt', displayName: 'GPT' }] }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [], getAllServerStatuses: async () => ({}) } }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
-jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ listConversationSummaries: () => mockSummaries() }));
+jest.mock('@/backend/execution/flow/conversationIndex', () => ({ knownConversationSummaries: () => mockSummaries() }));
 jest.mock('@/backend/services/meetings/store', () => ({ listMeetingSummaries: () => mockMeetings() }));
 
 import type { FleetLocalDescription, FleetSwarmSummary } from '@/shared/types/fleet';

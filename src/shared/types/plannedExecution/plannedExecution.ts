@@ -581,10 +581,11 @@ export interface PlannedExecutionStatus {
   /**
    * When NOT armed, why — so the UI can show a truthful reason instead of a
    * bare "Not armed" (issue #118). 'paused' = the global pause switch gates
-   * every trigger; 'disabled' = this execution's own enable toggle is off.
+   * every trigger; 'disabled' = this execution's own enable toggle is off;
+   * 'starting' = FLUJO is starting and arms it in a moment.
    * Undefined when armed, or when not armed for some other (error/idle) reason.
    */
-  notArmedReason?: 'paused' | 'disabled';
+  notArmedReason?: 'paused' | 'disabled' | 'starting';
   /** Next scheduled fire time (schedule triggers only). */
   nextRun?: string | null;
   /** Most recent trigger-level error (e.g. failed poll or watcher error). */

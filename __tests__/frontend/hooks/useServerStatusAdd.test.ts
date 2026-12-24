@@ -6,6 +6,7 @@ import type { MCPServerConfig } from '@/shared/types';
 jest.mock('@/frontend/services/mcp', () => ({
   mcpService: {
     loadServerConfigs: jest.fn(),
+    loadStatuses: jest.fn(),
     getServerStatus: jest.fn(),
     createServerConfig: jest.fn(),
     updateServerConfig: jest.fn(),
@@ -26,11 +27,27 @@ async function renderLoaded() {
   return view;
 }
 
+it('shows the apps before any of them has answered, and asks once for all of them', async () => {
+  const apps = Array.from({ length: 200 }, (_, index) => ({ ...existing, name: `app-${index}` }) as MCPServerConfig);
+  service.loadServerConfigs.mockResolvedValue(apps);
+  let answer!: (statuses: Awaited<ReturnType<typeof mcpService.loadStatuses>>) => void;
+  service.loadStatuses.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const { result } = renderHook(() => useServerStatus());
+  await waitFor(() => expect(result.current.servers).toHaveLength(200));
+  expect(result.current.isLoading).toBe(false);
+  expect(result.current.servers[7].status).toBe('connecting');
+  await act(async () => { answer({ 'app-7': { status: 'error', message: 'It stopped.' } }); });
+  expect(result.current.servers[7]).toMatchObject({ status: 'error', error: 'It stopped.' });
+  expect(service.loadStatuses).toHaveBeenCalledTimes(1);
+  expect(service.getServerStatus).not.toHaveBeenCalled();
+});
+
 describe('adding a server never replaces one with the same name (#1551)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     service.loadServerConfigs.mockResolvedValue([existing]);
     service.getServerStatus.mockResolvedValue({ status: 'connected' } as never);
+    service.loadStatuses.mockResolvedValue({ search: { status: 'connected' } });
   });
 
   it('shows a server whose name is in use beside the other one, under the name it was saved with', async () => {
@@ -81,6 +98,7 @@ it('shows the new name at once when a person renames an app of another machine',
 
 it('keeps the saved app when a person may not change what it starts (#1970)', async () => {
   service.loadServerConfigs.mockResolvedValue([existing]);
+  service.loadStatuses.mockResolvedValue({ search: { status: 'connected' } });
   service.getServerStatus.mockResolvedValue({ status: 'connected' } as never);
   service.updateServerConfig.mockResolvedValue({ success: false, error: 'Ask an admin.', hostAccessRequired: true });
   const { result } = await renderLoaded();

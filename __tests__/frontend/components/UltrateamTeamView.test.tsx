@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { installChangeStream } from '../../helpers/changeStream';
 import { translate } from '@/frontend/i18n/core';
 import type { UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
 
@@ -166,6 +167,28 @@ describe('the team view', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Send' })[1]);
       await waitFor(() => expect(sent()).toEqual([{ action: 'message', text: 'Shorter, please.', taskId: 'part-1' }]));
     });
+  });
+
+  it('reads its history once, page by page, and after that only what is new, when the team changed', async () => {
+    jest.useFakeTimers({ advanceTimers: true });
+    const stream = installChangeStream();
+    const board = Array.from({ length: 5_000 }, () => ({ topic: 'task', type: 'task_updated', at: 'x' }) as unknown as UltrateamEvent);
+    const pages: Record<string, { events: UltrateamEvent[]; cursor: string; more: boolean }> = {
+      '': { events: [...board, history[0]], cursor: 'one', more: true },
+      one: { events: [...board, history[1]], cursor: 'two', more: false },
+      two: { events: [history[2]], cursor: 'three', more: false },
+    };
+    const asked = () => calls.filter((call) => call.url.includes('/events')).map((call) => new URL(call.url, 'http://x').searchParams.get('after') ?? '');
+    routes[`/api/ultrateam/${TEAM}/events`] = () => ({ body: pages[asked().at(-1)!] });
+    render(<UltrateamTeamView teamId={TEAM} initialTab="messages" />);
+    expect(await screen.findByText('Part one is ready for review.')).toBeTruthy();
+    expect(screen.getByText('Please write part one.')).toBeTruthy();
+    await act(async () => { stream.open()[0].hello(); await jest.advanceTimersByTimeAsync(20_000); });
+    expect(asked()).toEqual(['', 'one']);
+    await act(async () => { stream.changed('teams'); await jest.advanceTimersByTimeAsync(3_000); });
+    expect(await screen.findByText('Thanks, everyone.')).toBeTruthy();
+    expect(asked()).toEqual(['', 'one', 'two']);
+    jest.useRealTimers();
   });
 
   it('says when the team or its history cannot be read', async () => {

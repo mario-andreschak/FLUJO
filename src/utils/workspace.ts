@@ -366,7 +366,7 @@ export interface WorkspaceInfo {
   activeProject?: string;
 }
 
-const WORKSPACE_METADATA_FILE = '.workspace.json';
+export const WORKSPACE_METADATA_FILE = '.workspace.json';
 const MAX_WORKSPACE_ROOTS = 64;
 
 export type WorkspaceMutationErrorCode =
@@ -493,6 +493,8 @@ export async function updateWorkspaceMetadata(
         await fs.rm(temporary, { force: true });
         throw error;
       }
+      const { tellStoredChange } = await import('./storage/storedChanges');
+      runWithWorkspace(name, () => tellStoredChange(WORKSPACE_METADATA_FILE));
       return next;
     }, name);
   });
@@ -553,6 +555,21 @@ async function workspaceInfo(name: string): Promise<WorkspaceInfo> {
  * UI always has a valid selection.
  */
 export async function listWorkspaces(): Promise<WorkspaceInfo[]> {
+  return Promise.all((await readWorkspaceNames()).map(workspaceInfo));
+}
+
+const knownNames = globalThis as typeof globalThis & { __flujo_workspace_names?: { root: string; names: string[] } };
+
+/**
+ * The workspaces as they were at the last look at the disk, for jobs that ask every minute.
+ * FLUJO's own changes to the workspaces make the next call look again.
+ */
+export async function listKnownWorkspaceNames(): Promise<string[]> {
+  const known = knownNames.__flujo_workspace_names;
+  return known?.root === getWorkspacesDir() ? known.names : readWorkspaceNames();
+}
+
+async function readWorkspaceNames(): Promise<string[]> {
   const root = getWorkspacesDir();
   const names = new Set<string>([DEFAULT_WORKSPACE]);
 
@@ -597,7 +614,8 @@ export async function listWorkspaces(): Promise<WorkspaceInfo[]> {
       if (b === DEFAULT_WORKSPACE) return 1;
       return a.localeCompare(b);
     });
-  return Promise.all(sortedNames.map(workspaceInfo));
+  knownNames.__flujo_workspace_names = { root, names: sortedNames };
+  return sortedNames;
 }
 
 // Every request revalidates its workspace's folders; requests arriving
@@ -757,7 +775,7 @@ export async function withWorkspaceNamespaceMutation<T>(task: () => Promise<T>):
   const selectedWorkspace = getCurrentWorkspace();
   const { withWorkspaceRuntimeLock } = await import('@/backend/services/enduringAgents/runtimeLock');
   return runWithWorkspace(DEFAULT_WORKSPACE, () => withWorkspaceRuntimeLock(
-    'workspace-namespace', () => runWithWorkspace(selectedWorkspace, task),
+    'workspace-namespace', () => runWithWorkspace(selectedWorkspace, task).finally(() => { delete knownNames.__flujo_workspace_names; }),
   ));
 }
 

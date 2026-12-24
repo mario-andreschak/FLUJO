@@ -75,9 +75,11 @@ assume a reset restores 100%. Restarting FLUJO starts with unknown observations.
 account identifiers and native diagnostics are not included in the response.
 
 Visible subscription displays check missing or expired readings and share one
-workspace snapshot. A single cached GET observer runs every two minutes while
-those displays are visible, and on focus at most once a minute, so observations
-recorded during runs reach the UI. Unknown values, partial readings, denied usage
+workspace snapshot. A page without such a display asks for nothing. The known
+numbers are read when a display appears and again when the change stream says
+that one of them is different. A check nobody clicked (`onlyOutdated`) leaves
+out an account that another window has just had checked; windows that ask at the
+same moment share one check, which goes on when the first of them is closed. Unknown values, partial readings, denied usage
 access and provider throttling remain different states. Provider failures are
 independent: a failed Claude read does not discard a valid Codex reading. Reset
 and observation times use relative labels, with localized absolute times

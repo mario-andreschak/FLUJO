@@ -42,6 +42,7 @@ import {
   armSchedule,
   catchUpOccurrence,
   validateSchedule,
+  plannedNextRun,
 } from './triggers/schedule';
 import { armFileWatch } from './triggers/fileWatch';
 import { armMcpPoll } from './triggers/mcpPoll';
@@ -54,6 +55,7 @@ import type { McpEventStreamHandlers } from '@/backend/services/mcp/serverEventS
 import { subscribeInboundEvents } from '@/backend/services/mcp/inboundEvents';
 import { healDeadConnection, withLiveConnection } from '@/backend/services/mcp/liveConnection';
 import { composeTriggerPrompt } from './triggerPrompt';
+import { ToldMap, tellChange } from '@/utils/workspaceChanges';
 import { intervalMsToCron } from '@/utils/shared/cron';
 import { armUrlWatch } from './triggers/urlWatch';
 import { armFlowEvent } from './triggers/flowEvent';
@@ -319,10 +321,10 @@ function createSchedulerServiceResource(): AsyncResource {
 
 export class SchedulerService {
   private readonly serviceResource = createSchedulerServiceResource();
-  private workerRecoveryStatuses = new Map<string, WorkerRecoveryStatus>();
+  private workerRecoveryStatuses = new ToldMap<WorkerRecoveryStatus>('automations');
   private workerLocalClaims = new Set<string>();
   /** Armed trigger per enabled execution id. */
-  private armed = new Map<string, ArmedTrigger>();
+  private armed = new ToldMap<ArmedTrigger>('automations');
   /** Config captured by each callback; unchanged timers survive reconciliation. */
   private armedConfigurations = new Map<string, string>();
   private scheduleStateChains = new Map<string, Promise<unknown>>();
@@ -333,9 +335,9 @@ export class SchedulerService {
    * surfacing a live "Running…" state + earliest-start elapsed timer via
    * getStatus() — issue #50.
    */
-  private running = new Map<string, Map<string, string>>();
+  private running = new ToldMap<Map<string, string>>('automations');
   /** Every start between its acceptance and the end of its run, by run id. */
-  private live = new Map<string, LiveStart>();
+  private live = new ToldMap<LiveStart>('automations');
   /** Starts that wait for the run before them, per execution id. */
   private queued = new Map<string, LiveStart[]>();
   /** Starts that wait because automations are paused, switched off, deleted, or nothing can start yet. */
@@ -362,12 +364,14 @@ export class SchedulerService {
   /** Other starts that wait while an exclusive one holds or awaits the lock (issue #171). */
   private blockedByExclusive: LiveStart[] = [];
   /** Most recent trigger-level error (watcher/poll failures), for the UI. */
-  private lastTriggerErrors = new Map<string, string>();
+  private lastTriggerErrors = new ToldMap<string>('automations');
   /** Serializes reconcile/arm mutations so concurrent API calls can't interleave. */
   private reconcileChain: Promise<unknown> = Promise.resolve();
   /** Pause state as of the last reconcile (for synchronous status reads). */
   private pausedCache = false;
   private started = false;
+  /** False until the triggers were armed for the first time. */
+  private hasArmed = false;
   /** Process-local joins for durable projection reconciliation; disk is source of truth. */
   private personaProjectionCompletions = new Map<string, Promise<RunRecord>>();
   /** Joins duplicate live/startup drains of the same durable file batch. */
@@ -440,7 +444,11 @@ export class SchedulerService {
       .then(async () => {
         await assertBundledFlujoWorkloadEffectCurrent();
         // Only service-owned code enters this resource; no caller task is accepted.
-        return this.serviceResource.runInAsyncScope(() => this.inWorkspace(() => this.doReconcile(committed)));
+        return this.serviceResource.runInAsyncScope(() => this.inWorkspace(async () => {
+          await this.doReconcile(committed);
+          this.hasArmed = true;
+          tellChange('automations');
+        }));
       });
     this.reconcileChain = run;
     return run;
@@ -1106,7 +1114,7 @@ export class SchedulerService {
       file.executions.map(async execution => {
         const recovery = await this.refreshWorkerRecoveryStatus(execution, file.paused);
         if (recovery) this.workerRecoveryStatuses.set(execution.id, recovery);
-        return { execution, status: this.getStatus(execution, waiting), lastRun: await loadLastRunRecord(execution.id) };
+        return { execution, status: this.getStatus(execution, waiting, file.paused), lastRun: await loadLastRunRecord(execution.id) };
       })
     );
   }
@@ -1903,10 +1911,10 @@ export class SchedulerService {
     const next = line.findIndex(other => other.start.sequence > live.start.sequence);
     line.splice(next === -1 ? line.length : next, 0, live);
     return new Promise(resolve => {
-      live.state = 'waiting';
+      this.moveTo(live, 'waiting');
       live.wake = () => {
         live.wake = undefined;
-        live.state = 'checking';
+        this.moveTo(live, 'checking');
         line.splice(line.indexOf(live), 1);
         resolve();
       };
@@ -2051,6 +2059,11 @@ export class SchedulerService {
     };
   }
 
+  private moveTo(live: LiveStart, state: LiveStart['state']): void {
+    live.state = state;
+    tellChange('automations');
+  }
+
   private waitingStarts(): Map<string, { count: number; oldestAt: string }> {
     const waiting = new Map<string, { count: number; oldestAt: string }>();
     for (const { start, state } of this.live.values()) {
@@ -2064,7 +2077,7 @@ export class SchedulerService {
     return waiting;
   }
 
-  getStatus(execution: PlannedExecution, waitingStarts = this.waitingStarts()): PlannedExecutionStatus {
+  getStatus(execution: PlannedExecution, waitingStarts = this.waitingStarts(), paused = this.pausedCache): PlannedExecutionStatus {
     const trigger = this.armed.get(execution.id);
     const personaRuntimeBlocked = Boolean(
       execution.personaRetired
@@ -2083,7 +2096,7 @@ export class SchedulerService {
         || (execution.enabled
           && execution.trigger.type === 'webhook'
           && this.started
-          && !this.pausedCache)
+          && !paused)
       );
     const runningSince = this.earliestRunningSince(execution.id);
     // When NOT armed, tell the UI *why* so it can render a truthful hint
@@ -2094,9 +2107,11 @@ export class SchedulerService {
       ? undefined
       : !execution.enabled
         ? 'disabled'
-        : this.pausedCache
+        : paused
           ? 'paused'
-          : undefined;
+          : !this.hasArmed && !personaRuntimeBlocked && !isWorkerMode()
+            ? 'starting'
+            : undefined;
     // Exclusive-mode live state (issue #171): surface who holds the global lock
     // and whether this (non-exclusive) execution is currently gated by it, so
     // the UI can show an "Exclusive" badge and a "blocked by exclusive" hint.
@@ -2109,7 +2124,7 @@ export class SchedulerService {
       armed,
       ...(workerRecovery ? { workerRecovery: { ...workerRecovery, state: armed ? 'armed' as const : workerRecovery.state } } : {}),
       notArmedReason,
-      nextRun: trigger?.nextRun ? trigger.nextRun() : undefined,
+      nextRun: trigger?.nextRun ? trigger.nextRun() : notArmedReason === 'starting' ? plannedNextRun(execution.trigger) : undefined,
       lastTriggerError: this.lastTriggerErrors.get(execution.id),
       running: runningSince !== undefined,
       runningSince,
@@ -2886,7 +2901,7 @@ export class SchedulerService {
       admissionSettled = true;
       admissionObserver?.resolve({ runId, dispatchId: submission.dispatch.id });
       if (live) {
-        live.state = 'running';
+        this.moveTo(live, 'running');
         await this.leaveLine(live);
         this.drainQueue(execution.id);
       }
@@ -3297,7 +3312,7 @@ export class SchedulerService {
     }
 
     this.addRunning(execution.id, runId, firedAt);
-    live.state = 'running';
+    this.moveTo(live, 'running');
     if (this.exclusiveClaim === live) this.exclusiveClaim = null;
     if (this.exclusiveHolder === execution.id && !this.exclusiveHolderPersistent) {
       this.exclusiveHolder = null;
@@ -3503,7 +3518,7 @@ export class SchedulerService {
       this.drainExclusive();
       // Start the next queued fire (if any) now that this run has ended.
       if (record) this.drainQueue(execution.id);
-      else live.state = 'checking';
+      else this.moveTo(live, 'checking');
     }
     if (!record) return 'again';
     if (isWorkerMode() && this.workerLocalClaims.has(runId)) {

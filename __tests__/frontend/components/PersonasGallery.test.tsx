@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { installChangeStream } from '../../helpers/changeStream';
 
 const loadPageMock = jest.fn();
 jest.mock('@/frontend/components/Personas/personaQueries', () => ({
@@ -16,7 +17,14 @@ const cards = (start: number, end: number, suffix = '') => Array.from({ length: 
   id: `persona_${index + start}`, name: `Persona ${index + start}${suffix}`,
 }));
 
-beforeEach(() => { jest.clearAllMocks(); });
+let stream: ReturnType<typeof installChangeStream>;
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.useFakeTimers({ advanceTimers: true });
+  stream = installChangeStream();
+});
+afterEach(() => { jest.useRealTimers(); });
+const changePersonas = () => act(async () => { stream.changed('personas'); await jest.advanceTimersByTimeAsync(5_000); });
 
 it('refreshes externally changed statuses without dropping cards from already loaded pages', async () => {
   loadPageMock.mockResolvedValueOnce({ items: cards(0, 24), nextCursor: 'page_2', hasMore: true });
@@ -25,22 +33,22 @@ it('refreshes externally changed statuses without dropping cards from already lo
   render(<PersonasGallery busy={false} onCreate={() => {}} onTalk={async () => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
   expect(await screen.findByText('Persona 47')).toBeInTheDocument();
-  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  await changePersonas();
   expect(await screen.findByText('Persona 47 working')).toBeInTheDocument();
   expect(screen.getByText('Persona 0 working')).toBeInTheDocument();
   expect(loadPageMock).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 48, force: true }));
 });
 
-it('lets a slow background refresh finish instead of aborting it on another focus event', async () => {
+it('lets a slow background refresh finish instead of aborting it on another change', async () => {
   let finish!: (value: unknown) => void;
   loadPageMock.mockResolvedValueOnce({ items: cards(0, 1), nextCursor: null, hasMore: false });
   loadPageMock.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
   render(<PersonasGallery busy={false} onCreate={() => {}} onTalk={async () => {}} />);
   expect(await screen.findByText('Persona 0')).toBeInTheDocument();
-  fireEvent(window, new Event('focus'));
+  await changePersonas();
   await waitFor(() => expect(loadPageMock).toHaveBeenCalledTimes(2));
   const signal = loadPageMock.mock.calls[1][0].signal as AbortSignal;
-  fireEvent(window, new Event('focus'));
+  await changePersonas();
   expect(loadPageMock).toHaveBeenCalledTimes(2);
   expect(signal.aborted).toBe(false);
   await act(async () => { finish({ items: cards(0, 1, ' working'), nextCursor: null, hasMore: false }); });

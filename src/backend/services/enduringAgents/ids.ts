@@ -54,3 +54,11 @@ export function personaAppGrantId(personaId: string, mcpServerName: string): str
     mcpServerName,
   });
 }
+
+/** The Activity that a mailbox item starts when it is claimed. */
+export function activityIdForMailbox(mailboxItemId: string): string {
+  return stableEnduringAgentId('activity', {
+    purpose: 'persona-mailbox-activity-v1',
+    mailboxItemId,
+  });
+}
