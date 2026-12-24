@@ -304,14 +304,6 @@
       "count": 2
     }
   },
-  "src/frontend/components/Docs/index.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 6
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 1
-    }
-  },
   "src/frontend/components/EncryptionAuthDialog.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -979,29 +971,6 @@
   "src/frontend/components/Roles/RoleVersionHistory.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
-    }
-  },
-  "src/frontend/components/Settings/BackupSettings.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Settings/DiagnosticReportPanel.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Settings/LanguageSettings.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
-  "src/frontend/components/Settings/index.tsx": {
-    "flujo/no-blur-or-slow-motion": {
-      "count": 2
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 12
     }
   },
   "src/frontend/components/Tickets/AllTicketsDialog.tsx": {

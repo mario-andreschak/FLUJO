@@ -3,12 +3,14 @@
 import React, { useId, useState } from 'react';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { Box } from '@mui/material';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import QuietButton from './QuietButton';
 
 export type FoldProps = {
   title: React.ReactNode;
   children: React.ReactNode;
 } & (
+  /** `defaultOpen` opens it at the start, and later when it becomes true. */
   | { defaultOpen?: boolean; open?: never; onToggle?: never }
   /** For a page that remembers it, or opens it itself. */
   | { defaultOpen?: never; open: boolean; onToggle: (open: boolean) => void }
@@ -18,6 +20,7 @@ export type FoldProps = {
 export default function Fold({ title, children, defaultOpen = false, open: openFromPage, onToggle }: FoldProps) {
   const id = useId();
   const [ownOpen, setOwnOpen] = useState(defaultOpen);
+  useResetOnChange(defaultOpen, (isWanted) => { if (isWanted) setOwnOpen(true); });
   const open = openFromPage ?? ownOpen;
   const toggle = onToggle ?? setOwnOpen;
   return (

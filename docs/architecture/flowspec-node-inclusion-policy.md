@@ -88,9 +88,8 @@ through AI-Improve (`flowToSpec` silently drops unknown node types).
   authoring client) and is sanitized field-by-field at compile time rather than spread verbatim:
   only `message` entries with an allow-listed `role` and string `content`, and `toolCall` entries
   with string `toolName`/`argumentsJson`/`result`, survive; malformed entries are dropped with a
-  `static-invalid-entry` warning, invalid tool-call JSON is flagged with
-  `static-toolcall-invalid-json`, and the entry count is capped (`MAX_STATIC_ENTRIES`) so a
-  generated spec cannot balloon a flow definition.
+  `static-invalid-entry` warning, and invalid tool-call JSON is flagged with
+  `static-toolcall-invalid-json`. Every valid entry is kept, however many there are.
 - Classified **Advanced** profile: it is documented in `FLOWSPEC_DOC` marked OPTIONAL/advanced,
   and it is intentionally absent from the Guided allow-list in
   `src/utils/shared/flowAuthoringProfile.ts` (`flowUsesAdvancedFeatures`) and from

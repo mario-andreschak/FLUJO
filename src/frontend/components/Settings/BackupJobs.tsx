@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import { isAtWork, type BackupJob, type LeftOut, type LeftOutReason } from '@/shared/types/backup';
+import { RESTORE_PARTS } from './BackupParts';
 import { saveBackup, type SendingFile } from './useBackups';
 import { useSize } from './useSize';
 
@@ -47,31 +48,30 @@ function Row({ title, state, text, detail, progress, actions, children }: RowPro
   const percent = progress?.total ? Math.min(100, progress.done / progress.total * 100) : undefined;
   return (
     <Box sx={{ py: 1.5, minWidth: 0 }}>
-      <Typography component="h4" sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
+      <Typography sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
       <Box role="status"><StatusLabel state={state} label={text} /></Box>
       {detail && <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{detail}</Typography>}
       {progress && (
         <LinearProgress aria-label={title} aria-valuetext={detail} variant={percent === undefined ? 'indeterminate' : 'determinate'} value={percent} sx={{ my: 1 }} />
       )}
       {children}
-      <Stack direction="row" sx={{ flexWrap: 'wrap', ml: -1 }}>{actions}</Stack>
+      <Stack direction="row" sx={{ flexWrap: 'wrap', ml: -1.5 }}>{actions}</Stack>
     </Box>
   );
 }
 
 interface BackupJobsProps {
   backups: readonly BackupJob[];
-  file: SendingFile | null;
-  optionNames?: Readonly<Record<string, TranslationKey>>;
+  file?: SendingFile | null;
   /** For what a person has to look at before it comes back. */
   onReview?: (backup: BackupJob) => void;
-  onRestore: (backup: BackupJob) => void;
-  onSendAgain: () => void;
+  onRestore?: (backup: BackupJob) => void;
+  onSendAgain?: () => void;
   onAsk: (method: 'POST' | 'DELETE', backup: BackupJob) => void;
 }
 
 /** What is being saved or restored, how far it is, and the backups that are kept here. */
-export default function BackupJobs({ backups, file, optionNames = {}, onReview, onRestore, onSendAgain, onAsk }: BackupJobsProps) {
+export default function BackupJobs({ backups, file, onReview, onRestore, onSendAgain, onAsk }: BackupJobsProps) {
   const { t, formatDate, formatList, formatNumber } = useI18n();
   const size = useSize();
   const [toRemove, setToRemove] = useState<BackupJob | null>(null);
@@ -96,7 +96,8 @@ export default function BackupJobs({ backups, file, optionNames = {}, onReview, 
 
   const nameOf = ({ selection, name, chat, count }: LeftOut) => {
     if (count !== undefined) return formatNumber(count);
-    const known = name || (optionNames[selection] ? t(optionNames[selection]) : selection);
+    const part = RESTORE_PARTS.find(({ key }) => key === selection);
+    const known = name || (part ? t(part.label) : selection);
     return chat ? t('settings.backup.leftOut.ofChat', { name: known, chat }) : known;
   };
 
@@ -121,7 +122,7 @@ export default function BackupJobs({ backups, file, optionNames = {}, onReview, 
         actions={(
           <>
             {isKept && <QuietButton onClick={() => saveBackup(backup)}>{t('settings.backup.save')}</QuietButton>}
-            {isKept && <QuietButton onClick={() => onRestore(backup)}>{t('settings.backup.restoreAction')}</QuietButton>}
+            {isKept && <QuietButton onClick={() => onRestore?.(backup)}>{t('settings.backup.restoreAction')}</QuietButton>}
             {state === 'review' && <QuietButton onClick={() => onReview?.(backup)}>{t('settings.personaRecovery.inspect')}</QuietButton>}
             {agents && state === 'finished' && <QuietButton href={workspacePageUrl(agents.destination)}>{t('settings.personaRecovery.open')}</QuietButton>}
             {mayTryAgain && <QuietButton onClick={() => onAsk('POST', backup)}>{t('common.tryAgain')}</QuietButton>}

@@ -51,16 +51,20 @@ describe('SnapshotStore', () => {
   });
 
   describe('policy management', () => {
-    it('decides by the size of the disk until somebody saves a policy', async () => {
+    it('decides by the size of the disk until somebody saves a policy, and again once that is given back', async () => {
       const { total } = await diskSpace();
-      expect(await store.policy()).toEqual({
+      const automatic = {
         ...DEFAULT_SNAPSHOT_RETENTION_POLICY,
         maxBytes: Math.max(DEFAULT_SNAPSHOT_RETENTION_POLICY.maxBytes, Math.floor(total / 20)),
-      });
+      };
+      expect(await store.policy()).toEqual(automatic);
       expect(await store.savedPolicy()).toBeUndefined();
+
       const own = { ...DEFAULT_SNAPSHOT_RETENTION_POLICY, maxBytes: 1024 ** 3 };
       await store.updatePolicy(own);
-      expect(await store.policy()).toEqual(own);
+      expect(await store.savedPolicy()).toEqual(own);
+      await store.forgetSavedPolicy();
+      expect(await store.policy()).toEqual(automatic);
     });
 
     it('persists and reloads custom policies', async () => {

@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { Alert, Box, Paper, Stack, TextField, Typography } from '@mui/material';
-import { MainButton, Question, QuietButton } from '@/frontend/components/ui';
+import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
+import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { UploadDiskFullError } from '@/frontend/utils/uploadInParts';
@@ -44,7 +44,7 @@ function Preview({ preview }: { preview: PersonaRecoveryRestorePreview }) {
 
 export default function PersonaRecoverySettings() {
   const { t } = useI18n();
-  const { workspace, backups, file, isSending, create, restoreKept, ask } = useBackups(true);
+  const { workspace, backups, file, isSending, create, restoreKept, ask } = useBackups('agents');
   const [source, setSource] = useState<File | BackupJob | null>(null);
   const [typed, setTyped] = useState<{ workspace: string; name: string } | null>(null);
   const [problem, setProblem] = useState<TranslationKey | null>(null);
@@ -70,12 +70,11 @@ export default function PersonaRecoverySettings() {
   });
 
   return (
-    <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 3, minWidth: 0 }}>
-      <Typography variant="h6" component="h3" gutterBottom>{t('settings.personaRecovery.title')}</Typography>
+    <>
       <Typography sx={{ mb: 1 }}>{t('settings.personaRecovery.description')}</Typography>
       <Alert severity="warning" sx={{ mb: 2 }}>{t('settings.personaRecovery.sensitive')}</Alert>
       <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>{t('settings.personaRecovery.exclusions')}</Typography>
-      <MainButton onClick={() => void attempt(() => create(AGENTS))}>{t('settings.personaRecovery.prepare')}</MainButton>
+      <QuietButton onClick={() => void attempt(() => create(AGENTS))} sx={{ ml: -1.5 }}>{t('settings.personaRecovery.prepare')}</QuietButton>
       {problem && <Alert severity="error" sx={{ mt: 2 }}>{t(problem)}</Alert>}
       <BackupJobs
         backups={backups}
@@ -86,7 +85,7 @@ export default function PersonaRecoverySettings() {
         onAsk={(method, backup) => void ask(method, backup)}
       />
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, mt: 2 }}>
-        <QuietButton sx={{ ml: -1 }} onClick={() => inputRef.current?.click()}>{t('settings.personaRecovery.chooseFile')}</QuietButton>
+        <QuietButton sx={{ ml: -1.5 }} onClick={() => inputRef.current?.click()}>{t('settings.personaRecovery.chooseFile')}</QuietButton>
         <input
           ref={inputRef}
           type="file"
@@ -108,7 +107,7 @@ export default function PersonaRecoverySettings() {
           slotProps={{ htmlInput: { maxLength: 64 } }}
           onChange={(event) => setTyped({ workspace, name: event.target.value })}
         />
-        <QuietButton sx={{ ml: -1 }} disabled={!source || !isValidWorkspaceName(destination) || isSending} onClick={() => void lookInside()}>
+        <QuietButton sx={{ ml: -1.5 }} disabled={!source || !isValidWorkspaceName(destination) || isSending} onClick={() => void lookInside()}>
           {t('settings.personaRecovery.inspect')}
         </QuietButton>
       </Box>
@@ -121,6 +120,6 @@ export default function PersonaRecoverySettings() {
         onAction={() => { setToReview(null); if (reviewed) void ask('POST', reviewed, { confirmed: true }); }}
         onClose={() => setToReview(null)}
       />
-    </Paper>
+    </>
   );
 }

@@ -54,19 +54,6 @@ import { ULTRACODE_SETTINGS, normalizeUltracodeSetting, type UltracodeSetting } 
 import { CODE_MODE_SETTINGS, TOOL_LOADING_MODES, normalizeCodeModeSetting, normalizeToolLoadingMode, type CodeModeSetting, type ToolLoadingMode } from '@/shared/types/flow/toolLoading';
 import { TOOL_RESULT_CUSTOM_MAX_KB, TOOL_RESULT_CUSTOM_MIN_KB, kilobytesToToolResultBytes, normalizeStepToolResultLimit, toolResultBytesToKilobytes } from '@/shared/toolResultLimit';
 
-// ---------------------------------------------------------------------------
-// Recursion bounds (issue #94) — token/latency + loop guards
-// ---------------------------------------------------------------------------
-
-/** Hard maximum subflow nesting depth (root is depth 0). Never exceeded, whatever the caller asks. */
-export const MAX_SUBFLOW_DEPTH = 3;
-/** Hard maximum number of flows a single compile/generate may produce (root + descendants). */
-export const MAX_GENERATED_FLOWS = 8;
-/** Sanity ceiling for a process node's `maxTurns` override (no hard runtime cap exists). */
-export const MAX_PROCESS_MAX_TURNS = 1000;
-/** Cap on a static node's `entries` array so a generated spec cannot balloon a flow definition. */
-export const MAX_STATIC_ENTRIES = 200;
-
 function clamp(value: number | undefined, min: number, max: number, fallback: number): number {
   if (typeof value !== 'number' || Number.isNaN(value)) return fallback;
   return Math.max(min, Math.min(max, Math.floor(value)));
@@ -216,8 +203,8 @@ export interface FlowSpecNode extends FlowSpecHumanFields {
   /** process/static: MCP servers this node may use (each becomes an MCP node + mcp edge). */
   servers?: FlowSpecServerRef[];
   /**
-   * process only: per-node cap on agentic turns (self-orchestrating tool loop). Clamped to
-   * [1, {@link MAX_PROCESS_MAX_TURNS}]. Unset ⇒ inherit the model's setting, then the system
+   * process only: per-node cap on agentic turns (self-orchestrating tool loop). At least
+   * 1. Unset ⇒ inherit the model's setting, then the system
    * default (255). Exposing it is the pragmatic "retry until it passes" loop: one process node
    * + a tool + a bounded maxTurns loops internally without a multi-node loop construct.
    */
@@ -445,12 +432,9 @@ export interface CompileContext {
   flows?: Array<{ id: string; name: string; apiName?: string }>;
 }
 
-/** Bounds for nested (subflowSpec) compilation. Clamped to the hard caps above. */
 export interface CompileOptions {
-  /** Max nesting depth (root is 0). Clamped to [0, MAX_SUBFLOW_DEPTH]. */
+  /** How deep flows may contain flows (root is 0); as deep as the spec goes when absent. */
   maxDepth?: number;
-  /** Max total flows in the bundle. Clamped to [1, MAX_GENERATED_FLOWS]. */
-  maxFlows?: number;
   /**
    * Layout override for the ROOT level (issue #99, AI-Improve): a map from a spec node's
    * `key` to the canvas position it should keep. Any root node whose key is present is
@@ -748,8 +732,7 @@ export function compileFlowSpec(
   const knownServers = new Set((context.servers ?? []).map((s) => s.name));
   const serverTools = context.serverTools ?? {};
 
-  const maxDepth = clamp(options.maxDepth, 0, MAX_SUBFLOW_DEPTH, MAX_SUBFLOW_DEPTH);
-  const maxFlows = clamp(options.maxFlows, 1, MAX_GENERATED_FLOWS, MAX_GENERATED_FLOWS);
+  const maxDepth = clamp(options.maxDepth, 0, Infinity, Infinity);
 
   // Bundle state, shared across recursion levels:
   //  - `bundle` collects compiled flows in dependency order (children pushed before parents).
@@ -761,10 +744,6 @@ export function compileFlowSpec(
   const bundle: Flow[] = [];
   const takenNames = [...(context.flows ?? []).map((f) => f.name)];
   const bundleRefs: Array<{ id: string; name: string }> = [];
-  // Counts every flow whose id has been reserved this bundle (root included, and counted
-  // even if a level turns out to have no usable node) so the total-flow cap is honoured
-  // exactly regardless of the children-before-parent push order.
-  let flowCount = 0;
 
   const rootFlow = compileLevel(spec, 0, []);
   return finalize(rootFlow, bundle, issues);
@@ -780,7 +759,6 @@ export function compileFlowSpec(
     // detection can compare a subflow `flow` reference against ancestor names.
     const flowName = sanitizeFlowName(levelSpec?.name, takenNames);
     takenNames.push(flowName);
-    flowCount++;
     const flowId = uuidv4();
     const childAncestors = [...ancestorNames, flowName];
 
@@ -890,7 +868,7 @@ export function compileFlowSpec(
         // maxTurns (1b): per-node agentic-turn cap. Clamp to a sane range; absent ⇒ inherit.
         if (specNode.maxTurns !== undefined) {
           if (typeof specNode.maxTurns === 'number' && !Number.isNaN(specNode.maxTurns)) {
-            properties.maxTurns = clamp(specNode.maxTurns, 1, MAX_PROCESS_MAX_TURNS, 1);
+            properties.maxTurns = clamp(specNode.maxTurns, 1, Number.MAX_SAFE_INTEGER, 1);
           } else {
             warn('invalid-max-turns', `Node "${key}": maxTurns "${String(specNode.maxTurns)}" is not a number; omitted.`, key);
           }
@@ -1136,7 +1114,7 @@ export function compileFlowSpec(
         }
         const rawEntries = Array.isArray(specNode.entries) ? specNode.entries : [];
         const clean: FlowSpecStaticEntry[] = [];
-        for (let i = 0; i < rawEntries.length && clean.length < MAX_STATIC_ENTRIES; i++) {
+        for (let i = 0; i < rawEntries.length; i++) {
           const entry = rawEntries[i] as Record<string, unknown> | null | undefined;
           if (!entry || typeof entry !== 'object') {
             warn('static-invalid-entry', `Node "${key}": entry #${i + 1} is not an object; dropped.`, key);
@@ -1268,9 +1246,6 @@ export function compileFlowSpec(
           } else {
             warn('static-invalid-entry', `Node "${key}": entry #${i + 1} has unknown kind "${String((entry as { kind?: unknown }).kind)}"; dropped.`, key);
           }
-        }
-        if (rawEntries.length > MAX_STATIC_ENTRIES) {
-          warn('static-too-many-entries', `Node "${key}": only the first ${MAX_STATIC_ENTRIES} entries were kept.`, key);
         }
         if (clean.length > 0) {
           properties.entries = clean;
@@ -1709,10 +1684,6 @@ export function compileFlowSpec(
         error('subflow-too-deep', `Node "${key}": nested subflows may not go deeper than ${maxDepth} level(s); this inline subflow was not compiled.`, key);
         return;
       }
-      if (flowCount >= maxFlows) {
-        error('subflow-too-many', `Node "${key}": compiling this inline subflow would exceed the maximum of ${maxFlows} flows in one bundle; it was not compiled.`, key);
-        return;
-      }
       const childFlow = compileLevel(specNode.subflowSpec, depth + 1, ancestorNames);
       if (childFlow) {
         properties.subflowId = childFlow.id;
@@ -1761,10 +1732,6 @@ export function compileFlowSpec(
         }
         if (depth + 1 > maxDepth) {
           error('subflow-too-deep', `Node "${key}": nested subflows may not go deeper than ${maxDepth} level(s); a parallel inline subflow was not compiled.`, key);
-          continue;
-        }
-        if (flowCount >= maxFlows) {
-          error('subflow-too-many', `Node "${key}": compiling a parallel inline subflow would exceed the maximum of ${maxFlows} flows in one bundle; it was not compiled.`, key);
           continue;
         }
         const childFlow = compileLevel(childSpec, depth + 1, ancestorNames);

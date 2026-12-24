@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { createLogger } from '@/utils/logger';
 import { diskSpace } from '@/backend/services/storageCare/diskSpace';
-import { loadItem, saveItem } from '@/utils/storage/backend';
+import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage/storage';
 import {
   DEFAULT_SNAPSHOT_RETENTION_POLICY,
@@ -224,6 +224,10 @@ export class SnapshotStore {
   private async automaticPolicy(): Promise<SnapshotRetentionPolicy> {
     const share = await diskSpace().then(({ total }) => Math.floor(total * SHARE_OF_THE_DISK), () => 0);
     return { ...DEFAULT_SNAPSHOT_RETENTION_POLICY, maxBytes: Math.max(DEFAULT_SNAPSHOT_RETENTION_POLICY.maxBytes, share) };
+  }
+
+  async forgetSavedPolicy(): Promise<void> {
+    await clearItem(StorageKey.SNAPSHOT_RETENTION_POLICY);
   }
 
   async updatePolicy(policy: SnapshotRetentionPolicy): Promise<SnapshotRetentionPolicy> {
@@ -489,7 +493,7 @@ export class SnapshotStore {
       await fs.rm(snapshotRoot(), { recursive: true, force: true });
       lastCleanupAt = new Date().toISOString();
       return { deleted: true, reclaimedBytes };
-    }, { failIfBusy: true });
+    });
   }
 
   /**

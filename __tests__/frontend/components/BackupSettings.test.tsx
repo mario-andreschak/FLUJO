@@ -1,24 +1,21 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import BackupSettings from '@/frontend/components/Settings/BackupSettings';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import CreateBackupSettings from '@/frontend/components/Settings/CreateBackupSettings';
+import RestoreBackupSettings from '@/frontend/components/Settings/RestoreBackupSettings';
 import type { BackupJob } from '@/shared/types/backup';
 import { answer, job, serve } from '../../helpers/backupServer';
 
-jest.mock('@/frontend/components/Settings/PersonaRecoverySettings', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/frontend/components/Settings/StorageUsageSettings', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/frontend/components/Settings/CredentialTransferSettings', () => ({ __esModule: true, default: () => null }));
 
 const originalFetch = global.fetch;
+const BackupSettings = () => <><CreateBackupSettings open={false} /><RestoreBackupSettings open={false} /></>;
 const GB = 1_000_000_000;
 const PART = 16 * 1024 * 1024;
 
 const chooseAndRestore = (file: File) => {
-  fireEvent.change(screen.getByLabelText('Select backup file'), { target: { files: [file] } });
+  fireEvent.change(screen.getByLabelText('Choose the file'), { target: { files: [file] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Bring back a backup' }));
   confirmRestore();
 };
-const confirmRestore = () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Restore from backup' }));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore' }));
-};
+const confirmRestore = () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' }));
 const later = () => act(async () => { await jest.advanceTimersByTimeAsync(1_000); });
 const shown = () => act(async () => { await jest.advanceTimersByTimeAsync(500); });
 
@@ -35,7 +32,7 @@ it('shows how far a backup is and saves its file by itself when it is ready', as
   const server = serve([]);
   render(<BackupSettings />);
   await shown();
-  fireEvent.click(screen.getByRole('button', { name: 'Create backup' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Make a backup' }));
   await shown();
   server.backups[0] = { ...server.backups[0], bytesDone: 50 * GB, bytesTotal: 200 * GB };
   await later();
@@ -62,7 +59,7 @@ it('says what is not in a backup and why', async () => {
   expect(screen.getByText(/could not be saved\. The list below/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Not in this backup' }));
   expect(screen.getByText('plan.pdf (chat “Holidays”): the file is no longer there.')).toBeInTheDocument();
-  expect(screen.getByText('Models: could not be read or written.')).toBeInTheDocument();
+  expect(screen.getByText('AI models: could not be read or written.')).toBeInTheDocument();
   expect(screen.getByText(/^Chats of agents with memory: 1,200\./)).toBeInTheDocument();
 });
 
@@ -71,7 +68,7 @@ it.each([
   [{ state: 'waiting' }, 'Starts when the one before it is finished.'],
   [{ kind: 'restore', state: 'failed', error: 'newer' }, 'A newer FLUJO made this backup. Update FLUJO on this computer, then try again.'],
   [{ kind: 'restore', state: 'failed', error: 'invalid' }, 'This file is damaged or is not a FLUJO backup.'],
-  [{ kind: 'restore', restore: { success: false, status: 'empty' } }, /has no data for the selected items/],
+  [{ kind: 'restore', restore: { success: false, status: 'empty' } }, /There is nothing of that in this file/],
   [{ kind: 'restore', restore: { success: false, status: 'partial', code: 'HOST_ACCESS_REQUIRED' } }, /^Apps that run as programs .* were left as they are now\./],
 ] as Array<[Partial<BackupJob>, string | RegExp]>)('tells what happened: %j', async (change, text) => {
   serve([job(change)]);
@@ -112,17 +109,15 @@ it('restores a backup that is kept here without sending it, once (#1509)', async
   const server = serve([job()]);
   render(<BackupSettings />);
   await shown();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Restore' })[0]);
-  expect(screen.getByText('Selected file: flujo-backup-2026-12-24.zip')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Restore from backup' }));
-  const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore' });
+  fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
+  const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Bring it back' });
   fireEvent.click(confirm);
   fireEvent.click(confirm);
   await shown();
   const started = server.calls.filter(({ method }) => method === 'POST');
   expect(started).toHaveLength(1);
-  expect(started[0].body).toMatchObject({ from: { backupId: 'b1' } });
-  expect(screen.queryByText(/^Selected file/)).toBeNull();
+  expect(started[0].body).toEqual({ selections: ['flows'], from: { backupId: 'b1' } });
+  expect(screen.getByText('Bringing back flujo-backup-2026-12-24.zip')).toBeInTheDocument();
 });
 
 it('asks before it removes a backup', async () => {
@@ -136,14 +131,14 @@ it('asks before it removes a backup', async () => {
   expect(server.backups).toEqual([]);
 });
 
-it('keeps the chosen file when a restore cannot start', async () => {
+it('says when a kept backup could not come back, and it stays', async () => {
   const server = serve([job()]);
   render(<BackupSettings />);
   await shown();
   server.start = () => answer({}, 500);
-  fireEvent.click(screen.getAllByRole('button', { name: 'Restore' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Bring it back' }));
   confirmRestore();
   await shown();
-  await waitFor(() => expect(screen.getByText(/^Restore failed\. Check your backup/).closest('[role="alert"]')).toHaveFocus());
-  expect(screen.getByText('Selected file: flujo-backup-2026-12-24.zip')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('That did not work. Check the file');
+  expect(screen.getByRole('button', { name: 'Bring it back' })).toBeInTheDocument();
 });

@@ -8,8 +8,14 @@ import { machineIssuer } from './machineCertificate';
  * connections never give up on their own: each caller ends its call with its own bounded wait or signal.
  */
 
-/** The longest a fleet call may wait for its answer to start: an ask allows an hour, plus a minute to get there. */
-export const LONGEST_CALL_MS = 61 * 60_000;
+/**
+ * As long as a timer can run, 24 days: a call without a time limit of its own waits this long for its answer to
+ * start. The other machine says every 15 seconds that it is still at work, so a dead one is noticed long before.
+ */
+export const LONGEST_CALL_MS = 2_147_000_000;
+
+/** An older FLUJO says nothing until its answer is ready; it never took longer than this. */
+export const FIRST_SIGN_MS = 61 * 60_000;
 
 export const PATIENT_TIMEOUTS = { headersTimeout: 0, bodyTimeout: 0 } as const;
 

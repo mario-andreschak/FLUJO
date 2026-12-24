@@ -34,7 +34,6 @@ export async function saveHarnessProfile(profile: HarnessProfile) {
     if (!ids.includes(profile.id)) await saveCollectionItem(INDEX, key, [...ids, profile.id]);
   });
   profile.updatedAt = Math.max(Date.now(), profile.updatedAt + 1);
-  profile.events = profile.events.slice(-200);
   await saveCollectionItem(COLLECTION, profile.id, profile);
 }
 export async function updateHarnessProfile(id: string, change: (profile: HarnessProfile) => void) {

@@ -55,7 +55,7 @@ describe('whether agents can work in a chat folder', () => {
     await expect(inWorkspace(() => assertAgentsCanWorkIn(ownWorktree))).resolves.toBeUndefined();
     await expect(inWorkspace(() => assertAgentsCanWorkIn(otherWorktree))).rejects.toMatchObject({
       code: 'WORKSPACE_INVALID_ROOTS',
-      message: expect.stringMatching(/Folder access.*Add it as a project.*"Off"/),
+      message: expect.stringMatching(/Folders apps may use.*Add it as a project.*"Every folder"/),
     });
   });
 

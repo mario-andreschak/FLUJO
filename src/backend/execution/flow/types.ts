@@ -553,6 +553,8 @@ export interface SubflowLanePlan {
     /** Map-over-list: this lane's OWN input, overriding the node's shared
      *  runInput. Absent for fan-out lanes, which all share one input. */
     input?: { prompt: string } | { messages: FlujoChatMessage[] };
+    /** This lane's own task, said after the shared messages all lanes start with. */
+    task?: FlujoChatMessage;
     /** Map-over-list: 0-based item index, for attribution / live-view labels. */
     itemIndex?: number;
     /** Map-over-list: total item count, paired with `itemIndex`. */

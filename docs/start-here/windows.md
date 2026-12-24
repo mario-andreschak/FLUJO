@@ -27,7 +27,7 @@ FLUJO is installed into `%LOCALAPPDATA%\FLUJO` unless you choose another folder:
 - `app\` holds the program. Setup replaces it on every update.
 - Everything else in the folder is your data: `workspaces\` with flows,
   conversations, tool servers and keys, and `.env.local` with the settings from
-  Settings > Runtime environment.
+  Settings → Running and limits → How FLUJO is started.
 
 The `flujo` command (in `%LOCALAPPDATA%\FLUJO-cli`) starts FLUJO from any
 folder and opens `http://localhost:4200`.

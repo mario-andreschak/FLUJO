@@ -20,10 +20,17 @@ export interface SendingFile {
 }
 
 let sending: SendingFile | null = null;
+/** Counts what was started or changed, so that every list on the page looks again. */
+let changes = 0;
 const listeners = new Set<() => void>();
 
 function show(next: SendingFile | null): void {
   sending = next;
+  listeners.forEach(listener => listener());
+}
+
+function lookAgain(): void {
+  changes += 1;
   listeners.forEach(listener => listener());
 }
 
@@ -92,10 +99,16 @@ export function saveBackup({ id }: BackupJob): void {
   link.remove();
 }
 
-/** The backups and restores of this workspace, either those of the agents with memory or all others. A backup made here is saved as a file as soon as it is ready. */
-export function useBackups(ofAgents = false) {
+const LISTS = {
+  backup: (job: BackupJob) => job.kind === 'backup' && !isOfAgents(job),
+  restore: (job: BackupJob) => job.kind === 'restore' && !isOfAgents(job),
+  agents: isOfAgents,
+};
+
+/** The backups, the restores, or both for the agents with memory, of this workspace. A backup made here is saved as a file as soon as it is ready. */
+export function useBackups(list: keyof typeof LISTS) {
   const [backups, setBackups] = useState<BackupJob[]>([]);
-  const [asked, setAsked] = useState(0);
+  const asked = useSyncExternalStore(subscribe, () => changes, () => 0);
   const toSave = useRef(new Set<string>());
   const file = useSyncExternalStore(subscribe, () => sending, () => null);
   const isSending = file !== null;
@@ -109,7 +122,7 @@ export function useBackups(ofAgents = false) {
       const next = response?.ok ? (await response.json() as { backups: BackupJob[] }).backups : undefined;
       if (cancelled) return;
       if (next) {
-        setBackups(next.filter(backup => isOfAgents(backup) === ofAgents));
+        setBackups(next.filter(LISTS[list]));
         for (const backup of next.filter(({ id, state }) => state === 'finished' && toSave.current.delete(id))) saveBackup(backup);
       }
       if (next?.some(isAtWork)) timer = setTimeout(look, LOOK_EVERY_MS);
@@ -117,23 +130,22 @@ export function useBackups(ofAgents = false) {
     };
     void look();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [asked, isSending, ofAgents, workspace]);
+  }, [asked, isSending, list, workspace]);
 
-  const look = useCallback(() => setAsked(count => count + 1), []);
   const create = useCallback(async (selections: string[]) => {
     toSave.current.add((await start(getSelectedWorkspace(), { selections })).id);
-    look();
-  }, [look]);
+    lookAgain();
+  }, []);
   const restoreKept = useCallback(async ({ id }: BackupJob, selections: string[], destination?: string) => {
     await start(getSelectedWorkspace(), { selections, destination, from: { backupId: id } });
-    look();
-  }, [look]);
+    lookAgain();
+  }, []);
   const ask = useCallback(async (method: 'POST' | 'DELETE', { id }: BackupJob, body?: { confirmed: true }) => {
     const sent = body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
     await fetch(`/api/backups/${id}`, { method, ...sent }).catch(() => undefined);
-    look();
-  }, [look]);
+    lookAgain();
+  }, []);
 
-  const isShown = file?.workspace === workspace && isOfAgents(file) === ofAgents;
+  const isShown = file?.workspace === workspace && list === (isOfAgents(file) ? 'agents' : 'restore');
   return { workspace, backups, isSending: isSending && !file.problem, file: isShown ? file : null, create, restoreKept, ask };
 }

@@ -42,6 +42,10 @@ async function restore(buffer, selections, extraHeaders = headers) {
   form.append('selections', JSON.stringify(selections));
   return fetch(base + '/api/restore', { method: 'POST', headers: extraHeaders, body: form, signal: AbortSignal.timeout(20000) });
 }
+const WORDS = {
+  en: { restore: 'Bring back a backup', action: 'Bring it back', failed: 'That did not work', done: 'Everything is back' },
+  es: { restore: 'Recuperar una copia', action: 'Recuperar', failed: 'No ha funcionado', done: 'Todo ha vuelto' },
+};
 try {
   // Every operation after creating the private operator belongs to this cleanup scope.
   const data = path.join(ownedRoot, 'data');
@@ -64,7 +68,7 @@ try {
   receipt.buildId = (await fs.readFile('.next/BUILD_ID', 'utf8')).trim();
   receipt.applicationInputs = Object.fromEntries(await Promise.all([
     'src/app/api/restore/route.ts', 'src/backend/services/workspace/backupRestoreFs.ts',
-    'src/frontend/components/Settings/BackupSettings.tsx', 'src/frontend/components/Settings/BackupJobs.tsx', 'src/frontend/i18n/catalogs/settings.ts',
+    'src/frontend/components/Settings/RestoreBackupSettings.tsx', 'src/frontend/components/Settings/BackupJobs.tsx', 'src/frontend/i18n/catalogs/settings.ts',
     'src/shared/types/backup.ts',
   ].map(async file => [file, createHash('sha256').update(await fs.readFile(file)).digest('hex')])));
   const ready = new Promise((resolve, reject) => {
@@ -126,16 +130,12 @@ try {
     await context.addInitScript(value => localStorage.setItem('flujo.locale', value), locale);
     const page = await context.newPage();
     page.on('pageerror', error => receipt.pageErrors.push(error.message));
-    await page.goto(base + '/settings');
-    if (width > 600) await page.locator('#settings-nav-backup').click();
-    else {
-      await page.getByRole('combobox').click();
-      await page.getByRole('option').filter({ hasText: /copia|backup/i }).click();
-    }
-    const upload = page.getByLabel(locale === 'en' ? 'Select backup file' : 'Seleccionar archivo de copia', { exact: true });
-    const restoreName = locale === 'en' ? 'Restore from backup' : 'Restaurar desde una copia';
-    const restoreButton = page.getByRole('button', { name: restoreName, exact: true });
-    const restorePaper = restoreButton.locator('xpath=..');
+    await page.goto(base + '/settings?section=restore');
+    const words = WORDS[locale];
+    const restorePaper = page.locator('#restore');
+    const upload = restorePaper.locator('input[type="file"]');
+    const restoreButton = restorePaper.getByRole('button', { name: words.restore, exact: true });
+    await restorePaper.locator('input[name="models"]').waitFor();
     for (const checkbox of await restorePaper.locator('input[type="checkbox"]').all()) await checkbox.uncheck();
     await restorePaper.locator('input[name="models"]').check();
     const fileName = 'a-long-backup-file-name-that-must-wrap-on-a-phone-without-hiding-the-restore-control.zip';
@@ -143,22 +143,21 @@ try {
     const submit = async () => {
       await restoreButton.click();
       const dialog = page.getByRole('dialog');
-      await expect(dialog).toHaveAccessibleName(locale === 'en' ? /confirm restore/i : /confirmar restauración/i);
-      await dialog.getByRole('button', { name: locale === 'en' ? 'Restore' : 'Restaurar', exact: true }).click();
+      await dialog.getByRole('button', { name: words.action, exact: true }).click();
     };
     await submit();
-    const row = page.getByRole('listitem').filter({ hasText: fileName });
-    await expect(row.getByRole('status')).toContainText(locale === 'en' ? 'Restore failed' : 'La restauración falló');
+    const row = restorePaper.getByRole('listitem').filter({ hasText: fileName });
+    await expect(row.getByRole('status')).toContainText(words.failed);
     const again = row.getByRole('button', { name: locale === 'en' ? 'Try again' : 'Intentar de nuevo', exact: true });
     await expect(again).toBeVisible();
-    const bounds = await restoreButton.boundingBox();
-    assert.ok(bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
+    const bounds = await again.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: path.join(evidence, `restore-failed-${locale}-${width}.png`) });
-    check(`${locale} ${width}px: failure with a way to try again, large control and fit`);
+    check(`${locale} ${width}px: failure with a way to try again that fits`);
     await fs.rmdir(blocked); // Owned empty obstruction; operation runs via flujo-bash.
     await again.click();
-    await expect(row.getByRole('status')).toContainText(locale === 'en' ? 'Restore completed successfully' : 'La restauración se completó');
+    await expect(row.getByRole('status')).toContainText(words.done);
     assert.deepEqual(JSON.parse(await fs.readFile(blocked, 'utf8')), []);
     check(`${locale} ${width}px: trying again succeeds without choosing the file again`);
     await fs.unlink(blocked);

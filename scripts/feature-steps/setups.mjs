@@ -172,7 +172,26 @@ const appNames = async (baseUrl) => {
   return (Array.isArray(servers) ? servers : servers?.servers ?? []).map((server) => server.name);
 };
 
+const WITH_AI = {
+  provides: 'the local stand-in model, which the built-in FLUJO agent adopts as its AI',
+  async before({ baseUrl, stub }) {
+    await connectStubModel({ baseUrl, stub });
+    return {};
+  },
+};
+
+const WITHOUT_AI = {
+  provides: 'an empty list of AI models, whatever earlier checks connected',
+  async before({ baseUrl }) {
+    const models = await api(baseUrl, '/api/model');
+    for (const { id } of Array.isArray(models) ? models : models?.models ?? []) await api(baseUrl, `/api/model/${id}`, undefined, 'DELETE');
+    return {};
+  },
+};
+
 export const SETUPS = {
+  'ai-setup-key-stays-home.json': WITHOUT_AI,
+  'ai-setup-list.json': WITHOUT_AI,
   'improve-agents-journey.json': {
     provides: 'an AI stand-in that can improve instructions, a local app "greeter" and an agent "Shop helper" with three answered chats that used it',
     async before({ baseUrl, root }) {
@@ -247,13 +266,9 @@ export const SETUPS = {
       expect(helper?.data.properties.boundServer === 'notes-app', `"Notes helper" should still use notes-app, not ${helper?.data.properties.boundServer}`);
     },
   },
-  'agents-system-prompt-run.json': {
-    provides: 'the local stand-in model, which the built-in FLUJO agent adopts as its AI',
-    async before({ baseUrl, stub }) {
-      await connectStubModel({ baseUrl, stub });
-      return {};
-    },
-  },
+  'help-page.json': WITH_AI,
+  'help-ask.json': WITH_AI,
+  'agents-system-prompt-run.json': WITH_AI,
   'agents-code-mode-run.json': {
     provides: 'the stand-in model, a local app "hello-app" and an agent "Code mode helper" whose AI step has code mode on',
     async before({ baseUrl, stub, root }) {

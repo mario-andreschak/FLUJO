@@ -5,17 +5,18 @@
  * tools, existing flows as subflow targets — gathered once and offered in three
  * forms:
  *   - `blocks`: structured JSON, for the MCP `list_flow_building_blocks` tool
- *   - `catalog`: bounded human/model-readable text, folded into the generator prompt
+ *   - `catalog`: human/model-readable text, folded into the generator prompt
  *   - `compile` + `validatorServers`: the shapes compileFlowSpec / validateFlow take
  *
  * Guardrails: connected servers only are asked for tools (never spawn a server to
- * introspect it — same rule as buildHandoffDescription); tool descriptions and flow
- * lists are truncated to protect the generator model's context window. `blocks`
- * carries ALL flows (agents iterate programmatically); only the rendered catalog
- * caps them.
+ * introspect it — same rule as buildHandoffDescription). Every model, tool and flow is
+ * listed; their descriptions share a part of the AI's context window and the longest
+ * are shortened when they do not all fit.
  */
 import { createLogger } from '@/utils/logger';
 import { Flow } from '@/shared/types/flow';
+import { TOOL_RESULT_BYTES_PER_TOKEN, toolResultContextWindow } from '@/shared/toolResultLimit';
+import { shortenToFit } from '@/shared/utils/shortenToFit';
 import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
@@ -25,10 +26,9 @@ import { FlowValidationIssue, FlowValidationResult } from '@/utils/shared/flowVa
 
 const log = createLogger('backend/services/flow/generationContext');
 
-/** Catalog bounds, to protect the generator model's context window. */
-const MAX_TOOLS_PER_SERVER = 20;
-const MAX_TOOL_DESCRIPTION_CHARS = 100;
-const MAX_FLOWS_LISTED = 15;
+/** All descriptions together may take this part of the AI's context window. */
+const DESCRIPTIONS_WINDOW_DIVISOR = 20;
+/** What a list of flows shows of each description; get_flow has it whole. */
 export const MAX_FLOW_DESCRIPTION_CHARS = 300;
 
 export interface BuildingBlockModel {
@@ -43,7 +43,7 @@ export interface BuildingBlockModel {
 export interface BuildingBlockServer {
   name: string;
   connected: boolean;
-  /** Present only when connected (tool names + truncated descriptions). */
+  /** Present only when connected (tool names + descriptions). */
   tools?: Array<{ name: string; description?: string }>;
 }
 
@@ -67,14 +67,16 @@ export interface GenerationContext {
   blocks: BuildingBlocks;
   /** Reference-resolution context for compileFlowSpec. */
   compile: CompileContext;
-  /** Bounded text catalog for the generator's system prompt. */
+  /** Text catalog for the generator's system prompt. */
   catalog: string;
   /** Server status list in the shape validateFlow expects. */
   validatorServers: Array<{ name: string; status?: string }>;
 }
 
+const oneLine = (text: string): string => String(text).replace(/\s+/g, ' ').trim();
+
 export function truncate(text: string, max: number): string {
-  const clean = String(text).replace(/\s+/g, ' ').trim();
+  const clean = oneLine(text);
   return clean.length <= max ? clean : `${clean.slice(0, max).trimEnd()}…`;
 }
 
@@ -82,14 +84,14 @@ export function truncate(text: string, max: number): string {
  * Enumerate what flow authoring may wire up. Never spawns a server: only servers
  * already connected are asked for their tools; offline ones are listed by name.
  */
-export async function gatherGenerationContext(): Promise<GenerationContext> {
+export async function gatherGenerationContext(contextWindow?: number): Promise<GenerationContext> {
   const models = await modelService.loadModels();
   const blockModels: BuildingBlockModel[] = models.map((m) => ({
     id: m.id,
     name: m.name,
     ...(m.displayName ? { displayName: m.displayName } : {}),
     ...(m.apiName ? { apiName: m.apiName } : {}),
-    ...(m.description ? { description: truncate(m.description, MAX_TOOL_DESCRIPTION_CHARS) } : {}),
+    ...(m.description ? { description: oneLine(m.description) } : {}),
   }));
 
   const blockServers: BuildingBlockServer[] = [];
@@ -115,7 +117,7 @@ export async function gatherGenerationContext(): Promise<GenerationContext> {
           .filter((t) => t.name)
           .map((t) => ({
             name: t.name,
-            ...(t.description ? { description: truncate(t.description, MAX_TOOL_DESCRIPTION_CHARS) } : {}),
+            ...(t.description ? { description: oneLine(t.description) } : {}),
           }));
         serverTools[config.name] = toolList.map((t) => t.name);
         blockServers.push({ name: config.name, connected: true, tools: toolList });
@@ -135,11 +137,12 @@ export async function gatherGenerationContext(): Promise<GenerationContext> {
     id: f.id,
     name: f.name,
     ...(f.apiName ? { apiName: f.apiName } : {}),
-    ...(f.description ? { description: truncate(f.description, MAX_FLOW_DESCRIPTION_CHARS) } : {}),
+    ...(f.description ? { description: oneLine(f.description) } : {}),
     nodeCount: f.nodes?.length ?? 0,
   }));
 
   const blocks: BuildingBlocks = { models: blockModels, servers: blockServers, flows: blockFlows };
+  shortenDescriptions(blocks, contextWindow);
   return {
     blocks,
     compile: {
@@ -156,7 +159,15 @@ export async function gatherGenerationContext(): Promise<GenerationContext> {
   };
 }
 
-/** Render the bounded text catalog the generator's system prompt embeds. */
+function shortenDescriptions(blocks: BuildingBlocks, contextWindow?: number): void {
+  const described = [...blocks.models, ...blocks.servers.flatMap((server) => server.tools ?? []), ...blocks.flows]
+    .filter((entry) => entry.description);
+  const room = toolResultContextWindow(contextWindow).tokens * TOOL_RESULT_BYTES_PER_TOKEN / DESCRIPTIONS_WINDOW_DIVISOR;
+  const texts = shortenToFit(described.map((entry) => entry.description!), room);
+  described.forEach((entry, index) => { entry.description = texts[index]; });
+}
+
+/** Render the text catalog the generator's system prompt embeds. */
 export function renderCatalog(blocks: BuildingBlocks): string {
   const lines: string[] = [];
 
@@ -176,25 +187,19 @@ export function renderCatalog(blocks: BuildingBlocks): string {
       continue;
     }
     lines.push(`  - ${server.name}:`);
-    const shown = (server.tools ?? []).slice(0, MAX_TOOLS_PER_SERVER);
-    for (const tool of shown) {
+    for (const tool of server.tools ?? []) {
       const desc = tool.description ? ` — ${tool.description}` : '';
       lines.push(`      - ${tool.name}${desc}`);
     }
-    const extra = (server.tools?.length ?? 0) - shown.length;
-    if (extra > 0) lines.push(`      - …and ${extra} more`);
   }
 
   lines.push('', 'EXISTING FLOWS (usable as subflow targets via "flow"):');
   if (blocks.flows.length === 0) lines.push('  (none)');
-  for (const flow of blocks.flows.slice(0, MAX_FLOWS_LISTED)) {
+  for (const flow of blocks.flows) {
     const which = flowsMeantBy(flow.name, blocks.flows).length > 1
       ? ` (id: ${flow.id}${flow.apiName ? `, for programs "${flow.apiName}"` : ''})` : '';
     const desc = flow.description ? ` — ${flow.description}` : ` — ${flow.nodeCount} nodes`;
     lines.push(`  - "${flow.name}"${which}${desc}`);
-  }
-  if (blocks.flows.length > MAX_FLOWS_LISTED) {
-    lines.push(`  - …and ${blocks.flows.length - MAX_FLOWS_LISTED} more`);
   }
 
   return lines.join('\n');

@@ -191,7 +191,7 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
           note={remark ? {
             title: t(remark),
             isBad: remark === 'chat.box.noMicrophone',
-            link: remark === 'chat.box.noSpeechAi' ? { text: t('nav.settings'), href: '/settings' } : undefined,
+            link: remark === 'chat.box.noSpeechAi' ? { text: t('nav.settings'), href: '/settings?section=speech' } : undefined,
           } : commands.note && {
             ...commands.note,
             isBad: commands.note.tone === 'error',
