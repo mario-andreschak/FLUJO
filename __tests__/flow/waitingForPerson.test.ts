@@ -134,6 +134,7 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/runAdmission') as typeof import('@/backend/execution/flow/runAdmission'),
     ...require('@/backend/execution/flow/conversationExecutionLock') as typeof import('@/backend/execution/flow/conversationExecutionLock'),
     ...require('@/backend/execution/flow/loadConversationState') as typeof import('@/backend/execution/flow/loadConversationState'),
+    ...require('@/backend/execution/flow/conversationPublication') as typeof import('@/backend/execution/flow/conversationPublication'),
     ...require('@/backend/execution/flow/conversationStateRegistry') as typeof import('@/backend/execution/flow/conversationStateRegistry'),
     ...names,
     ...require('@/backend/services/mcp/elicitation') as typeof import('@/backend/services/mcp/elicitation'),
@@ -173,17 +174,12 @@ function startFlujo(): void {
   flujo.setWorkspaceLayoutPreparation(Promise.resolve());
 }
 
-/** Kills FLUJO once it only waits: nothing is written any more, and what is on disk is all that remains. */
+/** Kills FLUJO once what it knows of its chats is on disk: that is all that remains. */
 async function restart(): Promise<void> {
-  const onDisk = async () => JSON.stringify(await Promise.all([...chats].map(savedChat)));
-  let before = '';
-  await waitUntil(async () => {
-    const now = await onDisk();
-    const quiet = now === before;
-    before = now;
-    if (!quiet) await new Promise((resolve) => setTimeout(resolve, 150));
-    return quiet;
-  }, { waitingFor: 'the chats to be saved' });
+  const known = (chat: SharedState | undefined) => JSON.stringify([chat?.status, chat?.messages.map(({ id }) => id), chat?.pendingInputs, chat?.pendingInputAnswers]);
+  const isSaved = async (id: string) => known(flujo.getConversationStates().get(id)) === known(await savedChat(id));
+  await waitUntil(async () => (await Promise.all([...chats].map(isSaved))).every(Boolean)
+    && flujo.getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'the chats to be saved' });
   startFlujo();
 }
 
@@ -576,6 +572,7 @@ describe('a form of an app', () => {
     const [open] = await matters();
     expect(open).toMatchObject({ kind: 'form', chat: id, text: 'What is your name?', actions: ['submit', 'decline', 'cancel'] });
     if (kind === 'restarted') await restart();
+    // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the tool's own time limit has to pass; that it does not count is what is tested
     else await new Promise((resolve) => setTimeout(resolve, 400));
     expect(await matters()).toEqual([open]);
 

@@ -84,12 +84,12 @@ export async function reconcileScheduledRun(conversationId: string): Promise<voi
   await removePendingApproval(conversationId);
 }
 
-/** The sub-flow parent that waits for this child, if it still does. */
+/** The sub-flow parent that waits for this child, if it still does. It can be at work on the answer of another child. */
 async function waitingParentOf(state: SharedState | undefined, conversationId: string): Promise<SharedState | undefined> {
   const parentId = state?.parentRunId ?? state?.parentConversationId;
   if (!parentId) return undefined;
   const parent = await loadConversationState(parentId).catch(() => undefined);
-  return parent?.status === 'awaiting_tool_approval'
+  return parent && ['awaiting_tool_approval', 'running'].includes(parent.status ?? '')
     && delegatedHumanTasks(parent).some((task) => task.conversationId === conversationId) ? parent : undefined;
 }
 

@@ -652,6 +652,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
       const call = withToolCallOfRun({ toolCallId: 'call', conversationId: 'conversation' }, () => service.callTool(
         'seagulled-worker', 'worker_command', { command: book.enrollments[0].commands[0] }, 3, undefined, undefined, undefined, 'model',
         undefined, undefined, extensionContext));
+      // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the tool's own time limit has to pass; that it does not count is what is tested
       await new Promise((resolve) => setTimeout(resolve, 3_300));
       for (const giveBack of taken) giveBack();
       expect(await call).toMatchObject({ success: true });
