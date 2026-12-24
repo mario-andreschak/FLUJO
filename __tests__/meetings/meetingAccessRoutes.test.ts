@@ -98,6 +98,20 @@ it.each([
   expect(await response.json()).toEqual({ error: error.message });
 });
 
+it('consult asks the AI FLUJO picks when nobody is named, and refuses an empty choice', async () => {
+  expect((await consult(request({ conversationId: 'chat-1' }))).status).toBe(201);
+  expect(engine.createConsult.mock.calls[0][0]).toEqual({ conversationId: 'chat-1' });
+  expect((await consult(request({ conversationId: 'chat-1', participants: [] }))).status).toBe(400);
+  expect(engine.createConsult).toHaveBeenCalledTimes(1);
+});
+
+it('consult names the reason in a word the page can act on', async () => {
+  engine.createConsult.mockRejectedValue(new MeetingActionError('There is no other AI.', 409, 'no_other_ai'));
+  const response = await consult(request({ conversationId: 'chat-1' }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ error: 'There is no other AI.', code: 'no_other_ai' });
+});
+
 it('consult keeps the text of an unknown error for the log', async () => {
   const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
   engine.createConsult.mockRejectedValue(new Error('EPERM: rename C:\private\meetings'));

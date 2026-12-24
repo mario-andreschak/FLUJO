@@ -128,7 +128,7 @@ it('starts one team, however often the start is pressed while it is on its way, 
   const form = screen.getByRole('textbox').closest('form')!;
   fireEvent.submit(form);
   fireEvent.submit(form);
-  fireEvent.click(screen.getByRole('button', { name: 'Commission Ultrateam' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Start an AI team' }));
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
   await wait(0);
   expect(mockCommission).toHaveBeenCalledTimes(1);

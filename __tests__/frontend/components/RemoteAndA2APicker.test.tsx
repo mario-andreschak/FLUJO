@@ -1,9 +1,9 @@
 /** @jest-environment jsdom */
 /**
- * The "Fleet & A2A" choice of a chat, a second opinion and a meeting: the names of the Fleet page, one entry per
+ * The "Other machines" choice of a chat, a second opinion and a meeting: the names of the Fleet page, one entry per
  * model, and for a machine that cannot be asked what is wrong and what to do.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import RemoteAndA2APicker, { type RemoteAndA2APickerProps } from '@/frontend/components/Chat/RemoteAndA2APicker';
 import type { A2APeerView } from '@/shared/types/a2a';
@@ -78,10 +78,10 @@ it('offers a model that is already used here once, as the saved model', async ()
   expect(onPickFleet).toHaveBeenLastCalledWith(expect.objectContaining({ key: 'model:saved-big', input: { modelId: 'saved-big' } }));
 });
 
-it('picks an offer by its name on that machine, and says that this adds it to the models', async () => {
+it('picks an offer by its name on that machine, and says that this adds it to the AI models', async () => {
   const { onPickFleet } = show();
   const fly = await screen.findByRole('group', { name: 'Fly.io 1' });
-  expect(screen.getByText(/adds it to your models/)).toBeInTheDocument();
+  expect(screen.getByText(/added to your AI models/)).toBeInTheDocument();
   fireEvent.click(within(fly).getByRole('button', { name: /Small model/ }));
   expect(onPickFleet).toHaveBeenLastCalledWith(expect.objectContaining({
     name: 'Small model · Fly.io 1', input: { fleet: { machineId: FLY, target: 'model-Small model', targetKind: 'model' } },
@@ -125,42 +125,26 @@ it('says that the list of machines could not be read instead of showing none', a
   expect(screen.queryByText('No other FLUJO machine is linked yet.')).not.toBeInTheDocument();
 });
 
-it('marks what is picked, and lets a guest be one skill of an A2A agent', async () => {
+it('lets a guest be a whole outside agent or one skill of it, and marks what is picked', async () => {
+  peers = () => json({ peers: [peer({ localModelId: 'model-peer' })] });
   const { onPickA2A } = show({ pickedKeys: new Set(['a2a:peer-1:read']) });
-  const card = await screen.findByRole('group', { name: 'Research peer' });
-  expect(within(card).getByRole('button', { name: /Read a paper/ })).toHaveAttribute('aria-pressed', 'true');
-  const compare = within(card).getByRole('button', { name: /Compare papers/ });
-  expect(compare).toHaveAttribute('aria-pressed', 'false');
-  fireEvent.click(compare);
-  expect(onPickA2A).toHaveBeenCalledWith(
-    expect.objectContaining({ input: { a2a: { peerId: 'peer-1', peerName: 'Research peer', skillId: 'compare' } } }),
+  const agent = await screen.findByRole('group', { name: 'Research peer' });
+  expect(within(agent).getByRole('button', { name: /Read a paper/ })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(within(agent).getByRole('button', { name: /Compare papers/ }));
+  expect(onPickA2A).toHaveBeenLastCalledWith(
+    expect.objectContaining({ name: 'Research peer · Compare papers', input: { a2a: { peerId: 'peer-1', peerName: 'Research peer', skillId: 'compare' } } }),
+    expect.objectContaining({ id: 'peer-1' }),
+  );
+  fireEvent.click(within(agent).getByRole('button', { name: /Reads papers/ }));
+  expect(onPickA2A).toHaveBeenLastCalledWith(
+    expect.objectContaining({ name: 'Research peer', key: 'model:model-peer', input: { modelId: 'model-peer' } }),
     expect.objectContaining({ id: 'peer-1' }),
   );
 });
 
-it('says that an A2A agent without a model here can only be a guest', async () => {
+it('offers an outside agent as a whole when it is to lead the chat, and leads to the page where one is connected', async () => {
   show({ purpose: 'lead' });
-  const card = await screen.findByRole('group', { name: 'Research peer' });
-  expect(within(card).getByText(/Ask this agent for a second opinion/)).toBeInTheDocument();
-  expect(within(card).queryByRole('button', { name: /Chat with/ })).not.toBeInTheDocument();
-});
-
-it('asks before it removes an A2A agent', async () => {
-  show();
-  fireEvent.click(await screen.findByRole('button', { name: 'Remove Research peer' }));
-  expect(mockFetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'DELETE' }));
-  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }));
-  await waitFor(() => expect(screen.queryByRole('group', { name: 'Research peer' })).not.toBeInTheDocument());
-  expect(mockFetch).toHaveBeenCalledWith(expect.stringContaining('peer-1'), expect.objectContaining({ method: 'DELETE' }));
-});
-
-it('shows the server\'s reason when an A2A address does not work', async () => {
-  peers = () => json({ peers: [] });
-  show();
-  await screen.findByText(/No A2A agent is connected yet/);
-  peers = () => json({ error: 'No agent card at this address.' }, 502);
-  fireEvent.change(screen.getByLabelText('Address of the agent'), { target: { value: 'https://nothing.example.com' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Connect A2A' }));
-  expect(await screen.findByText(/No agent card at this address/)).toBeInTheDocument();
-  expect(screen.getByLabelText('Address of the agent')).toHaveValue('https://nothing.example.com');
+  const agent = await screen.findByRole('group', { name: 'Research peer' });
+  expect(within(agent).getAllByRole('button')).toHaveLength(1);
+  expect(await screen.findByRole('link', { name: 'Connect an outside agent' })).toHaveAttribute('href', '/fleet');
 });

@@ -1,9 +1,9 @@
 import type { MeetingParticipant, MeetingRecord } from '@/shared/types/meeting';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 
-/** A meeting action that cannot happen, with the HTTP status its route answers. */
+/** A meeting action that cannot happen, with the HTTP status its route answers and, where a page acts on it, a code. */
 export class MeetingActionError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
     this.name = 'MeetingActionError';
   }

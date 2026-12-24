@@ -1778,6 +1778,7 @@ export class MeetingEngine {
         meeting.completedAt = undefined;
         meeting.error = undefined;
         meeting.personaReservationIntent = undefined;
+        delete meeting.origin?.putAway;
       }
       if (meeting.activeRound?.status === 'running') {
         meeting.activeRound.status = 'error';
@@ -1815,7 +1816,7 @@ export class MeetingEngine {
     conversationId: string;
     upToMessageId?: string;
     ask?: string;
-    participants: CreateMeetingParticipantInput[];
+    participants?: CreateMeetingParticipantInput[];
     ultrateam?: UltrateamStartRequest;
     ultracode?: 'off' | 'on';
     autoStart?: boolean;
@@ -1824,6 +1825,7 @@ export class MeetingEngine {
       upToMessageId: input.upToMessageId,
       ask: input.ask,
     });
+    const participants = input.participants ?? [await context.anotherAI()];
     const created = await this.create({
       ...(input.id ? { id: input.id } : {}),
       title: context.title,
@@ -1834,10 +1836,10 @@ export class MeetingEngine {
         ...(context.upToMessageId ? { upToMessageId: context.upToMessageId } : {}),
         ...(input.ask?.trim() ? { ask: input.ask.trim() } : {}),
       },
-      participants: input.participants,
+      participants,
       policy: {
         maxRounds: 1,
-        concurrencyLimit: Math.min(16, Math.max(1, input.participants.length)),
+        concurrencyLimit: Math.min(16, Math.max(1, participants.length)),
         moderatorMode: 'none',
         controlsMode: 'none',
         ...(input.ultracode ? { ultracode: input.ultracode } : {}),

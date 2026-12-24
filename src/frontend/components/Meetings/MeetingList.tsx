@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from 'react';
 import {
   Avatar,
   AvatarGroup,
@@ -9,8 +10,10 @@ import {
   CardActionArea,
   Chip,
   CircularProgress,
+  FormControlLabel,
   Paper,
   Stack,
+  Switch,
   Typography,
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
@@ -34,9 +37,19 @@ interface MeetingListProps {
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
 
-export default function MeetingList({ meetings, loading, onSelect, onCreate }: MeetingListProps) {
+export default function MeetingList({ meetings: all, loading, onSelect, onCreate }: MeetingListProps) {
   const { t, formatDate } = useI18n();
   const theme = useTheme();
+  const [withSecondOpinions, setWithSecondOpinions] = useState(false);
+  const secondOpinions = all.filter(({ mode }) => mode === 'consult').length;
+  const meetings = withSecondOpinions ? all : all.filter(({ mode }) => mode !== 'consult');
+  const secondOpinionsSwitch = secondOpinions > 0 && (
+    <FormControlLabel
+      sx={{ ml: 'auto', mr: 0 }}
+      control={<Switch size="small" checked={withSecondOpinions} onChange={(event) => setWithSecondOpinions(event.target.checked)} />}
+      label={<Typography variant="body2">{t('meetings.list.secondOpinions', { count: secondOpinions })}</Typography>}
+    />
+  );
 
   if (loading) {
     return <Stack spacing={1.5} sx={{ alignItems: "center", justifyContent: "center",  minHeight: 360 }}><CircularProgress /><Typography color="text.secondary">{t('meetings.list.loading')}</Typography></Stack>;
@@ -89,6 +102,7 @@ export default function MeetingList({ meetings, loading, onSelect, onCreate }: M
             <Chip size="small" variant="outlined" label={t('meetings.empty.private')} />
             <Chip size="small" variant="outlined" label={t('meetings.empty.moderated')} />
           </Stack>
+          {secondOpinionsSwitch}
         </Stack>
       </Paper>
     );
@@ -100,6 +114,7 @@ export default function MeetingList({ meetings, loading, onSelect, onCreate }: M
         <HistoryRounded color="action" />
         <Typography variant="h6" sx={{ fontWeight: 730 }}>{t('meetings.list.recent')}</Typography>
         <Chip size="small" label={meetings.length} />
+        {secondOpinionsSwitch}
       </Stack>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))', xl: 'repeat(3, minmax(0, 1fr))' }, gap: 2 }}>
         {meetings.map((meeting) => (

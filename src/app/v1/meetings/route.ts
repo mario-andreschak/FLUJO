@@ -6,6 +6,7 @@ import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { meetingEngine } from '@/backend/execution/meeting';
 import {
   listMeetings,
+  meetingsOfChat,
   isPersonaScopedMeeting,
   summarizeMeeting,
 } from '@/backend/services/meetings/store';
@@ -22,7 +23,8 @@ async function GET_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true });
   if (locked) return locked;
   try {
-    const meetings = await listMeetings();
+    const originConversationId = new URL(request.url).searchParams.get('originConversationId');
+    const meetings = originConversationId ? await meetingsOfChat(originConversationId) : await listMeetings();
     const hasPersonaMeetings = meetings.some(isPersonaScopedMeeting);
     let visible = meetings;
     if (hasPersonaMeetings) {
@@ -30,14 +32,6 @@ async function GET_handler(request: NextRequest) {
       if (notLocal) {
         visible = meetings.filter(meeting => !isPersonaScopedMeeting(meeting));
       }
-    }
-    const originConversationId = request.nextUrl?.searchParams?.get('originConversationId')
-      ?? new URL(request.url, 'http://localhost').searchParams.get('originConversationId');
-    if (originConversationId) {
-      visible = visible.filter((meeting) => meeting.origin?.conversationId === originConversationId);
-      await Promise.all(visible
-        .filter((meeting) => (meeting.mirroredSeq ?? -1) < meeting.lastEventSeq)
-        .map((meeting) => meetingEngine.bringAnswersToChat(meeting.id)));
     }
     return NextResponse.json(visible.map(summarizeMeeting));
   } catch (error) {

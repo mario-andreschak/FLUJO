@@ -18,7 +18,8 @@ interface ConsultRequestBody {
   conversationId: string;
   upToMessageId?: string;
   ask?: string;
-  participants: CreateMeetingParticipantInput[];
+  /** Who is asked; left out, FLUJO picks the best AI beside the one that answers in the chat. */
+  participants?: CreateMeetingParticipantInput[];
   ultrateam?: UltrateamStartRequest;
   ultracode?: 'off' | 'on';
   autoStart?: boolean;
@@ -55,8 +56,8 @@ async function POST_handler(request: NextRequest) {
   }
   const problem = textProblem(input);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
-  if (!Array.isArray(input.participants) || input.participants.length === 0) {
-    return NextResponse.json({ error: 'Select at least one participant for a second opinion.' }, { status: 400 });
+  if (input.participants !== undefined && (!Array.isArray(input.participants) || input.participants.length === 0)) {
+    return NextResponse.json({ error: 'Choose at least one AI or agent, or leave participants out.' }, { status: 400 });
   }
   const denied = await participantsDenied(request, input.participants);
   if (denied) return denied;

@@ -21,5 +21,5 @@ export async function participantsDenied(request: Request, participants: unknown
 
 /** The answer for a meeting action that was refused with a reason the caller can act on, else null. */
 export function refusedMeetingAction(error: unknown): NextResponse | null {
-  return error instanceof MeetingActionError ? NextResponse.json({ error: error.message }, { status: error.status }) : null;
+  return error instanceof MeetingActionError ? NextResponse.json({ error: error.message, ...(error.code ? { code: error.code } : {}) }, { status: error.status }) : null;
 }

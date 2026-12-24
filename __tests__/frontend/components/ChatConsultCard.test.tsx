@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-/** The second-opinion card of a chat: every guest of the newest round, also the one that failed or was stopped. */
+/** A second opinion in its chat: one line that says who is asked or has answered, and the answers when the person opens it. */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import ChatConsultCard from '@/frontend/components/Chat/ChatConsultCard';
@@ -12,7 +12,7 @@ jest.mock('@/frontend/components/Chat/ChatMarkdown', () => ({
 }));
 const mockMeetings = {
   listForConversation: jest.fn(), get: jest.fn(), resume: jest.fn(), cancel: jest.fn(),
-  promoteToMeeting: jest.fn(), commissionTeam: jest.fn(), listTeams: jest.fn(),
+  promoteToMeeting: jest.fn(), commissionTeam: jest.fn(), listTeams: jest.fn(), putAway: jest.fn(),
 };
 jest.mock('@/frontend/services/meetings', () => ({
   meetingsService: new Proxy({}, { get: (_target, name: string) => (...args: unknown[]) => mockMeetings[name as keyof typeof mockMeetings](...args) }),
@@ -35,79 +35,129 @@ function serve(record: MeetingRecord, events: MeetingEvent[]) {
   mockMeetings.get.mockResolvedValue({ meeting: record, events });
 }
 const show = () => render(<ChatConsultCard conversationId="chat-1" refreshKey="1" />);
-const card = () => screen.findByRole('region', { name: /^Second opinion/ });
+const line = () => screen.findByRole('region', { name: /^Second opinion/ });
+const press = (name: string, where: HTMLElement = document.body) => fireEvent.click(within(where).getByRole('button', { name }));
+const chooseMore = (item: string, where?: HTMLElement) => {
+  press('More', where);
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
+};
 
 beforeEach(() => {
   for (const mock of Object.values(mockMeetings)) mock.mockReset().mockResolvedValue({});
   mockMeetings.listTeams.mockResolvedValue([]);
 });
 
+it('is one closed line that says who answered, and shows the answers on demand', async () => {
+  serve(meeting(), [round(1), spoke('g1', 'Looks right.'), spoke('g2', 'Agreed.')]);
+  show();
+  await line();
+  expect(screen.getByRole('status')).toHaveTextContent('Answer from Careful and Fast');
+  expect(screen.getByRole('button', { name: 'Show' })).toHaveAttribute('aria-expanded', 'false');
+  press('Show');
+  expect(screen.getByRole('button', { name: 'Hide' })).toHaveAttribute('aria-expanded', 'true');
+  expect(within(screen.getByRole('group', { name: 'Careful' })).getByText('Looks right.')).toBeInTheDocument();
+});
+
 it('shows the guest that failed with its reason next to the answer that arrived', async () => {
   serve(meeting(), [round(1), spoke('g1', 'Looks right.'), failed('g2', 'Fly.io 1 did not answer.')]);
   show();
-  await card();
-  expect(within(screen.getByRole('group', { name: 'Careful' })).getByText('Looks right.')).toBeInTheDocument();
-  expect(within(screen.getByRole('group', { name: 'Fast' })).getByText(/Fly\.io 1 did not answer\./)).toBeInTheDocument();
+  await line();
   expect(screen.getByRole('status')).toHaveTextContent('1 of 2 answered');
+  press('Show');
+  expect(within(screen.getByRole('group', { name: 'Fast' })).getByText(/Fly\.io 1 did not answer\./)).toBeInTheDocument();
+});
+
+it('says when nobody answered', async () => {
+  serve(meeting({ participants: [guests[0]] }), [round(1), failed('g1', 'Out of credit.')]);
+  show();
+  await line();
+  expect(screen.getByRole('status')).toHaveTextContent('No answer from Careful');
 });
 
 it('opens the chat of an answer on the machine that gave it, also when that run failed', async () => {
   serve(meeting(), [round(1), spoke('g1', 'Here.', { machineId: MACHINE, machineName: 'Fly.io 1', conversationId: 'there-1' }),
     failed('g2', 'Out of credit.', { machineId: MACHINE, machineName: 'Fly.io 1', conversationId: 'there-2' })]);
   show();
-  await card();
+  await line();
+  press('Show');
   expect(screen.getAllByRole('button', { name: 'Open on Fly.io 1' })).toHaveLength(2);
 });
 
 it('shows only the newest round, so an old answer is not taken for a new one', async () => {
   serve(meeting({ roundNumber: 2 }), [round(1), spoke('g1', 'Old answer.'), round(2), spoke('g2', 'New answer.')]);
   show();
-  await card();
+  await line();
+  press('Show');
   expect(screen.queryByText('Old answer.')).not.toBeInTheDocument();
   expect(screen.getByText('New answer.')).toBeInTheDocument();
-  expect(within(screen.getByRole('group', { name: 'Careful' })).getByText('Gave no answer this round')).toBeInTheDocument();
+  expect(within(screen.getByRole('group', { name: 'Careful' })).getByText('Gave no answer')).toBeInTheDocument();
 });
 
-it('says who is still working and stops the round', async () => {
-  serve(meeting({ status: 'running', participants: [guests[0], { ...guests[1], status: 'running' }] }), [round(1), spoke('g1', 'Done.')]);
+it('says who is asked, who cannot be reached and how many answered, and stops the round', async () => {
+  serve(meeting({ status: 'running', participants: [guests[0], { ...guests[1], status: 'running', unreachable: true }] }), [round(1), spoke('g1', 'Done.')]);
   show();
-  await card();
-  expect(screen.getByRole('status')).toHaveTextContent('Asking…');
-  expect(screen.getByRole('group', { name: 'Fast' })).toHaveAttribute('data-guest-outcome', 'working');
-  expect(screen.queryByRole('button', { name: 'Next round' })).not.toBeInTheDocument();
+  await line();
+  expect(screen.getByRole('status')).toHaveTextContent('Asking Careful and Fast · 1 of 2 answered · Fast cannot be reached right now, FLUJO keeps trying');
+  expect(screen.queryByRole('button', { name: 'Ask again' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Put away' })).not.toBeInTheDocument();
 
   serve(meeting({ status: 'cancelled' }), [round(1), spoke('g1', 'Done.')]);
-  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  press('Stop');
   expect(await screen.findByText('Stopped before an answer')).toBeInTheDocument();
   expect(mockMeetings.cancel).toHaveBeenCalledWith('consult-1');
   expect(screen.getByText('Done.')).toBeInTheDocument();
 });
 
-it('asks one more round with Enter, and keeps the text when that fails', async () => {
+it.each(['paused', 'draft'] as const)('is not taken for finished while it is %s, and goes on when the person says so', async (status) => {
+  serve(meeting({ status }), []);
+  show();
+  await line();
+  expect(screen.getByRole('status')).toHaveTextContent('Waiting to ask Careful and Fast');
+  serve(meeting({ status: 'running' }), [round(1)]);
+  press('Go on');
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Asking Careful and Fast'));
+  expect(mockMeetings.resume).toHaveBeenCalledWith('consult-1');
+});
+
+it('asks again with a question of any length, and keeps the text when that fails', async () => {
   serve(meeting(), [round(1), spoke('g1', 'One.'), spoke('g2', 'Two.')]);
   mockMeetings.resume.mockRejectedValueOnce(new Error('The meeting is busy.'));
   show();
-  const field = within(await card()).getByRole('textbox');
-  expect(field).toHaveAttribute('maxlength', '12000');
-  fireEvent.change(field, { target: { value: 'And the cost?' } });
-  fireEvent.submit(field);
+  const long = `And the cost? ${'x'.repeat(50_000)}`;
+  const region = await line();
+  press('Ask again');
+  const field = within(region).getByRole('textbox');
+  expect(field).not.toHaveAttribute('maxlength');
+  fireEvent.change(field, { target: { value: long } });
+  press('Ask');
   expect(await screen.findByText(/The meeting is busy\./)).toBeInTheDocument();
-  expect(field).toHaveValue('And the cost?');
+  expect(field).toHaveValue(long);
   await waitFor(() => expect(field).toBeEnabled());
-  fireEvent.submit(field);
-  await waitFor(() => expect(field).toHaveValue(''));
-  expect(mockMeetings.resume).toHaveBeenLastCalledWith('consult-1', 'And the cost?');
+  press('Ask');
+  await waitFor(() => expect(within(region).queryByRole('textbox')).not.toBeInTheDocument());
+  expect(mockMeetings.resume).toHaveBeenLastCalledWith('consult-1', long);
 });
 
-it('starts an Ultrateam only after its goal was confirmed', async () => {
+it('can be put away, and that is saved with it', async () => {
+  serve(meeting(), [round(1), spoke('g1', 'One.')]);
+  const view = show();
+  await line();
+  mockMeetings.listForConversation.mockResolvedValue([meeting({ origin: { conversationId: 'chat-1', putAway: true } } as never)]);
+  press('Put away');
+  await waitFor(() => expect(view.container).toBeEmptyDOMElement());
+  expect(mockMeetings.putAway).toHaveBeenCalledWith('consult-1');
+});
+
+it('starts an AI team only after its goal was confirmed', async () => {
   serve(meeting(), [round(1), spoke('g1', 'One.')]);
   mockMeetings.commissionTeam.mockResolvedValue({ teamId: 'team-1', meeting: meeting({ teamIds: ['team-1'] }) });
   show();
-  fireEvent.click(within(await card()).getByRole('button', { name: '+ Ultrateam' }));
+  await line();
+  chooseMore('Start an AI team');
   const dialog = await screen.findByRole('dialog');
   expect(mockMeetings.commissionTeam).not.toHaveBeenCalled();
   fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Build it' } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Commission Ultrateam' }));
+  press('Start an AI team', dialog);
   await waitFor(() => expect(mockMeetings.commissionTeam).toHaveBeenCalledWith('consult-1', expect.objectContaining({ goal: 'Build it' })));
 });
 
@@ -141,7 +191,7 @@ describe('reads that take their time', () => {
     serve(running, [round(1)]);
     render(chat('chat-1'));
     await wait(0);
-    expect(screen.getByRole('status')).toHaveTextContent('Asking…');
+    expect(screen.getByRole('status')).toHaveTextContent('Asking Careful and Fast');
     const reads: Array<ReturnType<typeof pending<unknown>>> = [];
     mockMeetings.get.mockImplementation(() => {
       reads.push(pending<unknown>());
@@ -150,7 +200,7 @@ describe('reads that take their time', () => {
     await wait(3 * POLL_MS);
     reads[0].resolve({ meeting: meeting(), events: done });
     await wait(0);
-    expect(screen.getByRole('status')).toHaveTextContent('Round 1');
+    expect(screen.getByRole('status')).toHaveTextContent('Answer from Careful and Fast');
     expect(screen.getByText('Two.')).toBeInTheDocument();
     expect(reads).toHaveLength(1);
   });
@@ -163,10 +213,10 @@ describe('reads that take their time', () => {
     await wait(0);
     view.rerender(chat('chat-1', '2'));
     await wait(0);
-    expect(screen.getByRole('status')).toHaveTextContent('Round 1');
+    expect(screen.getByRole('status')).toHaveTextContent('Answer from Careful and Fast');
     slow.resolve({ meeting: running, events: [round(1)] });
     await wait(0);
-    expect(screen.getByRole('status')).toHaveTextContent('Round 1');
+    expect(screen.getByRole('status')).toHaveTextContent('Answer from Careful and Fast');
   });
 
   it('is not held up for good by a read that never ends', async () => {
@@ -175,7 +225,7 @@ describe('reads that take their time', () => {
     await wait(0);
     mockMeetings.get.mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue({ meeting: meeting(), events: done });
     await wait(2 * 60_000);
-    expect(screen.getByRole('status')).toHaveTextContent('Round 1');
+    expect(screen.getByRole('status')).toHaveTextContent('Answer from Careful and Fast');
   });
 
   it('shows the news of the others when one cannot be read, and keeps what it knew of that one', async () => {
@@ -203,10 +253,10 @@ describe('reads that take their time', () => {
   });
 
   it.each([
-    ['one more round', 'Next round', 'resume'],
-    ['opening it as a meeting', 'Open as Meeting', 'promoteToMeeting'],
-    ['Stop', 'Stop', 'cancel'],
-  ] as const)('leaves the chat the person switched to alone when %s in the last chat ends late', async (_what, button, call) => {
+    ['putting it away', () => press('Put away'), 'putAway'],
+    ['opening it as a meeting', () => chooseMore('Open as meeting'), 'promoteToMeeting'],
+    ['Stop', () => press('Stop'), 'cancel'],
+  ] as const)('leaves the chat the person switched to alone when %s in the last chat ends late', async (_what, act_, call) => {
     const action = pending<unknown>();
     const other = pending<MeetingRecord[]>();
     serve(call === 'cancel' ? running : meeting(), done);
@@ -214,7 +264,7 @@ describe('reads that take their time', () => {
     mockPush.mockClear();
     const view = render(chat('chat-1'));
     await wait(0);
-    fireEvent.click(screen.getByRole('button', { name: button }));
+    act_();
     mockMeetings.listForConversation.mockReset().mockReturnValueOnce(other.promise).mockResolvedValue([]);
     view.rerender(chat('chat-2'));
     await wait(0);
@@ -234,8 +284,8 @@ describe('reads that take their time', () => {
     mockMeetings.commissionTeam.mockReturnValue(action.promise);
     const view = render(chat('chat-1'));
     await wait(0);
-    fireEvent.click(screen.getByRole('button', { name: '+ Ultrateam' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Commission Ultrateam' }));
+    chooseMore('Start an AI team');
+    press('Start an AI team', screen.getByRole('dialog'));
     mockMeetings.listForConversation.mockReset().mockResolvedValue([]);
     view.rerender(chat('chat-2'));
     await wait(0);
@@ -243,23 +293,6 @@ describe('reads that take their time', () => {
     await wait(0);
     expect(mockMeetings.commissionTeam).toHaveBeenCalledTimes(1);
     expect(mockMeetings.listForConversation.mock.calls).toEqual([['chat-2']]);
-  });
-
-  it.each([['ended', false], ['failed', true]])('sends one more round once: the button waits until the read after it has %s', async (_how, fails) => {
-    serve(meeting(), done);
-    render(chat('chat-1'));
-    await wait(0);
-    const read = pending<unknown>();
-    mockMeetings.get.mockReturnValue(read.promise);
-    fireEvent.click(screen.getByRole('button', { name: 'Next round' }));
-    await wait(0);
-    expect(screen.getByRole('button', { name: 'Next round' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Next round' }));
-    expect(mockMeetings.resume).toHaveBeenCalledTimes(1);
-    if (fails) read.reject(new Error('HTTP 500'));
-    else read.resolve({ meeting: meeting({ roundNumber: 2 }), events: done });
-    await wait(0);
-    expect(screen.getByRole('button', { name: 'Next round' })).toBeEnabled();
   });
 
   it('sends Stop once: the button waits for the read after it', async () => {
@@ -286,233 +319,76 @@ describe('several second opinions in one chat', () => {
     mockMeetings.listForConversation.mockResolvedValue(items);
     mockMeetings.get.mockImplementation(async (id: string) => ({ meeting: items.find((item) => item.id === id), events: [round(1), spoke('g1', `Answer to ${id}.`)] }));
   };
-  const cards = () => screen.getAllByRole('region', { name: /^Second opinion/ });
-  const open = () => cards().filter((item) => within(item).queryByRole('button', { name: 'Hide the answers' })).map((item) => item.dataset.consultMeeting);
+  const shown = () => screen.queryAllByRole('region', { name: /^Second opinion/ }).map((item) => item.dataset.consultMeeting);
   const chat = (refreshKey: string) => <ChatConsultCard conversationId="chat-1" refreshKey={refreshKey} />;
 
-  it('stand newest first and show the newest five, in whatever order they were saved last', async () => {
-    serveAll([at('c3', 3), at('c1', 1), at('c6', 6), at('c2', 2), at('c5', 5), at('c4', 4)]);
+  it('show the newest one, those that are not over and those with a team, newest first', async () => {
+    serveAll([at('c3', 3), at('c1', 1, { status: 'running' }), at('c5', 5), at('c2', 2, { teamIds: ['team-1'] }), at('c4', 4, { status: 'draft' })]);
     show();
     await screen.findAllByRole('region', { name: /^Second opinion/ });
-    expect(cards().map((item) => item.dataset.consultMeeting)).toEqual(['c6', 'c5', 'c4', 'c3', 'c2']);
+    expect(shown()).toEqual(['c5', 'c4', 'c2', 'c1']);
   });
 
-  it('keep an older one that still runs, beside the newest five', async () => {
-    serveAll([at('c7', 7), at('c6', 6), at('c5', 5), at('c4', 4), at('c3', 3), at('c2', 2), at('c1', 1, { status: 'running' })]);
-    show();
-    await screen.findAllByRole('region', { name: /^Second opinion/ });
-    expect(cards().map((item) => item.dataset.consultMeeting)).toEqual(['c7', 'c6', 'c5', 'c4', 'c3', 'c1']);
-    expect(within(cards()[5]).getByRole('button', { name: 'Stop' })).toBeEnabled();
+  it('do not bring back an older one when the newest was put away', async () => {
+    serveAll([at('c2', 2, { origin: { conversationId: 'chat-1', putAway: true } } as never), at('c1', 1)]);
+    const view = show();
+    await waitFor(() => expect(mockMeetings.listForConversation).toHaveBeenCalled());
+    expect(view.container).toBeEmptyDOMElement();
   });
 
-  it('start closed, except the newest and one that still runs', async () => {
-    serveAll([at('c4', 4), at('c3', 3), at('c2', 2, { status: 'running' }), at('c1', 1)]);
-    show();
-    await screen.findAllByRole('region', { name: /^Second opinion/ });
-    expect(open()).toEqual(['c4', 'c2']);
-    const old = within(cards()[3]);
-    expect(old.getByRole('status')).toHaveTextContent('Round 1');
-    fireEvent.click(old.getByRole('button', { name: 'Show the answers' }));
-    expect(open()).toEqual(['c4', 'c2', 'c1']);
-  });
-
-  it('do not close by themselves when their round ends or a newer one is asked', async () => {
+  it('keep one with a question that was not sent yet', async () => {
+    serveAll([at('c1', 1)]);
     const view = render(chat('1'));
-    serveAll([at('c2', 2), at('c1', 1, { status: 'running' })]);
-    view.rerender(chat('2'));
-    await waitFor(() => expect(open()).toEqual(['c2', 'c1']));
+    await line();
+    press('Ask again');
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Half a thought' } });
     serveAll([at('c2', 2), at('c1', 1)]);
-    view.rerender(chat('3'));
-    await waitFor(() => expect(within(cards()[1]).getByRole('status')).toHaveTextContent('Round 1'));
-    expect(open()).toEqual(['c2', 'c1']);
-    fireEvent.click(within(cards()[1]).getByRole('button', { name: 'Hide the answers' }));
-    serveAll([at('c3', 3), at('c2', 2), at('c1', 1)]);
-    view.rerender(chat('4'));
-    await waitFor(() => expect(cards()).toHaveLength(3));
-    expect(open()).toEqual(['c3', 'c2']);
+    view.rerender(chat('2'));
+    await waitFor(() => expect(shown()).toEqual(['c2', 'c1']));
+    expect(screen.getByRole('textbox')).toHaveValue('Half a thought');
   });
 
-  const byId = (id: string) => within(document.querySelector<HTMLElement>(`[data-consult-meeting="${id}"]`)!);
-
-  describe('with a team', () => {
-    const working = { teamId: 'team-1', goal: 'Build it', status: 'working', members: [], messages: [], tasks: [] };
-    const startTeam = async (id: string) => {
-      fireEvent.click(byId(id).getByRole('button', { name: '+ Ultrateam' }));
-      fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Commission Ultrateam' }));
-    };
-
-    const mockScroll = jest.fn();
-    const scrolledTo = () => mockScroll.mock.contexts.map((element) => (element as HTMLElement).dataset.ultrateam);
-    beforeEach(() => {
-      mockScroll.mockReset();
-      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: mockScroll });
+  it('keep one whose question was typed while a read that leaves it out was under way', async () => {
+    serveAll([at('c1', 1)]);
+    const view = render(chat('1'));
+    await line();
+    press('Ask again');
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => { answer = resolve; });
+    mockMeetings.listForConversation.mockResolvedValue([at('c2', 2), at('c1', 1)]);
+    mockMeetings.get.mockImplementation(async () => {
+      await gate;
+      return { meeting: at('c2', 2), events: [round(1)] };
     });
-    afterEach(() => { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView'); });
+    view.rerender(chat('2'));
+    await waitFor(() => expect(mockMeetings.get).toHaveBeenCalledWith('c2'));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Half a thought' } });
+    await act(async () => answer());
+    expect(shown()).toEqual(['c2', 'c1']);
+    expect(screen.getByRole('textbox')).toHaveValue('Half a thought');
+  });
 
-    it.each([['started closed', [at('c2', 2)]], ['was closed by hand', []]])('open and show the team started from a card that %s, and close again for good', async (how, newer) => {
-      serveAll([...newer, at('c1', 1)]);
+  it('show the team started from one and bring it into view once', async () => {
+    const working = { teamId: 'team-1', goal: 'Build it', status: 'working', members: [], messages: [], tasks: [] };
+    const scroll = jest.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll });
+    try {
+      serveAll([at('c1', 1)]);
       const view = render(chat('1'));
-      await screen.findAllByRole('region', { name: /^Second opinion/ });
-      if (how === 'was closed by hand') fireEvent.click(byId('c1').getByRole('button', { name: 'Hide the answers' }));
-      expect(open()).not.toContain('c1');
+      await line();
       mockMeetings.listTeams.mockResolvedValue([working]);
       mockMeetings.commissionTeam.mockImplementation(async () => {
-        serveAll([...newer, at('c1', 1, { teamIds: ['team-1'] })]);
+        serveAll([at('c1', 1, { teamIds: ['team-1'] })]);
         return { teamId: 'team-1' };
       });
-      await startTeam('c1');
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-      expect(open()).toContain('c1');
-      expect(await byId('c1').findByRole('button', { name: 'Pause team' })).toBeEnabled();
-      await waitFor(() => expect(scrolledTo()).toEqual(['team-1']));
-      expect(mockScroll).toHaveBeenCalledWith({ block: 'nearest' });
-
-      fireEvent.click(byId('c1').getByRole('button', { name: 'Hide the answers' }));
-      serveAll([...newer, at('c1', 1, { teamIds: ['team-1'], roundNumber: 2 })]);
+      chooseMore('Start an AI team');
+      press('Start an AI team', await screen.findByRole('dialog'));
+      await waitFor(() => expect(scroll).toHaveBeenCalledWith({ block: 'nearest' }));
+      expect(await screen.findByRole('button', { name: 'Pause team' })).toBeEnabled();
+      serveAll([at('c1', 1, { teamIds: ['team-1'], lastEventSeq: 9 } as never)]);
       view.rerender(chat('2'));
-      await waitFor(() => expect(byId('c1').getByRole('status')).toHaveTextContent('Round 2'));
-      expect(open()).not.toContain('c1');
-    });
-
-    it('bring the new team into view only when the card has finished opening, and once', async () => {
-      jest.useFakeTimers();
-      try {
-        const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
-        serveAll([at('c2', 2), at('c1', 1)]);
-        const view = render(chat('1'));
-        await wait(0);
-        mockMeetings.listTeams.mockResolvedValue([working]);
-        mockMeetings.commissionTeam.mockImplementation(async () => {
-          serveAll([at('c2', 2), at('c1', 1, { teamIds: ['team-1'] })]);
-          return { teamId: 'team-1' };
-        });
-        fireEvent.click(byId('c1').getByRole('button', { name: '+ Ultrateam' }));
-        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Commission Ultrateam' }));
-        await wait(50);
-        expect(document.querySelector('[data-ultrateam="team-1"]')).toBeInTheDocument();
-        expect(mockScroll).not.toHaveBeenCalled();
-        await wait(1_000);
-        expect(scrolledTo()).toEqual(['team-1']);
-        // Neither an ordinary read, in whatever order, nor opening the card by hand moves anything again.
-        mockMeetings.listTeams.mockResolvedValue([{ ...working, teamId: 'team-0' }, working]);
-        view.rerender(chat('2'));
-        await wait(10_000);
-        expect(document.querySelector('[data-ultrateam="team-0"]')).toBeInTheDocument();
-        fireEvent.click(byId('c1').getByRole('button', { name: 'Hide the answers' }));
-        await wait(1_000);
-        fireEvent.click(byId('c1').getByRole('button', { name: 'Show the answers' }));
-        await wait(1_000);
-        expect(mockScroll).toHaveBeenCalledTimes(1);
-      } finally {
-        jest.useRealTimers();
-      }
-    });
-
-    it('bring a second team into view in a card that is already open', async () => {
-      serveAll([at('c1', 1, { teamIds: ['team-1'] })]);
-      mockMeetings.listTeams.mockResolvedValue([working]);
-      show();
-      await screen.findByRole('button', { name: 'Pause team' });
-      mockMeetings.listTeams.mockResolvedValue([working, { ...working, teamId: 'team-2' }]);
-      mockMeetings.commissionTeam.mockImplementation(async () => {
-        serveAll([at('c1', 1, { teamIds: ['team-1', 'team-2'] })]);
-        return { teamId: 'team-2' };
-      });
-      expect(mockScroll).not.toHaveBeenCalled();
-      await startTeam('c1');
-      await waitFor(() => expect(scrolledTo()).toEqual(['team-2']));
-    });
-
-    it('stay closed when the team could not start, and the dialog says why', async () => {
-      serveAll([at('c2', 2), at('c1', 1)]);
-      show();
-      await screen.findAllByRole('region', { name: /^Second opinion/ });
-      mockMeetings.commissionTeam.mockRejectedValue(new Error('No agent is ready.'));
-      await startTeam('c1');
-      expect(await within(screen.getByRole('dialog')).findByText(/No agent is ready\./)).toBeInTheDocument();
-      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-      expect(open()).toEqual(['c2']);
-      expect(mockScroll).not.toHaveBeenCalled();
-    });
-
-    it('start open when the page is opened again', async () => {
-      serveAll([at('c3', 3), at('c2', 2), at('c1', 1, { teamIds: ['team-1'] })]);
-      mockMeetings.listTeams.mockResolvedValue([working]);
-      show();
-      await screen.findAllByRole('region', { name: /^Second opinion/ });
-      expect(open()).toEqual(['c3', 'c1']);
-      expect(await byId('c1').findByRole('button', { name: 'Pause team' })).toBeEnabled();
-      expect(mockScroll).not.toHaveBeenCalled();
-    });
+      await waitFor(() => expect(mockMeetings.listForConversation).toHaveBeenCalledTimes(3));
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally { Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView'); }
   });
-
-  describe('with typed text that was not sent', () => {
-    const five = [at('c5', 5), at('c4', 4), at('c3', 3), at('c2', 2), at('c1', 1)];
-    const six = [at('c6', 6), ...five];
-    const newestFive = ['c6', 'c5', 'c4', 'c3', 'c2'];
-    const ids = () => cards().map((item) => item.dataset.consultMeeting);
-    const field = () => byId('c1').getByLabelText('Reply to guests for 1 more round');
-    const type = (value: string) => fireEvent.change(field(), { target: { value } });
-    const start = async () => {
-      serveAll(five);
-      const view = render(chat('1'));
-      await screen.findAllByRole('region', { name: /^Second opinion/ });
-      return view;
-    };
-
-    it.each([['cleared', ''], ['only spaces', '  ']])('stay beyond the newest five with their news, and go with the next read once the field is %s', async (_how, rest) => {
-      const view = await start();
-      type('And Wednesday?');
-      serveAll([...six.slice(0, -1), at('c1', 1, { roundNumber: 2 })]);
-      view.rerender(chat('2'));
-      await waitFor(() => expect(ids()).toEqual([...newestFive, 'c1']));
-      expect(byId('c1').getByRole('status')).toHaveTextContent('Round 2');
-      expect(field()).toHaveValue('And Wednesday?');
-      type(rest);
-      view.rerender(chat('3'));
-      await waitFor(() => expect(ids()).toEqual(newestFive));
-    });
-
-    it('go once the text was sent and its round has ended', async () => {
-      const view = await start();
-      type('And Wednesday?');
-      serveAll([...six.slice(0, -1), at('c1', 1, { status: 'running' })]);
-      fireEvent.submit(field());
-      await waitFor(() => expect(byId('c1').getByRole('status')).toHaveTextContent('Asking…'));
-      expect(mockMeetings.resume).toHaveBeenCalledWith('c1', 'And Wednesday?');
-      serveAll(six);
-      view.rerender(chat('2'));
-      await waitFor(() => expect(ids()).toEqual(newestFive));
-    });
-
-    it('stay when the text was typed while a read that leaves them out was under way', async () => {
-      const view = await start();
-      let answer!: () => void;
-      const gate = new Promise<void>((resolve) => { answer = resolve; });
-      serveAll(six);
-      mockMeetings.get.mockImplementation(async (id: string) => {
-        await gate;
-        return { meeting: six.find((item) => item.id === id), events: [round(1)] };
-      });
-      view.rerender(chat('2'));
-      await waitFor(() => expect(mockMeetings.get).toHaveBeenCalledWith('c6'));
-      type('And Wednesday?');
-      answer();
-      await waitFor(() => expect(ids()).toEqual([...newestFive, 'c1']));
-      expect(field()).toHaveValue('And Wednesday?');
-    });
-  });
-});
-
-it('names each second opinion after its question, shortened when long, or after the time when it had none', async () => {
-  const asked = (id: string, ask?: string) => meeting({ id, origin: { conversationId: 'chat-1', ...(ask ? { ask } : {}) } });
-  const items = [asked('c1', 'Is this safe?'), asked('c2', `Why ${'so '.repeat(200)}long?`), asked('c3')];
-  mockMeetings.listForConversation.mockResolvedValue(items);
-  mockMeetings.get.mockImplementation(async (id: string) => ({ meeting: items.find((item) => item.id === id), events: [] }));
-  show();
-  const short = await screen.findByRole('region', { name: 'Second opinion Is this safe?' });
-  expect(within(short).getByText('Is this safe?')).toBeInTheDocument();
-  expect(screen.getByRole('region', { name: /^Second opinion Why so .{50,150}…$/ })).toBeInTheDocument();
-  expect(screen.getByRole('region', { name: /^Second opinion Without a question, .*2026/ })).toBeInTheDocument();
 });

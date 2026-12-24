@@ -159,7 +159,8 @@ interface ChatMessagesProps {
   isLoadingEarlierMessages?: boolean;
   /** Id of the message currently being edited in the ChatInput (or null). */
   editingMessageId?: string | null;
-  onToggleDisabled: (messageId: string) => void;
+  /** Left out where messages cannot be disabled: in a chat of an agent with memory and in views of the past. */
+  onToggleDisabled?: (messageId: string) => void;
   /** Split off the head of the thread: start → the picked message (inclusive). */
   onSplitConversation: (messageId: string) => void;
   /**
@@ -360,6 +361,9 @@ export function messageContentText(content: unknown): string {
     .filter(Boolean)
     .join('\n');
 }
+
+/** FLUJO begins the message of another agent with a line in brackets that tells the AI who wrote it. The sender above the bubble tells the person. */
+const withoutSenderLine = (content: string) => content.replace(/^\[[^\n]*\]\n/, '');
 
 const MessageMediaView: React.FC<{ media: ModelMediaPart[] }> = ({ media }) => {
   const { t } = useI18n();
@@ -1296,7 +1300,10 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
   const { t, formatDate: formatLocalizedDate, formatNumber } = useI18n();
   const [orphanToolExpanded, setOrphanToolExpanded] = useState(false);
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const copyableText = useMemo(() => messageContentText(message.content), [message.content]);
+  const copyableText = useMemo(() => {
+    const text = messageContentText(message.content);
+    return message.agentMessage ? withoutSenderLine(text) : text;
+  }, [message.agentMessage, message.content]);
   const handleCopyMessage = useCallback(async () => {
     const copied = await copyText(copyableText);
     setCopyStatus(copied ? 'copied' : 'failed');
@@ -1517,7 +1524,7 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
           <>
             {/* Render message content only if it's a string and not a tool message */}
             {message.role !== 'tool' && typeof message.content === 'string' && (
-              <ChatMarkdownContent>{message.content}</ChatMarkdownContent>
+              <ChatMarkdownContent>{agentMessage ? withoutSenderLine(message.content) : message.content}</ChatMarkdownContent>
             )}
             {/* Multipart content (text + images): user attachments and generated
                 assistant images are normalized to an OpenAI-style content-part
@@ -2062,7 +2069,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
 
   const handleToggleDisabled = () => {
     if (activeMessageId) {
-      onToggleDisabled(activeMessageId);
+      onToggleDisabled?.(activeMessageId);
       handleMenuClose();
     }
   };
@@ -2294,13 +2301,15 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
         })()}
 
         {/* Other Menu Items - Use activeMsgForMenu if needed, or keep original logic if activeMessageId state is sufficient */}
-        <MenuItem onClick={handleToggleDisabled}>
-          <ListItemIcon><BlockIcon fontSize="small" /></ListItemIcon>
-          <ListItemText>
-            {/* Use activeMsgForMenu here as well for consistency */}
-            {activeMsgForMenu?.disabled ? t('chat.actions.enable') : t('chat.actions.disable')}
-          </ListItemText>
-        </MenuItem>
+        {onToggleDisabled && (
+          <MenuItem onClick={handleToggleDisabled}>
+            <ListItemIcon><BlockIcon fontSize="small" /></ListItemIcon>
+            <ListItemText>
+              {/* Use activeMsgForMenu here as well for consistency */}
+              {activeMsgForMenu?.disabled ? t('chat.actions.enable') : t('chat.actions.disable')}
+            </ListItemText>
+          </MenuItem>
+        )}
         <MenuItem onClick={handleSplitConversation}>
           <ListItemIcon><CallSplitIcon fontSize="small" /></ListItemIcon>
           <ListItemText>{t('chat.actions.split')}</ListItemText>

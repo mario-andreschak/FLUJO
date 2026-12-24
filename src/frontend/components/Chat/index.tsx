@@ -34,7 +34,7 @@ import ChatMessages from './ChatMessages';
 import type { CanvasLaunchInfo, PendingElicitation, PendingQuestion } from './ChatMessages';
 import type { HumanTaskAnswerResult } from './HumanTaskCard';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
-import type { CapturedToolResource } from './toolCallPairing';
+import { groupToolCallsByAnchor, type CapturedToolResource } from './toolCallPairing';
 import { buildSplitMessages, type SplitHalf } from './conversationSplit';
 import ChatInput from './ChatInput';
 import ChatProjectChip from '@/frontend/components/Projects/ChatProjectChip';
@@ -165,7 +165,6 @@ import {
   observeNewMcpAppResultIds,
 } from './mcpAppProjection';
 import { applyModelDeltaBatch } from './modelDeltaBatch';
-import { DisabledMessages } from './disabledMessages';
 import { rememberAnsweredToolCall, unansweredToolCalls } from './answeredToolCalls';
 import {
   getConversationMcpSkills,
@@ -686,7 +685,6 @@ const Chat: React.FC = () => {
   // must not disarm it (#577).
   const debuggerArmedForNextSendRef = useRef(false);
   const runRequestsRef = useRef(new RunRequests());
-  const disabledMessagesRef = useRef(new DisabledMessages<ChatMessage>());
   // An attach is in flight (wildcard breakpoint armed, waiting for the loop to
   // reach its next node) — drives the panel's spinner caption.
   const [debugAttaching, setDebugAttaching] = useState<boolean>(false);
@@ -996,6 +994,11 @@ const Chat: React.FC = () => {
     readLocalOnlyConversationCount,
     readLocalOnlyConversationCount,
   );
+  const readChatIsLocalOnly = useCallback(
+    () => Boolean(currentConversationId) && localOnlyConversationIdsRef.current.has(currentConversationId!),
+    [currentConversationId],
+  );
+  const chatIsLocalOnly = useSyncExternalStore(subscribeLocalOnlyConversations, readChatIsLocalOnly, readChatIsLocalOnly);
   // Silent sidebar refreshes share one request. If an event arrives while that
   // request is in flight, coalesce all such events into one trailing refresh
   // rather than overlapping list scans or losing the latest state.
@@ -1340,10 +1343,7 @@ const Chat: React.FC = () => {
           { ...conversation.mcpAppContexts },
         );
       }
-      setDetailedConversation({
-        ...conversation,
-        messages: disabledMessagesRef.current.mark(id, conversation.messages, conversation.transcriptWindow?.truncated),
-      });
+      setDetailedConversation(conversation);
       hydratePendingInputs(id, conversation.pendingInputs, inputSnapshotGeneration);
       // After a reload or a restart no live stream can show this prompt again, and
       // without it the person can only stop the run. A decision already on its way
@@ -1578,6 +1578,7 @@ const Chat: React.FC = () => {
   const viewedConversation = detailedConversation?.id === currentConversationId ? detailedConversation : null;
   const viewedFlowId = currentConversationSummary?.flowId || viewedConversation?.flowId || null;
   const viewedPersonaId = currentConversationSummary?.personaId || viewedConversation?.personaId || null;
+  const hasSavedMessages = Boolean(viewedConversation?.messages.length) && !chatIsLocalOnly;
   const viewingQuickChat = Boolean(currentConversationId) && isQuickChatFlowId(viewedFlowId);
   const quickChatRunning = viewingQuickChat && runningConvs.has(currentConversationId!);
   const quickChatAllowed = settings?.modelAccess?.quickChat !== false;
@@ -3483,13 +3484,13 @@ const Chat: React.FC = () => {
     // Assuming 'data' might be a full Conversation object from polling or a completion response
     if (data.messages && data.conversation_id === conversationId) {
        // --- Timestamp Validation ---
-       const validatedMessages = disabledMessagesRef.current.mark(conversationId, data.messages.map((msg, index: number) => {
+       const validatedMessages = data.messages.map((msg, index: number) => {
          if (typeof msg.timestamp !== 'number' || isNaN(msg.timestamp)) {
            log.warn(`Invalid timestamp found in message index ${index} from API response. Defaulting to Date.now().`, { conversationId, messageId: msg.id, invalidTimestamp: msg.timestamp });
            return { ...msg, timestamp: Date.now() };
          }
          return msg;
-       }));
+       });
        // --- End Timestamp Validation ---
 
        // Update detailed conversation state from standard response/polling
@@ -3738,7 +3739,7 @@ const Chat: React.FC = () => {
       const messages = (appendOnly && options?.appendMessage
         ? [options.appendMessage]
         : conversation.messages)
-        .filter(msg => !msg.disabled && !((msg.depth ?? 0) > 0))
+        .filter(msg => !((msg.depth ?? 0) > 0))
         .map(msg => {
           // Collapse text/doc/audio to a string or, for image attachments, a
           // multipart array (so vision models receive the image).
@@ -3749,7 +3750,7 @@ const Chat: React.FC = () => {
           // Carry the client message id/timestamp: the backend preserves them,
           // so the canonical copy keeps the SAME id as the optimistic bubble
           // and the live view merges instead of duplicating (dedupe is by id).
-          const identity = { id: msg.id, timestamp: msg.timestamp };
+          const identity = { id: msg.id, timestamp: msg.timestamp, ...(msg.disabled ? { disabled: true } : {}) };
 
           // Create properly typed message based on role
           if (msg.role === 'user') {
@@ -3954,19 +3955,27 @@ const Chat: React.FC = () => {
     return success; // Return if the API call itself was successful
   };
 
-  // Toggle message disabled state (operates on detailedConversation)
-  const toggleMessageDisabled = (messageId: string) => {
-    if (!detailedConversation) return;
-    log.debug('Toggling message disabled state', { messageId });
-    const toggled = detailedConversation.messages.find(msg => msg.id === messageId);
-    if (toggled) disabledMessagesRef.current.toggle(detailedConversation.id, toggled, detailedConversation.messages);
-    const updatedMessages = detailedConversation.messages.map(msg =>
-      msg.id === messageId ? { ...msg, disabled: !msg.disabled } : msg
-    );
-    updateDetailedConversationState({
-      ...detailedConversation,
-      messages: updatedMessages
-    });
+  const toggleMessageDisabled = async (messageId: string) => {
+    const chat = detailedConversation;
+    const message = chat?.messages.find(({ id }) => id === messageId);
+    if (!chat || !message) return;
+    const disabled = !message.disabled;
+    // One row shows the tool calls of all its steps, so they are disabled together.
+    const row = groupToolCallsByAnchor(chat.messages).groups.find(({ memberIds }) => memberIds.includes(messageId));
+    const ids = row?.memberIds ?? [messageId];
+    const show = (value: boolean) => setDetailedConversation((current) => (current?.id === chat.id
+      ? { ...current, messages: current.messages.map((msg) => (ids.includes(msg.id) ? { ...msg, disabled: value } : msg)) }
+      : current));
+    show(disabled);
+    if (localOnlyConversationIdsRef.current.has(chat.id)) return;
+    try {
+      await chatService.setMessagesDisabled(chat.id, ids, disabled);
+      show(disabled);
+    } catch (error) {
+      log.warn('Could not save which messages are disabled', { conversationId: chat.id, error });
+      show(!disabled);
+      if (currentConversationIdRef.current === chat.id) setError(t('chat.page.disableSaveFailed'));
+    }
   };
 
   // #97: stable MCP App -> conversation return channels. ui/message starts a
@@ -5294,18 +5303,9 @@ const Chat: React.FC = () => {
     if (viewed) void fetchDetailedConversation(viewed);
   });
   const handleStartConsult = useStableCallback(async (payload: StartConsultPayload) => {
-    const convId = currentConversationIdRef.current;
-    if (!convId) return;
-    // Without the chat on the page nobody can tell which messages are disabled.
-    if (detailedConversation?.id !== convId) throw new Error(t('chat.consult.chatNotLoaded'));
-    const leftOut = disabledMessagesRef.current.leftOut(convId, detailedConversation.messages);
-    await meetingsService.startConsult({
-      conversationId: convId,
-      ...(leftOut.length ? { leftOutMessageIds: leftOut } : {}),
-      ...(payload.ask ? { ask: payload.ask } : {}),
-      participants: payload.participants,
-      ...(payload.ultrateam ? { ultrateam: payload.ultrateam } : {}),
-    });
+    const conversationId = currentConversationIdRef.current;
+    if (!conversationId) return;
+    await meetingsService.startConsult({ conversationId, ...payload });
     setConsultVersion((v) => v + 1);
     refreshAfterGoalProgress();
   });
@@ -5676,7 +5676,7 @@ const Chat: React.FC = () => {
                     onSelectFlow={handleFlowSelect}
                     onSelectPersona={handlePersonaSelect}
                     onSelectModel={quickChatAllowed ? handleTargetModelSelect : undefined}
-                    onStartConsult={currentConversationId ? handleStartConsult : undefined}
+                    onStartConsult={hasSavedMessages ? handleStartConsult : undefined}
                     disabled={Boolean(
                       isDebugPaused
                       || currentConversationSummary?.personaArchived
@@ -5987,7 +5987,6 @@ const Chat: React.FC = () => {
                         messages={selectedModelTurnChatMessages}
                         availableNodes={availableNodes}
                         conversationId={detailedConversation.id}
-                        onToggleDisabled={() => undefined}
                         onSplitConversation={() => undefined}
                       />
                     ) : (
@@ -6011,7 +6010,7 @@ const Chat: React.FC = () => {
                 isLoadingEarlierMessages={isLoadingFullTranscript}
                 onLoadEarlierMessages={loadFullTranscript}
                 editingMessageId={editingMessage?.messageId ?? null} // Bubble being edited (in the input)
-                onToggleDisabled={toggleMessageDisabled}
+                onToggleDisabled={detailedConversation.personaId ? undefined : toggleMessageDisabled}
                 onSplitConversation={splitConversationAtMessage}
                 onSplitConversationFromHere={splitConversationFromMessage}
                 onRevertToHere={() => fetchDetailedConversation(detailedConversation.id)}
@@ -6443,7 +6442,7 @@ const Chat: React.FC = () => {
           {currentConversationId && (
             <ChatConsultCard
               conversationId={currentConversationId}
-              refreshKey={`${currentConversationSummary?.status ?? ''}|${viewedConversationRunning}|${consultVersion}|${detailedConversation?.messages.length ?? 0}`}
+              refreshKey={`${currentConversationSummary?.status ?? ''}|${viewedConversationRunning}|${consultVersion}`}
               onProgress={refreshAfterGoalProgress}
             />
           )}

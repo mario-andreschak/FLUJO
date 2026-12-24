@@ -3,25 +3,14 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  CircularProgress,
-  Collapse,
-  IconButton,
-  Paper,
-  Stack,
-  TextField,
-  Typography,
+  Alert, Box, Button, CircularProgress, Collapse, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
-import ExpandLessRoundedIcon from '@mui/icons-material/ExpandLessRounded';
-import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
 import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
+import MoreHorizRoundedIcon from '@mui/icons-material/MoreHorizRounded';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
-import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import type { MeetingEvent, MeetingParticipant, MeetingRecord } from '@/shared/types/meeting';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
@@ -30,16 +19,14 @@ import { meetingsService } from '@/frontend/services/meetings';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { meetingParticipantSourceLabel } from '@/frontend/components/Meetings/meetingParticipantPresentation';
 import MeetingTeams, { CommissionTeamDialog } from '@/frontend/components/Meetings/MeetingTeams';
+import { shortGoalText } from './chatGoalText';
 import { ChatMarkdownContent } from './ChatMarkdown';
 import { consultRound, type GuestOutcome } from './consultRound';
 import FleetRunNote from './FleetRunNote';
 
 const POLL_MS = 2_500;
-/** A chat shows its newest second opinions, every running one and any with unsent text; the answers of older ones stay in the chat itself. */
-const SHOWN_CONSULTS = 5;
-const QUESTION_CHARS = 120;
-/** What all cards together may take of the window, so the chat above and the message box below always stay in view. */
-const CARDS_MAX_HEIGHT = { xs: '34dvh', md: '40dvh' };
+/** What all second opinions together may take of the window, so the chat above and the message box below always stay in view. */
+const MAX_HEIGHT = { xs: '34dvh', md: '40dvh' };
 
 interface ConsultBundle {
   meeting: MeetingRecord;
@@ -48,17 +35,15 @@ interface ConsultBundle {
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-function shortQuestion(ask: string): string {
-  const letters = [...ask.replace(/\s+/g, ' ').trim()];
-  return letters.length > QUESTION_CHARS ? `${letters.slice(0, QUESTION_CHARS - 1).join('').trimEnd()}…` : letters.join('');
-}
+/** Not over yet: somebody answers, or FLUJO has not asked everybody so far. */
+const isActive = ({ status }: Pick<MeetingRecord, 'status'>) => status === 'running' || status === 'paused' || status === 'draft';
 
 const GuestAnswer: React.FC<{ guest: MeetingParticipant; outcome: GuestOutcome }> = ({ guest, outcome }) => {
   const { t } = useI18n();
   return (
-    <Box role="group" aria-label={guest.name} data-guest-outcome={outcome.kind} sx={{ p: 1, borderRadius: 1.5, bgcolor: 'action.hover', minWidth: 0 }}>
-      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mb: 0.25 }}>
-        <Typography variant="caption" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{guest.name}</Typography>
+    <Box role="group" aria-label={guest.name} data-guest-outcome={outcome.kind} sx={{ minWidth: 0 }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'baseline', flexWrap: 'wrap', mb: 0.25 }}>
+        <Typography variant="body2" sx={{ fontWeight: 650, overflowWrap: 'anywhere' }}>{guest.name}</Typography>
         <Typography variant="caption" color="text.secondary">{meetingParticipantSourceLabel(guest, t)}</Typography>
       </Stack>
       {outcome.kind === 'answered' && (
@@ -72,13 +57,10 @@ const GuestAnswer: React.FC<{ guest: MeetingParticipant; outcome: GuestOutcome }
       )}
       {(outcome.kind === 'answered' || outcome.kind === 'failed') && outcome.fleetRun && <FleetRunNote run={outcome.fleetRun} showNotice />}
       {outcome.kind === 'working' && (
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <CircularProgress size={12} aria-hidden />
-          <Typography variant="caption" color="text.secondary">{t('meetings.participant.thinking')}</Typography>
-        </Stack>
+        <Typography variant="body2" color="text.secondary">{t(guest.unreachable ? 'chat.sdk.agentUnreachable' : 'meetings.participant.thinking')}</Typography>
       )}
       {(outcome.kind === 'silent' || outcome.kind === 'stopped' || outcome.kind === 'waiting') && (
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="body2" color="text.secondary">
           {t(outcome.kind === 'silent' ? 'chat.consult.noAnswer' : outcome.kind === 'stopped' ? 'chat.consult.stoppedEarly' : 'meetings.participant.waiting')}
         </Typography>
       )}
@@ -86,47 +68,42 @@ const GuestAnswer: React.FC<{ guest: MeetingParticipant; outcome: GuestOutcome }
   );
 };
 
-const SingleConsultCard: React.FC<{
+/** One second opinion as one line of the chat: who is being asked or has answered. The answers open on demand. */
+const Consult: React.FC<{
   bundle: ConsultBundle;
-  newest: boolean;
   /** Reads the new state; settles when that read has ended. */
   onChanged: () => Promise<void>;
-  /** Whether the follow-up field holds text that was not sent. */
+  /** Whether the question field holds text that was not sent. */
   onDraft: (unsent: boolean) => void;
   onProgress?: () => void;
-}> = ({ bundle, newest, onChanged, onDraft, onProgress }) => {
-  const { t, formatDate } = useI18n();
+}> = ({ bundle, onChanged, onDraft, onProgress }) => {
+  const { t, formatDate, formatList } = useI18n();
   const onScreen = useOnScreen();
   const router = useRouter();
   const { meeting, events } = bundle;
   const bodyId = useId();
-  const titleId = useId();
-  const questionId = useId();
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  const [startedOpen, setStartedOpen] = useState(false);
-  const [followUp, setFollowUp] = useState('');
+  const [open, setOpen] = useState(false);
+  const [asksAgain, setAsksAgain] = useState(false);
+  const [question, setQuestion] = useState('');
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [teamOpen, setTeamOpen] = useState(false);
   const [startedTeam, setStartedTeam] = useState<string>();
-  const [opening, setOpening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
-  const question = shortQuestion(meeting.origin?.ask ?? '')
-    || t('chat.consult.noQuestion', { time: formatDate(meeting.createdAt, { dateStyle: 'medium', timeStyle: 'short' }) });
   const running = meeting.status === 'running';
-  // The newest, a running one and one with a team open by themselves, and stay open when that ends: the answers have just arrived.
-  const opensItself = newest || running || Boolean(meeting.teamIds?.length);
-  if (!startedOpen && opensItself) setStartedOpen(true);
-  const expanded = chosen ?? (startedOpen || opensItself);
+  const active = isActive(meeting);
   const round = consultRound(meeting, events);
-  const count = Math.max(1, meeting.roundNumber);
-  const status = (() => {
-    if (running) return { color: 'info', label: t('chat.consult.asking') } as const;
-    if (meeting.status === 'cancelled') return { color: 'warning', label: t('meetings.status.cancelled') } as const;
-    if (meeting.status === 'error') return { color: 'error', label: t('meetings.status.error') } as const;
-    if (round.failed > 0) return { color: 'warning', label: t('chat.consult.someFailed', { answered: round.answered, total: meeting.participants.length }) } as const;
-    return { color: 'success', label: t('chat.consult.roundCount', { count }) } as const;
-  })();
+  const names = formatList(meeting.participants.map(({ name }) => name));
+  const someAnswered = t('chat.consult.someAnswered', { answered: round.answered, total: meeting.participants.length });
+  const unreachable = running ? meeting.participants.filter((guest) => guest.unreachable && round.outcomes.get(guest.id)?.kind === 'working') : [];
+  const line = running ? t('chat.consult.asking', { names })
+    : active ? t('chat.consult.notAskedYet', { names })
+      : round.answered === meeting.participants.length ? t('chat.consult.answered', { names })
+        : round.answered > 0 ? someAnswered
+          : t(meeting.status === 'cancelled' ? 'chat.consult.stoppedEarly' : 'chat.consult.nobodyAnswered', { names });
+  const failed = !active && round.answered === 0 && meeting.status !== 'cancelled';
+  const title = `${t('chat.consult.cardTitle')}: ${shortGoalText(meeting.origin?.ask ?? '') || formatDate(meeting.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}`;
 
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -136,85 +113,94 @@ const SingleConsultCard: React.FC<{
     catch (error) { setFailure(errorText(error)); }
     finally { setBusy(false); }
   };
-
+  const changing = (action: () => Promise<unknown>) => () => void run(async () => { await action(); await onChanged(); });
   const write = (text: string) => {
-    setFollowUp(text);
+    setQuestion(text);
     onDraft(Boolean(text.trim()));
   };
-  const nextRound = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (running) return;
-    void run(async () => {
-      await meetingsService.resume(meeting.id, followUp.trim() || undefined);
-      write('');
-      await onChanged();
-    });
-  };
-  const stop = () => void run(async () => {
-    await meetingsService.cancel(meeting.id);
-    await onChanged();
+  const goOn = changing(() => meetingsService.resume(meeting.id));
+  const stop = changing(() => meetingsService.cancel(meeting.id));
+  const putAway = changing(async () => {
+    await meetingsService.putAway(meeting.id);
+    write('');
   });
-  const promote = () => void run(async () => {
+  const askAgain = changing(async () => {
+    await meetingsService.resume(meeting.id, question.trim() || undefined);
+    write('');
+    setAsksAgain(false);
+  });
+  const openAsMeeting = () => void run(async () => {
     await meetingsService.promoteToMeeting(meeting.id, { includeHost: meeting.participants.length < 2 });
     if (onScreen.current) router.push(`/meetings?meeting=${encodeURIComponent(meeting.id)}`);
   });
+  const choose = (action: () => void) => () => { setMenuAnchor(null); action(); };
 
   return (
-    <Paper
-      variant="outlined"
-      role="region"
-      aria-labelledby={`${titleId} ${questionId}`}
-      data-consult-meeting={meeting.id}
-      sx={{ borderRadius: 3, px: 1.5, py: 1, mb: 1 }}
-    >
-      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', position: 'sticky', top: 0, zIndex: 2, bgcolor: 'background.paper' }}>
-        <ForumOutlinedIcon fontSize="small" color="primary" aria-hidden />
-        <Typography id={titleId} variant="subtitle2" sx={{ fontWeight: 700 }}>{t('chat.consult.cardTitle')}</Typography>
-        <Box role="status" sx={{ display: 'inline-flex' }}><Chip size="small" color={status.color} label={status.label} /></Box>
-        <Box sx={{ flex: 1 }} />
-        {running && (
-          <Button size="small" color="error" variant="outlined" startIcon={<ActionIcon.Stop />} disabled={busy} onClick={stop}>{t('chat.consult.stop')}</Button>
-        )}
-        <Button size="small" startIcon={<GroupsOutlinedIcon fontSize="small" />} disabled={busy} onClick={() => setTeamOpen(true)}>
-          {t('chat.consult.addTeam')}
+    <Box role="region" aria-label={title} data-consult-meeting={meeting.id} sx={{ py: 0.25 }}>
+      <Stack direction="row" spacing={0.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', position: 'sticky', top: 0, zIndex: 1, bgcolor: 'background.default' }}>
+        {running
+          ? <CircularProgress size={16} aria-hidden />
+          : failed ? <ErrorOutlineRounded fontSize="small" color="error" aria-hidden /> : <ForumOutlinedIcon fontSize="small" aria-hidden sx={{ color: 'text.secondary' }} />}
+        <Typography role="status" variant="body2" color={failed ? 'error' : 'text.secondary'} sx={{ flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere', mx: 0.5 }}>
+          {line}
+          {running && round.answered > 0 && ` · ${someAnswered}`}
+          {unreachable.length > 0 && ` · ${t('chat.consult.unreachable', { names: formatList(unreachable.map(({ name }) => name)) })}`}
+        </Typography>
+        <Button size="small" color="inherit" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={bodyId}>
+          {t(open ? 'chat.consult.hideAnswers' : 'chat.consult.showAnswers')}
         </Button>
-        {!running && (
-          <Button size="small" variant="outlined" endIcon={<OpenInNewRoundedIcon fontSize="small" />} disabled={busy} onClick={promote}>{t('chat.consult.promote')}</Button>
-        )}
-        <IconButton size="small" onClick={() => { setChosen(!expanded); setStartedTeam(undefined); }} aria-expanded={expanded} aria-controls={bodyId} aria-label={t(expanded ? 'chat.consult.hideAnswers' : 'chat.consult.showAnswers')}>
-          {expanded ? <ExpandLessRoundedIcon fontSize="small" /> : <ExpandMoreRoundedIcon fontSize="small" />}
+        {active && !running && <Button size="small" color="inherit" disabled={busy} onClick={goOn}>{t('chat.consult.goOn')}</Button>}
+        {active && <Button size="small" color="inherit" startIcon={<ActionIcon.Stop fontSize="small" />} disabled={busy} onClick={stop}>{t('chat.consult.stop')}</Button>}
+        {!active && <Button size="small" color="inherit" disabled={busy} aria-expanded={asksAgain} onClick={() => setAsksAgain(!asksAgain)}>{t('chat.consult.askAgain')}</Button>}
+        <IconButton size="small" aria-label={t('chat.consult.more')} aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} disabled={busy} onClick={(event) => setMenuAnchor(event.currentTarget)}>
+          <MoreHorizRoundedIcon fontSize="small" />
         </IconButton>
+        {!active && (
+          <Tooltip title={t('chat.consult.putAway')}>
+            <span><IconButton size="small" aria-label={t('chat.consult.putAway')} disabled={busy} onClick={putAway}><CloseRoundedIcon fontSize="small" /></IconButton></span>
+          </Tooltip>
+        )}
       </Stack>
-      <Typography id={questionId} variant="body2" color="text.secondary" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>{question}</Typography>
-      {failure && <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setFailure(null)}>{t('chat.remote.failed', { error: failure })}</Alert>}
-
-      <Collapse in={expanded} id={bodyId} onEnter={() => setOpening(true)} onEntered={() => setOpening(false)} onExit={() => setOpening(false)}>
-        <Stack spacing={1} sx={{ mt: 1 }}>
+      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
+        {!active && (
+          <MenuItem onClick={choose(openAsMeeting)}>
+            <ListItemIcon><OpenInNewRoundedIcon fontSize="small" /></ListItemIcon>
+            <ListItemText>{t('chat.consult.promote')}</ListItemText>
+          </MenuItem>
+        )}
+        <MenuItem onClick={choose(() => setTeamOpen(true))}>
+          <ListItemIcon><GroupsOutlinedIcon fontSize="small" /></ListItemIcon>
+          <ListItemText>{t('meetings.team.commission')}</ListItemText>
+        </MenuItem>
+      </Menu>
+      {failure && <Alert severity="warning" sx={{ my: 0.5 }} onClose={() => setFailure(null)}>{t('chat.remote.failed', { error: failure })}</Alert>}
+      {!active && asksAgain && (
+        <Stack component="form" onSubmit={(event: React.FormEvent) => { event.preventDefault(); askAgain(); }} direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ py: 0.75, alignItems: { sm: 'flex-end' } }}>
+          <TextField autoFocus size="small" fullWidth multiline maxRows={6} label={t('chat.consult.askPlaceholder')} value={question} onChange={(event) => write(event.target.value)} disabled={busy} />
+          <Button type="submit" size="small" variant="contained" disabled={busy} sx={{ flexShrink: 0 }}>{t('chat.consult.start')}</Button>
+        </Stack>
+      )}
+      <Collapse in={open} id={bodyId}>
+        <Stack spacing={1.5} sx={{ py: 1, pl: { sm: 3.5 } }}>
+          {meeting.origin?.ask && <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{meeting.origin.ask}</Typography>}
           {meeting.error && <Alert severity="error">{meeting.error}</Alert>}
           {meeting.participants.map((guest) => (
             <GuestAnswer key={guest.id} guest={guest} outcome={round.outcomes.get(guest.id) ?? { kind: 'waiting' }} />
           ))}
-          <MeetingTeams meeting={meeting} onProgress={onProgress} revealTeam={opening ? undefined : startedTeam} />
         </Stack>
-        {!running && (
-          <Stack component="form" onSubmit={nextRound} direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1.25, alignItems: { sm: 'center' } }}>
-            <TextField size="small" fullWidth label={t('chat.consult.followUpPlaceholder')} value={followUp} onChange={(event) => write(event.target.value)} disabled={busy} slotProps={{ htmlInput: { maxLength: 12_000 } }} />
-            <Button type="submit" size="small" variant="contained" endIcon={<SendRoundedIcon fontSize="small" />} disabled={busy} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>{t('chat.consult.sendRound')}</Button>
-          </Stack>
-        )}
       </Collapse>
+      <MeetingTeams meeting={meeting} onProgress={onProgress} revealTeam={startedTeam} />
       <CommissionTeamDialog
         open={teamOpen}
         meeting={meeting}
-        suggestedGoal={followUp.trim() || meeting.origin?.ask || meeting.title}
+        suggestedGoal={question.trim() || meeting.origin?.ask || meeting.title}
         onClose={() => setTeamOpen(false)}
         onStarted={(teamId) => {
-          setChosen(true);
           setStartedTeam(teamId);
           void onChanged();
         }}
       />
-    </Paper>
+    </Box>
   );
 };
 
@@ -236,7 +222,8 @@ const ConsultsOfChat: React.FC<ChatConsultCardProps> = ({ conversationId, refres
     async () => {
       const summaries = (await meetingsService.listForConversation(conversationId))
         .toSorted((left, right) => right.createdAt - left.createdAt)
-        .filter(({ id, status }, index) => index < SHOWN_CONSULTS || status === 'running' || drafts.current.has(id));
+        .filter((meeting, index) => drafts.current.has(meeting.id) || isActive(meeting)
+          || (!meeting.origin?.putAway && (index === 0 || Boolean(meeting.teamIds?.length))));
       const details = await Promise.allSettled(summaries.map((summary) => meetingsService.get(summary.id)));
       return summaries.map(({ id }, index) => ({ id, detail: details[index] }));
     },
@@ -262,18 +249,17 @@ const ConsultsOfChat: React.FC<ChatConsultCardProps> = ({ conversationId, refres
 
   useEffect(() => { void readNow(); }, [readNow, refreshKey]);
 
-  const active = consults.some(({ meeting }) => meeting.status === 'running');
+  const active = consults.some(({ meeting }) => isActive(meeting));
   useInterval(() => { if (document.visibilityState === 'visible') readWhenIdle(); }, active || problem ? POLL_MS : null);
 
   if (consults.length === 0 && !problem) return null;
   return (
-    <Box data-testid="chat-second-opinions" sx={{ px: { xs: 1, md: 2 }, maxHeight: CARDS_MAX_HEIGHT, overflowY: 'auto', overscrollBehavior: 'contain', scrollPaddingTop: { xs: 96, md: 56 } }}>
+    <Box data-testid="chat-second-opinions" sx={{ px: { xs: 1, md: 2 }, maxHeight: MAX_HEIGHT, overflowY: 'auto', overscrollBehavior: 'contain' }}>
       {problem && <Alert severity="warning" sx={{ mb: 1 }}>{problem}</Alert>}
-      {consults.map((bundle, index) => (
-        <SingleConsultCard
+      {consults.map((bundle) => (
+        <Consult
           key={bundle.meeting.id}
           bundle={bundle}
-          newest={index === 0}
           onChanged={readNow}
           onDraft={(unsent) => { drafts.current[unsent ? 'add' : 'delete'](bundle.meeting.id); }}
           onProgress={onProgress}
@@ -283,7 +269,7 @@ const ConsultsOfChat: React.FC<ChatConsultCardProps> = ({ conversationId, refres
   );
 };
 
-/** The chat's second opinions, newest first: who answered what, who failed and why, and one more round. */
+/** The chat's newest second opinion and those that are not over yet: one quiet line each until the person opens it. */
 const ChatConsultCard: React.FC<ChatConsultCardProps> = (props) => <ConsultsOfChat key={props.conversationId} {...props} />;
 
 export default ChatConsultCard;

@@ -104,10 +104,10 @@ describe('screens that used to be English-only (#1563)', () => {
     expect(copied).toEqual([]);
   });
 
-  it('calls the Fleet by the name of its page in every language', () => {
-    const names = fleetMessageRows['fleet.page.title'];
-    for (const key of ['chat.target.remote', 'chat.a2a.fleetSection'] as const) {
-      chatMessageRows[key].forEach((text, index) => expect(text).toContain(names[index]));
-    }
+  it('second opinions and outside agents speak of machines and agents, and of A2A only to developers', () => {
+    const outside = Object.entries(fleetMessageRows).filter(([key]) => key.startsWith('fleet.outside.') && key !== 'fleet.outside.forDevelopers');
+    expect(outside.length).toBeGreaterThan(10);
+    const technical = [...remoteRows, ...outside].filter(([, texts]) => texts.some((text) => /A2A|fleet|flotte|flota|peer|endpoint|ultrateam/i.test(text)));
+    expect(technical).toEqual([]);
   });
 });

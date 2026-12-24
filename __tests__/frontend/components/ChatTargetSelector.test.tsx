@@ -16,6 +16,7 @@ jest.mock('@/frontend/components/Chat/FlowSelector', () => ({
 }));
 
 import ChatTargetSelector from '@/frontend/components/Chat/ChatTargetSelector';
+import { MeetingRequestError } from '@/frontend/services/meetings';
 
 const mockFetch = jest.fn();
 
@@ -296,6 +297,7 @@ describe('ChatTargetSelector', () => {
     const json = (body: unknown, status = 200) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body, text: async () => JSON.stringify(body) });
     let useHere: () => unknown;
     let peers: unknown[];
+    let checked: unknown;
 
     beforeEach(() => {
       peers = [];
@@ -309,6 +311,7 @@ describe('ChatTargetSelector', () => {
           }] });
         }
         if (url.includes('/use')) return useHere();
+        if (url.includes('/api/a2a/peers/')) return json({ peer: checked });
         if (url.includes('/api/a2a/peers')) return json({ peers });
         return json(url.includes('/composition') ? composition : personas);
       });
@@ -321,17 +324,48 @@ describe('ChatTargetSelector', () => {
       return { onStartConsult, onSelectModel };
     };
 
+    const choose = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Choose who to ask' }));
+      return screen.getByRole('dialog');
+    };
+
+    it('asks another AI with one click, without a dialog', async () => {
+      const { onStartConsult } = open();
+      fireEvent.click(screen.getByRole('button', { name: 'Ask another AI' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Ask another AI' })).toBeEnabled());
+      expect(onStartConsult.mock.calls).toEqual([[{}]]);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('works with the next click when a start failed', async () => {
+      const { onStartConsult } = open();
+      onStartConsult.mockRejectedValueOnce(new Error('FLUJO is starting.'));
+      fireEvent.click(screen.getByRole('button', { name: 'Ask another AI' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('This did not work: FLUJO is starting.')).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Ask' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(onStartConsult.mock.calls).toEqual([[{}], [{}]]);
+    });
+
+    it('says how to get another AI when there is none', async () => {
+      const { onStartConsult } = open();
+      onStartConsult.mockRejectedValueOnce(new MeetingRequestError('There is no other AI.', 'no_other_ai'));
+      fireEvent.click(screen.getByRole('button', { name: 'Ask another AI' }));
+      const dialog = await screen.findByRole('dialog');
+      const hint = within(dialog).getByRole('alert');
+      expect(hint).toHaveTextContent('You have no other AI yet.');
+      expect(within(hint).getByRole('link', { name: 'Connect AI' })).toHaveAttribute('href', '/models?add=1');
+    });
+
     it('asks an Agent by its name, a machine\'s model by its offer and one Persona behaviour at a time', async () => {
       const { onStartConsult } = open();
-      fireEvent.click(screen.getByRole('button', { name: 'Second opinion' }));
-      const dialog = screen.getByRole('dialog');
-      const start = within(dialog).getByRole('button', { name: 'Ask guests (1 round)' });
-      expect(start).toBeDisabled();
-      expect(within(dialog).getByRole('textbox', { name: /Optional question for guests/ })).toHaveAttribute('maxlength', '12000');
+      const dialog = choose();
+      expect(within(dialog).getByRole('textbox', { name: 'Your question (optional)' })).not.toHaveAttribute('maxlength');
       fireEvent.click(within(dialog).getByRole('tab', { name: 'Agents' }));
       fireEvent.click(within(dialog).getByRole('button', { name: 'Flow target' }));
 
-      fireEvent.click(within(dialog).getByRole('tab', { name: 'Fleet & A2A' }));
+      fireEvent.click(within(dialog).getByRole('tab', { name: 'Other machines' }));
       fireEvent.click(await within(dialog).findByRole('button', { name: /Small model/ }));
 
       fireEvent.click(within(dialog).getByRole('tab', { name: 'Personas' }));
@@ -340,7 +374,7 @@ describe('ChatTargetSelector', () => {
       fireEvent.click(await within(dialog).findByText('Help with research'));
       fireEvent.click(await within(dialog).findByText('Research specialist'));
 
-      fireEvent.click(start);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Ask' }));
       await waitFor(() => expect(onStartConsult).toHaveBeenCalledTimes(1));
       expect(onStartConsult.mock.calls[0][0].participants).toEqual([
         { name: 'Flow One', flowId: 'flow-one' },
@@ -350,19 +384,17 @@ describe('ChatTargetSelector', () => {
     });
 
     it('says why nobody was asked and keeps the question and the guests', async () => {
-      const refusal = 'FLUJO could not find a message you disabled in the saved chat, so nobody was asked.';
       const { onStartConsult } = open();
-      onStartConsult.mockRejectedValueOnce(new Error(refusal));
-      fireEvent.click(screen.getByRole('button', { name: 'Second opinion' }));
-      const dialog = screen.getByRole('dialog');
-      const question = within(dialog).getByRole('textbox', { name: /Optional question for guests/ });
+      onStartConsult.mockRejectedValueOnce(new Error('This chat could not be read.'));
+      const dialog = choose();
+      const question = within(dialog).getByRole('textbox', { name: 'Your question (optional)' });
       fireEvent.change(question, { target: { value: 'May we ship on Tuesday?' } });
       fireEvent.click(within(dialog).getByRole('tab', { name: 'Agents' }));
       fireEvent.click(within(dialog).getByRole('button', { name: 'Flow target' }));
-      const start = within(dialog).getByRole('button', { name: 'Ask guests (1 round)' });
+      const start = within(dialog).getByRole('button', { name: 'Ask' });
       fireEvent.click(start);
 
-      expect(await within(dialog).findByText(`This did not work: ${refusal}`)).toBeVisible();
+      expect(await within(dialog).findByText('This did not work: This chat could not be read.')).toBeVisible();
       expect(question).toHaveValue('May we ship on Tuesday?');
       fireEvent.click(start);
       await waitFor(() => expect(onStartConsult).toHaveBeenCalledTimes(2));
@@ -370,30 +402,38 @@ describe('ChatTargetSelector', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     });
 
+    it('is offered in the chat of an agent with memory too, whose name stays locked', async () => {
+      const { onStartConsult } = open({ selectedFlowId: null, selectedPersonaId: 'persona_active' });
+      expect(await screen.findByRole('button', { name: /Ada/ })).toBeDisabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Ask another AI' }));
+      await waitFor(() => expect(onStartConsult).toHaveBeenCalledWith({}));
+    });
+
     it('makes a machine\'s model usable here when it becomes the chat\'s model', async () => {
       const { onSelectModel } = open();
       fireEvent.click(screen.getByRole('button', { name: 'Select an agent' }));
       const dialog = screen.getByRole('dialog');
-      fireEvent.click(within(dialog).getByRole('tab', { name: 'Fleet & A2A' }));
+      fireEvent.click(within(dialog).getByRole('tab', { name: 'Other machines' }));
       fireEvent.click(await within(dialog).findByRole('button', { name: /Small model/ }));
       await waitFor(() => expect(onSelectModel).toHaveBeenCalledWith('model-gpt5'));
       const call = mockFetch.mock.calls.find(([url]) => String(url).includes('/use'));
       expect(JSON.parse(call![1].body)).toEqual({ kind: 'model', id: 'model-Small model' });
     });
 
-    it('makes an A2A agent with several skills the lead of the chat through its model here', async () => {
-      peers = [{
-        id: 'peer-1', name: 'Research peer', url: 'https://peer.example.com', cardUrl: '', endpointUrl: 'https://peer.example.com/a2a', localModelId: 'model-peer',
+    it.each([['its AI here', 'model-peer'], ['its AI here made again when somebody deleted that', undefined]])('makes an outside agent the lead of the chat through %s', async (_how, localModelId) => {
+      const agent = {
+        id: 'peer-1', name: 'Research peer', url: 'https://peer.example.com', cardUrl: '', endpointUrl: 'https://peer.example.com/a2a', localModelId,
         card: { name: 'Research peer', description: 'Reads papers', skills: [{ id: 'read', name: 'Read' }, { id: 'compare', name: 'Compare' }] },
-      }];
+      };
+      peers = [agent];
+      checked = { ...agent, localModelId: 'model-peer' };
       const { onSelectModel } = open();
       fireEvent.click(screen.getByRole('button', { name: 'Select an agent' }));
       const dialog = screen.getByRole('dialog');
-      fireEvent.click(within(dialog).getByRole('tab', { name: 'Fleet & A2A' }));
-      const peer = await within(dialog).findByRole('group', { name: 'Research peer' });
-      fireEvent.click(within(peer).getByRole('button', { name: /^Chat with/ }));
+      fireEvent.click(within(dialog).getByRole('tab', { name: 'Other machines' }));
+      fireEvent.click(await within(dialog).findByRole('button', { name: /Research peer/ }));
+      await waitFor(() => expect(onSelectModel).toHaveBeenCalledWith('model-peer'));
       expect(onSelectModel).toHaveBeenCalledTimes(1);
-      expect(onSelectModel).toHaveBeenCalledWith('model-peer');
     });
 
     it('keeps the choice open and says what is wrong when that machine refuses', async () => {
@@ -401,7 +441,7 @@ describe('ChatTargetSelector', () => {
       const { onSelectModel } = open();
       fireEvent.click(screen.getByRole('button', { name: 'Select an agent' }));
       const dialog = screen.getByRole('dialog');
-      fireEvent.click(within(dialog).getByRole('tab', { name: 'Fleet & A2A' }));
+      fireEvent.click(within(dialog).getByRole('tab', { name: 'Other machines' }));
       fireEvent.click(await within(dialog).findByRole('button', { name: /Small model/ }));
       expect(await within(dialog).findByRole('alert')).toHaveTextContent('What to do:');
       expect(onSelectModel).not.toHaveBeenCalled();

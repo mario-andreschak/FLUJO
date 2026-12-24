@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import {
   FLEET_TOOL_NAMES, POWER_WAIT_MS, callFleetTool, fleetToolDefinitions, isFleetTool, patientFetch, setFleetFetchForTests,
 } from '../../mcp-servers/flujo/src/fleetTools';
+import { a2aToolDefinitions, callA2ATool } from '../../mcp-servers/flujo/src/a2aTools';
 import { fleetToolsEnabled, withFleetCaller } from '../../mcp-servers/flujo/src/client';
 import { FLEET_TOOL_SECONDS, toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
 import { SHIPPED_MCP_SERVERS, createShippedServerConfig } from '@/backend/services/mcp/shippedServers';
@@ -32,6 +33,8 @@ describe('how long a fleet tool may wait', () => {
     expect(toolTimeoutFor('fleet_ask', builtIn, 99_999)).toBe(99_999);
     expect(toolTimeoutFor('fleet_ask', builtIn, -1)).toBe(-1);
     expect(toolTimeoutFor('fleet_machines', builtIn, undefined)).toBeUndefined();
+    expect(toolTimeoutFor('a2a_invoke', builtIn, 60)).toBe(0);
+    expect(toolTimeoutFor('a2a_invoke', other, 60)).toBe(60);
     expect(toolTimeoutFor('fleet_ask', other, undefined)).toBeUndefined();
   });
 
@@ -271,5 +274,30 @@ describe('teams and power', () => {
     expect(result).toEqual({ machine: 'GPU Box', action: 'wake', result: { state: 'online' } });
     expect(calls.at(-1)!.body).toEqual({ action: 'wake' });
     expect(textOf(await callFleetTool('fleet_power', { machine: 'GPU Box', action: 'reboot' }))).toBe('The action must be wake or sleep.');
+  });
+});
+
+describe('outside agents', () => {
+  const agents = [
+    { id: 'peer-1', name: 'Research', url: 'https://agents.example.com', card: { description: 'Reads papers', skills: [{ id: 'read', name: 'Read a paper' }] } },
+  ];
+  beforeEach(() => { answers['GET /api/a2a/peers'] = () => ({ status: 200, body: { peers: agents } }); });
+
+  it('are listed with what they can do, and one is asked by its name for as long as it works', async () => {
+    expect(a2aToolDefinitions().map((tool) => tool.name)).toEqual(['a2a_agents', 'a2a_invoke']);
+    expect(textOf(await callA2ATool('a2a_agents', {}))).toContain('Read a paper');
+    answers['POST /api/a2a/peers/peer-1/invoke'] = () => ({ status: 200, body: { text: 'Done.' } });
+    const result = await callA2ATool('a2a_invoke', { peer: 'research', message: 'Read this' });
+    expect(result.isError).toBeFalsy();
+    expect(textOf(result)).toContain('Done.');
+    expect(calls.at(-1)!.body).toEqual({ message: 'Read this' });
+  });
+
+  it('an unknown name and a refusal come back as text that says what to do', async () => {
+    expect(textOf(await callA2ATool('a2a_invoke', { peer: 'Nobody', message: 'Hi' }))).toContain('a2a_agents lists them');
+    answers['POST /api/a2a/peers/peer-1/invoke'] = () => ({ status: 502, body: { error: 'Research cannot be reached.' } });
+    const refused = await callA2ATool('a2a_invoke', { peer: 'peer-1', message: 'Hi' });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('Research cannot be reached.');
   });
 });

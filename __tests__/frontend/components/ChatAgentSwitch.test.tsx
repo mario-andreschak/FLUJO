@@ -34,7 +34,7 @@ async function inspectionFixture(value: unknown) {
 const mockSubscribeToEvents = jest.fn();
 const mockSubscribeToSidebarEvents = jest.fn();
 const mockStartCompletion = jest.fn();
-const mockAskRefused = jest.fn();
+const mockSetMessagesDisabled = jest.fn();
 let mockInitialConversationId: string | null = 'conversation-current';
 let mockPhoneLayout = false;
 
@@ -96,6 +96,7 @@ jest.mock('@/frontend/services/chat', () => {
       updateConversationQuickChatConfig: (...args: unknown[]) => mockUpdateConversationQuickChatConfig(...args),
       updateConversationApproval: (...args: unknown[]) => mockUpdateConversationApproval(...args),
       updateConversationTitle: jest.fn(),
+      setMessagesDisabled: (...args: unknown[]) => mockSetMessagesDisabled(...args),
       createConversation: (...args: unknown[]) => mockCreateConversation(...args),
       updateConversationPersonaTarget: (...args: unknown[]) => mockUpdateConversationPersonaTarget(...args),
       deleteConversation: jest.fn(),
@@ -144,7 +145,6 @@ jest.mock('@/frontend/components/Chat/ChatTargetSelector', () => ({
     onSelectPersona,
     onSelectModel,
     fullScreenPicker,
-    onStartConsult,
   }: {
     selectedPersonaId?: string | null;
     selectedPersonaBehaviorSlotKey?: string | null;
@@ -153,7 +153,6 @@ jest.mock('@/frontend/components/Chat/ChatTargetSelector', () => ({
     onSelectPersona: (id: string, behaviorSlotKey: string) => void;
     onSelectModel?: (modelId: string) => void;
     fullScreenPicker?: boolean;
-    onStartConsult?: (payload: { participants: unknown[] }) => Promise<void>;
   }) => (
     <div
       data-testid="target-selector"
@@ -167,7 +166,6 @@ jest.mock('@/frontend/components/Chat/ChatTargetSelector', () => ({
       {onSelectModel && (
         <button type="button" onClick={() => onSelectModel('model-gpt5')}>Choose GPT-5 Model</button>
       )}
-      <button hidden type="button" data-testid="ask-guest" onClick={() => { onStartConsult?.({ participants: [{ name: 'Guest', modelId: 'model-gpt5' }] }).catch(mockAskRefused); }} />
     </div>
   ),
 }));
@@ -193,9 +191,10 @@ jest.mock('@/frontend/components/Chat/ChatHistory', () => ({
 }));
 jest.mock('@/frontend/components/Chat/ChatMessages', () => ({
   __esModule: true,
-  default: ({ messages, onToggleDisabled, pendingQuestion, pendingElicitation, pendingToolCalls, onApproveToolCall, onAnswerQuestion, onDeclineQuestion, onSubmitElicitation, onCancelElicitation }: {
+  default: ({ messages, onToggleDisabled, onSplitConversation, pendingQuestion, pendingElicitation, pendingToolCalls, onApproveToolCall, onAnswerQuestion, onDeclineQuestion, onSubmitElicitation, onCancelElicitation }: {
     messages?: unknown[];
-    onToggleDisabled: (id: string) => void;
+    onToggleDisabled?: (id: string) => void;
+    onSplitConversation: (id: string) => void;
     pendingToolCalls?: Array<{ id: string; function: { name: string } }> | null;
     onApproveToolCall?: (id: string) => void;
     pendingQuestion?: PendingQuestion | null;
@@ -209,8 +208,9 @@ jest.mock('@/frontend/components/Chat/ChatMessages', () => ({
       <div data-testid="rendered-message-count">{messages?.length ?? 0}</div>
       <div data-testid="last-message-text">{String((messages?.at(-1) as { content?: unknown } | undefined)?.content ?? '')}</div>
       {(messages as Array<{ id: string; content?: unknown; disabled?: boolean }> | undefined)?.map((message) => (
-        <button hidden key={message.id} type="button" data-testid={message.disabled ? 'disabled-message' : 'usual-message'} onClick={() => onToggleDisabled(message.id)}>{String(message.content)}</button>
+        <button hidden key={message.id} type="button" data-testid={message.disabled ? 'disabled-message' : 'usual-message'} disabled={!onToggleDisabled} onClick={() => onToggleDisabled?.(message.id)}>{String(message.content)}</button>
       ))}
+      <button hidden type="button" data-testid="split-at-last" onClick={() => onSplitConversation((messages!.at(-1) as { id: string }).id)} />
       {pendingToolCalls?.length ? <div data-testid="approval-card">{pendingToolCalls.map((call) => call.function.name).join(',')}</div> : null}
       {pendingToolCalls?.map((call) => (
         <button key={call.id} type="button" onClick={() => onApproveToolCall?.(call.id)}>{`Approve ${call.function.name}`}</button>
@@ -985,243 +985,79 @@ describe('Talk conversation Agent switch terminology', () => {
       } finally { view.unmount(); }
     });
 
-    describe('a disabled message stays disabled and is named when guests are asked', () => {
+    describe('a disabled message', () => {
       const SECRET = 'Zebrafalcon is our budget';
       const secret = { id: 'message-secret', role: 'user', content: SECRET, timestamp: 1 };
       const chatWith = (...messages: unknown[]) => ({ ...detailedConversation, messages });
       const usual = detailedConversation.messages[0];
       const marked = () => screen.queryAllByTestId('disabled-message').map((row) => row.textContent);
       const press = (words: string) => act(async () => { fireEvent.click(screen.getByText(words, { selector: 'button' })); });
-      let asked: jest.SpyInstance;
-      /** The ids the guests' request names as left out. */
-      const leftOut = async () => {
-        asked.mockClear();
-        await act(async () => { fireEvent.click(screen.getByTestId('ask-guest')); });
-        expect(asked).toHaveBeenCalledTimes(1);
-        return asked.mock.calls[0][0].leftOutMessageIds;
-      };
       const start = async (read = chatWith(secret, usual)) => {
         mockGetConversation.mockResolvedValue(read);
         const view = await show(String((read.messages.at(-1) as { content: string }).content));
         await waitFor(() => expect(screen.getByText(SECRET, { selector: 'button' })).toBeInTheDocument());
         return view;
       };
-      beforeEach(() => { asked = jest.spyOn(meetingsService, 'startConsult').mockResolvedValue({} as never); });
-      afterEach(() => { asked.mockRestore(); });
 
-      it('names nothing when nothing is disabled, and only what still is', async () => {
-        const view = await start();
-        try {
-          expect(await leftOut()).toBeUndefined();
-          await press(SECRET);
-          expect(await leftOut()).toEqual(['message-secret']);
-          await press(SECRET);
-          expect(await leftOut()).toBeUndefined();
-        } finally { view.unmount(); }
-      });
-
-      it('after the chat was read again, also when it was disabled while that read was under way', async () => {
+      it('is saved with the chat, so the chat itself says it at the next read', async () => {
         const view = await start();
         try {
           await press(SECRET);
-          await moveOn();
+          expect(mockSetMessagesDisabled).toHaveBeenLastCalledWith('conversation-current', ['message-secret'], true);
           expect(marked()).toEqual([SECRET]);
 
-          const read = held();
-          mockGetConversation.mockReturnValueOnce(read.promise);
-          await moveOn();
-          await press('Help me plan it');
-          await read.answer(chatWith(secret, usual));
-          expect(marked()).toEqual([SECRET, 'Help me plan it']);
-          expect(await leftOut()).toEqual(['message-secret', 'message-user']);
-        } finally { view.unmount(); }
-      });
-
-      it('when the same message comes back under another id', async () => {
-        const view = await start();
-        try {
-          await press(SECRET);
-          mockGetConversation.mockResolvedValue(chatWith({ ...secret, id: 'made-up-again' }, usual));
+          mockGetConversation.mockResolvedValue(chatWith({ ...secret, disabled: true }, usual));
           await moveOn();
           expect(marked()).toEqual([SECRET]);
-          expect(await leftOut()).toEqual(['made-up-again']);
-
           await press(SECRET);
-          mockGetConversation.mockResolvedValue(chatWith({ ...secret, id: 'and-once-more' }, usual));
-          await moveOn();
+          expect(mockSetMessagesDisabled).toHaveBeenLastCalledWith('conversation-current', ['message-secret'], false);
           expect(marked()).toEqual([]);
-          expect(await leftOut()).toBeUndefined();
         } finally { view.unmount(); }
       });
 
-      it('but a message that is gone from the chat is not named', async () => {
+      it('looks as before, with the reason, when that could not be saved', async () => {
+        mockSetMessagesDisabled.mockRejectedValueOnce(new TypeError('Failed to fetch'));
         const view = await start();
         try {
           await press(SECRET);
-          mockGetConversation.mockResolvedValue(chatWith(usual));
-          await moveOn();
           expect(marked()).toEqual([]);
-          expect(await leftOut()).toBeUndefined();
+          expect(screen.getByText(translate('en', 'chat.page.disableSaveFailed'))).toBeInTheDocument();
         } finally { view.unmount(); }
       });
 
-      it('with the steps the page draws on it, which only have tool calls', async () => {
-        const calls = (id: string, name: string) => ({ id, role: 'assistant', content: '', timestamp: 2, tool_calls: [{ id: `call-${id}`, type: 'function', function: { name, arguments: '{}' } }] });
-        const view = await start(chatWith(usual, { ...secret, role: 'assistant' }, calls('step-1', 'open_payroll'), calls('step-2', 'read_file'),
-          { ...usual, id: 'next-question', content: 'And now?' }, calls('step-3', 'search'), usual));
+      it('takes the steps with it whose tool calls stand on its row', async () => {
+        const calls = (id: string) => ({ id, role: 'assistant', content: '', timestamp: 2, tool_calls: [{ id: `call-${id}`, type: 'function', function: { name: id, arguments: '{}' } }] });
+        const view = await start(chatWith(usual, { ...secret, role: 'assistant' }, calls('step-1'), calls('step-2'),
+          { ...usual, id: 'next-question', content: 'And now?' }, calls('step-3'), { ...usual, id: 'last' }));
         try {
           await press(SECRET);
-          expect(marked()).toEqual([SECRET]);
-          expect(await leftOut()).toEqual(['message-secret', 'step-1', 'step-2']);
-
-          await press(SECRET);
-          expect(await leftOut()).toBeUndefined();
-
-          // With many steps the page draws only the newest messages: a later step is then the row with everybody's tools.
-          const steps = Array.from({ length: 30 }, (_, index) => `step-${index + 1}`);
-          mockGetConversation.mockResolvedValue(chatWith(usual, { ...secret, role: 'assistant' }, ...steps.flatMap((id) => [
-            calls(id, `tool_${id}`), { id: `result-${id}`, role: 'tool', tool_call_id: `call-${id}`, content: 'ok', timestamp: 2 },
-          ])));
-          await moveOn();
-          const rows = screen.getAllByTestId('usual-message');
-          expect(rows).toHaveLength(62);
-          await act(async () => { fireEvent.click(rows[10]); });
-          expect(marked()).toEqual(['']);
-          const ids = await leftOut();
-          expect(ids).toHaveLength(31);
-          expect(new Set(ids)).toEqual(new Set(['message-secret', ...steps]));
+          expect(mockSetMessagesDisabled).toHaveBeenLastCalledWith('conversation-current', ['message-secret', 'step-1', 'step-2'], true);
         } finally { view.unmount(); }
       });
 
-      it('also while the debugger has replaced the messages and the label is gone', async () => {
-        const view = await start();
+      it('stays disabled in a copy of the chat that is sent for the first time', async () => {
+        const view = await start(chatWith({ ...secret, disabled: true }, usual));
         try {
           mockSubscribeToEvents.mockImplementation((_id: string, stream: EventStreamHandlers) => {
             queueMicrotask(() => stream.onOpen?.());
             return { close: jest.fn() };
           });
           jest.mocked(flowService.getFlow).mockResolvedValueOnce({ id: 'flow-research', name: 'Research Agent', nodes: [], edges: [] });
-          await press(SECRET);
-          mockStartCompletion.mockResolvedValue({
-            id: 'paused', status: 'paused_debug', conversation_id: 'conversation-current', choices: [],
-            debugState: { conversationId: 'conversation-current', messages: [secret, usual, { ...usual, id: 'message-paused', content: 'Paused here' }], updatedAt: 9 },
-          });
-          fireEvent.change(screen.getByLabelText('Composer draft'), { target: { value: 'Step by step' } });
-          await act(async () => { fireEvent.click(screen.getByTestId('send-draft')); });
-          await screen.findByText('Paused here', { selector: 'button' });
-          expect(marked()).toEqual([]);
-          expect(await leftOut()).toEqual(['message-secret']);
-        } finally { view.unmount(); }
-      });
-
-      it('when a new message pushes it out of the newest 200', async () => {
-        const many = Array.from({ length: 200 }, (_, index) => ({ ...usual, id: `line-${index}`, content: `Line ${index}`, timestamp: 2 + index }));
-        const cut = (messages: unknown[]) => ({ ...chatWith(...messages), transcriptWindow: { truncated: true, loadedCount: 200, totalCount: 300, source: 'durable-log' } });
-        const view = await start(cut([secret, ...many.slice(0, 199)]));
-        try {
-          await press(SECRET);
-          mockGetConversation.mockResolvedValue(cut(many));
-          await moveOn();
+          mockStartCompletion.mockReturnValue(held().promise);
+          await act(async () => { fireEvent.click(screen.getByTestId('split-at-last')); });
           expect(marked()).toEqual([SECRET]);
-          expect(screen.getAllByTestId('usual-message')).toHaveLength(200);
-          expect(await leftOut()).toEqual(['message-secret']);
-
-          // A newer message with the same words does not take its place: the old one is still in the saved chat.
-          mockGetConversation.mockResolvedValue(cut([...many.slice(1), { ...secret, id: 'message-same-words', timestamp: 500 }]));
-          await moveOn();
-          expect(await leftOut()).toEqual(['message-secret', 'message-same-words']);
-        } finally { view.unmount(); }
-      });
-
-      it('when it is older than the newest messages a read brings', async () => {
-        const view = await start();
-        try {
-          await press(SECRET);
-          mockGetConversation.mockResolvedValue({ ...chatWith(usual), transcriptWindow: { truncated: true, loadedCount: 1, totalCount: 2, source: 'durable-log' } });
-          await moveOn();
-          await moveOn();
-          expect(marked()).toEqual([SECRET]);
-          expect(await leftOut()).toEqual(['message-secret']);
-        } finally { view.unmount(); }
-      });
-
-      it('after a read that failed', async () => {
-        const view = await start();
-        try {
-          await press(SECRET);
-          mockGetConversation.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-          await moveOn();
-          expect(screen.queryByTestId('last-message-text')).not.toBeInTheDocument();
-          asked.mockClear();
-          mockAskRefused.mockClear();
-          await act(async () => { fireEvent.click(screen.getByTestId('ask-guest')); });
-          expect(asked).not.toHaveBeenCalled();
-          expect(mockAskRefused).toHaveBeenCalledWith(new Error(translate('en', 'chat.consult.chatNotLoaded')));
-
-          await moveOn();
-          expect(marked()).toEqual([SECRET]);
-          expect(await leftOut()).toEqual(['message-secret']);
-        } finally { view.unmount(); }
-      });
-
-      it('after the person looked at another chat, whose own messages are not touched', async () => {
-        const view = await start();
-        try {
-          await press(SECRET);
-          mockGetConversation.mockImplementation(async (id: string) => (id === 'conversation-other'
-            ? { ...other, messages: [{ ...secret, id: 'message-same-words' }] } : chatWith(secret, usual)));
-          await open('conversation-other');
-          expect(screen.getByText(SECRET, { selector: 'button' })).toBeInTheDocument();
-          expect(marked()).toEqual([]);
-          expect(await leftOut()).toBeUndefined();
-          await open('conversation-current');
-          expect(marked()).toEqual([SECRET]);
-          expect(await leftOut()).toEqual(['message-secret']);
-        } finally { view.unmount(); }
-      });
-
-      it('a message just sent and an answer just streamed, through the end of the run', async () => {
-        const view = await start();
-        try {
-          mockSubscribeToEvents.mockImplementation((_id: string, stream: EventStreamHandlers) => {
-            queueMicrotask(() => stream.onOpen?.());
-            return { close: jest.fn() };
-          });
-          jest.mocked(flowService.getFlow).mockResolvedValueOnce({ id: 'flow-research', name: 'Research Agent', nodes: [], edges: [] });
-          const run = held();
-          mockStartCompletion.mockReturnValue(run.promise);
-          fireEvent.change(screen.getByLabelText('Composer draft'), { target: { value: 'My salary is secret' } });
+          fireEvent.change(screen.getByLabelText('Composer draft'), { target: { value: 'Go on' } });
           await act(async () => { fireEvent.click(screen.getByTestId('send-draft')); });
           await waitFor(() => expect(mockStartCompletion).toHaveBeenCalled());
-          const sent = mockStartCompletion.mock.calls[0][0].messages.at(-1);
-          expect(sent.content).toBe('My salary is secret');
-          const handlers = mockSubscribeToEvents.mock.calls.at(-1)![1] as EventStreamHandlers;
-          act(() => handlers.onEvent({
-            type: 'model:delta', conversationId: 'conversation-current', messageId: 'answer-1', seq: 1, timestamp: 3, delta: 'So it is 5000',
-          } as never));
-          await screen.findByText('So it is 5000', { selector: 'button' });
-          await press('My salary is secret');
-          await press('So it is 5000');
-          // The run writes the finished answer once more under the same id.
-          act(() => handlers.onEvent({
-            type: 'message', conversationId: 'conversation-current', seq: 2, timestamp: 4,
-            message: { id: 'answer-1', role: 'assistant', content: 'So it is 5000', timestamp: 3 },
-          } as never));
-          expect(marked()).toEqual(['My salary is secret', 'So it is 5000']);
+          expect(mockStartCompletion.mock.calls[0][0].messages.map(({ content, disabled }: { content: string; disabled?: boolean }) => [content, disabled]))
+            .toEqual([[SECRET, true], ['Help me plan it', undefined], ['Go on', undefined]]);
+        } finally { view.unmount(); }
+      });
 
-          mockGetConversation.mockResolvedValue(chatWith(secret, usual,
-            { id: sent.id, role: 'user', content: 'My salary is secret', timestamp: 2 },
-            { id: 'answer-1', role: 'assistant', content: 'So it is 5000', timestamp: 3 }));
-          // The reply puts back the messages as they were sent; the read after it is still under way.
-          const read = held();
-          mockGetConversation.mockReturnValueOnce(read.promise);
-          await run.answer({ id: 'done', status: 'completed', conversation_id: 'conversation-current', choices: [] });
-          expect(marked()).toContain('My salary is secret');
-          expect(await leftOut()).toContain(sent.id);
-          await read.answer(await mockGetConversation());
-          await moveOn();
-          expect(marked()).toEqual(['My salary is secret', 'So it is 5000']);
-          expect(await leftOut()).toEqual([sent.id, 'answer-1']);
+      it('cannot be made in a chat of an agent with memory, which looks after its chats itself', async () => {
+        const view = await start({ ...chatWith(secret, usual), personaId: 'persona-ada' } as never);
+        try {
+          expect(screen.getByText(SECRET, { selector: 'button' })).toBeDisabled();
         } finally { view.unmount(); }
       });
     });

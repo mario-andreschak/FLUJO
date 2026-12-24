@@ -1,6 +1,6 @@
 import type { FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { MeetingEvent, MeetingRecord } from '@/shared/types/meeting';
+import type { CreateMeetingParticipantInput, MeetingEvent, MeetingRecord } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
@@ -18,6 +18,7 @@ import { withMeetingControlLock } from '@/backend/services/meetings/controlLock'
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
 import { getQuickChatModelId } from '@/utils/shared/quickChat';
+import { anotherAIFor } from './anotherAI';
 import { MeetingActionError } from './meetingAccess';
 import { textFromMessage } from './remoteAndModelParticipants';
 
@@ -29,6 +30,8 @@ export interface ConsultOriginContext {
   hostFlowId?: string;
   hostModelId?: string;
   isPersonaChat: boolean;
+  /** The AI FLUJO picks when nobody is named. */
+  anotherAI: () => Promise<CreateMeetingParticipantInput>;
 }
 
 const DEFAULT_CONTEXT_TOKENS = 200_000;
@@ -128,6 +131,7 @@ export async function buildConsultPromptFromConversation(
     ...(state.flowId && !quickModelId ? { hostFlowId: state.flowId } : {}),
     ...(quickModelId ? { hostModelId: quickModelId } : {}),
     isPersonaChat: isPersonaOwnedConversationState(state),
+    anotherAI: () => anotherAIFor(state),
   };
 }
 
@@ -223,8 +227,8 @@ function chatEntryOf(meeting: MeetingRecord, event: MeetingEvent): PassiveChatAg
     return {
       id: `consult-${event.eventId}`,
       senderConversationId: event.leadConversationId ?? `meeting-${meeting.id}`,
-      senderName: 'Ultrateam',
-      content: `[Ultrateam result]\n${event.summary}`,
+      senderName: 'AI team',
+      content: `[AI team result]\n${event.summary}`,
       kind: 'completion',
     };
   }

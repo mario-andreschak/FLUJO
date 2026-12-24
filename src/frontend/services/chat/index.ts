@@ -468,6 +468,15 @@ class ChatService {
     return parse<ConversationListItem>(response);
   }
 
+  /** PATCH /v1/chat/conversations/{id}/disabled-messages — save which messages no AI gets. */
+  async setMessagesDisabled(id: string, messageIds: string[], disabled: boolean): Promise<void> {
+    await parse(await fetch(`${BASE}/${encodeURIComponent(id)}/disabled-messages`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messageIds, disabled }),
+    }));
+  }
+
   /** PATCH /v1/chat/conversations/{id} — update Quick Chat model and/or generation overrides. */
   async updateConversationQuickChatConfig(
     id: string,

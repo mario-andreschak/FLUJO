@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { FlowRunInput, FlowRunResult } from '@/backend/execution/flow/runFlow';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { Model } from '@/shared/types/model';
 import type { StorageKey } from '@/shared/types/storage';
 
 const beforeSave = jest.fn<void, [string]>();
@@ -31,7 +32,8 @@ jest.mock('@/backend/execution/flow/persistConversationState', () => ({
 
 import { NextRequest } from 'next/server';
 import { POST as consultRoute } from '@/app/v1/meetings/consult/route';
-import { POST as createRoute } from '@/app/v1/meetings/route';
+import { GET as listRoute, POST as createRoute } from '@/app/v1/meetings/route';
+import { PATCH as changeRoute } from '@/app/v1/meetings/[meetingId]/route';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -41,7 +43,9 @@ import { clearSteeringInbox, peekSteeringMessages } from '@/backend/execution/fl
 import { meetingEngine } from '@/backend/execution/meeting';
 import { buildConsultPromptFromConversation, mirrorAnswersToOriginChat } from '@/backend/execution/meeting/chatConsult';
 import { MeetingEngine } from '@/backend/execution/meeting/MeetingEngine';
+import { bestOtherModel } from '@/backend/execution/meeting/anotherAI';
 import { flowService } from '@/backend/services/flow';
+import { modelService } from '@/backend/services/model';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
 
 const CHAT = 'chat-origin';
@@ -86,6 +90,10 @@ async function answersThatAreDue(): Promise<string> {
   await saveChat(messages, rest);
   await saveMeeting(due);
   return id;
+}
+
+async function waitForEnd(id: string): Promise<void> {
+  while ((await getMeeting(id))!.status !== 'completed') await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
 beforeEach(async () => {
@@ -166,6 +174,67 @@ it('a second opinion with an id that is taken answers 409 and leaves the first o
   expect(again.status).toBe(409);
   expect(await again.json()).toEqual({ error: 'Meeting already exists: mine' });
   expect((await getMeeting('mine'))!.origin!.ask).toBe('First?');
+});
+
+describe('another AI, when nobody is named', () => {
+  const ai = (id: string, over: Partial<Model> = {}) => ({ id, name: id, provider: 'openai', adapter: 'openai', ApiKey: '', ...over }) as Model;
+  const claude = ai('claude', { name: 'claude-opus-5-5', provider: 'anthropic', adapter: 'anthropic' });
+  const mini = ai('mini', { name: 'gpt-6-mini', favorite: false });
+  const gpt = ai('gpt', { name: 'gpt-6', contextWindow: 400_000 });
+  const sonnet = ai('sonnet', { name: 'claude-sonnet-5', provider: 'anthropic', adapter: 'anthropic', contextWindow: 1_000_000 });
+  const far = ai('far', { name: 'model-Big', provider: 'fleet', adapter: 'fleet', favorite: true });
+
+  it.each<[string, Model[], string | undefined, string | undefined]>([
+    ['one of another company before one that reads more', [claude, sonnet, gpt], 'claude', 'gpt'],
+    ['a favourite before everything else here', [claude, gpt, { ...sonnet, favorite: true }], 'claude', 'sonnet'],
+    ['no small one while there is another', [claude, mini, sonnet], 'claude', 'sonnet'],
+    ['a small one rather than nobody', [claude, mini], 'claude', 'mini'],
+    ['one here before a favourite on a machine that may be off', [claude, far, mini], 'claude', 'mini'],
+    ['never the same model over another access', [claude, ai('again', { name: 'claude-opus-5-5' })], 'claude', undefined],
+    ['never one that cannot use tools, unless it is another program', [claude, ai('text', { supportsTools: false })], 'claude', undefined],
+    ['the first of a fallback list counts as the one that answers', [ai('list', { fallbackPolicy: { modelIds: ['gpt'] } } as never), gpt, claude], 'list', 'claude'],
+    ['somebody, when nobody has answered yet', [gpt], undefined, 'gpt'],
+  ])('is %s', (_what, models, answering, expected) => {
+    expect(bestOtherModel(models, answering)?.id).toBe(expected);
+  });
+
+  const addModel = (id: string, name: string, provider: 'openai' | 'anthropic') => modelService.addModel({
+    id, name, displayName: `The ${id}`, provider, adapter: provider, baseUrl: 'http://127.0.0.1:9/v1', ApiKey: 'test-key',
+  });
+  const chatOfTheClaude = () => saveChat([{ id: 'first' }, { id: 'answer', role: 'assistant', processNodeId: 'think' }], { flowSnapshot: {
+    id: 'flow-one', name: 'flow-one', edges: [],
+    nodes: [{ id: 'think', type: 'process', position: { x: 0, y: 0 }, data: { type: 'process', label: 'Think', properties: { boundModel: 'claude' } } }],
+  } });
+
+  it('is the one that did not write the last answer in this chat', async () => {
+    await addModel('claude', 'claude-opus-5-5', 'anthropic');
+    await chatOfTheClaude();
+    await expect(meetingEngine.createConsult({ conversationId: CHAT, autoStart: false })).rejects.toMatchObject({ status: 409, code: 'no_other_ai' });
+    await addModel('gpt', 'gpt-6', 'openai');
+    const { participants } = await meetingEngine.createConsult({ conversationId: CHAT, autoStart: false });
+    expect(participants.map(({ name, modelId }) => ({ name, modelId }))).toEqual([{ name: 'The gpt', modelId: 'gpt' }]);
+  });
+});
+
+it('a second opinion put away stays away until it is asked again, and reading the list writes nothing', async () => {
+  await saveChat([{ id: 'first' }]);
+  const { id } = await meetingEngine.createConsult({ conversationId: CHAT, autoStart: false, participants: [{ name: 'One', flowId: 'flow-one' }] });
+  await meetingEngine.runToCompletion(id);
+  const change = (body: unknown, meetingId = id) => changeRoute(
+    new NextRequest(`http://localhost:4200/v1/meetings/${meetingId}`, { method: 'PATCH', headers: { host: 'localhost:4200', 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ meetingId }) },
+  );
+  expect((await change({})).status).toBe(400);
+  expect((await change({ putAway: true }, 'meeting_nobody')).status).toBe(404);
+  expect((await change({ putAway: true })).status).toBe(200);
+  const before = await getMeeting(id);
+  const listed = await (await listRoute(new NextRequest(`http://localhost:4200/v1/meetings?originConversationId=${CHAT}`, { headers: { host: 'localhost:4200' } }))).json();
+  expect(listed).toMatchObject([{ id, status: 'completed', origin: { putAway: true } }]);
+  expect(await getMeeting(id)).toEqual(before);
+
+  await meetingEngine.resume(id, 'And the cost?');
+  await waitForEnd(id);
+  expect((await getMeeting(id))!.origin).not.toHaveProperty('putAway');
 });
 
 describe('the answers', () => {

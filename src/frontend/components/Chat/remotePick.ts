@@ -45,11 +45,13 @@ export function fleetPick(
   };
 }
 
-export function a2aPick(peer: Pick<A2APeerView, 'id' | 'name' | 'card'>, skillId?: string): RemotePick {
+/** An outside agent as a whole, which finds out itself what is wanted, or only the one skill of it that was picked. */
+export function a2aPick(peer: Pick<A2APeerView, 'id' | 'name' | 'card' | 'localModelId'>, skillId?: string): RemotePick {
+  if (!skillId && peer.localModelId) return { key: modelPickKey(peer.localModelId), name: peer.name, input: { modelId: peer.localModelId } };
   const skill = peer.card.skills.find((candidate) => candidate.id === skillId);
   return {
     key: `a2a:${peer.id}:${skillId ?? ''}`,
-    name: skill && peer.card.skills.length > 1 ? `${peer.name} · ${skill.name}` : peer.name,
+    name: skill ? `${peer.name} · ${skill.name}` : peer.name,
     input: { a2a: { peerId: peer.id, peerName: peer.name, ...(skillId ? { skillId } : {}) } },
   };
 }

@@ -51,6 +51,8 @@ export interface MeetingChatOrigin {
   conversationId: string;
   upToMessageId?: string;
   ask?: string;
+  /** The person put the finished second opinion away, so the chat no longer shows its line. */
+  putAway?: true;
 }
 
 export type MeetingMode = 'meeting' | 'consult';

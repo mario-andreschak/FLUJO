@@ -6,14 +6,13 @@ import {
   Alert,
   Box,
   Button,
-  Checkbox,
+  ButtonGroup,
   Chip,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   List,
   ListItemButton,
   ListItemText,
@@ -21,12 +20,11 @@ import {
   Tab,
   Tabs,
   TextField,
-  ToggleButton,
-  ToggleButtonGroup,
   Tooltip,
   Typography,
 } from '@mui/material';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
+import ArrowDropDownRoundedIcon from '@mui/icons-material/ArrowDropDownRounded';
 import BoltIcon from '@mui/icons-material/Bolt';
 import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
@@ -43,22 +41,22 @@ import type { Persona, PersonaComposition } from '@/shared/types/enduringAgent';
 import type { FleetProblem, FleetUseResult } from '@/shared/types/fleet';
 import type { CreateMeetingParticipantInput } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
-import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import type { CardGroup } from '@/utils/shared/cardGrouping';
 import { useChatModels } from './hooks/useChatModels';
 import { useKeyedState } from './hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
 import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
-import { SMALL_TEAM } from '@/frontend/components/Meetings/smallTeam';
+import { a2aService } from '@/frontend/services/a2a';
+import { MeetingRequestError } from '@/frontend/services/meetings';
 import { personasService } from '@/frontend/services/personas';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { BIG_TUTORIAL_EVENT, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 
 export interface StartConsultPayload {
   ask?: string;
-  participants: CreateMeetingParticipantInput[];
-  ultrateam?: UltrateamStartRequest;
+  /** Left out, FLUJO asks the best AI beside the one that answers in the chat. */
+  participants?: CreateMeetingParticipantInput[];
 }
 
 interface ChatTargetSelectorProps {
@@ -70,7 +68,7 @@ interface ChatTargetSelectorProps {
   onSelectFlow: (flowId: string) => void;
   onSelectPersona: (personaId: string, behaviorSlotKey: string) => void;
   onSelectModel?: (modelId: string) => void;
-  /** Enables "Second opinion (1 round)" consult mode on an active Talk conversation. */
+  /** Shows "Ask another AI"; given while there is a saved chat to ask about. */
   onStartConsult?: (payload: StartConsultPayload) => void | Promise<void>;
   onPersonaNamesLoaded?: (names: Record<string, string>) => void;
   disabled?: boolean;
@@ -123,9 +121,8 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
   const [pickerMode, setPickerMode] = useState<'switch' | 'consult'>('switch');
   const [consultGuests, setConsultGuests] = useState<DraftConsultGuest[]>([]);
   const [consultAsk, setConsultAsk] = useState('');
-  const [includeTeam, setIncludeTeam] = useState(false);
-  const [teamGoal, setTeamGoal] = useState('');
   const [consultSubmitting, setConsultSubmitting] = useState(false);
+  const [noOtherAI, setNoOtherAI] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [fleetProblem, setFleetProblem] = useState<FleetProblem | null>(null);
   const [pendingRemoteKey, setPendingRemoteKey] = useState<string | null>(null);
@@ -148,7 +145,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
   const [externalAgentSearch, setExternalAgentSearch] = useState<string | undefined>();
   const [modelsVisit, setModelsVisit] = useState(0);
 
-  const isConsultMode = Boolean(onStartConsult) && (Boolean(selectedPersonaId) || pickerMode === 'consult');
+  const isConsultMode = Boolean(onStartConsult) && pickerMode === 'consult';
   const canPickModels = Boolean(onSelectModel) || isConsultMode;
   const canPickRemote = Boolean(onSelectModel) || isConsultMode;
   const tab =
@@ -258,16 +255,15 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     if (next === 'models') setModelsVisit((visit) => visit + 1);
   };
 
-  const openPicker = (mode: 'switch' | 'consult' = 'switch') => {
+  const openPicker = (mode: 'switch' | 'consult') => {
     setCandidatePersona(null);
     setActionError(null);
     setFleetProblem(null);
-    setPickerMode(selectedPersonaId ? 'consult' : mode);
+    setNoOtherAI(false);
+    setPickerMode(mode);
     if (mode === 'consult') {
       setConsultGuests([]);
       setConsultAsk('');
-      setIncludeTeam(false);
-      setTeamGoal('');
     }
     showTab(isQuickChat && canPickModels ? 'models' : 'agents');
     setExternalAgentSearch(undefined);
@@ -341,12 +337,24 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     ...pickRequest(pick.input),
   }));
 
-  const chooseA2A = (pick: RemotePick, peer: A2APeerView) => {
+  const chooseA2A = async (pick: RemotePick, peer: A2APeerView) => {
     if (isConsultMode) {
       inviteRemote(pick);
       return;
     }
-    if (peer.localModelId) chooseModel(peer.localModelId);
+    if (pendingRemoteKey) return;
+    const visit = pickerVisit.current;
+    setActionError(null);
+    setPendingRemoteKey(pick.key);
+    try {
+      // Checking an agent brings back its AI here when somebody deleted that one.
+      const { localModelId } = peer.localModelId ? peer : await a2aService.refreshPeer(peer.id);
+      if (visit === pickerVisit.current && localModelId) chooseModel(localModelId);
+    } catch (cause) {
+      if (visit === pickerVisit.current) setActionError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      if (visit === pickerVisit.current) setPendingRemoteKey(null);
+    }
   };
 
   const chooseFleet = async (pick: RemotePick) => {
@@ -372,30 +380,17 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     else setFleetProblem(result.problem);
   };
 
-  const handleSubmitConsult = async () => {
-    if (!onStartConsult || consultGuests.length === 0 || consultSubmitting) return;
+  const startConsult = async (payload: StartConsultPayload) => {
+    if (!onStartConsult || consultSubmitting) return;
     setConsultSubmitting(true);
     setActionError(null);
     try {
-      const effectiveGoal =
-        teamGoal.trim()
-        || consultAsk.trim()
-        || t('chat.consult.defaultTeamGoal');
-      await onStartConsult({
-        ...(consultAsk.trim() ? { ask: consultAsk.trim() } : {}),
-        participants: consultGuests.map((g) => g.input),
-        ...(includeTeam
-          ? {
-              ultrateam: {
-                goal: effectiveGoal,
-                members: [...SMALL_TEAM],
-              },
-            }
-          : {}),
-      });
+      await onStartConsult(payload);
       closePicker();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      if (!open) openPicker('consult');
+      if (err instanceof MeetingRequestError && err.code === 'no_other_ai') setNoOtherAI(true);
+      else setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setConsultSubmitting(false);
     }
@@ -439,15 +434,14 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
         ? `${personaLabel} · ${behaviorLabel}`
         : personaLabel;
       return (
-        <Tooltip title={onStartConsult ? t('chat.target.modeConsult') : t('chat.target.locked')}>
+        <Tooltip title={t('chat.target.locked')}>
           <Box component="span" sx={{ display: 'inline-flex', minWidth: 0, maxWidth: '100%' }}>
             <Button
               variant="outlined"
               size={compact ? 'small' : 'medium'}
               startIcon={<PersonOutlineRoundedIcon />}
-              endIcon={onStartConsult ? <ForumOutlinedIcon fontSize="small" /> : <LockOutlinedIcon fontSize="small" />}
-              disabled={disabled || !onStartConsult}
-              onClick={() => openPicker('consult')}
+              endIcon={<LockOutlinedIcon fontSize="small" />}
+              disabled
               sx={{ textTransform: 'none', maxWidth: '100%', minWidth: 0 }}
             >
               <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -460,62 +454,62 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     }
 
     return (
-      <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
-        <Tooltip title={chooseTargetLabel}>
-          <span>
-            <Button
-              data-tour="chat-flow-picker-button"
-              variant="outlined"
-              size={compact ? 'small' : 'medium'}
-              startIcon={isQuickChat ? <BoltIcon /> : <AccountTreeOutlinedIcon />}
-              disabled={disabled}
-              onClick={() => openPicker('switch')}
-              sx={{
-                textTransform: 'none',
-                maxWidth: '100%',
-                minWidth: 0,
-                ...(compact && { minHeight: 36, px: 1.25 }),
-              }}
-            >
-              <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {isQuickChat
-                  ? (selectedModelLabel || t('chat.page.quickChat'))
-                  : selectedFlowId
-                    ? selectedFlowName || t('chat.selector.title')
-                    : chooseTargetLabel}
-              </Box>
-            </Button>
-          </span>
-        </Tooltip>
-        {onStartConsult && (
-          <Tooltip title={t('chat.target.modeConsult')}>
-            <span>
-              <Button
-                data-testid="chat-second-opinion-button"
-                variant="outlined"
-                color="secondary"
-                size={compact ? 'small' : 'medium'}
-                startIcon={<ForumOutlinedIcon fontSize="small" />}
-                disabled={disabled}
-                onClick={() => openPicker('consult')}
-                sx={{
-                  textTransform: 'none',
-                  whiteSpace: 'nowrap',
-                  ...(compact && { minHeight: 36, px: 1.1 }),
-                }}
-              >
-                {t('chat.target.secondOpinionBtn')}
-              </Button>
-            </span>
-          </Tooltip>
-        )}
-      </Stack>
+      <Tooltip title={chooseTargetLabel}>
+        <Box component="span" sx={{ display: 'inline-flex', minWidth: 0, maxWidth: '100%' }}>
+          <Button
+            data-tour="chat-flow-picker-button"
+            variant="outlined"
+            size={compact ? 'small' : 'medium'}
+            startIcon={isQuickChat ? <BoltIcon /> : <AccountTreeOutlinedIcon />}
+            disabled={disabled}
+            onClick={() => openPicker('switch')}
+            sx={{
+              textTransform: 'none',
+              maxWidth: '100%',
+              minWidth: 0,
+              ...(compact && { minHeight: 36, px: 1.25 }),
+            }}
+          >
+            <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {isQuickChat
+                ? (selectedModelLabel || t('chat.page.quickChat'))
+                : selectedFlowId
+                  ? selectedFlowName || t('chat.selector.title')
+                  : chooseTargetLabel}
+            </Box>
+          </Button>
+        </Box>
+      </Tooltip>
     );
   };
 
+  const asking = consultSubmitting && !open;
+  const cannotAsk = disabled || asking;
+
   return (
     <Box sx={{ minWidth: 0 }}>
-      {renderMainButton()}
+      <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+        {renderMainButton()}
+        {onStartConsult && (
+          <ButtonGroup variant="text" color="inherit" size={compact ? 'small' : 'medium'} disabled={cannotAsk} aria-label={t('chat.consult.askAnother')} sx={{ flexShrink: 0 }}>
+            <Tooltip describeChild title={cannotAsk ? '' : t('chat.consult.askAnotherHelp')}>
+              <Button
+                data-testid="chat-second-opinion-button"
+                startIcon={asking ? <CircularProgress size={16} color="inherit" /> : <ForumOutlinedIcon fontSize="small" />}
+                onClick={() => { void startConsult({}); }}
+                sx={{ textTransform: 'none', whiteSpace: 'nowrap', ...(compact && { minHeight: 36 }) }}
+              >
+                {t('chat.consult.askAnother')}
+              </Button>
+            </Tooltip>
+            <Tooltip title={cannotAsk ? '' : t('chat.consult.chooseWho')}>
+              <Button aria-label={t('chat.consult.chooseWho')} aria-haspopup="dialog" onClick={() => openPicker('consult')} sx={{ px: 0.25 }}>
+                <ArrowDropDownRoundedIcon />
+              </Button>
+            </Tooltip>
+          </ButtonGroup>
+        )}
+      </Stack>
 
       <Dialog
         open={open}
@@ -525,35 +519,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
         maxWidth="md"
         keepMounted
       >
-        <DialogTitle>
-          <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={1.5}
-            sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between' }}
-          >
-            <Typography variant="h6" component="span">
-              {isConsultMode ? t('chat.target.modeConsult') : chooseTargetLabel}
-            </Typography>
-            {onStartConsult && !selectedPersonaId && (
-              <ToggleButtonGroup
-                size="small"
-                exclusive
-                aria-label={t('chat.target.modeLabel')}
-                value={pickerMode}
-                onChange={(_e, next: 'switch' | 'consult' | null) => {
-                  if (next) setPickerMode(next);
-                }}
-              >
-                <ToggleButton value="switch" sx={{ textTransform: 'none' }}>
-                  {t('chat.target.modeSwitch')}
-                </ToggleButton>
-                <ToggleButton value="consult" sx={{ textTransform: 'none' }}>
-                  {t('chat.target.modeConsult')}
-                </ToggleButton>
-              </ToggleButtonGroup>
-            )}
-          </Stack>
-        </DialogTitle>
+        <DialogTitle>{isConsultMode ? t('chat.consult.chooseWho') : chooseTargetLabel}</DialogTitle>
 
         {isConsultMode && (
           <Box sx={{ px: { xs: 2, sm: 3 }, pb: 1.5 }}>
@@ -561,40 +527,26 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
               <TextField
                 size="small"
                 fullWidth
+                multiline
+                maxRows={8}
                 label={t('chat.consult.askPlaceholder')}
                 value={consultAsk}
                 onChange={(e) => setConsultAsk(e.target.value)}
-                slotProps={{ htmlInput: { maxLength: 12_000 } }}
               />
-              <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 650 }}>
-                  {t('chat.consult.selectedGuests', { count: consultGuests.length })}:
-                </Typography>
-                {consultGuests.map((g) => (
-                  <Chip
-                    key={g.key}
-                    size="small"
-                    color="secondary"
-                    label={g.input.name}
-                    onDelete={() => setConsultGuests((prev) => prev.filter((item) => item.key !== g.key))}
-                  />
-                ))}
-              </Stack>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>
-                <FormControlLabel
-                  control={<Checkbox size="small" checked={includeTeam} onChange={(e) => setIncludeTeam(e.target.checked)} />}
-                  label={<Typography variant="body2">{t('chat.consult.includeTeam')}</Typography>}
-                />
-                {includeTeam && (
-                  <TextField
-                    size="small"
-                    fullWidth
-                    label={t('chat.consult.teamGoalPlaceholder')}
-                    value={teamGoal}
-                    onChange={(e) => setTeamGoal(e.target.value)}
-                  />
-                )}
-              </Stack>
+              {consultGuests.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">{t('chat.consult.nobodyChosen')}</Typography>
+              ) : (
+                <Stack direction="row" spacing={0.75} useFlexGap role="group" aria-label={t('chat.consult.chosen')} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                  {consultGuests.map((g) => (
+                    <Chip
+                      key={g.key}
+                      size="small"
+                      label={g.input.name}
+                      onDelete={() => setConsultGuests((prev) => prev.filter((item) => item.key !== g.key))}
+                    />
+                  ))}
+                </Stack>
+              )}
             </Stack>
           </Box>
         )}
@@ -615,6 +567,15 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
         </Box>
 
         <DialogContent dividers sx={{ p: { xs: 2, sm: 3 } }}>
+          {noOtherAI && (
+            <Alert
+              severity="info"
+              sx={{ mb: 2 }}
+              action={<Button component={Link} href="/models?add=1" size="small" color="inherit" onClick={closePicker}>{t('models.connectAi')}</Button>}
+            >
+              {t('chat.consult.noOtherAI')}
+            </Alert>
+          )}
           {actionError && (
             <Alert severity="error" sx={{ mb: 2 }} onClose={() => setActionError(null)}>
               {t('chat.remote.failed', { error: actionError })}
@@ -623,9 +584,11 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
           {fleetProblem && <Box sx={{ mb: 2 }}><FleetProblemAlert problem={fleetProblem} /></Box>}
           {tab === 'agents' ? (
             <Box>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                {t('chat.selector.dialogHelp')}
-              </Typography>
+              {!isConsultMode && (
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  {t('chat.selector.dialogHelp')}
+                </Typography>
+              )}
               <FlowSelector
                 embedded
                 selectedFlowId={isQuickChat || isConsultMode ? null : selectedFlowId}
@@ -640,15 +603,17 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
               purpose={isConsultMode ? 'guests' : 'lead'}
               pickedKeys={pickedKeys}
               pendingKey={pendingRemoteKey}
-              onPickA2A={chooseA2A}
+              onPickA2A={(pick, peer) => { void chooseA2A(pick, peer); }}
               onPickFleet={(pick) => { void chooseFleet(pick); }}
               disabled={consultSubmitting}
             />
           ) : tab === 'models' ? (
             <Box>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                {t('chat.target.chooseModel')}
-              </Typography>
+              {!isConsultMode && (
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  {t('chat.target.chooseModel')}
+                </Typography>
+              )}
               {models.failed ? (
                 <Alert
                   severity="error"
@@ -799,8 +764,14 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
           {isConsultMode && (
             <Button
               variant="contained"
-              disabled={consultGuests.length === 0 || consultSubmitting}
-              onClick={() => void handleSubmitConsult()}
+              disabled={consultSubmitting}
+              onClick={() => {
+                const ask = consultAsk.trim();
+                void startConsult({
+                  ...(ask ? { ask } : {}),
+                  ...(consultGuests.length > 0 ? { participants: consultGuests.map(({ input }) => input) } : {}),
+                });
+              }}
             >
               {consultSubmitting && <CircularProgress size={14} color="inherit" sx={{ mr: 1 }} />}
               {t('chat.consult.start')}
