@@ -185,6 +185,12 @@ export function checkAddress(link: FleetLinkRecord, address: string, fetcher: ty
   return check;
 }
 
+/** Whether the machine itself answers right now at one of its addresses, however long its other answers take. */
+export async function machineCardAnswers(link: FleetLinkRecord): Promise<boolean> {
+  const checks = await Promise.all(linkAddresses(link).map(address => checkAddress(link, address, fetch)));
+  return checks.some(check => check.state === 'verified');
+}
+
 /** A signed call to `address` did not arrive: it is checked again before the next one goes there. */
 export function noteAddressFailed(machineId: string, address: string, why: string): void {
   const state = shared();
