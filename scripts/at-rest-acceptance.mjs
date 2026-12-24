@@ -83,6 +83,9 @@ async function seedFinishedWork(dataDir, size = 1) {
     schemaVersion: 3, id: 'rolev_rest', roleDefinitionId: 'role_rest', version: 1, name: 'Helper', mission: 'Help.', createdAt: start,
     behaviorSlots: [{ key: 'primary', name: 'Main', flowTemplate: { id: 'flow_rest', name: 'Main', nodes: [], edges: [] } }],
   });
+  save('', 'enduring-agent-directory-sharding-v2', {
+    recordKind: 'EnduringAgentDirectoryShardingMigration', migrationId: 'enduring-agent-directory-sharding-v2', version: 2, status: 'completed', updatedAt: start, entries: {},
+  });
   const records = amount(1_000);
   for (let person = 0; person < amount(200); person += 1) {
     const personaId = `persona_rest_${String(person).padStart(4, '0')}`;
