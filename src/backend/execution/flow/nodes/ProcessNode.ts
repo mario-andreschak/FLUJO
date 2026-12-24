@@ -1243,6 +1243,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       const approvedMcpSkills = executionExtensionContext ? undefined : await loadApprovedMcpSkillSelections(
       sharedState.conversationId,
       sharedState.mcpSkillSelections,
+      { contextWindow: admission.model.contextWindow, wholeAsText: terminalRouting === 'tool-free' },
     );
 
     let materialized = finalizeModelInputMaterialization({

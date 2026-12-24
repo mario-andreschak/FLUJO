@@ -183,10 +183,9 @@ describe('GenerateFlowDialog generation contract', () => {
     const advancedOptions = screen.getByText('Advanced options');
     fireEvent.click(advancedOptions);
     expect(advancedOptions.closest('details')).toHaveAttribute('open');
-    const depth = screen.getByRole('slider', { name: 'Maximum helper nesting' });
-    expect(depth).toHaveAttribute('aria-valuemin', '1');
-    expect(depth).toHaveAttribute('aria-valuemax', '8');
-    expect(depth).toHaveAttribute('aria-valuenow', '8');
+    const depth = screen.getByRole('spinbutton', { name: 'Maximum helper nesting' });
+    expect(depth).toHaveValue(8);
+    fireEvent.change(depth, { target: { value: '12' } });
     const consent = await screen.findByRole('checkbox', {
       name: 'Allow adding new connected tools',
     });
@@ -195,7 +194,7 @@ describe('GenerateFlowDialog generation contract', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
 
     await waitFor(() => expect(startVisualGenerationMock).toHaveBeenCalledWith(
-      expect.objectContaining({ allowInstall: true, maxDepth: 8 }),
+      expect.objectContaining({ allowInstall: true, maxDepth: 12 }),
       expect.any(Function),
       expect.anything(),
     ));

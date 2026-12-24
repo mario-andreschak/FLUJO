@@ -8,16 +8,12 @@ import { peekSteeringMessages, watchSteeringDelivery } from './steeringInbox';
  * Receipts for messages between agents (#1706 step 6): a message is "queued"
  * when it waits for the recipient's next safe point, and "delivered" once it is
  * part of the recipient's conversation. `subflow_list` shows the latest receipt
- * per agent, and a child's task record keeps its latest receipts. A message to
+ * per agent, and a child's task record keeps them all. A message to
  * an agent that ended before reading it becomes "not_delivered", and its watch
  * is let go, so nothing waits forever.
  */
 
 const log = createLogger('backend/execution/flow/agentMessageReceipts');
-/** Receipts kept per sender for `subflow_list`; older ones only drop out of that list. */
-const SHOWN_PER_SENDER = 50;
-/** Receipts kept on a task record. */
-const KEPT_ON_TASK = 20;
 
 interface Tracked extends AgentMessageReceipt { cancel?: () => void; taskIds: string[] }
 const host = globalThis as typeof globalThis & { __flujoAgentMessageReceipts?: Map<string, Tracked[]> };
@@ -27,12 +23,13 @@ function publicReceipt({ cancel: _cancel, taskIds: _taskIds, ...receipt }: Track
   return receipt;
 }
 
-/** Keeps the latest receipts on each task record that shows them; a failed save only leaves the record behind. */
+/** Writes the receipt into each task record that shows it; a failed save only leaves the record behind. */
 async function saveOnTasks(receipt: Tracked): Promise<void> {
   for (const taskId of receipt.taskIds) {
     try {
-      const all = [...store().values()].flat().filter((item) => item.taskIds.includes(taskId)).sort((a, b) => a.sentAt - b.sentAt).slice(-KEPT_ON_TASK);
-      await patchTask(taskId, { messageReceipts: all.map(publicReceipt) });
+      await patchTask(taskId, ({ messageReceipts = [] }) => ({
+        messageReceipts: [...messageReceipts.filter((item) => item.messageId !== receipt.messageId || item.to !== receipt.to), publicReceipt(receipt)].sort((a, b) => a.sentAt - b.sentAt),
+      }));
     } catch (error) {
       log.debug('Could not save a message receipt on its task', { taskId, error });
     }
@@ -56,9 +53,7 @@ export function trackAgentMessage(input: { messageId: string; from: string; to: 
     tracked.cancel = undefined;
     await saveOnTasks(tracked);
   }));
-  list.push(tracked);
-  for (const dropped of list.splice(0, Math.max(0, list.length - SHOWN_PER_SENDER))) dropped.cancel?.();
-  store().set(key, list);
+  store().set(key, [...list.filter((item) => item.status === 'queued' || item.to !== tracked.to), tracked]);
   void saveOnTasks(tracked);
   return publicReceipt(tracked);
 }

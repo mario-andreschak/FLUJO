@@ -15,7 +15,7 @@ import { linkName } from './links';
 import { mutateLinks, readAllLinks } from './linkStore';
 import { answeredWithOtherKey } from './machineCertificate';
 import { ensureAwake, noteActivity } from './machines';
-import { LONGEST_CALL_MS, patientFetch, type FleetFetch, type FleetRequestInit } from './patientFetch';
+import { FIRST_SIGN_MS, LONGEST_CALL_MS, patientFetch, type FleetFetch, type FleetRequestInit } from './patientFetch';
 import { pullingFetch } from './pull';
 import { reportLinkProblem, reportLinkReached } from './reachReports';
 import { forgetRelayPauses, pauseRelay, relayPaused, startRelayCall } from './relayPauses';
@@ -46,7 +46,6 @@ export interface FleetFetchInit {
 
 export const DEFAULT_FIRST_BYTE_MS = 60_000;
 const GET_RETRY_DELAYS_MS = [300, 1000];
-const MAX_RELAYS_TRIED = 3;
 const PERSIST_SEEN_MS = 60_000;
 const RPC_EVENT_MS = 2_000;
 /** A relayed call from an older FLUJO, which does not say how long it waits, waits this long for its answer to start. */
@@ -208,8 +207,7 @@ function relayOrder(attempt: Attempt, relays: FleetLinkRecord[]): FleetLinkRecor
   };
   return relays
     .filter(relay => !attempt.relays.notLinked.has(relay.machineId) && !(attempt.relays.background && rank(relay) === 2))
-    .sort((a, b) => rank(a) - rank(b))
-    .slice(0, MAX_RELAYS_TRIED);
+    .sort((a, b) => rank(a) - rank(b));
 }
 
 async function activeLink(machineId: string): Promise<FleetLinkRecord> {
@@ -310,7 +308,7 @@ async function postRpc(at: FleetLinkRecord, address: string, envelope: FleetRpcE
       headers: { ...envelope.headers, 'content-type': 'application/json', 'accept-encoding': 'identity', [EARLY_HEADER]: '1' },
       body: envelope.body,
       peerKey: peerKeyAt(at, address),
-    }, timeoutMs, signal);
+    }, Math.min(FIRST_SIGN_MS, timeoutMs), signal);
   } catch (error) {
     if (error instanceof NotDelivered && !idempotent && !(error as NotDelivered & { connect?: boolean }).connect) throw brokenChange(error.message);
     throw error;
@@ -517,7 +515,7 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
   throw new NotDelivered('no route');
 }
 
-/** A relayed call waits as long as its caller does, at most an hour and a minute. */
+/** A relayed call waits as long as its caller does. */
 function relayWaitMs(rpc: FleetRpcRequest): number {
   return Math.min(LONGEST_CALL_MS, rpc.timeoutMs ?? RELAY_FIRST_BYTE_MS);
 }
