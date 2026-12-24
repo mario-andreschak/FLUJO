@@ -59,9 +59,15 @@ export function sectionsOf(
  */
 export function placedNextTo(models: readonly Model[], moved: Model, target: Model, side: 'above' | 'below'): ModelChanges {
   const others = models.filter(({ id }) => id !== moved.id);
+  const isFirst = target.id === models[0]?.id;
+  if (isFirst && side === 'above') return { before: target.id };
+  if (isFirst) {
+    const next = inOrder(others)[0].models[1];
+    if (next) return placedNextTo(models, moved, next, 'above');
+  }
   const at = others.findIndex(({ id }) => id === target.id);
   const before = side === 'above' ? target.id : others[at + 1]?.id ?? null;
-  if (target.id === models[0]?.id && (side === 'above' || others.length === 1)) return { before };
-  const like = side === 'below' && at === 0 ? others[1] : target;
-  return { before, favorite: like.favorite ?? null, folder: folderOf(like) || null };
+  return isFirst
+    ? { before, favorite: null, folder: null }
+    : { before, favorite: target.favorite ?? null, folder: folderOf(target) || null };
 }

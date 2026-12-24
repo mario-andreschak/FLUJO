@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Link as TextLink, Stack, Typography } from '@mui/material';
 import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/ChangeHistoryDialog';
@@ -75,6 +75,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
   const { model, models, state, problem, usedBy, menu, onChange } = props;
   const { t, formatList } = useI18n();
   const stateText = useStateText();
+  const titleId = useId();
   const { enabled: hasManyPeople, others } = useEditLease('model', model.id, true, { registerBase: false });
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const connection = connectionOf(model, models);
@@ -85,10 +86,10 @@ export default function ModelDetails(props: ModelDetailsProps) {
   const { fallbackPolicy } = model;
 
   return (
-    <Stack component="section" aria-labelledby={`model-${model.id}`} data-ask-flujo-model-id={model.id} spacing={2.5} sx={{ minWidth: 0, pb: 4 }}>
+    <Stack component="section" aria-labelledby={titleId} data-ask-flujo-model-id={model.id} spacing={2.5} sx={{ minWidth: 0, pb: 4 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <Typography id={`model-${model.id}`} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{nameOfModel(model)}</Typography>
+          <Typography id={titleId} component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{nameOfModel(model)}</Typography>
           <Typography variant="body2" color="textSecondary">
             {connectionLine(connection, { t })}
             {state && !isBroken ? `. ${stateText(state)}.` : ''}

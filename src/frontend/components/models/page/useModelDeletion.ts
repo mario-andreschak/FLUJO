@@ -12,7 +12,7 @@ interface Deleted {
   trashIds: string[];
 }
 
-/** Deletes at once. Undo brings everything back that one click deleted. */
+/** Deletes at once. Undo brings everything back that one click deleted, the last one first, so each finds its place. */
 export function useModelDeletion(reload: () => Promise<void>) {
   const { t, tp } = useI18n();
   const { messageOf } = useDeletedNotice();
@@ -40,8 +40,9 @@ export function useModelDeletion(reload: () => Promise<void>) {
   const dismiss = (id: string) => setDeleted(items => items.filter(item => item.id !== id));
   const undo = async ({ id, trashIds }: Deleted) => {
     dismiss(id);
-    const answers = await Promise.allSettled(trashIds.map(trashService.restore));
-    if (answers.some(({ status }) => status === 'rejected')) setFailed(t('trash.restoreFailed'));
+    for (const trashId of trashIds.toReversed()) {
+      await trashService.restore(trashId).catch(() => setFailed(t('trash.restoreFailed')));
+    }
     await reload();
   };
   const toasts: UndoToastItem[] = deleted.map(item => ({ id: item.id, message: item.message, onUndo: () => void undo(item) }));

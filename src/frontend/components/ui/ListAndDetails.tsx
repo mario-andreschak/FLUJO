@@ -30,7 +30,8 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
     if (wasOpen.current === detailsOpen) return;
     wasOpen.current = detailsOpen;
     if (detailsOpen) {
-      if (listPane.current && isHidden(listPane.current)) detailsPane.current?.focus();
+      const isInside = detailsPane.current?.contains(document.activeElement);
+      if (listPane.current && isHidden(listPane.current) && !isInside) detailsPane.current?.focus();
       return;
     }
     const focused = document.activeElement;
