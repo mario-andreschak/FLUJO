@@ -4,10 +4,10 @@
  *
  * Explicitly unrelated to the `browser` MCP package: this captures whatever is
  * on the physical/virtual desktop of the machine FLUJO runs on (any window,
- * any app), not a rendered page. Per owner direction on issue #366, this is a
- * debugging/observation aid and is default-OFF behind an env kill-switch,
- * since it is a genuinely new capability class (it can capture password
- * managers, other users' windows, unrelated applications).
+ * any app), not a rendered page (issue #366). It can capture password managers
+ * and unrelated windows, so an agent gets a picture only after the person at
+ * this computer allowed it (`agentPermissions.ts`), or when the administrator
+ * turned it on with FLUJO_SYSTEM_SCREENSHOT_ENABLED.
  *
  * Implementation is OS-native commands only — no new npm dependency, no
  * Electron `desktopCapturer`:
@@ -34,6 +34,8 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
 import { canonicalRealpath } from '@/utils/realpath';
 
+export const SYSTEM_SCREENSHOT_TOOL = 'system_screenshot';
+
 const SPAWN_TIMEOUT_MS = 15_000;
 const MAX_IMAGE_BYTES = 30_000_000;
 
@@ -41,7 +43,7 @@ function truthyEnv(name: string): boolean {
   return /^(1|true|yes|on)$/i.test(process.env[name]?.trim() ?? '');
 }
 
-/** `system_screenshot` is advertised only when the operator opted in. */
+/** The administrator turned pictures of the screen on where FLUJO is started. */
 export function systemScreenshotEnabled(): boolean {
   return truthyEnv('FLUJO_SYSTEM_SCREENSHOT_ENABLED');
 }
@@ -83,7 +85,7 @@ async function resolveOutputPath(outputPath: unknown): Promise<string> {
  * session 0 (no `SESSIONNAME`). This cannot be perfect from Node alone, but it
  * catches the exact failure mode #366 documents (automation running headless).
  */
-function hasInteractiveDesktopSession(): boolean {
+export function hasInteractiveDesktopSession(): boolean {
   if (process.platform === 'linux') {
     return Boolean(process.env.DISPLAY?.trim() || process.env.WAYLAND_DISPLAY?.trim());
   }
@@ -256,45 +258,50 @@ function textResult(payload: unknown, isError = false): CallToolResult {
   };
 }
 
+/** The tool as the administrator turned it on; an ordinary install offers `SYSTEM_SCREENSHOT_DEFINITION` instead. */
 export function systemScreenshotToolDefinition(): Tool | undefined {
-  if (!systemScreenshotEnabled()) return undefined;
-  return {
-    name: 'system_screenshot',
-    description:
-      "Capture a screenshot of the host desktop (full virtual screen, a specific display, or a pixel region). This captures whatever is visible on the machine FLUJO runs on, including unrelated windows and applications -- it is a debugging/observation aid, NOT a way to verify rendered HTML (use the browser MCP server's browser_capture_page for that). Disabled unless the operator enables FLUJO_SYSTEM_SCREENSHOT_ENABLED.",
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        mode: {
-          type: 'string',
-          enum: ['fullscreen', 'display', 'region'],
-          description: 'Capture mode (default fullscreen).',
-        },
-        display: {
-          type: 'integer',
-          minimum: 0,
-          maximum: 31,
-          description: 'Zero-based display index, used with mode "display".',
-        },
-        x: { type: 'integer', description: 'Region left edge in pixels, required for mode "region".' },
-        y: { type: 'integer', description: 'Region top edge in pixels, required for mode "region".' },
-        width: { type: 'integer', minimum: 1, description: 'Region width in pixels, required for mode "region".' },
-        height: { type: 'integer', minimum: 1, description: 'Region height in pixels, required for mode "region".' },
-        outputPath: {
-          type: 'string',
-          description: 'Optional destination PNG path, confined to the FLUJO data directory.',
-        },
-      },
-      required: [],
-    },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  };
+  return systemScreenshotEnabled() ? SYSTEM_SCREENSHOT_DEFINITION : undefined;
 }
 
-export async function systemScreenshotHandler(args: Record<string, unknown>): Promise<CallToolResult> {
-  if (!systemScreenshotEnabled()) {
-    return textResult({ error: 'system_screenshot is disabled by policy (set FLUJO_SYSTEM_SCREENSHOT_ENABLED=1 to enable).' }, true);
+export const SYSTEM_SCREENSHOT_DEFINITION: Tool = {
+  name: SYSTEM_SCREENSHOT_TOOL,
+  description:
+    "Capture a screenshot of the host desktop (full virtual screen, a specific display, or a pixel region). This captures whatever is visible on the machine FLUJO runs on, including unrelated windows and applications -- it is a debugging/observation aid, NOT a way to verify rendered HTML (use the browser MCP server's browser_capture_page for that). The person at the computer is asked before the first picture.",
+  inputSchema: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      mode: {
+        type: 'string',
+        enum: ['fullscreen', 'display', 'region'],
+        description: 'Capture mode (default fullscreen).',
+      },
+      display: {
+        type: 'integer',
+        minimum: 0,
+        maximum: 31,
+        description: 'Zero-based display index, used with mode "display".',
+      },
+      x: { type: 'integer', description: 'Region left edge in pixels, required for mode "region".' },
+      y: { type: 'integer', description: 'Region top edge in pixels, required for mode "region".' },
+      width: { type: 'integer', minimum: 1, description: 'Region width in pixels, required for mode "region".' },
+      height: { type: 'integer', minimum: 1, description: 'Region height in pixels, required for mode "region".' },
+      outputPath: {
+        type: 'string',
+        description: 'Optional destination PNG path, confined to the FLUJO data directory.',
+      },
+    },
+    required: [],
+  },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+};
+
+export async function systemScreenshotHandler(
+  args: Record<string, unknown>,
+  { allowed = systemScreenshotEnabled() }: { allowed?: boolean } = {},
+): Promise<CallToolResult> {
+  if (!allowed) {
+    return textResult({ error: 'Pictures of the screen are only taken for an agent in a chat, after the person at the computer allowed it.' }, true);
   }
   if (!hasInteractiveDesktopSession()) {
     return textResult({ error: 'No interactive desktop session was detected on this host; system_screenshot cannot run headless.' }, true);

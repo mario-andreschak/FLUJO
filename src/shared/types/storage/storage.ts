@@ -8,6 +8,8 @@ export enum StorageKey {
   MODELS = 'models',
   /** Avatar presentation preference; execution remains in the existing runtimes. */
   AVATAR_WORLD = 'avatar_world',
+  /** The saved OpenRouter model whose connection the World voice uses. */
+  AVATAR_VOICE = 'avatar_voice',
   FLOWS = 'flows',
   TICKETS = 'tickets',
   /** Starts of automations that still have to run, one file each. */
@@ -33,6 +35,8 @@ export enum StorageKey {
   PLANNED_EXECUTIONS = 'planned_executions',
   MCP_AUTO_INSTALL_SETTINGS = 'mcp_auto_install_settings',
   MCP_QUALITY_SETTINGS = 'mcp_quality_settings',
+  /** Which agents may use the browser and see the screen of this computer. */
+  AGENT_PERMISSIONS = 'agent_permissions',
   /** Per-app decisions used while the optional click-to-display policy is enabled. */
   MCP_APP_CONSENT = 'mcp_app_consent',
   RUN_RESOURCE_SETTINGS = 'run_resource_settings',
