@@ -63,6 +63,8 @@ afterEach(async () => {
   await owner?.restore();
   owner = undefined;
   jest.restoreAllMocks();
+  await jest.requireActual<typeof import('@/backend/execution/flow/conversationSearchWorker')>('@/backend/execution/flow/conversationSearchWorker')
+    .closeConversationSearch();
   await removeChatFolder();
 });
 
@@ -160,6 +162,24 @@ describe('the chats of Personas', () => {
   });
 });
 
+it('says that a sub-agent works while its AI has not said anything yet, and that a cut-off one failed', async () => {
+  for (const id of ['chat-turn', 'chat-cut']) {
+    await saveChat(server, id, { status: 'running' });
+    server.states.getConversationStates().set(id, chatState(id, { status: 'running' }));
+  }
+  const { registerCancellableRun } = jest.requireActual<typeof import('@/backend/execution/flow/cancellationCoordinator')>('@/backend/execution/flow/cancellationCoordinator');
+  const run = await registerCancellableRun({ conversationId: 'chat-turn' });
+  const statuses = async () => {
+    const { json: page } = await call('conversations/list', 'GET');
+    const { json: old } = await call('conversations', 'GET');
+    const rows = [...page.groups.needsYou, ...page.groups.working, ...page.rows] as ConversationListItem[];
+    return ['chat-turn', 'chat-cut'].map(id => [rows, old as ConversationListItem[]].map(list => list.find(row => row.id === id)?.status));
+  };
+  expect(await statuses()).toEqual([['running', 'running'], ['error', 'error']]);
+  run.release();
+  expect(await statuses()).toEqual([['error', 'error'], ['error', 'error']]);
+});
+
 it('changes marks, and says no to marks it does not know', async () => {
   await saveChat(server, 'chat-a');
   const mark = (body: unknown) => call('conversations/marks', 'PATCH', body);
@@ -173,6 +193,49 @@ it('changes marks, and says no to marks it does not know', async () => {
 
 it('says no to a filter of the list that it does not know', async () => {
   expect((await call('conversations/list', 'GET', undefined, '?view=old')).status).toBe(400);
+});
+
+describe('the search', () => {
+  const asked = async (name: string, search: string) => {
+    let answer = await call(name, 'GET', undefined, search);
+    while (answer.json.indexed !== undefined) answer = await call(name, 'GET', undefined, search);
+    return answer;
+  };
+  const messages = (content: string, timestamp: number) => [{ id: 'm1', role: 'user' as const, content, timestamp }];
+  beforeEach(async () => {
+    await saveChat(server, 'chat-mine', { messages: messages('The walrus sleeps.', 1_600) });
+    await putChatFile('chat-persona', { personaTargetId: 'p1', messages: messages('My secret walrus.', 1_500) });
+    await server.index.refreshConversationInIndex('chat-persona');
+  });
+
+  it('finds what was said in all chats and in one', async () => {
+    const { status, json } = await asked('conversations/search', '?q=walrus');
+    expect(status).toBe(200);
+    expect(json.hits.map(({ chat, hit }: { chat: { id: string }; hit: object }) => [chat.id, hit])).toEqual([
+      ['chat-mine', { chat: 'chat-mine', messageId: 'm1', role: 'user', at: 1_600, text: 'The walrus sleeps.' }],
+      ['chat-persona', { chat: 'chat-persona', messageId: 'm1', role: 'user', at: 1_500, text: 'My secret walrus.' }],
+    ]);
+    expect((await asked('conversations/chat-mine/search', '?q=sleeps')).json).toEqual({
+      hits: [{ messageId: 'm1', role: 'user', at: 1_600, text: 'The walrus sleeps.' }],
+    });
+  });
+
+  it('keeps chats of Personas from somebody who comes over the network', async () => {
+    await asked('conversations/search', '?q=walrus');
+    await fromAnotherMachine();
+    expect((await asked('conversations/search', '?q=walrus')).json.hits.map((found: { chat: { id: string } }) => found.chat.id)).toEqual(['chat-mine']);
+    expect((await call('conversations/chat-persona/search', 'GET', undefined, '?q=walrus')).status).toBe(404);
+    delete process.env.FLUJO_EXPOSURE_MODE;
+    expect((await call('conversations/search', 'GET', undefined, '?q=walrus')).status).toBe(403);
+    expect((await call('conversations/chat-mine/search', 'GET', undefined, '?q=walrus')).status).toBe(403);
+  });
+
+  it('says no to a filter, a place or a page that it does not know, and to a chat that is not there', async () => {
+    for (const query of ['?q=walrus&view=old', '?q=walrus&in=pictures', '?q=walrus&cursor=bm8']) {
+      expect((await call('conversations/search', 'GET', undefined, query)).status).toBe(400);
+    }
+    expect((await call('conversations/chat-gone/search', 'GET', undefined, '?q=walrus')).status).toBe(404);
+  });
 });
 
 it('has the helpers of a chat', async () => {

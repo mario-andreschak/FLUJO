@@ -1,6 +1,6 @@
 import OpenAI from 'openai';
 import { FlujoChatMessage } from '@/shared/types/chat';
-import type { ModelInputSnapshot, ModelInputProvenanceEntry } from './types';
+import type { ModelInputSnapshot, ModelInputProvenanceEntry, WireStatus } from './types';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { propertyOf } from '@/shared/utils/records';
@@ -527,7 +527,7 @@ export function toApiMessages(
   for (let index = 0; index < stripped.length; index++) {
     const message = stripped[index];
     const sourceIndex = strippedIndexes?.[index];
-    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, toolsLeftOut, fleetRun, fleetText, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, workingFolder, refusedHandoff, changedFiles, executionOrigin, answeredBy, outOfContext, ...wire } = message;
+    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, toolsLeftOut, fleetRun, fleetText, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, workingFolder, refusedHandoff, toolFailed, changedFiles, executionOrigin, answeredBy, outOfContext, ...wire } = message;
     const rest = preserveProviderMetadata && providerMetadata ? { ...wire, providerMetadata } : wire;
     if (rest.role === 'user') rest.content = withFlujoLines(rest.content, message);
 
@@ -610,6 +610,20 @@ function toolCallNamesOf(m: FlujoChatMessage): string[] | undefined {
   return undefined;
 }
 
+const entriesOfFinishedMessages = new WeakMap<FlujoChatMessage, ModelInputProvenanceEntry>();
+
+/** A finished message keeps its entry until its status changes, so a long chat is not described anew for every request. */
+function provenanceOf(message: FlujoChatMessage, status: WireStatus, reason?: string): ModelInputProvenanceEntry {
+  const known = entriesOfFinishedMessages.get(message);
+  if (known?.status === status && known.reason === reason) return known;
+  const entry: ModelInputProvenanceEntry = Object.freeze({
+    id: message.id, role: message.role as string, status, preview: contentPreview(message, PREVIEW_MAX),
+    toolCallNames: toolCallNamesOf(message), ...(reason === undefined ? {} : { reason }),
+  });
+  if (Object.isFrozen(message)) entriesOfFinishedMessages.set(message, entry);
+  return entry;
+}
+
 /** Cap a wire message's content so the snapshot stays roughly constant per step. */
 function capWireContent(m: FlujoChatMessage): FlujoChatMessage {
   if (typeof m.content === 'string' && m.content.length > WIRE_CONTENT_MAX) {
@@ -672,35 +686,25 @@ export function deriveModelInputView(args: {
   let sent = 0, folded = 0, scopedOut = 0, handoffStripped = 0;
 
   for (const m of threaded) {
-    const entry: ModelInputProvenanceEntry = {
-      id: m.id,
-      role: m.role as string,
-      status: 'sent',
-      preview: contentPreview(m, PREVIEW_MAX),
-      toolCallNames: toolCallNamesOf(m),
-    };
     if (m.role === 'system') {
-      entry.status = 'system';
+      provenance.push(provenanceOf(m, 'system'));
     } else if (m.id && sentIds.has(m.id)) {
-      entry.status = 'sent';
+      provenance.push(provenanceOf(m, 'sent'));
       sent++;
     } else if (m.id && scopedIds.has(m.id)) {
       // Survived fold + scope, removed at the provider boundary.
-      entry.status = 'handoff-stripped';
-      entry.reason = 'Removed as FLUJO handoff plumbing (handoff tool-call / result, or synthetic "Continue").';
+      provenance.push(provenanceOf(m, 'handoff-stripped',
+        'Removed as FLUJO handoff plumbing (handoff tool-call / result, or synthetic "Continue").'));
       handoffStripped++;
     } else if (m.id && foldedIds.has(m.id)) {
       // Survived fold, dropped by inputMode narrowing.
-      entry.status = 'scoped-out';
-      entry.reason = `Outside this node's input scope (inputMode: ${inputMode ?? 'full-history'}).`;
+      provenance.push(provenanceOf(m, 'scoped-out', `Outside this node's input scope (inputMode: ${inputMode ?? 'full-history'}).`));
       scopedOut++;
     } else {
       // Dropped by the outputMode fold of a 'latest-message' node.
-      entry.status = 'folded';
-      entry.reason = 'Settled tool exchange folded away (a node with outputMode: latest-message).';
+      provenance.push(provenanceOf(m, 'folded', 'Settled tool exchange folded away (a node with outputMode: latest-message).'));
       folded++;
     }
-    provenance.push(entry);
   }
 
   return {

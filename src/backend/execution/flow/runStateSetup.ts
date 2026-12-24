@@ -339,6 +339,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   if (input.plannedExecutionId) {
     sharedState.plannedExecutionId = input.plannedExecutionId;
   }
+  if (input.superExclusive || input.userTurn) sharedState.superExclusive = input.superExclusive;
   if (input.plannedExecutionName) {
     sharedState.statisticsPlannedExecutionName = input.plannedExecutionName;
   }

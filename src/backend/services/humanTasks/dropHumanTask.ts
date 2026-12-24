@@ -6,7 +6,7 @@
 import { createLogger } from '@/utils/logger';
 import { StorageKey } from '@/shared/types/storage';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
@@ -40,7 +40,7 @@ async function dropChild(conversationId: string, message: string, depth: number)
     state.isCancelled = true;
     state.lastResponse = { success: false, error: message };
     const repaired = repairDanglingToolCalls(state, message);
-    FlowExecutor.conversationStates.set(conversationId, state);
+    getConversationStates().set(conversationId, state);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
     if (repaired.length) await appendRawForState(state, repaired.map((entry) => ({ type: 'message', message: entry })));
     return children;

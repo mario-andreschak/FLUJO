@@ -9,7 +9,6 @@ export interface PersonaProcessEnvironment {
   sandboxRoot: string;
   dataDir: string;
   rootsDir: string;
-  transpileCacheDir: string;
   workspaceId: string;
 }
 
@@ -177,21 +176,12 @@ function exitWaiter(child: ChildProcess): Promise<ExitResult> {
   return new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
 }
 
-let compiledSources: Promise<string> | undefined;
-
-/** One private folder for the compiled sources of every child of a test file, so only the first child compiles them. */
-function sharedTranspileCache(): Promise<string> {
-  compiledSources ??= fs.mkdtemp(path.join(os.tmpdir(), 'flujo-persona-transpile-'));
-  return compiledSources;
-}
-
 export async function createPersonaProcessEnvironment(
   label = 'continuity',
 ): Promise<PersonaProcessEnvironment> {
   const sandboxRoot = await fs.mkdtemp(path.join(os.tmpdir(), `flujo-persona-${label}-`));
   const dataDir = path.join(sandboxRoot, 'data');
   const rootsDir = path.join(sandboxRoot, 'roots');
-  const transpileCacheDir = await sharedTranspileCache();
   await fs.chmod(sandboxRoot, 0o700);
   await Promise.all([
     fs.mkdir(dataDir, { recursive: true }),
@@ -201,7 +191,6 @@ export async function createPersonaProcessEnvironment(
     sandboxRoot,
     dataDir,
     rootsDir,
-    transpileCacheDir,
     workspaceId: `persona-process-${process.pid}-${Date.now()}`,
   };
 }
@@ -231,7 +220,6 @@ export async function startPersonaProcess(
       FLUJO_DATA_DIR: environment.dataDir,
       FLUJO_FS_ROOTS: environment.rootsDir,
       FLUJO_BASH_ROOTS: environment.rootsDir,
-      FLUJO_PERSONA_TRANSPILE_CACHE_DIR: environment.transpileCacheDir,
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   });

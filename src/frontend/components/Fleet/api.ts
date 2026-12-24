@@ -20,6 +20,8 @@ export const FLEET_API = {
   machineResources: (machineId: string, { wake }: { wake: boolean }) => `/api/fleet/machines/${id(machineId)}/resources${wake ? '' : '?wake=0'}`,
   machineUse: (machineId: string) => `/api/fleet/machines/${id(machineId)}/use`,
   machineCopy: (machineId: string) => `/api/fleet/machines/${id(machineId)}/copy`,
+  /** What is kept in step on a machine: `GET` reads it, `PATCH FleetKeepInStepChange` changes it. */
+  machineInStep: (machineId: string) => `/api/fleet/machines/${id(machineId)}/in-step`,
   copyableSettings: '/api/fleet/copyable-settings',
   /** What linked machines' work changed here: `GET` lists it. */
   changes: '/api/fleet/changes',
@@ -69,7 +71,7 @@ const KNOWN_CODES: Record<FleetErrorCode, true> = {
   PROVIDER_PERMISSION: true, PROVIDER_QUOTA: true, PROVIDER_NO_CAPACITY: true, PROVIDER_BALANCE_LOW: true, PROVIDER_UNAVAILABLE: true,
   PROVIDER_REFUSED: true, DOCKER_NOT_RUNNING: true, MACHINE_NOT_FOUND: true, SWARM_NOT_FOUND: true, MACHINE_BOOT_FAILED: true,
   MACHINE_BUSY: true, COPY_PARTIAL: true, LOGIN_NOT_COPYABLE: true, INVALID_REQUEST: true, INTERNAL: true, ROUTE_MISMATCH: true,
-  PROGRAM_MISSING: true, IMAGE_NOT_PUBLISHED: true, KEY_STORE_LOCKED: true, KEY_SECRET_MISSING: true,
+  PROGRAM_MISSING: true, APP_PROGRAM_MISSING: true, IMAGE_NOT_PUBLISHED: true, KEY_STORE_LOCKED: true, KEY_SECRET_MISSING: true,
 };
 const isKnownCode = (code: unknown): code is FleetErrorCode => typeof code === 'string' && Object.hasOwn(KNOWN_CODES, code);
 

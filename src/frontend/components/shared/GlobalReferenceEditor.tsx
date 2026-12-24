@@ -651,16 +651,17 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
     const parsed = remoteQuery;
     if (!remoteSearch || settledRemoteSearch !== remoteSearch || !parsed) return;
     let cancelled = false;
+    const leaving = new AbortController();
     if (parsed.scope === 'conversation') {
-      void chatService.listConversationPage({ limit: 50, search: parsed.query, dimension: 'content' })
-        .then((page) => page.items.map((conversation) => ({
+      void chatService.searchChats({ q: parsed.query, limit: 50, signal: leaving.signal })
+        .then(({ hits }) => hits.map(({ chat }) => ({
           kind: 'mention' as const,
           server: '',
-          name: conversation.id,
-          label: conversation.title,
-          value: encodeDynamicReference('conversation', conversation.id),
-          description: conversation.id,
-          // The backend matched this query against message content. Preserve
+          name: chat.id,
+          label: chat.title,
+          value: encodeDynamicReference('conversation', chat.id),
+          description: chat.id,
+          // The backend matched this query against names and message content. Preserve
           // that match when the shared fuzzy filter ranks the returned rows.
           searchText: parsed.query,
           category: 'conversation' as const,
@@ -668,13 +669,15 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
         .then((items) => { if (!cancelled) setAsyncSuggestions(items); })
         .catch(() => { if (!cancelled) setAsyncSuggestions([]); })
         .finally(() => { if (!cancelled) setFileSearch(null); });
-      return () => { cancelled = true; };
+      return () => {
+        cancelled = true;
+        leaving.abort();
+      };
     }
     const roots = workspaceRoots?.length ? workspaceRoots : configuredRoots;
     const params = new URLSearchParams({ q: parsed.query });
     if (parsed.scope === 'folder') params.set('only', 'folders');
     if (roots.length > 0) params.set('roots', JSON.stringify(roots));
-    const leaving = new AbortController();
     void (async () => {
       const response = await fetch(`/api/reference-search/files?${params.toString()}`, { signal: leaving.signal });
       if (!response.ok) throw new Error(`File search answered ${response.status}`);

@@ -81,11 +81,9 @@ export const ISOLATED_TEST_FILES = [
   '__tests__/mcp/protectedPackageRunner.test.ts',
   '__tests__/mcp/serverTasks.test.ts',
   '__tests__/scheduler/staticRealBashFlow.test.ts',
-  '__tests__/flow/original520OfflineWorkload.test.ts',
   '__tests__/flow/nativeOriginalHost.test.ts',
   // Real 64-flow filesystem admission must not compete with unrelated Jest workers.
   '__tests__/flow/firstDispatchConcurrency.test.ts',
-  '__tests__/flow/archiveWriteQuarantineProcess.test.ts',
   // Full-resolution image/archive and 420 MiB transfer probes need dedicated
   // serial resources; keep their original deadlines and memory assertions.
   '__tests__/flow/modelHandlerArchiveMemory.test.ts',

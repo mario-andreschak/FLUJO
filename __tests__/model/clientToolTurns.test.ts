@@ -13,7 +13,9 @@ import {
   type TurnRunHooks,
   type TurnStop,
 } from '@/backend/services/model/clientTools/clientToolTurns';
+import { callToolResultOf } from '@/backend/services/model/clientTools/directTurn';
 import { isCallerToolId } from '@/backend/services/model/clientTools/callerToolIds';
+import { TOOL_ERROR_MARK } from '@/shared/toolResultLabels';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 const done = (text: string): CompletionResult => ({
@@ -33,6 +35,11 @@ const answer = (stop: TurnStop, values: string[], workspace = 'w1', modelKey = '
   return continueClientToolTurn({ workspace, modelKey, results: stop.calls.map((call, index) => ({ callId: call.id, result: text(values[index]) })) });
 };
 const calls = (stop: TurnStop) => (stop.kind === 'calls' ? stop.calls : []);
+
+it('tells the waiting model that the app\'s tool failed, as the request translation wrote it down', () => {
+  expect(callToolResultOf(`${TOOL_ERROR_MARK}command not found`)).toEqual({ content: [{ type: 'text', text: 'command not found' }], isError: true });
+  expect(callToolResultOf('all good')).toEqual({ content: [{ type: 'text', text: 'all good' }] });
+});
 
 const previousWait = process.env.FLUJO_TEST_CALLER_TOOL_WAIT_MS;
 afterEach(async () => {

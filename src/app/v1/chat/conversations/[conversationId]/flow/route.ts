@@ -5,6 +5,7 @@ import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConv
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import { flowService } from '@/backend/services/flow';
 import type { Flow } from '@/shared/types/flow';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -12,9 +13,9 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 
 const FINISHED = new Set<SharedState['status']>(['completed', 'error', 'capped']);
 
-/** A run that a restart cut off is still stored as running, but has no events in this process. */
+/** A run that a restart cut off is still stored as running, but nothing works on it in this process. */
 function isFinished(conversationId: string, status: SharedState['status']): boolean {
-  return FINISHED.has(status) || (status === 'running' && executionEventBus.currentSeq(conversationId) === 0);
+  return FINISHED.has(status) || (status === 'running' && executionEventBus.currentSeq(conversationId) === 0 && !hasRunHere(conversationId));
 }
 
 /** A finished chat shows the agent as its last run used it; an open one goes on with the agent of today. */

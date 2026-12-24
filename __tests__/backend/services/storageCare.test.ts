@@ -3,6 +3,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { archiveModelDispatch } from '@/backend/execution/flow/modelTurnArchive';
+import { packModelTurns } from '@/backend/execution/flow/modelTurnPacking';
 import { readRunResource, writeRunResource } from '@/backend/services/runResources';
 import { storageUsage, tidyUp, tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { createTask, getTask, patchTask } from '@/backend/services/subflowTasks';
@@ -60,6 +62,23 @@ describe('what is stored', () => {
     expect(await readRunResource(ofGone)).toBeNull();
     for (const uri of [ofChat, ofMentioned, ofPacked, ofViaMentioned, ofFresh]) expect(await readRunResource(uri)).not.toBeNull();
     expect(await tidyUp()).toEqual({ removed: 0, freedBytes: 0 });
+  });
+
+  it('keeps what an archived request to an AI mentions, before and after the requests are packed', async () => {
+    const [chat, mentioned] = [randomUUID(), randomUUID()];
+    const uri = await result(mentioned, 'mentioned', 900);
+    await put(`db/conversations/${chat}.json`, '{}');
+    const text = `${'Some words before the link. '.repeat(400)}flujo://run/${mentioned}/x${' and some after it'.repeat(400)}`;
+    await archiveModelDispatch({ conversationId: chat, nodeId: 'node', modelId: 'model', modelName: 'Model', adapter: 'openai', operation: 'create', attempt: 1,
+      canonicalMessages: [], genericWire: [], sdkRequest: { messages: [{ role: 'user', content: text }] } });
+    expect((await tidyUp()).removed).toBe(0);
+
+    const yesterday = new Date(Date.now() - 2 * DAY);
+    await fs.utimes(at('db', 'model-turns', chat, 'turns.log'), yesterday, yesterday);
+    await packModelTurns();
+    expect(await fs.readdir(at('db', 'model-turns', chat))).toEqual(['turns.pack']);
+    expect((await tidyUp()).removed).toBe(0);
+    expect(await readRunResource(uri)).not.toBeNull();
   });
 
   it('removes helper tasks of a deleted chat with it', async () => {

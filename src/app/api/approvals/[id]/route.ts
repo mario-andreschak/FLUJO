@@ -4,7 +4,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
 import { StorageKey } from '@/shared/types/storage';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
@@ -219,7 +219,7 @@ async function POST_handler(
       return json({ error: `No pending approval with id "${id}"` }, 404);
     }
 
-    return await withConversationExecutionLock(candidateEntry.conversationId, async () => {
+    return await withDecidedRun(candidateEntry.conversationId, async (state) => {
     // Re-read both receipt and conversation under the conversation lease. A
     // pre-lock snapshot must never authorize legacy tool execution after the
     // Persona deletion workflow has anonymized the durable state.
@@ -229,7 +229,6 @@ async function POST_handler(
     }
 
     const storageKey = `conversations/${entry.conversationId}` as StorageKey;
-    const state = await loadConversationState(entry.conversationId);
     if (!state || isPersonaOwnedConversationState(state)) {
       const notLoopback = assertLocalRequest(request, { strictLoopback: true });
       if (notLoopback) return notLoopback;

@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 import { act, renderHook } from '@testing-library/react';
 import { usePocketSpeech } from '@flujo-ai/avatar-sdk/native-voice';
 const waveResponse=()=>{let read=false;return {ok:true,headers:{get:()=> 'audio/wav'},body:{getReader:()=>({read:async()=>{if(read)return {done:true};read=true;return {done:false,value:new Uint8Array(48)};},cancel:async()=>{},releaseLock:()=>{}})}} as unknown as Response;};

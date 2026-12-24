@@ -10,8 +10,12 @@ import { createHash } from 'node:crypto';
  * format difference fails the trusted-host suites instead of passing silently.
  */
 export function fingerprintTrustedHostExecutable(filename: string): string {
-  return createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
+  if (filename !== process.execPath) return sha256Of(filename);
+  return nodeDigest ??= sha256Of(filename);
 }
+/** Node itself is over 100 MB and stays the same, so a test file reads it once. */
+let nodeDigest: string | undefined;
+const sha256Of = (filename: string) => createHash('sha256').update(fs.readFileSync(filename)).digest('hex');
 
 export function fingerprintTrustedHostSource(sourceRoot: string): string {
   const root = path.resolve(sourceRoot);

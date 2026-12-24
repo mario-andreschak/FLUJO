@@ -1,17 +1,16 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
-import {
-  cancelPersonaFlowDispatchById, listPersonaActivities, listPersonaFlowDispatches, PersonaFlowDispatchTimeoutError,
-} from '@/backend/services/enduringAgents';
+import { listPersonaActivities, listPersonas } from '@/backend/services/enduringAgents/store';
 import { createLogger } from '@/utils/logger';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
-import { FlowExecutor } from './FlowExecutor';
 import { markConversationDeleted, unmarkConversationDeleted } from './cancellation';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { loadConversationFileMetadata, type ConversationMetadata } from './conversationFiles';
 import { openConversationIndex } from './conversationIndex';
 import { helpersBelow } from './conversationList';
 import { CONVERSATION_LOG_READ_CONCURRENCY } from './conversationLogReadAdmission';
+import { getConversationStates } from './conversationStateRegistry';
 import { moveConversationToTrash } from './conversationTrash';
+import { clearFlowCache } from './flowEngineRegistry';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { stopConversationRun } from './stopConversationRun';
 import type { SharedState } from './types';
@@ -68,6 +67,9 @@ async function personaConversationDeleteConflict(state: ConversationMetadata<Sha
  */
 async function withdrawFromPersonas(chats: ReadonlySet<string>): Promise<void> {
   try {
+    if ((await listPersonas()).length === 0) return;
+    const { cancelPersonaFlowDispatchById, listPersonaFlowDispatches, PersonaFlowDispatchTimeoutError } =
+      await import('@/backend/services/enduringAgents/personaDispatcher');
     const open = (await listPersonaFlowDispatches())
       .filter(({ flowInput, state }) => flowInput?.conversationId && chats.has(flowInput.conversationId) && OPEN_DISPATCHES.has(state));
     await Promise.all(open.map(({ id, personaId }) =>
@@ -80,7 +82,7 @@ async function withdrawFromPersonas(chats: ReadonlySet<string>): Promise<void> {
 
 /** Stops the work in a chat and keeps it from saving the chat again. */
 async function stopForDeletion(id: string): Promise<void> {
-  const live = FlowExecutor.conversationStates.get(id);
+  const live = getConversationStates().get(id);
   if (live && UNDER_WAY.has(live.status) && !live.executionAuthority?.signal?.aborted) {
     await stopConversationRun(id, live, `delete-${id}`)
       .catch(error => log.warn(`Could not note that chat ${id} was stopped before it is deleted.`, error));
@@ -109,7 +111,7 @@ export async function deleteConversations(
   const chats = await openConversationIndex();
   const stateOf = async (id: string) => {
     const summary = chats.get(id);
-    return FlowExecutor.conversationStates.get(id)
+    return getConversationStates().get(id)
       ?? (summary && !summary.personaOwned ? undefined : await loadConversationFileMetadata<SharedState>(id));
   };
   const isOfPersona = async (id: string) => {
@@ -140,10 +142,10 @@ export async function deleteConversations(
           }
           await stopForDeletion(id);
         }
-        FlowExecutor.conversationStates.delete(id);
+        getConversationStates().delete(id);
         await moveConversationToTrash(id, deletedAt);
         await forgetWaitingResponsesOf(id);
-        FlowExecutor.clearFlowCache(quickChatFlowId(id));
+        clearFlowCache(quickChatFlowId(id));
         result.deleted.add(id);
       });
     } catch (error) {

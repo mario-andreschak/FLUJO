@@ -102,11 +102,11 @@ jobs:
           docker run --rm --network none --read-only --no-healthcheck \
             --tmpfs /tmp:rw,exec,nosuid,nodev,size=536870912 \
             --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
-            "$image_id" node scripts/smoke-cloud-worker.mjs --production
+            "$image_id" node scripts/smoke-cloud-worker.mjs
           docker run --rm --network none --read-only --no-healthcheck \
             --tmpfs /tmp:rw,exec,nosuid,nodev,size=536870912 \
             --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
-            "$image_id" node scripts/smoke-cloud-worker.mjs --production --snapshot-v1
+            "$image_id" node scripts/smoke-cloud-worker.mjs --snapshot-v1
           echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -139,11 +139,11 @@ jobs:
             docker run --rm --network none --read-only --no-healthcheck \
               --tmpfs /tmp:rw,exec,nosuid,nodev,size=536870912 \
               --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
-              "$IMAGE_ID" node scripts/smoke-cloud-worker.mjs --production
+              "$IMAGE_ID" node scripts/smoke-cloud-worker.mjs
             docker run --rm --network none --read-only --no-healthcheck \
               --tmpfs /tmp:rw,exec,nosuid,nodev,size=536870912 \
               --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
-              "$IMAGE_ID" node scripts/smoke-cloud-worker.mjs --production --snapshot-v1
+              "$IMAGE_ID" node scripts/smoke-cloud-worker.mjs --snapshot-v1
           else
             docker tag "$IMAGE_ID" "$revision_tag"
             docker push "$revision_tag"

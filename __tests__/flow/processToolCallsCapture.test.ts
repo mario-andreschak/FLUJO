@@ -339,6 +339,19 @@ describe('processToolCalls auto-capture', () => {
     expect(results[0]).not.toHaveProperty('resultContentBinding');
   });
 
+  it.each([
+    ['the tool says it failed', { success: true, data: { isError: true, content: [{ type: 'text', text: 'No such file.' }] } }, true],
+    ['the call fails', { success: false, error: 'boom' }, true],
+    ['the tool answers about an error', { success: true, data: { content: [{ type: 'text', text: '{"error":"is only a word here"}' }] } }, undefined],
+  ])('saves whether the tool failed when %s, without anyone listening', async (_name, outcome, toolFailed) => {
+    callToolMock.mockResolvedValue(outcome);
+    captureToolResultMock.mockImplementation(async ({ result }) => ({ result, captured: [] }));
+    const result = await ModelHandler.processToolCalls({ toolCalls: [toolCall('call1', 'mcp_srv_abc123', {})], toolNameMap });
+    if (!result.success) throw result.error;
+    expect(result.value.toolCallMessages[0].toolFailed).toBe(toolFailed);
+    expect(result.value.processedToolCalls[0].exitCode).toBe(toolFailed ? 1 : 0);
+  });
+
   it('does not capture failed tool calls', async () => {
     callToolMock.mockResolvedValue({ success: false, error: 'boom' });
     const result = await ModelHandler.processToolCalls({

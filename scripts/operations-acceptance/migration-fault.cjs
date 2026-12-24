@@ -28,7 +28,8 @@ if (root && mode) {
       if (mode === 'hold-after-screenshots' && relative === 'screenshots') {
         await rename(from, to);
         witness('screenshots-rename-completed');
-        await new Promise(() => {}); // Parent must observe and kill this original child.
+        process.channel?.ref(); // A promise alone does not keep a process alive: the parent must still find it to kill it.
+        await new Promise(() => {});
         return;
       }
     }
