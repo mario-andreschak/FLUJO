@@ -4,6 +4,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
+import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { SharedState } from '@/backend/execution/flow/types';
@@ -389,6 +390,7 @@ async function PATCH_handler(
       ...conversationSummaryOf(conversationId, next),
       ...(quickChatModelId ? { quickChatModelId } : {}),
       ...(next.modelOverrides ? { modelOverrides: next.modelOverrides } : {}),
+      at: { list: touchConversationsInIndex([]) },
     }, { status: 200 });
   } catch (error) {
     if (error instanceof ChatSetupError) {

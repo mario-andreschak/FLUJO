@@ -53,6 +53,7 @@ export const BEHAVIOR_PROPOSAL_AUDIT_ACTIONS = [
   /** Reverted by the outcome-metric regression detector, not by a person (#455). */
   'auto_rolled_back',
   'promoted_to_role',
+  'reopened',
 ] as const;
 export type BehaviorProposalAuditAction =
   (typeof BEHAVIOR_PROPOSAL_AUDIT_ACTIONS)[number];

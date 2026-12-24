@@ -5,6 +5,7 @@ import {
   PersonaDomainBusyError,
   PersonaDomainConflictError,
   PersonaDomainNotFoundError,
+  PersonaRuntimeUnavailableError,
 } from '@/backend/services/enduringAgents';
 
 export function personaDomainErrorResponse(error: unknown): NextResponse | null {
@@ -22,6 +23,9 @@ export function personaDomainErrorResponse(error: unknown): NextResponse | null 
         ? { details: error.details }
         : {}),
     }, { status: 409 });
+  }
+  if (error instanceof PersonaRuntimeUnavailableError) {
+    return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });
   }
   return null;
 }
