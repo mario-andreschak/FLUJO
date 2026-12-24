@@ -715,6 +715,7 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
         },
         updatedAt: Date.now(),
       }), lock);
+      await notePersonaSave(null, persona);
     }
 
     const bundle = await listPersonaBundle(persona.id);

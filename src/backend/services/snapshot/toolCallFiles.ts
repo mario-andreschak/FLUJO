@@ -1,11 +1,31 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
+import { linkedWork, type LinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { noteFileChanges } from '@/backend/services/fleet/machineChanges';
+import { isRecord } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
 import { shadowRepoService } from './ShadowRepoService';
+import { snapshotStore } from './SnapshotStore';
+
+/**
+ * Which project files the work of a linked machine changes (#1926). FLUJO looks at a folder when an app call or a step
+ * that can change files begins, and again when it ends. Between two calls it compares nothing, so what the person does
+ * there stays theirs; only while a command the work started goes on, everything up to the next look counts as its work.
+ */
 
 const log = createLogger('backend/services/snapshot/toolCallFiles');
+
+/** The folders one piece of work changes files in right now. */
+export interface FileWatch {
+  /** App calls and steps that have not ended. */
+  running: number;
+  /** Apps in which a command this work started goes on. */
+  goingOn: Set<string>;
+  /** Each folder's state at the last look. */
+  looks: Map<string, string>;
+  /** One look after the other, because each compares with the one before. */
+  turn: Promise<void>;
+}
 
 /** The allowed folders of an app that keeps saved states of them; none for every other app. */
 export async function foldersWithSavedStates(serverName: string, callerNodeId?: string): Promise<string[]> {
@@ -40,6 +60,58 @@ async function namedProjects(folders: readonly string[], args: Record<string, un
   return projects;
 }
 
+function inTurn(watch: FileWatch, look: () => Promise<void>): Promise<void> {
+  return watch.turn = watch.turn.then(look);
+}
+
+async function firstLook(work: LinkedWork, watch: FileWatch, folders: readonly string[]): Promise<void> {
+  for (const folder of folders.filter(folder => !watch.looks.has(folder))) {
+    try {
+      const state = await shadowRepoService.look(folder, work);
+      if (state) watch.looks.set(folder, state);
+    } catch (error) {
+      log.warn(`Changes of a linked machine in ${folder} cannot be noted`, error);
+    }
+  }
+}
+
+async function lookAgain(work: LinkedWork, watch: FileWatch): Promise<void> {
+  let changes = false;
+  for (const [folder, before] of [...watch.looks]) {
+    const goesOn = watch.running > 0 || watch.goingOn.size > 0;
+    try {
+      const { changed, state } = await shadowRepoService.compare(folder, before, goesOn ? work : undefined);
+      await noteFileChanges(folder, changed);
+      changes ||= changed.length > 0;
+      if (goesOn && !state) continue;
+      if (state) watch.looks.set(folder, state);
+      else watch.looks.delete(folder);
+      await shadowRepoService.forgetLook(folder, before);
+    } catch (error) {
+      log.warn(`Changes of a linked machine in ${folder} could not be noted`, error);
+      watch.looks.delete(folder);
+    }
+  }
+  if (changes) await snapshotStore.cleanupWhenNeeded();
+}
+
+/** Looks at `folders` now; the function it returns looks again and notes what changed. Neither ever throws. */
+async function watchFolders(work: LinkedWork, folders: readonly string[]): Promise<() => Promise<void>> {
+  const watch = work.watch ??= { running: 0, goingOn: new Set(), looks: new Map(), turn: Promise.resolve() };
+  watch.running += 1;
+  await inTurn(watch, () => firstLook(work, watch, folders));
+  return () => {
+    watch.running -= 1;
+    return inTurn(watch, () => lookAgain(work, watch));
+  };
+}
+
+/** Watches the folders of a step, in which an AI may use apps by itself. Undefined for this machine's own work. */
+export async function watchStepFiles(folders: readonly string[]): Promise<(() => Promise<void>) | undefined> {
+  const work = linkedWork();
+  return work && folders.length > 0 ? watchFolders(work, folders) : undefined;
+}
+
 /** One app call. `changesNothing` is asked only when the call could count. */
 interface ToolCall {
   serverName: string;
@@ -49,32 +121,33 @@ interface ToolCall {
   changesNothing: () => Promise<boolean>;
 }
 
-async function savedStatesBefore(call: ToolCall): Promise<Map<string, string>> {
-  const states = new Map<string, string>();
-  try {
-    const allowed = await foldersWithSavedStates(call.serverName, call.callerNodeId);
-    if (allowed.length === 0 || await call.changesNothing()) return states;
-    const folders = call.chatFolder ? [...allowed, call.chatFolder] : allowed;
-    for (const folder of new Set([...folders, ...await namedProjects(folders, call.args)])) {
-      const state = await shadowRepoService.capture(folder);
-      if (state) states.set(folder, state);
-    }
-  } catch (error) {
-    log.warn(`Could not save how the project folders were before a call of ${call.serverName}`, error);
-  }
-  return states;
+export interface WatchedToolCall {
+  /** Reads from the app's answer whether something it started goes on (`_meta.flujo.running`). */
+  answered: (answer: unknown) => void;
+  end: () => Promise<void>;
 }
 
-/** Runs an app call; in the work of a linked machine, notes the project files it changed (#1926). */
-export async function notingFileChanges<T>(call: ToolCall, run: () => Promise<T>): Promise<T> {
-  if (!linkedMachineAtWork()) return run();
-  const before = await savedStatesBefore(call);
+/** Watches the project folders an app call can change files in. Undefined when it cannot, or is not a linked machine's. */
+export async function watchToolCallFiles(call: ToolCall): Promise<WatchedToolCall | undefined> {
+  const work = linkedWork();
+  if (!work) return undefined;
+  let folders: string[];
   try {
-    return await run();
-  } finally {
-    for (const [folder, state] of before) {
-      const after = await shadowRepoService.capture(folder);
-      if (after) await noteFileChanges(folder, state, (await shadowRepoService.files(folder, state, after)).map(file => file.path));
-    }
+    const allowed = await foldersWithSavedStates(call.serverName, call.callerNodeId);
+    if (allowed.length === 0 || await call.changesNothing()) return undefined;
+    const reachable = call.chatFolder ? [...allowed, call.chatFolder] : allowed;
+    folders = [...new Set([...reachable, ...await namedProjects(reachable, call.args)])];
+  } catch (error) {
+    log.warn(`Could not find the project folders of a call of ${call.serverName}`, error);
+    return undefined;
   }
+  const end = await watchFolders(work, folders);
+  return {
+    answered: (answer) => {
+      const meta = isRecord(answer) && isRecord(answer._meta) ? answer._meta.flujo : undefined;
+      if (isRecord(meta) && meta.running === true) work.watch?.goingOn.add(call.serverName);
+      else work.watch?.goingOn.delete(call.serverName);
+    },
+    end,
+  };
 }

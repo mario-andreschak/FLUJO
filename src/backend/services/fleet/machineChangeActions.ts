@@ -7,6 +7,7 @@ import type { DeletePlan } from '@/shared/types/deletePlan';
 import { personaSettings, type PersonaSettings } from '@/backend/services/enduringAgents/personaChangeNotes';
 import { restorePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
 import { PersonaDomainBusyError } from '@/backend/services/enduringAgents/domainMutation';
+import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
 import { deleteFlowAndMoveUses, findFlowUsage } from '@/backend/services/flow/flowDeletion';
@@ -144,7 +145,7 @@ export async function describeMachineChange(id: string): Promise<MachineChangeDe
   if (change.kind !== 'files') return { ...view, values: await itemValues(change), canUndo: true };
   const snapshot = String(change.before);
   const canUndo = await shadowRepoService.isAvailable(change.itemId, snapshot);
-  return { ...view, values: [], canUndo, patch: canUndo ? await shadowRepoService.diff(change.itemId, snapshot, undefined, change.files) : '' };
+  return { ...view, values: [], canUndo, patch: canUndo ? await shadowRepoService.diff(change.itemId, snapshot, undefined, change.files?.map(file => file.path)) : '' };
 }
 
 function refused(what: string, reason: string | undefined): FleetError {
@@ -203,6 +204,12 @@ async function undoApp(change: MachineChange): Promise<void> {
 }
 
 async function undoPersona(change: MachineChange): Promise<void> {
+  if (change.before === null) {
+    if (!await getPersona(change.itemId)) return;
+    const { previewToken } = await previewPersonaDeletion(change.itemId);
+    await deletePersona(change.itemId, { previewToken, archivePolicy: 'anonymize', confirmation: 'DELETE' });
+    return;
+  }
   try {
     await restorePersonaSettings(change.itemId, change.before as PersonaSettings);
   } catch (error) {
@@ -213,11 +220,11 @@ async function undoPersona(change: MachineChange): Promise<void> {
 
 async function undoFiles(change: MachineChange): Promise<void> {
   const snapshot = String(change.before);
-  const files = change.files ?? [];
-  if (!await shadowRepoService.revert(change.itemId, snapshot, files)) {
+  const files = new Set(change.files?.map(file => file.path));
+  if (!await shadowRepoService.revert(change.itemId, snapshot, [...files])) {
     throw refused(`The files in "${change.name}"`, 'Their state before the change is no longer stored, or the folder cannot be reached.');
   }
-  const left = (await shadowRepoService.files(change.itemId, snapshot)).map(file => file.path).filter(file => files.includes(file));
+  const left = (await shadowRepoService.files(change.itemId, snapshot)).map(file => file.path).filter(file => files.has(file));
   if (left.length > 0) throw refused(`Some files in "${change.name}"`, `Another program may have them open: ${left.join(', ')}.`);
 }
 

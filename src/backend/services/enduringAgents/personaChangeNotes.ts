@@ -13,9 +13,9 @@ export function personaSettings(persona: Persona): PersonaSettings {
   return Object.fromEntries(PERSONA_SETTINGS.map(key => [key, persona[key]])) as PersonaSettings;
 }
 
-/** Notes who changed a Persona's settings (#1926). A save that only touches its memory changes nothing here. */
-export async function notePersonaSave(before: Persona, after: Persona): Promise<void> {
-  const [settingsBefore, settingsAfter] = [personaSettings(before), personaSettings(after)];
+/** Notes who created a Persona or changed its settings (#1926). A save that only touches its memory changes nothing here. */
+export async function notePersonaSave(before: Persona | null, after: Persona): Promise<void> {
+  const [settingsBefore, settingsAfter] = [before && personaSettings(before), personaSettings(after)];
   if (isDeepStrictEqual(settingsBefore, settingsAfter)) return;
   await noteItemSave('persona', { itemId: after.id, name: after.name, before: settingsBefore, after: settingsAfter });
 }

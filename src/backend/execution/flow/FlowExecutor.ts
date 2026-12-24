@@ -226,11 +226,10 @@ export class FlowExecutor {
       // --- Filesystem snapshot: START capture (issue #250) ---
       // Best-effort, never throws: takes a shadow-repo snapshot of the
       // confinement roots before an armed (filesystem/bash) Process node runs.
-      let snapshotCtx: SnapshotContext | null = null;
-      snapshotCtx = await captureBefore(node, sharedState, emit);
+      const snapshotCtx: SnapshotContext | null = await captureBefore(node, sharedState, emit);
 
       // --- Execute the node via the engine (mutates sharedState in place) ---
-      const runResult = await this.engine.runNode(node, sharedState, emit);
+      const runResult = await this.engine.runNode(node, sharedState, emit).finally(() => snapshotCtx?.noteChanges?.());
       const action = runResult.action;
       prepResult = runResult.prepResult;
       execResult = runResult.execResult;

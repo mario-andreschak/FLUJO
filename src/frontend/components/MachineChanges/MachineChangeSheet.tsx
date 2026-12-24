@@ -42,11 +42,23 @@ function lineColor(line: string): string {
   return line.startsWith('-') ? 'error.main' : 'text.primary';
 }
 
+/** Neighbouring lines of one colour together, so a file with many thousand new lines stays quick to draw. */
+function coloredBlocks(patch: string): Array<{ color: string; lines: string[] }> {
+  const blocks: Array<{ color: string; lines: string[] }> = [];
+  for (const line of patch.split('\n')) {
+    const color = lineColor(line);
+    const last = blocks.at(-1);
+    if (last?.color === color) last.lines.push(line);
+    else blocks.push({ color, lines: [line] });
+  }
+  return blocks;
+}
+
 function PatchText({ patch }: { patch: string }) {
   return (
     <Box component="pre" sx={{ ...TEXT_BOX, maxHeight: '50vh' }}>
-      {patch.split('\n').map((line, index) => (
-        <Box key={index} component="span" sx={{ display: 'block', color: lineColor(line) }}>{line || ' '}</Box>
+      {coloredBlocks(patch).map(({ color, lines }, index) => (
+        <Box key={index} component="span" sx={{ display: 'block', color }}>{lines.join('\n') || ' '}</Box>
       ))}
     </Box>
   );
@@ -107,7 +119,7 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
             </Typography>
           )}
           {change.kind === 'files' && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{change.itemId}</Typography>}
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t(`machineChange.explain.${change.what}`)}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t(change.kind === 'files' ? 'machineChange.explain.files' : `machineChange.explain.${change.what}`)}</Typography>
         </Box>
         {problem && (
           <FleetProblemAlert

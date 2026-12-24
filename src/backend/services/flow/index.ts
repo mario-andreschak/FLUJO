@@ -515,7 +515,8 @@ export class FlowService { // Add export keyword here
       // the process restarts. Lazy import to avoid a static circular dependency
       // (FlowExecutor → PocketflowEngine → this flowService).
       await this.invalidateExecutionCache(flow.id);
-      await noteItemSave('agent', { itemId: flow.id, name: flow.name, before: previous, after: flow });
+      // The agents made for a new Persona belong to it, and so does the note about them.
+      if (previous || !flow.personaOwnership) await noteItemSave('agent', { itemId: flow.id, name: flow.name, before: previous, after: flow });
 
       log.info(`Flow ${flow.id} saved successfully`);
       return { success: true };

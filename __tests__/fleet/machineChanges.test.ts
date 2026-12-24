@@ -29,7 +29,10 @@ import { getPersona } from '@/backend/services/enduringAgents/store';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
 import { actingAsPerson, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { describeMachineChange, keepMachineChange, undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
-import { listMachineChanges, noteFileChanges } from '@/backend/services/fleet/machineChanges';
+import { listMachineChanges } from '@/backend/services/fleet/machineChanges';
+import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
+import { watchStepFiles } from '@/backend/services/snapshot/toolCallFiles';
+import { DEFAULT_SNAPSHOT_RETENTION_POLICY } from '@/shared/types/snapshot';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 
@@ -160,6 +163,16 @@ describe('an AI model', () => {
     expect(await stored()).toEqual(mine);
   }));
 
+  it('keeps the note when FLUJO names it after its renamed machine', inWorkspace(async () => {
+    const shared = (name: string, extra: Partial<Model> = {}) => model({ displayName: name, fleet: { machineId: STUDIO, shownAs: name }, ...extra } as Partial<Model>);
+    await modelService.addModel(shared('GPT on Studio'));
+    await asStudio(() => modelService.updateModel(shared('GPT on Studio', { temperature: '0.7' })));
+    await modelService.updateModel(shared('GPT on Attic', { temperature: '0.7' }));
+    expect(await listMachineChanges()).toHaveLength(1);
+    await modelService.updateModel(shared('GPT on Attic', { temperature: '0.2' }));
+    expect(await listMachineChanges()).toEqual([]);
+  }));
+
   it('comes back with its key after their work deleted it', inWorkspace(async () => {
     await modelService.addModel(model());
     const mine = await stored();
@@ -235,9 +248,21 @@ describe('an agent with memory', () => {
     expect((await getPersona(persona.id))?.mission).toBe(persona.mission);
     expect(await listMachineChanges()).toEqual([]);
   }));
+
+  it('is noted alone when their work made it, and goes away with the agents made for it', inWorkspace(async () => {
+    const { persona } = await asStudio(() => createPersonaFromRole({ name: 'Ada', idempotencyKey: 'ada' }));
+    const changes = await listMachineChanges();
+    expect(changes.filter(change => change.kind === 'persona')).toMatchObject([{ what: 'added', itemId: persona.id, name: 'Ada' }]);
+    const theirs = (await flowService.loadFlows()).filter(flow => flow.personaOwnership?.personaId === persona.id).map(flow => flow.id);
+    expect(theirs.length).toBeGreaterThan(0);
+    expect(changes.filter(change => theirs.includes(change.itemId))).toEqual([]);
+    await undoMachineChange(changes.find(change => change.kind === 'persona')!.id);
+    expect(await getPersona(persona.id)).toBeNull();
+  }));
 });
 
 describe('files in a project folder', () => {
+  jest.setTimeout(60_000);
   let folder: string;
   const write = (name: string, text: string) => fs.writeFile(path.join(folder, name), text);
   const read = (name: string) => fs.readFile(path.join(folder, name), 'utf8').catch(() => null);
@@ -249,12 +274,13 @@ describe('files in a project folder', () => {
   afterEach(() => fs.rm(folder, { recursive: true, force: true }));
 
   async function step(change: () => Promise<unknown>): Promise<void> {
-    const start = await shadowRepoService.capture(folder);
+    const end = await watchStepFiles([folder]);
     await change();
-    const end = await shadowRepoService.capture(folder);
-    const files = await shadowRepoService.files(folder, start!, end!);
-    await noteFileChanges(folder, start!, files.map(file => file.path));
+    await end?.();
   }
+
+  const lookRefs = async () => (await fs.readdir(snapshotStore.rootPath())).filter(name => /^[a-f0-9]{16}$/.test(name)).map(async (id) =>
+    (await simpleGit().raw([`--git-dir=${path.join(snapshotStore.rootPath(), id, 'git')}`, 'for-each-ref', '--format=%(refname)', 'refs/flujo/looks'])).split('\n').filter(Boolean));
 
   it('go back to how they were, whatever their names, and files of the person stay as they are', inWorkspace(async () => {
     await write('Übersicht [neu].md', 'mine\n');
@@ -283,10 +309,52 @@ describe('files in a project folder', () => {
     expect(await listMachineChanges()).toEqual([]);
   }), 60_000);
 
+  it('that the person wrote or changed between two changes of that work stay as the person left them', inWorkspace(async () => {
+    await write('page.txt', 'one\n');
+    await asStudio(() => step(async () => { await write('a.txt', 'theirs\n'); await write('page.txt', 'theirs\n'); }));
+    await write('report.txt', 'a day of teh person\n');
+    await write('page.txt', 'two, by the person\n');
+    await asStudio(() => step(async () => { await write('report.txt', 'a day of the person\n'); await write('page.txt', 'theirs again\n'); }));
+
+    await undoMachineChange((await listMachineChanges())[0].id);
+    expect(await read('a.txt')).toBeNull();
+    expect(await read('report.txt')).toBe('a day of teh person\n');
+    expect(await read('page.txt')).toBe('two, by the person\n');
+  }), 60_000);
+
+  it('leave no note when that work puts them back itself', inWorkspace(async () => {
+    await write('page.txt', 'mine\n');
+    await asStudio(() => step(async () => { await write('page.txt', 'theirs\n'); await write('b.txt', 'theirs\n'); }));
+    await asStudio(() => step(async () => { await write('page.txt', 'mine\n'); await fs.rm(path.join(folder, 'b.txt')); }));
+    expect(await listMachineChanges()).toEqual([]);
+  }), 60_000);
+
+  it('can go back however many states are made after the first change, which take no place of the person\'s own', inWorkspace(async () => {
+    await snapshotStore.updatePolicy({ ...DEFAULT_SNAPSHOT_RETENTION_POLICY, maxCapturesPerRoot: 2 });
+    await write('page.txt', 'mine\n');
+    const own = await shadowRepoService.capture(folder);
+    for (let turn = 1; turn <= 5; turn += 1) {
+      await asStudio(() => step(async () => { await write('page.txt', `theirs ${turn}\n`); await write(`theirs-${turn}.txt`, 'theirs\n'); }));
+      await asStudio(() => step(async () => undefined));
+    }
+    expect((await Promise.all(await lookRefs())).flat()).toHaveLength(1);
+    expect(await shadowRepoService.isAvailable(folder, own!)).toBe(true);
+    for (let turn = 1; turn <= 4; turn += 1) await shadowRepoService.capture(folder);
+    expect(await shadowRepoService.isAvailable(folder, own!)).toBe(false);
+
+    const [change] = await listMachineChanges();
+    expect(await describeMachineChange(change.id)).toMatchObject({ canUndo: true, patch: expect.stringContaining('theirs 5') });
+    await undoMachineChange(change.id);
+    expect(await read('page.txt')).toBe('mine\n');
+    expect(await read('theirs-1.txt')).toBeNull();
+    await shadowRepoService.capture(folder);
+    expect((await Promise.all(await lookRefs())).flat()).toEqual([]);
+  }), 120_000);
+
   it('are noted for a call FLUJO makes between two steps, also in a project inside a wider allowed folder; reading saves nothing', inWorkspace(async () => {
     const rootsBefore = process.env.FLUJO_FS_ROOTS;
     process.env.FLUJO_FS_ROOTS = path.dirname(folder);
-    const capture = jest.spyOn(shadowRepoService, 'capture');
+    const capture = jest.spyOn(shadowRepoService, 'look');
     try {
       await mcpService.updateServerConfig('files', {
         name: 'files', transport: 'streamable', serverUrl: 'https://files.example.test/mcp', disabled: false, rootPath: '',
@@ -297,7 +365,7 @@ describe('files in a project folder', () => {
         listTools: async () => ({ tools: [{ name: 'write_file', inputSchema }, { name: 'read_file', inputSchema, annotations: { readOnlyHint: true } }] }),
         callTool: async (call: { name: string; arguments: { path: string; content?: string } }) => {
           if (call.name === 'write_file') await fs.writeFile(call.arguments.path, call.arguments.content ?? '');
-          return { content: [] };
+          return { content: [], ...(call.name === 'start' ? { _meta: { flujo: { running: true } } } : {}) };
         },
       } as unknown as Client;
       const page = path.join(folder, 'page.txt');
@@ -312,6 +380,18 @@ describe('files in a project folder', () => {
       expect(change).toMatchObject({ kind: 'files', itemId: folder, by: [{ machineId: STUDIO }] });
       await undoMachineChange(change.id);
       expect(await read('page.txt')).toBe('mine\n');
+
+      await asStudio(async () => {
+        await callTool(client, 'files', 'status', { path: page });
+        await write('person.txt', 'the person writes between two calls\n');
+        await callTool(client, 'files', 'start', { path: page });
+        await write('built.txt', 'written by the command that goes on\n');
+        await callTool(client, 'files', 'status', { path: page });
+      });
+      const [later] = await listMachineChanges();
+      expect((await describeMachineChange(later.id)).patch).toContain('built.txt');
+      await undoMachineChange(later.id);
+      expect([await read('built.txt'), await read('person.txt')]).toEqual([null, 'the person writes between two calls\n']);
     } finally {
       capture.mockRestore();
       if (rootsBefore === undefined) delete process.env.FLUJO_FS_ROOTS;
@@ -334,6 +414,7 @@ describe('files in a project folder', () => {
       const run = async (text: string) => {
         const before = await captureBefore(node, state);
         await write('page.txt', text);
+        await before?.noteChanges?.();
         await captureAfterAndEmit(node, before, state);
         return before;
       };
@@ -350,7 +431,8 @@ describe('files in a project folder', () => {
   }), 60_000);
 
   it('say so when their earlier state is no longer stored, and can still be kept', inWorkspace(async () => {
-    await asStudio(() => noteFileChanges(folder, 'a'.repeat(40), ['lost.txt']));
+    await asStudio(() => step(() => write('lost.txt', 'theirs\n')));
+    await snapshotStore.deleteAll();
     const [change] = await listMachineChanges();
     expect(await describeMachineChange(change.id)).toMatchObject({ canUndo: false, patch: '' });
     await expect(undoMachineChange(change.id)).rejects.toThrow('no longer stored');

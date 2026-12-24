@@ -374,14 +374,26 @@ and can take it back:
 - "Undo" on an item that work added deletes it, also where it is used; on a
   deleted one it brings it back with its key. An app that work installed is
   taken out of the list; its downloaded files stay.
-- Files are noted for each app call that can change them
-  (`toolCallFiles.ts`) and for the whole step of an AI that works by itself
-  (`snapshotHook.ts`), with apps that keep saved states of the project folder
-  (the built-in files and terminal apps in a git folder). An allowed folder
-  may hold many projects: the ones a call names are looked at. "Undo" puts
-  exactly the changed files back; everything done to those files since then
-  goes too, and the difference shows it. Saved states are cleared after a
-  time (Settings); then the change can be seen but no longer undone.
+- Files are noted for each app call that can change them and for the whole
+  step of an AI that works by itself (`toolCallFiles.ts`), with apps that keep
+  saved states of the project folder (the built-in files and terminal apps in
+  a git folder). An allowed folder may hold many projects: the ones a call
+  names are looked at. Between two calls nothing is compared, so what the
+  person does there stays theirs. Only while a command that work started goes
+  on (an app says so with `_meta.flujo.running` in its answer) does
+  everything up to the next look, or up to the end of the run, count as that
+  work's. A command that outlives its run is no longer watched.
+- "Undo" puts each noted file back to how it was just before that work first
+  touched it. A file the person changed between two such touches starts
+  anew: how they left it is what comes back. What was done to a noted file
+  after the last touch goes too; the difference shows it, and the window says
+  so.
+- One saved state per folder holds only the noted files. It stays until the
+  note is settled, however many other states are made in between, and counts
+  towards nothing but the storage space set in Settings, where it is the last
+  to go. If it does go, the change can be seen but no longer undone.
+- A run that waited for the person's answer goes on as the work of the
+  machine that set it going (`continueLinkedWork`).
 - A message joins an agent with memory's running work only when both come
   from the same machine. Otherwise it waits and becomes the next piece of
   work, so neither sender's text steers the other's work.

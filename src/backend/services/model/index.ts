@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import OpenAI from 'openai';
 import { Model, isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding } from '@/shared/types/model';
 import { saveItem } from '@/utils/storage/backend';
@@ -71,7 +72,14 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
 
-function noteModelSave(before: Model | null, after: Model | null): Promise<void> {
+/** A Fleet model without the name FLUJO gives it after its machine's. */
+function withoutFollowedName(model: Model | null): Model | null {
+  return model?.fleet && model.displayName === model.fleet.shownAs
+    ? { ...model, displayName: undefined, fleet: { ...model.fleet, shownAs: undefined } } : model;
+}
+
+async function noteModelSave(before: Model | null, after: Model | null): Promise<void> {
+  if (isDeepStrictEqual(withoutFollowedName(before), withoutFollowedName(after))) return;
   const { id, displayName, name } = (after ?? before)!;
   return noteItemSave('model', { itemId: id, name: displayName || name, before, after });
 }

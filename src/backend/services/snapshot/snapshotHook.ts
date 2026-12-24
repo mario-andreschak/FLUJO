@@ -17,10 +17,9 @@ import { ResolvedNode } from '@/backend/execution/flow/engine/FlowEngine';
 import { SharedState } from '@/backend/execution/flow/types';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { writeRunResource } from '@/backend/services/runResources';
-import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
-import { noteFileChanges } from '@/backend/services/fleet/machineChanges';
+import { linkedWork } from '@/backend/services/fleet/fleetCaller';
 import { shadowRepoService } from './ShadowRepoService';
-import { foldersWithSavedStates } from './toolCallFiles';
+import { foldersWithSavedStates, watchStepFiles } from './toolCallFiles';
 import {
   assertFlowExecutionCurrent,
   commitFlowDurableMutation,
@@ -36,6 +35,8 @@ export interface SnapshotContext {
   start: Map<string, string | null>;
   /** Host-access package(s) whose confined binding contributed each root. */
   rootServers: Map<string, string[]>;
+  /** Notes what a step of a linked machine's work changed (#1926); called however the step ends. */
+  noteChanges?: () => Promise<void>;
 }
 
 type ArmedBinding = { serverName: string; nodeId?: string };
@@ -102,10 +103,9 @@ function nodeRef(node: ResolvedNode): NodeRef {
 
 /**
  * Take the START snapshot for an armed Process node. Returns null when there is
- * nothing to snapshot (not a process node, ephemeral run of this machine's own,
- * no snapshot-capable host-path binding, or no git-repo root). A linked
- * machine's runs are ephemeral, and their changes can be taken back (#1926).
- * Never throws.
+ * nothing to snapshot (not a process node, ephemeral run, no snapshot-capable
+ * host-path binding, or no git-repo root). A linked machine's work is watched
+ * in ephemeral runs too. Never throws.
  */
 export async function captureBefore(
   node: ResolvedNode,
@@ -114,11 +114,13 @@ export async function captureBefore(
 ): Promise<SnapshotContext | null> {
   try {
     if (node.type !== 'process') return null;
-    if (sharedState.ephemeral && !linkedMachineAtWork()) return null;
+    if (sharedState.ephemeral && !linkedWork()) return null;
     const { roots, rootServers } = await resolveArmedRoots(node);
     if (roots.length === 0) return null;
 
+    const noteChanges = await watchStepFiles(roots);
     const start = new Map<string, string | null>();
+    if (sharedState.ephemeral) return { roots: [], start, rootServers, noteChanges };
     for (const root of roots) {
       const sha = await shadowRepoService.capture(root);
       start.set(root, sha);
@@ -128,7 +130,7 @@ export async function captureBefore(
     }
     // Only keep a context if at least one root actually produced a snapshot.
     const anyCaptured = [...start.values()].some((v) => !!v);
-    return anyCaptured ? { roots, start, rootServers } : null;
+    return anyCaptured || noteChanges ? { roots, start, rootServers, noteChanges } : null;
   } catch (err) {
     log.warn('captureBefore failed — no snapshot for this node', { err });
     return null;
@@ -160,9 +162,8 @@ export async function captureAfterAndEmit(
         const changedFiles = await shadowRepoService.files(root, startSha, endSha);
         await assertFlowExecutionCurrent(sharedState);
         if (changedFiles.length > 0) {
-          await noteFileChanges(root, startSha, changedFiles.map(file => file.path));
           let patchResourceUri: string | undefined;
-          const conversationId = sharedState.ephemeral ? undefined : sharedState.conversationId;
+          const conversationId = sharedState.conversationId;
           if (conversationId) {
             try {
               const patch = await shadowRepoService.diff(root, startSha, endSha);

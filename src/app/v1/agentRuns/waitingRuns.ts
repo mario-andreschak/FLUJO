@@ -22,6 +22,7 @@ import {
   type ChatRunOptions,
 } from '../chat/completions/chatCompletionService';
 import type { FleetAgentRun } from './fleetRun';
+import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { resumedFrom, stopWaitingRun } from './runStops';
 
 export { stopWaitingRun };
@@ -93,15 +94,16 @@ export async function decideRunApprovals(
   if (resumed.flow) {
     resumedFrom.set(conversationId, fromSeq);
     const forFlujo = resumed.state.modelCaller !== 'outside-app';
-    void processChatCompletion(
-      { model: `flow-${resumed.flow.name}`, messages: resumed.state.messages },
+    const model = `flow-${resumed.flow.name}`;
+    void continueLinkedWork(resumed.state, () => processChatCompletion(
+      { model, messages: resumed.state.messages },
       forFlujo,
       requireApprovalOf(resumed.state.requireApproval),
       false,
       conversationId,
       false, false, undefined, undefined, undefined,
       forFlujo ? undefined : resume.fleet,
-    ).catch(error => log.error('A run could not go on after its approvals', { conversationId, error }));
+    )).catch(error => log.error('A run could not go on after its approvals', { conversationId, error }));
   }
   return true;
 }

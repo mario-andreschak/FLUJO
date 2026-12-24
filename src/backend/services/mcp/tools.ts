@@ -45,7 +45,7 @@ import { serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
 import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
-import { notingFileChanges } from '@/backend/services/snapshot/toolCallFiles';
+import { watchToolCallFiles, type WatchedToolCall } from '@/backend/services/snapshot/toolCallFiles';
 import { workerToolPlaces } from './workerToolPlaces';
 import {
   assertExecutionToolDispatch,
@@ -177,6 +177,7 @@ export async function callTool(
   let giveBackPlace: (() => void) | undefined;
   const serverGone = new AbortController();
   let life: ReturnType<typeof watchServerLife> | undefined;
+  let watched: WatchedToolCall | undefined;
 
   try {
     const privateExecution = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
@@ -313,27 +314,25 @@ export async function callTool(
     const modernTasks = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28'
       ? getTasksExtensionSession(client) : undefined;
     if (modernTaskCall && !modernTasks) throw new Error('Modern MCP Tasks session retired before submission');
-    const dispatch = async () => {
-      life = watchServerLife(client, () => serverGone.abort());
-      const answered = modernTasks
-        ? await modernTasks.callTool(JSON.parse(JSON.stringify(requestParams)), { ...extensionDispatchOptions(callOptions), expectedConversationId: trustedConversationId })
-        : isBetaClient(client)
-        ? await (
-            // eslint-disable-next-line flujo/no-double-cast -- betaClient.ts types a v2-beta client as the SDK1 Client, whose callTool takes a result schema before the options.
-            client.callTool as unknown as (
-              params: typeof requestParams,
-              options?: typeof callOptions,
-            ) => ReturnType<Client["callTool"]>
-          ).call(client, requestParams, callOptions)
-        : await client.callTool(requestParams, undefined, callOptions);
-      life.stop();
-      return answered;
-    };
-    const response = await notingFileChanges({
+    watched = await watchToolCallFiles({
       serverName, callerNodeId, chatFolder: folders.cwd, args: normalizedArgs,
       changesNothing: async () => (await listServerTools(client, serverName, 'all')).tools
         .find(tool => tool.name === toolName)?.annotations?.readOnlyHint === true,
-    }, dispatch);
+    });
+    life = watchServerLife(client, () => serverGone.abort());
+    const response = modernTasks
+      ? await modernTasks.callTool(JSON.parse(JSON.stringify(requestParams)), { ...extensionDispatchOptions(callOptions), expectedConversationId: trustedConversationId })
+      : isBetaClient(client)
+      ? await (
+          // eslint-disable-next-line flujo/no-double-cast -- betaClient.ts types a v2-beta client as the SDK1 Client, whose callTool takes a result schema before the options.
+          client.callTool as unknown as (
+            params: typeof requestParams,
+            options?: typeof callOptions,
+          ) => ReturnType<Client["callTool"]>
+        ).call(client, requestParams, callOptions)
+      : await client.callTool(requestParams, undefined, callOptions);
+    life.stop();
+    watched?.answered(response);
 
     if (privateExecution) {
       await assertExecutionExtensionCurrent(executionExtensionContext);
@@ -559,5 +558,6 @@ export async function callTool(
     };
   } finally {
     giveBackPlace?.();
+    await watched?.end();
   }
 }

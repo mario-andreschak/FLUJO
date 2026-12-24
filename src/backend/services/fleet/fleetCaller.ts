@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
+import type { FileWatch } from '@/backend/services/snapshot/toolCallFiles';
 
 /**
  * Work a linked machine set going on this FLUJO (#1894): a call it made through the fleet link and everything that
@@ -47,17 +48,34 @@ const ACTS_AS_PERSON = '+person';
 /** A linked machine's id, with `+person` when its link lets it act as the person here. */
 export const LINKED_MACHINE_MARK = /^m_[A-Za-z0-9]{26}(?:\+person)?$/;
 
-const host = globalThis as typeof globalThis & { __flujoFleetCaller?: AsyncLocalStorage<string | undefined> };
-const callers = (): AsyncLocalStorage<string | undefined> => (host.__flujoFleetCaller ??= new AsyncLocalStorage<string | undefined>());
+/** One piece of work a linked machine set going. */
+export interface LinkedWork {
+  readonly mark: string;
+  /** The project folders it works in right now (`snapshot/toolCallFiles.ts`). */
+  watch?: FileWatch;
+}
+
+const host = globalThis as typeof globalThis & { __flujoFleetCaller?: AsyncLocalStorage<LinkedWork | undefined> };
+const callers = (): AsyncLocalStorage<LinkedWork | undefined> => (host.__flujoFleetCaller ??= new AsyncLocalStorage<LinkedWork | undefined>());
 
 /** Runs `work` as work a linked machine set going (its mark), or as this machine's own work when `mark` is undefined. */
 export function runForLinkedMachine<T>(mark: string | undefined, work: () => T): T {
-  return callers().run(mark, work);
+  return callers().run(mark === undefined ? undefined : { mark }, work);
+}
+
+/** The current work, when a linked machine set it going. */
+export function linkedWork(): LinkedWork | undefined {
+  return callers().getStore();
 }
 
 /** The mark of the current work, to hand on to work it starts elsewhere or later. */
 export function linkedMachineMark(): string | undefined {
-  return callers().getStore();
+  return linkedWork()?.mark;
+}
+
+/** Goes on with a run that waited, as the work of the linked machine that set it going, whoever lets it go on. */
+export function continueLinkedWork<T>(run: { linkedMachine?: string }, work: () => T): T {
+  return runForLinkedMachine(run.linkedMachine ?? linkedMachineMark(), work);
 }
 
 /** The mark of a machine whose link lets it act as the person here. */
@@ -72,12 +90,12 @@ export function limitedMachine(mark: string | undefined): string | undefined {
 
 /** The linked machine whose call set the current work going, if that work is limited. */
 export function linkedMachineCaller(): string | undefined {
-  return limitedMachine(callers().getStore());
+  return limitedMachine(linkedMachineMark());
 }
 
 /** The linked machine that set the current work going, whatever its link allows. */
 export function linkedMachineAtWork(): string | undefined {
-  const mark = callers().getStore();
+  const mark = linkedMachineMark();
   return mark?.endsWith(ACTS_AS_PERSON) ? mark.slice(0, -ACTS_AS_PERSON.length) : mark;
 }
 

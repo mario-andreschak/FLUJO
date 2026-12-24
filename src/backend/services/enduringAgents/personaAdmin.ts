@@ -16,6 +16,7 @@ import {
   withPersonaDomainMutation,
 } from './domainMutation';
 import { personaSettings, type PersonaSettings } from './personaChangeNotes';
+import { whenPersonaIsFree } from './personaFlowRelease';
 import {
   BehaviorBindingActivationConflictError,
   BehaviorBindingActivationNotFoundError,
@@ -111,7 +112,7 @@ export async function updatePersonaSettings(
 export async function restorePersonaSettings(personaId: string, settings: PersonaSettings): Promise<Persona> {
   const current = await getPersona(personaId);
   const roleChanged = current !== null && settings.roleVersionId !== current.roleVersionId;
-  return withPersonaDomainMutation(personaId, roleChanged ? { nextRoleVersionId: settings.roleVersionId } : {},
+  return whenPersonaIsFree(() => withPersonaDomainMutation(personaId, roleChanged ? { nextRoleVersionId: settings.roleVersionId } : {},
     async ({ persona, updatePersona }) => {
       const chosen = settings.composition?.memoryRefs;
       const memories = chosen ? new Set((await listMemoryItems(personaId)).map(item => item.id)) : null;
@@ -122,7 +123,7 @@ export async function restorePersonaSettings(personaId: string, settings: Person
         ...(chosen && memories ? { coreMemoryItemIds: chosen.filter(id => memories.has(id)) } : {}),
         updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
       }));
-    });
+    }));
 }
 
 export interface ActivatedPersonaBehavior {

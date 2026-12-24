@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { MachineChangeKind, MachineChangeView } from '@/shared/types/fleet';
 import { MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
+import { shadowRepoService, type FileVersions } from '@/backend/services/snapshot/ShadowRepoService';
 import { deleteCollectionItem, listCollectionItems, loadCollectionItem, runInWriteChain, saveCollectionItem } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
 import { linkedMachineAtWork } from './fleetCaller';
@@ -23,10 +24,13 @@ export interface MachineChange {
   kind: MachineChangeKind;
   itemId: string;
   name: string;
-  /** The item before the first change, as it was stored, or null for a new one. `files`: the id of the saved state. */
+  /**
+   * The item before the first change, as it was stored, or null for a new one. `files`: the id of a saved state that
+   * holds each changed file as it was just before this work first touched it.
+   */
   before: unknown;
   deleted?: true;
-  files?: string[];
+  files?: FileVersions[];
   by: MachineChangeView['by'];
 }
 
@@ -114,22 +118,47 @@ export async function noteItemSave(kind: Exclude<MachineChangeKind, 'files'>, sa
   }
 }
 
-/** Called after a step of a run changed files in `root`; `snapshot` is the saved state of the folder before the step. */
-export async function noteFileChanges(root: string, snapshot: string, files: readonly string[]): Promise<void> {
+/**
+ * Called after the work of a linked machine changed files in the project folder `root`. A file the person changed since
+ * that work last touched it starts anew, as an item does when the person saves it: how they left it is what comes back.
+ */
+export async function noteFileChanges(root: string, changed: readonly FileVersions[]): Promise<void> {
   const machineId = linkedMachineAtWork();
-  if (!machineId || files.length === 0) return;
+  if (!machineId || changed.length === 0) return;
+  const id = recordId('files', root);
   try {
     await inChangeQueue(async () => {
-      const earlier = await readChange(recordId('files', root));
-      await saveChange({
+      const noted = await readChange(id);
+      const earlier = noted && await shadowRepoService.isAvailable(root, String(noted.before)) ? noted : null;
+      const files = new Map(earlier?.files?.map(file => [file.path, file]));
+      const added: FileVersions[] = [];
+      for (const file of changed) {
+        const first = files.get(file.path);
+        const goesOn = first?.now === file.was;
+        const was = first && goesOn ? first.was : file.was;
+        if (was === file.now) files.delete(file.path);
+        else files.set(file.path, { ...file, was });
+        if (!goesOn && was !== file.now) added.push(file);
+      }
+      if (files.size === 0) {
+        await deleteCollectionItem(COLLECTION, id);
+        return;
+      }
+      const save = (state: string) => saveChange({
         kind: 'files', itemId: root, name: root.split(/[\\/]/).filter(Boolean).at(-1) ?? root,
-        before: earlier ? earlier.before : snapshot,
-        files: [...new Set([...earlier?.files ?? [], ...files])].sort(),
+        before: state, files: [...files.values()],
       }, earlier?.by ?? [], machineId);
+      if (earlier && added.length === 0) await save(String(earlier.before));
+      else await shadowRepoService.addToState(root, earlier ? String(earlier.before) : null, added, save);
     });
   } catch (error) {
     log.warn(`Could not note who changed files in ${root}`, error);
   }
+}
+
+/** The saved states that notes about changed files need. */
+export async function notedFileStates(): Promise<string[]> {
+  return (await listCollectionItems<MachineChange>(COLLECTION)).filter(change => change.kind === 'files').map(change => String(change.before));
 }
 
 /** The change `id` names, or null when there is none (any more). */
