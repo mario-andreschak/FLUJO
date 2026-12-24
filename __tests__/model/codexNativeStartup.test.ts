@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { nativeCodexStartupArguments, nativeCodexThreadConfiguration } from '@/backend/services/model/adapters/codexNativeStartup';
+import { expectCodexConfigOverridesAllowed } from './fixtures/codexAllowedConfigOverrides';
 
 const cwd = path.resolve('private-native-workspace');
 const catalog = path.join(cwd, 'model-catalog.json');
@@ -37,6 +38,11 @@ it('allows the Persona computational bridge at startup and thread creation witho
     browser_use: false, computer_use: false, plugins: false });
   expect(thread.mcp_servers).toBe(config.mcp_servers);
   expect(args.some(value => value.includes(capability))).toBe(false);
+});
+it('uses only configuration overrides accepted by Codex 0.180', () => {
+  const offline = { model_provider: 'inventory', model_providers: { inventory: { base_url: 'http://127.0.0.1:4202' } } };
+  expectCodexConfigOverridesAllowed(nativeCodexStartupArguments({ cwd, config, authentication: 'chatgpt', personaTools: true }));
+  expectCodexConfigOverridesAllowed(nativeCodexStartupArguments({ cwd, config: offline, authentication: 'offline-inventory' }));
 });
 it('refuses an unverified relative catalog or caller-selected project trust override', () => {
   expect(() => nativeCodexStartupArguments({ cwd, config: { model_catalog_json: 'relative.json' }, authentication: 'chatgpt' })).toThrow('unavailable');

@@ -41,20 +41,28 @@ An atomic receipt records the binary version and digest, installed SDK version,
 app-server protocol contract and qualification contract. A receipt from an older
 SDK or contract, including a legacy receipt, must pass these isolated probes
 again before ordinary calls can select it. Failed requalification falls back to
-the bundle and retries after one hour; it does not reinstall the same candidate
-or replay inference. Daily release checks can still install a newer candidate.
-Qualification checks protocol compatibility. Completed
-model inference and MCP acceptance remain separate real-use checks.
+the bundle and retries after one hour without reinstalling the active release or
+replaying inference.
+
+When a newly installed release fails qualification, a separate receipt records
+its version, the qualification contract and the FLUJO version. FLUJO removes the
+failed installation and does not download that exact release again while npm
+still calls it latest. A newer Codex release, qualification contract or FLUJO
+version gets a fresh check. Lookup, download and other failures before
+qualification are not recorded as incompatible. Daily release checks can still
+install a newer candidate. Qualification checks protocol compatibility.
+Completed model inference and MCP acceptance remain separate real-use checks.
 
 The update runs separately from inference. Future calls use the qualified
 executable; existing calls retain a lease on their original version until
 their complete invocation closes. Model discovery and allowance refreshes use
 the same ordinary executable selection and release their leases after their
 owned child closes, including error and abort paths. A failed lookup, download
-or protocol check
-retains a compatible executable and emits a server warning, without replaying a
-request. Failed checks retry on use after one hour. No app restart or rebuilt container
-is needed for these ordinary CLI updates.
+or protocol check retains a compatible executable and emits a server warning,
+without replaying a request. Transient failures retry on
+use after one hour. A release already known to fail qualification stays skipped
+until Codex or FLUJO changes. No app restart or rebuilt container is needed for
+these ordinary CLI updates.
 
 Public binary packages and receipts live under the workspace's
 `db/codex-cli`, separately from its `db/codex-runtime` authentication and sessions.

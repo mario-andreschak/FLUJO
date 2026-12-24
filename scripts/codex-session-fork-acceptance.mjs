@@ -74,7 +74,7 @@ if (process.argv[2] === '--worker') {
       try {
         const cliVersion = execFileSync(lease.executable, ['--version'], { cwd: prepared.workingDirectory, env, windowsHide: true }).toString().trim();
         assert.match(cliVersion, /0\.162\.1/, 'Use the pinned bundled Codex CLI');
-        const appArgs = ['-c', 'web_search="disabled"', '-c', 'tools.view_image=false', '-c', 'tools.experimental_request_user_input.enabled=false', 'app-server'];
+        const appArgs = ['-c', 'web_search="disabled"', '-c', 'features.view_image=false', '-c', 'tools.experimental_request_user_input.enabled=false', 'app-server'];
         app = await startServer({ executable: lease.executable, args: appArgs, env, cwd: prepared.workingDirectory,
           owner: {}, register: async () => {}, onNotification: () => {}, signal: AbortSignal.timeout(30000) });
         await app.request('initialize', { clientInfo: { name: 'flujo_session_fork_acceptance', title: 'FLUJO', version: '1' } });

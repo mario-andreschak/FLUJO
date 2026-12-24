@@ -261,10 +261,9 @@ it.each([false, true])('allows the MCP computation host while denying native ope
   expect(codexCtorMock).not.toHaveBeenCalled();
   const options = appServerThreadMock.mock.calls[0][0];
   expect(options.config.features).toMatchObject({ shell_tool: false, unified_exec: false,
-    code_mode_host: true, code_mode: false, multi_agent: false,
+    code_mode_host: true, code_mode: false, multi_agent: false, view_image: false,
     default_mode_request_user_input: enabled });
-  expect(options.config.tools).toMatchObject({ view_image: false,
-    experimental_request_user_input: { enabled } });
+  expect(options.config.tools).toEqual({ experimental_request_user_input: { enabled } });
   expect(options.config.web_search).toBe('disabled');
   expect(typeof options.onQuestion === 'function').toBe(enabled);
   expect(typeof options.onAsyncQuestion === 'function').toBe(enabled);

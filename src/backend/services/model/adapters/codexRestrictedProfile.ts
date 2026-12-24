@@ -34,7 +34,7 @@ export const RESTRICTED_CODEX_CONFIG = Object.freeze({
   history: Object.freeze({ persistence: 'none' }),
   // The pinned 0.153.3 CLI advertises request_user_input unless this nested
   // tool setting is disabled, even with default_mode_request_user_input=false.
-  tools: Object.freeze({ view_image: false,
+  tools: Object.freeze({
     experimental_request_user_input: Object.freeze({ enabled: false }) }),
   features: Object.freeze({
     shell_tool: false,
@@ -58,7 +58,6 @@ export const RESTRICTED_CODEX_CONFIG = Object.freeze({
     goals: false,
     in_app_browser: false,
     sleep_tool: false,
-    // CLI 0.153.3 still advertises view_image with only tools.view_image=false.
     view_image: false,
     auth_elicitation: false,
     tool_call_mcp_elicitation: false,

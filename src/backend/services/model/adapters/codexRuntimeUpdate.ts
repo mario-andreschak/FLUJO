@@ -5,6 +5,7 @@ import * as nodeModule from 'node:module';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { ThreadOptions, TurnOptions } from '@openai/codex-sdk';
+import applicationPackage from '../../../../../package.json';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import { readPlainFile } from '@/utils/readPlainFile';
@@ -19,9 +20,9 @@ const run = promisify(execFile);
 const DAY = 24 * 60 * 60 * 1000;
 const VERSION = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 // Bump when the admitted catalogue/error schema or SDK argument contract changes.
-// v3: the running app-server's own version must match --version and be supported,
-// and one conversation turn against a local stand-in model must read correctly.
-const QUALIFICATION_CONTRACT = 'flujo-codex-runtime-qualification-v3';
+// v4: the running app-server's own version must match --version and be supported,
+// one stand-in conversation must read correctly, and failed candidates are remembered.
+const QUALIFICATION_CONTRACT = 'flujo-codex-runtime-qualification-v4';
 export interface CodexRuntimeCompatibility {
   cliVersion: string;
   sdkVersion: string;
@@ -31,6 +32,7 @@ type Receipt = {
   version: string; directory: string; sha256: string; previousDirectory?: string;
   compatibility?: CodexRuntimeCompatibility & { qualificationContract: string };
 };
+type RejectedCandidate = { version: string; qualificationContract: string; applicationVersion: string };
 type State = {
   checked: number; executable: string; admitted?: string; updating?: Promise<void>;
   admissionFailure?: { key: string; retryAt: number; cliVersion: string };
@@ -204,6 +206,19 @@ async function update(root: string, state: State): Promise<void> {
   const release = await response.json() as { version?: unknown };
   if (typeof release.version !== 'string' || !VERSION.test(release.version)) throw new Error('Invalid Codex release');
   const current = await versionOf(state.executable, root);
+  let rejectedCandidate: RejectedCandidate | undefined;
+  try {
+    const value = JSON.parse((await readCodexRuntimeFile(root, path.join(root, 'rejected.json'), 4096, guard)).toString()) as Partial<RejectedCandidate>;
+    if (typeof value.version === 'string' && VERSION.test(value.version)
+      && typeof value.qualificationContract === 'string' && typeof value.applicationVersion === 'string') {
+      rejectedCandidate = value as RejectedCandidate;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
+  if (rejectedCandidate?.version === release.version
+    && rejectedCandidate.qualificationContract === QUALIFICATION_CONTRACT
+    && rejectedCandidate.applicationVersion === applicationPackage.version) return;
   // A stale receipt can fail against a new SDK. Skip reinstallation of that
   // exact rejected release, while still discovering a newer compatible CLI.
   const rejected = state.admissionFailure?.cliVersion;
@@ -227,7 +242,14 @@ async function update(root: string, state: State): Promise<void> {
     await candidateGuard();
     const executable = bundledCodexExecutable(directory);
     if (await versionOf(executable, directory) !== release.version) throw new Error('Codex installed version mismatch');
-    const compatibility = await qualifyCodexUpdate(executable, directory);
+    let compatibility: CodexRuntimeCompatibility;
+    try { compatibility = await qualifyCodexUpdate(executable, directory); }
+    catch (error) {
+      const rejected: RejectedCandidate = { version: release.version,
+        qualificationContract: QUALIFICATION_CONTRACT, applicationVersion: applicationPackage.version };
+      await writeCodexRuntimeFile(root, path.join(root, 'rejected.json'), JSON.stringify(rejected), guard);
+      throw error;
+    }
     if (compatibility.cliVersion !== release.version) throw new Error('Codex qualified version mismatch');
     const relativePrevious = path.relative(root, state.executable).split(path.sep)[0];
     const receipt: Receipt = { version: release.version, directory: path.basename(directory), sha256: await digest(executable),
