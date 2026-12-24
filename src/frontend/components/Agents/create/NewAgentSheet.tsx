@@ -13,6 +13,7 @@ import RegistryAccountSettings from '@/frontend/components/Packages/RegistryAcco
 import { Fold, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
+import { modelService } from '@/frontend/services/model';
 import { rolesService } from '@/frontend/services/roles';
 import type { PersonaCreationDraft, PublicRole } from '@/shared/types/enduringAgent';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -91,17 +92,19 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
   });
 
   const open = (next: NewPage, template?: string) => navigation.open({ creating: next, template });
+  const readyModels = async () => models ?? modelService.loadModels();
   const makeEmpty = async () => {
-    const agent = emptyAgent({ name: t('agents.untitled'), stepName: t('agentEdit.kind.process'), model: models?.[0] });
+    const agent = emptyAgent({ name: t('agents.untitled'), stepName: t('agentEdit.kind.process'), model: (await readyModels())[0] });
     const saved = await flowService.addFlow(agent);
     if (!saved.success) throw new Error(saved.error);
     showAgent(agent.id);
   };
   const makeFrom = async (template: PublicRole) => {
-    if (!models?.length) return onConnectAi();
+    const model = (await readyModels())[0];
+    if (!model) return onConnectAi();
     const { flowId } = await flowService.createModelAgent({
       creationId: uuidv4(),
-      modelId: models[0].id,
+      modelId: model.id,
       name: template.name,
       servers: template.suggestedApps.filter(({ status }) => status !== 'missing').map(({ mcpServerName }) => ({ name: mcpServerName })),
       systemPrompt: template.prompt,
@@ -170,6 +173,7 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
         onChange={work.change}
         onConnectAi={onConnectAi}
         onTemplates={() => open('template')}
+        settle={work.settle}
         onMade={id => { work.finish(); onChanged(); router.push(agentHref(id, { tab: 'overview' })); }}
       />
     ),

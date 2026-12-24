@@ -23,11 +23,13 @@ export interface MakeMemoryAgentProps {
   onChange: (changes: Partial<PersonaCreationDraftPayload>) => void;
   onConnectAi: () => void;
   onTemplates: () => void;
+  /** Waits until nothing of this is on its way to be saved as unfinished. */
+  settle: () => Promise<unknown>;
   onMade: (id: string) => void;
 }
 
 /** A name, what it is there for and a template are enough. Everything else is changed later, in its Setup. */
-export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, appName, onChange, onConnectAi, onTemplates, onMade }: MakeMemoryAgentProps) {
+export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, appName, onChange, onConnectAi, onTemplates, settle, onMade }: MakeMemoryAgentProps) {
   const { t, formatList } = useI18n();
   const doing = useDoing();
   const { name, mission } = payload;
@@ -36,6 +38,7 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, ap
     const roleVersionId = payload.roleVersionId || choices[0]?.currentVersionId;
     const template = choices.find(({ currentVersionId }) => currentVersionId === roleVersionId);
     const memories = payload.memories.map(content => content.trim()).filter(Boolean);
+    await settle();
     const { persona } = await personasService.create({
       name: name.trim(),
       roleVersionId,

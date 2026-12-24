@@ -19,7 +19,7 @@ export default function AddStep({ place, between }: { place?: Place; between?: s
   const add = (type: NodeType) => {
     setAnchor(null);
     const before = agent.nodes.findLast(node => node.data.type === 'process' && models?.some(({ id }) => id === node.data.properties?.boundModel));
-    const model = models?.find(({ id }) => id === before?.data.properties?.boundModel) ?? models?.find(({ favorite }) => favorite) ?? models?.[0];
+    const model = models?.find(({ id }) => id === before?.data.properties?.boundModel) ?? models?.[0];
     const step = makeStep(type, type === 'process' && model ? { properties: { boundModel: model.id, modelName: model.name } } : {});
     change(current => addStep(current, step, place));
     open(step.id);

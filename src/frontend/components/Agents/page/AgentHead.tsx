@@ -40,7 +40,7 @@ function TextToChange({ value, label, placeholder, isRequired = false, onChange,
         onChange={event => setTyped(event.target.value)}
         onBlur={keep}
         onKeyDown={event => {
-          if (event.key === 'Enter' && !event.shiftKey) keep();
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) keep();
           if (event.key === 'Escape') setTyped(undefined);
         }}
         slotProps={{ htmlInput: { 'aria-label': label } }}

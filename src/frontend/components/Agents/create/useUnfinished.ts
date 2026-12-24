@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useDebouncedCallback, useInterval } from '@/frontend/hooks/timing';
 import { personasService } from '@/frontend/services/personas';
-import { trashService } from '@/frontend/services/trash';
 import type { PersonaCreationDraft, PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
 
 const SAVE_MS = 800;
@@ -29,9 +28,14 @@ export function useUnfinished() {
   const [now, setNow] = useState<Unfinished>();
   const [isSaved, setSaved] = useState(true);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  /** What this window saved or read last, so that a change made in another window at the same time stays. */
+  const known = useRef<PersonaCreationDraftPayload>(undefined);
 
   const save = ({ id, payload }: Unfinished) => {
-    queue.current = queue.current.then(() => personasService.updateDraft(id, { payload })).then(() => setSaved(true), () => setSaved(false));
+    queue.current = queue.current.then(() => personasService.updateDraft(id, { payload, before: known.current })).then(() => {
+      known.current = payload;
+      setSaved(true);
+    }, () => setSaved(false));
   };
   const saveSoon = useDebouncedCallback(save, SAVE_MS);
   useInterval(() => { if (now) save(now); }, isSaved ? null : AGAIN_MS);
@@ -39,13 +43,24 @@ export function useUnfinished() {
   return {
     now,
     isSaved,
-    begin: (roleVersionId?: string) => setNow(blank(roleVersionId)),
-    goOn: ({ id, payload }: Unfinished) => setNow({ id, payload }),
+    begin: (roleVersionId?: string) => {
+      known.current = undefined;
+      setNow(blank(roleVersionId));
+    },
+    goOn: ({ id, payload }: Unfinished) => {
+      known.current = payload;
+      setNow({ id, payload });
+    },
     change: (changes: Partial<PersonaCreationDraftPayload>) => {
       if (!now) return;
       const next = { ...now, payload: { ...now.payload, ...changes } };
       setNow(next);
       saveSoon(next);
+    },
+    /** Resolves when everything typed so far is saved, or could not be. */
+    settle: () => {
+      saveSoon.flush();
+      return queue.current;
     },
     /** Lets go of it. What was typed a moment ago is saved first. */
     leave: () => {
@@ -53,15 +68,11 @@ export function useUnfinished() {
       setNow(undefined);
       setSaved(true);
     },
-    /** It is an agent now, so nothing of it stays unfinished. */
+    /** It is an agent now. FLUJO took it off the unfinished ones when it was made. */
     finish: () => {
-      if (!now) return;
-      const { id } = now;
       saveSoon.cancel();
       setNow(undefined);
-      queue.current = queue.current.then(() => personasService.deleteDraft(id))
-        .then(entry => entry && trashService.deleteForGood(entry.id))
-        .catch(() => undefined);
+      setSaved(true);
     },
   };
 }
