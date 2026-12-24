@@ -203,7 +203,8 @@ The #489 acceptance repair commits the following numeric contracts for the fixed
   fails the run. Reports from release commits before #1697 carry no measurements;
   for them the validator checks the kept daily p95 alone, as it did before. Following Chen and Revels, "Robust benchmarking
   in noisy environments" (2016): noise from the machine only adds time.
-- Final RSS growth from day 1 is at most 256 MiB and peak RSS is at most 768 MiB.
+- Final RSS growth from day 1 is at most 256 MiB and peak RSS is at most 256 MiB
+  above what the process held when the run began: suites that ran in it before do not count.
   The growth limit detects accumulation while the peak ceiling bounds allocator/GC
   excursions on the pinned Node 22 controlled runner.
 

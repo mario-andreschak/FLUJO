@@ -12,6 +12,15 @@ describe('finding words', () => {
     expect(placesOf('한국', '학교에서 한국 책')).toEqual([[5, 7]]);
   });
 
+  it('looks for each word by itself, like the search of the server, and for words between quotation marks as they stand', () => {
+    const text = 'The key lies there, then the keys';
+    const found = (words: string) => placesOf(words, text).map(([from, to]) => text.slice(from, to));
+    expect(found('then key the')).toEqual(['The', 'key', 'the', 'then', 'the', 'key']);
+    expect(found('"key lies"')).toEqual(['key lies']);
+    const pages = pagesOf([asks('1', 'Where is the key?'), answers('2', 'It lies under the key board')], 2);
+    expect(hitsIn(pages, 'key lies').map(({ messageId }) => messageId)).toEqual(['2']);
+  });
+
   it('finds nothing for nothing', () => {
     expect(placesOf('  ', 'abc')).toEqual([]);
   });

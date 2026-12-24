@@ -169,7 +169,8 @@ to a model.
 ## Places in a talk
 
 `GET …/search?q=` answers with places in the whole chat, newest first, and
-without words with the messages of the person. `indexed` below 1 means that the
+without words with the messages of the person. The server and the page take the
+words apart the same way (`searchWords`), so what was found is also marked. `indexed` below 1 means that the
 server still reads older messages: the page asks again a while after each answer
 until it is done. While the server does not answer, the page keeps the places it
 knows for these words. Without any it looks through the messages it has. It says

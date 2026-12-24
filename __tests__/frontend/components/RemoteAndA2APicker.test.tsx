@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 /**
  * The "Other machines" choice of a chat, a second opinion and a meeting: the names of the Fleet page, one entry per
  * model, and for a machine that cannot be asked what is wrong and what to do.

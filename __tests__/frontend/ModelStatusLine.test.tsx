@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import ModelStatusLine, { modelStatusLine } from '@/frontend/components/Chat/ModelStatusLine';

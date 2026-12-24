@@ -1,25 +1,16 @@
+import escapeRegExp from 'lodash/escapeRegExp';
+import sortBy from 'lodash/sortBy';
 import type { ChatHit, MessagePage } from '@/shared/types/chatPage';
+import { holdsWords, plainText, searchWords } from '@/shared/utils/searchWords';
 import { isFromPerson } from '@/shared/utils/talkTurns';
 import { textOf } from '../messageContent';
 
-/** Upper and lower case and accents make no difference. The text stays as long as it is. */
-function plain(text: string): string {
-  return text.replace(/[^\0-\x7f]/g, sign => {
-    const bare = sign.normalize('NFD').replace(/\p{M}/gu, '');
-    return bare.length === 1 ? bare : sign;
-  }).toLowerCase();
-}
-
-/** Where these words stand in a text, as pairs of begin and end. */
+/** Where any of these words stands in a text, as pairs of begin and end. */
 export function placesOf(words: string, text: string): Array<[from: number, to: number]> {
-  const wanted = plain(words.trim());
-  if (!wanted) return [];
-  const searched = plain(text);
-  const places: Array<[number, number]> = [];
-  for (let at = searched.indexOf(wanted); at >= 0; at = searched.indexOf(wanted, at + wanted.length)) {
-    places.push([at, at + wanted.length]);
-  }
-  return places;
+  const longestFirst = sortBy(searchWords(words), word => -word.length).map(escapeRegExp);
+  if (!longestFirst.length) return [];
+  return [...plainText(text).matchAll(new RegExp(longestFirst.join('|'), 'g'))]
+    .map(({ index, 0: found }) => [index, index + found.length]);
 }
 
 /** The words in what an element shows, also where a word is made of several pieces of text. */
@@ -58,9 +49,10 @@ function excerptOf(words: string, text: string): string {
 
 /** Looks through the messages this page has. Newest first; without words the messages of the person. */
 export function hitsIn(pages: readonly MessagePage[], words: string): ChatHit[] {
+  const wanted = searchWords(words);
   return pages.flatMap(({ messages }) => messages)
-    .filter(message => !message.depth && (words.trim()
-      ? (message.role === 'user' || message.role === 'assistant') && placesOf(words, textOf(message)).length > 0
+    .filter(message => !message.depth && (wanted.length
+      ? (message.role === 'user' || message.role === 'assistant') && holdsWords(textOf(message), wanted)
       : isFromPerson(message)))
     .map(message => ({
       messageId: message.id, role: message.role, at: message.timestamp, text: excerptOf(words, textOf(message)),
