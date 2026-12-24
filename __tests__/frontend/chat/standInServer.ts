@@ -69,6 +69,7 @@ export class StandInServer {
   pingEvery = 15_000;
   /** Streams stay open but nothing comes any more, as behind a sleeping network card. */
   silent = false;
+  readonly undeletable = new Set<string>();
   private readonly gotTexts = new Set<string>();
   /** While set, the agent works on for a while after the server was told to stop it. */
   stopsSlowly = false;
@@ -412,11 +413,15 @@ export class StandInServer {
     return { at: { list: this.listVersion, matters: this.mattersVersion } };
   }
 
-  delete(ids: readonly string[]) {
+  delete(asked: readonly string[]) {
+    const kept = asked.filter(id => this.undeletable.has(id)).map(id => ({ id, reason: 'It is still at work.' }));
+    if (kept.length === asked.length) throw new StandInApiError(kept[0].reason, 409);
+    const ids = asked.filter(id => !this.undeletable.has(id));
     const closed = [...this.matters.values()].filter(matter => ids.includes(matter.chat)).map(matter => matter.id);
     for (const id of closed) this.matters.delete(id);
     if (closed.length) this.sayMatters([], closed);
-    return this.changeRows(ids, row => ({ ...row, deletedAt: row.deletedAt ?? this.now() }));
+    const { at } = this.changeRows(ids, row => ({ ...row, deletedAt: row.deletedAt ?? this.now() }));
+    return { deleted: ids, kept, at };
   }
 
   needsYou() {

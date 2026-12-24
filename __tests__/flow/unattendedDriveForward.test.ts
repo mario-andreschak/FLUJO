@@ -119,6 +119,7 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
+import { unattendedDriveForward } from '@/backend/execution/flow/unattendedDriveForward';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
 
@@ -229,6 +230,54 @@ describe('unattended drive-forward (#218/#339)', () => {
       expect(result.sharedState.currentNodeId).toBe(unattended ? FOLLOWUP : PROCESS);
     },
   );
+
+  it('keeps asking for a route beyond the old one-reminder ceiling when the answer changes', async () => {
+    jest.useFakeTimers();
+    try {
+      const alternate = 'alternate-node';
+      getFlowMock.mockResolvedValue({
+        ...flowGraph,
+        nodes: [...flowGraph.nodes, { id: alternate, type: 'process' }],
+        edges: [...flowGraph.edges, { source: PROCESS, target: alternate, type: 'custom', data: { edgeType: 'standard' } }],
+      } as any);
+      const state = {
+        unattended: true, flowId: FLOW_ID, conversationId: 'multi-route', currentNodeId: PROCESS,
+        messages: [], lastResponse: 'I need another pass.',
+      } as unknown as SharedState;
+      const progress = new Map();
+
+      expect(await unattendedDriveForward(state, jest.fn(), progress)).toBe('nudged');
+      state.lastResponse = 'I checked another possibility.';
+      const second = unattendedDriveForward(state, jest.fn(), progress);
+      await jest.advanceTimersByTimeAsync(2_000);
+
+      expect(await second).toBe('nudged');
+      expect(state.stalled).toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('ends a real circle when a step repeats the same answer without choosing a route', async () => {
+    const alternate = 'alternate-node';
+    const longLabel = `Worker ${'with a long name '.repeat(10)}`;
+    getFlowMock.mockResolvedValue({
+      ...flowGraph,
+      nodes: [...flowGraph.nodes.map(node => node.id === PROCESS ? { ...node, data: { label: longLabel } } : node), { id: alternate, type: 'process' }],
+      edges: [...flowGraph.edges, { source: PROCESS, target: alternate, type: 'custom', data: { edgeType: 'standard' } }],
+    } as any);
+    const state = {
+      unattended: true, flowId: FLOW_ID, conversationId: 'route-circle', currentNodeId: PROCESS,
+      messages: [], lastResponse: 'I am done.',
+    } as unknown as SharedState;
+    const progress = new Map();
+
+    expect(await unattendedDriveForward(state, jest.fn(), progress)).toBe('nudged');
+    expect(await unattendedDriveForward(state, jest.fn(), progress)).toBe('complete');
+    expect(state.stalled).toEqual({ nodeId: PROCESS });
+    expect(JSON.stringify(state.problemReports)).toContain('same answer');
+    expect(state.problemReports?.[0].systemDetail).toEqual({ kind: 'step_circle', step: longLabel.trim() });
+  });
 
   it('does not auto-advance into a terminal one-way Subflow sub-agent', async () => {
     getFlowMock.mockResolvedValue({

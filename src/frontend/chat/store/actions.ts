@@ -1,3 +1,4 @@
+import difference from 'lodash/difference';
 import isEqual from 'lodash/isEqual';
 import isNull from 'lodash/isNull';
 import omit from 'lodash/omit';
@@ -94,7 +95,12 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.notDeleted',
         goneIsFine: true,
       });
-      if (answer) await device.forgetChats(chatIds, deletedAt).catch(() => undefined);
+      if (!answer) return;
+      const kept = answer.kept.map(({ id }) => id);
+      if (kept.length) {
+        core.setProblem('delete', nameOf(kept), { key: 'chat.page.notDeleted', detail: answer.kept[0].reason });
+      }
+      await device.forgetChats(difference(chatIds, kept), deletedAt).catch(() => undefined);
     },
     async restoreChats(chatIds: readonly string[]) {
       const answer = await changes.make({

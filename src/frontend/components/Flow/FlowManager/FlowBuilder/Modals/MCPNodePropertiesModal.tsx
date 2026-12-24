@@ -36,6 +36,7 @@ import { useServerTools } from '@/frontend/hooks/useServerTools';
 import { useCardPicker } from '@/frontend/hooks/useCardPicker';
 import {
   DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
+  SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS,
   TOOL_CALL_TIMEOUT_INFINITE,
   type MCPToolParameterPresets,
 } from '@/shared/types/mcp';
@@ -101,6 +102,7 @@ export const MCPNodePropertiesModal = ({
   const isCompactLayout = useMediaQuery(theme.breakpoints.down('md'), { noSsr: true });
   const isPhoneLayout = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const [nodeData, setNodeData] = useState<MCPNodeData | null>(null);
+  const [timeoutDraft, setTimeoutDraft] = useState<string | null>(null);
   const [retryingServers, setRetryingServers] = useState<Record<string, boolean>>({});
   const [retryingAll, setRetryingAll] = useState(false);
   const [serverPickerOpen, setServerPickerOpen] = useState(false);
@@ -268,7 +270,7 @@ export const MCPNodePropertiesModal = ({
   const selectedServerConfig = servers.find((server) => server.name === boundServer);
   const boundServerName = selectedServerConfig?.shownName || boundServer;
   const toolTimeout = nodeData.properties?.toolTimeout;
-  const isTimeoutInfinite = toolTimeout === TOOL_CALL_TIMEOUT_INFINITE;
+  const isTimeoutInfinite = (toolTimeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS) === TOOL_CALL_TIMEOUT_INFINITE;
 
   const renderServerCard = (server: ServerState) => (
     <ServerCard
@@ -478,22 +480,19 @@ export const MCPNodePropertiesModal = ({
               type="number"
               size="small"
               sx={{ width: { xs: '100%', sm: 220 } }}
-              value={isTimeoutInfinite ? '' : (toolTimeout ?? '')}
-              placeholder={String(DEFAULT_TOOL_CALL_TIMEOUT_SECONDS)}
+              value={timeoutDraft ?? (isTimeoutInfinite ? '' : toolTimeout)}
+              placeholder={String(SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS)}
               disabled={isTimeoutInfinite}
               slotProps={{ htmlInput: { min: 1 } }}
               onChange={(event) => {
-                const raw = event.target.value;
-                if (raw === '') {
-                  handlePropertyChange('toolTimeout', undefined);
-                  return;
-                }
-                const parsed = Number.parseInt(raw, 10);
-                if (!Number.isNaN(parsed) && parsed > 0) handlePropertyChange('toolTimeout', parsed);
+                setTimeoutDraft(event.target.value);
+                const parsed = Number.parseInt(event.target.value, 10);
+                if (parsed > 0) handlePropertyChange('toolTimeout', parsed);
               }}
+              onBlur={() => setTimeoutDraft(null)}
               helperText={isTimeoutInfinite
                 ? t('flows.mcpNode.noTimeoutHelp')
-                : t('flows.mcpNode.defaultTimeout', { seconds: DEFAULT_TOOL_CALL_TIMEOUT_SECONDS })}
+                : t('flows.mcpNode.timeoutSilence')}
             />
             <FormControlLabel
               control={(
@@ -501,7 +500,7 @@ export const MCPNodePropertiesModal = ({
                   checked={isTimeoutInfinite}
                   onChange={(event) => handlePropertyChange(
                     'toolTimeout',
-                    event.target.checked ? TOOL_CALL_TIMEOUT_INFINITE : undefined,
+                    event.target.checked ? TOOL_CALL_TIMEOUT_INFINITE : SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS,
                   )}
                 />
               )}

@@ -1,0 +1,303 @@
+import path from 'node:path';
+import { promises as fs } from 'node:fs';
+import { withRunResourcesOf } from '@/backend/services/runResources';
+import { TRASH_RETENTION_MS } from '@/backend/services/trash';
+import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import { createLogger } from '@/utils/logger';
+import { assertSafeCollectionId, runInWriteChain } from '@/utils/storage/backend';
+import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { bindToCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+import { unmarkConversationDeleted } from './cancellation';
+import { withConversationExecutionLock } from './conversationExecutionLock';
+import {
+  openConversationIndex,
+  refreshConversationInIndex,
+  removeConversationFromIndex,
+  touchConversationsInIndex,
+} from './conversationIndex';
+import { flushConversationLogForRead } from './conversationLog';
+import { forgetConversationMarks } from './conversationMarks';
+import { isConversationPublicationError, publishConversation } from './conversationPublication';
+import { summarizeConversation } from './summarizeConversation';
+import type { SharedState } from './types';
+
+const log = createLogger('backend/execution/flow/conversationTrash');
+
+const LONGEST_TIMER_MS = 2_147_483_647;
+const FIRST_RETRY_MS = 60_000;
+
+/** One deletion of one chat: a folder `<time>-<id>` with the files at the places they had. */
+interface TrashRecord { id: string; deletedAt: number; folder: string; summary?: ConversationSummary }
+export interface DeletedConversation { summary: ConversationSummary; deletedAt: number }
+interface Trash { records: Map<string, TrashRecord>; timer?: ReturnType<typeof setTimeout>; failures: number }
+
+const host = globalThis as typeof globalThis & { __flujoConversationTrash?: Map<string, Promise<Trash>> };
+const known = host.__flujoConversationTrash ??= new Map();
+
+const dbDir = () => path.join(getWorkspaceDataDir(), 'db');
+const trashDir = () => path.join(dbDir(), 'conversation-trash');
+const stateFile = (id: string) => path.join('conversations', `${id}.json`);
+const summaryFile = (id: string) => path.join('conversation-summaries', `${id}.json`);
+
+async function exists(file: string): Promise<boolean> {
+  try {
+    await retryTransientFileOperation(() => fs.stat(file), { label: 'chat-trash-look' });
+    return true;
+  } catch (error) {
+    if (fileErrorCode(error) === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+/** The saved chat and its log, behind everything that is still being written for this chat. */
+async function inPublicationQueue(id: string, task: () => Promise<void>): Promise<void> {
+  const move = () => withWorkspaceMutation(task);
+  try {
+    await publishConversation(workspaceCacheKey('conversation-publication', id), null, move);
+  } catch (error) {
+    // The queue also turns work away when memory is short. A deletion needs none of it.
+    if (!isConversationPublicationError(error)) throw error;
+    await move();
+  }
+}
+
+interface Part { path: string; queue(task: () => Promise<void>): Promise<void> }
+
+/** What belongs to a chat beside its state, each with the queue of the code that writes it. */
+function partsBeside(id: string): Part[] {
+  return [
+    { path: summaryFile(id), queue: task => runInWriteChain(`conversation-summaries/${id}`, task) },
+    { path: path.join('conversation-logs', `${id}.jsonl`), queue: task => inPublicationQueue(id, task) },
+    { path: path.join('chat-projects', `${id}.json`), queue: task => runInWriteChain(`chat-projects/${id}`, task) },
+    { path: path.join('model-turns', id), queue: withWorkspaceMutation },
+    { path: path.join('run-resources', id), queue: task => withRunResourcesOf(id, task) },
+  ];
+}
+
+async function moveIfThere(from: string, to: string): Promise<boolean> {
+  if (!await exists(from)) return false;
+  await fs.mkdir(path.dirname(to), { recursive: true });
+  await retryTransientFileOperation(() => fs.rename(from, to), { label: 'chat-trash-move' });
+  return true;
+}
+
+/** The trash as it lies on disk; read once, then kept up to date by the functions here. A failed reading is tried again. */
+function openTrash(): Promise<Trash> {
+  const key = trashDir();
+  const opened = known.get(key);
+  if (opened) return opened;
+  const opening = (async () => {
+    const trash: Trash = { records: new Map(), failures: 0 };
+    let names: string[] = [];
+    try {
+      names = await retryTransientFileOperation(() => fs.readdir(trashDir()), { label: 'chat-trash-read' });
+    } catch (error) {
+      if (fileErrorCode(error) !== 'ENOENT') throw error;
+    }
+    for (const folder of names) {
+      const [, deletedAt, id] = /^(\d+)-([A-Za-z0-9_-]+)$/.exec(folder) ?? [];
+      if (id) trash.records.set(folder, { id, deletedAt: Number(deletedAt), folder });
+    }
+    return trash;
+  })();
+  known.set(key, opening);
+  opening.catch(() => known.delete(key));
+  return opening;
+}
+
+async function summaryIn(record: TrashRecord): Promise<ConversationSummary | undefined> {
+  if (record.summary) return record.summary;
+  const folder = path.join(trashDir(), record.folder);
+  const read = async (file: string) => JSON.parse(await fs.readFile(file, 'utf8'));
+  try {
+    if (!await exists(path.join(folder, stateFile(record.id)))) return undefined;
+    const summary = await read(path.join(folder, summaryFile(record.id)))
+      .catch(async () => summarizeConversation(await read(path.join(folder, stateFile(record.id))) as SharedState, record.id));
+    record.summary = { ...summary, id: record.id };
+    return record.summary;
+  } catch (error) {
+    log.warn(`Could not read the deleted chat ${record.id}.`, error);
+    return undefined;
+  }
+}
+
+const newestFirst = (left: TrashRecord, right: TrashRecord) => right.deletedAt - left.deletedAt;
+
+/** The chats in the trash, each as it was deleted last. */
+export async function deletedConversations(): Promise<Map<string, DeletedConversation>> {
+  const [trash, chats] = await Promise.all([openTrash(), openConversationIndex()]);
+  const found = new Map<string, DeletedConversation>();
+  for (const record of [...trash.records.values()].sort(newestFirst)) {
+    if (found.has(record.id) || chats.get(record.id)) continue;
+    const summary = await summaryIn(record);
+    if (summary) found.set(record.id, { summary, deletedAt: record.deletedAt });
+  }
+  return found;
+}
+
+async function removePartsBeside(id: string): Promise<void> {
+  for (const part of partsBeside(id)) {
+    await part.queue(() => retryTransientFileOperation(() => fs.rm(path.join(dbDir(), part.path), { recursive: true, force: true }),
+      { label: 'chat-trash-parts' }));
+  }
+}
+
+/** A full disk never keeps a chat from being deleted: the oldest trash makes room. False when there is none left. */
+async function folderFor(record: TrashRecord, trash: Trash): Promise<boolean> {
+  for (;;) {
+    try {
+      await fs.mkdir(path.join(trashDir(), record.folder, 'conversations'), { recursive: true });
+      return true;
+    } catch (error) {
+      if (!['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '')) throw error;
+      const [oldest] = [...trash.records.values()].sort(newestFirst).slice(-1);
+      if (!oldest) return false;
+      await throwAway([oldest], trash);
+    }
+  }
+}
+
+/** The caller holds the lock of the chat and has marked it as deleted. The chat is deleted as soon as its state has moved. */
+export async function moveConversationToTrash(id: string, deletedAt: number): Promise<void> {
+  assertSafeCollectionId(id);
+  const [trash, chats] = await Promise.all([openTrash(), openConversationIndex()]);
+  await flushConversationLogForRead(id);
+  const state = path.join(dbDir(), stateFile(id));
+  const record: TrashRecord | undefined = await exists(state)
+    ? { id, deletedAt, folder: `${deletedAt}-${id}`, summary: chats.get(id) }
+    : [...trash.records.values()].filter(other => other.id === id).sort(newestFirst)[0];
+  const folder = record && path.join(trashDir(), record.folder);
+  const kept = record !== undefined && (trash.records.has(record.folder) || await folderFor(record, trash));
+  await inPublicationQueue(id, async () => {
+    if (kept) await moveIfThere(state, path.join(folder!, stateFile(id)));
+    else await fs.rm(state, { force: true });
+  });
+  if (kept) trash.records.set(record.folder, record);
+  removeConversationFromIndex(id);
+  for (const part of partsBeside(id)) {
+    try {
+      const from = path.join(dbDir(), part.path);
+      await part.queue(async () => {
+        if (kept) await moveIfThere(from, path.join(folder!, part.path));
+        else await fs.rm(from, { recursive: true, force: true });
+      });
+    } catch (error) {
+      log.warn(`A part of the deleted chat ${id} stays behind until the trash is emptied.`, error);
+    }
+  }
+  sweepLater(trash);
+}
+
+/**
+ * Puts one chat back. The state comes last, so a restore that was interrupted goes on where it stopped. What was written
+ * at a place meanwhile is never overwritten: it goes into the record, which then stays until its time is over.
+ */
+async function putBack(record: TrashRecord, trash: Trash): Promise<void> {
+  const { id } = record;
+  const folder = path.join(trashDir(), record.folder);
+  let kept = false;
+  for (const part of [...partsBeside(id), { path: stateFile(id), queue: (task: () => Promise<void>) => inPublicationQueue(id, task) }]) {
+    await part.queue(async () => {
+      const [from, to] = [path.join(folder, part.path), path.join(dbDir(), part.path)];
+      if (!await exists(from)) return;
+      if (await exists(to)) kept = await moveIfThere(to, path.join(folder, `replaced-${Date.now()}`, part.path)) || kept;
+      await moveIfThere(from, to);
+    });
+  }
+  if (kept) return;
+  await retryTransientFileOperation(() => fs.rm(folder, { recursive: true, force: true }), { label: 'chat-trash-restored' });
+  trash.records.delete(record.folder);
+}
+
+/**
+ * Brings chats back, with the helpers that were deleted together with them. A chat that is there already counts as
+ * restored, so the same request can be made again. Returns the chats that were asked for and are there now.
+ */
+export async function restoreConversations(
+  ids: string[],
+  mayRestore: (summary: ConversationSummary) => boolean,
+): Promise<string[]> {
+  const trash = await openTrash();
+  const deleted = await deletedConversations();
+  const back = new Set(ids.filter(id => { const found = deleted.get(id); return found && mayRestore(found.summary); }));
+  const helpers = new Map<string, string[]>();
+  for (const [id, { summary }] of deleted) {
+    if (summary.parentConversationId) helpers.set(summary.parentConversationId, [...helpers.get(summary.parentConversationId) ?? [], id]);
+  }
+  for (const id of back) {
+    for (const helper of helpers.get(id) ?? []) {
+      if (deleted.get(helper)!.deletedAt === deleted.get(id)!.deletedAt) back.add(helper);
+    }
+  }
+  for (const id of back) {
+    await withConversationExecutionLock(id, async () => {
+      const deletedAt = deleted.get(id)!.deletedAt;
+      const record = trash.records.get(`${deletedAt}-${id}`);
+      if (record) await putBack(record, trash);
+      unmarkConversationDeleted(id);
+      await refreshConversationInIndex(id, deleted.get(id)!.summary);
+    });
+  }
+  const chats = await openConversationIndex();
+  return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
+}
+
+async function throwAway(records: TrashRecord[], trash: Trash): Promise<boolean> {
+  const gone = new Set<string>();
+  const kept = new Map<string, number>();
+  for (const { id } of trash.records.values()) kept.set(id, (kept.get(id) ?? 0) + 1);
+  let all = true;
+  for (const record of records) {
+    try {
+      const last = kept.get(record.id) === 1 && !await exists(path.join(dbDir(), stateFile(record.id)));
+      if (last) await removePartsBeside(record.id);
+      await retryTransientFileOperation(() => fs.rm(path.join(trashDir(), record.folder), { recursive: true, force: true }),
+        { label: 'chat-trash-empty' });
+      trash.records.delete(record.folder);
+      kept.set(record.id, (kept.get(record.id) ?? 1) - 1);
+      if (last) gone.add(record.id);
+    } catch (error) {
+      all = false;
+      log.warn(`Could not empty the trash of chat ${record.id}; it is tried again.`, error);
+    }
+  }
+  if (gone.size) {
+    await forgetConversationMarks(gone);
+    touchConversationsInIndex(gone);
+  }
+  return all;
+}
+
+/** Empties the trash now, of these chats. */
+export async function emptyConversationTrash(isMeant: (summary: ConversationSummary) => boolean): Promise<void> {
+  const trash = await openTrash();
+  const meant: TrashRecord[] = [];
+  for (const record of trash.records.values()) {
+    const summary = await summaryIn(record);
+    if (summary && isMeant(summary)) meant.push(record);
+  }
+  if (!await throwAway(meant, trash)) throw new Error('Not all deleted chats could be removed.');
+}
+
+function sweepLater(trash: Trash, waitAtLeast = 0): void {
+  if (trash.timer || trash.records.size === 0) return;
+  const oldest = Math.min(...[...trash.records.values()].map(record => record.deletedAt));
+  const wait = Math.max(waitAtLeast, oldest + TRASH_RETENTION_MS - Date.now());
+  trash.timer = setTimeout(bindToCurrentWorkspace(() => {
+    trash.timer = undefined;
+    void sweep(trash);
+  }), Math.min(LONGEST_TIMER_MS, wait));
+  trash.timer.unref?.();
+}
+
+async function sweep(trash: Trash): Promise<void> {
+  const over = [...trash.records.values()].filter(record => record.deletedAt + TRASH_RETENTION_MS <= Date.now());
+  trash.failures = await throwAway(over, trash) ? 0 : trash.failures + 1;
+  sweepLater(trash, trash.failures ? Math.min(LONGEST_TIMER_MS, FIRST_RETRY_MS * 2 ** trash.failures) : 0);
+}
+
+/** Runs beside the start of the server: a trash that cannot be read or emptied never holds anything up. */
+export function startConversationTrash(): void {
+  void openTrash().then(sweep).catch(error => log.warn('The trash of the chats could not be read; it is tried again when it is used.', error));
+}

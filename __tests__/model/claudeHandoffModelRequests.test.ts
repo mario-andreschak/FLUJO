@@ -182,6 +182,16 @@ describe('Claude subscription hand-off with the bundled Claude Code and a stand-
     expect(handoffs).toEqual([['handoff_to_worker', { task: 'first' }], ['handoff_to_worker', { task: 'second' }]]);
   });
 
+  it('keeps accepting spawn handoffs beyond the old call count', async () => {
+    const spawnTurns = Array.from({ length: 33 }, (_, index) => [
+      tool('handoff_to_worker', { task: `task-${index}` }),
+    ]);
+    const { handoffs } = await runTurn(afterRequests(...spawnTurns, [text('All workers are running.')]));
+
+    expect(requests).toHaveLength(34);
+    expect(handoffs).toHaveLength(33);
+  });
+
   it('answers the next turn of the step with the whole conversation after a plain hand-off', async () => {
     const step = { conversationId: 'conversation', nodeId: 'step', sessionResume: true };
     const question: OpenAI.ChatCompletionMessageParam = { role: 'user', content: 'When are you open?' };
