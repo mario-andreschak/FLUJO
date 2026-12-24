@@ -745,6 +745,8 @@ export interface PowerEntry {
   waking?: Promise<void>;
   lastKeepAlive?: number;
   unreachable?: number;
+  /** The person was told that this machine is too slow to say whether it works. */
+  toldSlow?: boolean;
   lastProblem?: string;
   /** When the provider last could not say whether the machine runs; calls go ahead meanwhile. */
   statusFailedAt?: number;

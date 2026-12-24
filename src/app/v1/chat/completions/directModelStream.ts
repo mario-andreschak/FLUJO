@@ -33,6 +33,7 @@ export function streamDirectModelCompletion(
   model: string,
   start: (hooks: DirectModelStreamHooks) => Promise<DirectCompletionResult>,
   settled: (result: DirectCompletionResult) => Response,
+  callerSignal?: AbortSignal,
   /** Extra fields of the first chunk. */
   opening: Record<string, unknown> = {},
 ): Promise<Response> {
@@ -101,7 +102,8 @@ export function streamDirectModelCompletion(
       close();
     };
 
-    start({ onModelDelta, signal: abort.signal }).then(result => {
+    const signal = callerSignal ? AbortSignal.any([abort.signal, callerSignal]) : abort.signal;
+    start({ onModelDelta, signal }).then(result => {
       if (!controller) {
         resolve(settled(result));
         return;

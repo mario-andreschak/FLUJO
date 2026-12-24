@@ -12,8 +12,9 @@
  * flags. Output paths remain confined to FLUJO's data roots.
  */
 import { promises as fs } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { ElementHandle, Page } from 'patchright';
 import { BrowserMcpError, assertNavigationAllowed } from './runtime.js';
 
@@ -411,12 +412,87 @@ export function sha256Hex(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
-/** Default persistence root for immutable still-capture artifacts. */
+/** Default persistence root for still-capture artifacts. */
 export function captureRoot(): string {
   const configured = process.env.FLUJO_BROWSER_SCREENSHOT_DIR?.trim();
   if (configured) return path.resolve(configured);
   const dataRoot = process.env.FLUJO_DATA_DIR?.trim() || process.cwd();
   return path.resolve(dataRoot, 'screenshots', 'browser');
+}
+
+async function realExistingFolder(folder: string): Promise<string> {
+  try {
+    return await fs.realpath(folder);
+  } catch (error) {
+    const parent = path.dirname(folder);
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === folder) throw error;
+    return realExistingFolder(parent);
+  }
+}
+
+async function replaceFile(source: string, destination: string): Promise<void> {
+  for (const pauseMs of [20, 50, 100, 200, 400, 800]) {
+    try {
+      return await fs.rename(source, destination);
+    } catch (error) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      await delay(pauseMs);
+    }
+  }
+  // Windows refuses the rename for as long as a player or viewer has the file open, but lets its content change.
+  if (!(await fs.lstat(destination)).isFile()) throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath is not a regular file.');
+  await fs.copyFile(source, destination);
+}
+
+/**
+ * Creates or replaces a file inside the FLUJO data directory or `ownRoot`.
+ * `write` fills a temporary file with the same extension in the same folder,
+ * so an existing file stays whole until the new one is complete.
+ */
+export async function writeOutputFile(
+  outputPath: string,
+  ownRoot: string,
+  write: (temporaryPath: string) => Promise<void>,
+): Promise<string> {
+  const roots = [getDataDir(), ownRoot];
+  const outside = `outputPath must be inside the FLUJO data directory or ${ownRoot}.`;
+  if (/^[A-Za-z]:[^\\/]/.test(outputPath)) {
+    throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath must not use drive-relative syntax.');
+  }
+  const filePath = path.resolve(outputPath);
+  if (!roots.some((root) => isInside(root, filePath))) throw new BrowserMcpError('INVALID_ARGUMENT', outside);
+  if (process.platform === 'win32') {
+    const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+    if (filePath.split(/[\\/]/).some((part) => reserved.test(part))) {
+      throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath contains a Windows reserved device name.');
+    }
+  }
+
+  const realRoots = await Promise.all(roots.map(async (root) => {
+    await fs.mkdir(root, { recursive: true });
+    return fs.realpath(root);
+  }));
+  const parent = path.dirname(filePath);
+  const assertParentInside = async () => {
+    const realParent = await realExistingFolder(parent);
+    if (!realRoots.some((root) => isInside(root, realParent))) {
+      throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath traverses a symlink or junction outside an approved artifact root.');
+    }
+  };
+  await assertParentInside();
+  await fs.mkdir(parent, { recursive: true });
+
+  const temporary = path.join(parent, `.${randomUUID()}${path.extname(filePath)}`);
+  try {
+    await assertParentInside();
+    await write(temporary);
+    await assertParentInside();
+    await replaceFile(temporary, filePath);
+  } finally {
+    // A virus scanner can hold the leftover for a moment. That must not turn a finished file into a failure.
+    await fs.rm(temporary, { force: true, recursive: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined);
+  }
+  return filePath;
 }
 
 /** Write a capture artifact, confining any caller-supplied `outputPath` to the data dir or the capture root. */
@@ -425,64 +501,11 @@ export async function writeCaptureArtifact(
   defaultRelativePath: string[],
   data: Buffer,
 ): Promise<string> {
-  let filePath: string;
-  const roots = [getDataDir(), captureRoot()];
-  if (outputPath) {
-    if (/^[A-Za-z]:[^\\/]/.test(outputPath) || /^\\\\/.test(outputPath)) {
-      throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath must not use drive-relative, UNC, or Windows device-path syntax.');
-    }
-    const resolved = path.resolve(outputPath);
-    if (!roots.some((root) => isInside(root, resolved))) {
-      throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath must be inside the FLUJO data directory or the browser screenshot root.');
-    }
-    filePath = resolved;
-  } else {
-    filePath = path.join(captureRoot(), ...defaultRelativePath);
-  }
-  if (path.extname(filePath).toLowerCase() !== '.png') {
+  const requested = outputPath || path.join(captureRoot(), ...defaultRelativePath);
+  if (path.extname(requested).toLowerCase() !== '.png') {
     throw new BrowserMcpError('INVALID_ARGUMENT', 'Browser screenshot outputPath must end in .png.');
   }
-  if (process.platform === 'win32') {
-    const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
-    if (path.resolve(filePath).split(/[\\/]/).some((part) => reserved.test(part))) {
-      throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath contains a Windows reserved device name.');
-    }
-  }
-
-  const parent = path.dirname(filePath);
-  await fs.mkdir(parent, { recursive: true });
-  const [realParent, realRoots] = await Promise.all([
-    fs.realpath(parent),
-    Promise.all(roots.map(async (root) => {
-      await fs.mkdir(root, { recursive: true });
-      return fs.realpath(root);
-    })),
-  ]);
-  if (!realRoots.some((root) => isInside(root, realParent))) {
-    throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath traverses a symlink or junction outside an approved artifact root.');
-  }
-
-  let handle: Awaited<ReturnType<typeof fs.open>>;
-  try {
-    handle = await fs.open(filePath, 'wx', 0o600);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-      throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath already exists; browser artifacts never overwrite existing evidence.');
-    }
-    throw error;
-  }
-  try {
-    const boundaryParent = await fs.realpath(parent);
-    if (boundaryParent !== realParent || !realRoots.some((root) => isInside(root, boundaryParent))) {
-      throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath parent changed during artifact creation.');
-    }
-    await handle.writeFile(data);
-    await handle.sync();
-  } catch (error) {
-    await handle.close().catch(() => undefined);
-    await fs.unlink(filePath).catch(() => undefined);
-    throw error;
-  }
-  await handle.close();
-  return path.resolve(filePath);
+  return writeOutputFile(requested, captureRoot(), async (temporary) => {
+    await fs.writeFile(temporary, data, { flag: 'wx', mode: 0o600, flush: true });
+  });
 }

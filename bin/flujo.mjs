@@ -33,6 +33,7 @@ import { createRequire } from 'node:module';
 import nextEnv from '@next/env';
 import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
 import { launcherPort, nextFreePort } from './launcher-port.mjs';
+import { endProcessTree } from './process-tree.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -193,9 +194,20 @@ const registered = instance.register(child.pid).catch(() => {
 });
 process.once('exit', instance.cleanup);
 
+/** Longer than the 20 seconds the server gives its tool servers to close (src/backend/init.ts). */
+const STOP_GRACE_MS = 25_000;
+
 let requestedSignal;
 let forceKillTimer;
 let openerTimer;
+
+function endServerAfterGrace() {
+  forceKillTimer ??= setTimeout(() => {
+    endProcessTree(child.pid);
+    child.kill('SIGKILL');
+  }, STOP_GRACE_MS);
+  forceKillTimer.unref();
+}
 
 function forwardShutdown(signal) {
   requestedSignal ??= signal;
@@ -207,27 +219,18 @@ function forwardShutdown(signal) {
   } catch {
     child.kill();
   }
-  // A packaged launcher must never leave `next start` orphaned. Give Next a
-  // conservative grace period for its own MCP cleanup, then force termination.
-  forceKillTimer ??= setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-  }, 10_000);
-  forceKillTimer.unref();
+  endServerAfterGrace();
 }
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.once(signal, () => forwardShutdown(signal));
 }
 
-/** Longer than the 20 seconds the server gives its tool servers to close (src/backend/init.ts). */
-const DESKTOP_STOP_GRACE_MS = 25_000;
-
 function stopForDesktop() {
   instance.cleanup();
   if (child.exitCode !== null || child.signalCode !== null || forceKillTimer) return;
   if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
-  forceKillTimer = setTimeout(() => child.kill('SIGKILL'), DESKTOP_STOP_GRACE_MS);
-  forceKillTimer.unref();
+  endServerAfterGrace();
 }
 
 if (desktop) {
