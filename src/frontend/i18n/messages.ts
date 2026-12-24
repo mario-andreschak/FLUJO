@@ -3,10 +3,12 @@ import { globalMessageRows } from './catalogs/global';
 import { sharedMessageRows } from './catalogs/shared';
 import { settingsMessageRows } from './catalogs/settings';
 import { systemKeyMessageRows } from './catalogs/systemKey';
-import { wavesMessageRows } from './catalogs/waves';
 import { statisticsMessageRows } from './catalogs/statistics';
 import { modelsMessageRows } from './catalogs/models';
 import { automationsMessageRows } from './catalogs/automations';
+import { automationFormMessageRows } from './catalogs/automationForm';
+import { automationPageMessageRows } from './catalogs/automationPage';
+import { automationWordsMessageRows } from './catalogs/automationWords';
 import { packagesMessageRows } from './catalogs/packages';
 import { mcpMessageRows } from './catalogs/mcp';
 import { mcpBundleMessageRows } from './catalogs/mcpBundles';
@@ -75,7 +77,7 @@ const messageRows = {
   'nav.agents': ['Agents', 'Agentes', 'Agenten', 'Agents', 'Agenti', 'Agentes', '智能体'],
   'nav.talk': ['Chats', 'Chats', 'Chats', 'Discussions', 'Chat', 'Chats', '对话'],
   'nav.more': ['More', 'Más', 'Mehr', 'Plus', 'Altro', 'Mais', '更多'],
-  'nav.automations': ['Automations', 'Automatizaciones', 'Automatisierungen', 'Automatisations', 'Automazioni', 'Automações', '自动化'],
+  'nav.automations': ['Automations', 'Automatizaciones', 'Automationen', 'Automatisations', 'Automazioni', 'Automações', '自动化'],
   'nav.packages': ['Packages', 'Paquetes', 'Pakete', 'Paquets', 'Pacchetti', 'Pacotes', '软件包'],
   'nav.activity': ['Activity', 'Actividad', 'Aktivität', 'Activité', 'Attività', 'Atividade', '活动'],
   'nav.chainChat': ['Chain Chat', 'Chat en cadena', 'Ketten-Chat', 'Chat en chaîne', 'Chat a catena', 'Chat em cadeia', '对话链'],
@@ -247,10 +249,12 @@ const messageRows = {
   ...sharedMessageRows,
   ...settingsMessageRows,
   ...systemKeyMessageRows,
-  ...wavesMessageRows,
   ...statisticsMessageRows,
   ...modelsMessageRows,
   ...automationsMessageRows,
+  ...automationFormMessageRows,
+  ...automationPageMessageRows,
+  ...automationWordsMessageRows,
   ...packagesMessageRows,
   ...mcpMessageRows,
   ...mcpBundleMessageRows,

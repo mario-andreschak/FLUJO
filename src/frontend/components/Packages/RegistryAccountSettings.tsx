@@ -192,7 +192,7 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
           : { type: 'error', text: result.message || t('packages.account.invalidUrl') },
       );
     } catch {
-      setMessage({ type: 'error', text: t('automations.modal.saveFailed') });
+      setMessage({ type: 'error', text: t('packages.account.saveFailed') });
     } finally {
       setBusy(false);
     }

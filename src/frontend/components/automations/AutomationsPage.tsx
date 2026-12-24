@@ -1,0 +1,183 @@
+'use client';
+
+import { useCallback, useState } from 'react';
+import { Alert, Box, Stack } from '@mui/material';
+import { v4 as uuid } from 'uuid';
+import Spinner from '@/frontend/components/shared/Spinner';
+import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
+import { useDeletion } from '@/frontend/components/trash/useDeletion';
+import { EmptyState, MainButton, PageHead, QuietButton, TabbedContent, UndoToast, type UndoToastItem } from '@/frontend/components/ui';
+import FactoryObservatoryPanel from '@/frontend/components/Waves/FactoryObservatoryPanel';
+import { useFactoryConfigured } from '@/frontend/components/Waves/useFactoryConfigured';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
+import { whenText } from '@/frontend/utils/automationText';
+import { copyOf, draftOf } from './form/automationDraft';
+import type { AutomationWork } from './form/AutomationForm';
+import AutomationSheet from './form/AutomationSheet';
+import ListTab from './page/ListTab';
+import TechnicalText from './page/TechnicalText';
+import { AUTOMATION_VIEWS, useAutomationAddress } from './page/useAutomationAddress';
+import { useAutomationNames } from './page/useAutomationNames';
+import { useAutomations } from './page/useAutomations';
+import PlanTab from './plan/PlanTab';
+
+const deleteOne = async ({ execution }: PlannedExecutionListEntry) => {
+  const answer = await plannedExecutionsService.delete(execution.id);
+  if (!answer.success) throw new Error(answer.error);
+  return answer.undoId ? { trashId: answer.undoId } : undefined;
+};
+const nameOf = ({ execution }: PlannedExecutionListEntry) => execution.name;
+
+/** Work that starts by itself: as a list, over a day, and as a map of what starts what. */
+export default function AutomationsPage() {
+  const i18n = useI18n();
+  const { t, tp } = i18n;
+  const address = useAutomationAddress();
+  const { entries, paused, at, isStale, load, write, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
+  const { flows, withMemory, names } = useAutomationNames(entries);
+  const hasTeams = useFactoryConfigured();
+  const [isTrashOpen, setIsTrashOpen] = useState(false);
+  /** The id the next new automation gets, so its form can show its address before it is saved. */
+  const [newId, setNewId] = useState(() => uuid());
+  const [left, setLeft] = useState<AutomationWork>();
+  const [resumed, setResumed] = useState<AutomationWork>();
+  const deletion = useDeletion({ deleteOne, nameOf, severalText: count => tp('automations.page.deletedSeveral', count), reload: load });
+
+  const { editId, isAdding, copyOf: sourceId, openId } = address;
+  const find = (id: string | undefined) => entries?.find(({ execution }) => execution.id === id)?.execution;
+  const workOf = (): AutomationWork | undefined => {
+    if (editId) {
+      if (resumed?.id === editId) return resumed;
+      const execution = find(editId);
+      return execution && { id: editId, isSaved: true, draft: draftOf(execution) };
+    }
+    if (!isAdding || !entries) return undefined;
+    if (resumed && !resumed.isSaved) return resumed;
+    const source = find(sourceId);
+    return { id: newId, isSaved: false, draft: source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf() };
+  };
+  const work = workOf();
+  const whenOf = useCallback((id: string) => {
+    const execution = entries?.find(entry => entry.execution.id === id)?.execution;
+    return execution && whenText(execution.trigger, i18n, names);
+  }, [entries, i18n, names]);
+
+  const leave = useCallback((unsaved: AutomationWork) => { setResumed(undefined); setNewId(uuid()); setLeft(unsaved); }, []);
+  const goOn = (unsaved: AutomationWork) => {
+    setLeft(undefined);
+    setResumed(unsaved);
+    if (unsaved.isSaved) address.edit(unsaved.id);
+    else address.add();
+  };
+  const remove = (ids: readonly string[]) => {
+    if (openId && ids.includes(openId)) address.closeDetails();
+    void deletion.remove(entries?.filter(({ execution }) => ids.includes(execution.id)) ?? []);
+  };
+  const saved = (id: string) => {
+    setResumed(undefined);
+    setNewId(uuid());
+    if (editId) address.closeForm();
+    else address.openMade(id);
+  };
+
+  const add = <MainButton data-tour="add-execution" onClick={() => address.add()}>{t('automations.page.add')}</MainButton>;
+  const isGone = entries && [openId, editId].some(id => id && !entries.some(({ execution }) => execution.id === id));
+  const view = address.view === 'teams' && !hasTeams ? 'list' : address.view;
+  const toasts: UndoToastItem[] = left ? [{ id: left.id, message: t('automations.form.left'), onUndo: () => goOn(left) }] : [];
+
+  const list = () => {
+    if (!entries) {
+      return isStale
+        ? <EmptyState title={t('automations.page.notRead')} action={<QuietButton onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>} />
+        : <Spinner />;
+    }
+    if (entries.length === 0) {
+      return (
+        <Stack sx={{ alignItems: 'center' }}>
+          <EmptyState title={t('automations.page.empty')} action={add} />
+          <QuietButton onClick={() => setIsTrashOpen(true)}>{t('trash.recentlyDeleted')}</QuietButton>
+        </Stack>
+      );
+    }
+    return (
+      <ListTab
+        entries={entries}
+        at={at}
+        names={names}
+        address={address}
+        onChange={(id, changes) => void change(id, changes)}
+        onDelete={remove}
+        onRecentlyDeleted={() => setIsTrashOpen(true)}
+        onRan={() => void load()}
+      />
+    );
+  };
+
+  return (
+    <>
+      <PageHead
+        title={t('automations.page.title')}
+        action={entries && entries.length > 0 && (
+          <>
+            {!paused && <QuietButton onClick={() => void setPaused(true)}>{t('automations.page.pauseAll')}</QuietButton>}
+            {add}
+          </>
+        )}
+      />
+      <Box sx={{ mt: 2 }}>
+        <TabbedContent
+          label={t('automations.page.title')}
+          tabs={AUTOMATION_VIEWS.filter(key => key !== 'teams' || hasTeams).map(key => ({ key, label: t(`automations.page.tab.${key}`) }))}
+          selected={view}
+          onSelect={address.showView}
+        >
+          <Box sx={{ pt: 2, '& > .MuiAlert-root': { mb: 2 } }}>
+            {paused && (
+              <Alert severity="info" action={<QuietButton size="small" onClick={() => void setPaused(false)}>{t('automations.page.goOn')}</QuietButton>}>
+                {t('automations.page.paused')}
+              </Alert>
+            )}
+            {pauseInDoubt !== undefined && (
+              <Alert severity="warning" action={<QuietButton size="small" onClick={() => void setPaused(pauseInDoubt)}>{t('common.tryAgain')}</QuietButton>}>
+                {t(pauseInDoubt ? 'automations.page.pauseInDoubt' : 'automations.page.goOnInDoubt')}
+              </Alert>
+            )}
+            {isStale && entries && (
+              <Alert severity="warning" action={<QuietButton size="small" onClick={() => void load()}>{t('common.tryAgain')}</QuietButton>}>
+                {t('automations.page.stale')}
+              </Alert>
+            )}
+            {isGone && <Alert severity="info" onClose={editId ? address.closeForm : address.closeDetails}>{t('magicLink.notFound')}</Alert>}
+            {deletion.failed && <Alert severity="error" onClose={deletion.forgetFailure}>{deletion.failed}</Alert>}
+            {refused !== undefined && (
+              <Alert severity="error" onClose={forgetRefusal}>
+                {t('automations.page.notChanged')}
+                {refused && <TechnicalText>{refused}</TechnicalText>}
+              </Alert>
+            )}
+            {view === 'list' && list()}
+            {(view === 'day' || view === 'map') && (
+              <PlanTab view={view} day={address.day} onDay={address.showDay} openId={openId} onOpen={address.open} onFollow={address.showOnMap} whenOf={whenOf} />
+            )}
+            {view === 'teams' && <FactoryObservatoryPanel />}
+          </Box>
+        </TabbedContent>
+      </Box>
+      <AutomationSheet
+        work={work}
+        flows={flows}
+        withMemory={withMemory}
+        write={write}
+        onLeft={leave}
+        onSaved={saved}
+        onCancel={address.closeForm}
+      />
+      <RecentlyDeletedDialog kind="automation" open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={load} />
+      <UndoToast
+        items={[...deletion.toasts, ...toasts]}
+        onDismiss={id => { if (id === left?.id) setLeft(undefined); else deletion.dismiss(id); }}
+      />
+    </>
+  );
+}

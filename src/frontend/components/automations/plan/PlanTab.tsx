@@ -1,0 +1,69 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { Alert, MenuItem, TextField } from '@mui/material';
+import Spinner from '@/frontend/components/shared/Spinner';
+import { EmptyState, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import AutomationMap from './AutomationMap';
+import DayPlan from './DayPlan';
+import type { IsShown } from './mapGraph';
+import { useAutomationMap } from './useAutomationMap';
+
+const ALL = 'all';
+const OWN = 'own';
+const packageChoice = (name: string) => `package:${name}`;
+
+export interface PlanTabProps {
+  view: 'day' | 'map';
+  /** As "2026-12-24". Missing for today. */
+  day?: string;
+  onDay: (day: string | null) => void;
+  /** Followed on the map. */
+  openId?: string;
+  onOpen: (id: string) => void;
+  onFollow: (id: string | null) => void;
+  /** "Every day at 08:00", as the list says it. */
+  whenOf: (id: string) => string | undefined;
+}
+
+/** The day and the map show the same automations, so they are read once and share the choice of packages. */
+export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, whenOf }: PlanTabProps) {
+  const { t } = useI18n();
+  const { map, problem, read } = useAutomationMap();
+  const [choice, setChoice] = useState(ALL);
+  const packages = useMemo(() => [...new Set([
+    ...map?.flows.flatMap(({ packageNames }) => packageNames) ?? [],
+    ...map?.executions.flatMap(({ packageNames }) => packageNames) ?? [],
+  ])].sort((a, b) => a.localeCompare(b)), [map]);
+  const isShown = useMemo<IsShown>(() => names =>
+    choice === ALL || (choice === OWN ? names.length === 0 : names.some(name => packageChoice(name) === choice)), [choice]);
+
+  const again = <QuietButton size="small" onClick={read}>{t('common.tryAgain')}</QuietButton>;
+  if (!map) {
+    if (!problem) return <Spinner />;
+    return <EmptyState title={t(problem === 'localOnly' ? 'automations.plan.localOnly' : 'automations.plan.notRead')} action={problem === 'failed' && again} />;
+  }
+  const filter = packages.length > 0 && (
+    <TextField
+      select
+      size="small"
+      value={choice}
+      onChange={({ target }) => setChoice(target.value)}
+      slotProps={{ htmlInput: { 'aria-label': t('ui.list.show') } }}
+      sx={{ minWidth: 0, maxWidth: '100%' }}
+    >
+      <MenuItem value={ALL}>{t('automations.plan.all')}</MenuItem>
+      <MenuItem value={OWN}>{t('automations.plan.own')}</MenuItem>
+      {packages.map(name => <MenuItem key={name} value={packageChoice(name)}>{name}</MenuItem>)}
+    </TextField>
+  );
+  return (
+    <>
+      {problem && <Alert severity="warning" action={problem === 'failed' && again} sx={{ mb: 2 }}>{t(problem === 'localOnly' ? 'automations.plan.localOnly' : 'automations.page.stale')}</Alert>}
+      {view === 'day'
+        ? <DayPlan map={map} chosenDay={day} onDay={onDay} isShown={isShown} filter={filter} onOpen={onOpen} whenOf={whenOf} />
+        : <AutomationMap map={map} isShown={isShown} filter={filter} openId={openId} onFollow={onFollow} whenOf={whenOf} />}
+    </>
+  );
+}

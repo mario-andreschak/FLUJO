@@ -44,7 +44,6 @@ import {
   SchoolRounded,
   SettingsRounded,
   ScienceRounded,
-  WavesRounded,
 } from '@mui/icons-material';
 import { ElementType, Fragment, Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -103,7 +102,7 @@ const navItems: NavItem[] = [
         type: 'link',
         label: 'nav.automations',
         path: '/automation/triggers',
-        aliases: ['/executions'],
+        aliases: ['/executions', '/automation/waves', '/waves'],
         tour: 'nav-executions',
         icon: BoltRounded,
       },
@@ -156,15 +155,6 @@ const navItems: NavItem[] = [
         path: '/chain-chat',
         tour: 'nav-chain-chat',
         icon: BubbleChartRounded,
-        experimental: true,
-      },
-      {
-        type: 'link',
-        label: 'waves.title',
-        path: '/automation/waves',
-        aliases: ['/waves'],
-        tour: 'nav-waves',
-        icon: WavesRounded,
         experimental: true,
       },
     ],

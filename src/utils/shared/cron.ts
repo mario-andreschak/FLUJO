@@ -16,3 +16,46 @@ export function intervalMsToCron(intervalMs?: number): string {
   const hours = Math.max(1, Math.min(23, Math.round(minutes / 60)));
   return `0 */${hours} * * *`;
 }
+
+/** A schedule a person can say in one short sentence. Anything else stays a pattern. */
+export type Rhythm =
+  | { every: 'seconds' | 'minutes' | 'hours'; count: number }
+  | { every: 'day' | 'weekday'; at: string }
+  /** 0 is Sunday. */
+  | { every: 'week'; on: number; at: string }
+  | { every: 'month'; on: number; at: string };
+
+const AT = String.raw`(\d{1,2}) (\d{1,2})`;
+
+export function rhythmOf(cron: string): Rhythm | undefined {
+  const pattern = cron.trim().replace(/\s+/g, ' ');
+  const match = (expression: string) => new RegExp(`^${expression}$`).exec(pattern);
+  const time = ([, minute, hour]: RegExpExecArray) => `${hour.padStart(2, '0')}:${minute.padStart(2, '0')}`;
+  let found: RegExpExecArray | null;
+  if (match(String.raw`(?:0 )?\* \* \* \* \*`)) return { every: 'minutes', count: 1 };
+  if ((found = match(String.raw`\*/(\d+) \* \* \* \* \*`))) return { every: 'seconds', count: Number(found[1]) };
+  if ((found = match(String.raw`\*/(\d+) \* \* \* \*`))) return { every: 'minutes', count: Number(found[1]) };
+  if (match(String.raw`0 \* \* \* \*`)) return { every: 'hours', count: 1 };
+  if ((found = match(String.raw`0 \*/(\d+) \* \* \*`))) return { every: 'hours', count: Number(found[1]) };
+  if ((found = match(String.raw`${AT} \* \* \*`))) return { every: 'day', at: time(found) };
+  if ((found = match(String.raw`${AT} \* \* 1-5`))) return { every: 'weekday', at: time(found) };
+  if ((found = match(String.raw`${AT} \* \* ([0-7])`))) return { every: 'week', on: Number(found[3]) % 7, at: time(found) };
+  if ((found = match(String.raw`${AT} (\d{1,2}) \* \*`))) return { every: 'month', on: Number(found[3]), at: time(found) };
+  return undefined;
+}
+
+export function cronOf(rhythm: Rhythm): string {
+  if ('count' in rhythm) {
+    const step = `*/${rhythm.count}`;
+    if (rhythm.every === 'seconds') return `${step} * * * * *`;
+    return rhythm.every === 'minutes' ? `${step} * * * *` : `0 ${step} * * *`;
+  }
+  const [hour, minute] = rhythm.at.split(':').map(Number);
+  const at = `${minute} ${hour}`;
+  switch (rhythm.every) {
+    case 'day': return `${at} * * *`;
+    case 'weekday': return `${at} * * 1-5`;
+    case 'week': return `${at} * * ${rhythm.on}`;
+    case 'month': return `${at} ${rhythm.on} * *`;
+  }
+}
