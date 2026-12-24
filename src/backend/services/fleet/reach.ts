@@ -7,8 +7,10 @@ import { cloudflaredMissing, findCloudflared, TunnelSupervisor, type Spawner, ty
 import { fleetProblem, problemFrom } from './errors';
 import { thisMachineAddresses } from './identity';
 import { networkAddresses, PREFERRED_PORTS, startProtocolListener, type ProtocolListener } from './listener';
+import { listLinks } from './links';
 import { localOrigin } from './localOrigin';
 import { changeReach, readReach, saveReachPatch, settingsView, tunnelToken, type ReachFile } from './reachStore';
+import { lookRegularly, type Found } from './regularLook';
 import { defaultTailscaleDeps, serveOverTailscale, stopServingOverTailscale, type TailscaleDeps } from './tailscale';
 
 const log = createLogger('backend/services/fleet/reach');
@@ -300,11 +302,14 @@ function noticesSoon(state: ReachState): void {
   state.noticeTimer.unref?.();
 }
 
-function every(state: ReachState, ms: number, task: () => void): void {
-  const timer = setInterval(task, ms);
-  timer.unref?.();
-  state.timers.push(timer);
-}
+/** Addresses are only told to, and heard from, linked machines. */
+const withLinks = (task: () => Promise<unknown>) => async (): Promise<Found> => {
+  if ((await listLinks()).length === 0) return 'nothing';
+  await task();
+  return 'something';
+};
+
+const checkToldSoon = () => checkToldAddresses().catch(error => log.warn('Could not check the addresses this machine was told', error));
 
 /** Starts the listener, Tailscale and tunnel parts the settings ask for, and keeps them running (once per process). */
 export async function startReach(): Promise<void> {
@@ -312,10 +317,16 @@ export async function startReach(): Promise<void> {
   if (state.started) return;
   state.started = true;
   state.unsubscribe.push(onAdvertisedChange(() => noticesSoon(state)));
-  every(state, CHECK_EVERY_MS, applyReachSoon);
-  every(state, NOTICE_SWEEP_MS, () => { void sendAddressNotices(); });
-  every(state, TOLD_CHECK_MS, () => { void checkToldAddresses().catch(error => log.warn('Could not check the addresses this machine was told', error)); });
-  void checkToldAddresses().catch(error => log.warn('Could not check the addresses this machine was told', error));
+  state.timers.push(
+    lookRegularly(CHECK_EVERY_MS, async () => {
+      await applyReach();
+      const file = await readReach();
+      return wantsListener(file) || file.tailscaleServe ? 'something' : 'nothing';
+    }),
+    lookRegularly(NOTICE_SWEEP_MS, withLinks(() => sendAddressNotices())),
+    lookRegularly(TOLD_CHECK_MS, withLinks(checkToldSoon)),
+  );
+  void checkToldSoon();
   await applyReach(true);
   noticesSoon(state);
 }

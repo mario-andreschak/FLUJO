@@ -16,6 +16,7 @@ import { acceptUnlinkNotice } from './links';
 import { readActiveLink, readAllLinks } from './linkStore';
 import { pullingFetch } from './pull';
 import { startReach, stopReach } from './reach';
+import { lookRegularly } from './regularLook';
 import { protectFleetKey } from './sealing';
 import { verifyFleetRequest } from './signing';
 import { parseRpcRequest, RPC_PATH, type FleetRpcEnvelope } from './wire';
@@ -35,13 +36,13 @@ const ACTIVITY_RECHECK_MS = 5_000;
 interface RuntimeGlobals {
   started: boolean;
   activityChecked: Map<string, number>;
-  timer?: ReturnType<typeof setInterval>;
+  timers: Array<ReturnType<typeof setInterval>>;
   unsubscribe: Array<() => void>;
   fetcher?: typeof fetch;
 }
 
 const globals = globalThis as typeof globalThis & { __flujoFleetRuntime?: RuntimeGlobals };
-const shared = (): RuntimeGlobals => (globals.__flujoFleetRuntime ??= { started: false, unsubscribe: [], activityChecked: new Map() });
+const shared = (): RuntimeGlobals => (globals.__flujoFleetRuntime ??= { started: false, timers: [], unsubscribe: [], activityChecked: new Map() });
 const transport = (): typeof fetch => pullingFetch(shared().fetcher ?? fetch);
 
 /** Lets tests carry inbox traffic without a network. */
@@ -151,13 +152,19 @@ export async function startFleetRuntime(): Promise<void> {
     state.activityChecked.set(machineId, now);
     reconsiderSoon();
   }));
-  const tick = () => {
-    reconsiderSoon();
-    void protectFleetKey().catch(error => log.warn('Could not check how Fleet\'s keys are protected', error));
-  };
-  state.timer = setInterval(tick, RECHECK_MS);
-  state.timer.unref?.();
-  tick();
+  const protectKey = () => protectFleetKey().catch(error => {
+    log.warn('Could not check how Fleet\'s keys are protected', error);
+    throw error;
+  });
+  state.timers.push(
+    lookRegularly(RECHECK_MS, async () => {
+      reconsiderSoon();
+      return (await readAllLinks()).some(link => !link.revokedAt) ? 'something' : 'nothing';
+    }),
+    lookRegularly(RECHECK_MS, async () => (await protectKey()) === 'basic' ? 'some-day' : 'nothing'),
+  );
+  reconsiderSoon();
+  void protectKey().catch(() => undefined);
   void startReach().catch(error => log.warn('Could not start what lets other FLUJOs reach this one', error));
   startIntroductions();
 }
@@ -165,8 +172,7 @@ export async function startFleetRuntime(): Promise<void> {
 /** Stops everything the runtime started (tests, and a FLUJO shutting down). */
 export function stopFleetRuntime(): void {
   const state = shared();
-  clearInterval(state.timer);
-  state.timer = undefined;
+  for (const timer of state.timers.splice(0)) clearInterval(timer);
   for (const unsubscribe of state.unsubscribe.splice(0)) unsubscribe();
   for (const machineId of runningInboxKeepers()) stopInboxKeeper(machineId);
   stopIntroductions();

@@ -4,6 +4,7 @@ import { writePrivateFileAtomic } from '@/backend/services/accounts/store';
 import { getDataDir } from '@/utils/paths';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { FleetError } from './errors';
+import { noteFleetWrite } from './store';
 
 /**
  * Installation-wide fleet files of the cloud-machine part (`<data>/fleet/accounts.json`,
@@ -75,6 +76,7 @@ async function writeFleetFile(name: string, value: unknown): Promise<void> {
     await writePrivateFileAtomic(`${file}.bak`, current);
   }
   await writePrivateFileAtomic(file, `${JSON.stringify(value, null, 2)}\n`);
+  noteFleetWrite();
 }
 
 /** Read, change and write one fleet file without another change in this process slipping in between. */

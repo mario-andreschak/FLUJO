@@ -6,6 +6,7 @@ import { recordFleetEvent } from './events';
 import { listLinks } from './links';
 import { machineAction, machineName, powerEntry, renewMachine, restoreMachine, resumeCreations, sandboxStartedAt } from './machines';
 import { adapterFor } from './providers';
+import { lookRegularly, type Found } from './regularLook';
 import { machineCardAnswers } from './routes';
 
 /**
@@ -39,7 +40,7 @@ const DESCRIBE_PATH = '/api/fleet/local/describe';
 interface PowerRuntime {
   timer?: ReturnType<typeof setInterval>;
   first?: ReturnType<typeof setTimeout>;
-  sweeping?: Promise<void>;
+  sweeping?: Promise<Found>;
   lastProblem?: string;
 }
 
@@ -175,25 +176,28 @@ async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineR
 }
 
 /** One pass over the machines this FLUJO made. Runs one at a time; a second call waits for the running one. */
-export function sweepFleetPower(now = Date.now()): Promise<void> {
+export function sweepFleetPower(now = Date.now()): Promise<Found> {
   if (runtime.sweeping) return runtime.sweeping;
-  runtime.sweeping = (async () => {
+  runtime.sweeping = (async (): Promise<Found> => {
+    let unfinished = false;
     try {
-      await resumeCreations();
+      unfinished = !await resumeCreations();
     } catch (error) {
+      unfinished = true;
       reportOnce('Machines that were being made or removed could not be checked yet; FLUJO tries again in a minute.', error);
     }
-    const links = await listLinks();
-    for (const link of links) {
-      if (!link.managed || link.revokedAt) continue;
+    const made = (await listLinks()).filter((link) => link.managed && !link.revokedAt);
+    for (const link of made) {
       try {
         await sweepOne(link as FleetLinkRecord & { managed: FleetProviderMachineRef }, now);
       } catch (error) {
         reportOnce(`Checking whether "${machineName(link)}" can sleep failed; FLUJO tries again in a minute.`, error, link.machineId);
       }
     }
-  })().catch((error: unknown) => {
+    return unfinished || made.length > 0 ? 'something' : 'nothing';
+  })().catch((error: unknown): Found => {
     reportOnce('Checking the cloud machines failed; FLUJO tries again in a minute.', error);
+    return 'something';
   }).finally(() => { runtime.sweeping = undefined; });
   return runtime.sweeping;
 }
@@ -201,8 +205,7 @@ export function sweepFleetPower(now = Date.now()): Promise<void> {
 /** Starts the sweep once per process. Safe to call from every route and from startup. */
 export function startFleetPower(): void {
   if (runtime.timer) return;
-  runtime.timer = setInterval(() => { void sweepFleetPower(); }, SWEEP_MS);
-  runtime.timer.unref?.();
+  runtime.timer = lookRegularly(SWEEP_MS, () => sweepFleetPower());
   runtime.first = setTimeout(() => { void sweepFleetPower(); }, FIRST_SWEEP_MS);
   runtime.first.unref?.();
 }
