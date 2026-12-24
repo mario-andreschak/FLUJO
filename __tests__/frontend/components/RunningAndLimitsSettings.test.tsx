@@ -269,15 +269,26 @@ describe('Settings > Running and limits (#184, #1449)', () => {
     mockStorageValue = { settings: { speech: { enabled: true } }, settingsHydrated: true, updateSettings: mockUpdateSettings };
     render(<RunningAndLimitsSettings />);
 
-    const headings = ['Context management', 'MCP and apps', 'Snapshots and recovery']
+    const headings = ['After a restart', 'Context management', 'MCP and apps', 'Snapshots and recovery']
       .map((name) => screen.getByRole('heading', { name }));
     headings.slice(1).forEach((heading, index) => {
       expect(headings[index].compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING)
         .toBeTruthy();
     });
     expect(screen.getAllByRole('switch').map((toggle) => toggle.getAttribute('name')).filter(Boolean).sort())
-      .toEqual(['requireAppLaunchClick']);
+      .toEqual(['goOnAfterRestart', 'requireAppLaunchClick']);
     expect(screen.queryByRole('switch', { name: /Experimental Features/i })).not.toBeInTheDocument();
+  });
+
+  it('lets work go on after a restart until the person says otherwise', () => {
+    const settings = { speech: { enabled: true } };
+    mockStorageValue = { settings, settingsHydrated: true, updateSettings: mockUpdateSettings };
+    render(<RunningAndLimitsSettings />);
+
+    const goesOn = screen.getByRole('switch', { name: 'Go on with work after a restart' });
+    expect(goesOn).toBeChecked();
+    fireEvent.click(goesOn);
+    expect(mockUpdateSettings).toHaveBeenCalledWith({ ...settings, goOnAfterRestart: false });
   });
 
   it('defaults MCP App click gating to off and leaves folder access to its own section', () => {
