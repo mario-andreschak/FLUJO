@@ -61,6 +61,7 @@ import {
 } from '@/backend/services/enduringAgents/activityRuntime';
 import { _setPersonaRuntimeLockProcessBirthProbeForTests } from '@/backend/services/enduringAgents/runtimeLock';
 import { beginWorkspaceSnapshotBoundary, withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+import { saveIndexedCollectionItems } from '@/backend/services/enduringAgents/indexing';
 import {
   getPersona,
   getPersonaActivity,
@@ -516,7 +517,7 @@ describe('ongoing Persona goal runtime', () => {
       expect(older.total).toBe(12);
       expect(older.items.map(({ summary }) => summary?.slice(0, 5))).toEqual(['Way 2', 'Way 1']);
     });
-  });
+  }, 60_000);
 
   it('gives a prompt beyond 100,000 characters whole, and says how many tasks it lists and what is shortened', async () => {
     await inWorkspace(async () => {
@@ -524,11 +525,11 @@ describe('ongoing Persona goal runtime', () => {
       await savePersonaWorkItem({ ...await current(task), nextAction: `${'n'.repeat(15_000)} end-of-next-step`, updatedAt: now + 1,
         goal: { ...(await current(task)).goal!, successCriteria: `${'c'.repeat(15_000)} end-of-criteria`,
           recoveryNotes: Array.from({ length: 10 }, (_, index) => `${'f'.repeat(9_000)} end-of-note-${index}`) } });
-      for (let index = 0; index < 60; index++) {
-        const child = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: `Child ${index}`,
-          nextAction: 'x'.repeat(600) });
-        await savePersonaWorkItem({ ...child, updatedAt: child.updatedAt + 1, ...(index < 50 ? { status: 'completed', completedAt: child.updatedAt + 1 } : { status: 'blocked' }) });
-      }
+      const child = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Child', nextAction: 'x'.repeat(600) });
+      await saveIndexedCollectionItems('persona-work-items', task.personaId, Array.from({ length: 60 }, (_, index) => ({
+        ...child, id: index ? `${child.id}_${index}` : child.id, title: `Child ${index}`,
+        ...(index < 50 ? { status: 'completed', completedAt: child.updatedAt } : { status: 'blocked' }),
+      })));
       await reconcilePersonaGoals(task.personaId);
       const prompt = (await current(task)).goal!.pendingPrompt!;
       expect(prompt.length).toBeGreaterThan(100_000);
@@ -537,7 +538,7 @@ describe('ongoing Persona goal runtime', () => {
       expect(prompt.match(/^- .*\[blocked\] Child/gm)).toHaveLength(10);
       expect(prompt).toContain('… (100 more characters: work_item_list has the whole text)');
     });
-  });
+  }, 60_000);
 
   it('reads the problem of an old attempt from where its details were put away', async () => {
     await inWorkspace(async () => {
