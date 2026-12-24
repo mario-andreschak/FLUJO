@@ -26,6 +26,7 @@ import { resolveOrdinaryCodexExecutable, acquireOrdinaryCodexExecutable, qualify
 import { qualifyCodexConversation } from '@/backend/services/model/adapters/codexConversationQualification';
 import { startOwnedCodexAppServer, CodexAppServerRpcError } from '@/backend/services/model/adapters/codexAppServerProcess';
 import { CODEX_APP_SERVER_CONTRACT } from '@/backend/services/model/adapters/codexProtocol';
+import { expectCodexAcceptsOverrides } from './fixtures/codexAcceptsOverrides';
 
 let request: jest.Mock, stop: jest.Mock, fetchMock: jest.SpyInstance;
 beforeEach(async () => {
@@ -74,6 +75,7 @@ it('checks an update without starting Codex\'s plugin sync, which runs git again
   await qualifyCodexUpdate(path.join(mockWorkspace, 'candidate'), mockWorkspace);
   expect(jest.mocked(startOwnedCodexAppServer).mock.calls.map(([input]) => input.args))
     .toEqual([['-c', 'features.plugins=false', 'app-server', '--listen', 'stdio://']]);
+  expectCodexAcceptsOverrides(jest.mocked(startOwnedCodexAppServer).mock.calls[0][0].args!);
 });
 
 it('keeps calls on the working binary while one background install qualifies, then activates only future calls', async () => {
@@ -92,7 +94,7 @@ it('keeps calls on the working binary while one background install qualifies, th
   expect(stop).toHaveBeenCalledTimes(1);
   expect(JSON.parse(await fs.readFile(path.join(mockWorkspace, 'db/codex-cli/current.json'), 'utf8'))).toMatchObject({ version: '0.163.0',
     compatibility: { cliVersion: '0.163.0', sdkVersion: '0.162.1', protocolContract: CODEX_APP_SERVER_CONTRACT,
-      qualificationContract: 'flujo-codex-runtime-qualification-v3' } });
+      qualificationContract: 'flujo-codex-runtime-qualification-v4' } });
   await old.release();
 });
 
@@ -101,7 +103,6 @@ it('retains the working binary and creates no activation receipt after protocol 
   expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
   await expect(fs.stat(path.join(mockWorkspace, 'db/codex-cli/current.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(stop).toHaveBeenCalledTimes(1);
-  expect((await fs.readdir(path.join(mockWorkspace, 'db/codex-cli'))).filter(name => name.startsWith('release-'))).toEqual([]);
 });
 
 it('retains the bundled binary without install or replay on registry failure and rejects unstable releases', async () => {
@@ -109,6 +110,69 @@ it('retains the bundled binary without install or replay on registry failure and
   expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
   expect(mockRun).not.toHaveBeenCalled();
   expect(startOwnedCodexAppServer).not.toHaveBeenCalled();
+});
+
+const installs = () => mockRun.mock.calls.filter(([, args]) => args.includes('install'));
+const releases = async () => (await fs.readdir(path.join(mockWorkspace, 'db/codex-cli'))).filter(name => name.startsWith('release-'));
+async function resolveTwoHoursLater(meanwhile: () => void | Promise<void> = () => {}) {
+  await meanwhile();
+  const later = Date.now() + 2 * 60 * 60 * 1000;
+  const clock = jest.spyOn(Date, 'now').mockImplementation(() => later);
+  try { return await resolveOrdinaryCodexExecutable({ waitForUpdate: true }); }
+  finally { clock.mockRestore(); }
+}
+
+it.each([
+  ['a time limit', () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })],
+  ['a full disk', () => Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })],
+  ['an answer FLUJO cannot read', () => new Error('Codex conversation protocol changed')],
+])('repeats only the check after %s and then uses the release it already downloaded', async (_cause, failure) => {
+  jest.mocked(qualifyCodexConversation).mockRejectedValueOnce(failure());
+  expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
+  const [downloaded] = await releases();
+  expect(await resolveTwoHoursLater()).toBe(path.join(mockWorkspace, 'db/codex-cli', downloaded, 'codex'));
+  expect(installs()).toHaveLength(1);
+  await expect(fs.stat(path.join(mockWorkspace, 'db/codex-cli/candidate.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('keeps the working binary and downloads an incompatible release once', async () => {
+  request.mockRejectedValue(new Error('candidate protocol is incompatible'));
+  expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
+  expect(await resolveTwoHoursLater()).toBe(mockBundled);
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(installs()).toHaveLength(1);
+});
+
+it.each(['null', '{"version":', '{"version":"0.163.0","directory":"../../elsewhere"}'])
+  ('downloads the release again when its note reads %s', async note => {
+    request.mockRejectedValueOnce(new Error('busy'));
+    expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
+    expect(await resolveTwoHoursLater(() => fs.writeFile(path.join(mockWorkspace, 'db/codex-cli/candidate.json'), note)))
+      .toContain('release-0.163.0-');
+    expect(installs()).toHaveLength(2);
+    expect(await releases()).toHaveLength(1);
+  });
+
+it('replaces a release that did not pass with a newer one', async () => {
+  request.mockRejectedValueOnce(new Error('candidate protocol is incompatible'));
+  expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
+  const ordinaryRun = mockRun.getMockImplementation()!;
+  mockRun.mockImplementation(async (file, args, options) => {
+    if (args[0] === '--version' && file.includes('release-0.164.0-')) return { stdout: 'codex-cli 0.164.0\n' };
+    return ordinaryRun(file, args, options);
+  });
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ version: '0.164.0' }) } as Response);
+  expect(await resolveTwoHoursLater()).toContain('release-0.164.0-');
+  expect(installs()).toHaveLength(2);
+  expect(await releases()).toEqual([expect.stringContaining('release-0.164.0-')]);
+});
+
+it('retries a transient release lookup failure', async () => {
+  fetchMock.mockRejectedValueOnce(new Error('offline'));
+  expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
+  expect(await resolveTwoHoursLater()).toContain('release-0.163.0-');
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(installs()).toHaveLength(1);
 });
 
 it('refuses to activate a candidate binary linked to another file', async () => {
@@ -151,6 +215,7 @@ it('qualifies every catalogue page and parses actual SDK start and resume option
       '--output-schema', '--cyber-access-program', '--config', '--skip-git-repo-check', '--help']));
     expect(options.env.OPENAI_API_KEY).toBeUndefined();
     expect(options.env.CODEX_HOME).toBe(mockWorkspace);
+    expectCodexAcceptsOverrides(args);
   }
   expect(probes[0][1]).toContain('--thread-source');
   expect(probes[1][1]).toContain('resume');
@@ -232,7 +297,7 @@ it('requalifies a legacy receipt before admission, preserving its binary digest 
   expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(executable);
   const admitted = JSON.parse(await fs.readFile(path.join(root, 'current.json'), 'utf8'));
   expect(admitted).toMatchObject({ ...receipt, compatibility: { sdkVersion: '0.162.1', cliVersion: receipt.version,
-    protocolContract: CODEX_APP_SERVER_CONTRACT, qualificationContract: 'flujo-codex-runtime-qualification-v3' } });
+    protocolContract: CODEX_APP_SERVER_CONTRACT, qualificationContract: 'flujo-codex-runtime-qualification-v4' } });
   expect(mockRun.mock.calls.filter(([, args]) => args.includes('install'))).toHaveLength(0);
   expect(stop).toHaveBeenCalledTimes(1);
   await resolveOrdinaryCodexExecutable();
@@ -241,7 +306,7 @@ it('requalifies a legacy receipt before admission, preserving its binary digest 
 
 it.each(['sdk', 'protocol', 'qualification'])('requalifies receipt admission after a %s contract changes', async kind => {
   const { root, executable } = await existingReceipt({ cliVersion: '0.163.0', sdkVersion: '0.162.1',
-    protocolContract: CODEX_APP_SERVER_CONTRACT, qualificationContract: 'flujo-codex-runtime-qualification-v3' });
+    protocolContract: CODEX_APP_SERVER_CONTRACT, qualificationContract: 'flujo-codex-runtime-qualification-v4' });
   expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(executable);
   expect(stop).not.toHaveBeenCalled();
   if (kind === 'sdk') await sdkVersion('0.164.0');
@@ -259,7 +324,7 @@ it.each(['sdk', 'protocol', 'qualification'])('requalifies receipt admission aft
 
 it('falls back after failed SDK requalification, retains active leases, and backs off without installation or replay', async () => {
   const { root, executable } = await existingReceipt({ cliVersion: '0.163.0', sdkVersion: '0.162.1',
-    protocolContract: CODEX_APP_SERVER_CONTRACT, qualificationContract: 'flujo-codex-runtime-qualification-v3' });
+    protocolContract: CODEX_APP_SERVER_CONTRACT, qualificationContract: 'flujo-codex-runtime-qualification-v4' });
   const active = await acquireOrdinaryCodexExecutable();
   await resolveOrdinaryCodexExecutable({ waitForUpdate: true });
   expect(active.executable).toBe(executable);
@@ -277,7 +342,7 @@ it('falls back after failed SDK requalification, retains active leases, and back
 
 it.each([false, true])('does not reinstall a rejected receipt but still discovers a newer compatible CLI: newer=%s', async newer => {
   const { executable } = await existingReceipt({ cliVersion: '0.163.0', sdkVersion: '0.161.9',
-    protocolContract: CODEX_APP_SERVER_CONTRACT, qualificationContract: 'flujo-codex-runtime-qualification-v3' });
+    protocolContract: CODEX_APP_SERVER_CONTRACT, qualificationContract: 'flujo-codex-runtime-qualification-v4' });
   request.mockRejectedValueOnce(new Error('stale receipt is incompatible'));
   const ordinaryRun = mockRun.getMockImplementation()!;
   mockRun.mockImplementation(async (file, args, options) => {
@@ -300,7 +365,7 @@ it.each([false, true])('does not reinstall a rejected receipt but still discover
 
 it('refuses a changed digest even when a receipt was previously admitted in this process', async () => {
   const { root, executable } = await existingReceipt({ cliVersion: '0.163.0', sdkVersion: '0.162.1',
-    protocolContract: CODEX_APP_SERVER_CONTRACT, qualificationContract: 'flujo-codex-runtime-qualification-v3' });
+    protocolContract: CODEX_APP_SERVER_CONTRACT, qualificationContract: 'flujo-codex-runtime-qualification-v4' });
   expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(executable);
   const receipt = JSON.parse(await fs.readFile(path.join(root, 'current.json'), 'utf8'));
   receipt.sha256 = '0'.repeat(64);

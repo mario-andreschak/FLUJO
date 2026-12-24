@@ -12,11 +12,12 @@ const log = createLogger('frontend/components/mcp/MCPToolManager');
 
 interface ToolManagerProps {
   serverName: string | null;
+  shownName?: string;
   onClose?: () => void; // Optional handler to dismiss the tool tester panel
   prefill?: ToolTesterPrefill;
 }
 
-const ToolManager: React.FC<ToolManagerProps> = ({ serverName, onClose, prefill }) => {
+const ToolManager: React.FC<ToolManagerProps> = ({ serverName, shownName, onClose, prefill }) => {
   const { t, formatNumber } = useI18n();
   const {
     tools,
@@ -49,7 +50,7 @@ const ToolManager: React.FC<ToolManagerProps> = ({ serverName, onClose, prefill 
         color: getThemeValue('#333', '#f0f0f0')
       }}>
         <h3 className="text-lg font-semibold mb-4" style={{ color: getThemeValue('#111', '#f8f8f8') }}>
-          {t('mcp.tools.managerServer', { server: serverName || t('mcp.tools.noServer') })}
+          {t('mcp.tools.managerServer', { server: shownName || serverName || t('mcp.tools.noServer') })}
         </h3>
         <div style={{ color: getThemeValue('#b91c1c', '#fca5a5') }}>
           <p role="alert">{t('mcp.tools.errorLoading', { error })}</p>
@@ -110,6 +111,7 @@ const ToolManager: React.FC<ToolManagerProps> = ({ serverName, onClose, prefill 
       <ToolTester
         key={serverName}
         serverName={serverName}
+        shownName={shownName}
         tools={tools}
         onTestTool={handleTestTool}
         onClose={onClose}

@@ -1150,6 +1150,7 @@ function AppsArea({ detail, busy, mutate, mutationError }: {
   });
   const grantsByServer = new Map(detail.appGrants.map((grant) => [grant.mcpServerName, grant]));
   const availableServers = servers.filter((server) => !grantsByServer.has(server.name));
+  const configuredServer = servers.find((server) => server.name === configuredGrant?.mcpServerName)?.config;
 
   if (selectedConfig && !availableServers.some((server) => server.name === selectedConfig)) {
     setSelectedConfig('');
@@ -1204,10 +1205,10 @@ function AppsArea({ detail, busy, mutate, mutationError }: {
             columns={{ xs: 12, sm: 6, md: 6 }}
             items={availableServers.map((server) => ({
               key: server.name,
-              label: server.name,
+              label: server.config?.shownName || server.name,
               selected: selectedConfig === server.name,
               disabled: busy,
-              searchText: `${server.name} ${server.config?.rootPath ?? ''}`,
+              searchText: `${server.config?.shownName || ''} ${server.name} ${server.config?.rootPath ?? ''}`,
               onSelect: () => setSelectedConfig(server.name),
               content: (
                 <ServerCard
@@ -1260,7 +1261,7 @@ function AppsArea({ detail, busy, mutate, mutationError }: {
                           {t('personas.apps.account')}
                         </Typography>
                         <Typography variant="h6" component="h3" sx={{ fontWeight: 760,  overflowWrap: 'anywhere' }}>
-                          {grant.mcpServerName}
+                          {server?.config?.shownName || grant.mcpServerName}
                         </Typography>
                       </Box>
                       <Chip color={checking ? 'default' : server && !server.error ? 'success' : 'warning'} label={checking ? t('personas.apps.checking') : server && !server.error ? t('personas.apps.available') : t('personas.apps.unavailable')} />
@@ -1363,9 +1364,8 @@ function AppsArea({ detail, busy, mutate, mutationError }: {
         <PersonaAppToolsDialog
           open={!!configuredGrant}
           grant={configuredGrant}
-          workspaceRoots={configuredGrant
-            ? servers.find((server) => server.name === configuredGrant.mcpServerName)?.config?.roots
-            : undefined}
+          shownName={configuredServer?.shownName}
+          workspaceRoots={configuredServer?.roots}
           busy={busy}
           saveError={mutationError}
           onClose={() => setConfiguredGrant(null)}

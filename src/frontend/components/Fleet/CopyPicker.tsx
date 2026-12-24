@@ -123,7 +123,7 @@ export async function loadLocalItems(): Promise<LocalItems> {
     }),
     tools: (servers ?? []).filter(isRecord).flatMap((server) => {
       const name = text(server.name);
-      return name ? [{ item: { kind: 'mcp-server' as const, id: name }, label: name }] : [];
+      return name ? [{ item: { kind: 'mcp-server' as const, id: name }, label: text(server.shownName) ?? name }] : [];
     }),
     logins,
     settings: (settings ?? []).map((key) => ({ item: { kind: 'setting' as const, id: key }, label: key, labelKey: SETTING_LABELS[key] })),
