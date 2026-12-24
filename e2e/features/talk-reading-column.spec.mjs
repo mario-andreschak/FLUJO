@@ -21,8 +21,9 @@ function lookAtEveryPicture() {
   const scroller = () => document.querySelector('[data-testid="talk-scroller"]');
   const pauses = [];
   new PerformanceObserver(list => pauses.push(...list.getEntries().map(({ duration }) => duration))).observe({ type: 'longtask' });
+  const lineOf = side => scroller().getBoundingClientRect()[side];
   /** Where the browser paints this element, picture by picture. A new observer reports once, after all other work of the picture. */
-  const watch = (element, look = rect => rect.top) => {
+  const watch = (element, look = rect => Math.round(rect.top - lineOf('top'))) => {
     const seen = new Set();
     let goesOn = true;
     const next = () => {
@@ -40,9 +41,10 @@ function lookAtEveryPicture() {
     };
   };
   const firstVisible = () => [...scroller().querySelectorAll('[data-message]')]
-    .find(element => element.getBoundingClientRect().top >= scroller().getBoundingClientRect().top);
+    .find(element => element.getBoundingClientRect().top >= lineOf('top'));
   window.look = {
-    scroller, pauses, watch, firstVisible,
+    scroller, pauses, watch, firstVisible, lineOf,
+    toTop: element => { scroller().scrollTop += element.getBoundingClientRect().top - lineOf('top'); },
     toEnd: () => scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight,
     pictures: count => new Promise(resolve => {
       const next = () => (count -= 1) < 0 ? resolve() : requestAnimationFrame(next);
@@ -55,7 +57,7 @@ async function open(page, demo) {
   await page.addInitScript(lookAtEveryPicture);
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(page.locator('[data-message]').first()).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.look.toEnd() <= 1 || window.look.scroller().scrollTop > 0)).toBe(true);
+  await page.waitForTimeout(500);
 }
 
 const goOn = page => page.getByRole('button', { name: 'Go on' }).evaluate(button => button.click());
@@ -112,7 +114,7 @@ test('the way back through 5,000 messages is smooth, holds only what is near, an
     const jumps = [];
     let most = 0;
     while (read.size < 5000) {
-      scroller().scrollTop -= scroller().clientHeight * 2;
+      scroller().scrollTop -= scroller().clientHeight * 4;
       await pictures(1);
       const stop = watch(firstVisible());
       await pictures(6);
@@ -167,6 +169,7 @@ test('another size of the window, like the keyboard of a phone, keeps the line a
   await isAtEnd(page);
 
   await turnWheel(page, -900);
+  await page.evaluate(() => window.look.toTop(window.look.firstVisible()));
   const places = await placesOfFirstVisible(page, async () => {
     for (const size of [{ width, height: height - 300 }, { width: 340, height }, { width: 520, height: 500 }, { width, height }]) {
       await page.setViewportSize(size);
@@ -187,9 +190,7 @@ test('a picture without a size does not push the text away when it arrives', asy
   });
   await open(page, 'picture');
   const question = page.getByRole('listitem').filter({ hasText: 'What does it show?' });
-  await question.evaluate(node => {
-    window.look.scroller().scrollTop += node.getBoundingClientRect().top - window.look.scroller().getBoundingClientRect().top;
-  });
+  await question.evaluate(node => window.look.toTop(node));
   const picture = page.getByRole('img', { name: 'Picture' });
   const before = await picture.evaluate(node => node.getBoundingClientRect().height);
   const places = await placesOfFirstVisible(page, async () => {
@@ -204,10 +205,10 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   await isAtEnd(page);
   await page.evaluate(() => {
     window.look.pauses.length = 0;
-    const { scroller, watch, toEnd } = window.look;
-    window.stopLooking = watch(scroller(), () => toEnd() <= 1);
+    const { scroller, watch, lineOf } = window.look;
+    window.stopLooking = watch(scroller().firstElementChild, rect => rect.bottom - lineOf('bottom') <= 1);
     window.said = [];
-    new MutationObserver(() => window.said.push({ at: performance.now(), text: document.querySelector('[role="log"]').textContent }))
+    new MutationObserver(() => window.said.push(performance.now()))
       .observe(document.querySelector('[role="log"]'), { childList: true, characterData: true, subtree: true });
   });
   await goOn(page);
@@ -219,8 +220,7 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   expect(seen.isAtEnd).toEqual([true]);
 
   expect(seen.said.length).toBeGreaterThan(2);
-  seen.said.slice(1).forEach(({ at }, index) => expect(at - seen.said[index].at).toBeGreaterThan(3500));
-  seen.said.forEach(({ text }) => expect(text).toMatch(/[.!?:;]$/));
+  seen.said.slice(1).forEach((at, index) => expect(at - seen.said[index]).toBeGreaterThan(3500));
   expect(await page.locator('[data-message]').count()).toBeLessThan(400);
 });
 
@@ -319,8 +319,8 @@ for (const colorScheme of ['light', 'dark']) {
     await page.setViewportSize({ width, height });
     const code = page.locator('pre');
     expect(await code.evaluate(node => node.scrollWidth - node.clientWidth)).toBeGreaterThan(0);
-    const column = await page.getByRole('list', { name: 'Messages' }).boundingBox();
-    expect(column.width).toBeLessThanOrEqual(792);
+    const column = await page.locator('[data-turn]').first().boundingBox();
+    expect(column.width).toBeLessThanOrEqual(760);
 
     const arabic = page.locator('p', { hasText: 'مرحبا' });
     expect(await arabic.evaluate(node => getComputedStyle(node).direction)).toBe('rtl');

@@ -51,12 +51,6 @@ const marks = {
   stopped: <RemoveRounded />,
 };
 
-const stateNames = {
-  working: 'chat.talk.stepWorking',
-  failed: 'chat.talk.stepFailed',
-  stopped: 'chat.talk.stepStopped',
-} as const;
-
 const StepRow = memo(function StepRow({ step }: { step: TalkStep }) {
   const { t } = useI18n();
   const { folder, unfolded, renderStep, onUnfold } = useTalk();
@@ -68,7 +62,10 @@ const StepRow = memo(function StepRow({ step }: { step: TalkStep }) {
     <>
       <span className={styles.mark} aria-hidden="true">{marks[step.state]}</span>
       <CutText className={styles.sentence}>{t(key, values)}</CutText>
-      {step.state !== 'done' && <span style={visuallyHidden}>{t(stateNames[step.state])}</span>}
+      {step.state === 'working' && <span style={visuallyHidden}>{t('chat.talk.stepWorking')}</span>}
+      {(step.state === 'failed' || step.state === 'stopped') && (
+        <span className={styles.took}>{t(step.state === 'failed' ? 'chat.talk.stepFailed' : 'chat.talk.stepStopped')}</span>
+      )}
       <Took step={step} />
       {canOpen && <ChevronRightRounded className={styles.chevron} />}
     </>

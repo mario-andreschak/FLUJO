@@ -201,7 +201,7 @@
   max-width: 100%;
   min-height: 28px;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   margin-left: -4px;
   padding: 2px 8px 2px 4px;
   border: 0;
@@ -218,15 +218,20 @@ button.step:hover {
   background: var(--hover);
 }
 
-.chevron {
-  width: 15px;
-  height: 15px;
+.foldLine > .chevron,
+.step > .chevron {
+  width: 16px;
+  height: 16px;
   flex: none;
   transition: transform 120ms ease;
 }
 
 [aria-expanded="true"] > .chevron {
   transform: rotate(90deg);
+}
+
+.work:has(+ .now) {
+  margin-bottom: 0;
 }
 
 .steps {
@@ -260,6 +265,10 @@ button.step {
 
 .now {
   color: var(--text);
+}
+
+.turn > .now {
+  margin-bottom: 16px;
 }
 
 .sentence {

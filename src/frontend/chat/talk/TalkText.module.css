@@ -14,8 +14,7 @@
   margin-bottom: 0;
 }
 
-.text p,
-.text li {
+.text p {
   white-space: pre-line;
 }
 
@@ -29,7 +28,6 @@
 .text ul,
 .text ol {
   padding-inline-start: 22px;
-  white-space: normal;
 }
 
 .text li {
