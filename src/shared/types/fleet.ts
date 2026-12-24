@@ -1266,7 +1266,7 @@ export interface FleetRpcRequest {
   relayTo?: string;
   /** A status read: the target does not count it as use (sleep-when-idle machines may still go to sleep). */
   background?: boolean;
-  /** How long the caller waits for the answer to start, in ms; a relay waits as long (at most an hour and a minute). */
+  /** How long the caller waits for the answer to start, in ms; a relay waits as long. */
   timeoutMs?: number;
 }
 

@@ -117,7 +117,7 @@ export function findPages(directory, prefix = '') {
   const found = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
-    if (entry.isDirectory() && entry.name !== 'api' && !entry.name.startsWith('_')) found.push(...findPages(path.join(directory, entry.name), relative));
+    if (entry.isDirectory() && relative !== 'api' && !entry.name.startsWith('_')) found.push(...findPages(path.join(directory, entry.name), relative));
     else if (entry.isFile() && /^page\.(?:tsx|jsx|ts|js)$/.test(entry.name)) found.push(relative);
   }
   return found;

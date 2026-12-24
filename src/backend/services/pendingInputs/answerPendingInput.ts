@@ -198,7 +198,7 @@ async function runWhenPlaceIsFree(conversationId: string, onStart: () => void): 
       permit = await acquireFlowRunAdmissionWhenAvailable(
         { conversationId, messages: state.messages }, { deadline: Date.now() + chatAdmissionWaitMs() });
     } catch (error) {
-      if (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_TOO_LARGE') continue;
+      if (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID') continue;
       throw error;
     }
     return withFlowRunAdmission(permit, () => withConversationExecutionLock(conversationId, async () => {

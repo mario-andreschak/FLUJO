@@ -1,11 +1,11 @@
 # Network access
 
-Use **Settings → Network access** to choose one deployment posture:
+Use **Settings → Privacy and access → Who can open FLUJO** to choose one deployment posture:
 
-- **Localhost** (default) — only this computer; both listeners bind loopback.
-- **Local Network** — listen on all interfaces and accept private LAN addresses
+- **This computer only** (Localhost, the default) — only this computer; both listeners bind loopback.
+- **Devices in this network** (Local Network) — listen on all interfaces and accept private LAN addresses
   and this machine's hostnames.
-- **Public** — accept any hostname. This setting controls exposure, not owner
+- **The internet** (Public) — accept any hostname. This setting controls exposure, not owner
   authentication or user isolation; use it only behind authenticating HTTPS
   controls. Public/shared release acceptance remains open.
 
@@ -22,7 +22,7 @@ App views require no additional configuration on localhost or a plain-HTTP Local
 Network install. FLUJO discovers the browser-visible host automatically and uses
 port `4201` for the sandbox. Behind HTTPS it tries the same host name on port
 `4201` over HTTPS. When that does not answer, the app view says so and leads to
-**Settings > Network access > Address for app views**; an address entered there
+**Settings → Privacy and access → Address for app views**; an address entered there
 works at once. Whoever starts FLUJO can set it as
 `FLUJO_MCP_APP_SANDBOX_PUBLIC_URL` instead, which wins over the field. Use
 `{app}` as one complete hostname label,

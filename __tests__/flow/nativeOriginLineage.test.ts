@@ -239,7 +239,7 @@ describe('saved native origin lineage', () => {
       .rejects.toBeInstanceOf(NativeLineageHeldError);
   });
 
-  it('uses a saved parent task link and bounds the fallback task scan', async () => {
+  it('uses a saved parent task link, or finds it among any number of tasks of any size', async () => {
     const root = rootState();
     const { child, task } = await detachedChild(root, 'linked-child');
     const receipt = await receiptFor(child.conversationId!, child.logicalRunId!, child.currentNodeId!);
@@ -251,14 +251,17 @@ describe('saved native origin lineage', () => {
     root.launchedTaskIds = [task.taskId];
     await saveState(root);
     const file = path.join(directory, 'workspaces', 'default-workspace', 'db', 'subflow-tasks', `${task.taskId}.json`);
-    await fs.writeFile(file, 'x'.repeat(4 * 1024 * 1024 + 1));
-    await expect(readNativeOriginLineage(input)).rejects.toBeInstanceOf(NativeLineageHeldError);
+    const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify({ ...saved, input: 'x'.repeat(5 * 1024 * 1024) }));
+    const others = Array.from({ length: 4_200 }, (_, index) => `other-${index}`);
+    await Promise.all(others.map((id) => fs.writeFile(path.join(path.dirname(file), `${id}.json`), JSON.stringify({ taskId: id, childConversationId: 'someone-else' }))));
+    expect((await readNativeOriginLineage(input)).edges[0].receiptId).toBe(task.taskId);
+    root.launchedTaskIds = [...others.slice(0, 300), 'deleted-meanwhile', task.taskId];
+    await saveState(root);
+    expect((await readNativeOriginLineage(input)).edges[0].receiptId).toBe(task.taskId);
     root.launchedTaskIds = [];
     await saveState(root);
-    await expect(readNativeOriginLineage(input)).rejects.toBeInstanceOf(NativeLineageHeldError);
-    root.launchedTaskIds = Array.from({ length: 257 }, (_, index) => `task-${index}`);
-    await saveState(root);
-    await expect(readNativeOriginLineage(input)).rejects.toBeInstanceOf(NativeLineageHeldError);
+    expect((await readNativeOriginLineage(input)).edges[0].receiptId).toBe(task.taskId);
   });
 
   it('rechecks Worker authority after an awaited root gate revokes it', async () => {

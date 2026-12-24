@@ -100,6 +100,11 @@ describe('formatHandoffDescription', () => {
     expect(out).not.toContain('Model:');
   });
 
+  it("keeps the person's own description whole, however long", () => {
+    const userDescription = `Use me for ${'long and exact work, '.repeat(400)}and nothing else.`;
+    expect(formatHandoffDescription({ label: 'Mine', type: 'process', userDescription })).toBe(userDescription);
+  });
+
   it('bounds the total description length', () => {
     const tools = Array.from({ length: 400 }, (_, i) => `tool_number_${i}`);
     const out = formatHandoffDescription({
