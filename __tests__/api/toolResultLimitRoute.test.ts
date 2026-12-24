@@ -32,12 +32,12 @@ beforeEach(() => {
 });
 
 describe('/api/tool-result-limit', () => {
-  it('shows the defaults: off, automatic, 256 KB custom value, 10,000 lines', async () => {
+  it('shows the defaults: off, automatic, 256 KB custom value, no line limit', async () => {
     const response = await GET(makeLocalRequest({ url: 'http://localhost/api/tool-result-limit' }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ settings: {
       toolResultTruncationEnabled: false, toolResultLimitMode: 'auto',
-      toolResultMaxBytes: 256 * 1024, toolResultMaxLines: 10_000,
+      toolResultMaxBytes: 256 * 1024, toolResultMaxLines: 0,
     } });
   });
 

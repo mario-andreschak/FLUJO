@@ -1,7 +1,7 @@
 /**
- * Settings → Advanced → Context management → "Move large tool results to a
+ * Settings → Running and limits → Context management → "Move large tool results to a
  * resource" (issues #1226 and #1491): one slider from Off over Automatic to
- * 1 MB, plus a line limit.
+ * 1 MB, plus a line limit somebody saved.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ToolResultLimitSettings from '@/frontend/components/Settings/ToolResultLimitSettings';
@@ -21,7 +21,7 @@ describe('ToolResultLimitSettings', () => {
   let fetchMock: jest.Mock;
 
   beforeEach(() => {
-    current = { toolResultTruncationEnabled: false, toolResultLimitMode: 'auto', toolResultMaxBytes: 256 * 1024, toolResultMaxLines: 10_000 };
+    current = { toolResultTruncationEnabled: false, toolResultLimitMode: 'auto', toolResultMaxBytes: 256 * 1024, toolResultMaxLines: 0 };
     fetchMock = jest.fn(async (input: string, init?: RequestInit) => {
       if (input !== '/api/tool-result-limit') throw new Error(`Unexpected fetch: ${input}`);
       if (init?.method === 'PATCH') current = { ...current, ...JSON.parse(String(init.body)) };
@@ -47,17 +47,17 @@ describe('ToolResultLimitSettings', () => {
     expect(screen.getByText('Off: every tool result goes to the model whole.')).toBeInTheDocument();
     expect(screen.getByText(/Safety net, always on: a single result larger than half of the model’s context window/)).toBeInTheDocument();
     expect(screen.getByText('1 MB')).toBeInTheDocument();
-    expect(screen.getByRole('spinbutton', { name: 'Line limit' })).toBeEnabled();
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Let FLUJO decide/ })).not.toBeInTheDocument();
   });
 
-  it('saves the line limit at Off too, because AI steps with their own size limit still use it', async () => {
+  it('shows a line limit somebody saved, also at Off, and removes it', async () => {
+    current = { ...current, toolResultMaxLines: 5_000 };
     render(<ToolResultLimitSettings />);
-    const lines = await screen.findByRole('spinbutton', { name: 'Line limit' });
-    expect(screen.getByText(/While the slider is at Off, the line limit applies only to AI steps set to Automatic or a custom size/)).toBeInTheDocument();
-    fireEvent.change(lines, { target: { value: '50000' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save line limit' }));
-    await waitFor(() => expect(patches()).toEqual([{ toolResultMaxLines: 50_000 }]));
+    fireEvent.click(await screen.findByRole('button', { name: /Let FLUJO decide: With a size limit, results with more than 5,000 lines are moved too/ }));
+    await waitFor(() => expect(patches()).toEqual([{ toolResultMaxLines: 0 }]));
     expect(await screen.findByText('Saved. The next tool call uses the new setting.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Let FLUJO decide/ })).not.toBeInTheDocument();
     expect(screen.getByRole('slider', { name: NAME })).toHaveAttribute('aria-valuetext', 'Off');
   });
 
@@ -120,32 +120,6 @@ describe('ToolResultLimitSettings', () => {
     expect(slider).toHaveAttribute('aria-valuetext', '50 KB');
     expect(slider).toHaveAttribute('aria-valuemax', '8');
     expect(patches()).toEqual([]);
-  });
-
-  it('keeps a line limit typed but not saved yet when the slider is moved', async () => {
-    render(<ToolResultLimitSettings />);
-    const lines = await screen.findByRole('spinbutton', { name: 'Line limit' });
-    fireEvent.change(lines, { target: { value: '50000' } });
-    fireEvent.change(screen.getByRole('slider', { name: NAME }), { target: { value: '2' } });
-    await waitFor(() => expect(patches()).toEqual([
-      { toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 },
-    ]));
-    expect(await screen.findByText('Saved. The next tool call uses the new setting.')).toBeInTheDocument();
-    expect(screen.getByRole('spinbutton', { name: 'Line limit' })).toHaveValue(50_000);
-    expect(screen.getByRole('button', { name: 'Save line limit' })).toBeEnabled();
-  });
-
-  it('saves the line limit while the limit is on and refuses a bad one', async () => {
-    current = { ...current, toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 64 * 1024 };
-    render(<ToolResultLimitSettings />);
-    const lines = await screen.findByRole('spinbutton', { name: 'Line limit' });
-    expect(lines).toBeEnabled();
-    fireEvent.change(lines, { target: { value: '-1' } });
-    expect(screen.getByText('Enter a whole number from 0 to 10,000,000.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save line limit' })).toBeDisabled();
-    fireEvent.change(lines, { target: { value: '500' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save line limit' }));
-    await waitFor(() => expect(patches()).toEqual([{ toolResultMaxLines: 500 }]));
   });
 
   it('says so when the setting cannot be loaded or saved, and shows what is still saved', async () => {

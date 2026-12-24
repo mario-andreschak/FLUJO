@@ -46,6 +46,7 @@ import { HUMAN_ROUTE_HANDLES, HUMAN_ROUTES, humanRouteOfEdge, humanStepIssues, t
 import { CONDITION_SOURCE_NODE_TYPES, defaultConditionTarget, EDGE_CONDITION_TARGETS, EdgeCondition, EdgeConditionTarget, isValidConditionKind, isRegexCompilable } from './edgeConditions';
 import { buildHandoffToolNameMap, type HandoffTargetRef } from '@/shared/utils/handoffNaming';
 import { normalizeExcludedSystemPromptSections } from '@/shared/utils/flujoSystemPrompt';
+import { NEW_SUBFLOW_PROPERTIES, SUBFLOW_SESSION_SCOPES, isSubflowSessionScope, type SubflowSessionScope } from '@/shared/utils/subflowSessions';
 import { ULTRACODE_SETTINGS, normalizeUltracodeSetting, type UltracodeSetting } from '@/shared/types/workflow';
 import { CODE_MODE_SETTINGS, TOOL_LOADING_MODES, normalizeCodeModeSetting, normalizeToolLoadingMode, type CodeModeSetting, type ToolLoadingMode } from '@/shared/types/flow/toolLoading';
 import { TOOL_RESULT_CUSTOM_MAX_KB, TOOL_RESULT_CUSTOM_MIN_KB, kilobytesToToolResultBytes, normalizeStepToolResultLimit, toolResultBytesToKilobytes } from '@/shared/toolResultLimit';
@@ -383,9 +384,8 @@ export interface FlowSpecNode extends FlowSpecHumanFields {
   resultPresentation?: 'separate' | 'joined';
   /** Subflow child-conversation memory. `per-key` exposes a `sessionKey`
    *  argument on incoming handoff tools when the experiment is enabled. New-flow
-   *  authoring surfaces persist `per-key` when omitted; the low-level runtime
-   *  still treats absence as `per-visit` for saved-flow compatibility. */
-  sessionScope?: 'per-visit' | 'per-run' | 'per-key';
+   *  authoring surfaces persist `per-key` when omitted. */
+  sessionScope?: SubflowSessionScope;
   /** Optional authored key/template for `per-key`; when absent the caller may
    *  choose the key on each handoff. */
   sessionKey?: string;
@@ -465,10 +465,9 @@ export interface CompileOptions {
    */
   keepPills?: boolean;
   /**
-   * Defaults newly authored Subflow nodes to one message per lane and one child
-   * conversation per session key. Kept opt-in at the low-level compiler so
-   * round-tripping an existing flow with legacy/absent properties cannot change
-   * its behavior. Public new-flow authoring surfaces enable this option.
+   * Every step that calls another agent is new here, so one that names no
+   * session scope gets the one new steps get. Off when the spec replaces a saved
+   * agent, whose existing steps keep theirs (compileFlow.ts).
    */
   newSubflowDefaults?: boolean;
 }
@@ -1011,18 +1010,13 @@ export function compileFlowSpec(
         if (typeof specNode.allowCallerFanout === 'boolean') {
           properties.allowCallerFanout = specNode.allowCallerFanout;
         }
-        const sessionScope = specNode.sessionScope
-          ?? (options.newSubflowDefaults ? 'per-key' : undefined);
-        if (
-          sessionScope === 'per-visit'
-          || sessionScope === 'per-run'
-          || sessionScope === 'per-key'
-        ) {
-          // Keep the legacy runtime default implicit when an author explicitly
-          // opts out with per-visit. The new-flow default is persisted as per-key.
-          if (sessionScope !== 'per-visit') properties.sessionScope = sessionScope;
-        } else if (specNode.sessionScope !== undefined) {
-          warn('invalid-session-scope', `Node "${key}": sessionScope "${String(specNode.sessionScope)}" is not valid (per-visit | per-run | per-key); omitted.`, key);
+        if (isSubflowSessionScope(specNode.sessionScope)) {
+          properties.sessionScope = specNode.sessionScope;
+        } else {
+          if (specNode.sessionScope !== undefined) {
+            warn('invalid-session-scope', `Node "${key}": sessionScope "${String(specNode.sessionScope)}" is not valid (${SUBFLOW_SESSION_SCOPES.join(' | ')}); omitted.`, key);
+          }
+          if (options.newSubflowDefaults) properties.sessionScope = NEW_SUBFLOW_PROPERTIES.sessionScope;
         }
         if (typeof specNode.sessionKey === 'string' && specNode.sessionKey.trim()) {
           properties.sessionKey = specNode.sessionKey.trim();
@@ -1981,7 +1975,7 @@ export function flowToSpec(flow: Flow): FlowSpec {
       if (typeof props.promptTemplate === 'string' && props.promptTemplate) specNode.prompt = props.promptTemplate;
       if (props.allowCallerPrompt === true) specNode.allowCallerPrompt = true;
       if (props.allowCallerFanout === true) specNode.allowCallerFanout = true;
-      if (props.sessionScope === 'per-run' || props.sessionScope === 'per-key') specNode.sessionScope = props.sessionScope;
+      if (isSubflowSessionScope(props.sessionScope)) specNode.sessionScope = props.sessionScope;
       if (typeof props.sessionKey === 'string' && props.sessionKey.trim()) specNode.sessionKey = props.sessionKey.trim();
       if (typeof props.captureVariable === 'string' && props.captureVariable) specNode.captureVariable = props.captureVariable;
       if (typeof props.captureResource === 'string' && props.captureResource) specNode.captureResource = props.captureResource;

@@ -98,6 +98,7 @@ export async function listMcpSkills(
   client: Client | undefined,
   enabled: boolean,
   cursor?: string,
+  signal?: AbortSignal,
 ): Promise<McpListSkillsResult> {
   const supported = requireMcpSkillsCapability(client, enabled);
 
@@ -108,6 +109,7 @@ export async function listMcpSkills(
         params: cursor === undefined ? {} : { cursor },
       } as never,
       McpListSkillsReceivedSchema,
+      signal && { signal },
     );
     return result as McpListSkillsResult;
   });

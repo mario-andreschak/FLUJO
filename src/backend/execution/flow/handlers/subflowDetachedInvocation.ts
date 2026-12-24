@@ -19,6 +19,7 @@ import {
   newStatisticsInvocationId,
   startStatisticsTimer,
 } from '@/backend/services/statistics/metadata';
+import { knownStatisticsRun, type KnownRun } from '@/backend/services/statistics/runContext';
 import type { StatisticsSubflowOutcome } from '@/shared/types/statistics';
 import type { SubflowLanePlan, SubflowNodePrepResult, SubflowNodeProperties, ToolDefinition } from '../types';
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
@@ -75,10 +76,12 @@ export function buildDetachedSubflowTool(
  *
  * The parent run id and the durable child conversation id are captured at spawn
  * time, so the call can still be correlated after the parent run has ended and
- * without relying on in-memory state.
+ * without relying on in-memory state. So is what the parent run is about: its
+ * call still counts for its agent, chat and person when the helper ends days later.
  */
 interface DetachedSubflowTelemetry {
   parentRunId?: string;
+  parentRun?: KnownRun;
   invocationId: string;
   subflow: { id: string; name?: string };
   node?: { id: string; name?: string };
@@ -106,6 +109,8 @@ async function runDetachedJob(
       recordStatisticsEvent(createStatisticsEvent({
         type: 'subflow.invocation',
         runId: telemetry.parentRunId,
+        run: telemetry.parentRun?.context,
+        personaAttribution: telemetry.parentRun?.personaAttribution,
         node: telemetry.node,
         subflow: telemetry.subflow,
         mode: 'detached',
@@ -262,6 +267,7 @@ async function startDetachedSubflow(
     const launchDetachedJob = bindToCurrentWorkspace(runDetachedJob);
     const telemetry: DetachedSubflowTelemetry = {
       parentRunId: shared.logicalRunId,
+      ...(shared.logicalRunId ? { parentRun: knownStatisticsRun(shared.logicalRunId) } : {}),
       invocationId: newStatisticsInvocationId(),
       subflow: { id: props.subflowId, ...(subflowName ? { name: subflowName } : {}) },
       node: {
