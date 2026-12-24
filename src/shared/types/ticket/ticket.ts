@@ -1,3 +1,5 @@
+import type { TicketEvent } from './event';
+
 export type TicketStatus = 'open' | 'done';
 
 /**
@@ -18,6 +20,8 @@ export interface Ticket {
   flowId?: string;
   nodeId?: string;
   title?: string;
+  /** Set only on tickets FLUJO files itself. */
+  event?: TicketEvent;
   source?: 'agent' | 'host';
   personaId?: string;
   activityId?: string;
@@ -40,6 +44,8 @@ export interface TicketQuery {
   limit?: number;
   offset?: number;
   search?: string;
+  /** The language FLUJO's own tickets are read in, so a search finds the words the reader sees. */
+  locale?: string;
   label?: string;
 }
 
