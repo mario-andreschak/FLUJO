@@ -101,6 +101,16 @@ describe('the files a chat is saved in', () => {
     expect((await opened('edited')).messages[250].content).toBe('better');
   });
 
+  it('takes a saved message only as a new object, never changed in place', async () => {
+    const state = newChat('in-place');
+    const parts = [{ type: 'text', text: 'before' }];
+    await addAndSave(state, [{ id: 'one', role: 'user', content: parts, timestamp: 1 } as FlujoChatMessage]);
+    expect(() => { parts[0].text = 'changed'; }).toThrow(TypeError);
+    state.messages[0] = says('one', 'after');
+    await saveChat(state);
+    expect((await opened('in-place')).messages).toEqual([says('one', 'after')]);
+  });
+
   it('gives a message larger than a file its own file, and keeps the others under 1 MB', async () => {
     const state = newChat('large');
     await addAndSave(state, [says('small'), says('huge', 'x'.repeat(3_000_000)),

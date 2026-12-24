@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { withConversationLogReadAdmission, type ConversationReadReservation } from './conversationLogReadAdmission';
-import { freezeFinishedMessages } from './conversationMessages';
+import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
 import {
   chatHistory,
   isInModelContext,
@@ -177,7 +177,7 @@ function mayHoldMessage(segment: ConversationMessageSegment, id: string): boolea
   return false;
 }
 
-/** Keeps every group that is saved unchanged. New messages join the group before them while it has room. */
+/** Keeps every group that is saved unchanged. New messages can no longer change in place, and join the group before them while it has room. */
 function groupMessages(home: string, messages: readonly FlujoChatMessage[], present: ReadonlySet<string>): MessageGroup[] {
   const groups: MessageGroup[] = [];
   let open: { messages: FlujoChatMessage[]; bytes: number } | undefined;
@@ -190,7 +190,7 @@ function groupMessages(home: string, messages: readonly FlujoChatMessage[], pres
       at += saved.messages.length;
       continue;
     }
-    const message = messages[at++], bytes = jsonBytes(message);
+    const message = freezeFinishedMessage(messages[at++]), bytes = jsonBytes(message);
     const last = groups.at(-1);
     if (last && last.messages.length < SEGMENT_MESSAGES && last.bytes + bytes <= SEGMENT_BYTES) {
       if (!open) groups[groups.length - 1] = open = { messages: [...last.messages], bytes: last.bytes };
@@ -241,12 +241,10 @@ export interface CapturedChat {
   history: ChatHistory;
 }
 
-/** The chat's messages at this moment. They can no longer change in place. */
+/** The chat's messages at this moment. */
 export function captureChat(state: object): CapturedChat {
   const history = chatHistory(state);
-  const messages = ((state as SavedChat).messages ?? []).slice();
-  freezeFinishedMessages(messages);
-  return { messages, logged: history.logged.list().slice(), history };
+  return { messages: ((state as SavedChat).messages ?? []).slice(), logged: history.logged.list().slice(), history };
 }
 
 function holdsEvery(logged: readonly FlujoChatMessage[], messages: readonly FlujoChatMessage[]): boolean {
@@ -268,9 +266,7 @@ export async function writeConversationFile(conversationId: string, metadata: ob
     const groups: MessageGroup[] = [];
     let saved: SavedChat = { ...metadata, messages: chat.messages as FlujoChatMessage[] };
     if (covered && covered.offset > 0 && chat.history.holdsChat) {
-      const messages = mergeShownMessages(chat.logged, chat.messages);
-      freezeFinishedMessages(messages);
-      groups.push(...groupMessages(home, messages, new Set(present)));
+      groups.push(...groupMessages(home, mergeShownMessages(chat.logged, chat.messages), new Set(present)));
       await eachAtOnce(groups, (group, index) => saveGroup(conversationId, home, index, group));
       const systemMessages = chat.messages.flatMap((message, index) => message.role === 'system' ? [{ index, message }] : []);
       saved = {
@@ -359,6 +355,7 @@ async function readMessages<T>(conversationId: string, value: T): Promise<T> {
     }
     const state = withMessages(saved, messages);
     setChatHistory(state, messages, complete ? saved.coveredLogPosition : undefined);
+    chatHistory(state).holdsChat = complete;
     return state as T;
   }
 }
