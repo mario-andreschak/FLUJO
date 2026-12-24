@@ -91,6 +91,10 @@
   font-size: 13px;
 }
 
+.newer > button {
+  margin-left: -12px;
+}
+
 .part {
   min-width: 0;
 }
