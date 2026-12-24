@@ -38,6 +38,7 @@ import type {
   UpdatePersonaInput,
   UpdatePersonaWorkItemInput,
 } from '@/shared/types/enduringAgent';
+import type { TrashEntry } from '@/shared/types/trash';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 
 const BASE = '/v1/personas';
@@ -74,6 +75,9 @@ export interface PersonaRuntimeProjection {
   stuck: boolean;
   stuckIndicators: string[];
 }
+
+/** An app and what may be used of it; without a list of tools, all of them. */
+export type PersonaAppChoice = Pick<PersonaAppGrant, 'mcpServerName' | 'enabledTools' | 'toolParameterPresets'>;
 
 export interface PersonaDetail {
   persona: Persona;
@@ -286,6 +290,11 @@ class PersonasService {
     return jsonRequest(personaPath(personaId), 'PATCH', input);
   }
 
+  /** Undo with the trash entry it returns. */
+  delete(personaId: string): Promise<TrashEntry> {
+    return jsonRequest(personaPath(personaId), 'DELETE');
+  }
+
   getComposition(personaId: string): Promise<PersonaComposition> {
     return parse(fetch(withWorkspaceUrl(personaPath(personaId, '/composition'))));
   }
@@ -409,6 +418,27 @@ class PersonasService {
     ), 'DELETE');
   }
 
+  /**
+   * Answers with the note that says the text from now on: an earlier text takes the place of the one that replaced it.
+   * With `toReview` a forgotten note waits for a look again, instead of being remembered from now on.
+   */
+  restoreMemory(personaId: string, memoryId: string, toReview = false): Promise<MemoryItem> {
+    return jsonRequest(personaPath(
+      personaId,
+      `/memories/${encodeURIComponent(memoryId)}/restore`,
+    ), 'POST', { toReview });
+  }
+
+  /** Counts for every agent with memory in this workspace. */
+  confirmsByItself(): Promise<boolean> {
+    return parse<{ autoPromoteEnabled: boolean }>(fetch(withWorkspaceUrl(`${BASE}/memory-settings`)))
+      .then(({ autoPromoteEnabled }) => autoPromoteEnabled);
+  }
+
+  setConfirmsByItself(autoPromoteEnabled: boolean): Promise<unknown> {
+    return jsonRequest(`${BASE}/memory-settings`, 'PATCH', { autoPromoteEnabled });
+  }
+
   resolveMemoryConflict(
     personaId: string,
     memoryId: string,
@@ -418,6 +448,14 @@ class PersonasService {
       personaId,
       `/memories/${encodeURIComponent(memoryId)}/resolve-conflict`,
     ), 'POST', input);
+  }
+
+  /** Undo for a decision between two notes: the question is open again. */
+  reopenMemoryConflict(personaId: string, memoryId: string, resolutionId: string): Promise<MemoryItem> {
+    return jsonRequest(personaPath(
+      personaId,
+      `/memories/${encodeURIComponent(memoryId)}/resolve-conflict`,
+    ), 'DELETE', { resolutionId });
   }
 
   pinMemory(personaId: string, memoryId: string, pin: boolean): Promise<MemoryItem[]> {
@@ -480,7 +518,7 @@ class PersonasService {
     ), 'PATCH', input);
   }
 
-  deleteWorkItem(personaId: string, workItemId: string): Promise<void> {
+  deleteWorkItem(personaId: string, workItemId: string): Promise<TrashEntry> {
     return jsonRequest(personaPath(
       personaId,
       `/work-items/${encodeURIComponent(workItemId)}`,
@@ -516,6 +554,14 @@ class PersonasService {
     ), 'POST');
   }
 
+  /** Undo for `rejectImprovement`. */
+  reopenImprovement(personaId: string, proposalId: string): Promise<BehaviorProposal> {
+    return jsonRequest(personaPath(
+      personaId,
+      `/improvements/${encodeURIComponent(proposalId)}/reject`,
+    ), 'DELETE');
+  }
+
   undoImprovement(personaId: string, proposalId: string): Promise<BehaviorProposal> {
     return jsonRequest(personaPath(
       personaId,
@@ -534,8 +580,8 @@ class PersonasService {
     ), 'POST', input);
   }
 
-  grantApp(personaId: string, mcpServerName: string): Promise<PersonaAppGrant> {
-    return jsonRequest(personaPath(personaId, '/app-grants'), 'POST', { mcpServerName });
+  grantApp(personaId: string, app: PersonaAppChoice): Promise<PersonaAppGrant> {
+    return jsonRequest(personaPath(personaId, '/app-grants'), 'POST', app);
   }
 
   revokeApp(personaId: string, grantId: string): Promise<void> {
@@ -545,32 +591,16 @@ class PersonasService {
     ), 'DELETE');
   }
 
-  replaceApp(
+  /** Other tools of the same app, or another app in its place. */
+  changeApp(
     personaId: string,
     grantId: string,
-    mcpServerName: string,
-    expectedUpdatedAt: number,
+    app: PersonaAppChoice & { expectedUpdatedAt: number },
   ): Promise<PersonaAppGrant> {
     return jsonRequest(personaPath(
       personaId,
       `/app-grants/${encodeURIComponent(grantId)}`,
-    ), 'PATCH', { mcpServerName, expectedUpdatedAt });
-  }
-
-  configureApp(
-    personaId: string,
-    grantId: string,
-    input: {
-      mcpServerName: string;
-      enabledTools: string[];
-      toolParameterPresets: NonNullable<PersonaAppGrant['toolParameterPresets']>;
-      expectedUpdatedAt: number;
-    },
-  ): Promise<PersonaAppGrant> {
-    return jsonRequest(personaPath(
-      personaId,
-      `/app-grants/${encodeURIComponent(grantId)}`,
-    ), 'PATCH', input);
+    ), 'PATCH', app);
   }
 
   authorizeAppLaunch(

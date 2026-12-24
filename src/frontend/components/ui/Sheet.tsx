@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import { visuallyHidden } from '@mui/utils';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { offerToastPlace } from './toastPlace';
 
 export interface SheetProps {
   open: boolean;
@@ -74,6 +75,7 @@ export default function Sheet({ open, title, side = 'right', onClose, children }
       <Box sx={{ minHeight: 0, flex: 1, overflow: 'auto', p: 2 }}>
         {children}
       </Box>
+      {open ? <div ref={offerToastPlace} /> : null}
     </Drawer>
   );
 }
