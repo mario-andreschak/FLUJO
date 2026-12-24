@@ -316,6 +316,8 @@ export interface PlannedExecution {
   startedBy?: string;
   /** Optional user-assigned folder used to organize the execution browser. */
   folder?: string;
+  /** Starred by the user, so it stands at the top of the list. */
+  favorite?: boolean;
   enabled: boolean;
   /** The flow to run when the trigger fires. */
   flowId: string;
@@ -461,6 +463,7 @@ export type AutomationReason =
   | { kind: 'ai-signed-out'; modelId?: string }
   | { kind: 'ai-limit'; modelId?: string }
   | { kind: 'app-off'; app: string }
+  | { kind: 'app-signed-out'; app: string }
   | { kind: 'events-lost' }
   | { kind: 'reconnecting' }
   | { kind: 'gave-up'; tries: number }

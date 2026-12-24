@@ -155,6 +155,7 @@ function hasOwn(value: object, field: PropertyKey): boolean {
 function runtimeConfiguration(execution: PlannedExecution): string {
   const config: Partial<PlannedExecution> = { ...execution };
   delete config.folder;
+  delete config.favorite;
   delete config.updatedAt;
   return JSON.stringify(config, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
     ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right))) : value);
@@ -809,7 +810,7 @@ export class SchedulerService {
               });
               return { status: record.status, conditionRejected: record.conditionRejected };
             }),
-            onError: bind((message, reason) => this.setStartProblem(execution.id, message, reason)),
+            onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
             onSuccess: bind(() => this.startProblems.delete(execution.id)),
             evaluateAiGate: bind(async (result, gateConfig, state) => {
               // Lazy import: the gate pulls in the model/flow stack.
@@ -855,7 +856,7 @@ export class SchedulerService {
                   onBackgroundError: (message, error) => log.warn(`${message} for ${execution.id}:`, error),
                 }, execution.id, batch);
               }),
-              onError: (message, reason) => { this.setStartProblem(execution.id, message, reason); },
+              onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
               onSuccess: () => { this.startProblems.delete(execution.id); },
             })
           );
@@ -912,7 +913,7 @@ export class SchedulerService {
               ...eventCursor,
               deliver: deliverOccurrences('push'),
               ...eventPin,
-              onError: (message, reason) => { this.setStartProblem(execution.id, message, reason); },
+              onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
               onSuccess: () => { this.startProblems.delete(execution.id); },
             })
           );
@@ -935,7 +936,7 @@ export class SchedulerService {
               ...eventCursor,
               deliver: deliverOccurrences('poll'),
               ...eventPin,
-              onError: (message, reason) => { this.setStartProblem(execution.id, message, reason); },
+              onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
               onSuccess: () => { this.startProblems.delete(execution.id); },
             })
           );
@@ -970,7 +971,7 @@ export class SchedulerService {
               });
             }),
             ...eventPin,
-            onError: (message, reason) => { this.setStartProblem(execution.id, message, reason); },
+            onError: bind((message, reason) => this.setAppStartProblem(execution.id, trigger.serverName, message, reason)),
             onSuccess: () => { this.startProblems.delete(execution.id); },
           })
         );
@@ -1144,6 +1145,18 @@ export class SchedulerService {
    */
   reportTriggerNotice(id: string, message: string, reason?: AutomationReason): void {
     this.setStartProblem(id, message, reason);
+  }
+
+  /** Says it at once, and then whether signing in or switching the app on solves it. */
+  private setAppStartProblem(id: string, app: string, message: string, reason?: AutomationReason): void {
+    this.setStartProblem(id, message, reason);
+    if (reason) return;
+    void this.inWorkspace(async () => {
+      const { mcpService } = await import('@/backend/services/mcp');
+      const kind = await mcpService.isServerDisabled(app) ? 'app-off'
+        : (await mcpService.getServerStatus(app)).status === 'requires_authentication' ? 'app-signed-out' : undefined;
+      if (kind && this.startProblems.get(id)?.message === message) this.setStartProblem(id, message, { kind, app });
+    }).catch(error => log.warn(`Could not look at app ${app} for ${id}:`, error));
   }
 
   private setStartProblem(id: string, problem: unknown, reason?: AutomationReason): void {
@@ -1437,9 +1450,9 @@ export class SchedulerService {
       | 'personaRetired'
     >>
   ): Promise<{ execution?: PlannedExecution; error?: string }> {
-    // Folder changes are organizational metadata only. Avoid re-arming every
-    // trigger or cancelling queued work just because a card was moved.
-    const runtimeConfigChanged = Object.keys(patch).some(key => key !== 'folder');
+    // Folder and star only sort the list. Avoid re-arming every trigger or
+    // cancelling queued work just because an automation was moved.
+    const runtimeConfigChanged = Object.keys(patch).some(key => key !== 'folder' && key !== 'favorite');
     if (runtimeConfigChanged) patch = withAutomationStarter(patch);
     const mutation = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
