@@ -32,6 +32,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
 }));
 jest.mock('@/backend/execution/flow/personaConversationOwnership', () => ({
   isPersonaOwnedConversationState: () => false,
+  isAnsweredByPersona: () => false,
 }));
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
   executionEventBus: { currentSeq: () => 0 },

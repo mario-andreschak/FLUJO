@@ -14,7 +14,7 @@ import { isConversationDeleted } from './cancellation';
 import { runningConversation, saveBetweenRuns } from './conversationChange';
 import { ModelHandler } from './handlers/ModelHandler';
 import { loadConversationStateReadOnly } from './loadConversationState';
-import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { isAnsweredByPersona } from './personaConversationOwnership';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/chatName');
@@ -43,7 +43,7 @@ function waitsForItsName(state: Readonly<SharedState> | undefined): state is Sha
 
 function mayBeNamed(state: SharedState): boolean {
   return state.source === 'chat' && state.modelCaller !== 'outside-app' && !state.ephemeral && !(state.runDepth ?? 0) && waitsForItsName(state)
-    && !isPersonaOwnedConversationState(state) && !isExecutionProtectedState(state);
+    && !isAnsweredByPersona(state) && !isExecutionProtectedState(state);
 }
 
 function thinkingLittle(model: Model): ConversationModelOverrides {
@@ -82,7 +82,7 @@ async function askForName(conversationId: string, modelId: string, runId: string
 
 async function giveName(conversationId: string, reply: string | undefined): Promise<void> {
   if (reply === undefined) return;
-  await saveBetweenRuns(conversationId, (saved): saved is SharedState => {
+  await saveBetweenRuns(conversationId, saved => {
     if (!waitsForItsName(saved)) return false;
     saved.title = chatNameFrom(reply) ?? saved.title;
     saved.firstWordsTitle = undefined;

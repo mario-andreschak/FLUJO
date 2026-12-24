@@ -13,7 +13,7 @@ import {
   withConversationLogEvents,
 } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
@@ -209,14 +209,18 @@ function cannotBeUndoneAnyMore() {
   return NextResponse.json({ error: 'The chat went on after the restore, so it can no longer be undone' }, { status: 410 });
 }
 
+/** An agent with memory looks after the chats it answers in; one it only answered in before is opened on this computer. */
+function refusedForMemoryAgent(request: NextRequest, state: SharedState): NextResponse | null {
+  const notThisComputer = isPersonaOwnedConversationState(state) ? assertLocalRequest(request, { strictLoopback: true }) : null;
+  if (notThisComputer || !isAnsweredByPersona(state)) return notThisComputer;
+  return NextResponse.json(
+    { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+    { status: 409 },
+  );
+}
+
 /** The answer to a request that changes nothing: it was done before, or it cannot be done now. */
 function answerWithoutWork(state: SharedState, { action, operationId }: RestoreRequest): NextResponse | undefined {
-  if (isPersonaOwnedConversationState(state)) {
-    return NextResponse.json(
-      { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
-      { status: 409 },
-    );
-  }
   const operation = operationId ? state.revertOperations?.[operationId] : undefined;
   const mode = operation?.mode ?? 'files-only';
   if (operation && action !== 'undo') return restored(operationId!, mode);
@@ -236,14 +240,8 @@ async function GET_handler(
   if (!messageId) return NextResponse.json({ error: 'messageId is required' }, { status: 400 });
   const state = await loadConversationState(conversationId);
   if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-  if (isPersonaOwnedConversationState(state)) {
-    const notLocal = assertLocalRequest(request);
-    if (notLocal) return notLocal;
-    return NextResponse.json(
-      { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
-      { status: 409 },
-    );
-  }
+  const refused = refusedForMemoryAgent(request, state);
+  if (refused) return refused;
   if (state.status && ACTIVE_STATUSES.has(state.status)) return runningConflict();
   return withRestoreContext(conversationId, messageId, async context => {
     if (!context) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
@@ -399,13 +397,13 @@ async function POST_handler(
   }
   // A run holds the chat until it ends: nobody waits that long for a no.
   const live = FlowExecutor.conversationStates.get(conversationId);
-  const early = live?.status === 'running' ? answerWithoutWork(live, body) : undefined;
+  const early = live?.status === 'running' ? refusedForMemoryAgent(request, live) ?? answerWithoutWork(live, body) : undefined;
   if (early) return early;
 
   return withConversationExecutionLock(conversationId, async () => {
     const state = await loadConversationState(conversationId, { throwOnReadError: true });
     if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-    const answer = answerWithoutWork(state, body);
+    const answer = refusedForMemoryAgent(request, state) ?? answerWithoutWork(state, body);
     if (answer) return answer;
     if (body.action !== 'undo') return restore(conversationId, state, body);
     const operation = body.operationId ? state.revertOperations?.[body.operationId] : undefined;

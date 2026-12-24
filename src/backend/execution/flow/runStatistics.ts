@@ -11,7 +11,7 @@ import { traceSpan } from './turnTrace';
 import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
 import { describeStatisticsRun, forgetStatisticsRun } from '@/backend/services/statistics/runContext';
 import { STATISTICS_WORKSPACE_OWNER } from '@/shared/types/statistics';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { statisticsRevisionId } from '@/backend/services/statistics/metadata';
 import { fileProblemReportTicket } from './problemReportTickets';
 
@@ -158,8 +158,7 @@ export async function resolveRunFlowRevision(sharedState: SharedState): Promise<
     && (!sharedState.statisticsFlowName || !sharedState.statisticsFlowRevisionId)
   ) {
     try {
-      const executionFlow = sharedState.flowSnapshot
-        ?? await flowService.getFlow(sharedState.flowId);
+      const executionFlow = await agentOfChat(sharedState);
       sharedState.statisticsFlowName ??= executionFlow?.name;
       // Opaque, installation-local fingerprint of the execution configuration
       // (graph plus node configuration). Statistics store only the fingerprint;

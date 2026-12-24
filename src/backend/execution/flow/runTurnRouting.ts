@@ -3,7 +3,7 @@ import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { SharedState } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { nodeAfterFinishStep } from '@/backend/execution/flow/finishReentry';
 import type { RunStateSource } from './runStateLoading';
 
@@ -46,7 +46,7 @@ export async function routeTurnStart(routing: TurnStartRouting): Promise<void> {
         // A caller that sends the whole history sends it without step ids, so
         // the saved history from before this turn still names the last step.
         const reentryNodeId = nodeAfterFinishStep(
-          sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId),
+          await agentOfChat(sharedState),
           sharedState.currentNodeId,
           [...messagesBeforeTurn, ...sharedState.messages],
         );
@@ -90,8 +90,7 @@ export async function routeTurnStart(routing: TurnStartRouting): Promise<void> {
       }
       if (!entryNodeId && sharedState.flowId) {
         try {
-          const flow = sharedState.flowSnapshot
-            ?? await flowService.getFlow(sharedState.flowId);
+          const flow = await agentOfChat(sharedState);
           entryNodeId = flow?.nodes?.find((n) => n.type === 'start')?.id;
         } catch (err) {
           log.warn(`Could not resolve start node for error-resume of ${effectiveConvId}`, err);
@@ -103,6 +102,11 @@ export async function routeTurnStart(routing: TurnStartRouting): Promise<void> {
         FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
       }
     }
+  }
+
+  const startAt = sharedState.chosen?.startAt;
+  if (userTurn && stateSource !== 'new' && !processNodeId && startAt && !sharedState.messages.at(-1)?.processNodeId) {
+    sharedState.currentNodeId = startAt;
   }
 
   // --- Force a fresh compiled flow at the start of each user turn ---
