@@ -3,8 +3,11 @@ import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
+import { isConversationDeleted } from './cancellation';
 import { setupForCopy } from './chatSetup/setupOfChat';
+import { withConversationExecutionLock } from './conversationExecutionLock';
 import { appendAsOne, deleteConversationLog } from './conversationLog';
+import { loadConversationStateReadOnly } from './loadConversationState';
 import { persistConversationState } from './persistConversationState';
 import { eventsOfShownMessages, isInModelContext, shownMessages } from './shownMessages';
 import type { SharedState } from './types';
@@ -12,9 +15,26 @@ import type { SharedState } from './types';
 /** So many messages go into the log at a time. Other chats go on in between. */
 const MESSAGES_AT_ONCE = 1000;
 
+interface Copy {
+  /** The id the copy gets. Asked for it again, the answer is the copy that is there. */
+  id?: string;
+  title?: string;
+}
+
 /** Copies `part` of what a chat shows into a new chat. The copy exists once its last file is written. */
-export async function copyConversation(source: Readonly<SharedState>, part: readonly FlujoChatMessage[], title?: string): Promise<string> {
-  const conversationId = randomUUID();
+export async function copyConversation(
+  source: Readonly<SharedState>, part: readonly FlujoChatMessage[], { id = randomUUID(), title }: Copy = {},
+): Promise<string> {
+  return withConversationExecutionLock(id, async () => {
+    if (!isConversationDeleted(id) && !await loadConversationStateReadOnly(id)) await writeCopy(source, part, id, title);
+    return id;
+  });
+}
+
+async function writeCopy(
+  source: Readonly<SharedState>, part: readonly FlujoChatMessage[], conversationId: string, title?: string,
+): Promise<void> {
+  await deleteConversationLog(conversationId);
   const now = Date.now();
   const copy: SharedState = {
     conversationId,
@@ -41,5 +61,4 @@ export async function copyConversation(source: Readonly<SharedState>, part: read
     await deleteConversationLog(conversationId);
     throw error;
   }
-  return conversationId;
 }
