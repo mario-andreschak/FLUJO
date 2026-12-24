@@ -78,8 +78,8 @@ const CURATED_GROUPS: ApiGroup[] = [
     description: 'Installation-wide workspace administration. Logical workspaces are not separate user accounts.',
     endpoints: [
       { method: 'GET', path: '/api/workspaces', summary: 'List available workspaces and the default workspace.', response: '{ workspaces, defaultWorkspace }', notes: ['Returns 503 while the workspace layout is unavailable.'] },
-      { method: 'POST', path: '/api/workspaces', summary: 'Create an empty workspace.', paramsLabel: 'Body', params: [{ name: 'name', type: 'string', required: true, description: '1–64 letters, numbers, underscores, or hyphens; start with an alphanumeric character.' }], response: '201 { workspace, workspaces }' },
-      { method: 'PATCH', path: '/api/workspaces', summary: 'Rename a workspace or update its configured filesystem roots.', notes: ['Body contains name, newName, and optional roots. Mutation conflicts are reported without silently switching workspace ownership.'] },
+      { method: 'POST', path: '/api/workspaces', summary: 'Create an empty workspace.', paramsLabel: 'Body', params: [{ name: 'name', type: 'string', required: true, description: 'Any text. FLUJO makes the folder name from it, adds a number when that is taken, and returns it as workspace.name; the text itself stays as workspace.title.' }], response: '201 { workspace, workspaces }' },
+      { method: 'PATCH', path: '/api/workspaces', summary: 'Change the name people see for a workspace, or its configured filesystem roots.', notes: ['Every workspace can be renamed, also the default one. Its technical name (the folder) stays, and requests keep using it.', 'Names do not have to be different.'] },
       { method: 'DELETE', path: '/api/workspaces', summary: 'Delete a non-default workspace and its stored data.', notes: ['Body contains name. Back up needed data first; this is an administrative operation.'] },
     ],
   },
@@ -254,6 +254,39 @@ const CURATED_GROUPS: ApiGroup[] = [
       },
       {
         method: 'GET',
+        path: '/v1/chat/conversations/{conversationId}/messages',
+        summary: 'One page of a conversation of any length: the newest messages, or the ones before, after or around a message.',
+        paramsLabel: 'Query',
+        params: [
+          { name: 'before', type: 'string', description: 'Message id: the messages before it.' },
+          { name: 'after', type: 'string', description: 'Message id: the messages after it. Use only one of before, after and around.' },
+          { name: 'around', type: 'string', description: 'Message id: a page with that message in it.' },
+          { name: 'limit', type: 'number', description: 'How many messages (200 when omitted).' },
+        ],
+        response: '{ messages, totalCount, startIndex, endIndex, hasMoreBefore, hasMoreAfter, openMessage? } · 400 · 404 unknown conversation or message. openMessage is the text a model is writing right now.',
+      },
+      {
+        method: 'POST',
+        path: '/v1/chat/conversations/{conversationId}/truncate',
+        summary: 'Take a message and everything after it out of a conversation. Waits until a run in it has ended.',
+        paramsLabel: 'Body',
+        params: [{ name: 'messageId', type: 'string', required: true, description: 'First message to take out.' }],
+        response: '{ messageCount } · 400 · 404 · 409 Persona conversation',
+      },
+      {
+        method: 'POST',
+        path: '/v1/chat/conversations/{conversationId}/fork',
+        summary: 'Copy a conversation up to a message, or from it on, into a new one. Does not wait for a run in it.',
+        paramsLabel: 'Body',
+        params: [
+          { name: 'messageId', type: 'string', required: true, description: 'The last message of the head, or the first of the tail.' },
+          { name: 'half', type: "'head' | 'tail'", description: "Which side to copy ('head' when omitted)." },
+          { name: 'title', type: 'string', description: 'Title of the copy (the same title when omitted).' },
+        ],
+        response: '201 { conversationId } · 400 · 404 · 409 Persona conversation',
+      },
+      {
+        method: 'GET',
         path: '/v1/chat/conversations/{conversationId}/events',
         summary:
           'Server-Sent Events stream of execution events (node:enter/exit, message, usage, run:*). Supports Last-Event-ID reconnect.',
@@ -330,7 +363,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         method: 'GET',
         alsoMethods: ['POST'],
         path: '/api/model',
-        summary: 'GET lists all models; POST creates a model (409 on duplicate name, 201 on success).',
+        summary: 'GET lists all models; POST creates a model (201 on success; names may repeat).',
         paramsLabel: 'Body',
         params: [{ name: 'model', type: 'Model', required: true, description: 'Model config (POST). Secrets are stored encrypted.' }],
         notes: ['Stored API keys are masked before reaching the frontend — never expect a clear-text key in a response.', KEY_STAYS_HOME],
@@ -505,7 +538,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         method: 'GET',
         alsoMethods: ['POST'],
         path: '/api/mcp/servers',
-        summary: 'GET lists all MCP server configs; POST registers a new one (409 on duplicate name).',
+        summary: 'GET lists all MCP server configs; POST registers a new one (a name in use gets -2 at the end).',
         paramsLabel: 'Body',
         params: [{ name: 'config', type: 'MCPServerConfig', required: true, description: 'Server config (POST).' }],
       },
@@ -766,7 +799,7 @@ const p = (name: string, type: string, description: string, required = false): A
  * here only fill gaps; a curated entry's own values always win.
  */
 const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
-  'PATCH /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Current workspace name.', true), p('newName', 'string', 'New name; send the same value as name to change only roots.', true), p('roots', 'string[]', 'Unique absolute folder paths (max 64); replaces the workspace roots.')], response: '{ workspace, workspaces } · 400 invalid name/roots · 403 default workspace · 404 · 409 name exists · 503 layout unavailable' },
+  'PATCH /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Technical workspace name (workspace.name).', true), p('title', 'string', 'New name for people; any text. Leave it out to change only roots.'), p('newName', 'string', 'Older field for title; with the same value as name and roots, only roots change.'), p('roots', 'string[]', 'Unique absolute folder paths (max 64); replaces the workspace roots.')], response: '{ workspace, workspaces } · 400 empty name or invalid roots · 404 · 503 layout unavailable' },
   'DELETE /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Workspace to delete.', true)], response: '{ deleted, workspaces } · 400 · 403 default workspace · 404 · 409 · 503' },
   'GET /api/trash': { paramsLabel: 'Query', params: [p('kind', 'string', "Only this kind: 'automation' or 'ticket'.")], response: 'TrashEntry[]' },
   'DELETE /api/trash/{id}': { response: '{ deleted: true } · 404' },

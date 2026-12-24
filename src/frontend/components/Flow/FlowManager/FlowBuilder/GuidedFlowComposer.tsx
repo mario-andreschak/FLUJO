@@ -1,5 +1,6 @@
 "use client";
 
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
@@ -270,9 +271,7 @@ export const GuidedFlowComposer: React.FC<GuidedFlowComposerProps> = ({
                           value={selectedModelId ?? ''}
                           onChange={(event) => onModelChange(String(event.target.value))}
                         >
-                          {models.map((model) => (
-                            <MenuItem key={model.id} value={model.id}>{model.displayName || model.name}</MenuItem>
-                          ))}
+                          {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
                         </Select>
                       </FormControl>
                     )}

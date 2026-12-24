@@ -6,6 +6,7 @@ import { endStdioServersNow } from '@/backend/services/mcp/stdioProcess';
 import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
 import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
+import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
@@ -71,6 +72,7 @@ declare global {
   var __flujo_chat_goal_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
   var __flujo_ultrateam_cron: Cron | undefined;
+  var __flujo_meeting_cron: Cron | undefined;
   var __flujo_subflow_task_retention_cron: Cron | undefined;
   // Hourly retention/expiry sweep for durable REMOTE MCP task records (#404).
   var __flujo_mcp_remote_task_retention_cron: Cron | undefined;
@@ -291,6 +293,16 @@ function armRetentionSweep(): void {
     void sweepTeams();
     log.info('Armed Ultrateam sweep (every minute)');
   }
+  // Meetings and second opinions: one that was running goes on or ends with a reason, and its answers reach their chat.
+  if (!global.__flujo_meeting_cron) {
+    const sweepMeetings = () => sweepEveryWorkspace('meeting', async () => {
+      const { meetingEngine } = await import('@/backend/execution/meeting');
+      return meetingEngine.healMeetings();
+    });
+    global.__flujo_meeting_cron = new Cron('* * * * *', { unref: true }, () => { void sweepMeetings(); });
+    void sweepMeetings();
+    log.info('Armed meeting sweep (every minute)');
+  }
   if (!global.__flujo_retention_cron) {
     // Antigravity before #1478 copied the Google sign-in into each workspace; a crashed run could leave a copy.
     void import('@/backend/services/model/adapters/antigravityAcpProfile')
@@ -303,7 +315,9 @@ function armRetentionSweep(): void {
     void sweepRecoveries();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
-      void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort());
+      // Usage records make room only when removing leftovers was not enough.
+      void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
+        .then(() => sweepEveryWorkspace('finished day of usage numbers', () => packStatistics()));
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepEveryWorkspace('abandoned upload', () => sweepAbandonedUploads());
     });

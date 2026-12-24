@@ -206,6 +206,44 @@ tester.run('no-endless-file-copy', rules['no-endless-file-copy'], {
   ],
 });
 
+
+tester.run('conversation-files-through-module', rules['conversation-files-through-module'], {
+  valid: [
+    { code: "const folder = 'conversation-messages';", filename: '/repo/src/backend/execution/flow/conversationFiles.ts' },
+    "import { conversationMessageFiles } from '@/backend/execution/flow/conversationFiles';",
+    "const route = '/v1/chat/conversations';",
+    { code: 'await loadItem(StorageKey.MODELS, []);', filename: '/repo/src/backend/execution/flow/other.ts' },
+    { code: 'await loadItem(key, []);', filename: '/repo/src/backend/services/kvStore/index.ts' },
+  ],
+  invalid: [
+    {
+      code: "const folder = path.join(db, 'conversation-messages', conversationId);",
+      filename: '/repo/src/backend/execution/flow/other.ts',
+      errors: [{ messageId: 'throughModule' }],
+    },
+    {
+      code: 'const folder = `db/conversation-messages/${id}`;',
+      filename: '/repo/src/app/api/backup/route.ts',
+      errors: [{ messageId: 'throughModule' }],
+    },
+    {
+      code: 'await saveItem(`conversations/${id}`, state);',
+      filename: '/repo/src/backend/services/ticket/index.ts',
+      errors: [{ messageId: 'throughModule' }],
+    },
+    {
+      code: "import { withConversationSnapshot } from '@/utils/storage/backend';",
+      filename: '/repo/src/backend/execution/flow/subflowRecovery.ts',
+      errors: [{ messageId: 'throughModule' }],
+    },
+    {
+      code: "import { loadItem as loadItemBackend } from '@/utils/storage/backend'; await loadItemBackend(storageKey, undefined);",
+      filename: '/repo/src/backend/execution/flow/runStateLoading.ts',
+      errors: [{ messageId: 'throughModule' }],
+    },
+  ],
+});
+
 tester.run('no-literal-output-cap', rules['no-literal-output-cap'], {
   valid: [
     'call({ maxTokens: internalOutputCap(model, 400) });',
@@ -588,6 +626,20 @@ tester.run('owner-only-mode-through-helper', rules['owner-only-mode-through-help
     { code: 'const open = (stat.mode & BigInt(0o022)) !== BigInt(0);', errors: [{ messageId: 'rawModeCheck' }] },
     { code: 'const exact = (stat.mode & 0o777) === 0o700;', errors: [{ messageId: 'rawModeCheck' }] },
     { code: 'const ok = (0o077 & stat.mode) === 0;', errors: [{ messageId: 'rawModeCheck' }] },
+  ],
+});
+
+tester.run('route-origin-through-helper', rules['route-origin-through-helper'], {
+  valid: [
+    'const card = await buildCard(requestOrigin(request));',
+    'const query = new URL(request.url).searchParams;',
+    'const allowed = new URL(settings.address).origin;',
+    "const host = request.headers.get('host') ?? request.nextUrl.host;",
+  ],
+  invalid: [
+    { code: 'const card = await buildCard(new URL(request.url).origin);', errors: [{ messageId: 'listenerAddress' }] },
+    { code: "const back = new URL('/callback', new URL(req.url).origin);", errors: [{ messageId: 'listenerAddress' }] },
+    { code: 'const card = await buildCard(request.nextUrl.origin);', errors: [{ messageId: 'listenerAddress' }] },
   ],
 });
 

@@ -243,6 +243,12 @@ describe('POST /api/registry/oauth/initiate (#207)', () => {
     expect(beginOAuthMock).not.toHaveBeenCalled();
   });
 
+  it('comes back to the address the person uses, also behind a proxy that ends https', async () => {
+    beginOAuthMock.mockResolvedValue({ authorizationUrl: 'https://registry.example/authorize', state: 's' });
+    await oauthInitiatePost(req('http://localhost:4200/api/registry/oauth/initiate', { provider: 'github' }, { host: 'localhost:8443', 'x-forwarded-proto': 'https' }));
+    expect(new URL(beginOAuthMock.mock.calls.at(-1)![1] as string).origin).toBe('https://localhost:8443');
+  });
+
   it('returns 423 when the store is locked and never begins OAuth', async () => {
     locked();
     const res = await oauthInitiatePost(

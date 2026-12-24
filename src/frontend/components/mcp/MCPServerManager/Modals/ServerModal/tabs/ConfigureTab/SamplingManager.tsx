@@ -1,5 +1,6 @@
 'use client';
 
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import React, { useEffect, useState } from 'react';
 import {
   Box,
@@ -88,11 +89,7 @@ const SamplingManager: React.FC<SamplingManagerProps> = ({ policy, onChange }) =
                   {t('mcp.local.sampling.noModels')}
                 </MenuItem>
               )}
-              {models.map((m) => (
-                <MenuItem key={m.id} value={m.id}>
-                  {m.displayName || m.name}
-                </MenuItem>
-              ))}
+              {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
             </Select>
           </FormControl>
 

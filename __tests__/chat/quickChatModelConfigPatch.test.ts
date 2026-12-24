@@ -71,6 +71,7 @@ jest.mock('@/utils/storage/backend', () => ({
   saveItem: jest.fn(async (key: string, value: SharedState) => {
     stored[key] = value;
   }),
+  assertSafeCollectionId: (id: string) => { if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('Unsafe id'); },
   deleteCollectionItem: jest.fn(async (key: string) => {
     delete stored[key];
   }),

@@ -7,11 +7,12 @@ Statistics shows how the user's agents have been behaving: how many runs there w
 ## Sub-features
 
 - `statistics-summary`: summary cards "Logical runs", "Success rate", "Tokens", "Run wall-clock time", "Failed tool calls" and "Cache hit rate". When model calls ran but their AI server sent no token counts, "Tokens" says "Not reported" instead of 0.
-- `statistics-filters`: "Shared filters" with "From (UTC)", "To (UTC)", "Sources", "Statuses", "Subflow mode", "Cache outcome", "Content category", "Sort by" and "Direction"; "Reset" and "Refresh" buttons.
+- `statistics-filters`: "Shared filters" with "From", "To", "Sources", "Statuses", "Subflow mode", "Cache outcome", "Content category", "Sort by" and "Direction"; "Reset" and "Refresh" buttons.
 - `statistics-tabs`: views "Overview", "Agents", "Executions", "Models", "Providers & Keys", "Nodes", "Tools", "Subflows", "Compare".
 - `statistics-nudges`: on "Overview", the "FLUJO nudges" box counts each time FLUJO stepped in to keep a model going (a repeated tool call, an unattended step that stopped early, a step that reached its round limit, a missing answer, a request sent again after an empty reply), by kind. It says "FLUJO did not need to step in." when there were none.
 - `statistics-drilldown`: choosing a row in a ranking, or a day in a chart, applies it as a filter for the whole page.
-- `statistics-details`: "Open metadata details" buttons open a side panel listing single runs, tool calls or subflow calls, with "Load more" and "Close".
+- `statistics-any-range`: any range of days since the first one, in the time zone of the browser. A ranking with more than 100 rows ends with "Load more".
+- `statistics-details`: "Open metadata details" buttons open a side panel listing single runs, tool calls or subflow calls, newest first, with "Load more" and "Close".
 - `statistics-compare`: "Revision comparison" with "Baseline revision", "Candidate revision" and "Compare revisions".
 
 ## How to get to it (user POV)
@@ -34,6 +35,6 @@ Preconditions: a throwaway instance from the verify-flujo skill. Numbers only ap
 
 ## Gotchas
 
-- The default range is the last 7 days in UTC, not local time. Runs from late in the local evening may fall on the next UTC day.
+- The default range is today and the six days before it, in the time zone of the browser.
 - The tabs and detail buttons only appear when there is data for the chosen range.
-- Clearing either date shows "Choose both UTC dates." and disables "Refresh".
+- Clearing either date shows "Choose both days." and disables "Refresh".

@@ -1,12 +1,12 @@
 import { createLogger } from '@/utils/logger';
-import { withConversationSnapshot } from '@/utils/storage/backend';
+import { loadConversationFileMetadata, withConversationFile } from './conversationFiles';
 import { listConversationSummaries } from './conversationSummaryStore';
 import type { StorageKey } from '@/shared/types/storage';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { FlowExecutor } from './FlowExecutor';
 import { loadConversationState, mayRepairSavedState } from './loadConversationState';
 import { persistConversationState } from './persistConversationState';
-import { reconcileInterruptedRecovery } from './recoveryCheckpoint';
+import { isInterruptedRun, reconcileInterruptedRecovery } from './recoveryCheckpoint';
 import type {
   FlowInvocationSource,
   SharedState,
@@ -132,8 +132,8 @@ export async function persistSubflowParent(state: SharedState, options?: { publi
 
 /** Read the actual durable commit, bypassing the live-state cache after an
  * ambiguous write (e.g. snapshot committed but summary publication failed). */
-export async function readPersistedSubflowParent(conversationId: string): Promise<SharedState | undefined> {
-  return withConversationSnapshot<SharedState, SharedState | undefined>(conversationId, async stored => stored);
+export function readPersistedSubflowParent(conversationId: string): Promise<SharedState | undefined> {
+  return withConversationFile<SharedState, SharedState | undefined>(conversationId, async stored => stored);
 }
 
 /** Call only when currentNodeId/status advance in the same state publication. */
@@ -358,7 +358,7 @@ type RecoveryConversation = Pick<SharedState,
 };
 
 /** Recovery decisions need identities and lane status, never transcripts or lane outputs. */
-function recoveryProjection(state: SharedState): RecoveryConversation {
+function recoveryProjection(state: Omit<SharedState, 'messages'>): RecoveryConversation {
   return {
     conversationId: state.conversationId, status: state.status, source: state.source,
     parentRunId: state.parentRunId, parentConversationId: state.parentConversationId,
@@ -407,6 +407,13 @@ function activeInvocationOwnedBy(state: RecoveryConversation): RecoveryInvocatio
     .find((invocation): invocation is RecoveryInvocation => !!invocation && (invocation.status !== 'folded' || !!invocation.continuationPending));
 }
 
+function repairInterruptedChat(id: string): Promise<SharedState | undefined> {
+  return withConversationFile<SharedState, SharedState | undefined>(id, async state => {
+    if (state) await reconcileInterruptedRecovery(storageKey(id), state);
+    return state;
+  });
+}
+
 async function familyConversationStates(conversationId: string, signal?: AbortSignal): Promise<RecoveryConversation[]> {
   signal?.throwIfAborted();
   const byId = new Map<string, RecoveryConversation>();
@@ -414,14 +421,14 @@ async function familyConversationStates(conversationId: string, signal?: AbortSi
     signal?.throwIfAborted();
     if (byId.has(id)) return byId.get(id);
     const live = FlowExecutor.conversationStates.get(id);
-    const projected = live ? recoveryProjection(live) : await withConversationSnapshot<SharedState, RecoveryConversation | undefined>(id, async state => {
-      signal?.throwIfAborted();
-      if (!state) return undefined;
-      if (mayRepairSavedState(state)) await reconcileInterruptedRecovery(storageKey(id), state);
-      signal?.throwIfAborted();
-      return recoveryProjection(state);
-    }, { signal });
-    if (projected) byId.set(id, projected);
+    const saved = live ?? await loadConversationFileMetadata<SharedState>(id);
+    signal?.throwIfAborted();
+    if (!saved) return undefined;
+    const projected = recoveryProjection(live || !isInterruptedRun(saved) || !mayRepairSavedState(saved)
+      ? saved
+      : await repairInterruptedChat(id) ?? saved);
+    signal?.throwIfAborted();
+    byId.set(id, projected);
     return projected;
   };
   const current = await read(conversationId);

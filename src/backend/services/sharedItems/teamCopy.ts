@@ -82,6 +82,9 @@ export const MODEL_FIELDS = {
   ownerCredentialBinding: 'drop',
   /** Which machine of the fleet a Fleet model runs on; its relay key is scrubbed with ApiKey. */
   fleet: 'copy',
+  apiName: 'drop',
+  /** Which connected outside agent it is; without that agent in the team's workspace it says to connect it. */
+  a2a: 'copy',
 } as const satisfies Record<keyof Required<Model>, FieldRule>;
 
 type McpFieldName =
@@ -91,6 +94,7 @@ type McpFieldName =
 export const MCP_FIELDS = {
   name: 'copy',
   shownName: 'drop',
+  givenName: 'drop',
   fleet: 'copy',
   transport: 'copy',
   /** Always copied as `true`: nothing starts before the team enters its own values. */
@@ -161,6 +165,7 @@ export const FLOW_FIELDS = {
   /** Server-stamped; the target stamps its own. */
   createdAt: 'drop',
   updatedAt: 'drop',
+  apiName: 'drop',
   /** Belongs to a Persona in the source workspace. */
   personaOwnership: 'drop',
   /** A frozen Persona closure tied to the source workspace. */
@@ -555,7 +560,7 @@ export async function copySharedItem(request: CopyRequest): Promise<TeamCopyResu
         item.displayName = uniqueName(base, name => target.models.some(model => model.displayName?.toLowerCase() === name.toLowerCase()), copyName(base));
       }
       const result = await modelService.addModel(item as Model);
-      if (!result.success) throw new TeamCopyError(result.error || 'The model could not be copied.', result.code === 'MODEL_CATALOG_BUSY' ? 409 : 400);
+      if (!result.success) throw new TeamCopyError(result.error || 'The model could not be copied.', 400);
       if (result.keyNeeded) prepared.missing.add('API key', keyNeededMessage(result.keyNeeded));
       copied = { kind: 'model', id: modelId, name: item.displayName || item.name || modelId };
     } else if (prepared.kind === 'mcp-server') {

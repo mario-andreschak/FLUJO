@@ -10,6 +10,7 @@ import {
   scopeMessagesForInput,
   toApiMessages,
 } from './buildNodeContext';
+import { withoutDisabledMessages } from './disabledMessages';
 import type { ModelInputSnapshot } from './types';
 
 export interface ModelInputMaterializationBaseArgs {
@@ -66,7 +67,7 @@ export function prepareModelInputMaterialization(
     .map(cloneMessage);
   const threaded = buildNodeContext(canonical, cloneMessage(args.systemMessage));
   const folded = collapseNodeOutputs(
-    threaded,
+    withoutDisabledMessages(threaded),
     args.collapsedNodeIds ?? new Set<string>(),
   );
   return { threaded, folded };

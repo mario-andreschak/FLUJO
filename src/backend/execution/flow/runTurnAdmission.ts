@@ -74,6 +74,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
       }
       resolvedFlowId = reactFlow.id;
       resolvedFlow = reactFlow;
+      sharedState.statisticsFlowName = reactFlow.name;
     }
     if (!resolvedFlowId) {
       log.error('No flow specified for run (neither flowId nor model provided).');
@@ -106,18 +107,17 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     // instead of appearing as a duplicate (dedupe there is by message id).
     // depth>0 messages are display-only subflow steps served by the projection
     // — they must never (re-)enter the parent transcript / model context.
-    const initialMessages: FlujoChatMessage[] = (data.messages || [])
+    const initialMessages = stampTurnClock((data.messages || [])
       .filter(msg => !(typeof msg.depth === 'number' && msg.depth > 0))
       .map(msg => {
+        const { executionOrigin: _discardedOrigin, ...fields } = msg as FlowRunMessageInput & { executionOrigin?: unknown };
         const normalized = {
-          ...msg, id: msg.id || crypto.randomUUID(), timestamp: msg.timestamp || Date.now(),
+          ...fields, id: msg.id || crypto.randomUUID(), timestamp: msg.timestamp || Date.now(),
           processNodeId: msg.processNodeId || undefined,
         } as FlujoChatMessage;
-        delete normalized.executionOrigin;
         admittedMessageIds.add(normalized.id);
         return normalized;
-      });
-    stampTurnClock(initialMessages, []);
+      }), []);
     sharedState.messages = initialMessages;
     // Stamp lastUserMessageAt for the initial user turn
     const _initLastUser = [...initialMessages].reverse().find(m => m.role === 'user');
@@ -139,20 +139,19 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     if (data.messages && data.messages.length > 0) {
       // As above: drop display-only subflow step messages (depth>0) so they
       // can never round-trip from the projection into the parent transcript.
-      const normalizedInputMessages = data.messages
+      const normalizedInputMessages = stampTurnClock(data.messages
         .filter(msg => !(typeof msg.depth === 'number' && msg.depth > 0))
         .map(msg => {
+          const { executionOrigin: _discardedOrigin, ...fields } = msg as FlowRunMessageInput & { executionOrigin?: unknown };
           const flujoMsg = {
-            ...msg,
+            ...fields,
             id: msg.id || crypto.randomUUID(),
             timestamp: msg.timestamp || Date.now(),
             processNodeId: msg.processNodeId || undefined,
           } as FlujoChatMessage;
-          delete flujoMsg.executionOrigin;
           admittedMessageIds.add(flujoMsg.id);
           return flujoMsg;
-        });
-      stampTurnClock(normalizedInputMessages, sharedState.messages);
+        }), sharedState.messages);
       if (input.resumeAsNewTurn) {
         sharedState.messages.push(...normalizedInputMessages);
         const lastUser = [...normalizedInputMessages].reverse().find(m => m.role === 'user');

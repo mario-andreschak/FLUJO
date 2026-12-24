@@ -28,6 +28,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 
+import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import FlowCard from '@/frontend/components/Flow/FlowDashboard/FlowCard';
 import ServerCard from '@/frontend/components/mcp/MCPServerManager/ServerCard';
 import { useMcpAppsDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
@@ -205,6 +206,7 @@ export default function PersonaCreationWizard({
     [draftPinnedRoleVersionId, roles],
   );
   const selectedRoleUnavailable = Boolean(roleVersionId && roles && !selectedRole);
+  const flowNames = distinctFlowNames(flows);
   const selectedCore = flows.find((flow) => flow.id === coreFlowRef);
   const primaryRoleBehavior = selectedRole?.behaviorSlots.find((slot) => slot.key === 'primary');
   const roleDefaultCore = selectedRole?.coreFlowTemplate ?? primaryRoleBehavior?.flowTemplate;
@@ -717,7 +719,7 @@ export default function PersonaCreationWizard({
                   ariaLabel={t('personas.create.behaviorsTitle')}
                   items={flows.filter((flow) => flow.id !== coreFlowRef).map((flow) => ({
                     key: flow.id,
-                    label: flow.name,
+                    label: flowNames.get(flow.id)!,
                     selected: behaviorFlowRefs.includes(flow.id),
                     searchText: `${flow.name} ${flow.description ?? ''}`,
                     onSelect: () => toggleBehavior(flow.id),
@@ -822,7 +824,7 @@ export default function PersonaCreationWizard({
                     flows: selectedRole?.behaviorSlots.map((slot) => localizeRoleBehavior(slot, t).name).join(', ') ?? '',
                   })}
                 </Typography>
-                <Typography>{selectedBehaviors.length ? t('personas.create.reviewSupplementalBehaviors', { count: selectedBehaviors.length, flows: selectedBehaviors.map((flow) => flow.name).join(', ') }) : t('personas.create.reviewNoSupplementalBehaviors')}</Typography>
+                <Typography>{selectedBehaviors.length ? t('personas.create.reviewSupplementalBehaviors', { count: selectedBehaviors.length, flows: selectedBehaviors.map((flow) => flowNames.get(flow.id)).join(', ') }) : t('personas.create.reviewNoSupplementalBehaviors')}</Typography>
                 <Typography>{t('personas.create.reviewBehaviorTotal', { count: requiredBehaviorCount + selectedBehaviors.length })}</Typography>
                 <Typography>{appRefs.length ? t('personas.create.reviewApps', { apps: appRefs.map(shownAppName).join(', ') }) : t('personas.create.reviewNoApps')}</Typography>
                 <Typography color="text.secondary">{t('personas.create.memoryPostCreate')}</Typography>

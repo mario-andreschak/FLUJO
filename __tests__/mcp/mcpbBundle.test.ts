@@ -24,8 +24,10 @@ jest.mock('@/backend/services/mcp/mcpb/trustedRoots', () => ({
 }));
 
 const mockServers = new Map<string, MCPServerConfig>();
-const mockUpdateServerConfig = jest.fn(async (name: string, updates: Partial<MCPServerConfig>) => {
-  const merged = { ...(mockServers.get(name) ?? {}), ...updates } as MCPServerConfig;
+const mockUpdateServerConfig = jest.fn(async (asked: string, updates: Partial<MCPServerConfig>, options?: { addBeside?: boolean }) => {
+  const beside = options?.addBeside && mockServers.has(asked);
+  const name = beside ? `${asked}-2` : asked;
+  const merged = { ...(mockServers.get(name) ?? {}), ...updates, name, ...(beside ? { givenName: asked } : {}) } as MCPServerConfig;
   mockServers.set(name, merged);
   return merged;
 });
@@ -34,7 +36,7 @@ const mockConnectServer = jest.fn(async () => ({ success: true }));
 jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
     loadServerConfigs: async () => [...mockServers.values()],
-    updateServerConfig: (name: string, updates: Partial<MCPServerConfig>) => mockUpdateServerConfig(name, updates),
+    updateServerConfig: (...args: Parameters<typeof mockUpdateServerConfig>) => mockUpdateServerConfig(...args),
     disconnectServer: () => mockDisconnectServer(),
     connectServer: () => mockConnectServer(),
   },
@@ -482,11 +484,13 @@ describe('installing', () => {
     await expectMcpbError(installMcpbBundle({ bytes: other, reviewedDigest: reviewed.digest, serverName: 'hello-bundle', userConfig: { api_key: 'k' } }), 'changed-since-review');
   });
 
-  it('refuses a name another connected app already uses', async () => {
+  it('installs beside another connected app that has the same name, and upgrades that install later', async () => {
     mockServers.set('hello-bundle', { name: 'hello-bundle', transport: 'stdio', command: 'node', args: [], env: {}, disabled: false, rootPath: '', _buildCommand: '', _installCommand: '' } as MCPServerConfig);
     const review = await reviewMcpbBundle(await validBundle());
     expect(review.suggestedServerName).toBe('hello-bundle-2');
-    await expectMcpbError(install(await validBundle(), { api_key: 'k' }, 'hello-bundle'), 'name-taken');
+    await expect(install(await validBundle(), { api_key: 'k', roots: dataFolder }, 'hello-bundle')).resolves.toMatchObject({ serverName: 'hello-bundle-2', upgraded: false });
+    expect(mockServers.get('hello-bundle')).toMatchObject({ command: 'node', rootPath: '' });
+    await expect(install(await validBundle({ version: '2.0.0' }), { roots: dataFolder }, 'hello-bundle')).resolves.toMatchObject({ serverName: 'hello-bundle-2', upgraded: true });
     await expectMcpbError(install(await validBundle(), { api_key: 'k' }, '../escape'), 'invalid-name');
   });
 

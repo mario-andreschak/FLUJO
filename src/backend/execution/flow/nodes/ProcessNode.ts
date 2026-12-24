@@ -21,6 +21,8 @@ import { buildHandBackTools, isHandBackToolName, offersHandBackTools } from '../
 import { hasChosenTools, makesPicturesOrVideos, markToolsLeftOut } from '../mediaModelSteps';
 import { stepToolSetNames, toolSetToolsFor } from '../toolSets';
 import {
+  agentsMayStartTeams,
+  appendMeetingConsultProtocol,
   appendMeetingParticipantProtocol,
   buildMeetingTools,
   isMeetingToolName,
@@ -43,7 +45,7 @@ import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { replaceResponsesSession } from '@/backend/services/model/adapters/responsesSessionState';
 import { getModelConfigurationCapabilities } from '@/shared/types/model/provider';
-import { admissionModelIds, admitCatalogModel, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
+import { admitCatalogModel, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { isOwnerCredentialBoundModel, validateOwnerCredentialBinding } from '@/shared/types/model';
 import { FlowNode } from '@/shared/types/flow';
 import {
@@ -73,7 +75,7 @@ import { assertFlowExecutionCurrent, rethrowFlowExecutionAuthorityError } from '
 import { takeExecutionModelStepOrdinal } from '../modelStepOrdinals';
 import { ExecutionExtensionError, assertExecutionExtensionCurrent, assertExecutionModelStepNodeId, executionExtensionProtectedServer, executionExtensionSignal, executionExtensionSinglePhysicalAttempt, isExecutionProtectedState } from '@/backend/execution/extensions';
 import { combineAbortSignals } from '../combineAbortSignals';
-import { upsertMessageById } from '../conversationMessages';
+import { upsertMessagesById } from '../conversationMessages';
 import type { DecodedTool } from '../handlers/toolNamespace';
 import { MODEL_FAILURE_PREFIX } from '@/shared/types/execution/errors';
 import { addLoadedDeferredTools, attachRuntimeOnly, planStepTools } from '../toolLoading/planStepTools';
@@ -410,14 +412,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     }
     const boundModel = node_params?.properties?.boundModel;
     if (!boundModel) throw new Error('Process node requires a bound model');
-    // This lease starts before the first catalog lookup and stays outside the
-    // workspace mutation gate while resource/MCP preparation runs. A catalog
-    // writer cannot turn a missing or ordinary model into an owner-bound model
-    // between the preflight and any preparation effect.
-    return withModelCatalogLease(async () => {
-      const admission = await admitCatalogModel(boundModel);
-      return this.prepAdmitted(sharedState, node_params, admission);
-    }, { modelIds: [boundModel] });
+    return this.prepAdmitted(sharedState, node_params, await admitCatalogModel(boundModel));
   }
 
   private async prepAdmitted(
@@ -514,7 +509,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       const props = node_params?.properties;
       if (props?.mcpNodes?.length || props?.resourceNodes?.length || props?.personaTools?.length
           || props?.allowQuestion || offersTodoTool(props, sharedState) || sharedState.mcpContext?.availableTools?.length
-          || sharedState.armedSyntheticTools?.length || (sharedState.meetingParticipant && sharedState.meetingTurn)) {
+          || sharedState.armedSyntheticTools?.length
+          || (sharedState.meetingParticipant && sharedState.meetingTurn && sharedState.meetingParticipant.controlsMode !== 'none')) {
         throw new Error('Tool-free terminal routing cannot authorize executable tools');
       }
     }
@@ -558,7 +554,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
     // Use the promptRenderer to build the complete prompt
     log.info('Using promptRenderer to build the complete prompt');
-    await assertModelCatalogLeaseOwned();
     const renderedPrompt = await traceSpan('prep.renderPrompt', () => promptRenderer.renderPrompt(flowId, nodeId, {
       admittedModel: admission.model,
       renderMode: 'rendered',
@@ -643,7 +638,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // contents as a "## Resources" block — the graph-visible sibling of
     // resource pills. Reads never break the run (failures render as notes).
     if (resourceNodes.length > 0) {
-      await assertModelCatalogLeaseOwned();
       const resourceBlock = await ResourceHandler.processResourceNodes({
         resourceNodes,
         conversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,
@@ -661,7 +655,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // Child Subflows do not inherit meetingParticipant, keeping these coordinator
     // controls confined to the root participant flow.
     if (sharedState.meetingParticipant && sharedState.meetingTurn) {
-      completePrompt = appendMeetingParticipantProtocol(completePrompt);
+      completePrompt = sharedState.meetingParticipant.controlsMode === 'none'
+        ? appendMeetingConsultProtocol(completePrompt)
+        : appendMeetingParticipantProtocol(completePrompt);
     }
 
     log.debug('Prompt rendered successfully', {
@@ -696,7 +692,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
           mcpNodesCount: mcpNodes.length
         });
 
-        await assertModelCatalogLeaseOwned();
         const mcpResult = await traceSpan('prep.mcpTools', () => ToolHandler.processMCPNodes({
           mcpNodes,
           contextWindow: admission.model.contextWindow,
@@ -824,10 +819,14 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // advertised names with our fixed definitions, both to keep the block
     // deterministic and to ensure a server tool can never impersonate a meeting
     // control. Ordinary conversations retain their exact existing tool set.
-    if (sharedState.meetingParticipant && sharedState.meetingTurn) {
+    if (
+      sharedState.meetingParticipant
+      && sharedState.meetingTurn
+      && sharedState.meetingParticipant.controlsMode !== 'none'
+    ) {
       availableTools = [
         ...availableTools.filter((tool) => !isMeetingToolName(tool.name)),
-        ...buildMeetingTools(),
+        ...buildMeetingTools({ teams: agentsMayStartTeams(sharedState.meetingParticipant) }),
       ];
     }
     const leavesToolsOut = makesPicturesOrVideos(admission.model);
@@ -1149,7 +1148,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     )) {
       const resolvedWireBase = await Promise.all(wireBase.map(async (message): Promise<FlujoChatMessage> => {
         if (message.role !== 'user' || typeof message.content !== 'string') return message;
-        await assertModelCatalogLeaseOwned();
         let content = await promptRenderer.resolveChatMessageReferences(
           message.content,
           mcpNodes,
@@ -1221,7 +1219,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       }
     }
 
-      await assertModelCatalogLeaseOwned();
       const approvedMcpSkills = executionExtensionContext ? undefined : await loadApprovedMcpSkillSelections(
       sharedState.conversationId,
       sharedState.mcpSkillSelections,
@@ -1932,18 +1929,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
   private async discoverBoundModelToolSupport(
     prepResult: ProcessNodePrepResult,
   ): Promise<boolean | undefined> {
-    if (prepResult.modelCatalogAdmission) {
-      return withModelCatalogLease(async () => {
-        await assertCatalogAdmissionCurrent(prepResult.modelCatalogAdmission!);
-        return this.discoverBoundModelToolSupportAdmitted(prepResult);
-      }, { modelIds: admissionModelIds(prepResult.modelCatalogAdmission) });
-    }
-    return this.discoverBoundModelToolSupportAdmitted(prepResult);
-  }
-
-  private async discoverBoundModelToolSupportAdmitted(
-    prepResult: ProcessNodePrepResult,
-  ): Promise<boolean | undefined> {
     try {
       const model = prepResult.modelCatalogAdmission?.model
         ?? await modelService.getModel(prepResult.boundModel);
@@ -2103,11 +2088,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     if (execResult.messages && execResult.messages.length > 0) {
       // Absence from a model-facing/result projection is never deletion. Upsert
       // returned canonical messages and preserve every existing canonical id.
-      const canonicalMessages = [...sharedState.messages];
-      for (const message of execResult.messages) {
-        if (message.role !== 'system') upsertMessageById(canonicalMessages, message);
-      }
-      sharedState.messages = canonicalMessages;
+      sharedState.messages = upsertMessagesById(sharedState.messages, execResult.messages.filter(message => message.role !== 'system'));
 
       log.info('Updated canonical messages in sharedState (system prompt excluded)', {
         messagesCount: sharedState.messages.length

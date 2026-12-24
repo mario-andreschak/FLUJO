@@ -5,12 +5,11 @@ import path from 'path';
 import JSZip from 'jszip';
 import {
   assertSafeCollectionId,
-  loadCollectionItem,
   loadItem,
-  saveCollectionItem,
   saveItem,
 } from '@/utils/storage/backend';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { loadConversationFileMetadata, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
@@ -24,10 +23,9 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { v4 as uuidv4 } from 'uuid';
 import { restoreFolderFromZipLinkSafe } from '@/backend/services/workspace/backupRestoreFs';
 import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
-import { withModelCatalogWriteLease } from '@/backend/services/model/catalogAdmission';
+import { withModelCatalogEdit } from '@/backend/services/model/catalogAdmission';
 import { restoreServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
-import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 
 const log = createLogger('app/api/restore/route');
 
@@ -75,24 +73,37 @@ function isPersonaConversationSnapshot(value: unknown): boolean {
   );
 }
 
-function historyContainsPersonaConversation(value: unknown): boolean {
-  return isPersonaConversationSnapshot(value)
-    || (Array.isArray(value) && value.some(isPersonaConversationSnapshot));
+function historyEntryId(entry: unknown): string | undefined {
+  if (!isRecord(entry)) return undefined;
+  return [entry.conversationId, entry.id].find((id): id is string => typeof id === 'string');
 }
 
-function conversationIdsInHistory(value: unknown): string[] {
-  const entries = Array.isArray(value) ? value : [value];
-  const ids = new Set<string>();
-  for (const entry of entries) {
-    if (!isRecord(entry)) continue;
-    const id = typeof entry.conversationId === 'string'
-      ? entry.conversationId
-      : typeof entry.id === 'string'
-        ? entry.id
-        : undefined;
-    if (id) ids.add(id);
+/** A Persona's conversation stays as it is; a restored chat with the same id is added beside it. */
+async function belongsToPersona(conversationId: string): Promise<boolean> {
+  return isPersonaConversationSnapshot(
+    await loadConversationFileMetadata<Record<string, unknown>>(conversationId),
+  );
+}
+
+function isSafeConversationId(id: string): boolean {
+  try {
+    assertSafeCollectionId(id);
+    return true;
+  } catch {
+    return false;
   }
-  return [...ids];
+}
+
+async function historyBesidePersonaConversations(restored: unknown, newIds: Map<string, string>): Promise<unknown> {
+  const existing = await loadItem<unknown>(StorageKey.CHAT_HISTORY, null);
+  const kept = (Array.isArray(existing) ? existing : [existing]).filter(isPersonaConversationSnapshot);
+  const keptIds = new Set(kept.map(historyEntryId));
+  const entries = await Promise.all((Array.isArray(restored) ? restored : [restored]).map(async entry => {
+    const id = historyEntryId(entry);
+    if (!id || !(keptIds.has(id) || isSafeConversationId(id) && await belongsToPersona(id))) return entry;
+    return { ...entry, [entry.conversationId === id ? 'conversationId' : 'id']: newIds.get(id) ?? uuidv4() };
+  }));
+  return Array.isArray(restored) || kept.length ? [...kept, ...entries] : entries[0];
 }
 
 async function POST_handler(request: NextRequest) {
@@ -188,7 +199,7 @@ async function POST_handler(request: NextRequest) {
         const data: unknown = JSON.parse(await zipFile.async('string'));
         if (
           storageKey === StorageKey.CHAT_HISTORY
-          && historyContainsPersonaConversation(data)
+          && (Array.isArray(data) ? data : [data]).some(isPersonaConversationSnapshot)
         ) {
           return NextResponse.json(
             { error: 'Persona-attributed conversation history cannot be restored.' },
@@ -206,6 +217,7 @@ async function POST_handler(request: NextRequest) {
     }
 
     const conversationRestorePlan: ConversationRestorePlan[] = [];
+    const newIds = new Map<string, string>();
     if (selections.includes('chatHistory')) {
       const conversationPrefix = 'storage/conversations/';
       const conversationEntries = Object.keys(zip.files).filter((entryPath) =>
@@ -241,70 +253,36 @@ async function POST_handler(request: NextRequest) {
           selectionResults.chatHistory.failed++;
         }
       }
-      for (const { conversationId } of conversationRestorePlan) {
+      for (const plan of conversationRestorePlan) {
         // Failure to inspect the destination is an authority failure, not a
         // malformed archive entry that may be skipped before other writes.
-        const existing = await loadCollectionItem<Record<string, unknown> | null>('conversations', conversationId, null);
-        if (isPersonaConversationSnapshot(existing)) {
-          return NextResponse.json(
-            { error: 'Restore cannot overwrite an existing Persona conversation.' },
-            { status: 409 },
-          );
-        }
+        if (!await belongsToPersona(plan.conversationId)) continue;
+        const newId = uuidv4();
+        newIds.set(plan.conversationId, newId);
+        plan.conversationId = newId;
+        plan.conversation = { ...plan.conversation, conversationId: plan.conversationId };
       }
     }
 
-    if (storageRestorePlan.some(({ storageKey }) => storageKey === StorageKey.CHAT_HISTORY)) {
-      const existingHistory = await loadItem<unknown>(StorageKey.CHAT_HISTORY, null);
-      if (historyContainsPersonaConversation(existingHistory)) {
-        return NextResponse.json(
-          { error: 'Restore cannot overwrite existing Persona conversation history.' },
-          { status: 409 },
-        );
-      }
-      const importedHistory = storageRestorePlan.find(
-        ({ storageKey }) => storageKey === StorageKey.CHAT_HISTORY,
-      )?.data;
-      for (const conversationId of conversationIdsInHistory(importedHistory)) {
-        try {
-          assertSafeCollectionId(conversationId);
-        } catch {
-          continue;
-        }
-        const existing = await loadCollectionItem<Record<string, unknown> | null>(
-          'conversations',
-          conversationId,
-          null,
-        );
-        if (isPersonaConversationSnapshot(existing)) {
-          return NextResponse.json(
-            { error: 'Restore cannot overwrite an existing Persona conversation.' },
-            { status: 409 },
-          );
-        }
-      }
+    for (const plan of storageRestorePlan) {
+      if (plan.storageKey === StorageKey.CHAT_HISTORY) plan.data = await historyBesidePersonaConversations(plan.data, newIds);
     }
 
     // Persona safety preflight is complete; ordinary tolerant restore semantics
     // begin only after this point.
-    let modelCatalogBusy = false;
     let hostAccessNeeded = false;
     for (const { selection, storageKey, archivePath, data } of storageRestorePlan) {
       try {
         if (storageKey === StorageKey.FLOWS) {
-          const flows = data as Flow[];
-          for (const flow of flows) {
-            try {
-              const result = await flowService.saveFlow(flow);
-              if (!result.success) {
-                selectionResults[selection].failed++;
-                log.warn(`Skipped restoring a flow [${requestId}]:`, result.error);
-              } else {
-                selectionResults[selection].restored++;
-              }
-            } catch (error) {
+          const entries = data as Flow[];
+          const flows = entries.filter(isRecord);
+          selectionResults[selection].failed += entries.length - flows.length;
+          for (const result of await flowService.restoreFlows(flows)) {
+            if (result.success) {
+              selectionResults[selection].restored++;
+            } else {
               selectionResults[selection].failed++;
-              log.error(`Error restoring a flow [${requestId}]:`, error);
+              log.warn(`Skipped restoring a flow [${requestId}]:`, result.error);
             }
           }
           // A backup from an older release brings back its older built-in Agent. Apply the same
@@ -317,7 +295,7 @@ async function POST_handler(request: NextRequest) {
             }
           }
         } else if (storageKey === StorageKey.MODELS) {
-          await withModelCatalogWriteLease(() => saveItem(storageKey, data));
+          await withModelCatalogEdit(() => saveItem(storageKey, data));
           selectionResults[selection].restored++;
         } else if (storageKey === StorageKey.MCP_SERVERS) {
           const { keptAsIs } = await restoreServerConfigs(data);
@@ -334,16 +312,13 @@ async function POST_handler(request: NextRequest) {
         log.debug(`Restored file [${requestId}]:`, archivePath);
       } catch (error) {
         selectionResults[selection].failed++;
-        if (storageKey === StorageKey.MODELS && error instanceof ModelCatalogBusyError) {
-          modelCatalogBusy = true;
-        }
         log.error(`Error restoring file [${requestId}]:`, error);
       }
     }
 
     for (const { conversationId, conversation } of conversationRestorePlan) {
       try {
-        await saveCollectionItem('conversations', conversationId, conversation);
+        await restoreConversationFile(conversationId, conversation);
         unmarkConversationDeleted(conversationId);
         await refreshConversationInIndex(conversationId);
         selectionResults.chatHistory.restored++;
@@ -385,14 +360,6 @@ async function POST_handler(request: NextRequest) {
     const failed = Object.values(selectionResults).reduce((total, result) => total + result.failed, 0);
     const status = failed ? (restored ? 'partial' : 'failed') : (restored ? 'complete' : 'empty');
     log.info(`Restore finished (${status}) [${requestId}]`);
-    if (modelCatalogBusy) {
-      return NextResponse.json({
-        success: false, status, selectionResults,
-        error: 'Models were not restored because the catalog is in use by an active model call; retry after it finishes.',
-        code: 'MODEL_CATALOG_BUSY',
-        partial: true,
-      }, { status: 409 });
-    }
     return NextResponse.json({
       success: status === 'complete', status, selectionResults,
       ...(hostAccessNeeded ? { code: 'HOST_ACCESS_REQUIRED' } : {}),

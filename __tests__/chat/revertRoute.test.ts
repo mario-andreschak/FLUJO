@@ -12,12 +12,12 @@ jest.mock('@/utils/http/localRequest', () => ({
 
 const readConversationLogMock = jest.fn();
 const projectMessagesMock = jest.fn();
-const appendRawForStateMock = jest.fn(async (_state: unknown, _raws: unknown[]) => undefined);
+const appendAsOneMock = jest.fn(async (_state: unknown, _raws: unknown[]) => undefined);
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
   withConversationLogEvents: async (id: string, consume: (events: unknown) => unknown) => jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission').withConversationLogReadAdmission(100, async () => consume(await readConversationLogMock(id))),
   projectMessages: (...args: unknown[]) => projectMessagesMock(...args),
   projectModelContextMessages: (...args: unknown[]) => projectMessagesMock(...args),
-  appendRawForState: (state: unknown, raws: unknown[]) => appendRawForStateMock(state, raws),
+  appendAsOne: (state: unknown, raws: unknown[]) => appendAsOneMock(state, raws),
 }));
 
 const loadConversationStateMock = jest.fn();
@@ -90,7 +90,7 @@ beforeEach(() => {
   assertLocalRequestMock.mockReset().mockReturnValue(null);
   readConversationLogMock.mockReset();
   projectMessagesMock.mockReset();
-  appendRawForStateMock.mockClear();
+  appendAsOneMock.mockClear();
   jest.mocked(persistConversationState).mockClear();
   loadConversationStateMock.mockReset();
   diffMock.mockReset();
@@ -123,8 +123,8 @@ describe('conversation revert route', () => {
     expect(state.messages.map(message => message.id)).toEqual(['m1', 'm2']);
     expect(state.codexSessions).toEqual({ process: { ...metadata, forkRequired: true } });
     expect(metadata).not.toHaveProperty('forkRequired');
-    expect(appendRawForStateMock).toHaveBeenCalledWith(state, [
-      { type: 'message:removed', messageId: 'm3' }, { type: 'message:removed', messageId: 'm4' },
+    expect(appendAsOneMock).toHaveBeenCalledWith(state, [
+      { type: 'message:removed', messageId: 'm3', fromChat: true }, { type: 'message:removed', messageId: 'm4', fromChat: true },
     ]);
   });
 
@@ -215,11 +215,11 @@ describe('conversation revert route', () => {
     expect(await response.json()).toMatchObject({ restoredChat: true, restoredFiles: false });
     expect(revertMock).not.toHaveBeenCalled();
     expect((await loadConversationStateMock()).responsesSessions).toBeUndefined();
-    expect(appendRawForStateMock).toHaveBeenCalledWith(
+    expect(appendAsOneMock).toHaveBeenCalledWith(
       expect.objectContaining({ messages: [] }),
       [
-        { type: 'message:removed', messageId: 'm1' },
-        { type: 'message:removed', messageId: 'm2' },
+        { type: 'message:removed', messageId: 'm1', fromChat: true },
+        { type: 'message:removed', messageId: 'm2', fromChat: true },
       ],
     );
   });
@@ -243,7 +243,7 @@ describe('conversation revert route', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ restoredChat: false, restoredFiles: true });
     expect(revertMock).toHaveBeenCalledWith(ROOT, 'before', ['file.ts']);
-    expect(appendRawForStateMock).not.toHaveBeenCalled();
+    expect(appendAsOneMock).not.toHaveBeenCalled();
     expect(state.messages).toHaveLength(2);
     expect(state.responsesSessions).toBeDefined();
   });
@@ -272,7 +272,7 @@ describe('conversation revert route', () => {
 
     expect(undoResponse.status).toBe(204);
     expect(revertMock).toHaveBeenNthCalledWith(2, ROOT, 'undo-files', ['file.ts']);
-    expect(appendRawForStateMock).toHaveBeenLastCalledWith(
+    expect(appendAsOneMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ conversationId: CONVERSATION_ID }),
       [
         { type: 'message', message: chatMessage('m1', 'user') },
@@ -288,7 +288,7 @@ describe('restore history admission', () => {
     readConversationLogMock.mockResolvedValue([message('m1', 'user'), changedFiles('before', 'after', ['file.ts']), message('m2')]);
     diffMock.mockImplementation(async () => { expect(getConversationLogReadAdmission().active).toBe(1); return 'diff'; });
     revertMock.mockImplementation(async () => { expect(getConversationLogReadAdmission().active).toBe(1); return 'undo'; });
-    appendRawForStateMock.mockImplementationOnce(async () => { expect(getConversationLogReadAdmission().active).toBe(1); });
+    appendAsOneMock.mockImplementationOnce(async () => { expect(getConversationLogReadAdmission().active).toBe(1); });
     jest.mocked(persistConversationState).mockImplementationOnce(async () => { expect(getConversationLogReadAdmission().active).toBe(1); });
     const plan = await (await preview('m1')).json();
     const response = await restore({ messageId: 'm1', previewId: plan.previewId, mode: 'chat-and-files' });
@@ -303,7 +303,7 @@ describe('restore history admission', () => {
     await expect(restore({ messageId: 'm1', previewId: 'unused', mode: 'chat-and-files' })).rejects.toThrow('disk trouble');
     expect(JSON.stringify(state)).toBe(before);
     expect(diffMock).not.toHaveBeenCalled(); expect(revertMock).not.toHaveBeenCalled();
-    expect(appendRawForStateMock).not.toHaveBeenCalled(); expect(persistConversationState).not.toHaveBeenCalled();
+    expect(appendAsOneMock).not.toHaveBeenCalled(); expect(persistConversationState).not.toHaveBeenCalled();
     expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 });
   });
 
@@ -314,11 +314,11 @@ describe('restore history admission', () => {
     projectMessagesMock.mockReturnValue([]);
     readConversationLogMock.mockRejectedValueOnce(new Error('disk trouble'));
     await expect(restore({ action: 'undo', operationId: 'op' })).rejects.toThrow('disk trouble');
-    expect(revertMock).not.toHaveBeenCalled(); expect(appendRawForStateMock).not.toHaveBeenCalled();
+    expect(revertMock).not.toHaveBeenCalled(); expect(appendAsOneMock).not.toHaveBeenCalled();
     expect(state.revertOperations.op.undoneAt).toBeUndefined();
     readConversationLogMock.mockResolvedValueOnce([message('m1', 'user')]);
     revertMock.mockImplementationOnce(async () => { expect(getConversationLogReadAdmission().active).toBe(1); return 'redo'; });
-    appendRawForStateMock.mockImplementationOnce(async () => { expect(getConversationLogReadAdmission().active).toBe(1); });
+    appendAsOneMock.mockImplementationOnce(async () => { expect(getConversationLogReadAdmission().active).toBe(1); });
     expect((await restore({ action: 'undo', operationId: 'op' })).status).toBe(204);
     expect(state.messages.map((m: { id: string }) => m.id)).toEqual(['m1']);
     expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 });
