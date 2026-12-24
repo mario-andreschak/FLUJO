@@ -10,7 +10,7 @@ import { sweepUltrateams } from './teamRunner';
 import { loadUltrateamChats, registerUltrateamTools } from './teamTools';
 
 export { checkUltrateamProposal } from './teamSpec';
-export { listChatUltrateams, listUltrateams, loadUltrateam } from './teamStore';
+export { listChatUltrateams, listUltrateams, loadUltrateam, saveUltrateamFleetSummary } from './teamStore';
 export { pauseUltrateam, resumeUltrateam, stopUltrateam, stopUltrateamMember, startUltrateam } from './teamRunner';
 export {
   addUltrateamMember, memberMachineChoices, messageUltrateamLead, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember, startUltrateamTeam,

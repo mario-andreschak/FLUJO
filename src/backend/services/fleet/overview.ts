@@ -28,6 +28,8 @@ export const DESCRIBE_PATH = '/api/fleet/local/describe';
 const DESCRIBE_TIMEOUT_MS = 10_000;
 const DESCRIBE_CACHE_MS = 30_000;
 const LOCAL_CACHE_MS = 15_000;
+const PART_WAIT_MS = 6_000;
+const SLOW_PART_MS = 3_000;
 const TOOL_COUNT_TIMEOUT_MS = 3_000;
 const MAX_CHATS = 200;
 const MAX_MEETINGS = 200;
@@ -39,16 +41,36 @@ interface CachedDescription {
   /** When the read started (`startDescribeRead`). */
   tick: number;
   value?: FleetLocalDescription;
+  valueAt?: number;
   problem?: FleetProblem;
+}
+
+interface LocalDescriptionRead {
+  tick: number;
+  at?: number;
+  value?: FleetLocalDescription;
+  work?: Promise<FleetLocalDescription>;
+}
+
+type PartResult<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+interface DescriptionPartRead {
+  tick: number;
+  startedAt: number;
+  value?: unknown;
+  work?: Promise<PartResult<unknown>>;
 }
 
 interface OverviewState {
   peers: Map<string, CachedDescription>;
   inflight: Map<string, { tick: number; work: Promise<CachedDescription> }>;
-  local: Map<string, { at: number; tick: number; value: Promise<FleetLocalDescription> }>;
+  local: Map<string, LocalDescriptionRead>;
+  parts: Map<string, DescriptionPartRead>;
 }
 
-const shared = (): OverviewState => installState<OverviewState>('overview', () => ({ peers: new Map(), inflight: new Map(), local: new Map() }));
+const shared = (): OverviewState => installState<OverviewState>('overview', () => ({
+  peers: new Map(), inflight: new Map(), local: new Map(), parts: new Map(),
+}));
 
 /** Forgets cached descriptions (tests, and after a link changes). */
 export function forgetFleetDescriptions(machineId?: string): void {
@@ -59,6 +81,7 @@ export function forgetFleetDescriptions(machineId?: string): void {
   } else {
     state.peers.clear();
     state.local.clear();
+    state.parts.clear();
   }
 }
 
@@ -158,27 +181,68 @@ async function readMeetings(): Promise<NonNullable<FleetRemoteResources['meeting
   }));
 }
 
-async function part<T>(name: string, read: () => Promise<T>, empty: T, problems: FleetProblem[]): Promise<T> {
+const PART_WAITING = Symbol('part-waiting');
+
+async function waitForPart<T>(work: Promise<PartResult<T>>, startedAt: number): Promise<PartResult<T> | typeof PART_WAITING> {
+  const left = PART_WAIT_MS - (Date.now() - startedAt);
+  if (left <= 0) return PART_WAITING;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await read();
-  } catch (error) {
-    log.warn(`Fleet: the ${name} could not be read for the machine description`, error);
-    problems.push(partProblem(name, error));
-    return empty;
+    return await Promise.race([
+      work,
+      new Promise<typeof PART_WAITING>((resolve) => {
+        timer = setTimeout(() => resolve(PART_WAITING), left);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-async function buildLocalDescription(): Promise<FleetLocalDescription> {
+async function part<T>(workspace: string, tick: number, name: string, read: () => Promise<T>, empty: T, problems: FleetProblem[]): Promise<T> {
+  const key = `${workspace}:${name}`;
+  const parts = shared().parts;
+  let entry = parts.get(key);
+  if (!entry?.work || !isDescriptionCurrent(entry.tick)) {
+    const startedAt = Date.now();
+    const work = read().then<PartResult<T>, PartResult<T>>(
+      (value) => ({ ok: true, value }),
+      (error: unknown) => ({ ok: false, error }),
+    );
+    const next: DescriptionPartRead = { tick, startedAt, value: entry?.value, work: work as Promise<PartResult<unknown>> };
+    entry = next;
+    parts.set(key, next);
+    void work.then((result) => {
+      const ms = Date.now() - startedAt;
+      if (ms > SLOW_PART_MS) log.info('Fleet: a machine description part was slow', { part: name, ms });
+      if (parts.get(key) !== next) return;
+      next.work = undefined;
+      if (result.ok && isDescriptionCurrent(tick)) next.value = result.value;
+    });
+  }
+  const result = await waitForPart(entry.work as Promise<PartResult<T>>, entry.startedAt);
+  if (result === PART_WAITING) {
+    problems.push(problemFrom(FleetError.of('PEER_TIMEOUT', `The ${name} are still being read.`)));
+    return (entry.value as T | undefined) ?? empty;
+  }
+  if (result.ok) return result.value;
+  log.warn(`Fleet: the ${name} could not be read for the machine description`, result.error);
+  problems.push(partProblem(name, result.error));
+  return (entry.value as T | undefined) ?? empty;
+}
+
+async function buildLocalDescription(workspace: string, tick: number): Promise<FleetLocalDescription> {
   const problems: FleetProblem[] = [];
   const [signed, models, agents, tools, chats, personas, meetings, swarms] = await Promise.all([
     getThisMachine(),
-    part('models', readModels, [], problems),
-    part('agents', readAgents, [], problems),
-    part('tool servers', () => readTools(problems), [], problems),
-    part('chats', readChats, { chats: [], total: 0, running: 0, live: 0 }, problems),
-    part('personas', readPersonas, [], problems),
-    part('meetings', readMeetings, [], problems),
-    part('swarms', async () => listFleetSwarms({ machineId: await thisMachineId() }), [], problems),
+    part(workspace, tick, 'models', readModels, [], problems),
+    part(workspace, tick, 'agents', readAgents, [], problems),
+    part(workspace, tick, 'tool servers', () => readTools(problems), [], problems),
+    part(workspace, tick, 'chats', readChats, { chats: [], total: 0, running: 0, live: 0 }, problems),
+    part(workspace, tick, 'personas', readPersonas, [], problems),
+    part(workspace, tick, 'meetings', readMeetings, [], problems),
+    part(workspace, tick, 'swarms', async () => listFleetSwarms({ machineId: await thisMachineId() }), [], problems),
   ]);
   const counts: FleetResourceCounts = {
     models: models.length, agents: agents.length, tools: tools.length, chats: chats.total, runningChats: chats.running,
@@ -203,14 +267,24 @@ async function buildLocalDescription(): Promise<FleetLocalDescription> {
 export async function describeThisMachine(): Promise<FleetLocalDescription> {
   const workspace = getCurrentWorkspace();
   const cache = shared().local;
-  const now = Date.now();
   const hit = cache.get(workspace);
-  if (hit && now - hit.at < LOCAL_CACHE_MS && isDescriptionCurrent(hit.tick)) return hit.value;
+  if (hit?.work && isDescriptionCurrent(hit.tick)) return hit.work;
+  if (hit?.value && hit.at !== undefined && Date.now() - hit.at < LOCAL_CACHE_MS && isDescriptionCurrent(hit.tick)) return hit.value;
   const tick = startDescribeRead();
-  const value = buildLocalDescription();
-  cache.set(workspace, { at: now, tick, value });
-  value.catch(() => { if (cache.get(workspace)?.value === value) cache.delete(workspace); });
-  return value;
+  const entry: LocalDescriptionRead = { tick };
+  const work = buildLocalDescription(workspace, tick).then((value) => {
+    if (cache.get(workspace) === entry) {
+      if (isDescriptionCurrent(tick)) cache.set(workspace, { at: Date.now(), tick, value });
+      else cache.delete(workspace);
+    }
+    return value;
+  }, (error: unknown) => {
+    if (cache.get(workspace) === entry) cache.delete(workspace);
+    throw error;
+  });
+  entry.work = work;
+  cache.set(workspace, entry);
+  return work;
 }
 
 /** Keeps the stored card fresh (name, addresses, version) when the peer's own signed card says something newer. */
@@ -235,9 +309,10 @@ async function describePeer(link: FleetLinkRecord, force = false): Promise<Cache
         background: true, timeoutMs: DESCRIBE_TIMEOUT_MS, signal: AbortSignal.timeout(DESCRIBE_TIMEOUT_MS + 2_000),
       });
       await refreshCard(link, value);
-      return { at: Date.now(), tick, value };
+      const at = Date.now();
+      return { at, tick, value, valueAt: at };
     } catch (error) {
-      return { at: Date.now(), tick, value: cached?.value, problem: problemFrom(error) };
+      return { at: Date.now(), tick, value: cached?.value, valueAt: cached?.valueAt ?? (cached?.value ? cached.at : undefined), problem: problemFrom(error) };
     }
   })();
   const entry = { tick, work };
@@ -255,7 +330,8 @@ async function describePeer(link: FleetLinkRecord, force = false): Promise<Cache
 export async function remoteResources(machineId: string): Promise<FleetRemoteResources> {
   const tick = startDescribeRead();
   const value = await fleetJson<FleetLocalDescription>(machineId, DESCRIBE_PATH, { timeoutMs: DESCRIBE_TIMEOUT_MS * 3 });
-  keepPeerDescription(machineId, { at: Date.now(), tick, value });
+  const at = Date.now();
+  keepPeerDescription(machineId, { at, tick, value, valueAt: at });
   return value.resources;
 }
 
@@ -343,10 +419,11 @@ export async function machineView(link: FleetLinkRecord, myPublicKey: string, op
   const skipPeer = managedState !== undefined && ASLEEP.has(managedState);
   const peer = skipPeer ? undefined : await describePeer(link, options.force);
   const description = peer?.value;
-  const state: FleetMachineState = peer && !peer.problem
+  const slow = Boolean(description && peer?.problem?.code === 'PEER_TIMEOUT');
+  const state: FleetMachineState = peer && (!peer.problem || slow)
     ? 'online'
     : managedState ?? (peer?.problem && ['PEER_UNREACHABLE', 'PEER_TIMEOUT'].includes(peer.problem.code) ? 'offline' : 'unknown');
-  problem ??= peer?.problem;
+  problem ??= slow ? undefined : peer?.problem;
   const reach = fleetReachability(link);
   return {
     machineId: link.machineId,
@@ -363,6 +440,7 @@ export async function machineView(link: FleetLinkRecord, myPublicKey: string, op
     ...(link.managed ? { managed: managedView(link.managed) } : {}),
     ...(cost ? { cost } : {}),
     ...(description ? { resources: description.counts } : {}),
+    ...(slow && peer?.valueAt ? { slowDescriptionAt: new Date(peer.valueAt).toISOString() } : {}),
     swarms: description?.swarms ?? [],
     controls: controlsFor(link, state),
     ...(problem ? { problem } : {}),

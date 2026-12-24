@@ -18,6 +18,11 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   loadUltrateam: async (id: string) => records.get(id) ?? null,
   listUltrateams: async () => [...records.values()],
   createUltrateamRecord: async (record: UltrateamRecord) => { records.set(record.teamId, record); },
+  saveUltrateamFleetSummary: async (id: string, fleetSummary: UltrateamRecord['fleetSummary']) => {
+    const current = records.get(id);
+    if (current) records.set(id, { ...current, fleetSummary });
+    return records.get(id) ?? null;
+  },
   mutateUltrateam: async (id: string, change: (record: UltrateamRecord) => UltrateamRecord | undefined) => {
     const current = records.get(id);
     if (!current) return null;
@@ -390,6 +395,20 @@ describe('the Ultrateam runner (#1706)', () => {
     await stopUltrateam('team-y');
   });
 
+  it('saves the Fleet summary before a stopped team closes its board', async () => {
+    records.set('team-stopped-summary', record('team-stopped-summary'));
+    board.tasks.push({ taskId: 'part-1', problem: 'Write part one', assignee: 'ana', reviewerId: 'rita', status: 'running' });
+    await ensureUltrateamRunning(records.get('team-stopped-summary')!);
+    await stopUltrateam('team-stopped-summary');
+    expect(records.get('team-stopped-summary')).toMatchObject({
+      status: 'stopped',
+      fleetSummary: {
+        swarmId: 'team-stopped-summary', status: 'stopped', tasks: { open: 0, working: 1, review: 0, done: 0 },
+        members: expect.arrayContaining([expect.objectContaining({ name: 'ana', state: 'stopped', currentTask: 'Write part one' })]),
+      },
+    });
+  });
+
   it('starts new teams so they can grow while they work (#1889)', async () => {
     const started = await startUltrateam('chat-9', { goal: 'Write a guide', members: [{ name: 'boss', role: 'lead' }, { name: 'ana', role: 'builder', effort: 'high' }, { name: 'rita', role: 'reviewer' }] }, { title: 'Guide' });
     expect(board.created[0]).toMatchObject({ growthMode: 'budget-only' });
@@ -436,7 +455,10 @@ describe('the Ultrateam runner (#1706)', () => {
     await ensureUltrateamRunning(records.get('team-c')!);
     for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
     await until(() => deliverTeamMessageToChat.mock.calls.length > 0);
-    expect(records.get('team-c')).toMatchObject({ status: 'finished' });
+    expect(records.get('team-c')).toMatchObject({
+      status: 'finished',
+      fleetSummary: { swarmId: 'team-c', status: 'finished', members: expect.any(Array), tasks: { open: 0, working: 0, review: 0, done: 0 } },
+    });
     expect(records.get('team-c')!.result).toMatch(/The guide\.[\s\S]*guide\.md[\s\S]*# Guide/);
     expect(deliverTeamMessageToChat).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'team-c' }), expect.objectContaining({
       id: 'ultrateam-result-team-c', kind: 'completion', senderConversationId: 'c-boss', content: expect.stringContaining('# Guide'),

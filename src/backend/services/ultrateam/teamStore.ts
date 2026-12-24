@@ -1,4 +1,5 @@
 import path from 'path';
+import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import { deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
@@ -14,6 +15,7 @@ import type { UltrateamMember, UltrateamProposal } from './teamSpec';
 const COLLECTION = 'ultrateams';
 
 export type UltrateamStatus = 'working' | 'paused' | 'finished' | 'stopped' | 'failed';
+export type UltrateamFleetSummary = Omit<FleetSwarmSummary, 'machineId' | 'workspace' | 'updatedAt'>;
 
 /** An agent that sat in a member's seat before its current one (#1880). */
 export interface UltrateamFormerOccupant {
@@ -90,6 +92,8 @@ export interface UltrateamRecord {
   outbox?: TeamChatMessage[];
   /** The linked machine whose call started the team (#1894): its members' turns never get this machine's fleet tools. */
   startedByMachine?: string;
+  /** The last map summary of an ended team, saved before its board is closed. */
+  fleetSummary?: UltrateamFleetSummary;
 }
 
 export const ULTRATEAM_GOAL_TASK = 'goal';
@@ -152,6 +156,10 @@ export async function mutateUltrateam(teamId: string, change: (record: Ultrateam
 
 export async function createUltrateamRecord(record: UltrateamRecord): Promise<void> {
   await retryTransientFileOperation(() => saveCollectionItem(COLLECTION, record.teamId, record), { label: 'ultrateam-save' });
+}
+
+export async function saveUltrateamFleetSummary(teamId: string, fleetSummary: UltrateamFleetSummary): Promise<UltrateamRecord | null> {
+  return mutateUltrateam(teamId, (record) => ({ ...record, fleetSummary }));
 }
 
 export async function deleteUltrateamRecord(teamId: string): Promise<void> {

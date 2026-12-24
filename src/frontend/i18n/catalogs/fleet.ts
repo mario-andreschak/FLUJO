@@ -172,6 +172,7 @@ export const fleetMessageRows = {
   'fleet.panel.version': ['Version', 'Versión', 'Version', 'Version', 'Versione', 'Versão', '版本'],
   'fleet.panel.platform': ['System', 'Sistema', 'System', 'Système', 'Sistema', 'Sistema', '系统'],
   'fleet.panel.lastSeen': ['Last seen', 'Visto por última vez', 'Zuletzt gesehen', 'Vu pour la dernière fois', 'Visto l’ultima volta', 'Visto por último', '上次在线'],
+  'fleet.panel.answersSlowly': ['Answers slowly, seen {when}.', 'Responde despacio; vista {when}.', 'Antwortet langsam, zuletzt gesehen {when}.', 'Répond lentement, vue {when}.', 'Risponde lentamente, vista {when}.', 'Responde devagar, vista {when}.', '响应较慢，上次看到是{when}。'],
   'fleet.panel.size': ['Size', 'Tamaño', 'Größe', 'Taille', 'Dimensione', 'Tamanho', '大小'],
   'fleet.panel.region': ['Region', 'Región', 'Region', 'Région', 'Regione', 'Região', '区域'],
   'fleet.panel.power': ['Power', 'Encendido', 'Strom', 'Alimentation', 'Accensione', 'Energia', '电源'],

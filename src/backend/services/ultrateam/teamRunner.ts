@@ -13,8 +13,9 @@ import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { readUltrateamSummaryView, ultrateamFleetSummary } from './teamFleetSummary';
 import {
-  ULTRATEAM_GOAL_TASK, createUltrateamRecord, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
+  ULTRATEAM_GOAL_TASK, createUltrateamRecord, listUltrateams, loadUltrateam, mutateUltrateam, saveUltrateamFleetSummary, ultrateamBoardPath, ultrateamDirectory,
   type UltrateamMemberRecord, type UltrateamRecord, type UltrateamReplaceReason,
 } from './teamStore';
 
@@ -461,12 +462,24 @@ async function readResult(team: FactoryTeam): Promise<string> {
   return parts.filter(Boolean).join('\n\n');
 }
 
+async function saveEndedFleetSummary(record: UltrateamRecord, team?: FactoryTeam): Promise<UltrateamRecord> {
+  try {
+    const read = (board: FactoryTeam) => readUltrateamSummaryView(record, board, busyUltrateamMembers(record.teamId));
+    const view = team ? await read(team) : await withUltrateamBoard(record.teamId, read);
+    return await saveUltrateamFleetSummary(record.teamId, ultrateamFleetSummary(view)) ?? record;
+  } catch (error) {
+    log.warn('An ended team summary could not be saved; the Fleet map will try again', { teamId: record.teamId, error });
+    return record;
+  }
+}
+
 async function finish(live: LiveTeam): Promise<void> {
   live.finishing ??= (async () => {
     const result = await readResult(live.team).catch((error) => { log.warn('Could not read the team\'s accepted work', { teamId: live.teamId, error }); return ''; });
-    const record = await mutateUltrateam(live.teamId, (current) => current.status === 'finished' ? undefined
+    let record = await mutateUltrateam(live.teamId, (current) => current.status === 'finished' ? undefined
       : { ...current, status: 'finished', finishedAt: Date.now(), result });
     if (!record) return;
+    record = await saveEndedFleetSummary(record, live.team);
     const lead = record.members.find((member) => member.role === 'lead')!;
     await deliverTeamMessageToChat(record, {
       id: `ultrateam-result-${record.teamId}`,
@@ -676,7 +689,8 @@ export async function stopUltrateamMember(teamId: string, name: string): Promise
 
 export async function stopUltrateam(teamId: string): Promise<UltrateamRecord | null> {
   const live = liveTeam(teamId);
-  const record = await mutateUltrateam(teamId, (current) => ['finished', 'stopped'].includes(current.status) ? undefined : { ...current, status: 'stopped', finishedAt: Date.now() });
+  let record = await mutateUltrateam(teamId, (current) => ['finished', 'stopped'].includes(current.status) ? undefined : { ...current, status: 'stopped', finishedAt: Date.now() });
+  if (record && !record.fleetSummary) record = await saveEndedFleetSummary(record, live?.team);
   if (live) {
     for (const member of record?.members ?? []) if (member.outside) await live.team.supervisor().call('factory_stop_worker', { agentId: member.name }).catch(() => undefined);
     stopLive(live);

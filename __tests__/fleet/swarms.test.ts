@@ -1,23 +1,33 @@
 /** @jest-environment node */
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { FactoryFleets } from '@/shared/types/factoryFleets';
+import type { FleetSwarmSummary } from '@/shared/types/fleet';
 
 jest.mock('@/utils/workspace', () => {
   const actual = jest.requireActual('@/utils/workspace');
   return { ...actual, listWorkspaces: async () => [{ name: 'default-workspace' }, { name: 'studio' }] };
 });
-const teamsByWorkspace: Record<string, Array<{ teamId: string; status: string; updatedAt: number; finishedAt?: number }>> = {};
+type TeamRecord = { teamId: string; status: string; updatedAt: number; finishedAt?: number; fleetSummary?: Omit<FleetSwarmSummary, 'machineId' | 'workspace' | 'updatedAt'> };
+const teamsByWorkspace: Record<string, TeamRecord[]> = {};
 const views = new Map<string, UltrateamView>();
+const mockViewUltrateam = jest.fn(async (record: { teamId: string }) => {
+  const teamView = views.get(record.teamId);
+  if (!teamView) throw new Error('board is busy');
+  return teamView;
+});
+const mockSaveUltrateamFleetSummary = jest.fn(async (teamId: string, summary: TeamRecord['fleetSummary']) => {
+  const { getCurrentWorkspace } = jest.requireActual('@/utils/workspace');
+  const record = (teamsByWorkspace[getCurrentWorkspace()] ?? []).find((candidate) => candidate.teamId === teamId);
+  if (record) record.fleetSummary = summary;
+  return record ?? null;
+});
 jest.mock('@/backend/services/ultrateam', () => ({
   listUltrateams: async () => {
     const { getCurrentWorkspace } = jest.requireActual('@/utils/workspace');
     return teamsByWorkspace[getCurrentWorkspace()] ?? [];
   },
-  viewUltrateam: async (record: { teamId: string }) => {
-    const view = views.get(record.teamId);
-    if (!view) throw new Error('board is busy');
-    return view;
-  },
+  saveUltrateamFleetSummary: (...args: unknown[]) => mockSaveUltrateamFleetSummary(...(args as [string, TeamRecord['fleetSummary']])),
+  viewUltrateam: (...args: unknown[]) => mockViewUltrateam(...(args as [{ teamId: string }])),
 }));
 let fleetsConfig: unknown = null;
 jest.mock('@/backend/services/factory/fleetsConfig', () => ({ resolveFleetsConfig: async () => fleetsConfig }));
@@ -52,7 +62,7 @@ function view(teamId: string, change: Partial<UltrateamView> = {}): UltrateamVie
 describe('the swarms this machine hosts, for the Fleet map (#1889)', () => {
   beforeEach(() => {
     for (const key of Object.keys(teamsByWorkspace)) delete teamsByWorkspace[key];
-    views.clear(); fleetsConfig = null; readFactoryFleets.mockReset();
+    views.clear(); fleetsConfig = null; readFactoryFleets.mockReset(); mockViewUltrateam.mockClear(); mockSaveUltrateamFleetSummary.mockClear();
   });
 
   it('lists the Ultrateams of every workspace with their members, machines and work, and leaves out teams that ended long ago', async () => {
@@ -77,6 +87,39 @@ describe('the swarms this machine hosts, for the Fleet map (#1889)', () => {
     });
     expect(swarms[1]).toMatchObject({ title: 'Write a guide', workspace: 'studio', status: 'paused', members: expect.arrayContaining([expect.objectContaining({ name: 'ana', state: 'paused' })]) });
     expect(swarms[0].workspace).toBeUndefined();
+  });
+
+  it('reads a running team without its messages or events', async () => {
+    const record = { teamId: 'team-live', status: 'working', updatedAt: NOW };
+    teamsByWorkspace['default-workspace'] = [record];
+    views.set('team-live', view('team-live'));
+    await listFleetSwarms({ machineId: 'desk-1', now: NOW });
+    expect(mockViewUltrateam).toHaveBeenCalledWith(record, { detail: 'summary' });
+  });
+
+  it('lists an ended team from its saved summary without opening its board', async () => {
+    teamsByWorkspace['default-workspace'] = [{
+      teamId: 'team-done', status: 'finished', updatedAt: NOW - 1000, finishedAt: NOW - 1000,
+      fleetSummary: {
+        swarmId: 'team-done', kind: 'ultrateam', title: 'Finished team', status: 'finished', conversationId: 'chat-team-done',
+        tasks: { open: 0, working: 0, review: 0, done: 2 },
+        members: [{ name: 'boss', role: 'lead', state: 'done' }],
+      },
+    }];
+    expect(await listFleetSwarms({ machineId: 'desk-1', now: NOW })).toEqual([expect.objectContaining({
+      swarmId: 'team-done', machineId: 'desk-1', title: 'Finished team', status: 'finished',
+    })]);
+    expect(mockViewUltrateam).not.toHaveBeenCalled();
+  });
+
+  it('reads and saves the summary once for a team that ended before summaries were saved', async () => {
+    teamsByWorkspace['default-workspace'] = [{ teamId: 'team-old-format', status: 'finished', updatedAt: NOW - 1000, finishedAt: NOW - 1000 }];
+    views.set('team-old-format', view('team-old-format', { status: 'finished' }));
+    await listFleetSwarms({ machineId: 'desk-1', now: NOW });
+    views.delete('team-old-format');
+    await listFleetSwarms({ machineId: 'desk-1', now: NOW + 1 });
+    expect(mockViewUltrateam).toHaveBeenCalledTimes(1);
+    expect(mockSaveUltrateamFleetSummary).toHaveBeenCalledWith('team-old-format', expect.objectContaining({ swarmId: 'team-old-format', status: 'finished' }));
   });
 
   it('adds the FACTORY fleets when a fleet server is set up, and names a fleet server it cannot read without hiding the teams', async () => {

@@ -415,6 +415,7 @@ export interface FleetMachineView {
   flujoVersion?: string;
   platform?: string;
   lastSeenAt?: string;
+  slowDescriptionAt?: string;
   scopesGranted: FleetScope[];
   scopesHeld: FleetScope[];
   managed?: Omit<FleetProviderMachineRef, 'resources'>;

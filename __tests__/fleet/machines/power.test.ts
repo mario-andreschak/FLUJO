@@ -8,8 +8,13 @@ const mockKeepAlive = jest.fn();
 const mockResume = jest.fn();
 const mockRenew = jest.fn();
 const mockRestore = jest.fn();
+const mockCheckAddress = jest.fn();
 
 jest.mock('@/backend/services/fleet/links', () => ({ listLinks: async () => mockLinks }));
+jest.mock('@/backend/services/fleet/routes', () => ({
+  checkAddress: (...args: unknown[]) => mockCheckAddress(...args),
+  routeViews: (record: FleetLinkRecord) => record.card.addresses.map((address) => ({ address })),
+}));
 jest.mock('@/backend/services/fleet/accounts', () => ({ openAccount: async (accountId: string) => ({ accountId, provider: 'runpod', secret: {} }) }));
 jest.mock('@/backend/services/fleet/providers', () => ({
   adapterFor: () => ({ status: (...args: unknown[]) => mockStatus(...args), keepAlive: (...args: unknown[]) => mockKeepAlive(...args) }),
@@ -58,6 +63,7 @@ beforeEach(() => {
   mockResume.mockReset().mockResolvedValue(true);
   mockRenew.mockReset().mockResolvedValue(true);
   mockRestore.mockReset().mockResolvedValue(false);
+  mockCheckAddress.mockReset().mockResolvedValue({ state: 'failed' });
   mockStatus.mockResolvedValue({ state: 'online' });
   mockMachineAction.mockResolvedValue({ state: 'sleeping' });
 });
@@ -132,6 +138,21 @@ test('a machine that does not answer for three sweeps while it is billed is put 
   powerEntry('silent').state = undefined;
   await sweepFleetPower();
   expect(mockMachineAction).toHaveBeenCalledWith('silent', { action: 'sleep' });
+});
+
+test('a slow description does not put a machine to sleep while its card still answers', async () => {
+  mockLinks.push(link('slow-card', { url: 'https://slow-card.example' }));
+  idleFor('slow-card', 45);
+  mockFleetJson.mockRejectedValue(new Error('PEER_TIMEOUT'));
+  mockCheckAddress.mockResolvedValue({ state: 'verified' });
+  await sweepFleetPower();
+  powerEntry('slow-card').state = undefined;
+  await sweepFleetPower();
+  powerEntry('slow-card').state = undefined;
+  await sweepFleetPower();
+  expect(mockCheckAddress).toHaveBeenCalledWith(mockLinks[0], 'https://slow-card.example', expect.any(Function));
+  expect(powerEntry('slow-card').unreachable).toBe(0);
+  expect(mockMachineAction).not.toHaveBeenCalled();
 });
 
 test('always-on machines are never put to sleep; always-on Modal sandboxes are renewed before 24 hours', async () => {
