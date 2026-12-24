@@ -407,7 +407,6 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     content: (
       <ModelCard
         model={model}
-        selectable
         selectionMode={isConsultMode ? 'multiple' : 'single'}
         selected={
           isConsultMode

@@ -110,8 +110,7 @@ a flow. FLUJO looks the name up the same way every time:
 
 Upper and lower case do not matter. The model's `id` is not used here. Two
 models may have the same display name; the second one is called with `-2` at the
-end (`model-Video Reviewer-2`). AI Setup shows that name on its card and
-`GET /v1/models` lists it. Agents with equal names work the same way
+end (`model-Video Reviewer-2`). `GET /v1/models` lists that name. Agents with equal names work the same way
 (`flow-<name>-2`). A name stays with its model or agent until that one is
 renamed. When a
 technical name belongs to more than one model, the call fails with

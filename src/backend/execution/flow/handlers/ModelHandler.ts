@@ -35,6 +35,7 @@ import { modelService } from '@/backend/services/model';
 import type { ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { loadCallModel, loadCallModelFacts } from './callModel';
+import { leftToStandIn, mayLeaveToStandIn, tellAboutRetry } from './providerRecovery';
 import { resolveEffectiveMaxTurns } from './maxTurns';
 import { internalOutputCap, resolveOutputCap } from './maxTokens';
 import {
@@ -411,6 +412,7 @@ export class ModelHandler {
       executionExtensionContext: input.executionExtensionContext,
       authorizePersonaCoreMcp: input.executionAuthority?.authorizePersonaCoreMcp,
       onModelRouted: input.onModelRouted,
+      leaveToStandIn: input.leaveToStandIn,
       beforeModelDispatch: input.beforeModelDispatch ?? (() => assertFlowExecutionCurrent(durableContext)),
       durableContext,
       flushTranscriptProjection: flushLiveProjection,
@@ -1058,7 +1060,7 @@ export class ModelHandler {
               runResourceMarkers: opts?.runResourceMarkers, toolResults: opts?.toolResults,
               sessionResume: nativeToolPort ? false : opts?.sessionResume,
               systemPromptPolicy: opts?.systemPromptPolicy,
-              onSessionEvent: opts?.onSessionEvent,
+              onSessionEvent: opts?.onSessionEvent, keepTrying: !mayLeaveToStandIn(opts),
               // Derived from the tool-block hash, or from the conversation for a
               // no-tool history-first wire, so requests sharing the reusable
               // prefix route to one prompt-cache shard (see derivePromptCacheKey).
@@ -1234,7 +1236,7 @@ export class ModelHandler {
               error: createModelError(
                 'api_error',
                 choice.finish_reason === 'length'
-                  ? 'The model reached its length limit before it wrote any answer. Raise "Max output tokens" or lower the "Thinking level" in the model settings, then retry.'
+                  ? 'The model reached its length limit before it wrote any answer. Raise "Longest answer" or lower "How hard it thinks" in its settings on the page "AI models", then retry.'
                   : `Model ended the response (finish_reason "${choice.finish_reason}") with an empty message, no media and no tool calls.`,
                 modelId,
                 undefined,
@@ -1349,6 +1351,8 @@ export class ModelHandler {
           // An outer rate-limit replay must not restart that decision (including
           // a disabled trigger or steering/approval activity observed inside it).
           if (model.fallbackPolicy) return attemptResult;
+          const left = leftToStandIn(model, opts, attemptResult.error);
+          if (left) return left;
           if (['codex-cli', 'antigravity-cli', 'fleet', 'a2a'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
           if (!plan) return attemptResult;
@@ -1364,22 +1368,7 @@ export class ModelHandler {
             code: plan.code,
           });
 
-          try {
-            opts?.onRecoveryRetry?.({
-              attempt: nextAttempt,
-              waitingSince: retryWaitingSince,
-              retryAt: plan.retryAt,
-              failure: {
-                category: plan.reason === 'session_limit' ? 'rate_limit' : 'provider_failure',
-                message: attemptResult.error.message,
-                code: plan.code,
-                status: plan.status,
-                retryable: true,
-              },
-            });
-          } catch (error) {
-            log.warn('recovery:retry observer failed; continuing with the wait', { error });
-          }
+          tellAboutRetry(opts, plan, attemptResult.error, { attempt: nextAttempt, waitingSince: retryWaitingSince });
 
           const waited = await waitForRetryWindow(plan.delayMs, {
             signal: abortController.signal,

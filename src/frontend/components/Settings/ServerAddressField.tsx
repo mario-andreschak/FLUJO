@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { TextField } from '@mui/material';
+import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isSetByAdministrator, type LiveAddressName } from '@/shared/runtimeEnvironment';
 
@@ -59,23 +59,21 @@ export default function ServerAddressField({ name, label, help, placeholder, onS
     }
   };
 
-  const helperText = setByAdministrator ? t('settings.setByAdministrator')
-    : note ? t(`settings.address.${note}`) : help;
+  const said = note ? t(`settings.address.${note}`) : undefined;
+  const hasProblem = note !== null && note !== 'saved';
 
   return (
-    <TextField
-      fullWidth
-      size="small"
+    <Field
       label={label}
       placeholder={placeholder}
       value={value}
       disabled={setByAdministrator}
-      error={note !== null && note !== 'saved'}
-      helperText={helperText}
+      error={hasProblem ? said : undefined}
+      help={setByAdministrator ? t('settings.setByAdministrator') : hasProblem ? help : said ?? help}
       onChange={event => { setValue(event.target.value); setNote(null); }}
       onBlur={() => void save()}
       onKeyDown={event => { if (event.key === 'Enter') void save(); }}
-      slotProps={{ inputLabel: { shrink: true }, htmlInput: { inputMode: 'url', spellCheck: false } }}
+      slotProps={{ htmlInput: { inputMode: 'url', spellCheck: false } }}
     />
   );
 }

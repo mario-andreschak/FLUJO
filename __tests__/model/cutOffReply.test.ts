@@ -88,7 +88,7 @@ it('explains in plain words when the limit left no answer at all', async () => {
   createCompletionMock.mockResolvedValue(completion('', 'length'));
   const result = await callModel('nothing-written');
   expect(result.success).toBe(false);
-  expect(!result.success && result.error.message).toMatch(/reached its length limit before it wrote any answer.*Max output tokens/);
+  expect(!result.success && result.error.message).toMatch(/reached its length limit before it wrote any answer.*Longest answer/);
 });
 
 it('never sends the notice to a model', () => {

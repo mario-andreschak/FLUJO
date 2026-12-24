@@ -40,7 +40,6 @@ const ModelBinding: React.FC<ModelBindingProps> = ({
   const renderModelCard = (model: Model) => (
     <ModelCard
       model={model}
-      selectable
       selected={selectedModelId === model.id}
       onSelect={handleModelSelect}
     />

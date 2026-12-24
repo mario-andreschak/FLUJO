@@ -125,7 +125,7 @@ invocation. Invoke a real provider only within its owner's allocated authority.
 ## Genuine model, UI-created agent, approval/debugger and reuse
 
 Security provisions the authorized model/profile outside these scripts. The AI
-operator uses **AI Setup / Connect AI** to configure and actually test an answer,
+operator uses **AI models / Add an AI** to configure and actually test an answer,
 then the first-use guide to connect/test/save/reload/inspect the intended MCP
 server. Record setup errors and prerequisites. Save an Simple agent through the
 UI with that tested model and the selected tool; an API-seeded flow is a separate
