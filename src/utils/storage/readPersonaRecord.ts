@@ -1,6 +1,7 @@
 import { promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { PlainFileReadError, readPlainFile } from '../readPlainFile';
+import { canonicalRealpath } from '../realpath';
 
 type Parent = { filename: string; stats: BigIntStats; canonical: string };
 export type PersonaRecordText = { content: string; mtimeMs: number; sizeBytes: number };
@@ -38,7 +39,7 @@ async function parentsFor(root: string, filename: string): Promise<Parent[] | nu
     // Keep admission parent-by-parent. Only the two observations of this
     // same named parent overlap, and both drain before admitting its child.
     const [statsResult, canonicalResult] = await Promise.allSettled([
-      statOrNull(directory), fs.realpath(directory),
+      statOrNull(directory), canonicalRealpath(directory),
     ]);
     if (statsResult.status === 'rejected') throw statsResult.reason;
     const stats = statsResult.value;
@@ -56,7 +57,7 @@ async function verifyParents(parents: Parent[]) {
   // metadata together, then retain root-first refusal and every identity check.
   const observations = await Promise.allSettled(parents.flatMap(parent => [
     fs.lstat(parent.filename, { bigint: true }),
-    fs.realpath(parent.filename),
+    canonicalRealpath(parent.filename),
   ]));
   for (const [index, parent] of parents.entries()) {
     const currentResult = observations[index * 2] as PromiseSettledResult<BigIntStats>;

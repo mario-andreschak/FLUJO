@@ -17,6 +17,7 @@ import { trustedHostMcpPolicySchema } from './trustedHostMcp';
 import { consentDiagnosticStage, BundledConsentDiagnostic, type ConsentDiagnosticStage } from './bundledConsentDiagnostic';
 import { BUNDLED_FLUJO_WORKLOAD_PURPOSE, computeBundledFlujoWorkloadInventory } from '../mcp/bundledFlujoWorkloadInventory';
 import { withPrivateApprovalLedgerLock } from './privateApprovalLedgerLock';
+import { canonicalRealpath, realpath } from '@/utils/realpath';
 import { createOwnedPrivateApprovalStage } from './ownedPrivateApprovalStage';
 import { fingerprintTrustedHostExecutableAsync, fingerprintTrustedHostSourceAsync, readPrivateApprovalAsync, readPrivateApprovalPairAsync,
   trustedHostApprovalsSchema, trustedHostEnvironment, trustedHostMcpPreviewDigestAsync,
@@ -37,12 +38,16 @@ async function initializePrivateLedger(filename: string, request: Request, autho
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   const resolved = path.resolve(filename), parent = path.dirname(resolved);
   const dataRoots = [path.resolve(getDataDir())];
-  try { dataRoots.push(await fs.promises.realpath(dataRoots[0])); }
+  try { dataRoots.push(await canonicalRealpath(dataRoots[0])); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  if (dataRoots.some(root => { const relative = path.relative(root, resolved); return !relative || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)); })) throw new Error('Approval authority must be outside workspace data.');
+  const assertOutsideData = (candidate: string) => {
+    if (dataRoots.some(root => { const relative = path.relative(root, candidate); return !relative || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)); })) throw new Error('Approval authority must be outside workspace data.');
+  };
+  assertOutsideData(resolved);
   const canonical = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value;
   await consentDiagnosticStage('APPROVAL_SEED_PARENT', async () => {
-    if (canonical(await fs.promises.realpath(parent)) !== canonical(parent)) throw new Error('Approval parent must be canonical.');
+    if (canonical(await realpath(parent)) !== canonical(parent)) throw new Error('Approval parent must be canonical.');
+    assertOutsideData(path.join(await canonicalRealpath(parent), path.basename(resolved)));
   });
   const owner = await consentDiagnosticStage('APPROVAL_SEED_OWNER', async () => {
     let ownerPhase: 'read' | 'schema' = 'read';
