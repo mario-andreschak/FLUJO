@@ -45,6 +45,40 @@ The **Waves** page's **FACTORY** view lists every chat team of the workspace,
 live, with a link back to its chat. It shows FACTORY's cloud swarm fleets the same
 way (see [FACTORY in the Wave Observatory](./factory-wave-observatory.md)).
 
+## Tests
+
+The lead can give a task its own tests: a command that must pass, for example
+`node --test slugify.test.mjs`. You do nothing for this:
+
+1. The builder hands in its files, the tests too.
+2. The reviewer accepts them.
+3. FLUJO runs the tests on a fresh copy of exactly the handed-in files.
+4. When they pass, the task is accepted. When one fails or takes too long, the task
+   goes back to its builder, who gets the output.
+
+The **Board** tab shows where a task's tests stand: *Tests are waiting*, *running*,
+*passed* or *failed*.
+
+Tests are commands an AI chose, and they run with FLUJO's rights on your computer.
+So FLUJO asks you in the team's chat first (*Tests need your OK in the chat*) when
+
+- the chat's **Require tool approvals** is on, or
+- the chat's agent cannot run commands itself.
+
+If you say no, the task waits and the lead hears why. FLUJO asks again when you
+pause and resume the team.
+
+Tests go on after FLUJO restarts. A run that ends without a result (FLUJO was closed,
+the computer went to sleep) is started again by itself.
+
+## What the members can work with
+
+Members use the apps of the chat's agent, or fewer. A team that is started without a
+chat (from another machine or through the API) gets a chat with the tools of the
+built-in FLUJO agent: a shell, files, a browser and FLUJO itself. Members that run on
+another machine work with the job board only; FLUJO runs their tests on the machine
+the team belongs to.
+
 ## How it ends
 
 When the reviewer has accepted the whole job, the lead's answer comes back into the
@@ -72,5 +106,9 @@ The agent then names the program and the folder for that member.
 - `GET /api/ultrateam?conversationId=<id>` returns a chat's teams as the card shows
   them; `PATCH /api/ultrateam/<teamId>` with `{"action": "pause" | "resume" | "stop"}`
   or `{"action": "stop-member", "member": "<name>"}` changes one.
+- Tests are FACTORY gates. `teamGates.ts` runs them as the board's supervisor, one at a
+  time per team, for every task in `verification`. The lead must write
+  `scope: "development"` and a `timeoutMs`; a task without them is refused with what to
+  write instead.
 - The board lives in the workspace's data folder under `ultrateam/<teamId>/`.
 - `npm run journey:team` checks it end to end with free local stand-in AIs.

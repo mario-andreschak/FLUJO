@@ -44,7 +44,8 @@ function teamView(change: Partial<UltrateamView> = {}): UltrateamView {
     ],
     tasks: [
       { taskId: 'part-1', title: 'Write part one', assignee: 'ana', reviewer: 'rita', status: 'running', column: 'doing', problem: 'Explain the setup.', acceptance: 'Readers can follow it.', checklistItems: [{ content: 'Draft', status: 'completed' }] },
-      { taskId: 'part-2', title: 'Write part two', assignee: 'bea', reviewer: 'rita', status: 'accepted', column: 'done' },
+      { taskId: 'part-2', title: 'Write part two', assignee: 'bea', reviewer: 'rita', status: 'accepted', column: 'done', tests: 'passed' },
+      { taskId: 'part-3', title: 'Write part three', assignee: 'bea', reviewer: 'rita', status: 'verification', column: 'review', tests: 'running' },
     ],
     messages: [],
     ...change,
@@ -118,6 +119,8 @@ describe('the team view', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Board' }));
     expect(await screen.findByText('Write part one')).toBeTruthy();
     expect(screen.getByText('Write part two')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Tests are running')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Accepted' })).getByText('Tests passed')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Messages' }));
     expect(await screen.findByText('Part one is ready for review.')).toBeTruthy();
     // A message to everyone is shown once, though the board keeps one row per recipient.

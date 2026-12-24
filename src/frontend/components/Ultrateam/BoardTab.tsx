@@ -15,6 +15,15 @@ const COLUMNS: Array<{ id: UltrateamViewTask['column']; label: TranslationKey }>
   { id: 'done', label: 'ultrateam.column.done' },
 ];
 
+const TESTS: Record<NonNullable<UltrateamViewTask['tests']>, { label: TranslationKey; color: 'default' | 'info' | 'success' | 'warning' | 'error' }> = {
+  waiting: { label: 'ultrateam.tests.waiting', color: 'default' },
+  asking: { label: 'ultrateam.tests.asking', color: 'warning' },
+  declined: { label: 'ultrateam.tests.declined', color: 'warning' },
+  running: { label: 'ultrateam.tests.running', color: 'info' },
+  passed: { label: 'ultrateam.tests.passed', color: 'success' },
+  failed: { label: 'ultrateam.tests.failed', color: 'error' },
+};
+
 const CHECK_MARK: Record<NonNullable<UltrateamViewTask['checklistItems']>[number]['status'], string> = {
   pending: '○', in_progress: '◐', done: '●', cancelled: '–',
 };
@@ -85,6 +94,7 @@ export const BoardTab: React.FC<{ team: UltrateamView }> = ({ team }) => {
                       {task.round && task.round > 1 ? <Chip size="small" variant="outlined" label={t('ultrateam.task.round', { count: task.round })} /> : null}
                       {task.checklist ? <Chip size="small" variant="outlined" label={task.checklist} /> : null}
                       {task.column === 'review' && <Chip size="small" variant="outlined" label={t('ultrateam.task.reviewer', { name: task.reviewer })} />}
+                      {task.tests && <Chip size="small" variant="outlined" color={TESTS[task.tests].color} label={t(TESTS[task.tests].label)} />}
                     </Stack>
                   </Box>
                   <Collapse in={open} unmountOnExit><TaskDetails task={task} /></Collapse>

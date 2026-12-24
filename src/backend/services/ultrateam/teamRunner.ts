@@ -12,6 +12,7 @@ import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './
 import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
+import { TeamGates, unusableHandIn, unusableTests, type GatedTask } from './teamGates';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import {
   ULTRATEAM_GOAL_TASK, createUltrateamRecord, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
@@ -75,6 +76,8 @@ interface LiveTeam {
   release: Array<() => void>;
   recent: TeamEvent[];
   resume: { promise: Promise<void>; open: () => void };
+  /** Runs the tests the lead declared for a task, once the reviewer accepted it. */
+  gates: TeamGates;
   finishing?: Promise<void>;
   /** The linked machine that started the team; every member's turn is its work (none: this machine's own). */
   startedByMachine?: string;
@@ -124,9 +127,12 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 /**
  * One board tool call of a member, here or through the relay of a member on another machine. Members who left the
  * team get no new work (#1894): `factory_assign` to one is refused in plain words, and `factory_status` shows its
- * seat as retired, so the lead does not mistake it for a builder that can take work.
+ * seat as retired, so the lead does not mistake it for a builder that can take work. A task whose tests could never
+ * run is refused with what to write instead (#1965).
  */
 export async function callMemberBoardTool(teamId: string, handle: Pick<FactoryTeamMember, 'call'>, toolName: string, args: Record<string, unknown>): Promise<unknown> {
+  const unusable = unusableTests(toolName, args) ?? await unusableHandIn(handle, toolName, args);
+  if (unusable) throw new Error(unusable);
   if (toolName !== 'factory_assign' && toolName !== 'factory_status') return handle.call(toolName, args);
   const retired = new Set((await loadUltrateam(teamId))?.members.filter((member) => member.retired).map((member) => member.name) ?? []);
   if (toolName === 'factory_assign' && typeof args.assignee === 'string' && retired.has(args.assignee)) {
@@ -176,7 +182,7 @@ const TAKEOVER_REASON: Record<UltrateamReplaceReason, string> = {
 
 function firstPrompt(record: UltrateamRecord, member: UltrateamMemberRecord, handle: FactoryTeamMember, actions: BoardAction[]): string {
   const role = member.role === 'lead'
-    ? 'You lead this team. Claim the team\'s job, split it into one task per builder with factory_assign (parentTask set to the job), then end your turn. Once every piece is accepted you are woken with "integrate": put the pieces together and hand in the whole job with factory_submit_workspace. Your hand-in is what the person gets, so its summary and files are the final answer. Answer your team\'s questions with factory_message. Builders can join or leave while the team works: factory_status shows who is on the team now.'
+    ? 'You lead this team. Claim the team\'s job, split it into one task per builder with factory_assign (parentTask set to the job), then end your turn. Once every piece is accepted you are woken with "integrate": put the pieces together and hand in the whole job with factory_submit_workspace. Your hand-in is what the person gets, so its summary and files are the final answer. Answer your team\'s questions with factory_message. When a command can check a piece, declare it as a gate with scope "development" and a timeoutMs: FLUJO runs the tests you declare by itself after the review, on a fresh copy of the handed-in files only, and a failed test sends the piece back to its builder. So say in the task which files to hand in, its tests too. Builders can join or leave while the team works: factory_status shows who is on the team now.'
     : undefined;
   const former = member.formerOccupants?.at(-1);
   return [
@@ -485,6 +491,8 @@ function onBatch(live: LiveTeam, batch: TeamBatch): void {
   live.recent.push(...batch.events);
   if (live.recent.length > RECENT_EVENTS) live.recent.splice(0, live.recent.length - RECENT_EVENTS);
   for (const event of batch.events) {
+    if (event.topic === 'review' && event.type === 'review_recorded') live.gates.look();
+    if (event.topic === 'team' && event.type === 'resumed') live.gates.lookAgain();
     if (event.topic === 'review' && event.type === 'candidate_accepted' && event.taskId === ULTRATEAM_GOAL_TASK) void bindToCurrentWorkspace(() => finish(live))();
     if (event.topic === 'message' && event.type === 'message_sent' && event.to === 'root') void bindToCurrentWorkspace(() => forwardToChat(live, event))();
   }
@@ -514,6 +522,7 @@ async function letTeamEnd(live: LiveTeam): Promise<void> {
 }
 
 function stopLive(live: LiveTeam): void {
+  live.gates.stop();
   for (const controller of live.loops.values()) controller.abort();
   live.loops.clear();
   for (const name of [...live.toolSets.keys()]) releaseMemberToolSet(live, name);
@@ -530,6 +539,7 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
     const team = new FactoryTeam(ultrateamBoardPath(record.teamId), { cwd: path.join(ultrateamDirectory(record.teamId), 'work') });
     live = {
       teamId: record.teamId, team, loops: new Map(), ended: new Map(), busy: new Map(), toldAboutRetired: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate(),
+      gates: new TeamGates(record.teamId, team, () => pauseUltrateam(record.teamId, 'chat-stopped')),
       startedByMachine: record.startedByMachine,
     };
     liveTeams().set(liveKey(record.teamId), live);
@@ -553,6 +563,7 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
     for (const member of current.members) startLoop(live, member);
     await startOutsideMembers(live, current);
     await tellLeadAboutRetiredWork(live, current);
+    live.gates.look();
   }
 }
 
@@ -709,6 +720,11 @@ export function busyUltrateamMembers(teamId: string): Set<string> {
 /** The machine a member's running turn runs on (undefined: no turn runs, or it runs on this machine). */
 export function runningTurnMachine(teamId: string, name: string): string | undefined {
   return liveTeam(teamId)?.busy.get(name)?.machineId;
+}
+
+/** What happens right now with the tests of a task that waits for them ("waiting" while the team does not run here). */
+export function runningTestsState(teamId: string, task: GatedTask): ReturnType<TeamGates['stateOf']> {
+  return liveTeam(teamId)?.gates.stateOf(task) ?? 'waiting';
 }
 
 /** Runs `read` on a team's board: the live one, or one opened just for this and closed after. */

@@ -1,6 +1,7 @@
 import type { TeamEvent } from 'flujo-factory/team';
 import type { UltrateamView, UltrateamViewMember, UltrateamViewTask } from '@/shared/types/ultrateam';
-import { busyUltrateamMembers, recentUltrateamEvents, withUltrateamBoard } from './teamRunner';
+import { busyUltrateamMembers, recentUltrateamEvents, runningTestsState, withUltrateamBoard } from './teamRunner';
+import type { GatedTask } from './teamGates';
 import { ULTRATEAM_GOAL_TASK, type UltrateamRecord } from './teamStore';
 
 /**
@@ -17,7 +18,7 @@ const COLUMN: Record<string, UltrateamViewTask['column']> = {
 };
 const MESSAGES_SHOWN = 50;
 
-interface BoardTask {
+interface BoardTask extends Pick<GatedTask, 'gates' | 'verifications'> {
   taskId: string; problem: string; acceptance?: string; assignee: string; reviewerId: string; status: string; parentTask?: string | null;
   candidate?: { id: string; round?: number } | null;
   checklist?: { summary: string; items?: Array<{ content: string; status: NonNullable<UltrateamViewTask['checklistItems']>[number]['status'] }> };
@@ -25,6 +26,15 @@ interface BoardTask {
 }
 
 const NOTE_CHARACTERS = 2_000;
+
+/** Where a task's tests stand for its current hand-in; undefined without tests, or while they are not due yet. */
+function testsOf(teamId: string, task: BoardTask): UltrateamViewTask['tests'] {
+  const results = task.verifications ?? [];
+  if (!task.gates?.length || !task.candidate) return undefined;
+  if (results.some((result) => result.outcome !== 'passed')) return 'failed';
+  if (results.length >= task.gates.length) return 'passed';
+  return task.status === 'verification' ? runningTestsState(teamId, task) : undefined;
+}
 
 export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamView> {
   const busy = busyUltrateamMembers(record.teamId);
@@ -63,6 +73,7 @@ export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamV
       taskId: task.taskId, title: String(task.problem ?? '').split('\n')[0].slice(0, 200), assignee: task.assignee, reviewer: task.reviewerId,
       status: task.status, column: COLUMN[task.status] ?? 'todo', ...(task.parentTask ? { parentTask: task.parentTask } : {}),
       ...(task.checklist ? { checklist: task.checklist.summary } : {}), ...(task.candidate?.round ? { round: task.candidate.round } : {}),
+      tests: testsOf(record.teamId, task),
       ...(task.problem ? { problem: String(task.problem).slice(0, NOTE_CHARACTERS) } : {}),
       ...(task.acceptance ? { acceptance: String(task.acceptance).slice(0, NOTE_CHARACTERS) } : {}),
       ...(task.checklist?.items?.length ? { checklistItems: task.checklist.items.map((item) => ({ content: item.content, status: item.status })) } : {}),

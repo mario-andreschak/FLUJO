@@ -53,6 +53,8 @@ export interface UltrateamViewTask {
   /** "3 of 5 done" */
   checklist?: string;
   round?: number;
+  /** The task's own tests on the current hand-in: FLUJO runs them once the reviewer accepted it. */
+  tests?: 'waiting' | 'asking' | 'declined' | 'running' | 'passed' | 'failed';
   /** The whole task as the board has it, for the task's details. */
   problem?: string;
   acceptance?: string;

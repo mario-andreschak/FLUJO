@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { FactoryTeam } from 'flujo-factory/team';
 import { ANSWER, FINAL_PREFIX, QUESTION, TEAM, planTeamCompletion } from './team-brain.mjs';
 
-/** Runs every member's turns the way FLUJO's team runner does: a member with something to do takes a turn. */
+/** Runs every member's turns the way FLUJO's team runner does: a member with something to do takes a turn, and accepted work is tested. */
 async function play(team) {
   const conversations = new Map();
   const tools = (member) => member.tools.map((tool) => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } }));
@@ -34,12 +34,17 @@ async function play(team) {
       }
       conversations.set(name, messages);
     }
+    const { tasks } = await team.supervisor().call('factory_workflow', { action: 'list' });
+    for (const task of tasks.filter((candidate) => candidate.status === 'verification')) {
+      moved = true;
+      await team.supervisor().call('factory_verification', { action: 'run', candidateId: task.candidate.id, gateId: task.gates[0].id });
+    }
     assert.ok(moved, 'someone must have something to do while the job is open');
   }
   assert.fail('the team did not finish in 50 rounds');
 }
 
-test('the stand-in team finishes on a real FACTORY board: part two is sent back once and the builders message each other', async (t) => {
+test('the stand-in team finishes on a real FACTORY board: part one fails its test once, part two is sent back once and the builders message each other', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'team-brain-'));
   const team = new FactoryTeam(join(dir, 'board.sqlite'));
   t.after(() => { team.close(); rmSync(dir, { recursive: true, force: true }); });
@@ -49,7 +54,7 @@ test('the stand-in team finishes on a real FACTORY board: part two is sent back 
   await team.supervisor().call('factory_assign', { taskId: 'goal', assignee: TEAM.lead, problem: 'Write a guide', acceptance: 'Two parts', verificationPolicy: { mode: 'review-only', reason: 'Judgment.' } });
   await play(team);
   const { tasks } = await team.supervisor().call('factory_workflow', { action: 'list' });
-  assert.deepEqual(tasks.map((task) => [task.taskId, task.status, task.candidate.round]), [['goal', 'accepted', 1], ['part-1', 'accepted', 1], ['part-2', 'accepted', 2]]);
+  assert.deepEqual(tasks.map((task) => [task.taskId, task.status, task.candidate.round]), [['goal', 'accepted', 1], ['part-1', 'accepted', 2], ['part-2', 'accepted', 2]]);
   // The feed reports the board's changes as they happen; wait until both messages are in.
   const both = () => seen.filter((event) => event.type === 'message_sent').length >= 2;
   for (let step = 0; step < 2000 && !both(); step += 1) await new Promise((resolve) => setImmediate(resolve));
