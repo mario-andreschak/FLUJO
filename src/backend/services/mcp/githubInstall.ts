@@ -23,6 +23,8 @@ export interface GithubInstallInput {
   installCommand?: string;
   buildCommand?: string;
   secretEnvNames?: string[];
+  /** Values the server cannot start without; one that is still open is asked for on its card. */
+  requiredValues?: string[];
   argTemplates?: McpArgTemplate[];
   disabled?: boolean;
   folder?: string;
@@ -407,6 +409,7 @@ export async function prepareGithubServerRuntime(input: GithubInstallInput): Pro
       args: applyArgumentTemplates(entry, input.argTemplates),
       rootPath: workingDirectory,
       env: persistedEnv,
+      ...(input.requiredValues?.length ? { requiredValues: input.requiredValues } : {}),
       disabled: input.disabled ?? false,
       folder: input.folder,
       source,

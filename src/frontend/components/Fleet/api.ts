@@ -16,7 +16,8 @@ export const FLEET_API = {
   machines: '/api/fleet/machines',
   machineAction: (machineId: string) => `/api/fleet/machines/${id(machineId)}/actions`,
   machineOpen: (machineId: string) => `/api/fleet/machines/${id(machineId)}/open`,
-  machineResources: (machineId: string) => `/api/fleet/machines/${id(machineId)}/resources`,
+  /** `wake: false` only looks again and leaves a machine that went to sleep alone. */
+  machineResources: (machineId: string, { wake }: { wake: boolean }) => `/api/fleet/machines/${id(machineId)}/resources${wake ? '' : '?wake=0'}`,
   machineUse: (machineId: string) => `/api/fleet/machines/${id(machineId)}/use`,
   machineCopy: (machineId: string) => `/api/fleet/machines/${id(machineId)}/copy`,
   /** What is kept in step on a machine: `GET` reads it, `PATCH FleetKeepInStepChange` changes it. */
