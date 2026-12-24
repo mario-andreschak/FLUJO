@@ -9,7 +9,7 @@ import QuietButton from './QuietButton';
 /** For what only makes sense beside the details, such as the look of the open row. */
 export const SIDE_BY_SIDE = '@container (min-width: 640px)';
 const ONE_AT_A_TIME = '@container not (min-width: 640px)';
-const BELOW_THE_BAR = '(var(--app-bar-height) + var(--active-subnav-height))';
+const BELOW_THE_BAR = '(var(--app-bar-height) + var(--active-subnav-height) + 12px)';
 
 export interface ListAndDetailsProps {
   list: React.ReactNode;
