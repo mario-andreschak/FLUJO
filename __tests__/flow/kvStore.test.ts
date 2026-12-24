@@ -86,7 +86,7 @@ describe('saves whatever an agent gives it', () => {
     await fs.writeFile(file, JSON.stringify(Array.from({ length: 5000 }, (_, index) => ({ ...saved, name: `k${index}` }))));
     _setKvStoreDirForTests(tmpDir);
 
-    await kvSet('many', 'one more', 'v');
+    await kvSet('many', 'one-more', 'v');
     expect(await listKv('many')).toHaveLength(5001);
   });
 });
