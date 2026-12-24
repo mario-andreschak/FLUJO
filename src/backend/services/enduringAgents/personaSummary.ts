@@ -4,8 +4,12 @@ import type {
   RoleVersion,
 } from '@/shared/types/enduringAgent';
 
+import { activityIdForMailbox } from './ids';
+import type { BasePersonaIndexEntry } from './indexing';
 import {
-  listPersonas,
+  getPersonaMailboxItem,
+  getRoleVersion,
+  listPersonaPage,
   listPersonaSummaryRecords,
 } from './store';
 
@@ -91,34 +95,34 @@ function boundedPageSize(value: number | undefined): number {
   return Math.min(value, MAX_PERSONA_SUMMARY_PAGE_SIZE);
 }
 
-function latestActivity(
-  activities: PersonaActivity[],
-): PersonaActivity | undefined {
-  const rank: Record<PersonaActivity['status'], number> = {
-    running: 0,
-    waiting: 1,
-    error: 2,
-    queued: 3,
-    completed: 4,
-    cancelled: 5,
-  };
-  return activities
-    .filter((activity) => (
-      activity.status === 'running'
-      || activity.status === 'waiting'
-      || activity.status === 'error'
-      || activity.status === 'queued'
-    ))
+type CurrentActivity = Pick<PersonaActivity, 'id' | 'kind' | 'status' | 'updatedAt'>;
+
+const CURRENT_STATUSES: readonly PersonaActivity['status'][] = ['running', 'waiting', 'error', 'queued'];
+
+function latestActivity(entries: BasePersonaIndexEntry[]): CurrentActivity | undefined {
+  const rank = (activity: BasePersonaIndexEntry) => CURRENT_STATUSES.indexOf(activity.status as PersonaActivity['status']);
+  return entries
+    .filter((activity) => rank(activity) >= 0)
     .sort((left, right) => (
-      rank[left.status] - rank[right.status]
+      rank(left) - rank(right)
       || right.updatedAt - left.updatedAt
       || left.id.localeCompare(right.id)
-    ))[0];
+    ))[0] as CurrentActivity | undefined;
+}
+
+/** What the current Activity is about, as its mailbox item says. The two were last saved close together. */
+async function summaryOf(activity: CurrentActivity, personaId: string, mail: BasePersonaIndexEntry[]): Promise<string | undefined> {
+  const distance = (entry: BasePersonaIndexEntry) => Math.abs(entry.updatedAt - activity.updatedAt);
+  const source = mail
+    .filter((entry) => entry.status !== 'queued')
+    .sort((left, right) => distance(left) - distance(right))
+    .find((entry) => activityIdForMailbox(entry.id) === activity.id);
+  return source ? (await getPersonaMailboxItem(personaId, source.id))?.summary : undefined;
 }
 
 function humanStatus(
   persona: Persona,
-  activity: PersonaActivity | undefined,
+  activity: CurrentActivity | undefined,
   hasQueuedWork: boolean,
 ): PersonaHumanStatus {
   if (persona.lifecycleState === 'disabled' || persona.lifecycleState === 'error') {
@@ -141,19 +145,15 @@ export async function listPersonaSummaries(
 ): Promise<PersonaSummaryPage> {
   const pageSize = boundedPageSize(options.pageSize);
   const after = options.cursor ? decodeCursor(options.cursor) : null;
-  const personas = await listPersonas();
-  const start = after === null
-    ? 0
-    // Store records use localeCompare; code-unit comparison can rewind a
-    // cursor when generated IDs contain both uppercase and lowercase letters.
-    : personas.findIndex((persona) => persona.id.localeCompare(after) > 0);
-  const pageStart = start < 0 ? personas.length : start;
-  const page = personas.slice(pageStart, pageStart + pageSize);
-  const hasMore = pageStart + page.length < personas.length;
-  const records = await listPersonaSummaryRecords(page.map(({ id }) => id));
-  const rolesById = new Map(records.roleVersions.map((role) => [role.id, role]));
+  const { personas: page, next } = await listPersonaPage(after, pageSize);
+  const roleIds = [...new Set(page.map((persona) => persona.roleVersionId))];
+  const [recordsByPersona, roles] = await Promise.all([
+    listPersonaSummaryRecords(page.map(({ id }) => id)),
+    Promise.all(roleIds.map(getRoleVersion)),
+  ]);
+  const rolesById = new Map(roleIds.map((id, index) => [id, roles[index]]));
 
-  const items = page.map((persona): PersonaSummary => {
+  const items = await Promise.all(page.map(async (persona): Promise<PersonaSummary> => {
     const role = rolesById.get(persona.roleVersionId);
     if (!role) {
       throw new Error(
@@ -161,18 +161,13 @@ export async function listPersonaSummaries(
         + `${JSON.stringify(persona.roleVersionId)}.`,
       );
     }
-    const activities = records.activities.filter((record) => record.personaId === persona.id);
-    const current = latestActivity(activities);
-    const mailboxItems = records.mailboxItems.filter((record) => record.personaId === persona.id);
-    const queuedCount = mailboxItems.filter((record) => record.status === 'queued').length;
+    const records = recordsByPersona.get(persona.id)!;
+    const current = latestActivity(records.activities);
+    const queuedCount = records.mailboxItems.filter((record) => record.status === 'queued').length;
     const openWorkCount = records.workItems.filter((record) => (
-      record.personaId === persona.id
-      && record.status !== 'completed'
-      && record.status !== 'cancelled'
+      record.status !== 'completed' && record.status !== 'cancelled'
     )).length;
-    const currentMailbox = current
-      ? mailboxItems.find((record) => record.claimedActivityId === current.id)
-      : undefined;
+    const currentSummary = current && await summaryOf(current, persona.id, records.mailboxItems);
 
     return {
       id: persona.id,
@@ -188,37 +183,26 @@ export async function listPersonaSummaries(
           activityId: current.id,
           kind: current.kind,
           status: current.status,
-          ...(currentMailbox?.summary ? { summary: currentMailbox.summary } : {}),
+          ...(currentSummary ? { summary: currentSummary } : {}),
         }
         : null,
       queuedCount,
       setupCounts: {
-        behaviors: records.behaviorBindings.filter(
-          (record) => record.personaId === persona.id,
-        ).length,
-        apps: records.appGrants.filter((record) => record.personaId === persona.id).length,
-        memories: records.memoryItems.filter((record) => (
-          record.personaId === persona.id && record.status !== 'forgotten'
-        )).length,
+        behaviors: records.behaviorBindings.length,
+        apps: records.appGrants.length,
+        memories: records.memoryItems.filter((record) => record.status !== 'forgotten').length,
       },
       capabilities: {
         talk: true,
         open: true,
         assign: true,
       },
-      updatedAt: Math.max(
-        persona.updatedAt,
-        current?.updatedAt ?? 0,
-        ...mailboxItems.map((record) => record.updatedAt),
+      updatedAt: records.mailboxItems.reduce(
+        (latest, record) => Math.max(latest, record.updatedAt),
+        Math.max(persona.updatedAt, current?.updatedAt ?? 0),
       ),
     };
-  });
+  }));
 
-  return {
-    items,
-    hasMore,
-    nextCursor: hasMore && page.length > 0
-      ? encodeCursor(page[page.length - 1].id)
-      : null,
-  };
+  return { items, hasMore: next !== null, nextCursor: next === null ? null : encodeCursor(next) };
 }

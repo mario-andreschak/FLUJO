@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { installChangeStream } from '../../helpers/changeStream';
 
 const mockLoad = jest.fn();
 let mockSavedView: string | undefined = 'playground';
@@ -45,7 +46,13 @@ import WavesManager from '@/frontend/components/Waves';
 import { AutomationMapHttpError } from '@/frontend/services/automationMap';
 
 describe('Waves full-page layout (#325)', () => {
+  let stream: ReturnType<typeof installChangeStream>;
+  const changeAutomation = () => act(async () => {
+    stream.changed('automations');
+    await jest.advanceTimersByTimeAsync(10_000);
+  });
   beforeEach(() => {
+    stream = installChangeStream();
     mockLoad.mockReset();
     mockPlaygroundCanvas.mockClear();
     mockSavedView = 'playground';
@@ -197,7 +204,7 @@ describe('Waves full-page layout (#325)', () => {
         timeline.scrollTop = 433;
       }
 
-      await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+      await changeAutomation();
       expect(mockLoad).toHaveBeenCalledTimes(2);
       expect(screen.getByRole('alert')).toHaveTextContent("Couldn't refresh. These details may be out of date.");
       expect(screen.getByTestId(view === 'day' ? 'waves-day-view' : 'waves-playground')).toBe(initialView);
@@ -227,19 +234,19 @@ describe('Waves full-page layout (#325)', () => {
     }
   });
 
-  it('lets a slow load finish without overlapping or discarding it at the next poll', async () => {
+  it('lets a slow load finish without overlapping or discarding it at the next change', async () => {
     jest.useFakeTimers();
     const slow = deferred<typeof emptyMap>();
     const latest = { ...emptyMap, paused: true, generatedAt: '2026-10-11T23:02:00.000Z' };
     mockLoad.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(latest);
     const rendered = render(<WavesManager />);
     try {
-      await act(async () => { await jest.advanceTimersByTimeAsync(45_000); });
+      await changeAutomation();
       expect(mockLoad).toHaveBeenCalledTimes(1);
       expect(screen.getByRole('status')).toBeInTheDocument();
       await act(async () => { slow.resolve(emptyMap); });
       expect(mockPlaygroundCanvas.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ data: emptyMap }));
-      await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+      await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
       expect(mockLoad).toHaveBeenCalledTimes(2);
       expect(mockPlaygroundCanvas.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({ data: latest }));
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -267,7 +274,7 @@ describe('Waves full-page layout (#325)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it.each(['initial', 'background'])('makes a timed-out %s load retryable without overlapping polls', async (kind) => {
+  it.each(['initial', 'background'])('makes a timed-out %s load retryable without overlapping loads', async (kind) => {
     jest.useFakeTimers();
     mockSavedView = 'day';
     if (kind === 'background') mockLoad.mockResolvedValueOnce(emptyMap);
@@ -278,7 +285,7 @@ describe('Waves full-page layout (#325)', () => {
     try {
       await act(async () => { await Promise.resolve(); });
       const calendar = kind === 'background' ? screen.getByTestId('waves-day-view') : null;
-      if (kind === 'background') await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+      if (kind === 'background') await changeAutomation();
       const beforeTimeout = kind === 'background' ? 2 : 1;
       await act(async () => { await jest.advanceTimersByTimeAsync(59_999); });
       expect(mockLoad).toHaveBeenCalledTimes(beforeTimeout);
@@ -312,7 +319,7 @@ describe('Waves full-page layout (#325)', () => {
       const chosenDate = selectedDay();
       const timeline = screen.getByRole('region', { hidden: true });
       timeline.scrollTop = 433;
-      await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+      await changeAutomation();
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
       expect(mockLoad).toHaveBeenCalledTimes(3);
       expect(screen.getByTestId('waves-day-view')).toBe(calendar);

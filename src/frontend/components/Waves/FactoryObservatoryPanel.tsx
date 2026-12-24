@@ -69,7 +69,9 @@ export default function FactoryObservatoryPanel() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  useInterval(() => { void refresh(); }, configured && !localOnly ? POLL_MS : null);
+  useInterval(() => {
+    if (document.visibilityState === 'visible') void refresh();
+  }, configured && !localOnly ? POLL_MS : null);
   const cells = useMemo(() => treeOrder(snapshot?.cells ?? []), [snapshot]);
   const taskCounts = useMemo(() => {
     const counts = new Map<string, number>();

@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import UsagePage from '@/frontend/components/usage/UsagePage';
 import { dayAfter } from '@/frontend/services/statistics';
+import { installChangeStream } from '../../../helpers/changeStream';
 import { answers, plan, renderAgain, renderAt, row, summary, TODAY, tokens, usage } from './usageFixtures';
 
 jest.mock('next/navigation', () => jest.requireActual('../../navigationOfTheWindow').navigationOfTheWindow());
@@ -119,7 +120,26 @@ it('shows 2,000 rows page by page', async () => {
   expect(asked.at(-1)!.searchParams.get('cursor')).toBe('after-999');
 }, 30_000);
 
+it('asks for the numbers again only after something was counted', async () => {
+  jest.useFakeTimers();
+  const stream = installChangeStream();
+  const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  try {
+    const asked = answers(() => usage());
+    open();
+    await passTime(100);
+    await stream.quiet(60 * 60_000, passTime);
+    expect(asked).toHaveLength(1);
+    stream.changed('usage');
+    await passTime(100);
+    expect(asked).toHaveLength(2);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('loses no row when one changes its place between two pages', async () => {
+  const stream = installChangeStream();
   let isLater = false;
   const line = (from: number) => ['Claude', 'GPT', 'Qwen', 'Llama'].slice(from, from + 2);
   const laterLine = (from: number) => ['Claude', 'Qwen', 'GPT', 'Llama'].slice(from, from + 2);
@@ -130,8 +150,8 @@ it('loses no row when one changes its place between two pages', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
   await waitFor(() => expect(names()).toEqual(['Claude', 'GPT', 'Qwen', 'Llama']));
   isLater = true;
-  fireEvent(document, new Event('visibilitychange'));
-  await waitFor(() => expect(names()).toEqual(['Claude', 'Qwen', 'GPT', 'Llama']));
+  stream.changed('usage');
+  await waitFor(() => expect(names()).toEqual(['Claude', 'Qwen', 'GPT', 'Llama']), { timeout: 15_000 });
 });
 
 it('returns to the row that led away, with all rows a person had opened', async () => {

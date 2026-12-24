@@ -5,6 +5,7 @@ import { getDataDir } from '@/utils/paths';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { copyChangingFile } from '@/utils/copyChangingFile';
 import { FleetError } from './errors';
+import { noteFleetWrite } from './store';
 
 /**
  * Small installation-wide fleet files (`<data>/fleet/<name>.json`) for the copy, login and relay parts.
@@ -46,6 +47,7 @@ export async function writeFleetState(name: string, value: unknown): Promise<voi
       if (error.code !== 'ENOENT') throw error;
     });
     await replaceFileWithRetry(temporary, file, { label: 'fleet-state-write' });
+    noteFleetWrite();
   } catch (error) {
     await fs.rm(temporary, { force: true });
     throw FleetError.of('INTERNAL', 'Fleet could not save its own settings file.', { detail: (error as Error).message });

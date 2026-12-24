@@ -219,6 +219,50 @@ describe('MeetingEventBus', () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
+  it('reads only the end of a long log for one new event, and nothing when there is none', async () => {
+    const meetingId = 'long-meeting';
+    const text = 'é'.repeat(400);
+    for (let round = 0; round < 40; round += 1) {
+      await appendMeetingEventBatch(meetingId, `round:${round}`, [created(`${text} ${round}a`), created(`${text} ${round}b`)]);
+    }
+    const whole = (await fs.stat(path.join(tempDir, `${meetingId}.jsonl`))).size;
+    let bytes = 0;
+    const open = fs.open.bind(fs);
+    const spy = jest.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      const file = await open(...args);
+      const read = file.read.bind(file) as (...values: unknown[]) => Promise<{ bytesRead: number }>;
+      file.read = (async (...values: unknown[]) => {
+        const answer = await read(...values);
+        bytes += answer.bytesRead;
+        return answer;
+      }) as unknown as typeof file.read;
+      return file;
+    });
+    try {
+      expect((await readMeetingEvents(meetingId, { fromSeq: 79 })).map((event) => event.seq)).toEqual([79]);
+      expect(await readMeetingEvents(meetingId, { fromSeq: 80 })).toEqual([]);
+      expect(bytes).toBeLessThan(whole / 20);
+      expect((await readMeetingEvents(meetingId, { fromSeq: 1 })).map((event) => event.seq))
+        .toEqual(Array.from({ length: 79 }, (_, index) => index + 1));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('finds every later event also when an older log is out of order or was replaced meanwhile', async () => {
+    const meetingId = 'odd-meeting';
+    const file = path.join(tempDir, `${meetingId}.jsonl`);
+    const line = (seq: number) => JSON.stringify({ ...created(`event-${seq}`, `e${seq}`), version: 1, meetingId, seq, timestamp: 1 });
+    await fs.writeFile(file, [0, 1, 5, 3, 4, 6].map(line).join('\n') + '\n');
+    const from = async (fromSeq: number) => (await readMeetingEvents(meetingId, { fromSeq })).map((event) => event.seq);
+    expect(await from(4)).toEqual([5, 4, 6]);
+    expect(await from(5)).toEqual([5, 6]);
+    expect(await from(6)).toEqual([6]);
+    await fs.writeFile(file, [0, 1, 2].map(line).join('\n') + '\n');
+    expect(await from(1)).toEqual([1, 2]);
+    expect((await appendMeetingEvent(meetingId, created('Next', 'next'))).event.seq).toBe(3);
+  });
+
   it('publishes only after persistence and does not republish idempotent retries', async () => {
     const bus = new MeetingEventBus();
     const received: string[] = [];

@@ -8,7 +8,9 @@ import {
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { FleetError, isFleetError, problemFrom } from './errors';
+import { lastingWords } from './lastingWords';
 import { listLinks } from './links';
 import { readFleetFile, updateFleetFile } from './machineFiles';
 import { adapterFor } from './providers';
@@ -273,6 +275,7 @@ export async function saveAccount(request: FleetAccountRequest): Promise<FleetPr
       : [...file.accounts, stored];
     return { value: { ...file, accounts }, result: viewOf(stored) };
   });
+  tellChangeEverywhere('fleet');
   return view;
 }
 
@@ -316,13 +319,17 @@ async function readAndStore(accountId: string): Promise<FleetProviderAccountView
   const { account, sealedSecret } = await openStored(accountId);
   const outcome = await runCheck(account);
   const now = new Date().toISOString();
-  return updateFleetFile(FILE, checkFile, emptyFile, (file) => {
+  let different = false;
+  const view = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
     const stored = file.accounts.find((candidate) => candidate.accountId === accountId);
     if (!stored) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here any more.');
     if (stored.sealedSecret !== sealedSecret) return { value: file, result: viewOf(stored) };
     const next = afterRead(stored, outcome, now);
+    different = lastingWords(viewOf(next)) !== lastingWords(viewOf(stored));
     return { value: { ...file, accounts: file.accounts.map((candidate) => (candidate.accountId === accountId ? next : candidate)) }, result: viewOf(next) };
   });
+  if (different) tellChangeEverywhere('fleet');
+  return view;
 }
 
 async function machinesUsing(accountId: string): Promise<string[]> {
@@ -346,6 +353,7 @@ export async function deleteAccount(accountId: string): Promise<void> {
     return accounts.length === file.accounts.length ? { value: file, result: false } : { value: { ...file, accounts }, result: true };
   });
   if (!removed) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here.');
+  tellChangeEverywhere('fleet');
 }
 
 // ---------- The local Modal login (offered for import, never sent to the browser) ----------

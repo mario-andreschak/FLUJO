@@ -20,7 +20,7 @@ interface Deleted {
 export function useModelDeletion({ save, reload, onBack }: {
   /** Undo brings back what is saved, so a change made a moment ago is saved first. */
   save: () => Promise<void>;
-  reload: () => Promise<void>;
+  reload: () => Promise<unknown>;
   /** Undo brought these back. */
   onBack: (ids: readonly string[]) => void;
 }) {

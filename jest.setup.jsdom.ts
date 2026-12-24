@@ -12,6 +12,11 @@ import { deserialize, serialize } from 'node:v8';
 if (typeof globalThis.TransformStream === 'undefined') {
   Object.defineProperty(globalThis, 'TransformStream', { value: TransformStream, configurable: true, writable: true });
 }
+// Browsers have EventSource; jsdom does not. This one never says a word; a test that wants words puts in its own.
+if (typeof globalThis.EventSource === 'undefined') {
+  class SilentEventSource extends EventTarget { close(): void { /* nothing to close */ } }
+  Object.defineProperty(globalThis, 'EventSource', { value: SilentEventSource, configurable: true, writable: true });
+}
 // Browsers and Node both read a Blob with a promise; jsdom has only the older FileReader for it.
 Blob.prototype.arrayBuffer ??= function arrayBuffer(this: Blob) {
   return new Promise<ArrayBuffer>((resolve, reject) => {

@@ -1,5 +1,8 @@
+import { promises as fs } from 'node:fs';
+import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
 import { listPersonaSummaries } from '@/backend/services/enduringAgents/personaSummary';
 import { createPersona, listPersonas } from '@/backend/services/enduringAgents/store';
+import { createPersonaWorkItem, updatePersonaWorkItem } from '@/backend/services/enduringAgents/workItems';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 import { runWithWorkspace } from '@/utils/workspace';
@@ -44,5 +47,54 @@ it('continues past a removed boundary record using the same ordering as the stor
     expect(remaining.items.map(item => item.id)).toEqual(expected.slice(boundaryIndex + 1));
     expect(remaining.hasMore).toBe(false);
     expect(remaining.nextCursor).toBeNull();
+  });
+});
+
+it('opens the same files again however much finished work a Persona has', async () => {
+  await runWithWorkspace(`summary-cost-${process.pid}`, async () => {
+    const { persona } = await createPersonaFromRole({ name: 'Busy for years' });
+    const work = async (count: number) => {
+      for (let index = 0; index < count; index++) {
+        const item = await createPersonaWorkItem({ personaId: persona.id, title: `Job ${index}` });
+        await updatePersonaWorkItem(persona.id, item.id, { status: 'cancelled' });
+        await enqueuePersonaMailboxItem({ personaId: persona.id, idempotencyKey: `${count}-${index}`, kind: 'maintenance',
+          source: { kind: 'maintenance' }, payloadRef: `payload-${count}-${index}`, summary: 'Look after memories' } as never);
+      }
+    };
+    const filesOpened = async () => {
+      await listPersonaSummaries({ pageSize: 10 });
+      const readFile = jest.spyOn(fs, 'readFile');
+      const open = jest.spyOn(fs, 'open');
+      try {
+        const page = await listPersonaSummaries({ pageSize: 10 });
+        expect(page.items).toHaveLength(1);
+        return { count: readFile.mock.calls.length + open.mock.calls.length, summary: page.items[0] };
+      } finally {
+        readFile.mockRestore();
+        open.mockRestore();
+      }
+    };
+    await work(1);
+    const before = await filesOpened();
+    await work(9);
+    const after = await filesOpened();
+    expect(after.count).toBe(before.count);
+    expect(after.summary.queuedCount).toBe(10);
+  });
+});
+
+it('says what a Persona works on from the mailbox item it claimed', async () => {
+  await runWithWorkspace(`summary-current-${process.pid}`, async () => {
+    const { persona } = await createPersonaFromRole({ name: 'At work' });
+    for (const summary of ['Answer Mario', 'Tidy the desk']) {
+      await enqueuePersonaMailboxItem({ personaId: persona.id, idempotencyKey: summary, kind: 'assignment',
+        source: { kind: 'assignment' }, payloadRef: `payload-${summary.length}`, summary } as never);
+    }
+    const claim = await claimNextPersonaActivity({ personaId: persona.id, ttlMs: 60_000 });
+    const [summary] = (await listPersonaSummaries()).items;
+    expect(summary).toMatchObject({
+      status: 'working', queuedCount: 1,
+      currentWork: { activityId: claim!.activity.id, status: 'running', summary: claim!.mailboxItem.summary },
+    });
   });
 });
