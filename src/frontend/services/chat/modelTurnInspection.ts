@@ -1,7 +1,6 @@
 import CryptoJS from 'crypto-js';
 import type { ModelTurnSnapshot } from '@/shared/types/modelTurn';
 
-const MAX_BYTES = 64 * 1024 * 1024;
 const PAGE = 65532;
 type Range = { start: number; end: number };
 const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -12,7 +11,7 @@ class ArchiveBytes {
   length = 0;
   private cursor = 0;
   append(bytes: Uint8Array) {
-    if (!bytes.length || bytes.length > 65536 || this.length + bytes.length > MAX_BYTES) throw new Error('Model-turn inspection exceeds its declared byte limit.');
+    if (!bytes.length || bytes.length > 65536) throw new Error('Invalid model-turn transport record.');
     this.chunks.push({ start: this.length, bytes }); this.length += bytes.length;
   }
   byte(offset: number): number {

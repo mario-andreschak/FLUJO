@@ -20,6 +20,9 @@ jest.mock('@/backend/services/model/adapters', () => ({
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { _setNativeToolJournalRootForTests } from '@/backend/execution/flow/handlers/nativeToolJournal';
 import { _setModelTurnArchiveDirForTests } from '@/backend/execution/flow/modelTurnArchive';
+import { encodeFrame, type FrameContent } from '@/backend/execution/flow/modelTurnFrames';
+import { forgetTurns } from '@/backend/execution/flow/modelTurnStore';
+import { archivedTurns } from './fixtures/archivedTurns';
 import { createNativeBrokerAuthority, nativeDigest } from '@/backend/execution/flow/handlers/nativeToolBroker';
 import { createNativeLineageRootBinding } from '@/backend/execution/flow/handlers/nativeOriginLineage';
 import { createNativeInvocationSessionHook, type NativeInvocationSession } from '@/backend/execution/flow/handlers/nativeInvocationSession';
@@ -158,7 +161,7 @@ describe('ModelHandler native SDK receipt boundary', () => {
         const descriptor = await readSavedNativeOrigin({ invocationId: session.descriptor.receipt.invocationId,
           authority, root, signal: session.signal });
         expect(descriptor).toEqual(session.descriptor);
-        expect(descriptor.archive.archiveVersion).toBe(2);
+        expect(descriptor.archive.archiveVersion).toBe(3);
         const actor = { workerId: 'worker-1', goalId: 'goal-1', fleetRunId: `fleet-${conversationId}`,
           rootConversationId: conversationId, workspace: 'default-workspace' };
         for (const stage of ['grant', 'invoke'] as const) {
@@ -194,20 +197,22 @@ describe('ModelHandler native SDK receipt boundary', () => {
       assertReadAuthorized: async () => undefined });
     expect(terminal).toEqual({ receipt: expect.objectContaining({ state: 'terminal', outcome: 'completed' }),
       holdAbsent: true, effectsResolved: true });
-    const outcomeFile = path.join(directory, 'archive', conversationId,
-      `${descriptor.receipt.invocationId}.outcome.json`);
-    const originalOutcome = await fs.readFile(outcomeFile);
     const terminalInput = { invocationId: descriptor.receipt.invocationId,
       expectedOwner: descriptor.receipt.owner, expectedLineageDigest: descriptor.lineage.digest,
       expectedDescriptorDigest: nativeDigest(descriptor), expectedWorkspace: 'default-workspace',
       assertReadAuthorized: async () => undefined };
-    for (const change of [{ dispatchId: 'foreign-dispatch' }, { outcome: 'cancelled' }]) {
-      await fs.writeFile(outcomeFile, JSON.stringify({ ...JSON.parse(originalOutcome.toString('utf8')), ...change }));
+    const log = path.join(directory, 'archive', conversationId, 'turns.log');
+    const archived = await fs.readFile(log);
+    const { outcomes } = await archivedTurns(path.dirname(log));
+    expect([...outcomes]).toEqual([[descriptor.receipt.invocationId, 'completed']]);
+    const lastFrame = archived.lastIndexOf('\n{"turns":3,');
+    for (const outcomes of [[], [['foreign-dispatch', 'completed']], [[descriptor.receipt.invocationId, 'cancelled']]] satisfies Array<FrameContent['outcomes']>) {
+      await fs.writeFile(log, Buffer.concat([archived.subarray(0, lastFrame), encodeFrame({ outcomes }, Buffer.alloc(0))]));
+      forgetTurns(path.dirname(log));
       await expect(readSavedNativeTerminal(terminalInput)).rejects.toThrow();
     }
-    await fs.unlink(outcomeFile);
-    await expect(readSavedNativeTerminal(terminalInput)).rejects.toThrow();
-    await fs.writeFile(outcomeFile, originalOutcome);
+    await fs.writeFile(log, archived);
+    forgetTurns(path.dirname(log));
     await expect(readSavedNativeTerminal(terminalInput)).resolves.toMatchObject({ holdAbsent: true, effectsResolved: true });
     const holdName = createHash('sha256').update(JSON.stringify(conversationId)).digest('hex');
     const holdFile = path.join(directory, 'journal', 'holds', `${holdName}.json`);
