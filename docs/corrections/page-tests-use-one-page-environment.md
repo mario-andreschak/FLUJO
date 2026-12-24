@@ -11,4 +11,4 @@ at all. A test elsewhere that needs a page starts with
 `/** @jest-environment ./jest.environment.jsdom.cjs */`.
 
 Enforced by:
-- `__tests__/meta/parseAllTestFiles.test.ts`
+- `flujo/page-tests-share-environment`
