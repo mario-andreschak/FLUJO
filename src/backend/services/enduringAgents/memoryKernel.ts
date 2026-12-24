@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { supportsEmbeddings } from '@/shared/types/model/embeddings';
+import { mergeChanges } from '@/shared/utils/mergeChanges';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import {
@@ -932,6 +933,18 @@ async function replaceMemoryWithinMutation(
   return correction;
 }
 
+/** The note the request names is what the person saw, so what somebody else changed on it since then stays. */
+function mergedCorrection(seen: MemoryItem, text: CorrectMemoryInput, newest: MemoryItem): CorrectMemoryInput {
+  const { confidence = seen.confidence, importance = seen.importance, content, validFrom, validUntil } = text;
+  const part = (note: MemoryItem) => ({
+    content: note.content, confidence: note.confidence, importance: note.importance,
+    validFrom: note.validFrom, validUntil: note.validUntil,
+  });
+  const merged = mergeChanges(part(seen), { content, confidence, importance, validFrom, validUntil }, part(newest));
+  const fits = merged.validFrom === undefined || merged.validUntil === undefined || merged.validFrom <= merged.validUntil;
+  return { sourceRefs: text.sourceRefs, ...merged, ...(fits ? {} : { validFrom, validUntil }) };
+}
+
 export async function correctMemory(
   personaId: string,
   memoryId: string,
@@ -946,7 +959,7 @@ export async function correctMemory(
     const known = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
     if (!options.executionAuthority) {
       const newest = currentVersion(known.id, await listMemoryItems(personaId)) ?? known;
-      return replaceMemoryWithinMutation(context, newest, parsed, options);
+      return replaceMemoryWithinMutation(context, newest, mergedCorrection(known, parsed, newest), options);
     }
     if (known.status === 'forgotten') {
       throw new PersonaDomainConflictError('Forgotten memory cannot be corrected in place.');

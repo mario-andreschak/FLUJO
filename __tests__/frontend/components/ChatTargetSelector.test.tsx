@@ -46,6 +46,18 @@ const personas = [
     createdAt: 1,
     updatedAt: 1,
   },
+  {
+    schemaVersion: 1,
+    id: 'persona_failed',
+    name: 'Failed Persona',
+    roleVersionId: 'role-version-1',
+    lifecycleState: 'error',
+    autonomyLevel: 'locked',
+    interruptionPolicy: 'queue',
+    provisioningState: 'ready',
+    createdAt: 1,
+    updatedAt: 1,
+  },
 ];
 
 const composition = {
@@ -113,7 +125,7 @@ describe('ChatTargetSelector', () => {
   it('shares names from its existing lookup, including unavailable Personas with retained conversations', async () => {
     const onPersonaNamesLoaded = jest.fn();
     render(<ChatTargetSelector selectedFlowId={null} onSelectFlow={jest.fn()} onSelectPersona={jest.fn()} onPersonaNamesLoaded={onPersonaNamesLoaded} />);
-    await waitFor(() => expect(onPersonaNamesLoaded).toHaveBeenCalledWith({ persona_active: 'Ada', persona_disabled: 'Disabled Persona' }));
+    await waitFor(() => expect(onPersonaNamesLoaded).toHaveBeenCalledWith({ persona_active: 'Ada', persona_disabled: 'Disabled Persona', persona_failed: 'Failed Persona' }));
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
@@ -148,6 +160,7 @@ describe('ChatTargetSelector', () => {
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Personas' }));
     expect(await within(dialog).findByText('Ada')).toBeInTheDocument();
     expect(within(dialog).getByText('Disabled Persona')).toBeInTheDocument();
+    expect(within(dialog).getByText('Failed Persona')).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByText('Ada'));
     expect(onSelectPersona).not.toHaveBeenCalled();

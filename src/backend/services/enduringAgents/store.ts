@@ -408,12 +408,17 @@ export function getRoleDefinition(id: string): Promise<RoleDefinition | null> {
   });
 }
 
-export function listRoleDefinitions(): Promise<RoleDefinition[]> {
-  return listRecords({
-    collection: ENDURING_AGENT_COLLECTIONS.roleDefinitions,
-    recordKind: 'RoleDefinition',
-    schema: RoleDefinitionSchema,
-  });
+/** The Roles that can be used; a deleted one is not among them. */
+export async function listRoleDefinitions(): Promise<RoleDefinition[]> {
+  const [definitions, deleted] = await Promise.all([
+    listRecords({
+      collection: ENDURING_AGENT_COLLECTIONS.roleDefinitions,
+      recordKind: 'RoleDefinition',
+      schema: RoleDefinitionSchema,
+    }),
+    listDeletedRoleIds(),
+  ]);
+  return definitions.filter(({ id }) => !deleted.has(id));
 }
 
 export function listRoleDefinitionsStrict(): Promise<RoleDefinition[]> {
@@ -1714,12 +1719,13 @@ export function activateBehaviorBindingRevision(options: {
   personaId: string;
   behaviorId: string;
   revisionId: string;
-  expectedActiveRevisionId: string;
+  /** Without it the newest choice counts. */
+  expectedActiveRevisionId?: string;
 }): Promise<BehaviorBinding> {
   assertSafeCollectionId(options.personaId);
   assertSafeCollectionId(options.behaviorId);
   assertSafeCollectionId(options.revisionId);
-  assertSafeCollectionId(options.expectedActiveRevisionId);
+  if (options.expectedActiveRevisionId) assertSafeCollectionId(options.expectedActiveRevisionId);
 
   return compositeMutation([
     `enduring-agent:${ENDURING_AGENT_COLLECTIONS.behaviorBindings}/id/${options.behaviorId}`,
@@ -1732,7 +1738,7 @@ export function activateBehaviorBindingRevision(options: {
     if (!binding || binding.personaId !== options.personaId) {
       throw new BehaviorBindingActivationNotFoundError('BehaviorBinding', options.behaviorId);
     }
-    if (binding.activeRevisionId !== options.expectedActiveRevisionId) {
+    if (options.expectedActiveRevisionId && binding.activeRevisionId !== options.expectedActiveRevisionId) {
       throw new BehaviorBindingActivationConflictError(
         `BehaviorBinding ${JSON.stringify(binding.id)} changed since it was inspected.`,
       );

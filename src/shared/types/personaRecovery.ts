@@ -4,6 +4,8 @@ export interface PersonaRecoveryBackupSummary {
   capturedAt: number;
   archiveBytes: number;
   counts: Record<string, number>;
+  /** Files in the folders of the agents that the backup does not hold; the first of them by name. */
+  leftOut: { count: number; names: string[] };
 }
 
 export interface PersonaRecoveryRestorePreview {

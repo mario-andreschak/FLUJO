@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useMcpAppsDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { flowService } from '@/frontend/services/flow';
+import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
 import { personaSettingsService } from '@/frontend/services/personas/settings';
 import type { BehaviorProposalWithOutcome, PersonaAppGrant, PersonaComposition, PersonaVersion } from '@/shared/types/enduringAgent';
@@ -211,6 +212,22 @@ it('adds, swaps and removes apps, and an app comes back with the tools it had', 
   const removed = (await screen.findByText('“Mail” was removed')).closest('[class*="MuiSnackbar"], li, div')!;
   fireEvent.click(within(removed.parentElement as HTMLElement).getByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(add).toHaveBeenLastCalledWith('ada', { mcpServerName: 'mail', enabledTools: ['read'], toolParameterPresets: undefined }));
+});
+
+it('tells which tools it started from, so what another window changed meanwhile stays', async () => {
+  const { enabledTools: _, ...allTools } = grant;
+  serveSetup({ detail: { appGrants: [allTools] } });
+  jest.spyOn(mcpService, 'listServerTools').mockResolvedValue({ tools: [
+    { name: 'read', description: 'Reads', inputSchema: { type: 'object' } }, { name: 'send', description: 'Sends', inputSchema: { type: 'object' } },
+  ] } as never);
+  const change = jest.spyOn(personasService, 'changeApp').mockResolvedValue(grant);
+  await openAgent('?area=setup');
+  fireEvent.click(await screen.findByRole('button', { name: 'More for Mail' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'What it may do in it' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Deactivate all' }));
+  await waitFor(() => expect(change).toHaveBeenCalledWith('ada', 'grant-1', {
+    mcpServerName: 'mail', enabledTools: [], toolParameterPresets: {}, before: { enabledTools: ['read', 'send'], toolParameterPresets: {} },
+  }), { timeout: 3_000 });
 });
 
 it('keeps a refused suggestion usable, and the refusal can be undone', async () => {

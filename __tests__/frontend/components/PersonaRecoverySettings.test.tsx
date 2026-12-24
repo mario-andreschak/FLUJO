@@ -108,7 +108,7 @@ describe('Persona recovery owner review', () => {
   it('shows a backup summary before creating a download', async () => {
     const blob = new Blob(['zip']);
     fetchMock.mockResolvedValueOnce({ ok: true, blob: async () => blob, headers: { get: () => encodeURIComponent(JSON.stringify({
-      sourceWorkspace: selected, captureId: 'capture-id', capturedAt: 1, archiveBytes: blob.size, counts: { personas: 1 },
+      sourceWorkspace: selected, captureId: 'capture-id', capturedAt: 1, archiveBytes: blob.size, counts: { personas: 1 }, leftOut: { count: 0, names: [] },
     })) } });
     const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     render(<PersonaRecoverySettings />);
@@ -119,6 +119,19 @@ describe('Persona recovery owner review', () => {
     expect(URL.createObjectURL).toHaveBeenCalledWith(blob); expect(click).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Prepare Persona backup' })).toHaveFocus());
     click.mockRestore();
+  });
+
+  it('says what is not in the backup, and that agents that write can make it take longer', async () => {
+    let finish!: (value: unknown) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    render(<PersonaRecoverySettings />);
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare Persona backup' }));
+    expect(await screen.findByText(/While agents are writing, this can take a few minutes/)).toBeInTheDocument();
+    await act(async () => finish({ ok: true, blob: async () => new Blob(['zip']), headers: { get: () => encodeURIComponent(JSON.stringify({
+      sourceWorkspace: selected, captureId: 'capture-id', capturedAt: 1, archiveBytes: 3, counts: {},
+      leftOut: { count: 7, names: ['Ada/shared', 'Ada/log.txt'] },
+    })) } }));
+    expect(within(await screen.findByRole('dialog')).getByText(/Not in the backup: Ada\/shared, Ada\/log\.txt, and 5 more\./)).toBeInTheDocument();
   });
 
   it('does not move focus back to a trigger after switching workspaces with a dialog open', async () => {
@@ -208,7 +221,7 @@ describe('Persona recovery owner review', () => {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, code);
     const blob = new Blob(['zip']);
     fetchMock.mockResolvedValueOnce({ ok: true, blob: async () => blob, headers: { get: () => encodeURIComponent(JSON.stringify({
-      sourceWorkspace: selected, captureId: 'capture-id', capturedAt: 1, archiveBytes: blob.size, counts: { personas: 1 },
+      sourceWorkspace: selected, captureId: 'capture-id', capturedAt: 1, archiveBytes: blob.size, counts: { personas: 1 }, leftOut: { count: 0, names: [] },
     })) } });
     render(<I18nProvider><PersonaRecoverySettings /></I18nProvider>);
     fireEvent.click(screen.getByRole('button', { name: translate(code, 'settings.personaRecovery.prepare') }));

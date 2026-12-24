@@ -101,7 +101,7 @@ describe.each<Unavailable>(['turned off', 'busy elsewhere'])('work that waits fo
 
     await end(id, task.id);
 
-    expect((await getPersonaFlowDispatch(dispatchId))?.state).toBe('cancelled');
+    expect((await getPersonaFlowDispatch(dispatchId!))?.state).toBe('cancelled');
   }));
 
   it('ends when its blocked task starts again', () => fresh(unavailable, async ({ id }) => {
@@ -111,7 +111,7 @@ describe.each<Unavailable>(['turned off', 'busy elsewhere'])('work that waits fo
 
     await controlPersonaWorkItem(id, task.id, 'retry');
 
-    expect((await getPersonaFlowDispatch(dispatchId))?.state).toBe('cancelled');
+    expect((await getPersonaFlowDispatch(dispatchId!))?.state).toBe('cancelled');
     const waiting = (await listPersonaFlowDispatches(id)).filter(({ state }) => state === 'queued');
     expect(waiting).toHaveLength(1);
   }));

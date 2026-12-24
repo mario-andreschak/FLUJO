@@ -332,6 +332,8 @@ export interface UpdatePersonaCreationDraftInput {
   /** What the caller last saw. The newest save counts, so it no longer decides anything. */
   expectedRevision?: number;
   payload: PersonaCreationDraftPayload;
+  /** What the caller started from. With it, only what the caller changed is changed. */
+  before?: PersonaCreationDraftPayload;
 }
 
 /** User-editable Persona settings. Runtime-owned identity and timestamps stay immutable. */
@@ -613,6 +615,8 @@ export interface ReplacePersonaAppGrantInput {
   mcpServerName: string;
   enabledTools?: string[];
   toolParameterPresets?: MCPToolParameterPresets;
+  /** What the caller started from. With it, only what the caller changed is changed. */
+  before?: { enabledTools?: string[]; toolParameterPresets?: MCPToolParameterPresets };
   /** What the caller last saw. The newest choice counts, so it no longer decides anything. */
   expectedUpdatedAt?: number;
 }

@@ -4,16 +4,19 @@ import { DELETE as deleteRoleRoute } from '@/app/v1/roles/[roleId]/route';
 import { GET as readVersions, POST as restoreVersion } from '@/app/v1/personas/[personaId]/versions/route';
 import {
   addPersonaCompositionBehavior,
+  correctMemory,
   createPersonaWorkItem,
   getPersonaWorkItem,
   movePersonaToTrash,
   readPersonaComposition,
+  rememberMemory,
   updatePersonaComposition,
   updatePersonaSettings,
   updatePersonaWorkItem,
 } from '@/backend/services/enduringAgents';
 import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
+import { getPersonaSettingsOptions } from '@/backend/services/enduringAgents/personaSettingsOptions';
 import { getPublicRole } from '@/backend/services/enduringAgents/roleAdmin';
 import { getBehaviorRevision, getPersona, getPersonaActivity, getRoleVersion, saveRoleDefinition, createRoleVersion } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
@@ -116,6 +119,18 @@ describe('an agent with memory that somebody changes', () => {
     expect((await readPersonaComposition(id))!.behaviors.map(({ name }) => name)).toContain('Numbers');
   }));
 
+  it('keeps what two windows did to different parts of one note', () => fresh(async ({ id }) => {
+    const [from, until] = [Date.UTC(2027, 0, 1), Date.UTC(2027, 5, 1)];
+    const seen = await rememberMemory({ personaId: id, kind: 'semantic', scope: 'persona', confidence: 1, importance: 0.5, content: 'The shop opens at nine', sourceRefs: [{ kind: 'user_statement', id: 'typed' }] });
+    const correct = (change: object) => correctMemory(id, seen.id, {
+      content: seen.content, sourceRefs: seen.sourceRefs, ...change,
+    });
+    await correct({ content: 'The shop opens at ten' });
+    await correct({ validFrom: from });
+    expect(await correct({ validUntil: until })).toMatchObject({ content: 'The shop opens at ten', validFrom: from, validUntil: until });
+    expect(await correct({ content: 'The shop is closed' })).toMatchObject({ content: 'The shop is closed', validFrom: from, validUntil: until });
+  }));
+
   it('takes more abilities than any fixed number', () => fresh(async ({ id }) => {
     const { behaviorRevisions } = await createPersonaFromRole({ name: 'Source', idempotencyKey: 'source' });
     const { behaviors } = (await readPersonaComposition(id))!;
@@ -147,7 +162,11 @@ describe('a template that is deleted', () => {
     await createRoleVersion({ ...buildTestRoleVersion(), id: 'rolever_new', roleDefinitionId: 'role_new' });
     await updatePersonaSettings(id, { roleVersionId: 'rolever_new' });
 
+    const offered = async () => (await getPersonaSettingsOptions()).roles.map(({ roleVersionId }) => roleVersionId);
+    expect(await offered()).toContain('rolever_new');
+
     const entry = await deleteRole('role_new');
+    expect(await offered()).not.toContain('rolever_new');
     await expect(getPublicRole('role_new')).rejects.toMatchObject({ code: 'ROLE_ADMIN_NOT_FOUND' });
     await expect(updatePersonaSettings(id, { name: 'Ava' })).resolves.toMatchObject({ roleVersionId: 'rolever_new' });
 

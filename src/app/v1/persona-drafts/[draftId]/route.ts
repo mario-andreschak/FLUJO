@@ -71,8 +71,8 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const { draftId } = await params;
   const invalid = invalidDraftId(draftId); if (invalid) return invalid;
   try {
-    await deletePersonaCreationDraft(draftId);
-    return new NextResponse(null, { status: 204 });
+    const entry = await deletePersonaCreationDraft(draftId);
+    return entry ? NextResponse.json(entry) : new NextResponse(null, { status: 204 });
   } catch (error) {
     const response = draftErrorResponse(error); if (response) return response;
     log.error(`Failed to discard Persona draft ${JSON.stringify(draftId)}`, error);

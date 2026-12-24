@@ -35,7 +35,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. No model is nee
 
 - "Save Role" stays disabled until both "Role name" and "What should this Role do?" have text.
 - The driver does not print a new Role's id. Reach the Role by clicking its card on `/roles` (role `link`; the name contains the Role's name), or keep going inside the same `steps` run after saving.
-- Archived Roles are hidden from the gallery until "Show archived Roles" is ticked, and an archived Role has no "Edit" button.
+- Archived Roles are hidden from the gallery until "Show archived Roles" is ticked. An archived Role can still be edited.
 - A Role that Personas use can be deleted. They stay as they are, and "Recently deleted" on `/roles` keeps the Role for 30 days.
 - Two windows can save the same Role: changes to different parts are both in the newest version.
 - "Cancel" in the editor goes back in browser history, so in a fresh driver session it may leave FLUJO's pages entirely. The browser also asks before leaving a form with unsaved changes.

@@ -335,9 +335,8 @@ export async function updatePersonaWorkItem(
       completedAt: status === 'completed' ? existing.completedAt ?? now : undefined,
     }) as PersonaWorkItem;
     assertDependencyGraph(personaId, candidate, records, { ownerDecides: !options.executionAuthority });
-    const saved = await savePersonaWorkItem(candidate);
-    if (!options.executionAuthority) await keepTaskVersion(existing, saved);
-    return saved;
+    if (!options.executionAuthority) await keepTaskVersion(existing, candidate);
+    return savePersonaWorkItem(candidate);
   });
   if (!options.executionAuthority && (updated.status === 'completed' || updated.status === 'cancelled')) {
     await endTaskWork(await listActiveWorkItemDispatches(personaId, workItemId, updated.goal !== undefined), 'The owner finished this Task.');

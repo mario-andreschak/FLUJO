@@ -15,6 +15,7 @@ import { contentDisposition } from '@/shared/contentDisposition';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
+const NAMES_IN_A_HEADER = 5;
 
 async function readArchive(request: NextRequest): Promise<Buffer> {
   const limit = PERSONA_RECOVERY_ZIP_LIMITS.archiveBytes;
@@ -59,6 +60,7 @@ async function POST_handler(request: NextRequest) {
       const summary: PersonaRecoveryBackupSummary = {
         sourceWorkspace: result.manifest.sourceWorkspace, captureId: result.manifest.captureId,
         capturedAt: result.manifest.capturedAt, counts: result.manifest.counts, archiveBytes: result.bytes.length,
+        leftOut: { count: result.leftOut.length, names: result.leftOut.slice(0, NAMES_IN_A_HEADER) },
       };
       return new NextResponse(new Uint8Array(result.bytes), { headers: {
         ...headers, 'Content-Type': 'application/zip',

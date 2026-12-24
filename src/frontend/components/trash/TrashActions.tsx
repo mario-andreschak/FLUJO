@@ -91,13 +91,13 @@ export function TrashUndoToast({
   );
 }
 
-/** "Recently deleted" for one kind of thing: bring it back, or delete it for good. */
+/** "Recently deleted" for one kind of thing, or several that are listed together: bring it back, or delete it for good. */
 export function RecentlyDeletedMenu({
   kind,
   ownerId,
   onRestored,
 }: {
-  kind: string;
+  kind: string | readonly string[];
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
   onRestored: () => void | Promise<void>;
@@ -122,11 +122,15 @@ export function RecentlyDeletedMenu({
     }
   };
 
-  const load = async () => setItems(await trashService.list(kind, ownerId));
+  const load = async () => {
+    const lists = await Promise.all([kind].flat().map((one) => trashService.list(one, ownerId)));
+    setItems(lists.flat().sort((left, right) => right.deletedAt - left.deletedAt));
+  };
 
   const nameOf = (item: TrashEntry) => {
     const event = readTicketEvent(item.ticketEvent);
-    return event ? ticketEventText(event, t).title : item.label;
+    if (event) return ticketEventText(event, t).title;
+    return item.label || t('personas.create.untitledDraft');
   };
 
   const show = () => {
