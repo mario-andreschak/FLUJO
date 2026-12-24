@@ -29,7 +29,7 @@ export interface HumanTaskIndexEntry {
   title: string;
   mode: HumanStepMode;
   createdAt: string;
-  expiresAt: string;
+  expiresAt?: string;
   /** Set when a sub-flow child asks: the run that waits for this child (#1095). */
   parentConversationId?: string;
   status: HumanTaskStatus;

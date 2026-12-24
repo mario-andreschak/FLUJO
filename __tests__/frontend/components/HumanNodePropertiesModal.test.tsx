@@ -51,7 +51,6 @@ describe('HumanNodePropertiesModal', () => {
       mode: 'approval',
       prompt: 'Send this reply?',
       title: 'Human step',
-      timeoutMinutes: 7 * 24 * 60,
     });
   });
 
@@ -103,6 +102,19 @@ describe('HumanNodePropertiesModal', () => {
     fireEvent.change(screen.getByLabelText('Choices'), { target: { value: '' } });
     expect(saveButton()).toBeDisabled();
     expect(screen.getByText(/A question needs a fix/)).toBeInTheDocument();
+  });
+
+  it('offers the time-out choices only with a time limit, and drops both when the limit is emptied', () => {
+    const { onSave } = renderModal(humanNode({ mode: 'approval', prompt: 'Send?', timeoutMinutes: 60, onTimeout: 'continue' }), { authoringMode: 'advanced' });
+    expect(screen.getByRole('combobox', { name: 'If nobody answers in time' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Wait up to'), { target: { value: '' } });
+    expect(screen.queryByRole('combobox', { name: 'If nobody answers in time' })).not.toBeInTheDocument();
+    expect(screen.getByText('Empty: waits until somebody answers.')).toBeInTheDocument();
+    fireEvent.click(saveButton());
+
+    const [, data] = onSave.mock.calls[0];
+    expect(data.properties).toEqual({ mode: 'approval', prompt: 'Send?', title: 'Human step' });
   });
 
   it('hides the go-on choices in the simple builder and offers them in Expert view', () => {

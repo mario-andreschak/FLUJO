@@ -46,9 +46,8 @@ function json(body: unknown, status = 200): Response {
  * stays truthful.
  *
  * Calls a running agent or sub-flow waits on (a live wait, #1284) are listed
- * too, one entry per call with `live: true` and the time the wait gives up
- * (`expiresAt`). They have no run history record; POST their `approvalId`
- * like any other entry.
+ * too, one entry per call with `live: true`. They have no run history record;
+ * POST their `approvalId` like any other entry.
  */
 async function GET_handler(request: Request) {
   const _lock = await assertUnlocked();
@@ -120,6 +119,8 @@ async function GET_handler(request: Request) {
         id: call.id,
         name: call.type === 'function' ? call.function.name : String(call.type),
       }));
+      // The run waits for the answer to a question, which is not an approval. Its entry stays for its run record.
+      if (waitingNow.length === 0) continue;
       const stillInBatch = waitingNow.filter((call) => batch.has(call.id));
       let listed = { ...entry, pendingToolCalls: stillInBatch };
       if (stillInBatch.length === 0 && waitingNow.length > 0) {
@@ -154,7 +155,6 @@ async function GET_handler(request: Request) {
         ...(state?.flowId ? { flowId: state.flowId } : {}),
         pendingToolCalls: [live.toolCall], // { id, name } only — no args
         createdAt: new Date(live.createdAt).toISOString(),
-        ...(live.expiresAt ? { expiresAt: new Date(live.expiresAt).toISOString() } : {}),
         live: true,
       });
     }

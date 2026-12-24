@@ -19,7 +19,7 @@ import { workspaceCacheKey } from '@/utils/workspace';
 import { resolveAndDecryptApiKey } from '../encryption';
 import { parseRetryAfterMs } from '@/backend/execution/flow/retryAfter';
 import { isFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
-import type { CompletionAdapter, CompletionInput, CompletionResult } from './types';
+import type { CompletionAdapter, CompletionInput, CompletionResult, LocalToolCall } from './types';
 import { executionExtensionSinglePhysicalAttempt, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { propertyOf } from '@/shared/utils/records';
 import { hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
@@ -155,7 +155,7 @@ export class FallbackAdapter implements CompletionAdapter {
           } : undefined,
           localToolExecutors: input.localToolExecutors
             ? Object.fromEntries(Object.entries(input.localToolExecutors).map(([name, executor]) => [
-                name, async (args: Record<string, unknown>) => { markObservable(); return executor(args); },
+                name, async (args: Record<string, unknown>, call: LocalToolCall) => { markObservable(); return executor(args, call); },
               ]))
             : undefined,
         };

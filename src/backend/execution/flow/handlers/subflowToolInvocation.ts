@@ -26,6 +26,7 @@ import { normalizeSessionKey, normalizeSessionTurnCap } from '../sessionManageme
 import { retainConsumedSubflowOutput, isSubflowOutputPressureError } from '../subflowOutputBudget';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { emptyBriefError } from '../handoffArgumentCheck';
+import { requireApprovalOf } from '../toolApprovalGate';
 import { addProblemReport } from './reportProblemTool';
 import { checklistFrom, linkHandedDownTodo, settleHandedDownTodo, unfinishedItems, withChecklist } from '../handedDownTodos';
 import { HANDED_DOWN_CHECKLIST_PROPERTIES } from '../handedDownTodoSchema';
@@ -154,9 +155,10 @@ export async function executeSubflowToolCall(
   ctx: {
     conversationId?: string;
     emit?: EmitFn;
+    toolCallId?: string;
   },
 ): Promise<SubflowToolCallOutcome> {
-  const { conversationId, emit } = ctx;
+  const { conversationId, emit, toolCallId } = ctx;
   // Parent-side subflow telemetry. The CHILD run reports its own lifecycle under
   // its own runId, so this record never inflates logical-run counts; it measures
   // the call itself (resolution wait plus inline execution).
@@ -242,9 +244,11 @@ export async function executeSubflowToolCall(
     if (checklist && 'error' in checklist) return { success: false, error: checklist.error };
     let childConversationId: string | undefined;
 
+    const waitingChildId = toolCallId ? sharedState.helperCalls?.[toolCallId] : undefined;
     const lane: SubflowLanePlan = {
       subflowId,
       subflowName,
+      ...(waitingChildId ? { conversationId: waitingChildId, goesOn: true } : {}),
       ...(isolatedMessage ? { input: { prompt: isolatedMessage } } : {}),
       laneTitle: buildConversationTitle(isolatedMessage ?? subflowName ?? 'Subflow call'),
       callerSessionKey: normalizeSessionKey(args?.sessionKey),
@@ -270,6 +274,10 @@ export async function executeSubflowToolCall(
       personaAttribution: sharedState.personaAttribution,
       executionAuthority: subflowExecutionAuthority(sharedState.executionAuthority),
       parentFlowSnapshot: sharedState.flowSnapshot,
+      requireApproval: requireApprovalOf(sharedState.requireApproval),
+      approvalConversationId: sharedState.approvalConversationId ?? (sharedState.ephemeral ? undefined : conversationId),
+      onApprovalRequired: sharedState.onApprovalRequired,
+      toolCallId,
       // Inline calls have no durable graph join. Persist only when the saved
       // memory policy resolves a reusable child, respecting explicit no-save.
       persistConversation: false,
