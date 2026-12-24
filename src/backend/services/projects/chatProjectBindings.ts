@@ -21,7 +21,7 @@ import path from 'path';
 import { createLogger } from '@/utils/logger';
 import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { deleteCollectionItem, runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
+import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
 import {
   getCurrentWorkspace,
   getWorkspaceDbDir,
@@ -152,19 +152,6 @@ export async function writeChatProjectRecordIfUnset(
     const binding = choose(metadata);
     if (binding) await writeFileAtomic(bindingFile(chatId), serialize(binding));
   });
-}
-
-/**
- * Forget a deleted chat's folder. Like the chat's summary this is derived
- * data: a failure is logged and never fails the chat's deletion.
- */
-export async function deleteChatProject(chatId: string): Promise<void> {
-  if (!isStorableChatId(chatId)) return;
-  try {
-    await deleteCollectionItem(COLLECTION, chatId);
-  } catch (error) {
-    log.warn(`Could not delete the project folder record of chat ${chatId}.`, error);
-  }
 }
 
 async function chatExists(chatId: string): Promise<boolean> {
