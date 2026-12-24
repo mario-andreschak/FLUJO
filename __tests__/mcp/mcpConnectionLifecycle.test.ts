@@ -247,7 +247,7 @@ describe("safelyCloseClient graceful shutdown", () => {
     const client = clientWithChild(child, events);
     const platform = Object.getOwnPropertyDescriptor(process, "platform");
     const kill = jest.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
-      events.push(String(signal));
+      if (signal !== 0) events.push(String(signal));
       return true;
     }) as never);
     let killCalls: unknown[][] = [];
@@ -259,7 +259,7 @@ describe("safelyCloseClient graceful shutdown", () => {
         killEscalationMs: 30,
       });
     } finally {
-      killCalls = kill.mock.calls.map(call => [...call]);
+      killCalls = kill.mock.calls.filter(([, signal]) => signal !== 0).map(call => [...call]);
       kill.mockRestore();
       Object.defineProperty(process, "platform", platform!);
     }
@@ -281,6 +281,10 @@ describe("safelyCloseClient graceful shutdown", () => {
     const client = clientWithChild(child, events);
     const platform = Object.getOwnPropertyDescriptor(process, "platform");
     const kill = jest.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+      if (signal === 0) {
+        if (child.exitCode === null) return true;
+        throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      }
       events.push(String(signal));
       if (signal === "SIGTERM") {
         setTimeout(() => child.exitNow(1), 5);
@@ -296,7 +300,7 @@ describe("safelyCloseClient graceful shutdown", () => {
         killEscalationMs: 1000,
       });
     } finally {
-      killCalls = kill.mock.calls.map(call => [...call]);
+      killCalls = kill.mock.calls.filter(([, signal]) => signal !== 0).map(call => [...call]);
       kill.mockRestore();
       Object.defineProperty(process, "platform", platform!);
     }
