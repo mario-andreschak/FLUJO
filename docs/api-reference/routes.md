@@ -176,7 +176,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/model/provider` | POST | [source](../../src/app/api/model/provider/route.ts) |
 | `/api/model/subscriptions` | GET, POST | [source](../../src/app/api/model/subscriptions/route.ts) |
 | `/api/model/test` | POST | [source](../../src/app/api/model/test/route.ts) |
-| `/api/model/{id}` | DELETE, GET, PUT | [source](../../src/app/api/model/[id]/route.ts) |
+| `/api/model/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/model/[id]/route.ts) |
 | `/api/needs-you` | GET | [source](../../src/app/api/needs-you/route.ts) |
 | `/api/needs-you/{id}` | POST | [source](../../src/app/api/needs-you/[id]/route.ts) |
 | `/api/network-exposure` | GET | [source](../../src/app/api/network-exposure/route.ts) |
