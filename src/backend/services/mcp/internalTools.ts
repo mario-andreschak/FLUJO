@@ -424,7 +424,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'delete_flow',
       description:
-        'PERMANENTLY delete a FLUJO flow (by name or id). This cannot be undone — the flow\'s version history is deleted with it. Verify the target with list_flow_building_blocks first. A flow that Personas, automations or other flows still use is not deleted unless replace_with names a flow to use there instead.',
+        'Delete a FLUJO flow (by name or id). A person can bring it back for 30 days under "Recently deleted" on the Agents page. Verify the target with list_flow_building_blocks first. Personas, automations and other flows that use it need another flow afterwards; replace_with names one to use there instead.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -734,7 +734,11 @@ async function deleteFlow(args: Record<string, unknown>): Promise<CallToolResult
   const outcome = await deleteFlowAndMoveUses(flow.id, plan, null);
   switch (outcome.status) {
     case 'deleted':
-      return textResult({ deleted: true, flowId: flow.id, flowName: flow.name, ...(plan ? { switched: outcome.summary } : {}) });
+      return textResult({
+        deleted: true, flowId: flow.id, flowName: flow.name,
+        ...(plan ? { switched: outcome.summary } : {}),
+        ...(outcome.deleted.needsReplacement > 0 ? { needAnotherFlow: usage?.uses.map((use) => use.place) } : {}),
+      });
     case 'not-found':
       return textResult({ error: `No flow named or with id "${ref}".` }, true);
     case 'in-use':

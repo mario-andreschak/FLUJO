@@ -19,7 +19,7 @@ import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/mode
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
 import { readTrashItems } from '@/backend/services/trash';
-import { standInModel } from '@/utils/shared/flowModelReplacement';
+import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
 import { loadItem } from '@/utils/storage/backend';
 import { withCurrentFleetModels, withStoredModelIds } from './storedModels';
 
@@ -293,7 +293,7 @@ export async function admitCatalogModel(modelId: string, run?: ModelRun): Promis
   const loadTarget = async () => {
     let models = await readCatalog();
     let stored = models.find(model => model.id === modelId);
-    if (!stored && run) {
+    if (run && !(stored && canAnswer(stored, models))) {
       const [copy] = await deletedModels([modelId], run.startedAt);
       if (copy) models = [...models, copy];
       stored = copy ?? standInModel(models, run.allowedModels);

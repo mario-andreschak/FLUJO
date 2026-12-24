@@ -2309,7 +2309,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
                   ))}
                 </Menu>
 
-                <FlowValidationButton nodes={nodes} edges={edges} />
+                <FlowValidationButton nodes={nodes} edges={edges} allowedModels={initialFlow?.allowedModels} flows={allFlows} />
 
                 <Tooltip title={t('flows.builder.autoAlign')}>
                   <span>

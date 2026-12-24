@@ -34,6 +34,8 @@ export interface PlannedExecutionListEntry {
   lastRun: RunRecord | null;
   /** Nobody is recorded for this automation of a team, so it acts for the team's owners until somebody takes it over. */
   needsStarter?: boolean;
+  /** Its agent or its app was deleted, so it needs another one. */
+  missing?: 'agent' | 'app';
 }
 
 export interface PlannedExecutionListResponse {

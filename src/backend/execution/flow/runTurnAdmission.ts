@@ -107,6 +107,22 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     if (!input.flowDefinition) {
       resolvedFlow ??= await flowService.getFlow(resolvedFlowId)
         ?? await flowKeptForParent(resolvedFlowId, input.parentRunId);
+      const [deleted] = resolvedFlow ? [] : await readTrashItems({ kind: 'flow', itemId: resolvedFlowId });
+      if (deleted) {
+        return finalizeRun({
+          status: 'error',
+          conversationId: effectiveConvId,
+          outputText: '',
+          messages: sharedState.messages,
+          flowNotFound: { name: deleted.label },
+          error: {
+            message: `The agent "${deleted.label}" was deleted. Choose another agent, or restore it under "Recently deleted" on the Agents page.`,
+            statusCode: 400,
+          },
+          finalAction: ERROR_ACTION,
+          sharedState,
+        });
+      }
       if (resolvedFlow) sharedState.flowSnapshot = structuredClone(resolvedFlow);
       traceMark('flow.resolved');
     }

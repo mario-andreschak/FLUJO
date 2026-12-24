@@ -93,8 +93,16 @@ export async function loadTrashItem<T = unknown>(id: string): Promise<StoredTras
 export async function deleteTrashItemForGood(id: string): Promise<boolean> {
   const item = await loadTrashItem(id);
   if (!item) return false;
-  await dispose(item);
+  for (const member of (await withTrashChildren(item)).reverse()) await dispose(member);
   return true;
+}
+
+/** An entry and everything that was deleted with it, for example the agents of a package. */
+export async function withTrashChildren<T>(item: StoredTrashItem<T>): Promise<StoredTrashItem<T>[]> {
+  const others = await readTrashItems<T>();
+  const family = [item];
+  for (const parent of family) family.push(...others.filter(({ parentId }) => parentId === parent.id));
+  return family;
 }
 
 /** Hands an entry and the entries under it back to their owner, and lets go of each one that is back. */
@@ -105,10 +113,7 @@ export function restoreTrashItem<T>(
   return runInWriteChain(`trash-restore/${id}`, async () => {
     const item = await loadTrashItem<T>(id);
     if (!item) return null;
-    const others = await readTrashItems<T>();
-    const family = [item];
-    for (const parent of family) family.push(...others.filter(({ parentId }) => parentId === parent.id));
-    for (const member of family) {
+    for (const member of await withTrashChildren(item)) {
       await restore(member.payload, metadata(member));
       await deleteCollectionItem(StorageKey.TRASH, member.id);
     }

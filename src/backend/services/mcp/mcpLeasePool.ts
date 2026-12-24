@@ -128,10 +128,10 @@ export function cancelServerRetirement(serverName: string): void {
   retiringServers().delete(runtimeKey(serverName));
 }
 
-function usedByWork(serverName: string): boolean {
+function usedByWork(serverName: string, begunBy: number): boolean {
   const record = peekRuntime(serverName);
   return Boolean(record && (record.leases > 0 || record.holds.size > 0))
-    || runningChatsWith((flow) => flow.nodes.some((node) => node.data?.properties?.boundServer === serverName)) > 0;
+    || runningChatsWith((flow) => flow.nodes.some((node) => node.data?.properties?.boundServer === serverName), begunBy) > 0;
 }
 
 /**
@@ -143,8 +143,9 @@ export function retireServer(
   config: MCPServerConfig,
 ): () => Promise<void> {
   const key = runtimeKey(config.name);
+  const deletedAt = Date.now();
   const isRetiring = () => retiringServers().get(key) === config;
-  const mayClose = () => isRetiring() && !usedByWork(config.name);
+  const mayClose = () => isRetiring() && !usedByWork(config.name, deletedAt);
   retiringServers().set(key, config);
   const close = async (): Promise<void> => {
     if (mayClose()) {

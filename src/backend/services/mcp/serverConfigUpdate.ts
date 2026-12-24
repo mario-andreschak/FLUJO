@@ -429,12 +429,20 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
 
 /** Brings a deleted app back. An app that has its name by now keeps it; the old one then gets another. */
 export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<void> {
-  const configs = await host.loadServerConfigs();
-  if (!Array.isArray(configs)) throw new Error(configs.error);
-  let name = deleted.name;
-  for (let copy = 2; configs.some((config) => config.name === name); copy += 1) name = `${deleted.name} (${copy})`;
-  const restored = await updateServerConfig(host, name, { ...deleted, name }, { createOnly: true });
-  if (!('transport' in restored)) throw new Error(restored.error);
+  const restored = await withServerConfigTurn(async (turn) => {
+    const configs = await host.loadServerConfigs();
+    if (!Array.isArray(configs)) throw new Error(configs.error);
+    let name = deleted.name;
+    for (let copy = 2; configs.some((config) => config.name === name); copy += 1) name = `${deleted.name} (${copy})`;
+    const config = { ...deleted, name };
+    const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);
+    if (!saved.success) throw new Error(saved.error);
+    return config;
+  });
+  cancelServerRetirement(restored.name);
+  if (restored.alwaysOn) pinServer(restored.name, "always-on");
+  await handleConnectionStateChange(host, restored.name, restored)
+    .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));
 }
 
 /** The trash let go of an app: the unpacked files of its MCP bundle go too (#1230), unless another app uses them. */

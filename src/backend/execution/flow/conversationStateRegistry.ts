@@ -47,11 +47,15 @@ export function countLiveConversations(statuses: ReadonlySet<string>): number {
 
 const AT_WORK: ReadonlySet<SharedState['status']> = new Set(['running', 'awaiting_tool_approval', 'paused_debug'] as const);
 
-/** Chats of this workspace at work whose agent, or one of whose helpers, matches. A chat counts once with all its helpers. */
-export function runningChatsWith(uses: (flow: Flow) => boolean): number {
+/**
+ * Chats of this workspace at work whose agent, or one of whose helpers, matches.
+ * A chat counts once with all its helpers. `begunBy`: only work begun until then.
+ */
+export function runningChatsWith(uses: (flow: Flow) => boolean, begunBy = Infinity): number {
   const chats = new Set<string>();
   for (const [id, state] of getConversationStates()) {
-    if (AT_WORK.has(state.status) && state.flowSnapshot && uses(state.flowSnapshot)) chats.add(state.rootConversationId ?? id);
+    if (!AT_WORK.has(state.status) || (state.statisticsRunStartedAt ?? 0) > begunBy) continue;
+    if (state.flowSnapshot && uses(state.flowSnapshot)) chats.add(state.rootConversationId ?? id);
   }
   return chats.size;
 }

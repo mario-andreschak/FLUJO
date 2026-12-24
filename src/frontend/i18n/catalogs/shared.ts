@@ -3,8 +3,6 @@ import type { MessageRow } from '../schema';
 export const sharedMessageRows = {
   'cardPicker.repair': ['Repair', 'Reparar', 'Reparieren', 'Réparer', 'Ripara', 'Reparar', '修复'],
   'cardPicker.missing': ['This referenced item is no longer available.', 'Este elemento referenciado ya no está disponible.', 'Dieses referenzierte Element ist nicht mehr verfügbar.', 'Cet élément référencé n’est plus disponible.', 'Questo elemento di riferimento non è più disponibile.', 'Este item referenciado não está mais disponível.', '此引用项已不可用。'],
-  'common.deleteConfirm.title': ['Delete “{name}”?', '¿Eliminar «{name}»?', '„{name}“ löschen?', 'Supprimer « {name} » ?', 'Eliminare “{name}”?', 'Excluir “{name}”?', '删除“{name}”？'],
-  'common.deleteConfirm.body': ['This can’t be undone.', 'No se puede deshacer.', 'Das lässt sich nicht rückgängig machen.', 'Cette action est irréversible.', 'Questa azione non può essere annullata.', 'Isso não pode ser desfeito.', '此操作无法撤销。'],
   'common.whoChangedWhat': ['Who changed what', 'Quién cambió qué', 'Wer hat was geändert', 'Qui a modifié quoi', 'Chi ha modificato cosa', 'Quem alterou o quê', '谁改了什么'],
   'changeHistory.title.flow': ['Who changed this agent', 'Quién cambió este agente', 'Wer hat diesen Agenten geändert', 'Qui a modifié cet agent', 'Chi ha modificato questo agente', 'Quem alterou este agente', '谁改了这个智能体'],
   'changeHistory.title.model': ['Who changed this AI connection', 'Quién cambió esta conexión de IA', 'Wer hat diese KI-Verbindung geändert', 'Qui a modifié cette connexion IA', 'Chi ha modificato questa connessione IA', 'Quem alterou esta conexão de IA', '谁改了这个 AI 连接'],

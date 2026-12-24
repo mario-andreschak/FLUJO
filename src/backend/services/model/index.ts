@@ -61,6 +61,7 @@ import {
   modelDisplayLabel,
   withModelCatalogAdditionLease,
   withModelCatalogWriteLease,
+  type DeletedModel,
 } from './catalogAdmission';
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadStoredModels } from './storedModels';

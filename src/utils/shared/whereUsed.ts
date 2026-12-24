@@ -12,7 +12,7 @@ export interface WhereUsedRef {
 interface FlowLike {
   id: string;
   name?: string;
-  nodes?: Array<{ type?: string; data?: { type?: string; properties?: Record<string, unknown> } }>;
+  nodes?: Array<{ type?: string; data?: { type?: string; properties?: Record<string, unknown> | null } | null }>;
 }
 interface ModelLike {
   id: string;

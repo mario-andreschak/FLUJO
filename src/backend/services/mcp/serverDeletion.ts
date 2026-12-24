@@ -28,7 +28,7 @@ import {
   type PlannedExecution,
 } from '@/shared/types/plannedExecution';
 import { resolveAutoNodeLabel } from '@/shared/utils/nodeLabel';
-import { shownNameOf } from '@/backend/services/fleet/fleetServerNames';
+import { shownNameOf } from '@/backend/services/fleet/shownServerName';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/services/mcp/serverDeletion');

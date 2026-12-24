@@ -1,3 +1,4 @@
+import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 import { Model } from '@/shared/types';
 import { ModelTestResult, NormalizedModel } from '@/shared/types/model/response';
 import {
@@ -309,76 +310,19 @@ class ModelService {
     }
   }
 
-  async deleteModel(id: string): Promise<ModelResult> {
+  /** Move an AI model to the trash. `deleted` says what that did. */
+  async deleteModel(id: string): Promise<{ success: boolean; error?: string; deleted?: DeletedSummary }> {
     try {
-      // Validate required fields
-      if (!id) {
-        return {
-          success: false,
-          error: 'Model ID is required'
-        };
+      const response = await fetch(`/api/model/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: string } | null;
+        return { success: false, error: body?.error || `Failed to delete model (${response.status})` };
       }
-
-      // Get model details for logging
-      const model = await this.getModel(id);
-      if (!model) {
-        return {
-          success: false,
-          error: 'Model not found'
-        };
-      }
-
-      // Log the delete attempt
-      log.debug('Attempting to delete model', { 
-        modelId: id,
-        displayName: model.displayName 
-      });
-
-      await this.fetchWithErrorHandling(`/api/model/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      
-      // Log successful deletion
-      log.debug('Model deleted successfully', { 
-        modelId: id,
-        displayName: model.displayName 
-      });
-
       this.notifyCatalogChanged();
-
-      return { success: true };
+      return { success: true, deleted: readDeletedHeader(response.headers) };
     } catch (error) {
-      // Get model details for error logging if possible
-      let displayName: string | undefined;
-      try {
-        const model = await this.getModel(id);
-        displayName = model?.displayName;
-      } catch {
-        // Ignore error from getModel
-      }
-
-      // Log the detailed error
-      log.error('Failed to delete model', { 
-        modelId: id,
-        displayName,
-        error: error instanceof Error ? error.message : error 
-      });
-
-      // Return a user-friendly error message
-      const errorMessage = error instanceof Error ? error.message : 'Failed to delete model';
-
-      // Handle specific error cases
-      if (errorMessage.includes('not found')) {
-        return {
-          success: false,
-          error: 'The model no longer exists or has already been deleted'
-        };
-      }
-
-      return {
-        success: false,
-        error: errorMessage,
-      };
+      log.warn('Failed to delete model', { modelId: id, error });
+      return { success: false, error: 'Failed to delete model' };
     }
   }
 
