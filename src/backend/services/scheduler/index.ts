@@ -52,6 +52,7 @@ import type { McpEventStreamHandlers } from '@/backend/services/mcp/serverEventS
 import { subscribeInboundEvents } from '@/backend/services/mcp/inboundEvents';
 import { healDeadConnection, withLiveConnection } from '@/backend/services/mcp/liveConnection';
 import { composeTriggerPrompt } from './triggerPrompt';
+import { tellChange } from '@/backend/services/changes/changeFeed';
 import { intervalMsToCron } from '@/utils/shared/cron';
 import { armUrlWatch } from './triggers/urlWatch';
 import { armFlowEvent } from './triggers/flowEvent';
@@ -1820,6 +1821,7 @@ export class SchedulerService {
       this.running.set(id, runs);
     }
     runs.set(runId, firedAt);
+    tellChange('automations');
   }
 
   /** Clear a finished run; drops the id entirely once nothing is left running. */
@@ -1832,6 +1834,7 @@ export class SchedulerService {
     if (runs.size === 0) {
       this.running.delete(id);
     }
+    tellChange('automations');
   }
 
   /** Earliest start time among the in-flight runs (drives the live timer). */

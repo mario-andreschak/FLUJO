@@ -338,7 +338,11 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     const seat = member;
     const turn: RunningTurn = { token: Symbol(name), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
     live.busy.set(name, turn);
-    const result = await runTurn(live, record, seat, handle, wait, first, signal).finally(() => { if (live.busy.get(name) === turn) live.busy.delete(name); });
+    tellChange('teams');
+    const result = await runTurn(live, record, seat, handle, wait, first, signal).finally(() => {
+      if (live.busy.get(name) === turn) live.busy.delete(name);
+      tellChange('teams');
+    });
     if (result.status === 'failed' && 'unreachable' in result && result.unreachable && !signal.aborted) {
       unreachableInARow += 1;
       unreachableSince ??= Date.now();
@@ -508,6 +512,7 @@ async function finish(live: LiveTeam): Promise<void> {
 
 /** Messages to root (the chat) go into the chat; everything is kept for the team card. */
 function onBatch(live: LiveTeam, batch: TeamBatch): void {
+  tellChange('teams');
   live.recent.push(...batch.events);
   if (live.recent.length > RECENT_EVENTS) live.recent.splice(0, live.recent.length - RECENT_EVENTS);
   for (const event of batch.events) {

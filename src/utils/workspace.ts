@@ -362,7 +362,7 @@ export interface WorkspaceInfo {
   activeProject?: string;
 }
 
-const WORKSPACE_METADATA_FILE = '.workspace.json';
+export const WORKSPACE_METADATA_FILE = '.workspace.json';
 const MAX_WORKSPACE_ROOTS = 64;
 
 export type WorkspaceMutationErrorCode =
@@ -488,6 +488,8 @@ export async function updateWorkspaceMetadata(
         await fs.rm(temporary, { force: true });
         throw error;
       }
+      const { tellStoredChange } = await import('./storage/storedChanges');
+      runWithWorkspace(name, () => tellStoredChange(WORKSPACE_METADATA_FILE));
       return next;
     }, name);
   });
