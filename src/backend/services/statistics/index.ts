@@ -15,7 +15,6 @@ import { loadInstallationKey } from './installationKey';
 
 const log = createLogger('backend/services/statistics');
 const SAFE_UTC_DAY = /^\d{4}-\d{2}-\d{2}$/;
-export const STATISTICS_RETENTION_DAYS = 90;
 
 type StatisticsEventInput = StatisticsEvent extends infer Event
   ? Event extends StatisticsEvent
@@ -27,19 +26,17 @@ type StatisticsEventInput = StatisticsEvent extends infer Event
 let statisticsDirOverride: string | undefined;
 const statisticsDir = () =>
   statisticsDirOverride ?? path.join(getWorkspaceDataDir(), 'db', 'statistics');
-// All three are keyed by the resolved statistics directory: a day partition,
-// installation HMAC key, and "already pruned today" marker all belong to one
-// concrete workspace tree, even if the ambient data root later changes.
+// Both are keyed by the resolved statistics directory: a day partition and the
+// installation HMAC key belong to one concrete workspace tree, even if the
+// ambient data root later changes.
 const appendChains = new Map<string, Promise<unknown>>();
 const keyPromises = new Map<string, Promise<Buffer>>();
-const lastPrunedDay = new Map<string, string>();
 
 export function _setStatisticsDirForTests(dir: string | undefined): string {
   const previous = statisticsDir();
   statisticsDirOverride = dir;
   appendChains.clear();
   keyPromises.clear();
-  lastPrunedDay.clear();
   return previous;
 }
 
@@ -71,26 +68,6 @@ function statisticsStorageKey(directory: string, ...parts: string[]): string {
   return [path.resolve(directory), ...parts].join('\u0000');
 }
 
-async function pruneOldPartitions(directory: string, today: string): Promise<void> {
-  const pruneKey = statisticsStorageKey(directory, 'statistics-prune');
-  if (lastPrunedDay.get(pruneKey) === today) return;
-  lastPrunedDay.set(pruneKey, today);
-  const cutoff = Date.parse(`${today}T00:00:00.000Z`) - STATISTICS_RETENTION_DAYS * 86_400_000;
-  try {
-    const entries = await fs.readdir(directory, { withFileTypes: true });
-    await Promise.all(entries.map(async entry => {
-      if (!entry.isFile() || !entry.name.endsWith('.jsonl')) return;
-      const day = entry.name.slice(0, -'.jsonl'.length);
-      if (!SAFE_UTC_DAY.test(day)) return;
-      if (Date.parse(`${day}T00:00:00.000Z`) < cutoff) {
-        await fs.unlink(path.join(directory, entry.name));
-      }
-    }));
-  } catch {
-    // Retention is best-effort, like event writes themselves.
-  }
-}
-
 export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
   const sanitized = sanitizeStatisticsEvent(event);
   if (!sanitized) {
@@ -106,7 +83,6 @@ export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
   return runInStatisticsPartitionChain(directory, day, async () => {
     await fs.mkdir(directory, { recursive: true });
     await fs.appendFile(eventFile(directory, day), `${JSON.stringify(sanitized)}\n`, 'utf8');
-    await pruneOldPartitions(directory, day);
   });
 }
 

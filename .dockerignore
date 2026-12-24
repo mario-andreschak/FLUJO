@@ -32,6 +32,9 @@ githubpages/*
 githubpages/oauth/*
 !githubpages/oauth/client-metadata.json
 
+# Written by every CI job about its own machine; in the image it would make each build start over.
+ci-node-runtime
+
 # Local/scratch artifacts.
 **/evidence
 docs/audits

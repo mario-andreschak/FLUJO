@@ -76,6 +76,7 @@ test('the full check of the night\'s release tag is the night\'s full check, so 
   }
   assert.equal(isReleaseFullCheck(fullCheck({ head_branch: 'v3.50.3' })), true);
   assert.equal(isReleaseFullCheck(fullCheck({ head_branch: 'main' })), false);
+  for (const branch of ['v3-rewrite', 'v3.50.3-fix', 'v3.50']) assert.equal(isReleaseFullCheck(fullCheck({ head_branch: branch })), false, `${branch} is a branch, not a release`);
   assert.equal(isReleaseFullCheck(fullCheck({ head_branch: 'v3.50.3', path: '.github/workflows/verify.yml' })), false);
 });
 

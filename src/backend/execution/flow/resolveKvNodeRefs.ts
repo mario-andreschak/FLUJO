@@ -94,8 +94,8 @@ export type CaptureKvResult = KvSetResult | { skipped: 'invalid-name' };
 
 /**
  * The write side of `captureKv: "NAME"` (or `"folder/NAME"`, `"flow/NAME"`,
- * `"global/NAME"`). Persists `value` to the resolved board. A bad name / cap
- * refusal comes back as a `{ skipped }` marker the caller logs. Persona and
+ * `"global/NAME"`). Persists `value` to the resolved board. A bad name
+ * comes back as a `{ skipped }` marker the caller logs. Persona and
  * meeting writes are lock-coupled to their execution authority; losing that
  * authority throws so a best-effort capture catch cannot let stale work run on.
  */

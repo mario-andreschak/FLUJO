@@ -231,8 +231,8 @@ export async function executeRunResourceTool(
         },
       });
       if ('skipped' in written) {
-        log.warn('write_resource skipped by store cap', { name, reason: written.skipped });
-        return { success: false, error: `Artifact not stored (${written.skipped}).` };
+        log.warn('write_resource could not store', { name, reason: written.skipped });
+        return { success: false, error: `Artifact not stored: the disk is full.` };
       }
       ctx.emit?.({
         type: 'resource:write',

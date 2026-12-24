@@ -6,6 +6,8 @@ import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import { createArchiveOwnedFixture, removeArchiveOwnedFixture, type ArchiveOwnedFixture } from '../flow/fixtures/archiveOwnedFixture';
+import { occupyEveryPlace } from '../helpers/occupyEveryPlace';
+import { waitUntil } from '../helpers/waitFor';
 
 const queryMock = jest.fn();
 let runtimeRoot: string;
@@ -132,7 +134,7 @@ afterEach(async () => {
     () => { if (priorData === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = priorData; },
     () => { if (priorParent === undefined) delete process.env.FLUJO_PARENT_DATA_DIR; else process.env.FLUJO_PARENT_DATA_DIR = priorParent; },
     async () => {
-      if (errors.length || uncertain || pressure.bytes || pressure.writers || pressure.quarantined) {
+      if (errors.length || uncertain || pressure.bytes || pressure.writers) {
         throw new Error(`Unresolved ownership; preserve ${fixture.root}`);
       }
       await removeArchiveOwnedFixture(fixture);
@@ -185,20 +187,22 @@ it.each(['query', 'stream'] as const)('preserves a primary Claude %s failure and
   if (stage === 'stream') expect(close).toHaveBeenCalledTimes(1);
 });
 
-it('rejects actual archive pressure before Claude query/SDK/HTTP and removes the external abort listener', async () => {
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const writers = Array.from({ length: 4 }, () => withArchiveWriteMemory('held', async () => { await gate; }));
-  const signal = new AbortController().signal;
-  const remove = jest.spyOn(signal, 'removeEventListener');
+it('starts no Claude query while its archive waits, and no request at all when the person stops the wait', async () => {
+  const active = await occupyEveryPlace(held => withArchiveWriteMemory('held', () => held), () => getArchiveWritePressure().waiting);
+  const stop = new AbortController();
+  const remove = jest.spyOn(stop.signal, 'removeEventListener');
   try {
-    await expect(new ClaudeSubscriptionAdapter().createCompletion(input({ signal, onSdkRequest: capture })))
-      .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
+    const waiting = new ClaudeSubscriptionAdapter().createCompletion(input({ signal: stop.signal,
+      onSdkRequest: request => withArchiveWriteMemory('dispatch', () => capture(request), undefined, stop.signal) }));
+    const observed = expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+    await waitUntil(() => getArchiveWritePressure().waiting === 2, { waitingFor: 'the dispatch to wait' });
     expect(queryMock).not.toHaveBeenCalled();
-    expect(children).toHaveLength(0);
+    stop.abort();
+    await observed;
+    expect(queryMock).not.toHaveBeenCalled();
     expect(requests).toHaveLength(0);
     expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
-  } finally { release(); await Promise.allSettled(writers); remove.mockRestore(); }
+  } finally { await active.release(); remove.mockRestore(); }
 });
 
 it('archives through the actual Claude adapter and installed SDK protocol with one loopback dispatch after capacity drains', async () => {
@@ -213,7 +217,7 @@ it('archives through the actual Claude adapter and installed SDK protocol with o
   const snapshot = await readModelTurnSnapshot('claude-memory', files[0].slice(0, -'.v2.json.gz'.length));
   expect(snapshot!.canonicalMessages).toEqual(canonical);
   expect(snapshot!.entry.outcome).toBe('completed');
-  expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+  expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0 });
 });
 
 it('preserves best-effort ordinary diagnostic failures while the actual SDK and loopback dispatch still complete', async () => {

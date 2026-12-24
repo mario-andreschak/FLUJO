@@ -25,19 +25,15 @@ adds parsing of committed JSON on publication to ensure the cached snapshot
 matches disk bytes even if an input object changes during an awaited write.
 Workload allocation and latency consequences remain unprofiled.
 
-Cold reads coalesce by workspace/conversation before admission. At most four
-distinct loaders run; sixty more wait without opening or reading their index.
-A sixty-fifth distinct load refuses with `RUN_RESOURCE_INDEX_PRESSURE` and a
-retry hint. A caller joining an admitted key does not consume another loader
-slot. This bounds distinct index IO, not total HTTP requests, same-key waiters,
-workspace mutations or payload writers. HTTP resource listing returns 503 with
-`Retry-After: 1` after the existing authority checks. Other read errors remain
-errors and retain the route's redacted 500 response.
+Cold reads coalesce by workspace/conversation. The distinct ones take turns in the
+shared line `run resources: index reads` (`src/utils/waitingLine.ts`): one per
+processor, at least four. A read that finds no free place waits; it is never
+refused. Read errors remain errors and retain the route's redacted 500 response.
 
 Only successful atomic index writes publish cache entries. Publication,
 ambiguous write failure and deletion invalidate any older pending read. A cold
-reader uses a newer committed cache entry or retries disk at most twice; three
-continually invalidated reads refuse instead of exposing an obsolete history.
+reader uses a newer committed cache entry or reads the disk again until it has
+seen the newest one; it never exposes an obsolete history.
 Deletion invalidates again after its serialized removal because a writer ahead
 of it may publish after the initial invalidation. Non-ENOENT errors, corrupt
 JSON and non-array roots cannot substitute an empty history for a mutator.
@@ -54,7 +50,7 @@ slots and must be used after owned operations drain.
 
 Qualification includes the unchanged resource store, concurrent lineage,
 bounded payload and copy suites, plus new source fixtures for count/byte/LRU/idle
-bounds, coalescing, overload before IO, fixed retry count, old cold reads versus
+bounds, coalescing, more reads than places, old cold reads versus
 committed writes, cache eviction/reload, public metadata mutation, deletion and
 corrupt/permission-denied history. The deterministic storage race holds a writer
 after its index load, evicts that cache entry, captures the old disk snapshot,

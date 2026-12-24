@@ -1,7 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { SharedState } from '../types';
-import { MAX_SUBFLOW_DEPTH } from '../constants';
 import { assertFlowExecutionCurrent } from '../executionAuthority';
 import { withExecutionParentConversationRead } from '../../extensions';
 import { getDetachedTaskLaunchOwner } from '@/backend/services/subflowTasks/ownership';
@@ -293,7 +292,7 @@ export async function readNativeOriginLineage(input: {
       if (current.logicalRunId !== receipt.owner.runId
         || current.currentNodeId !== receipt.owner.nodeId || current.status !== 'running') return held();
       while (current.conversationId !== root.rootConversationId) {
-        if (edges.length >= MAX_SUBFLOW_DEPTH || !current.conversationId
+        if (!current.conversationId
           || seen.has(current.conversationId) || current.source !== 'subflow'
           || current.rootConversationId !== root.rootConversationId
           || !current.logicalRunId || !current.flowId
