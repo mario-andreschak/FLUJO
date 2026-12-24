@@ -3,7 +3,10 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import type { UltrateamSink } from '@/shared/types/ultrateam';
 import type { UltrateamMember, UltrateamProposal } from './teamSpec';
+
+export type { UltrateamSink } from '@/shared/types/ultrateam';
 
 /**
  * Saved Ultrateams (#1706 step 5). The record says which chat a team belongs
@@ -72,6 +75,8 @@ export interface TeamChatMessage {
 export interface UltrateamRecord {
   teamId: string;
   conversationId: string;
+  /** Pluggable destination: ordinary chat (default) or a multi-agent meeting / consult. */
+  sink?: UltrateamSink;
   /** A short name for a team started without a chat command (POST /api/ultrateam). */
   title?: string;
   goal: string;
@@ -86,6 +91,8 @@ export interface UltrateamRecord {
   error?: string;
   /** Why the team is paused: by the person, or because the chat was stopped. */
   pausedBy?: 'person' | 'chat-stopped';
+  /** When it last went on after a pause; tells a team resumed after a Stop from one that Stop missed. */
+  resumedAt?: number;
   /** Messages to the chat that could not be delivered yet; the sweep tries again. */
   outbox?: TeamChatMessage[];
   /** The mark of the linked machine whose call started the team (#1894): its members' turns run as that machine's work. */
@@ -122,6 +129,12 @@ export async function listUltrateams(): Promise<UltrateamRecord[]> {
 
 export async function listChatUltrateams(conversationId: string): Promise<UltrateamRecord[]> {
   return (await listUltrateams()).filter((record) => record.conversationId === conversationId).sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function listMeetingUltrateams(meetingId: string): Promise<UltrateamRecord[]> {
+  return (await listUltrateams())
+    .filter((record) => record.sink?.kind === 'meeting' && record.sink.meetingId === meetingId)
+    .sort((a, b) => a.createdAt - b.createdAt);
 }
 
 const store = globalThis as typeof globalThis & { __flujoUltrateamChains?: Map<string, Promise<unknown>> };

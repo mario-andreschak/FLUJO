@@ -35,6 +35,8 @@ export function isOwnerProtocolException(request: Request): boolean {
 export function requiredOwnerScopes(request: Request): readonly OwnerScope[] {
   const pathname = normalizePath(new URL(request.url).pathname);
   if (pathname === '/v1/models' && request.method === 'GET') return ['openai:read'];
+  if ((pathname === '/.well-known/agent-card.json' || pathname === '/v1/a2a/card' || pathname === '/v1/a2a') && request.method === 'GET') return ['openai:read'];
+  if (pathname === '/v1/a2a' && request.method === 'POST') return ['openai:execute'];
   if (pathname === '/v1/chat/completions' && ['GET', 'POST'].includes(request.method)) return ['openai:execute'];
   if (pathname === '/v1/responses' && request.method === 'POST') return ['openai:execute'];
   if (/^\/v1\/responses\/[^/]+\/cancel$/.test(pathname) && request.method === 'POST') return ['openai:execute'];

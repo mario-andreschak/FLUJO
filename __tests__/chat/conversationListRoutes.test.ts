@@ -270,13 +270,15 @@ describe('the stream of a window', () => {
       type: 'hello', data: { life: server.index.serverLife, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]) } },
     });
     await saveChat(server, 'chat-1', { title: 'Again', updatedAt: 9_000 });
-    await saveChat(server, 'chat-1', { title: 'And again', updatedAt: 9_001 });
     await saveChat(server, 'chat-new');
-    await said(window, 2);
-    const [change] = lists(window);
-    expect(change.rows.map(row => row.id).sort()).toEqual(['chat-1', 'chat-new']);
-    expect(change.rows.find(row => row.id === 'chat-1')!.title).toBe('And again');
-    expect(change).toMatchObject({ from: (window.words[0].data as { from: { list: number } }).from.list, removed: [], total: 6 });
+    server.index.touchConversationsInIndex(['chat-1', 'chat-new', 'chat-1']);
+    await waitUntil(() => lists(window).some(({ rows }) => rows.length > 1));
+    const told = lists(window);
+    expect([...new Set(told.flatMap(({ rows }) => rows.map(row => row.id)))].sort()).toEqual(['chat-1', 'chat-new']);
+    expect(told.at(-1)!.rows.find(row => row.id === 'chat-1')!.title).toBe('Again');
+    expect(told.at(-1)).toMatchObject({ removed: [], total: 6 });
+    const begun = (window.words[0].data as { from: { list: number } }).from.list;
+    expect(told.map(({ from }) => from)).toEqual([begun, ...told.slice(0, -1).map(({ version }) => version)]);
   });
 
   it('goes on from the copy a window has, with every chat once and without a gap', async () => {

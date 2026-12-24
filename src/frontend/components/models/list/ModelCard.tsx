@@ -31,7 +31,7 @@ import BoltIcon from '@mui/icons-material/Bolt';
 import { Model } from '@/shared/types';
 import { getProviderProfile } from '@/shared/types/model/provider';
 import { modelProviderLabel } from '../providerLabel';
-import { isFleetModel } from '@/shared/fleetModels';
+import { runsElsewhere } from '@/shared/a2aModels';
 import { useModelTest } from './useModelTest';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
@@ -104,7 +104,7 @@ export const ModelCard = ({
   const theme = useTheme();
   const providerProfile = getProviderProfile(model.provider, model.adapter);
   const providerLabel = modelProviderLabel(model, t);
-  const shownAddress = isFleetModel(model) ? undefined : model.baseUrl;
+  const shownAddress = runsElsewhere(model) ? undefined : model.baseUrl;
   const providerInitials = providerMark(model.fallbackPolicy ? 'Fallback Policy' : providerLabel);
   const providerColor = model.fallbackPolicy ? theme.palette.primary.main : PROVIDER_GROUP_COLORS[providerGroupOf(providerProfile.id)];
   const { openTest: handleOpenTest, dialog: testDialog } = useModelTest(model);

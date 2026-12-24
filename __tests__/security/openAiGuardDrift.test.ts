@@ -22,6 +22,7 @@ import {
   isPublicOpenAiPath,
   PUBLIC_OPENAI_EXACT_PATHS,
 } from '@/utils/http/publicApiAllowlist';
+import { config as proxyConfig } from '@/proxy';
 
 const V1_ROOT = path.join(process.cwd(), 'src', 'app', 'v1');
 
@@ -62,11 +63,16 @@ describe('/v1 openai guard drift (#143)', () => {
   // The reviewed set of intentionally-public /v1 (OpenAI-compatible) routes.
   // Changing this array is a deliberate security decision that must show up in
   // the diff/review.
-  const EXPECTED_PUBLIC_OPENAI_ROUTES = ['/v1/chat/completions', '/v1/messages', '/v1/messages/count_tokens', '/v1/models', '/v1/responses'].sort();
+  const EXPECTED_PUBLIC_OPENAI_ROUTES = ['/v1/a2a', '/v1/a2a/card', '/v1/chat/completions', '/v1/messages', '/v1/messages/count_tokens', '/v1/models', '/v1/responses'].sort();
 
   it('the set of public /v1 routes equals the reviewed snapshot', () => {
     const actualPublic = routePathnames.filter((p) => isPublicOpenAiPath(p)).sort();
     expect(actualPublic).toEqual(EXPECTED_PUBLIC_OPENAI_ROUTES);
+  });
+
+  it('matches only the A2A card under /.well-known', () => {
+    expect(proxyConfig.matcher).toContain('/.well-known/agent-card.json');
+    expect(proxyConfig.matcher).not.toContain('/.well-known/:path*');
   });
 
   it('never treats a /v1/chat/conversations/** route as public', () => {

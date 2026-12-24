@@ -145,7 +145,7 @@ beforeEach(() => {
   flowFiles.clear();
   for (const f of flowsData) flowFiles.set((f as { id: string }).id, f);
   conversationFiles.clear();
-  conversationFiles.set('conversation-1', { conversationId: 'conversation-1', messages: [{ role: 'user', content: 'hello' }] });
+  conversationFiles.set('conversation-1', { conversationId: 'conversation-1', messages: [{ id: 'u-1', role: 'user', content: 'hello', timestamp: 1 }] });
   conversationFiles.set('conversation-2', { conversationId: 'conversation-2', messages: [] });
   (global as unknown as { __flujo_flowsCache: unknown }).__flujo_flowsCache = null;
   (global as unknown as { __flujo_flowsMigration: unknown }).__flujo_flowsMigration = undefined;

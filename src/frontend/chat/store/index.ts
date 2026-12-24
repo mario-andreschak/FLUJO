@@ -189,10 +189,10 @@ export function createChatStore(
     readMessages: (chatId: string, query: MessagePageQuery) => api.messages(chatId, query),
 
     /** Asks the server something for a part of the page, again and again while it cannot answer. */
-    ask: <Value>(request: () => Promise<Value>, { signal, onTrouble }: AskForPart = {}) => asking.until(request, {
-      isFinal: error => signal?.aborted === true || isNoAnswer(error),
-      onTrouble,
-    }),
+    ask: <Value>(request: () => Promise<Value>, { signal, onTrouble }: AskForPart = {}) => asking.until(
+      () => signal?.aborted ? Promise.reject(signal.reason) : request(),
+      { isFinal: error => signal?.aborted === true || isNoAnswer(error), onTrouble },
+    ),
 
     openChat: chats.open,
     showBeside: chats.showBeside,
@@ -251,6 +251,9 @@ export function createChatStore(
       core.publish();
     },
     readDraftFile: drafts.readFile,
+
+    /** What a chat is set to, without opening it. */
+    setupOf: async (chatId: string) => (await api.openChat(chatId, { limit: 1 })).setup,
 
     dismissProblem: (about: ProblemAbout, id?: string) => core.setProblem(about, id, undefined),
   };
