@@ -11,6 +11,7 @@ import { isCancelledByAncestry } from './cancellation';
 import { goesOnByItself } from './chatDelivery';
 import { writeToAgent, type AgentLetter } from './chatMessages';
 import { commitFlowDurableMutation, assertFlowExecutionCurrent, rethrowFlowExecutionAuthorityError } from './executionAuthority';
+import { loadConversationStateReadOnly } from './loadConversationState';
 import { resultForChat } from './stepToolResults';
 import { enqueueSteeringMessage, peekSteeringMessages } from './steeringInbox';
 import { agentMessageReceipts, trackAgentMessage } from './agentMessageReceipts';
@@ -298,7 +299,8 @@ export async function executeSubflowCommunicationTool(
       if (!recipient) return { success: false, error: 'Recipient is not in your family (parent, child or sibling) in this workspace. Use subflow_list to discover recipients, or "family" for everyone.' };
       const receipt = await deliver(recipient, baseId, false);
       if (!receipt) {
-        const wasStopped = recipient.status === 'cancelled' || FlowExecutor.conversationStates.get(recipient.conversationId)?.isCancelled;
+        const ended = FlowExecutor.conversationStates.get(recipient.conversationId) ?? await loadConversationStateReadOnly(recipient.conversationId);
+        const wasStopped = recipient.status === 'cancelled' || ended?.isCancelled || ended?.recovery?.classification === 'cancelled';
         if (recipient.relation === 'parent' || wasStopped) {
           return { success: false, error: `Recipient is not running (status: ${recipient.status}). No message was queued.` };
         }

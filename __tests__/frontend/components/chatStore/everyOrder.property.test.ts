@@ -114,7 +114,7 @@ async function play(steps: Step[]) {
         return;
       }
       case 'changeRow': return server.changeRow(step.chat, { activity: `${count}`, lastUserMessageAt: server.now() - step.number });
-      case 'failWaiting': return server.failWaiting(step.chat, 'No');
+      case 'failWaiting': return server.failWaiting(step.chat);
       case 'full': server.isFull = step.isFull; return;
       case 'goBack': return server.goBack(step.chat, step.number);
       case 'takeOutOfChat': return server.takeOutOfChat(step.chat, step.number);

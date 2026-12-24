@@ -59,9 +59,9 @@ async function stopForDeletion(id: string): Promise<void> {
     await stopConversationRun(id, live, `delete-${id}`)
       .catch(error => log.warn(`Could not note that chat ${id} was stopped before it is deleted.`, error));
   }
-  await holdMessages(id).catch(error => log.warn(`The waiting messages of chat ${id} go to the trash as they are.`, error));
+  await holdMessages(id);
   markConversationDeleted(id);
-  stopStart(id);
+  void stopStart(id);
   if (live) live.isCancelled = true;
 }
 

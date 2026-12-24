@@ -14,6 +14,7 @@ import {
 import type { SharedState } from '@/backend/execution/flow/types';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
+import { dropOutbox } from '@/backend/execution/flow/chatOutbox';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
@@ -199,6 +200,8 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
       // and authored Flow evidence, but remove these private prompt/media copies.
       // SDK archive writers share the Activity fence, which deletion retired.
       await deleteModelTurnArchive(id);
+
+      await dropOutbox(id);
 
       const live = liveStates.get(id);
       if (live) anonymizePersonaConversationState(live, personaId);

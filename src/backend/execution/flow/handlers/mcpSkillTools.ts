@@ -148,9 +148,9 @@ export interface McpSkillToolContext {
   emit?: EmitFn;
   node?: NodeRef;
   runId?: string;
+  signal?: AbortSignal;
   programSignal?: AbortSignal;
   toolCallId?: string;
-  signal?: AbortSignal;
 }
 
 export interface McpSkillToolOutcome {

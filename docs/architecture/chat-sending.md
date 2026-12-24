@@ -42,12 +42,19 @@ The talk alone says that a message was delivered. A message leaves the file only
 after its line in the log is safe. When FLUJO ends in between, the message is in
 both, and opening the file drops it there.
 
+A file that is damaged is set aside once, beside its place, and a ticket tells
+the person. The chat goes on without what waited in it. Stop and deleting never
+depend on this file.
+
 ## Whose turn it is
 
 `chatDelivery.ts` brings messages to the agent:
 
 - A message for `now` goes to the agent that works, which takes it at its next
-  step. When nobody works, it starts the work.
+  step. When nobody works, it starts the work. A run that works already cannot
+  take a message with skills or with what an app shows, nor one from a linked
+  machine with fewer rights than the run has. Such a message waits for work of
+  its own, and newer ones do not wait for it.
 - A message for `after` starts the next work when this one has ended. Several go
   out one after the other. One that is written just when the agent has ended goes
   behind those that wait.
@@ -55,22 +62,38 @@ both, and opening the file drops it there.
   written after the question goes on without the answer. It ends the question,
   also while the run still waits for it.
 - After Stop, and after an error, everything that waits stays until the person
-  says something: `now` on that message, or a new one.
+  says something: `now` on that message, or a new one. Stop holds from the
+  moment it is pressed, also for a message whose work has not begun yet.
+- The messages behind one that failed wait until the person sends that one again
+  or takes it back.
 - After a restart the messages that waited go out by themselves, unless the chat
   was stopped or its work had failed.
 
 When every place for work is taken, a message waits for one, without an end. A
-message the agent could not take is `failed` and says why. An agent with memory
-has an inbox of its own; its messages go there under the id of the message.
+message the agent could not take is `failed`; what went wrong stands in the log.
+Files are read before the turn of their message comes, so nobody waits for them.
+When something cannot be read or saved for a moment, the messages of the chat
+are looked at again by themselves, with growing pauses of at most a minute
+(`keepAt`).
 
-The work is done for the person who sent the message, also after a restart.
+An agent with memory has an inbox of its own, for everything that is asked of it
+anywhere (`personaChatDelivery.ts`). A message goes there when its turn in the
+chat has come, and stands in both until it stands in the talk. So Stop, a change
+and taking it back work until the agent begins with it, also while it works
+elsewhere or is switched off. A message sent again after a failure gets a new
+place there. Whether such an agent hears a message for `now` while it works is
+set at the agent; when it does not, the message goes first afterwards.
+
+The work is done for the person who sent the message and with the rights of the
+machine it came from, also after a restart.
 
 ## Agents write too
 
 `writeToAgent` puts the message of another agent into the same outbox: the
 result of a workflow, a message to a helper that has ended, and the answer of
-that helper. It counts as `now`, with two differences: it does not take the
-place of an answer the agent waits for, and it does not end a Stop.
+that helper, also when it could not finish. It counts as `now`, with three
+differences: it does not take the place of an answer the agent waits for, it
+does not end a Stop, and a result does not wake an agent whose work had failed.
 
 An agent with memory works under its own protection. The helpers of its workflow
 belong to a chat beside its own (`createChatBeside`), with its AI and its apps
@@ -112,7 +135,9 @@ with very many lines is one word, `chat-reset`.
 `GET …/open` listens while it reads the parts of the chat. What happens
 meanwhile goes into the answer, so its numbers hold for all of it. How a chat is
 set up is told as FLUJO carries it out: a chat that is to ask when it matters
-asks before every tool, as long as FLUJO does not tell the two apart.
+asks before every tool, as long as FLUJO does not tell the two apart. `options`
+of a setup (effort, speed, where to begin) are not carried out yet, and `apps`
+and `instructions` only for a chat with an AI of its own.
 
 A page of messages may cut a turn with thousands of steps. Every message file
 notes what it adds to its turn, so the page can say how that turn began and ends
@@ -124,9 +149,10 @@ notes what it adds to its turn, so the page can say how that turn began and ends
   server. Every test runs against the stand-in with which the page is tested and
   against FLUJO itself.
 - `__tests__/chat/sendingIsSafe.test.ts`: the connection cut at every step of 100
-  messages, two senders, restarts, Stop, deleting, a full disk, files, several
-  people, and the old page's way beside this one.
-- `__tests__/chat/sendingToMemoryAgent.test.ts`: agents with memory.
+  messages, two senders, restarts, Stop, deleting, a full disk, a damaged file,
+  files, several people, and the old page's way beside this one.
+- `__tests__/chat/sendingToMemoryAgent.test.ts`: agents with memory, whether or
+  not they may be interrupted, that work elsewhere or are switched off.
 - `__tests__/chat/agentsWriteToEachOther.test.ts`: helpers and workflows.
 
 `__tests__/helpers/realChatServer.ts` runs the real routes behind a real

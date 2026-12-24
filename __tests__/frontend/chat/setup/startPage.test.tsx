@@ -513,7 +513,7 @@ test('a chat whose folder is gone says so until the folder is back, and offers a
   await showPart(<ChatPage />, { server, services: { folderState } });
   const note = await screen.findByText(/The folder “old” cannot be found/);
   fireEvent.click(within(note).getByRole('button', { name: 'Choose a folder' }));
-  expect((await sheetOf('Setup of this chat')).getByRole('group', { name: 'Folder' })).toBeTruthy();
+  expect(await (await sheetOf('Folder and branch')).findByRole('group', { name: 'Folder' })).toBeTruthy();
 
   folderState.mockResolvedValue({ missing: false, agentsCanWork: true });
   fireEvent.focus(window);

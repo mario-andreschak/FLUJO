@@ -49,8 +49,8 @@ export function forgetOutbox(chat: string): void {
   outboxes.delete(keyOf(chat));
 }
 
-export function entryOf({ clientId, text, files, when, state, reason, acceptedAt }: WaitingMessage): OutboxEntry {
-  return { clientId, text, ...(files ? { files } : {}), when, state, ...(reason ? { reason } : {}), acceptedAt };
+export function entryOf({ clientId, text, files, when, state, acceptedAt }: WaitingMessage): OutboxEntry {
+  return { clientId, text, ...(files ? { files } : {}), when, state, acceptedAt };
 }
 
 export function outboxEntries(chat: string): OutboxEntry[] {
@@ -72,6 +72,7 @@ export async function changeOutbox(chat: string, outbox: Outbox, { messages = no
   await saveOutbox(chat, { ...outbox, messages: messages(outbox.messages), takenBack: taken });
   outbox.messages = messages(outbox.messages);
   outbox.takenBack = taken;
+  if (!outbox.messages.length) outbox.held = undefined;
   tell(chat);
 }
 
@@ -81,27 +82,47 @@ export function rememberTakenOut(chat: string, removed: readonly FlujoChatMessag
   return inOutboxLane(chat, async () => changeOutbox(chat, await openOutbox(chat), { takenBack }));
 }
 
-/** After Stop everything that waits stays until the person says something. A full disk does not keep Stop from working. */
-export function holdMessages(chat: string): Promise<void> {
+/**
+ * After Stop everything that waits stays until the person says something. That holds from the call on, also while another
+ * change of the chat is under way. Nothing that goes wrong with the file keeps Stop from working.
+ */
+export async function holdMessages(chat: string): Promise<void> {
+  const known = outboxOf(chat);
+  if (known?.messages.length) known.held = true;
+  try {
+    await inOutboxLane(chat, async () => {
+      const outbox = await openOutbox(chat);
+      if (!outbox.messages.length) return;
+      outbox.given.clear();
+      outbox.held = true;
+      outbox.messages = outbox.messages.map(message => ({ ...message, when: 'after' }));
+      tell(chat);
+      await saveOutbox(chat, outbox);
+    });
+  } catch (error) {
+    log.warn(`Could not save that the messages of chat ${chat} wait.`, error);
+  }
+}
+
+/** Says that the agent did not take the message, unless it does not wait any more or was changed meanwhile. */
+export function failMessage(chat: string, message: WaitingMessage): Promise<void> {
   return inOutboxLane(chat, async () => {
     const outbox = await openOutbox(chat);
-    if (!outbox.messages.length) return;
-    outbox.given.clear();
-    outbox.held = true;
-    outbox.messages = outbox.messages.map(message => ({ ...message, when: 'after' }));
+    if (!outbox.messages.includes(message)) return;
+    outbox.given.delete(message.clientId);
+    outbox.messages = outbox.messages.map(other => other === message ? { ...message, state: 'failed' } : other);
     tell(chat);
-    await saveOutbox(chat, outbox).catch(error => log.warn(`Could not save that the messages of chat ${chat} wait.`, error));
+    await saveOutbox(chat, outbox).catch(error => log.warn(`Could not save that a message of chat ${chat} failed.`, error));
   });
 }
 
-export function failMessage(chat: string, message: WaitingMessage, reason: string): Promise<void> {
+/** The chat is only there to be read from now on. What waited in it is gone. */
+export function dropOutbox(chat: string): Promise<void> {
   return inOutboxLane(chat, async () => {
-    const outbox = await openOutbox(chat);
-    outbox.given.delete(message.clientId);
-    if (!outbox.messages.includes(message)) return;
-    outbox.messages = outbox.messages.map(other => other === message ? { ...message, state: 'failed', reason } : other);
-    tell(chat);
-    await saveOutbox(chat, outbox).catch(error => log.warn(`Could not save that a message of chat ${chat} failed.`, error));
+    const isShown = outboxOf(chat) !== undefined;
+    await saveOutbox(chat, { messages: [], takenBack: [] });
+    forgetOutbox(chat);
+    if (isShown) tell(chat);
   });
 }
 

@@ -526,7 +526,7 @@ export class StandInServer {
       throw new StandInApiError('The agent has this message.', 409);
     }
     if (known.state !== 'delivered') {
-      const next: OutboxEntry = { ...known, ...patch, state: 'waiting', reason: undefined };
+      const next: OutboxEntry = { ...known, ...patch, state: 'waiting' };
       chat.taken.set(clientId, next);
       chat.outbox = chat.outbox.map(entry => entry.clientId === clientId ? next : entry);
       this.sayOutbox(chatId);
@@ -549,11 +549,11 @@ export class StandInServer {
   }
 
   /** A waiting message that could not be given to the agent. */
-  failWaiting(chatId: string, reason: string): void {
+  failWaiting(chatId: string): void {
     const chat = this.chat(chatId);
     const entry = chat.outbox.find(item => item.state === 'waiting');
     if (!entry) return;
-    const failed: OutboxEntry = { ...entry, state: 'failed', reason };
+    const failed: OutboxEntry = { ...entry, state: 'failed' };
     chat.taken.set(entry.clientId, failed);
     chat.outbox = chat.outbox.map(item => item.clientId === entry.clientId ? failed : item);
     this.sayOutbox(chatId);
