@@ -1,6 +1,6 @@
 import { promises as fs, constants } from 'node:fs';
 import path from 'node:path';
-import { StorageKey } from '@/shared/types/storage';
+import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { getDataDir } from '@/utils/paths';
 import { assertValidWorkspaceName, getCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDir, getWorkspacesDir, WORKSPACE_SUBTREES, withWorkspaceNamespaceMutation } from '@/utils/workspace';
@@ -11,7 +11,6 @@ import { MAX_TRANSFER_BYTES, openRecipientTransfer, RecipientTransferError, seal
 import { assertLinkFreeFileParent, atomicWriteWithoutLinks } from './backupRestoreFs';
 import { withWorkspaceRecoveryCapture } from './workspaceMutationGate';
 
-export const CREDENTIAL_TRANSFER_STORES = [StorageKey.MODELS, StorageKey.MCP_SERVERS, StorageKey.GLOBAL_ENV_VARS, StorageKey.REGISTRY_ACCOUNT, StorageKey.A2A_AGENTS] as const;
 const PURPOSE = 'flujo:secret:v2';
 const LIFETIME_MS = 24 * 60 * 60 * 1000;
 const secretFields = new Set(['apikey', 'password', 'passphrase', 'secret', 'token', 'privatekey', 'cookie', 'clientsecret', 'oauthclientsecret', 'accesstoken', 'authtoken', 'refreshtoken', 'idtoken', 'oauthcodeverifier', 'authorization']);
@@ -82,7 +81,7 @@ async function sourceValue(value: string, credential: boolean): Promise<unknown>
 export async function exportCredentialTransfer(passphrase: string): Promise<Buffer> {
   return withWorkspaceRecoveryCapture(async () => {
     const records: Record<string, unknown> = {};
-    for (const key of CREDENTIAL_TRANSFER_STORES) {
+    for (const key of CREDENTIAL_STORES) {
       const file = path.join(getWorkspaceDataDir(), 'db', `${key}.json`);
       let bytes: Buffer;
       try {
@@ -122,7 +121,7 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
   if (!payload || payload.version !== 1 || !Number.isSafeInteger(payload.createdAt) || !Number.isSafeInteger(payload.expiresAt)
       || payload.createdAt > now + 60_000 || payload.expiresAt <= now || payload.expiresAt - payload.createdAt !== LIFETIME_MS
       || !payload.records || typeof payload.records !== 'object' || Array.isArray(payload.records)
-      || Object.keys(payload.records).some(key => !(CREDENTIAL_TRANSFER_STORES as readonly string[]).includes(key))) throw new RecipientTransferError();
+      || Object.keys(payload.records).some(key => !(CREDENTIAL_STORES as readonly string[]).includes(key))) throw new RecipientTransferError();
   const ring = newKeyring();
   const metadata = await wrapKeyring(ring, 'user', localPassphrase, 'passphrase');
   const prepared = new Map<string, Buffer>();

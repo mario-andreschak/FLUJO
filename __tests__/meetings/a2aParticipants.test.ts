@@ -39,6 +39,8 @@ import { waitUntil } from '../helpers/waitFor';
 const BRIEF = 'Is this safe?';
 const CHAT = 'chat-origin';
 
+jest.setTimeout(60_000);
+
 let dataDir: string;
 let copies: string[];
 let auditor: A2AAgentStandIn;
@@ -97,7 +99,7 @@ afterEach(async () => {
   await Promise.all([auditor.goAway(), second.goAway()]);
   FlowExecutor.conversationStates.clear();
   delete process.env.FLUJO_DATA_DIR;
-  await Promise.all([dataDir, ...copies].map((directory) => fs.rm(directory, { recursive: true, force: true })));
+  await Promise.all([dataDir, ...copies].map((directory) => fs.rm(directory, { recursive: true, force: true, maxRetries: 5 })));
 });
 
 describe('an outside agent in a meeting', () => {
@@ -159,7 +161,7 @@ describe('an outside agent in a meeting', () => {
     await over;
     expect((await seat(id)).unreachable).toBeUndefined();
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Second answer 1.'), expect.stringContaining('Auditor answer 1.')]);
-  }, 60_000);
+  });
 });
 
 describe('a power loss while an outside agent works', () => {
@@ -176,7 +178,7 @@ describe('a power loss while an outside agent works', () => {
     expect((await getMeeting(id))!.status).toBe('completed');
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Second answer 1.'), expect.stringContaining('Worth the wait.')]);
     expect([auditor.asked.length, second.asked.length]).toEqual([1, 1]);
-  }, 60_000);
+  });
 
   it('asks it again when it no longer knows the question', async () => {
     auditor.think = () => 'works';
@@ -191,7 +193,7 @@ describe('a power loss while an outside agent works', () => {
     expect((await getMeeting(id))!.status).toBe('completed');
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Asked anew.')]);
     expect(auditor.asked).toHaveLength(2);
-  }, 60_000);
+  });
 });
 
 describe('the name of an agent', () => {

@@ -104,6 +104,11 @@ export enum StorageKey {
   SUBSCRIPTION_AUTO_SETUP = 'subscription_auto_setup'
 }
 
+/** The settings files that hold keys and sign-ins: moved, backed up and locked together. */
+export const CREDENTIAL_STORES = [
+  StorageKey.MODELS, StorageKey.MCP_SERVERS, StorageKey.GLOBAL_ENV_VARS, StorageKey.REGISTRY_ACCOUNT, StorageKey.A2A_AGENTS,
+] as const;
+
 export const StorageKeys = {
   MODELS: StorageKey.MODELS,
   FLOWS: StorageKey.FLOWS,

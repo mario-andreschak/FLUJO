@@ -144,7 +144,7 @@ afterEach(async () => {
   await new Promise((resolve) => { server.close(resolve); });
   FlowExecutor.conversationStates.clear();
   delete process.env.FLUJO_DATA_DIR;
-  await Promise.all(folders.map((folder) => fs.rm(folder, { recursive: true, force: true }).catch(() => undefined)));
+  await Promise.all(folders.map((folder) => fs.rm(folder, { recursive: true, force: true, maxRetries: 5 })));
 });
 
 describe('a guest that was answering', () => {
