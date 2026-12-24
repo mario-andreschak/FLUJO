@@ -38,7 +38,9 @@ const unpack = promisify(gunzip);
 /**
  * Raise it when the meaning of the files changes. Days whose records are still
  * there are then added up again; a day without records keeps its runs file,
- * so {@link readRuns} must go on reading every earlier format.
+ * so {@link readKept} must go on reading every earlier format. A new entry in
+ * `RUN_FILTERS`, `CALL_FILTERS` or `Cell` needs it too: columns made before
+ * know nothing of it.
  */
 const FORMAT = 1;
 
@@ -242,12 +244,27 @@ interface ColumnsStart extends MadeFrom { headAt: number }
 /** A multiple of eight, so every list in the body stands where any type of number can be read. */
 const START_BYTES = 512;
 
-/** Not packed: unpacking would take longer than everything else a question does with the file. */
+const isRoomy = async (): Promise<boolean> => await missingDiskSpace() <= 0;
+
+/**
+ * Not packed: unpacking would take longer than everything else a question does
+ * with the file. It can be made again at any time, so it never takes the last
+ * room on the disk and never keeps the numbers of the day from being saved.
+ */
 async function saveColumns(directory: string, day: string, made: MadeFrom, { head, body }: DayColumns): Promise<void> {
+  const file = columnsFile(directory, day);
   const start: ColumnsStart = { ...made, headAt: START_BYTES + body.length };
-  await replaceStatisticsFile(columnsFile(directory, day), Buffer.concat([
-    Buffer.from(`${JSON.stringify(start).padEnd(START_BYTES - 1)}\n`), body, Buffer.from(JSON.stringify(head)),
-  ]));
+  try {
+    if (await isRoomy()) {
+      await replaceStatisticsFile(file, Buffer.concat([
+        Buffer.from(`${JSON.stringify(start).padEnd(START_BYTES - 1)}\n`), body, Buffer.from(JSON.stringify(head)),
+      ]));
+      return;
+    }
+  } catch (error) {
+    log.warn('The columns of a day of statistics are made on the next hourly clean-up', { day, error });
+  }
+  await fs.rm(file, { force: true });
 }
 
 const isUsable = (made: MadeFrom | undefined, files: DayFiles): made is MadeFrom =>
@@ -355,22 +372,29 @@ async function dropRecords(directory: string, day: string): Promise<void> {
 }
 
 /**
- * While the disk is nearly full the oldest packed records go; the numbers of
- * those days stay. Nothing goes when all of them together would not be enough.
+ * While the disk is nearly full the oldest columns go, which can be made again,
+ * and then the oldest packed records; the numbers of those days stay. Nothing
+ * goes when all of them together would not be enough.
  */
 async function makeRoom(directory: string): Promise<void> {
   let missing = await missingDiskSpace();
   if (missing <= 0) return;
-  const days = (await listDays(directory)).filter(files => files.packed && !files.recordStamp);
-  const sizes = await Promise.all(days.map(async ({ day }) => (await fs.stat(packedFile(directory, day))).size));
+  const days = await listDays(directory);
+  const going = [
+    ...days.map(({ day }) => ({ day, file: columnsFile(directory, day), remove: fs.rm })),
+    ...days.filter(files => files.packed && !files.recordStamp)
+      .map(({ day }) => ({ day, file: packedFile(directory, day), remove: () => dropRecords(directory, day) })),
+  ];
+  const sizes = await Promise.all(going.map(async ({ file }) => (await fs.stat(file).catch(absentAs(undefined)))?.size ?? 0));
   if (sizes.reduce((total, size) => total + size, 0) < missing) return;
-  for (const [index, { day }] of days.entries()) {
+  for (const [index, { day, file, remove }] of going.entries()) {
     if (missing <= 0) return;
+    if (sizes[index] === 0) continue;
     try {
-      await inTurn(directory, day, () => dropRecords(directory, day));
+      await inTurn(directory, day, () => remove(file));
       missing -= sizes[index];
     } catch (error) {
-      log.warn('The records of a day stay, because its numbers are not safe without them', { day, error });
+      log.warn('A file of statistics that should make room stays', { day, error });
     }
   }
 }
@@ -386,7 +410,7 @@ export async function packFinishedDays(directory: string): Promise<{ packed: num
       if (recordStamp) {
         await inTurn(directory, day, () => packDay(directory, day));
         packed += 1;
-      } else if (!await isBuilt(directory, files)) {
+      } else if (!await isBuilt(directory, files) && await isRoomy()) {
         await inTurn(directory, day, () => buildDay(directory, day, { mustSave: true }));
       }
     } catch (error) {

@@ -222,6 +222,18 @@ describe('usage numbers for any range of days', () => {
       return { summary, daily, rankings, filtered: filtered.summary };
     };
 
+    const diskMissing = (missing: number) => {
+      const [blocks, bsize] = [1_000_000, 1];
+      jest.spyOn(fs, 'statfs').mockResolvedValue({ blocks, bsize, bavail: blocks / 10 - missing } as Awaited<ReturnType<typeof fs.statfs>>);
+    };
+    /** So many bytes that all columns go, and then the oldest records. */
+    const columnsAreNotEnough = async () => {
+      const columns = path.join(folder, 'columns');
+      const sizes = await Promise.all((await files(columns)).map(async file => (await fs.stat(path.join(columns, file))).size));
+      diskMissing(sizes.reduce((total, size) => total + size, 1));
+    };
+    beforeEach(() => diskMissing(0));
+
     it('keep their numbers when the records are packed and when they are gone', async () => {
       await write(...run('a', '2026-07-10'), ...run('b', '2026-07-11'));
       const before = await numbers();
@@ -322,15 +334,43 @@ describe('usage numbers for any range of days', () => {
       },
     );
 
-    const diskMissing = (missing: number) => {
-      const [blocks, bsize] = [1_000_000, 1];
-      jest.spyOn(fs, 'statfs').mockResolvedValue({ blocks, bsize, bavail: blocks / 10 - missing } as Awaited<ReturnType<typeof fs.statfs>>);
-    };
+    it('are saved also when their columns cannot be, and no outdated columns stay', async () => {
+      await write(...run('a', '2026-07-10'));
+      await packStatistics();
+      await write(...run('b', '2026-07-10'));
+      const temporary = path.join(folder, 'columns', '2026-07-10.tmp');
+      await fs.mkdir(temporary);
+      expect(await packStatistics()).toEqual({ packed: 1 });
+      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', 'columns', 'runs', 'totals']);
+      expect(await files(path.join(folder, 'columns'))).toEqual(['2026-07-10.tmp']);
+      expect((await numbers()).filtered.runs).toBe(2);
+      await fs.rmdir(temporary);
+      await packStatistics();
+      expect(await files(path.join(folder, 'columns'))).toEqual(['2026-07-10']);
+    });
+
+    it('give their columns away before any record, and get them again once there is room', async () => {
+      const days = ['2026-07-10', '2026-07-11', '2026-07-12'];
+      await write(...days.flatMap(day => run(day, day)));
+      await packStatistics();
+      const before = await numbers();
+      diskMissing(1);
+      for (let hour = 0; hour < 2; hour += 1) {
+        await packStatistics();
+        expect(await files(path.join(folder, 'columns'))).toEqual(days.slice(hour + 1));
+        expect((await files(folder)).filter(file => file.endsWith('.gz'))).toHaveLength(3);
+        expect(await numbers()).toEqual(before);
+      }
+      diskMissing(0);
+      await packStatistics();
+      expect(await files(path.join(folder, 'columns'))).toEqual(days);
+    });
 
     it('give only as many of the oldest records away as a nearly full disk needs', async () => {
       await write(...run('a', '2026-07-10'), ...run('b', '2026-07-11'), ...run('c', '2026-07-12'));
       const before = await numbers();
-      diskMissing(1);
+      await packStatistics();
+      await columnsAreNotEnough();
       await packStatistics();
       expect((await files(folder)).filter(file => file.endsWith('.gz'))).toEqual(['2026-07-11.jsonl.gz', '2026-07-12.jsonl.gz']);
       expect(await numbers()).toEqual(before);
@@ -345,7 +385,7 @@ describe('usage numbers for any range of days', () => {
     it('take in records that come after the others made room, each once', async () => {
       await write(...run('a', '2026-07-10'), ...run('b', '2026-07-10'));
       await packStatistics();
-      diskMissing(1);
+      await columnsAreNotEnough();
       await packStatistics();
       expect(await files(folder)).toEqual(['columns', 'runs', 'totals']);
       await write(...run('c', '2026-07-10'));
@@ -392,6 +432,7 @@ describe('usage numbers for any range of days', () => {
       await write(...run('b', '2026-07-11'), ...run('c', '2026-07-12'));
       const before = await numbers();
       await fs.mkdir(path.join(folder, '2026-07-11.jsonl.gz.tmp'));
+      await fs.rm(path.join(folder, 'columns'), { recursive: true });
       diskMissing(1);
       expect(await packStatistics()).toEqual({ packed: 1 });
       expect(await files(folder)).toEqual(expect.arrayContaining(['2026-07-11.jsonl']));

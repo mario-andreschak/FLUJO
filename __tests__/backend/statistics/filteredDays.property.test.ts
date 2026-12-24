@@ -119,6 +119,8 @@ const filters = fc.subarray(Object.keys(FILTERS) as Array<keyof typeof FILTERS>,
 it('answers filtered questions from columns exactly as from every single run', async () => {
   const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-filtered-'));
   const previous = _setStatisticsDirForTests(undefined);
+  const roomy = { blocks: 10, bsize: 1, bavail: 10 } as Awaited<ReturnType<typeof fs.statfs>>;
+  const disk = jest.spyOn(fs, 'statfs').mockResolvedValue(roomy);
   let round = 0;
   const answers = async (questions: readonly StatisticsFilters[], timeZone?: string) => Promise.all(questions.map(async (asked) => {
     const request = { range: RANGE, filters: asked, timeZone };
@@ -151,6 +153,7 @@ it('answers filtered questions from columns exactly as from every single run', a
       },
     ), { numRuns: 50 });
   } finally {
+    disk.mockRestore();
     _setStatisticsDirForTests(previous);
     await fs.rm(parent, { recursive: true, force: true });
   }

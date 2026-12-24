@@ -9,7 +9,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 
 /**
  * db/statistics holds one file of records per UTC day while it is written, a
- * packed one afterwards, and three small files made from it that stay for good:
+ * packed one afterwards, and three small files made from it:
  * runs/<day>.json.gz (every run, added up), columns/<day> (the same, laid
  * out for filters) and totals/<day>.jsonl.
  */
