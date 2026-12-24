@@ -5,7 +5,7 @@ import { Stack, Typography } from '@mui/material';
 import { MainButton, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useCancelableWork } from '@/frontend/hooks/useCancelableWork';
-import { prepareRepository, type RepositoryStep } from '@/frontend/services/mcp/repository';
+import { prepareRepository, repositoryAddress, type RepositoryStep } from '@/frontend/services/mcp/repository';
 import PlainText from '../PlainText';
 import AddFailed from './AddFailed';
 import type { NewApp } from './offers';
@@ -50,7 +50,7 @@ export default function RepositoryPage({ repositoryUrl, onAdd, onMyself }: {
     <Stack spacing={2}>
       <Typography sx={{ overflowWrap: 'anywhere', fontWeight: 570 }}>{repositoryUrl}</Typography>
       <Typography color="textSecondary">{t('apps.repository.about')}</Typography>
-      {!step && <CodeCheck repositoryUrl={repositoryUrl} />}
+      {!step && <CodeCheck repositoryUrl={repositoryAddress(repositoryUrl)} />}
       <Stack direction="row" useFlexGap spacing={1} aria-live="polite" sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
         {step
           ? <><StatusLabel state="working" label={t(`apps.update.step.${step}`)} /><QuietButton onClick={work.cancel}>{t('apps.tool.stop')}</QuietButton></>

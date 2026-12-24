@@ -39,14 +39,21 @@ export async function runRepositoryCommand(
   return signal?.aborted ? { success: false, output: result.output, cancelled: true } : result;
 }
 
-function partsOf(repositoryUrl: string): { owner: string; repository: string } {
-  const [owner = '', repository = ''] = new URL(repositoryUrl).pathname.split('/').filter(Boolean);
-  if (!owner || !repository) throw new Error(repositoryUrl);
-  return { owner, repository: repository.replace(/\.git$/i, '') };
+/** A link can lead to one folder of a repository that holds several apps: `/tree/<branch>/<folder>`. */
+function partsOf(link: string): { owner: string; repository: string; branch?: string; subfolder: string } {
+  const [owner = '', repository = '', view, branch, ...folders] = new URL(link).pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  if (!owner || !repository) throw new Error(link);
+  const name = repository.replace(/\.git$/i, '');
+  return view === 'tree' ? { owner, repository: name, branch, subfolder: folders.join('/') } : { owner, repository: name, subfolder: '' };
 }
 
-async function download(repositoryUrl: string, folder: string, signal?: AbortSignal): Promise<{ folder: string; envExample: string }> {
-  const response = await askGit({ action: 'clone', repoUrl: `${repositoryUrl}.git`, savePath: folder }, signal);
+export function repositoryAddress(link: string): string {
+  const { owner, repository } = partsOf(link);
+  return `https://github.com/${owner}/${repository}`;
+}
+
+async function download(repositoryUrl: string, branch: string | undefined, folder: string, signal?: AbortSignal): Promise<{ folder: string; envExample: string }> {
+  const response = await askGit({ action: 'clone', repoUrl: `${repositoryUrl}.git`, savePath: folder, branch }, signal);
   const answer = await response.json() as { error?: string; relativePath?: string; envExample?: string };
   if (!answer.relativePath) throw new Error(answer.error || repositoryUrl);
   return { folder: answer.relativePath.replace(/\\/g, '/'), envExample: answer.envExample ?? '' };
@@ -69,18 +76,20 @@ export async function prepareRepository(link: string, { onStep, onOutput, signal
   onOutput: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<{ config: Partial<MCPServerConfig>; isReady: boolean; output: string }> {
-  const { owner, repository } = partsOf(link);
-  const repositoryUrl = `https://github.com/${owner}/${repository}`;
+  const { owner, repository, branch, subfolder } = partsOf(link);
+  const repositoryUrl = repositoryAddress(link);
   onStep('download');
-  const { folder, envExample } = await download(repositoryUrl, `${SERVER_DIR_PREFIX}/${owner}-${repository}`, signal);
-  const found = await parseRepositoryConfig({ repoPath: folder, repoName: repository, owner });
+  const { folder: root, envExample } = await download(repositoryUrl, branch, `${SERVER_DIR_PREFIX}/${owner}-${repository}`, signal);
+  const folder = subfolder ? `${root}/${subfolder}` : root;
+  const name = subfolder.split('/').pop() || repository;
+  const found = await parseRepositoryConfig({ repoPath: folder, repoName: name, owner });
   const config = {
     transport: 'stdio', command: '', args: [],
     ...found.config,
-    name: repository,
+    name,
     rootPath: folder,
     env: { ...found.config?.env, ...variablesIn(envExample) },
-    source: { type: 'github', repositoryUrl },
+    source: { type: 'github', repositoryUrl, ...(subfolder ? { subdirectory: subfolder } : {}) },
   } as Partial<MCPStdioConfig>;
   for (const [step, command] of [['install', config._installCommand], ['build', config._buildCommand]] as const) {
     if (!command?.trim()) continue;
