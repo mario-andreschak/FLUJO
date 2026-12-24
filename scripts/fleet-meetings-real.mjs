@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Real check of meetings across machines (#1912): starts two throwaway FLUJOs from this checkout (A and B) and a local
-// stand-in AI (no key, no cost), links them, and then does in a real browser what a person does. On A's Fleet page it
-// opens B's Meetings tab, presses "New meeting", sets the meeting up in the window of B that opens (a Persona and an
+// stand-in AI (no key, no cost), links them, and then does in a real browser what a person does. On A's page Machines it
+// opens B's meetings, presses "New meeting", sets the meeting up in the window of B that opens (a Persona and an
 // AI of B and an AI of A take part), sees it running in A's list, waits until the meeting on B is over, and sees it
 // without that mark after coming back, from where it opens. Then it holds a meeting on A in which an agent of B takes
 // part. A browser without a window never loses the focus, so the script itself tells the page that the person came back.
@@ -11,7 +11,7 @@
 //   node scripts/fleet-meetings-real.mjs [--mode start|dev] [--proof-dir <folder>] [--ready-minutes 15]
 //
 // --mode start (the default) needs a production build of this checkout first (node scripts/run-next-build.mjs). The
-// proof folder gets pictures of the Meetings tab on a desktop and a phone, light and dark, in English and German.
+// proof folder gets pictures of B's meetings on a desktop and a phone, light and dark, in English and German.
 import path from 'node:path';
 import {
   OWNER_WRITE, call, newSealSecret, pause, startInstance, stopInstance, stopOnSignal, waitReady,
@@ -85,14 +85,14 @@ async function openPage(browser, url, { viewport = DESKTOP, locale = 'en-US', co
   return page;
 }
 
-/** Opens B's panel on A's Fleet page at its Meetings tab. */
-async function meetingsTab(page) {
-  await page.getByTestId('fleet-tree').getByRole('button', { name: B_NAME, exact: true }).click({ timeout: WAIT });
-  const panel = page.getByTestId('fleet-machine-panel');
-  const tab = panel.getByRole('tab', { name: /^(Meetings|Besprechungen) \(/ });
-  await tab.click({ timeout: WAIT });
-  await tab.scrollIntoViewIfNeeded();
-  return panel;
+/** Opens B on A's page Machines, and the list of its meetings. */
+async function meetingsOfB(page) {
+  await page.getByRole('link', { name: new RegExp(`^${B_NAME}`) }).click({ timeout: WAIT });
+  const details = page.getByRole('region', { name: B_NAME, exact: true });
+  const meetings = details.getByRole('button', { name: /^(Meetings|Besprechungen) \(/ });
+  await meetings.click({ timeout: WAIT });
+  await meetings.scrollIntoViewIfNeeded();
+  return details;
 }
 
 async function comeBack(page) {
@@ -143,25 +143,25 @@ const popupOf = async (page, press) => {
 
 async function meetingThere(browser, a, b) {
   const page = await openPage(browser, `${a.baseUrl}/fleet`);
-  const panel = await meetingsTab(page);
-  check('B has no meeting yet', await panel.getByRole('tab', { name: 'Meetings (0)' }).isVisible());
+  const details = await meetingsOfB(page);
+  check('B has no meeting yet', await details.getByRole('button', { name: 'Meetings (0)' }).isVisible());
   await shot(page, '01-no-meeting-yet');
 
-  const popup = await popupOf(page, () => panel.getByRole('button', { name: 'New meeting' }).click());
+  const popup = await popupOf(page, () => details.getByRole('button', { name: /^New meeting/ }).click());
   await popup.getByRole('dialog', { name: 'Set up a meeting' }).waitFor({ timeout: WAIT });
   await shot(popup, '02-setup-opens-on-b');
   const opened = new URL(popup.url());
   check('"New meeting" opens the setup of a meeting on B', ![a.port, b.port].includes(Number(opened.port)), opened.host);
   check('the setup opens once: its address is the plain Meetings page', opened.pathname === '/meetings' && opened.search === '', opened.pathname + opened.search);
 
-  const row = panel.getByRole('button', { name: `Open ${THERE} on ${B_NAME}` });
-  const mark = row.getByText('Running', { exact: true });
+  const row = details.getByRole('listitem').getByRole('button', { name: new RegExp(`^${THERE}`) }).last();
+  const mark = details.getByText('Meeting', { exact: true });
   let goOn;
   answers = new Promise((resolve) => { goOn = resolve; });
   await holdMeeting(popup, THERE, [['A Persona', PERSONA_OF_B], ['AI models', AI_OF_B], ['Other machines', AI_OF_A]], '03-meeting-on-b', async () => {
     await popup.getByRole('dialog', { name: 'Set up a meeting' }).waitFor({ state: 'hidden', timeout: WAIT });
     await comeBack(page);
-    check('the list on A shows it when the person comes back, and that it runs', await mark.waitFor({ timeout: WAIT }).then(() => true, () => false));
+    check('A shows that it runs on B when the person comes back', await mark.waitFor({ timeout: WAIT }).then(() => true, () => false));
     await shot(page, '04-runs-on-b');
     goOn();
     await popup.bringToFront();
@@ -172,8 +172,8 @@ async function meetingThere(browser, a, b) {
   await popup.close();
 
   await comeBack(page);
-  check('the list on A says that it is over when the person comes back', await mark.waitFor({ state: 'detached', timeout: WAIT }).then(() => true, () => false));
-  check('and still lists and counts it', await row.isVisible() && await panel.getByRole('tab', { name: 'Meetings (1)' }).isVisible());
+  check('A says that it is over when the person comes back', await mark.waitFor({ state: 'detached', timeout: WAIT }).then(() => true, () => false));
+  check('and still lists and counts it', await row.isVisible() && await details.getByRole('button', { name: 'Meetings (1)' }).isVisible());
   await shot(page, '04-over-on-b');
 
   const again = await popupOf(page, () => row.click());
@@ -197,12 +197,12 @@ async function pictures(browser, a) {
     'phone-de-light': { viewport: PHONE, locale: 'de-DE', colorScheme: 'light' },
   })) {
     const page = await openPage(browser, `${a.baseUrl}/fleet`, look);
-    const panel = await meetingsTab(page);
-    await panel.getByText(THERE).waitFor({ timeout: WAIT });
-    await panel.getByText(THERE).scrollIntoViewIfNeeded();
+    const details = await meetingsOfB(page);
+    await details.getByText(THERE).waitFor({ timeout: WAIT });
+    await details.getByText(THERE).scrollIntoViewIfNeeded();
     await pause(800);
-    const overflow = await panel.evaluate((element) => element.scrollWidth - element.clientWidth);
-    check(`the tab fits: ${name}`, overflow <= 0, `${overflow}px too wide`);
+    const overflow = await details.evaluate((element) => element.scrollWidth - element.clientWidth);
+    check(`the details fit: ${name}`, overflow <= 0, `${overflow}px too wide`);
     await shot(page, `06-${name}`);
     await page.context().close();
   }
