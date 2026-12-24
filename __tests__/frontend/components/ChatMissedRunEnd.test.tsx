@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { installChangeStream } from '../../helpers/changeStream';
 import type { EventStreamHandlers } from '@/frontend/services/chat';
 import type { ExecutionStreamControl } from '@/shared/types/execution/streamControl';
 import { TextDecoder } from 'node:util';
@@ -211,9 +212,11 @@ describe('a run whose end this page never heard about', () => {
   afterEach(() => { jest.useRealTimers(); });
 
   it('stops showing the run once the server says it finished and the stream stays quiet', async () => {
+    const changes = installChangeStream();
     const view = await joinRunningChat();
     try {
       serverReports(finished);
+      changes.changed('chats');
       await waitSeconds(45);
 
       expect(chatStatus()).toBe('completed');

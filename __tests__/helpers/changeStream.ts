@@ -36,8 +36,12 @@ export class ChangeStream extends EventTarget {
   }
 }
 
-export function installChangeStream(): { open: () => ChangeStream[] } {
+export function installChangeStream() {
   ChangeStream.opened = [];
   globalThis.EventSource = ChangeStream as unknown as typeof EventSource;
-  return { open: () => ChangeStream.opened.filter((stream) => !stream.closed && stream.url.startsWith('/api/changes')) };
+  const open = () => ChangeStream.opened.filter((stream) => !stream.closed && stream.url.startsWith('/api/changes'));
+  return {
+    open,
+    changed(...topics: ChangeTopic[]) { for (const stream of open()) stream.changed(...topics); },
+  };
 }

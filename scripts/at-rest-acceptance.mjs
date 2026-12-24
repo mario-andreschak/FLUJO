@@ -232,15 +232,20 @@ export async function measure({ minutes = 10, settleMinutes = 4, size = 1 } = {}
     browser = await loadChromium();
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const windows = Object.fromEntries(Object.keys(WINDOWS).map((name) => [name, {}]));
+    const secondsToOpen = {};
     for (const [name, route] of Object.entries(WINDOWS)) {
       const page = await context.newPage();
       page.on('request', (request) => {
         const asked = requestName(request.method(), request.url());
         windows[name][asked] = (windows[name][asked] ?? 0) + 1;
       });
-      await page.goto(routeUrl(baseUrl, route), { timeout: 300_000 });
-      await settle(page, log).catch((error) => log(`! ${name}: ${error.message}`));
-      log(`Window "${name}" is open.`);
+      const asked = Date.now();
+      const opened = await page.goto(routeUrl(baseUrl, route), { timeout: 300_000 }).then(() => settle(page, log)).then(() => true, (error) => {
+        log(`! ${name}: ${error.message.split('\n', 1)[0]}`);
+        return false;
+      });
+      secondsToOpen[name] = opened ? Math.round((Date.now() - asked) / 100) / 10 : null;
+      log(opened ? `Window "${name}" is open after ${secondsToOpen[name]} s.` : `Window "${name}" did not open; it goes on trying.`);
     }
     log(`Waiting ${settleMinutes} minutes until FLUJO has started everything ...`);
     await wait(settleMinutes);
@@ -254,6 +259,7 @@ export async function measure({ minutes = 10, settleMinutes = 4, size = 1 } = {}
     return {
       minutes,
       size,
+      secondsToOpen,
       fileReads: sum(calls, (name) => READS.test(name)),
       fileWrites: sum(calls, (name) => !READS.test(name)),
       requests: Object.values(requests).reduce((all, asked) => all + sum(asked), 0),
@@ -279,7 +285,9 @@ async function main(argv) {
   });
   if (options.out) writeFileSync(path.resolve(options.out), JSON.stringify(result, null, 2));
   console.log(`In ${result.minutes} minutes: ${result.fileReads} file reads, ${result.fileWrites} file writes, ${result.requests} requests.`);
-  for (const [name, asked] of Object.entries(result.requestsByWindow)) console.log(`  ${name}: ${JSON.stringify(asked)}`);
+  for (const [name, asked] of Object.entries(result.requestsByWindow)) {
+    console.log(`  ${name} (open after ${result.secondsToOpen[name] ?? 'more than 300'} s): ${JSON.stringify(asked)}`);
+  }
   for (const [site, count] of Object.entries(result.callSites).slice(0, 40)) console.log(`  ${count} x ${site}`);
   const rests = result.fileReads === 0 && result.requests === 0;
   if (!rests && !options['report-only']) console.error('FLUJO did not rest: something above is asked or read again although nothing changed.');

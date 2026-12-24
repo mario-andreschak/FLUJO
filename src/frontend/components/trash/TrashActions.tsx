@@ -38,7 +38,7 @@ export function TrashUndoToast({
 }: {
   notice: DeletedNotice | null;
   onClose: () => void;
-  onRestored: () => void | Promise<void>;
+  onRestored: () => unknown;
 }) {
   const { t } = useI18n();
   const [restoring, setRestoring] = useState(false);
@@ -95,7 +95,7 @@ export function RecentlyDeletedMenu({
   onRestored,
 }: {
   kind: string;
-  onRestored: () => void | Promise<void>;
+  onRestored: () => unknown;
 }) {
   const { t, formatDate } = useI18n();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);

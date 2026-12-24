@@ -33,6 +33,7 @@ import PlaygroundCanvas from './PlaygroundCanvas';
 import DayView from './DayView';
 import FactoryObservatoryPanel from './FactoryObservatoryPanel';
 import { useFactoryConfigured } from './useFactoryConfigured';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import type { PlaygroundMode } from './playgroundGraph';
 
 const log = createLogger('frontend/components/Waves');
