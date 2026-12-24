@@ -388,6 +388,19 @@ describe('a chat whose run ended while it waited for the person', () => {
     } finally { view.unmount(); }
   });
 
+  it('shows what became of the chat when somebody answered elsewhere and its run is over already', async () => {
+    jest.useFakeTimers();
+    serverReports({ ...running, status: 'awaiting_tool_approval', pendingToolCalls: [{ id: 'write-1' }] } as never);
+    const view = render(<Chat />);
+    try {
+      expect(await screen.findByRole('button', { name: 'Approve write-1' })).toBeInTheDocument();
+      serverReports(finished);
+      await waitSeconds(40);
+      expect(screen.getByText(answer.content)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
+    } finally { view.unmount(); jest.useRealTimers(); }
+  });
+
   it('keeps the question when the answer did not arrive', async () => {
     serverReports(waiting('question-1') as never);
     send.mockRejectedValue(new Error('offline'));

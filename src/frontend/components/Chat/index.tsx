@@ -2898,6 +2898,17 @@ const Chat: React.FC = () => {
     openEventStream(currentConversationId, 0, { activityOnly: true });
   }, [currentConversationId, currentConversationSummary?.status, openEventStream]);
 
+  // The chat on screen waited for the person. Somebody answered it elsewhere, and
+  // its run ended before the list showed it running: load what became of it.
+  const waitingOnScreenRef = useRef<string | null>(null);
+  useEffect(() => {
+    const status = currentConversationSummary?.status;
+    const waited = currentConversationId !== null && waitingOnScreenRef.current === currentConversationId;
+    waitingOnScreenRef.current = status === 'awaiting_tool_approval' ? currentConversationId : null;
+    if (!waited || !isFinishedRunStatus(status) || loadingConversationIdRef.current === currentConversationId) return;
+    void fetchDetailedConversation(currentConversationId);
+  }, [currentConversationId, currentConversationSummary?.status, fetchDetailedConversation]);
+
   // The sidebar reports the run on screen finished, yet its "done" never came
   // over this page's stream (lost in a reset, or the stream went quiet). After a
   // quiet spell, check with a fresh snapshot instead of spinning until a reload.
