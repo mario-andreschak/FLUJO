@@ -63,7 +63,7 @@ describe('native broker journal', () => {
     const args = { content: 'x'.repeat(3 * 1024 * 1024) };
     const call = { toolInvocationId: 'large', name: 'worker_search', args, signal };
     await expect(port.dispatch(call)).resolves.toMatchObject({ result: { content: [{ type: 'text', text: '{"ok":true}' }] } });
-    expect(executor).toHaveBeenCalledWith(args);
+    expect(executor).toHaveBeenCalledWith(args, expect.anything());
     await expect(port.dispatch({ ...call, args: { content: 'small' } })).rejects.toThrow(/Conflicting/);
   });
 
