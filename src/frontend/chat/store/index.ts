@@ -244,6 +244,11 @@ export function createChatStore(
     uploadDraftFileAgain: drafts.uploadAgain,
     readDraftFile: uploads.read,
 
+    /** Reads something else the page shows. Asks until there is an answer, like everything on this page. */
+    ask: asking.until,
+    /** What a chat is set to, without opening it. */
+    setupOf: async (chatId: string) => (await api.openChat(chatId, { limit: 1 })).setup,
+
     dismissProblem: (about: ProblemAbout, id?: string) => core.setProblem(about, id, undefined),
   };
 }

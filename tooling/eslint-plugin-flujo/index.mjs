@@ -31,6 +31,7 @@ import noWorkaroundComment from './rules/no-workaround-comment.mjs';
 import ownerOnlyModeThroughHelper from './rules/owner-only-mode-through-helper.mjs';
 import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs';
 import realpathThroughHelper from './rules/realpath-through-helper.mjs';
+import routeOriginThroughHelper from './rules/route-origin-through-helper.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
 import uiTextFromCatalogs from './rules/ui-text-from-catalogs.mjs';
@@ -70,6 +71,7 @@ const flujoPlugin = {
     'owner-only-mode-through-helper': ownerOnlyModeThroughHelper,
     'platform-skip-needs-baseline': platformSkipNeedsBaseline,
     'realpath-through-helper': realpathThroughHelper,
+    'route-origin-through-helper': routeOriginThroughHelper,
     'route-request-required': routeRequestRequired,
     'single-tool-approval-gate': singleToolApprovalGate,
     'ui-text-from-catalogs': uiTextFromCatalogs,
