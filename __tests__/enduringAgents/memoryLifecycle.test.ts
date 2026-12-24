@@ -26,7 +26,6 @@ import {
   setMemorySettings,
 } from '@/backend/services/enduringAgents/memorySettings';
 import { _clearPersonaRecordCache } from '@/backend/services/enduringAgents/personaRecordCache';
-import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import {
   getPersona,
   listMemoryItems,
@@ -42,6 +41,18 @@ import {
 import { getWorkspaceDbDir, runWithWorkspace } from '@/utils/workspace';
 
 import { createPersonaFromRole } from './fixtures/personaFactory';
+
+let mockBeforeMutation: (() => Promise<void>) | undefined;
+jest.mock('@/backend/services/enduringAgents/domainMutation', () => {
+  const actual = jest.requireActual('@/backend/services/enduringAgents/domainMutation');
+  return {
+    ...actual,
+    withPersonaDomainMutation: async (...args: unknown[]) => {
+      await mockBeforeMutation?.();
+      return actual.withPersonaDomainMutation(...args);
+    },
+  };
+});
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -368,18 +379,15 @@ describe('memory candidate lifecycle', () => {
     it('never overwrites a note a person confirms while the upkeep waits for its turn', async () => {
       await inFreshWorkspace(async (personaId) => {
         const candidate = await storeMemoryCandidate(userCandidate(personaId));
-        let release!: () => void;
-        const opened = new Promise<void>((resolve) => { release = resolve; });
-        let entered!: () => void;
-        const held = new Promise<void>((resolve) => { entered = resolve; });
-        const holder = withPersonaRuntimeLock(personaId, async () => { entered(); await opened; });
-        await held;
-        const sweep = sweepMemoryCandidates(candidate.expiresAt! + 1);
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        const now = Date.now();
-        await saveMemoryItem({ ...candidate, status: 'active', reviewedAt: now, updatedAt: now + 1 });
-        release();
-        await Promise.all([holder, sweep]);
+        mockBeforeMutation = async () => {
+          mockBeforeMutation = undefined;
+          const now = Date.now();
+          await saveMemoryItem({ ...candidate, status: 'active', reviewedAt: now, updatedAt: now + 1 });
+        };
+
+        expect((await sweepMemoryCandidates(candidate.expiresAt! + 1)).expired).toBe(0);
+
+        expect(mockBeforeMutation).toBeUndefined();
 
         expect((await getPersonaMemory(personaId, candidate.id)).status).toBe('active');
       });
@@ -489,11 +497,11 @@ describe('memory candidate lifecycle', () => {
     it('keeps one waiting note per thing seen and starts its time anew', async () => {
       await inFreshWorkspace(async (personaId) => {
         const first = await storeMemoryCandidate(userCandidate(personaId, seenIn('one')));
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await saveMemoryItem({ ...first, expiresAt: first.expiresAt! - DAY_MS });
         const again = await storeMemoryCandidate(userCandidate(personaId, seenIn('two')));
 
         expect(again.id).toBe(first.id);
-        expect(again.expiresAt).toBeGreaterThan(first.expiresAt!);
+        expect(again.expiresAt).toBeGreaterThanOrEqual(first.expiresAt!);
         expect(await listMemoryItems(personaId)).toHaveLength(1);
       });
     });
