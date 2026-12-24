@@ -87,7 +87,7 @@ function Groups() {
         </Box>
         <Box sx={{ [BESIDE]: { display: 'none' } }}><GroupSelect {...choice} /></Box>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 4, minWidth: 0, minHeight: 320, [BESIDE]: { pl: 4 } }}>
-          <Typography role="status" color="textSecondary" sx={shown.length > 0 && isSearching ? undefined : { position: 'absolute', clipPath: 'inset(50%)' }}>
+          <Typography role="status" color="textSecondary" sx={isLoading || (shown.length > 0 && isSearching) ? undefined : { position: 'absolute', clipPath: 'inset(50%)' }}>
             {isLoading ? t('common.loading') : isSearching ? tp('settings.search.found', shown.length) : ''}
           </Typography>
           {!isLoading && shown.map(({ id, title, description, Component }) => (

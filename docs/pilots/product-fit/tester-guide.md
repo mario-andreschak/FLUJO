@@ -151,7 +151,7 @@ would be a bug we need to fix.
   it stops you from working.
 - Do not send screenshots of private work, logs, API keys or exported
   workspaces.
-- FLUJO has a **Report a bug** button that opens a public GitHub issue. Only use
+- FLUJO has a **Report a problem** button that opens a public GitHub issue. Only use
   it for things you are happy to show publicly, and read the text before you
   send it.
 

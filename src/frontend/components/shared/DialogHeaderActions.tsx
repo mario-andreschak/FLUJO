@@ -17,7 +17,7 @@ export interface DialogHeaderActionsProps {
   showAskFlujo?: boolean;
   /** Show the `BugReportButton` (icon variant). Defaults to `true`. */
   showBugReport?: boolean;
-  /** Extra buttons (e.g. refresh, docs link) rendered before the Ask FLUJO / Report a bug cluster. */
+  /** Extra buttons (e.g. refresh, docs link) rendered before the Ask FLUJO / Report a problem cluster. */
   additionalActions?: ReactNode;
   /** Props forwarded to the `Typography` used to render a string `title`. Ignored when `title` is a node. */
   titleProps?: TypographyProps;
@@ -25,7 +25,7 @@ export interface DialogHeaderActionsProps {
 
 /**
  * Standardized modal header: title on the left, a right-aligned action
- * cluster (`additionalActions` → Ask FLUJO → Report a bug → Close) on the
+ * cluster (`additionalActions` → Ask FLUJO → Report a problem → Close) on the
  * right. Matches the spacing/padding already used by
  * `ProcessNodePropertiesModal` so it can be dropped into any `Dialog` without
  * a visual regression.
