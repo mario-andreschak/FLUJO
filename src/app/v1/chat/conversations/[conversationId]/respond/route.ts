@@ -11,7 +11,7 @@ import { StorageKey } from '@/shared/types/storage';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { hasAllAnswers } from '@/backend/execution/flow/pendingInputs';
 import { cancelToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { applyApprovalDecision, refusedHumanStepAnswer } from '@/backend/execution/flow/resumeAfterApproval';
@@ -21,7 +21,7 @@ import { answerHumanTask, continueAnsweredHumanTask } from '@/backend/services/h
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import OpenAI from 'openai';
 import {
@@ -176,7 +176,7 @@ async function POST_handler(
       { status: 409 },
     );
   }
-  if (isPersonaOwnedConversationState(responseState) && !responseState?.personaAttribution) {
+  if (isAnsweredByPersona(responseState) && !responseState?.personaAttribution) {
     return NextResponse.json({
       error: 'Persona conversation attribution is incomplete; refusing an unfenced response.',
     }, { status: 409 });
@@ -238,7 +238,7 @@ async function POST_handler(
         { status: 409 },
       );
     }
-    if (isPersonaOwnedConversationState(sharedState) && !sharedState.personaAttribution) {
+    if (isAnsweredByPersona(sharedState) && !sharedState.personaAttribution) {
       return NextResponse.json({
         error: 'Persona conversation attribution is incomplete; refusing an unfenced response.',
       }, { status: 409 });
@@ -373,7 +373,7 @@ async function POST_handler(
     // so live events flow; the returned response is the next natural stop point
     // (further approval, completion, debug pause, or error).
     // A Quick Chat or a helper runs a snapshot that is not in the saved agents (#1706).
-    const flow = sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId);
+    const flow = await agentOfChat(sharedState);
     if (!flow) {
       log.error(`Flow definition not found for flowId ${sharedState.flowId}`, { requestId, conversationId });
       return NextResponse.json({ error: `Flow definition not found for ID ${sharedState.flowId}` }, { status: 500 });

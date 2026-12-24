@@ -1,17 +1,45 @@
-import type { StorageKey } from '@/shared/types/storage';
 import { getConversationStates } from './conversationStateRegistry';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from './conversationExecutionLock';
 import type { SharedState } from './types';
 
 type SettingsOfAChat = Partial<Pick<SharedState, 'requireApproval' | 'chosen' | 'title' | 'firstWordsTitle'>>;
 
+function stateOfRun(conversationId: string): SharedState | undefined {
+  const live = isConversationExecutionLocked(conversationId) ? getConversationStates().get(conversationId) : undefined;
+  return live?.status === 'running' && !live.ephemeral ? live : undefined;
+}
+
 /** The state a run works with right now, when others may change its settings. */
 export function runningConversation(conversationId: string): SharedState | undefined {
-  if (!isConversationExecutionLocked(conversationId)) return undefined;
-  const live = getConversationStates().get(conversationId);
-  if (!live || live.status !== 'running' || live.ephemeral || live.personaAttribution
-    || live.personaInstructionContext || live.personaTargetId || live.personaArchived) return undefined;
-  return live;
+  const live = stateOfRun(conversationId);
+  return live?.personaAttribution || live?.personaInstructionContext || live?.personaTargetId || live?.personaArchived ? undefined : live;
+}
+
+/**
+ * Changes a chat and saves it. When that fails, the chat is as it was before and the error goes on, so nothing counts
+ * that a restart would forget. Nothing is saved when `change` says no.
+ */
+export async function changeAndSave(
+  chat: SharedState,
+  change: () => boolean | void | Promise<void>,
+  save: () => Promise<void>,
+): Promise<boolean> {
+  const before = { ...chat };
+  let changed: SharedState | undefined;
+  try {
+    if (await change() === false) return false;
+    changed = { ...chat };
+    await save();
+    return true;
+  } catch (error) {
+    changed ??= { ...chat };
+    for (const field of new Set([...Object.keys(before), ...Object.keys(changed)]) as Set<keyof SharedState>) {
+      if (before[field] === changed[field] || chat[field] !== changed[field]) continue;
+      if (field in before) Object.assign(chat, { [field]: before[field] });
+      else Reflect.deleteProperty(chat, field);
+    }
+    throw error;
+  }
 }
 
 /**
@@ -25,32 +53,34 @@ export async function saveDuringRun(
   settings: SettingsOfAChat,
   persist: (state: SharedState) => Promise<void>,
 ): Promise<SharedState | undefined> {
-  const live = runningConversation(conversationId);
-  if (!live) return undefined;
-  const before = Object.fromEntries((Object.keys(settings) as Array<keyof SettingsOfAChat>).map(key => [key, live[key]]));
-  Object.assign(live, settings);
-  try {
-    await persist(live);
-    return live;
-  } catch (error) {
-    for (const key of Object.keys(settings) as Array<keyof SettingsOfAChat>) {
-      if (live[key] === settings[key]) Object.assign(live, { [key]: before[key] });
-    }
-    throw error;
-  }
+  const live = 'requireApproval' in settings ? runningConversation(conversationId) : stateOfRun(conversationId);
+  if (!live || (live.personaAttribution && !live.executionAuthority)) return undefined;
+  await changeAndSave(live, () => { Object.assign(live, settings); }, () => persist(live));
+  return live;
+}
+
+/**
+ * Changes a chat no run is using and saves it. The caller holds its lock. A chat with a finished answer need not stay in
+ * memory afterwards.
+ */
+export async function changeAtRest(
+  conversationId: string,
+  chat: SharedState,
+  change: () => boolean | void | Promise<void>,
+): Promise<void> {
+  const [{ persistConversationAtRest }, { markTerminal }] = await Promise.all([
+    import('./persistConversationState'),
+    import('./conversationStateCache'),
+  ]);
+  const isSaved = await changeAndSave(chat, change, () => persistConversationAtRest(conversationId, chat));
+  if (isSaved) await markTerminal(conversationId, chat, async () => undefined);
 }
 
 /** Changes a saved chat once no run is using it. Nothing is saved when `change` says no. */
-export async function saveBetweenRuns(conversationId: string, change: (state: SharedState | undefined) => state is SharedState): Promise<void> {
+export async function saveBetweenRuns(conversationId: string, change: (chat: SharedState) => boolean): Promise<void> {
   await outsideConversationExecutionLock(() => withConversationExecutionLock(conversationId, async () => {
-    const [{ loadConversationState }, { persistConversationState }, { markTerminal }] = await Promise.all([
-      import('./loadConversationState'),
-      import('./persistConversationState'),
-      import('./conversationStateCache'),
-    ]);
-    const state = await loadConversationState(conversationId);
-    if (!change(state)) return;
-    await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
-    await markTerminal(conversationId, state, async () => undefined);
+    const { loadConversationState } = await import('./loadConversationState');
+    const chat = await loadConversationState(conversationId);
+    if (chat) await changeAtRest(conversationId, chat, () => change(chat));
   }));
 }

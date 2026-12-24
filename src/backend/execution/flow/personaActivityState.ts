@@ -1,7 +1,7 @@
 // Persona Activity state: normalize recovered Behavior rules and install a new Activity's snapshot.
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { clearFrozenSystemPrompts } from '@/backend/execution/flow/systemPromptFreeze';
+import { forgetWorkOfAgent } from '@/backend/execution/flow/agentWork';
 import { type Flow, normalizeBehaviorRulesInput } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
 
@@ -57,57 +57,14 @@ export function installPersonaActivitySnapshot(
   const canonicalFlow = normalizeBehaviorRulesInput(flowDefinition) as Flow;
   sharedState.flowSnapshot = structuredClone(canonicalFlow);
   sharedState.flowId = canonicalFlow.id;
-  sharedState.currentNodeId = undefined;
-
-  // Model/tool authority derived from the prior graph.
-  sharedState.mcpContext = undefined;
-  sharedState.currentMCPNodes = undefined;
-  delete sharedState.personaCoreAppRefs;
-  sharedState.armedSyntheticTools = undefined;
-  sharedState.loadedDeferredTools = undefined;
-  sharedState.learnedTools = undefined;
-  sharedState.toolNameMap = undefined;
-  sharedState.offeredToolNames = undefined;
-  sharedState.allowedToolNames = undefined;
-  sharedState.inheritedAllowedToolNames = undefined;
+  forgetWorkOfAgent(sharedState);
+  sharedState.subflowLane = undefined;
   // The successor Activity starts from the immutable Behavior policy, never
   // from stale graph-derived rules or an unguarded empty policy.
   sharedState.behaviorRules = structuredClone(canonicalFlow.behaviorRules ?? []);
   sharedState.savedBehaviorRules = structuredClone(canonicalFlow.behaviorRules ?? []);
-  clearFrozenSystemPrompts(sharedState);
-  sharedState.codexSessions = undefined;
-  sharedState.responsesSessions = undefined;
-  sharedState.turnBudgets = undefined;
-  sharedState.mcpAppContexts = undefined;
-  sharedState.mcpSkillSelections = undefined;
-
-  // Graph routing, subflow recovery, and detached-task handles.
-  sharedState.handoffRequested = undefined;
-  sharedState.handoffInput = undefined;
-  sharedState.handoffNameMap = undefined;
-  sharedState.handoffTargetTypes = undefined;
-  sharedState.pendingSubflowReturn = undefined;
-  sharedState.subflowToolNameMap = undefined;
-  sharedState.subflowDetachedToolNameMap = undefined;
-  sharedState.subflowInvocations = undefined;
-  sharedState.activeSubflowInvocationByNode = undefined;
-  sharedState.subflowSessions = undefined;
-  sharedState.subflowLane = undefined;
-  sharedState.launchedTaskIds = undefined;
-  sharedState.subflowOrchestratorNodeId = undefined;
-  sharedState.staticInjected = undefined;
-
-  // No paused tool/debug decision from the old Activity may execute under the
-  // new lease. Debug configuration is re-established from this invocation.
-  sharedState.pendingToolCalls = undefined;
-  sharedState.debugPendingToolCalls = undefined;
-  sharedState.debugPendingAction = undefined;
-  sharedState.debugPauseRequested = false;
-  sharedState.resumesPausedRun = false;
-  sharedState.breakpoints = [];
-  sharedState.lastBreakNodeId = undefined;
+  // Debug configuration is re-established from this invocation.
   sharedState.debugMode = debug;
-  sharedState.executionTrace = undefined;
 
   // Activity/run-scoped scratchpads and lifecycle projections.
   sharedState.variables = {};

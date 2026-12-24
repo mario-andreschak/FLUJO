@@ -49,7 +49,9 @@ import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { waitForActiveSubflows } from './subflowCommunication';
 import { splitCallerToolCalls, callerToolCallsXml } from '@/backend/execution/flow/callerToolCalls';
 import { emitErrorOnce, emitNormalizedErrorOnce, deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
+import { afterAnswer, takeNextSetup } from '@/backend/execution/flow/chatSetup/changeSetup';
+import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswer';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
 import { createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
@@ -87,7 +89,7 @@ import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
 import { admitTurnMessages } from './runTurnAdmission';
 import { routeTurnStart } from './runTurnRouting';
 import { runPreflightChecks, withFlowRunCaller } from './runPreflight';
-import { installRunInputs, openRunState } from './runStateSetup';
+import { installRunInputs, isPausedRunContinued, openRunState } from './runStateSetup';
 import {
   consumeAttachRequest, hasAttachRequest, latestModelInput, matchedToolBreakpointName, pauseForAttachAtSafePoint,
   pauseForDebug, previewNextModelInput, toolNodeIdsFor, type BoundaryDetails,
@@ -141,10 +143,10 @@ async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionP
     abortSignal: combineAbortSignals(ownerSignal, registration.signal),
   };
   try {
-    const execute = () => {
+    const execute = async () => {
       traceMark('runFlow.locked');
       recheckFlowRunAdmission(admission, registeredInput);
-      return runFlowUnlocked(registeredInput);
+      return afterAnswer(await runFlowUnlocked(registeredInput));
     };
     if (!registeredInput.conversationId) return await execute();
     const run = () => withConversationExecutionLock(registeredInput.conversationId!, execute);
@@ -204,24 +206,15 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const { loadedState, stateSource } = await loadRunState(input, effectiveConvId, storageKey, ephemeral);
 
   traceMark('state.loaded');
+  const goesOnAfterPause = isPausedRunContinued(loadedState, userTurn);
+  if (loadedState && !goesOnAfterPause && (!input.flowDefinition || input.personaAttribution)) {
+    await takeNextSetup(effectiveConvId, loadedState, input.personaAttribution?.personaId);
+  }
   const resetPersonaPromptPrefix = await assertLoadedStateMayRun(
     loadedState, input, effectiveConvId, personaInstructionContext,
   );
 
-  // Approval/debug resumes are continuations of the same logical run. A new
-  // user turn on a completed/error conversation receives a fresh id below.
-  const resumingPausedLogicalRun = Boolean(
-    !resetPersonaPromptPrefix
-    &&
-    !userTurn
-    &&
-    loadedState?.logicalRunId
-    && (
-      loadedState.status === 'awaiting_tool_approval'
-      || loadedState.status === 'paused_debug'
-      || (loadedState.status === 'running' && loadedState.resumesPausedRun)
-    )
-  );
+  const resumingPausedLogicalRun = !resetPersonaPromptPrefix && goesOnAfterPause;
 
   const opened = openRunState({
     loadedState, stateSource, effectiveConvId, processNodeId: data.processNodeId, input, flujodebug,
@@ -276,6 +269,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   if (flowNotResolved) return flowNotResolved;
 
   await resolveRunFlowRevision(sharedState);
+  if (!resumingPausedLogicalRun && !ephemeral && !input.parentRunId) await noteWhoAnswers(effectiveConvId, sharedState);
   ensureRunStarted();
 
   // --- Bring the append-only conversation log in line with this turn's input ---
@@ -412,7 +406,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const elicitationServerNames: string[] = [];
   if (sharedState.flowId) {
     try {
-      const elicitFlow = sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId);
+      const elicitFlow = await agentOfChat(sharedState);
       if (elicitFlow) {
         for (const node of elicitFlow.nodes || []) {
           const serverName = node.data?.properties?.boundServer as string | undefined;
@@ -1419,8 +1413,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 // an empty prompt and stall silently. Surface a clear, actionable
                 // warning instead of proceeding quietly.
                 try {
-                  const handoffFlow = sharedState.flowSnapshot
-                    ?? await flowService.getFlow(sharedState.flowId);
+                  const handoffFlow = await agentOfChat(sharedState);
                   const targetNode = handoffFlow?.nodes?.find(n => n.id === nextNodeId);
                   const targetProps = targetNode?.data?.properties as { inputMode?: string; allowCallerPrompt?: boolean; allowCallerFanout?: boolean; promptTemplate?: string; isolatedPrompt?: string } | undefined;
                   // The target's authored isolated message: promptTemplate for a

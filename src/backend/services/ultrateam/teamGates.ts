@@ -11,8 +11,8 @@ import { findParentStep } from '@/backend/execution/flow/helperAgents/helperFlow
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { createLiveToolApproval, ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { askedAboutAction } from '@/backend/services/approvals/askedCall';
-import { flowService } from '@/backend/services/flow';
 import { findProgramWithoutShell } from '@/backend/services/fleet/programCheck';
 import { mcpService } from '@/backend/services/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
@@ -43,7 +43,7 @@ type Gate = VerificationGate;
 interface GateResult { runId: string; outcome: string; reason?: string | null; diagnosticsRef: string }
 export interface GatedTask {
   taskId: string;
-  assignee: string;
+  assignee: string | null;
   status: string;
   gates?: Gate[];
   candidate?: { id: string; source?: { kind?: string } } | null;
@@ -51,9 +51,16 @@ export interface GatedTask {
 }
 interface RunState { status: string; result?: GateResult }
 interface DueGate { task: GatedTask; gate: Gate; key: string; chat: SharedState; asks?: AskedCall }
+/** What goes on for one hand-in. `outdated` ends its question or its run once the hand-in no longer counts. */
+interface TestWork { state: 'waiting' | 'asking' | 'running'; outdated: AbortController }
 
 function commandLine(gate: Gate): string {
   return [gate.command === '$node' ? 'node' : gate.command, ...gate.args].join(' ');
+}
+
+/** Whether the task is still to be done and `candidateId` is its hand-in: a new text or taking the task back ends that. */
+function countsFor(task: GatedTask, candidateId: string): boolean {
+  return task.candidate?.id === candidateId && task.status !== 'cancelled';
 }
 
 /** The stable start of the names of a gate's runs on one hand-in. */
@@ -101,7 +108,7 @@ export async function unusableHandIn(handle: Pick<FactoryTeamMember, 'call'>, to
 
 /** Whether the chat's own agent can run commands unasked: then its team's tests give it nothing it does not have. */
 async function runsCommands(chat: SharedState): Promise<boolean> {
-  const flow = chat.flowSnapshot ?? await flowService.getFlow(chat.flowId) ?? undefined;
+  const flow = await agentOfChat(chat) ?? undefined;
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) return false;
   const commandTool: Record<string, string> = { bash: 'run', flujo: 'call_mcp_tool' };
@@ -131,8 +138,8 @@ export class TeamGates {
   private readonly root: FactoryTeamMember;
   private due = false;
   private looking = false;
-  /** The tasks whose tests are being worked on. Each has one test at a time, and no task waits for another. */
-  private readonly busy = new Map<string, 'waiting' | 'asking' | 'running'>();
+  /** The hand-ins whose tests are being worked on. Each has one test at a time, and none waits for another. */
+  private readonly busy = new Map<string, TestWork>();
   /** The person's answers, by hand-in and test: a yes also covers a run that has to start again. Kept in the team's record. */
   private answers: NonNullable<UltrateamRecord['testAnswers']> | undefined;
   private readonly lost = new Map<string, { times: number; notBefore: number }>();
@@ -168,7 +175,7 @@ export class TeamGates {
 
   /** What happens right now with the tests of a task that waits for them. */
   stateOf(task: GatedTask): NonNullable<UltrateamViewTask['tests']> {
-    return this.busy.get(task.taskId)
+    return this.busy.get(task.candidate!.id)?.state
       ?? (task.gates?.some((gate) => this.answers?.[runNames(task.candidate!.id, gate.id)]?.answer === 'no') ? 'declined' : 'waiting');
   }
 
@@ -182,15 +189,16 @@ export class TeamGates {
   }
 
   private async work(due: DueGate): Promise<void> {
-    const { taskId } = due.task;
-    this.busy.set(taskId, 'waiting');
+    const { taskId, candidate } = due.task;
+    const work: TestWork = { state: 'waiting', outdated: new AbortController() };
+    this.busy.set(candidate!.id, work);
     try {
-      await this.settle(due);
+      await this.settle(due, work);
     } catch (error) {
       log.warn('Could not run a test of a team; the next sweep tries again', { teamId: this.teamId, taskId, gate: due.gate.id, error });
       return;
     } finally {
-      this.busy.delete(taskId);
+      this.busy.delete(candidate!.id);
     }
     this.look();
   }
@@ -202,13 +210,24 @@ export class TeamGates {
     return { conversationId: record.conversationId, lead: record.members.find((member) => member.role === 'lead')!.name };
   }
 
-  /** The next test of every task that waits for one and has none under way. */
+  private async tasks(): Promise<GatedTask[]> {
+    return (await this.root.call('factory_workflow', { action: 'list' }) as { tasks: GatedTask[] }).tasks;
+  }
+
+  /** The task as it is now, as long as the hand-in still counts. */
+  private async current({ candidate }: GatedTask): Promise<GatedTask | undefined> {
+    return (await this.tasks()).find((task) => countsFor(task, candidate!.id));
+  }
+
+  /** The next test of every task that waits for one and has none under way. What is under way for an outdated hand-in ends. */
   private async next(): Promise<DueGate[]> {
-    const busy = new Set(this.busy.keys());
+    const busy = new Map(this.busy);
     const team = await this.working();
+    if (!team && busy.size === 0) return [];
+    const tasks = await this.tasks();
+    for (const [candidateId, { outdated }] of busy) if (!tasks.some((task) => countsFor(task, candidateId))) outdated.abort();
     if (!team) return [];
-    const { tasks } = await this.root.call('factory_workflow', { action: 'list' }) as { tasks: GatedTask[] };
-    const waiting = tasks.filter((task) => task.status === 'verification' && task.candidate && !busy.has(task.taskId)).flatMap((task) => (task.gates ?? []).map((gate) => ({
+    const waiting = tasks.filter((task) => task.status === 'verification' && task.candidate && !busy.has(task.candidate.id)).flatMap((task) => (task.gates ?? []).map((gate) => ({
       task, gate, key: runNames(task.candidate!.id, gate.id),
     }))).filter(({ task, key }) => !task.verifications?.some((result) => result.runId.startsWith(key)) && Date.now() >= (this.lost.get(key)?.notBefore ?? 0));
     if (waiting.length === 0) return [];
@@ -220,7 +239,7 @@ export class TeamGates {
     return due.filter(({ task }, index) => due.findIndex((other) => other.task === task) === index);
   }
 
-  private async settle(due: DueGate): Promise<void> {
+  private async settle(due: DueGate, work: TestWork): Promise<void> {
     const { task, gate, key } = due;
     const times = (this.lost.get(key)?.times ?? 0) + 1;
     if (task.candidate!.source && task.candidate!.source.kind !== 'workspace') {
@@ -235,15 +254,15 @@ export class TeamGates {
       return;
     }
     if (due.asks && !this.answers?.[key]?.answer && !await this.wasStarted(key)) {
-      this.busy.set(task.taskId, 'asking');
-      await this.ask(due);
+      work.state = 'asking';
+      await this.ask(due, work.outdated.signal);
       return;
     }
-    this.busy.set(task.taskId, 'running');
+    work.state = 'running';
     let state: RunState | undefined;
     let problem: string | undefined;
     try {
-      state = await this.run(task, gate, `${key}-${times}`);
+      state = await this.run(task, gate, `${key}-${times}`, work.outdated.signal);
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -253,6 +272,7 @@ export class TeamGates {
       if (state.result.outcome !== 'passed') await this.tellBuilder(task, gate, state.result);
       return;
     }
+    if (!await this.current(task)) return;
     log.warn('A team\'s test ended without a result; it is started again', { teamId: this.teamId, taskId: task.taskId, gate: gate.id, times, problem });
     await this.tryLater(due, times, LOST_RUNS_BEFORE_NOTE, `The test "${gate.id}" of ${task.taskId} ended ${times} times without a result${problem ? `: ${problem}` : '. The program that runs it stopped before it was done.'} FLUJO keeps starting it again by itself, and ${task.taskId} waits for it. You need not do anything; tell the person (recipient root) if the team cannot go on without it.`);
   }
@@ -270,18 +290,19 @@ export class TeamGates {
     return this.root.call('factory_verification', { action: 'reconcile', runId: `${key}-1` }).then(() => true, () => false);
   }
 
-  private async ask({ task, gate, key, chat, asks }: DueGate): Promise<void> {
+  private async ask({ task, gate, key, chat, asks }: DueGate, outdated: AbortSignal): Promise<void> {
     const conversationId = chat.approvalConversationId ?? chat.conversationId!;
+    const signal = AbortSignal.any([this.ended.signal, outdated]);
     const approve = createLiveToolApproval({ conversationId, level: 'ask', onApprovalRequired: chat.onApprovalRequired });
     let answer: TestAnswer;
     const asked = this.answers?.[key]?.asked ?? 0;
     let said: string | undefined;
     try {
-      const decision = await approve({ id: `${key}-${asked}`, name: RUN_TESTS, asks, args: { task: task.taskId, command: commandLine(gate), ...(gate.scope === 'development' ? {} : { scope: gate.scope }) }, background: { signal: this.ended.signal } });
+      const decision = await approve({ id: `${key}-${asked}`, name: RUN_TESTS, asks, args: { task: task.taskId, command: commandLine(gate), ...(gate.scope === 'development' ? {} : { scope: gate.scope }) }, background: { signal } });
       answer = decision.approved ? 'yes' : 'no';
       ({ said } = decision);
     } catch (error) {
-      if (this.ended.signal.aborted) return;
+      if (signal.aborted) return;
       if (!(error instanceof ToolApprovalUnavailableError)) throw error;
       answer = 'nobody to ask';
     }
@@ -296,12 +317,13 @@ export class TeamGates {
     if (team) await this.tell(team.lead, task.taskId, `${answer === 'no' ? `The person did not allow the test "${gate.id}" (${commandLine(gate)})` : `The test "${gate.id}" (${commandLine(gate)}) needs the person's OK, and nobody can be asked in this chat`}, so ${task.taskId} cannot be accepted yet. FLUJO asks again when the team is paused and resumed. ${said ? `The person said: ${said}` : 'Tell the person (recipient root) what the test is for.'}`);
   }
 
-  private async run(task: GatedTask, gate: Gate, runId: string): Promise<RunState> {
+  private async run(task: GatedTask, gate: Gate, runId: string, outdated: AbortSignal): Promise<RunState> {
     const { database } = this.team;
+    const over = AbortSignal.any([this.ended.signal, outdated]);
     const reconcile = () => this.root.call('factory_verification', { action: 'reconcile', runId }) as Promise<RunState>;
     const lookUntil = async (state: RunState, end: number, eachTime = async () => {}): Promise<RunState> => {
       let now = state;
-      while (now.status === 'running' && Date.now() < end && !this.ended.signal.aborted) {
+      while (now.status === 'running' && Date.now() < end && !over.aborted) {
         await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
         now = await reconcile();
         if (now.status === 'running') await eachTime();
@@ -312,23 +334,33 @@ export class TeamGates {
     const started = await this.root.call('factory_verification', { action: 'start', candidateId: task.candidate!.id, gateId: gate.id, runId }) as RunState;
     const runner = runnerOf(database, runId);
     let programs: RunningProgram[] | null = [];
-    const state = await lookUntil(started, gate.timeoutMs ? Date.now() + 2 * gate.timeoutMs + RETRY_BASE_MS : Infinity, async () => {
-      if (runner && programs?.length === 0) programs = await programsOfRunner(runner).catch((error) => { log.warn('Could not list the programs of a test', { runId, error }); return null; });
-    });
-    if (!runner || this.ended.signal.aborted) return state;
-    if (state.result || state.status === 'running') await endTestPrograms(runner, programs).catch((error) => log.warn('Could not end the programs a test left behind', { runId, error }));
-    if (state.status !== 'running') return state;
+    let state: RunState | undefined;
+    try {
+      state = await lookUntil(started, gate.timeoutMs ? Date.now() + 2 * gate.timeoutMs + RETRY_BASE_MS : Infinity, async () => {
+        if (runner && programs?.length === 0) programs = await programsOfRunner(runner).catch((error) => { log.warn('Could not list the programs of a test', { runId, error }); return null; });
+      });
+    } finally {
+      if (runner && !this.ended.signal.aborted && state?.status !== 'unknown') {
+        await (outdated.aborted ? endRunner(runner) : Promise.resolve()).then(() => endTestPrograms(runner, programs))
+          .catch((error) => log.warn('Could not end the programs a test left behind', { runId, error }));
+      }
+    }
+    if (!runner || over.aborted || state.status !== 'running') return state;
     const late = await lookUntil(await reconcile(), Date.now() + RETRY_BASE_MS);
-    if (late.result || this.ended.signal.aborted) return late;
+    if (late.result || over.aborted) return late;
     await endRunner(runner);
     const reason = `The test, or a program it started, still ran after its time limit of ${gate.timeoutMs} ms, so FLUJO ended it. A test has to end what it starts, for example a server.`;
     return { status: 'completed', result: recordTestResult(database, task.candidate!.id, gate, { runId, outcome: 'timed_out', reason }) };
   }
 
+  /** Whoever has the task by now hears of the failure, or the lead when nobody has it. */
   private async tellBuilder(task: GatedTask, gate: Gate, result: GateResult): Promise<void> {
+    const now = await this.current(task);
+    if (!now) return;
     const output = await this.readOutput(result.diagnosticsRef).catch(() => '');
     const shown = output.length > OUTPUT_CHARACTERS ? `…${output.slice(-OUTPUT_CHARACTERS)}` : output;
-    await this.tell(task.assignee, task.taskId, [
+    const recipient = now.assignee ?? (await loadUltrateam(this.teamId))?.members.find((member) => member.role === 'lead')?.name;
+    if (recipient) await this.tell(recipient, task.taskId, [
       `The reviewer accepted ${task.taskId}, but its test "${gate.id}" ${result.outcome === 'timed_out' ? 'took too long and was stopped' : 'failed'}: ${commandLine(gate)}. ${result.reason ?? ''}`.trim(),
       ...(shown ? [`Its output:\n${shown}`, `The whole output: factory_artifact {action:"read", ref:"${result.diagnosticsRef}"} (base64).`] : []),
       'Fix it and hand in again. The test sees only the files you hand in.',

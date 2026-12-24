@@ -10,7 +10,7 @@ import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState, loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow, type FlowRunMessageInput } from '@/backend/execution/flow/runFlow';
 import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
@@ -66,7 +66,7 @@ export async function readChatGoalTarget(conversationId: string): Promise<
   const state = await loadConversationStateReadOnly(conversationId);
   if (!state) return { refusal: 'not_found', message: 'Conversation not found.' };
   if (state.personaArchived) return { refusal: 'read_only', message: 'This conversation is read-only.' };
-  if (isPersonaOwnedConversationState(state)) {
+  if (isAnsweredByPersona(state)) {
     return { refusal: 'persona_owned', message: 'Persona chats use Persona goals.' };
   }
   if (isExecutionProtectedState(state)) return { refusal: 'protected', message: 'This conversation is managed by its owner.' };
@@ -193,7 +193,7 @@ export async function checkChatGoal(conversationId: string): Promise<ChatGoalChe
       }
       return 'none';
     }
-    if (isPersonaOwnedConversationState(state) || state.personaArchived || isExecutionProtectedState(state)) return 'none';
+    if (isAnsweredByPersona(state) || state.personaArchived || isExecutionProtectedState(state)) return 'none';
     const outcome = chatTurnOutcome(state);
     if (outcome.kind === 'waiting') return 'waiting';
 

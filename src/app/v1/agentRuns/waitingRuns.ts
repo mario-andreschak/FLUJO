@@ -9,7 +9,7 @@ import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { answerPendingInput } from '@/backend/services/pendingInputs/answerPendingInput';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
 import type { Flow } from '@/shared/types/flow';
@@ -65,7 +65,7 @@ async function decidePaused(conversationId: string, decisions: readonly RunAppro
     await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
     await appendRawForState(state, appended.map(message => ({ type: 'message', message })));
     if (state.status === 'awaiting_tool_approval') return { state };
-    return { state, flow: state.flowSnapshot ?? await flowService.getFlow(state.flowId) ?? undefined };
+    return { state, flow: await agentOfChat(state) ?? undefined };
   });
 }
 

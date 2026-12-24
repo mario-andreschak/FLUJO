@@ -121,7 +121,6 @@ describe('members on other machines (#1889)', () => {
       await new Promise((resolve) => setImmediate(resolve));
       controller.abort();
       expect(await turn).toEqual({ childConversationId: 'c-ana', status: 'cancelled' });
-      await new Promise((resolve) => setImmediate(resolve));
       expect(fleetFetch).toHaveBeenCalledWith('laptop-2', `${REMOTE_TURN_PATH}?teamId=${TEAM}&member=ana`, expect.objectContaining({ method: 'DELETE' }));
     });
 
@@ -195,6 +194,22 @@ describe('members on other machines (#1889)', () => {
       expect(cancelServedTurn('home-1', TEAM, 'ana')).toBe(true);
       expect((await reading).at(-1)).toMatchObject({ result: { status: 'cancelled' } });
       expect(cancelServedTurn('home-1', TEAM, 'ana')).toBe(false);
+    });
+
+    it('starts the member\'s next turn only when the one before has ended: both use the same conversation (#1918)', async () => {
+      fleetFetch.mockImplementation(async () => Response.json({ jsonrpc: '2.0', id: 1, result: { tools: [] } }));
+      let end!: () => void;
+      startHelper.mockImplementationOnce(() => new Promise((resolve) => { end = () => resolve({ status: 'cancelled', childConversationId: 'c-ana' }); }))
+        .mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
+      const first = readLines(serveRemoteTurn('home-1', request, new AbortController().signal));
+      await until(() => startHelper.mock.calls.length === 1);
+      const second = readLines(serveRemoteTurn('home-1', { ...request, continueConversation: true }, new AbortController().signal));
+      expect(startHelper.mock.calls[0][0].signal.aborted).toBe(true);
+      for (let step = 0; step < 20; step += 1) await new Promise((resolve) => setImmediate(resolve));
+      expect(startHelper).toHaveBeenCalledTimes(1);
+      end();
+      expect((await first).at(-1)).toMatchObject({ result: { status: 'cancelled' } });
+      expect((await second).at(-1)).toMatchObject({ result: { status: 'completed' } });
     });
 
     it('checks a turn request and names every wrong field', () => {

@@ -194,10 +194,10 @@ describe('real runs', () => {
   });
   const calledTools = () => callToolMock.mock.calls.filter((call) => call[0] === 'srv').map((call) => call[1]);
   /** The person rejects what waits, and the run goes on, as the chat card's Reject does. */
-  const rejectAndResume = async (conversationId: string) => {
+  const rejectAndResume = async (conversationId: string, read: { requireApproval?: boolean } = {}) => {
     const state = FlowExecutor.conversationStates.get(conversationId)!;
     for (const call of [...(state.pendingToolCalls ?? [])]) await applyApprovalDecision(state, call.id, 'reject');
-    return runFlow({ conversationId, source: 'chat', mode: 'conversation', flujo: true });
+    return runFlow({ conversationId, source: 'chat', mode: 'conversation', flujo: true, ...read });
   };
 
   describe('the saved setting decides when a request says nothing (R2)', () => {
@@ -253,6 +253,19 @@ describe('real runs', () => {
       expect(result.status).toBe('awaiting_tool_approval');
       expect(result.pendingToolCalls?.map((call) => call.function.name)).toEqual([WRITE_TOOL]);
       expect((await savedState(conversationId))?.requireApproval).toBe(true);
+    });
+
+    it.each([true, false])('a box changed while an answer sets out to go on after a yes or no is not put back: %s', async (before) => {
+      const conversationId = `changed-while-going-on-${before}`;
+      rounds = [[READ_TOOL], [WRITE_TOOL]];
+      expect((await run(conversationId, { requireApproval: true })).status).toBe('awaiting_tool_approval');
+      expect((await patchApproval(conversationId, !before)).status).toBe(200);
+
+      const result = await rejectAndResume(conversationId, { requireApproval: before });
+
+      expect(result.status).toBe(before ? 'completed' : 'awaiting_tool_approval');
+      expect(calledTools()).toEqual(before ? ['write_it'] : []);
+      expect((await savedState(conversationId))?.requireApproval).toBe(!before);
     });
 
     it('unticking the box while a sub-flow waits keeps the card, and later calls run unasked', async () => {

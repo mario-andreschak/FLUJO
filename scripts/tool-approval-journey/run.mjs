@@ -2,7 +2,7 @@
 // When a chat asks before it uses a tool (#1284), as one repeatable browser check, in place of the
 // eleven steps a person used to click through: "Don’t ask" runs tools unasked; "Ask first" asks per
 // call with mixed decisions; each conversation keeps its own choice; a freer choice keeps a waiting
-// card; a reload brings the card back and a double click runs a tool once; Stop drops the card; a
+// card and lets the next call run; a reload brings the card back and a double click runs a tool once; Stop drops the card; a
 // failed save puts the choice back; "Ask when it matters" says why it asks, "Always allow here" lets
 // the next call of that kind run, the settings list it and take it back;
 // a sub-flow asks in the parent chat, its card survives a reload, shows in the approval inbox and
@@ -298,16 +298,18 @@ export const STAGES = [
   },
   {
     id: 'freer-keeps-card',
-    title: 'Step 4: a freer choice keeps the waiting card, and nothing runs until a click',
+    title: 'Step 4: a freer choice keeps the waiting card, nothing runs until a click, and the next call then runs without a card',
     async run({ page, folder }) {
-      await ask(page, 'WRITE-FILE freer.txt');
+      await ask(page, 'TWO-ROUNDS freer.txt freer-next.txt');
       await seeText(page, CARD_TITLE);
       await setLevel(page, 'never');
       await staysFor(async () => (await card(page).isVisible()) && !existsSync(path.join(folder, 'freer.txt')),
         'The freer choice released or hid the waiting call.');
       await approveButtons(page).first().click();
-      await seeText(page, 'Finished WRITE-FILE freer.txt');
-      if (!existsSync(path.join(folder, 'freer.txt'))) throw new Error('The approved write did not run.');
+      await seeText(page, 'Finished TWO-ROUNDS freer.txt');
+      for (const name of ['freer.txt', 'freer-next.txt']) {
+        if (!existsSync(path.join(folder, name))) throw new Error(`${name} was not written.`);
+      }
       await setLevel(page, 'ask');
     },
   },

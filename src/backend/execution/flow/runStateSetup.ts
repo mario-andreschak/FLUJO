@@ -37,6 +37,18 @@ export type RunStateOpening = {
 };
 
 /**
+ * Approval/debug resumes are continuations of the same logical run. A new user
+ * turn on a completed/error conversation is a run of its own.
+ */
+export function isPausedRunContinued(loadedState: SharedState | undefined, userTurn: boolean): boolean {
+  return Boolean(!userTurn && loadedState?.logicalRunId && (
+    loadedState.status === 'awaiting_tool_approval'
+    || loadedState.status === 'paused_debug'
+    || (loadedState.status === 'running' && loadedState.resumesPausedRun)
+  ));
+}
+
+/**
  * The state object this run works on: the loaded conversation, reset to
  * running when it had finished, errored or never run (or to the edited step),
  * or a new conversation. Also reports whether this resumes an errored run.
@@ -309,8 +321,11 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   // The level of the conversation (single source of truth, #1284 R2): a request that says
   // nothing keeps the saved one, one that names a level saves it. A linked machine works at
   // the level of the chat it works for; what this computer demands at least counts on top.
+  // An answer that goes on after a pause brings what its chat said a moment ago; the
+  // person can have changed it since.
   Object.assign(sharedState, savedLevel(
-    levelForRun(requireApproval, approvalLevelOf(sharedState), calledFromOutside() && !linkedMachineCaller()), sharedState,
+    levelForRun(resumingPausedLogicalRun ? undefined : requireApproval, approvalLevelOf(sharedState), calledFromOutside() && !linkedMachineCaller()),
+    sharedState,
   ));
 
   // Tag the invocation origin and derive the run-local unattended flag from it
