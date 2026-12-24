@@ -15,13 +15,6 @@
 export const PACKAGE_SCHEMA_VERSION = 1 as const;
 
 /**
- * Upper bound on the size of a serialized package (the single JSON blob the
- * registry stores). 2 MB is large enough for several full ReactFlow flows while
- * keeping registry storage sane. Enforced by the (de)serialization helpers.
- */
-export const MANIFEST_SIZE_CAP_BYTES = 2 * 1024 * 1024;
-
-/**
  * Matches a `{{secret.NAME}}` placeholder anywhere inside a packaged string.
  * The capture group is the secret name. Alphabet: `A-Za-z0-9_.-` (compatible
  * with brain online's existing `PackageManifest` secret-key naming). Global so

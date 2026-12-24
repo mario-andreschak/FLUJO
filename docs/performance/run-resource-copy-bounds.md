@@ -34,13 +34,12 @@ source origin and producer lineage remain present; destination identity and
 empty read/verification lineage follow the existing copy contract. Links keep
 their original remote origin without a payload copy.
 
-Process-wide admission allows **four active copies and eight queued requests**.
+Process-wide admission runs **four copies at once**; all others wait their turn.
 Queued copy tasks have not loaded their source index, opened payload files or
-allocated a copy buffer. Beyond capacity, the operation returns
-`{ skipped: 'copy-pressure' }`; retry after current copies finish. Existing media
+allocated a copy buffer. Existing media
 callers retain the source reference on any skipped copy. The source payload and
 its owning conversation remain available. `getRunResourceCopyPressure()` exposes
-only active/queued/rejected counts and capacity, without resource IDs or content.
+only active/queued counts and capacity, without resource IDs or content.
 There is no unbounded per-workspace pressure registry.
 
 Workspace mutation admission comes before copy admission. A new copy waiting

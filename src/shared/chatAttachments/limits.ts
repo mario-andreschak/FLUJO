@@ -1,43 +1,23 @@
-/** Chat attachment limits (#1224). Each one is a setting the user can change in Settings > Chat files. */
+/** What the user can change about files added to a chat, in Settings > Chat files (#1224). */
 export interface ChatAttachmentSettings {
-  /** Largest file the chat reads. Missing: scales with the computer's memory. */
-  maxFileMegabytes?: number;
-  /** Most pages, slides or sheets read from one document. Missing: 200. */
-  maxPages?: number;
-  /** Most characters of text kept from one file. Missing: 400,000 (about 100,000 words). */
+  /** How much of a long text goes with the message itself. Missing: 400,000 characters (about 100,000 words). */
   maxTextCharacters?: number;
 }
 
 export interface ChatAttachmentLimits {
-  maxFileBytes: number;
   /**
    * Largest file sent to a model as raw bytes (images, sound, video, PDF).
    * Derived from the run input limit, so it follows that limit automatically.
    */
   maxInlineBytes: number;
-  maxPages: number;
+  /** The AI reads the rest of a longer text itself, from the copy saved with the chat. */
   maxTextCharacters: number;
 }
 
 const MiB = 1024 * 1024;
 
-export const CHAT_ATTACHMENT_BOUNDS = {
-  // Requests above 100 MB are cut short by the local request proxy.
-  maxFileMegabytes: { min: 1, max: 96 },
-  maxPages: { min: 1, max: 5000 },
-  maxTextCharacters: { min: 1000, max: 5_000_000 },
-} as const;
-
-export const CHAT_ATTACHMENT_DEFAULTS = {
-  maxPages: 200,
-  maxTextCharacters: 400_000,
-} as const;
-
-/** 1/512 of the computer's memory, between 16 and 64 MB: 64 MB on a 32 GB machine. */
-export function defaultMaxFileBytes(totalMemoryBytes: number): number {
-  const scaled = Number.isFinite(totalMemoryBytes) && totalMemoryBytes > 0 ? totalMemoryBytes / 512 : 16 * MiB;
-  return Math.round(Math.min(64 * MiB, Math.max(16 * MiB, scaled)));
-}
+export const MIN_TEXT_CHARACTERS = 1000;
+export const DEFAULT_TEXT_CHARACTERS = 400_000;
 
 /**
  * A run refuses input above its byte limit. Strings count twice (UTF-16) and
@@ -48,44 +28,27 @@ export function inlineBytesForRunInputLimit(runInputLimitBytes: number): number 
   return Math.max(MiB, Math.floor(runInputLimitBytes / 6));
 }
 
-function bounded(value: unknown, bounds: { min: number; max: number }): number | undefined {
-  const number = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
-  if (!Number.isFinite(number)) return undefined;
-  return Math.min(bounds.max, Math.max(bounds.min, Math.round(number)));
-}
-
-/** Settings as saved: out-of-range values are clamped, unusable ones dropped. */
+/** Settings as saved: a value below the smallest is raised, an unusable one dropped. */
 export function normalizeChatAttachmentSettings(settings: ChatAttachmentSettings | undefined): ChatAttachmentSettings {
-  const maxFileMegabytes = bounded(settings?.maxFileMegabytes, CHAT_ATTACHMENT_BOUNDS.maxFileMegabytes);
-  const maxPages = bounded(settings?.maxPages, CHAT_ATTACHMENT_BOUNDS.maxPages);
-  const maxTextCharacters = bounded(settings?.maxTextCharacters, CHAT_ATTACHMENT_BOUNDS.maxTextCharacters);
-  return {
-    ...(maxFileMegabytes !== undefined ? { maxFileMegabytes } : {}),
-    ...(maxPages !== undefined ? { maxPages } : {}),
-    ...(maxTextCharacters !== undefined ? { maxTextCharacters } : {}),
-  };
+  const value: unknown = settings?.maxTextCharacters;
+  const characters = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(characters) ? { maxTextCharacters: Math.max(MIN_TEXT_CHARACTERS, Math.round(characters)) } : {};
 }
 
 export function resolveChatAttachmentLimits(
   settings: ChatAttachmentSettings | undefined,
-  machine: { defaultMaxFileBytes: number; maxInlineBytes: number },
+  machine: { maxInlineBytes: number },
 ): ChatAttachmentLimits {
-  const chosen = normalizeChatAttachmentSettings(settings);
-  const maxFileBytes = chosen.maxFileMegabytes !== undefined ? chosen.maxFileMegabytes * MiB : machine.defaultMaxFileBytes;
   return {
-    maxFileBytes,
-    maxInlineBytes: Math.min(maxFileBytes, machine.maxInlineBytes),
-    maxPages: chosen.maxPages ?? CHAT_ATTACHMENT_DEFAULTS.maxPages,
-    maxTextCharacters: chosen.maxTextCharacters ?? CHAT_ATTACHMENT_DEFAULTS.maxTextCharacters,
+    maxInlineBytes: machine.maxInlineBytes,
+    maxTextCharacters: normalizeChatAttachmentSettings(settings).maxTextCharacters ?? DEFAULT_TEXT_CHARACTERS,
   };
 }
 
 /** Used until the server answers, and if it cannot: the smallest machine default. */
 export const FALLBACK_CHAT_ATTACHMENT_LIMITS: ChatAttachmentLimits = {
-  maxFileBytes: 16 * MiB,
   maxInlineBytes: inlineBytesForRunInputLimit(64 * MiB),
-  maxPages: CHAT_ATTACHMENT_DEFAULTS.maxPages,
-  maxTextCharacters: CHAT_ATTACHMENT_DEFAULTS.maxTextCharacters,
+  maxTextCharacters: DEFAULT_TEXT_CHARACTERS,
 };
 
 /** What a chip says about one attachment; `code` picks the translated sentence. */
@@ -107,20 +70,30 @@ export type AttachmentNoteCode =
   | 'legacy-office'
   | 'too-large'
   | 'too-large-to-send'
+  | 'disk-full'
   | 'failed';
 
-export type AttachmentShortenedUnit = 'page' | 'slide' | 'sheet' | 'file' | 'character';
+/** What of a file does not go with the message itself: first an upload, and part of the chat once it is sent. */
+export interface StoredAttachmentFile {
+  uploadId: string;
+  /** The whole text of the file. Missing: the file itself. */
+  text?: boolean;
+  /** Where the AI reads it; set when the message is sent. */
+  uri?: string;
+}
 
 export interface AttachmentNote {
   code: AttachmentNoteCode;
   /** Values for the translated sentence, e.g. `{ format: 'Word document' }`. */
   values?: Record<string, string | number>;
-  /** Set when only part of the file was kept. */
-  shortened?: { unit: AttachmentShortenedUnit; kept: number; total?: number };
+  /** Set when only the first characters go with the message. */
+  shortened?: { kept: number; total?: number };
+  /** Part of the file could not be read, because too little memory was free. */
+  incomplete?: boolean;
 }
 
 /** Notes whose file content does not reach the model; only a short note does. */
 export function isNameOnlyNote(note: AttachmentNote | undefined): boolean {
   return note?.code === 'name-only' || note?.code === 'legacy-office' || note?.code === 'too-large'
-    || note?.code === 'too-large-to-send' || note?.code === 'failed';
+    || note?.code === 'too-large-to-send' || note?.code === 'disk-full' || note?.code === 'failed';
 }

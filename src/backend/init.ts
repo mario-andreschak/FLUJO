@@ -6,6 +6,7 @@ import { endStdioServersNow } from '@/backend/services/mcp/stdioProcess';
 import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
 import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
+import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
@@ -304,6 +305,7 @@ function armRetentionSweep(): void {
       void sweepRecoveries();
       void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort());
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
+      void sweepEveryWorkspace('abandoned upload', () => sweepAbandonedUploads());
     });
     log.info('Armed hourly upkeep of stored files');
   }

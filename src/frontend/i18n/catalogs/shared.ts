@@ -54,6 +54,8 @@ export const sharedMessageRows = {
   'references.remove': ['Remove {name}', 'Quitar {name}', '{name} entfernen', 'Supprimer {name}', 'Rimuovi {name}', 'Remover {name}', '移除{name}'],
   'references.available': ['Available references', 'Referencias disponibles', 'Verfügbare Referenzen', 'Références disponibles', 'Riferimenti disponibili', 'Referências disponíveis', '可用引用'],
   'references.globals': ['Global variables', 'Variables globales', 'Globale Variablen', 'Variables globales', 'Variabili globali', 'Variáveis globais', '全局变量'],
+  'references.searching': ['Searching…', 'Buscando…', 'Suche läuft …', 'Recherche en cours…', 'Ricerca in corso…', 'Pesquisando…', '正在搜索…'],
+  'references.moreFiles': ['More files match. Type more letters to find them.', 'Hay más archivos que coinciden. Escribe más letras para encontrarlos.', 'Es gibt weitere passende Dateien. Mehr Buchstaben eingeben, um sie zu finden.', 'D’autres fichiers correspondent. Saisissez plus de lettres pour les trouver.', 'Altri file corrispondono. Scrivi altre lettere per trovarli.', 'Mais arquivos correspondem. Digite mais letras para encontrá-los.', '还有更多匹配的文件。输入更多字符即可找到。'],
   'references.none': ['No matching references', 'No hay referencias coincidentes', 'Keine passenden Referenzen', 'Aucune référence correspondante', 'Nessun riferimento corrispondente', 'Nenhuma referência correspondente', '没有匹配的引用'],
   'references.tools': ['Tools', 'Herramientas', 'Tools', 'Outils', 'Strumenti', 'Ferramentas', '工具'],
   'references.resources': ['Resources', 'Recursos', 'Ressourcen', 'Ressources', 'Risorse', 'Recursos', '资源'],
