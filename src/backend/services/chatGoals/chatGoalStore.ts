@@ -18,9 +18,11 @@ export async function loadChatGoal(conversationId: string): Promise<ChatGoal | n
   return goal && typeof goal === 'object' && goal.conversationId === conversationId ? goal : null;
 }
 
-/** Every saved goal of the current workspace. An unreadable file is skipped, never fatal. */
-export async function listChatGoals(): Promise<ChatGoal[]> {
-  return (await goals.list()).filter((goal) => goal && typeof goal === 'object' && typeof goal.conversationId === 'string');
+const activeGoals = goals.index((goal) => goal?.state === 'active' ? { retryAt: goal.retryAt } : undefined);
+
+/** The chats whose active goal may go on now. Only the first look reads the saved goals. */
+export async function listDueChatGoals(now: number): Promise<string[]> {
+  return [...await activeGoals()].filter(([, goal]) => goal.retryAt === undefined || goal.retryAt <= now).map(([conversationId]) => conversationId);
 }
 
 /**

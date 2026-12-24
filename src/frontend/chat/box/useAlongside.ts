@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { readChatTeams } from '@/frontend/components/Ultrateam/api';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { chatService } from '@/frontend/services/chat';
 import { workflowService } from '@/frontend/services/workflows';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { isRefusal, statusOf } from '../store/asking';
-
-const readAgainEvery = 4_000;
 
 export interface Alongside {
   goal?: ChatGoal;
@@ -45,31 +43,23 @@ async function read(chatId: string) {
 }
 
 /**
- * What goes on in a chat beyond its talk. It is read again when a run begins or ends, and all the time while something
- * goes on. A part the server does not answer for stays as it was, and is asked for until there is an answer.
+ * What goes on in a chat beyond its talk. It is read again when a run begins or ends, and when a goal, a team or a
+ * workflow changed. A part the server does not answer for stays as it was, and is asked for until there is an answer.
  */
 export function useAlongside(chatId: string | undefined, run: string | undefined) {
-  const [known, setKnown] = useState<{ chatId: string; facts: Alongside; isWhole: boolean }>();
-  const [asked, setAsked] = useState(0);
-  const ofChat = known?.chatId === chatId ? known : undefined;
-  const facts = ofChat?.facts;
+  const [known, setKnown] = useState<{ chatId: string; facts: Alongside }>();
+  const lastRead = useRef(0);
 
-  useEffect(() => {
-    if (chatId === undefined) return undefined;
-    let isOver = false;
-    void read(chatId).then(({ facts: news, isWhole }) => {
-      if (isOver) return;
-      setKnown(last => ({ chatId, facts: { ...(last?.chatId === chatId ? last.facts : nothing), ...news }, isWhole }));
-    });
-    return () => { isOver = true; };
-  }, [chatId, run, asked]);
+  const readAgain = useCallback(async () => {
+    if (chatId === undefined) return true;
+    const thisRead = ++lastRead.current;
+    const { facts: news, isWhole } = await read(chatId);
+    if (thisRead !== lastRead.current) return true;
+    setKnown(last => ({ chatId, facts: { ...(last?.chatId === chatId ? last.facts : nothing), ...news } }));
+    return isWhole;
+  }, [chatId]);
 
-  const readAgain = useCallback(() => setAsked(count => count + 1), []);
-  const goesOn = run !== undefined || ofChat?.isWhole === false
-    || (facts !== undefined && (facts.goal?.state === 'active' || facts.team !== undefined || facts.workflows.length > 0));
-  useInterval(() => {
-    if (document.visibilityState === 'visible') readAgain();
-  }, goesOn ? readAgainEvery : null);
+  useUpToDate(['goals', 'teams', 'workflows'], readAgain, { of: `${chatId} ${run}`, enabled: chatId !== undefined });
 
-  return { facts, readAgain };
+  return { facts: known?.chatId === chatId ? known?.facts : undefined, readAgain };
 }

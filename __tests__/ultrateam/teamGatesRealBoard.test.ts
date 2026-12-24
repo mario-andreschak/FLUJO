@@ -78,13 +78,9 @@ describe('a team\'s tests on the real board (#1965)', () => {
     gates.look();
     await waitUntil(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').includes(' '), { waitingFor: 'the test to start its helper' });
     const [test, helper] = readFileSync(pidFile, 'utf8').split(' ').map(Number);
-    await waitUntil(() => !alive(test), { waitingFor: 'the time limit to end the test itself' });
-    expect(alive(helper)).toBe(true);
-    const now = Date.now;
-    const later = jest.spyOn(Date, 'now').mockImplementation(() => now() + 60_000);
-    await statusBecomes('revision_required').finally(() => later.mockRestore());
+    await waitUntil(() => !alive(test) && !alive(helper), { waitingFor: 'the time limit to end the test and its helper' });
+    await statusBecomes('revision_required');
     expect((await task()).verifications).toEqual([expect.objectContaining({ outcome: 'timed_out' })]);
-    await waitUntil(() => !alive(helper), { waitingFor: 'the helper to end' });
     await hears('ana', 'took too long');
   }, 120_000);
 

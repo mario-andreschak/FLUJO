@@ -9,7 +9,7 @@ import { inModelTurnQueue, modelTurnsDirectory, untilChatChanges } from './model
 import { pieceNames, TURN_FILES, type PieceTree, type SavedTurn } from './modelTurnFrames';
 import { decoded, oldHead, oldOutcome, oldOutcomeFile, oldTurnIn, openOldTurn } from './modelTurnOldFiles';
 import { mediaFile } from './modelTurnRequest';
-import { forgetTurns, ModelTurnStore } from './modelTurnStore';
+import { forgetTurns, ModelTurnStore, packingLooks } from './modelTurnStore';
 import { PieceWriter, readText, Turns } from './modelTurnText';
 
 const log = createLogger('backend/execution/flow/modelTurnPacking');
@@ -162,46 +162,58 @@ async function stateOf(file: string): Promise<{ size: number; changedAt: number 
 
 const oldTurnsIn = async (directory: string): Promise<string[]> => (await fs.readdir(directory)).flatMap(file => oldTurnIn(file) ?? []);
 
-/** Until the new pack has its place, nothing of the chat has changed; after that, all else is only cleaned up. */
-async function packChat(directory: string, conversationId: string): Promise<void> {
+/**
+ * Until the new pack has its place, nothing of the chat has changed; after that, all else is only cleaned up. Tells
+ * whether there is nothing to pack until something is added.
+ */
+async function packChat(directory: string, conversationId: string): Promise<boolean> {
   const packed = path.join(directory, TURN_FILES.packed), added = path.join(directory, TURN_FILES.log);
   const lookAt = () => Promise.all([stateOf(packed), stateOf(added)]);
   const before = await lookAt(), [pack, latest] = before;
-  if (!latest.size || latest.size < pack.size * LOG_SHARE || latest.changedAt > Date.now() - AT_WORK_MS) return;
+  if (!latest.size || latest.size < pack.size * LOG_SHARE) return true;
+  if (latest.changedAt > Date.now() - AT_WORK_MS) return false;
   const target = path.join(directory, `${PACKING}${randomUUID()}`);
   try {
     const copied = await untilChatChanges(conversationId, signal => buildPack(directory, target, signal));
-    if (!copied) return;
+    if (!copied) return false;
     const { hashes, isWhole } = copied;
     if (!isWhole) log.warn(`Some archived requests of the chat ${conversationId} were damaged. All others are packed.`);
-    await inModelTurnQueue(conversationId, async () => {
-      if (JSON.stringify(await lookAt()) !== JSON.stringify(before)) return;
+    return await inModelTurnQueue(conversationId, async () => {
+      if (JSON.stringify(await lookAt()) !== JSON.stringify(before)) return false;
       await replaceFileWithRetry(path.join(target, TURN_FILES.log), packed, { label: 'model-turns-pack' });
       forgetTurns(directory);
       await remove(added);
       if (isWhole && !(await oldTurnsIn(directory)).length) await removeUnusedMedia(directory, hashes);
+      return true;
     });
   } finally {
     await withWorkspaceMutation(() => remove(target));
   }
 }
 
-async function tidyChat(directory: string, conversationId: string): Promise<void> {
+/** Tells whether there is nothing to do for this chat until something is added. */
+async function tidyChat(directory: string, conversationId: string): Promise<boolean> {
+  let isTidy = true;
   for (const folder of await fs.readdir(directory)) {
-    const file = path.join(directory, folder);
-    const isLeft = folder === OLD_PAGES || (folder.startsWith(PACKING) && (await stateOf(file)).changedAt < Date.now() - DAY_MS);
-    if (isLeft) await withWorkspaceMutation(() => remove(file));
+    const file = path.join(directory, folder), isPacking = folder.startsWith(PACKING);
+    if (folder === OLD_PAGES || (isPacking && (await stateOf(file)).changedAt < Date.now() - DAY_MS)) await withWorkspaceMutation(() => remove(file));
+    else if (isPacking) isTidy = false;
   }
   await takeOverOldTurns(directory, conversationId, await oldTurnsIn(directory));
-  await packChat(directory, conversationId);
+  if (!await packChat(directory, conversationId)) return false;
+  return isTidy && (await oldTurnsIn(directory)).every(id => damaged.has(path.join(directory, id)));
 }
 
 /** Puts the requests of each chat into one small file, one chat after the other. */
 export async function packModelTurns(): Promise<void> {
   const root = modelTurnsDirectory();
   for (const chat of await fs.readdir(root).catch(() => [])) {
+    const directory = path.join(root, chat);
+    if (packingLooks.get(directory)?.isTidy) continue;
+    const look = { isTidy: false };
+    packingLooks.set(directory, look);
     try {
-      await tidyChat(path.join(root, chat), chat);
+      look.isTidy = await tidyChat(directory, chat);
     } catch (error) {
       if (!isNotThere(error)) log.warn(`The archived requests of the chat ${chat} are packed another time.`, error);
     }

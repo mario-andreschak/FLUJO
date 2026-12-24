@@ -4,18 +4,16 @@ import { ALLOWANCE_MAX_AGE_MS, isSubscriptionAllowance, type WorkspaceAllowance 
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
-import { useInterval, useTimeout } from '@/frontend/hooks/timing';
+import { useTimeout } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 
-/** How often an open allowance display re-reads the cached snapshot; well
- * inside ALLOWANCE_MAX_AGE_MS so a shown reading never silently expires. */
-export const ALLOWANCE_REREAD_INTERVAL_MS = 2 * 60_000;
-/** Minimum gap before focusing the window triggers another re-read. */
-const ALLOWANCE_FOCUS_REREAD_MS = 60_000;
+/** The least time between two reads of the cached snapshot while runs report new readings. */
+const REREADS_APART_MS = 60_000;
 
 type Snapshot = WorkspaceAllowance & { entities?: { flows: Record<string, string[]>; personas: Record<string, string[]> } };
 interface AllowanceContextValue {
   snapshot: Snapshot | null; loading: boolean; failed: boolean; now: number;
-  refresh(modelIds?: string[]): Promise<void>; ensureFresh(modelIds?: string[]): Promise<void>; observe(): () => void;
+  refresh(modelIds?: string[]): Promise<unknown>; ensureFresh(modelIds?: string[]): Promise<void>; observe(): () => void;
 }
 // Browsers run a timer at once when its delay does not fit in 32 bits.
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
@@ -29,11 +27,11 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(Date.now);
-  const observers = useRef(0);
+  const [observers, setObservers] = useState(0);
+  const [askedAt, setAskedAt] = useState<number | null>(null);
   const lastCollection = useRef(new Map<string, number>());
-  const current = useRef<{ workspace: string; controller: AbortController; pending: Promise<void>; refresh: boolean; modelIds?: string[] } | null>(null);
-  const lastLoadAt = useRef(0);
-  const load = useCallback(function request(workspace: string, refresh = false, modelIds?: string[], silent = false): Promise<void> {
+  const current = useRef<{ workspace: string; controller: AbortController; pending: Promise<boolean>; refresh: boolean; modelIds?: string[] } | null>(null);
+  const load = useCallback(function request(workspace: string, refresh = false, modelIds?: string[], silent = false): Promise<unknown> {
     if (current.current?.workspace === workspace && !current.current.controller.signal.aborted) {
       // A click during the initial cached GET must still perform its requested check.
       const active = current.current;
@@ -45,7 +43,6 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
     }
     current.current?.controller.abort();
     const controller = new AbortController();
-    lastLoadAt.current = Date.now();
     if (!silent) { setLoading(true); setFailed(false); }
     const pending = (async () => {
       try {
@@ -55,10 +52,12 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
         });
         if (!response.ok) throw new Error('Allowance snapshot unavailable');
         const data = await response.json() as Snapshot;
-        if (!controller.signal.aborted && current.current?.controller === controller) { setNow(Date.now()); setSnapshot(data); }
+        if (!controller.signal.aborted && current.current?.controller === controller) { setNow(Date.now()); setSnapshot(data); setFailed(false); }
+        return true;
       } catch {
         // A failed background re-read keeps the last good snapshot on screen.
         if (!silent && !controller.signal.aborted && current.current?.controller === controller) setFailed(true);
+        return controller.signal.aborted;
       } finally {
         if (!controller.signal.aborted && current.current?.controller === controller) { current.current = null; setLoading(false); }
       }
@@ -89,27 +88,23 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
     return () => { unsubscribe(); window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, unlocked); window.removeEventListener(MODEL_CATALOG_CHANGED_EVENT, modelsChanged); current.current?.controller.abort(); };
   }, [load]);
   const observe = useCallback(() => {
-    observers.current += 1;
-    return () => { observers.current -= 1; };
+    setObservers(count => count + 1);
+    return () => { setObservers(count => count - 1); };
   }, []);
   // Background re-reads of the cached snapshot are silent and spaced out: the
   // bars used to flash "Checking…" every 30 s and on every window focus (#1278).
-  const rereadCached = useCallback(() => {
-    if (observers.current > 0 && document.visibilityState !== 'hidden'
-      && Date.now() - lastLoadAt.current >= ALLOWANCE_FOCUS_REREAD_MS) void load(getSelectedWorkspace(), false, undefined, true);
-  }, [load]);
-  useInterval(rereadCached, ALLOWANCE_REREAD_INTERVAL_MS);
+  useUpToDate(['allowance', 'models'], () => load(getSelectedWorkspace(), false, undefined, true), { apartMs: REREADS_APART_MS, enabled: observers > 0 });
   useEffect(() => {
-    window.addEventListener('focus', rereadCached);
-    document.addEventListener('visibilitychange', rereadCached);
-    return () => { window.removeEventListener('focus', rereadCached); document.removeEventListener('visibilitychange', rereadCached); };
-  }, [rereadCached]);
-  // `now` moves on when the next reset, retry or staleness deadline passes. It is set together
+    const seenAgain = () => { if (document.visibilityState !== 'hidden') setNow(Date.now()); };
+    document.addEventListener('visibilitychange', seenAgain);
+    return () => document.removeEventListener('visibilitychange', seenAgain);
+  }, []);
+  // `now` moves on when the next reset, retry or staleness deadline passes, or a reading that failed may be tried again. It is set together
   // with each snapshot, so the wait counts from it. Far deadlines wait in steps a timer can hold.
   const nextDeadline = useMemo(() => {
-    const deadlines = (snapshot?.models ?? []).flatMap(row => [row.observedAt ? Date.parse(row.observedAt) + ALLOWANCE_MAX_AGE_MS : NaN, row.retryAt ? Date.parse(row.retryAt) : NaN, ...row.windows.map(window => window.resetAt ? Date.parse(window.resetAt) : NaN)]).filter(deadline => Number.isFinite(deadline) && deadline > now);
+    const deadlines = [askedAt === null ? NaN : askedAt + ALLOWANCE_MAX_AGE_MS, ...(snapshot?.models ?? []).flatMap(row => [row.observedAt ? Date.parse(row.observedAt) + ALLOWANCE_MAX_AGE_MS : NaN, row.retryAt ? Date.parse(row.retryAt) : NaN, ...row.windows.map(window => window.resetAt ? Date.parse(window.resetAt) : NaN)])].filter(deadline => Number.isFinite(deadline) && deadline > now);
     return deadlines.length ? Math.min(...deadlines) : null;
-  }, [snapshot, now]);
+  }, [snapshot, now, askedAt]);
   useTimeout(
     () => setNow(Date.now()),
     nextDeadline === null ? null : Math.min(Math.max(1, nextDeadline - now + 1), MAX_TIMER_DELAY_MS),
@@ -121,10 +116,12 @@ export function AllowanceProvider({ children }: { children: ReactNode }) {
     const requested = snapshot?.models.filter(row => isSubscriptionAllowance(row) && (!modelIds || modelIds.includes(row.modelId))) ?? [];
     const keys = new Set(requested.map(row => accountKey(workspace, row)));
     for (const key of keys) lastCollection.current.set(key, Date.now());
+    setAskedAt(Date.now());
     const sharedIds = snapshot?.models.filter(row => keys.has(accountKey(workspace, row))).map(row => row.modelId);
     return load(workspace, true, modelIds ? sharedIds : undefined);
   }, [load, snapshot, accountKey]);
   const ensureFresh = useCallback(async (modelIds?: string[]) => {
+    if (document.visibilityState === 'hidden') return;
     const workspace = getSelectedWorkspace();
     // A usage-permission refusal is rechecked automatically once its retryAt passes.
     const missing = snapshot?.models.filter(row => isSubscriptionAllowance(row) && row.reason !== 'unsupported'

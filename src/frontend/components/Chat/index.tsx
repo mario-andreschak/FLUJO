@@ -24,7 +24,7 @@ import DataObjectRoundedIcon from '@mui/icons-material/DataObjectRounded';
 import { useLocalStorage, StorageKey } from '@/utils/storage';
 import ChatHistory from './ChatHistory';
 import { LocalOnlyConversationIds } from './localOnlyConversations';
-import { startSidebarRefresh } from './sidebarRefresh';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { withDeadline } from './deadline';
 import { useBatchedCallback, useInterval, useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -1019,7 +1019,7 @@ const Chat: React.FC = () => {
   // Silent sidebar refreshes share one request. If an event arrives while that
   // request is in flight, coalesce all such events into one trailing refresh
   // rather than overlapping list scans or losing the latest state.
-  const silentListRefreshInFlightRef = useRef<Promise<void> | null>(null);
+  const silentListRefreshInFlightRef = useRef<Promise<unknown> | null>(null);
   const silentListRefreshQueuedRef = useRef(false);
   // Conversations whose DELETE is in flight: a list refresh racing the delete
   // must not re-add them to the sidebar.
@@ -1091,12 +1091,12 @@ const Chat: React.FC = () => {
   const fetchConversations = useCallback((
     selectIdAfterFetch?: string | null,
     options?: { silent?: boolean }
-  ): Promise<void> => {
+  ): Promise<unknown> => {
     // `silent` refreshes the list in place (e.g. after a background run finishes
     // to pick up the server-generated title) without flashing the loading
     // spinner or wiping the sidebar on a transient error.
     const silent = options?.silent ?? false;
-    const run = async (): Promise<void> => {
+    const run = async (): Promise<unknown> => {
       log.debug('Fetching conversation list from backend', { silent });
       if (!silent) {
         setIsLoadingHistory(true);
@@ -1121,6 +1121,7 @@ const Chat: React.FC = () => {
           });
           serverItems.push(...page.items);
         }
+        setHistoryError(null);
         fetchedList = [...new Map([...pinnedItems, ...serverItems].map(item => [item.id, item])).values()]
           // Never re-add a conversation whose DELETE is still in flight.
           .filter(c => !pendingDeleteIdsRef.current.has(c.id))
@@ -1166,7 +1167,7 @@ const Chat: React.FC = () => {
 
         // A silent refresh must never change the current selection.
         if (silent || fetchFailed) {
-          return;
+          return !fetchFailed;
         }
 
         // --- Auto-selection logic ---
@@ -1210,10 +1211,12 @@ const Chat: React.FC = () => {
     }
 
     const drainRefreshes = async () => {
+      let answer: unknown;
       do {
         silentListRefreshQueuedRef.current = false;
-        await run();
+        answer = await run();
       } while (silentListRefreshQueuedRef.current);
+      return answer;
     };
     const trackedRequest = drainRefreshes().finally(() => {
       if (silentListRefreshInFlightRef.current === trackedRequest) {
@@ -1270,17 +1273,12 @@ const Chat: React.FC = () => {
     return merged;
   }, [conversationList, updateConversationPagination]);
 
-  useEffect(() => {
-    // Fetch initial list on mount
-    fetchConversations();
-  }, []); // Empty array ensures this runs only once on mount
-
-  // Keep the sidebar live from the server's filtered global lifecycle stream
-  // (sidebarRefresh.ts says how often and when it pauses).
-  useEffect(() => startSidebarRefresh({
-    refresh: () => fetchConversations(undefined, { silent: true }),
-    subscribe: (handlers) => chatService.subscribeToSidebarEvents(handlers),
-  }), [fetchConversations]);
+  const listAskedFor = useRef(false);
+  useUpToDate(['chats'], () => {
+    const silent = listAskedFor.current;
+    listAskedFor.current = true;
+    return fetchConversations(undefined, { silent });
+  }, { apartMs: 5_000 });
 
   const hydratePendingInputs = useCallback((id: string, snapshot: PendingInputSnapshot | undefined, generation: number) => {
     if (!snapshot || generation !== pendingInputSnapshotGenerationRef.current || stoppedConversationIdsRef.current.has(id)) return;

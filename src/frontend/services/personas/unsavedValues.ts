@@ -5,10 +5,10 @@ const statusOf = (cause: unknown): unknown => (
   cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined
 );
 
-/** FLUJO did not answer or is not able to right now, which passes; otherwise it said no. */
+/** FLUJO did not answer, waits for its password or is not able to right now, which passes; otherwise it said no. */
 export function mayWorkLater(cause: unknown): boolean {
   const status = statusOf(cause);
-  return typeof status !== 'number' || status >= 500 || status === 408 || status === 429;
+  return typeof status !== 'number' || status >= 500 || [408, 423, 429].includes(status);
 }
 
 let reasonsToStay = 0;

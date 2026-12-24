@@ -1,20 +1,17 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Box, Chip, IconButton, Tooltip, Typography } from '@mui/material';
 import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import PauseRoundedIcon from '@mui/icons-material/PauseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { chatService } from '@/frontend/services/chat';
 import type { ChatGoal, ChatGoalAction } from '@/shared/types/chatGoal';
 import { chatGoalStateText, shortGoalText } from './chatGoalText';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
-
-/** How often an active goal is read again while the chat is on screen. */
-const ACTIVE_REFRESH_MS = 4_000;
 
 interface ChatGoalBarProps {
   conversationId: string;
@@ -53,16 +50,10 @@ const ChatGoalBar: React.FC<ChatGoalBarProps> = ({ conversationId, refreshKey, o
   /** Read the goal; a failed read keeps the goal as last shown until the next refresh. */
   const load = useCallback(() => {
     const request = ++requestRef.current;
-    return chatService.getChatGoal(conversationId).then((next) => showGoal(request, next), () => undefined);
+    return chatService.getChatGoal(conversationId).then((next) => showGoal(request, next), () => false);
   }, [conversationId, showGoal]);
 
-  useEffect(() => {
-    void load();
-  }, [load, refreshKey]);
-
-  useInterval(() => {
-    if (document.visibilityState === 'visible') void load();
-  }, goal?.state === 'active' ? ACTIVE_REFRESH_MS : null);
+  useUpToDate(['goals'], load, { of: `${conversationId} ${refreshKey}` });
 
   const act = async (action: ChatGoalAction | 'clear') => {
     setBusy(true);
