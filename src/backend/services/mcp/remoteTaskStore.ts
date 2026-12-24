@@ -32,6 +32,7 @@ import {
 } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
+import type { RemoveChatRecord } from '@/shared/types/storageUsage';
 import {
   DEFAULT_MCP_REMOTE_TASK_SETTINGS,
   MCP_REMOTE_TASK_COLLECTION,
@@ -371,32 +372,20 @@ export async function deleteRemoteTaskRecord(recordId: string): Promise<void> {
   }
 }
 
-/** Records that may be resumed after a restart/reconnect. */
+/** Records that may be resumed after a restart/reconnect: all that have not ended or expired. */
 export async function listResumableRemoteTaskRecords(
   now = Date.now(),
 ): Promise<McpRemoteTaskRecord[]> {
-  const settings = await getMcpRemoteTaskSettings();
   const records = await listRemoteTaskRecords({ nonTerminalOnly: true });
-  return records
-    .filter(r => r.expiresAt === undefined || r.expiresAt > now)
-    .slice(0, Math.max(0, settings.maxResumePerStartup));
+  return records.filter(r => r.expiresAt === undefined || r.expiresAt > now);
 }
 
-/**
- * Retention sweep: removes terminal records older than the retention window and
- * marks (then removes) records whose remote TTL has lapsed while non-terminal.
- */
-export async function sweepOldMcpRemoteTasks(
-  now = Date.now(),
-): Promise<{ removed: number; expired: number }> {
-  const settings = await getMcpRemoteTaskSettings();
-  let removed = 0;
+/** A task whose server no longer keeps it can never be polled again: write down that it expired. */
+export async function expireMcpRemoteTasks(now = Date.now()): Promise<{ expired: number }> {
   let expired = 0;
   const records = await listRemoteTaskRecords();
 
   for (const record of records) {
-    // Fail closed on lapsed TTL: an expired remote task can never be polled or
-    // resumed again, so record the terminal outcome before retention deletes it.
     if (
       !isTerminalRemoteTaskRecord(record) &&
       record.expiresAt !== undefined &&
@@ -411,61 +400,14 @@ export async function sweepOldMcpRemoteTasks(
     }
   }
 
-  if (settings.retentionAgeDays <= 0) return { removed, expired };
-  const cutoff = now - settings.retentionAgeDays * 24 * 60 * 60 * 1_000;
+  return { expired };
+}
+
+/** The records of chats go with the chats. One that still works stays until it has ended. */
+export async function deleteRemoteTasksOf(chats: ReadonlySet<string>, remove: RemoveChatRecord): Promise<void> {
   for (const record of await listRemoteTaskRecords()) {
-    if (!isTerminalRemoteTaskRecord(record)) continue;
-    if ((record.completedAt ?? record.updatedAt) > cutoff) continue;
-    await deleteRemoteTaskRecord(record.recordId);
-    removed++;
+    const { conversationId } = record.ownership ?? {};
+    if (!conversationId || !chats.has(conversationId) || !isTerminalRemoteTaskRecord(record)) continue;
+    await remove(conversationId, () => deleteCollectionItem(MCP_REMOTE_TASK_COLLECTION, record.recordId));
   }
-  return { removed, expired };
-}
-
-// ---------------------------------------------------------------------------
-// Bounded poll concurrency (global + per server)
-// ---------------------------------------------------------------------------
-
-const globalForSlots = globalThis as typeof globalThis & {
-  __flujoMcpTaskPollSlots?: { total: number; perServer: Map<string, number> };
-};
-const slots =
-  globalForSlots.__flujoMcpTaskPollSlots ??
-  (globalForSlots.__flujoMcpTaskPollSlots = { total: 0, perServer: new Map() });
-
-export interface PollSlot {
-  release: () => void;
-}
-
-/**
- * Try to acquire a poll slot. Returns undefined when a documented limit is
- * reached, so callers fail closed (with a `poll-limit` diagnostic) instead of
- * creating a poll storm.
- */
-export async function acquirePollSlot(serverName: string): Promise<PollSlot | undefined> {
-  const settings = await getMcpRemoteTaskSettings();
-  const serverKey = workspaceCacheKey(serverName);
-  const perServer = slots.perServer.get(serverKey) ?? 0;
-  if (slots.total >= settings.maxConcurrentPolls) return undefined;
-  if (perServer >= settings.maxConcurrentPollsPerServer) return undefined;
-
-  slots.total++;
-  slots.perServer.set(serverKey, perServer + 1);
-  let released = false;
-  return {
-    release: () => {
-      if (released) return;
-      released = true;
-      slots.total = Math.max(0, slots.total - 1);
-      const current = slots.perServer.get(serverKey) ?? 1;
-      if (current <= 1) slots.perServer.delete(serverKey);
-      else slots.perServer.set(serverKey, current - 1);
-    },
-  };
-}
-
-/** Test helper: reset the in-memory concurrency counters. */
-export function _resetPollSlots(): void {
-  slots.total = 0;
-  slots.perServer.clear();
 }

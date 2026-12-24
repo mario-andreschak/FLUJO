@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -353,8 +353,9 @@ test('public export honors consent and suppresses small cells including compleme
   assert.equal(withheld.gates, null);
 });
 
-test('CLI starts empty, refuses overwrite, binds private reports, and redacts parse/OS errors', async () => {
+test('CLI starts empty, refuses overwrite, binds private reports, and redacts parse/OS errors', async (t) => {
   const folder = await mkdtemp(join(tmpdir(), 'flujo-pilot-test-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
   const input = join(folder, 'pilot.json');
   const output = join(folder, 'report.json');
   const run = args => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
@@ -374,8 +375,9 @@ test('CLI starts empty, refuses overwrite, binds private reports, and redacts pa
   assert.ok(!missing.stderr.includes('private-name'));
 });
 
-test('CLI bounds input and fails invalid arguments without writing an output', async () => {
+test('CLI bounds input and fails invalid arguments without writing an output', async (t) => {
   const folder = await mkdtemp(join(tmpdir(), 'flujo-pilot-test-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
   const input = join(folder, 'too-large.json');
   await writeFile(input, Buffer.alloc(4 * 1024 * 1024 + 1, 32));
   const result = spawnSync(process.execPath, [cli, 'report', '--input', input, '--as-of', AS_OF], { encoding: 'utf8' });

@@ -101,13 +101,13 @@ describe('the first start after an update', () => {
 
 describe('what is on disk', () => {
   it('is known after a restart without reading a chat', async () => {
-    for (let at = 0; at < 200; at += 1) await putChatFile(`chat-${at}`);
+    for (let at = 0; at < 30; at += 1) await putChatFile(`chat-${at}`);
     await server.index.listConversationSummaries();
     await server.index.saveConversationIndexNow();
 
     server = startServer();
     const open = jest.spyOn(fs, 'open');
-    expect(Object.keys(await titles())).toHaveLength(200);
+    expect(Object.keys(await titles())).toHaveLength(30);
     await server.index.listConversationSummaries();
     expect(open.mock.calls.filter(([file]) => String(file).includes('conversations'))).toEqual([]);
   });

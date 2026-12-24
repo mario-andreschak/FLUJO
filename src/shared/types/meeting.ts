@@ -191,6 +191,7 @@ export interface CreateMeetingParticipantInput {
   behaviorSlotKey?: string;
   /** Friendly display snapshot for a selected specialist Behavior. */
   behaviorName?: string;
+  /** An id for the participant's own chat. If that chat exists already, the participant starts from a copy of it. */
   conversationId?: string;
   role?: MeetingParticipantRole;
 }

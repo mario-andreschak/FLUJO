@@ -46,13 +46,6 @@ let server,secure,ownerAccess,token,session,archive,budget;
       if(url.pathname.startsWith('/fixture/')){
         const denied=await ownerAccess.assertOwnerRequest(request);if(denied){res.statusCode=denied.status;res.end();return;}
         if(url.pathname==='/fixture/diagnostics'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(budget.getModelTurnArchiveReadDiagnostics()));return;}
-        if(url.pathname==='/fixture/arm-close-failure'){
-          const originalOpen=fs.promises.open;let armed=true;
-          fs.promises.open=async function(filename,...args){const handle=await originalOpen.call(this,filename,...args);
-            if(armed&&String(filename).endsWith('.v2.json.gz')){armed=false;fs.promises.open=originalOpen;const close=handle.close.bind(handle);let attempts=0;
-              handle.close=async()=>{if(++attempts<=3)throw Error('controlled descriptor close fault');return close();};}
-            return handle;};res.end('armed');return;
-        }
         if(url.pathname==='/fixture/lock'){require(path.join(root,'src/utils/encryption/session.ts')).lockServer();res.end('locked');return;}
         if(url.pathname==='/fixture/unlock'){await secure.authenticate('disposable-large-context-fixture-password');res.end('unlocked');return;}
       }

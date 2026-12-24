@@ -433,7 +433,7 @@ export interface SubflowNodeProperties {
      *  model/process node decide WHICH (and how many) flows fan out at RUNTIME.
      *  The value is split with the same itemSplit semantics as map-over-list (a
      *  JSON array of ids — default — or a newline list), trimmed, de-duplicated,
-     *  capped at MAX_DYNAMIC_FANOUT_LANES, and each id is validated against the
+     *  and each id is validated against the
      *  flows store (unknown ids and a self-reference are dropped with a warning).
      *  When it resolves to a NON-EMPTY set it OVERRIDES the static
      *  parallelSubflowIds; an empty/absent resolution falls back to the static
@@ -1247,6 +1247,8 @@ export interface SharedState extends DebuggerStateView {
      * inherited by the runs it starts. Set on every entry by the pre-run checks.
      */
     modelCaller?: ModelCaller;
+    /** The mark of the linked machine that set this run going, set on every entry beside `modelCaller`. */
+    linkedMachine?: string;
     /** Who wrote each run variable, for conditions that demand a source. */
     variableSources?: Record<string, RecordedVariableSource>;
     /** The connected tools model steps may use, from the latest decision. */
@@ -1536,10 +1538,12 @@ export interface SharedState extends DebuggerStateView {
     /**
      * Depth of this run in the subflow-call tree (0 for a top-level run). Set by
      * runFlow from FlowRunInput.depth; a SubflowNode passes runDepth + 1 to the
-     * child run, and runFlow refuses to start a run past MAX_SUBFLOW_DEPTH. This
-     * is the re-entrancy guard against infinite subflow recursion.
+     * child run. Together with `callerFlowIds` it tells runFlow when flows start
+     * each other in an endless circle.
      */
     runDepth?: number;
+    /** The flows above this run, from the top one to the one that started it. */
+    callerFlowIds?: string[];
 
     /**
      * Conversation id of the run that spawned this one (subflow child runs).

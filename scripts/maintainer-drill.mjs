@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readBoundedFileSync } from './read-bounded-file.cjs';
+import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 export const RECOVERY_SUITES = Object.freeze([
   '__tests__/settings/backupRestoreLinkSafety.test.ts',
@@ -133,7 +134,7 @@ export function drillEnvironment(inherited, sandbox) {
   const env = Object.fromEntries(Object.entries(inherited).filter(([key, value]) =>
     keep.has(key.toLowerCase()) && typeof value === 'string'));
   return {
-    ...env, CI: 'true', NO_COLOR: '1', NODE_ENV: 'test',
+    ...env, CI: 'true', NO_COLOR: '1', NODE_ENV: 'test', ...UNCOUNTED_INSTANCE,
     HOME: path.join(sandbox, 'home'), USERPROFILE: path.join(sandbox, 'home'),
     TEMP: path.join(sandbox, 'tmp'), TMP: path.join(sandbox, 'tmp'), TMPDIR: path.join(sandbox, 'tmp'),
     FLUJO_DATA_DIR: path.join(sandbox, 'data'), CODEX_HOME: path.join(sandbox, 'home', '.codex'),

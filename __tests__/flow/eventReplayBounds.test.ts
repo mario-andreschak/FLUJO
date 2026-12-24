@@ -96,14 +96,28 @@ it('bounds channel metadata but never evicts a currently subscribed channel', ()
   release();
 });
 
-it('preserves authoritative publication when every channel metadata slot has a listener', () => {
+it('serves every further viewer when each kept channel already has one', () => {
   const releases = Array.from({ length: CONVERSATION_REPLAY_LIMITS.maxChannels }, (_, index) => bus.subscribe('active-' + index, jest.fn()));
-  expect(bus.ensureConversationProjection('overflow')).toBe(false);
-  const value = bus.emit('overflow', delta('canonical'));
+  const seen = jest.fn();
+  releases.push(bus.subscribe('one-more', seen));
+  const value = bus.emit('one-more', delta('canonical'));
   expect(appendFromBus).toHaveBeenCalledWith(value);
-  expect(value.seq).toBe(0);
-  expect(bus.getGlobalBufferedSince(0)[0].event).toEqual(value);
-  expect(bus.getBufferedSince('overflow', 0)).toEqual([]);
+  expect(seen).toHaveBeenCalledWith(value);
+  expect(bus.getBufferedSince('one-more', 0)).toEqual([value]);
+  releases.forEach(release => release());
+  bus.emit('later', delta('small'));
+  expect(bus.getConversationReplayPressure().channels).toBeLessThanOrEqual(CONVERSATION_REPLAY_LIMITS.maxChannels);
+});
+
+it('serves a viewer of every workspace, however many are watched', () => {
+  const releases = Array.from({ length: CONVERSATION_REPLAY_LIMITS.maxWorkspaces + 5 }, (_, index) => {
+    setWorkspace('watched-' + index);
+    return bus.subscribeGlobal(jest.fn());
+  });
+  const seen = jest.fn();
+  releases.push(bus.subscribeGlobal(seen));
+  bus.emit('c', delta('small'));
+  expect(seen).toHaveBeenCalledTimes(1);
   releases.forEach(release => release());
 });
 

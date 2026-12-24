@@ -272,6 +272,8 @@ export interface PersonaMailboxAdmissionOptions {
    * immediately before admission. It must not perform nested runtime locking.
    */
   validateAdmission?: () => Promise<void>;
+  /** The linked machine whose work this input is, or nothing for this machine's own work. */
+  linkedMachine?: string;
 }
 
 export interface AcknowledgePersonaActivityDeliveryInput extends PersonaLeaseFence {
@@ -1466,6 +1468,7 @@ async function admitPersonaMailboxItem(
   lock: PersonaRuntimeLock,
   input: RoutePersonaMailboxItemInput,
   route: boolean,
+  linkedMachine?: string,
 ): Promise<RoutePersonaMailboxResult> {
   const idempotencyKey = sha256(input.idempotencyKey);
   const source = {
@@ -1562,7 +1565,8 @@ async function admitPersonaMailboxItem(
     && input.relatedAction
     && input.relationKey
     ? relatedCandidates.find(
-      (candidate) => candidate.mailboxItem.relationKey === input.relationKey,
+      (candidate) => candidate.mailboxItem.relationKey === input.relationKey
+        && candidate.mailboxItem.linkedMachine === linkedMachine,
     )
     : undefined;
 
@@ -1603,6 +1607,7 @@ async function admitPersonaMailboxItem(
     status: relatedTarget ? 'coalesced' : 'queued',
     source,
     behaviorSlotKey,
+    ...(linkedMachine ? { linkedMachine } : {}),
     ...(input.relationKey !== undefined ? { relationKey: input.relationKey } : {}),
     ...(input.relatedAction !== undefined ? { relatedAction: input.relatedAction } : {}),
     ...routingFields,
@@ -1668,7 +1673,7 @@ export async function routePersonaMailboxItem(
     input.personaId,
     async (lock) => {
       await options.validateAdmission?.();
-      return admitPersonaMailboxItem(lock, input, true);
+      return admitPersonaMailboxItem(lock, input, true, options.linkedMachine);
     },
   );
   await observeRuntime(input.personaId, {

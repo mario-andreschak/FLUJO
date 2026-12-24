@@ -29,7 +29,7 @@ export const USAGE = `Usage: node scripts/at-rest-acceptance.mjs [options]
 const READS = /^(promises\.(open|readFile|readdir|opendir|stat|lstat|access|realpath)|handle\.(read|readFile|stat)|open|openSync|readFile|readFileSync|readdirSync|stat|statSync|lstat|lstatSync|existsSync|accessSync|readSync|fstatSync|realpath|realpathSync)$/;
 
 /** At these minutes of each hour FLUJO tidies up what became too old. FLUJO is watched between two of them. */
-const CLEANUP_MINUTES = [0, 31, 47, 53];
+const CLEANUP_MINUTES = [0, 31, 47];
 const CLEANUP_TAKES = 2;
 
 /** Each window keeps a connection on which it hears what changed. Opening it again once is its sign of life. */

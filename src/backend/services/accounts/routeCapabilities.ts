@@ -60,6 +60,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/accounts/[accountId]': 'admin',
   '/api/fleet/accounts/[accountId]/check': 'admin',
   '/api/fleet/accounts/modal-profile': 'admin', // imports this computer's Modal login
+  '/api/fleet/changes': 'admin', // what linked machines' work changed here (#1926)
+  '/api/fleet/changes/[changeId]': 'admin', // compare such a change, keep it or take it back (#1926)
   '/api/fleet/copyable-settings': 'admin', // the settings this machine can copy to another one (#1887)
   '/api/fleet/directory': 'admin', // the person's linked machines and what they offer (#1890)
   '/api/fleet/events': 'admin', // live fleet events (#1883)
@@ -227,6 +229,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/snapshots/open-folder': 'host', // opens a folder window on the server
   '/api/statistics': 'workspace',
   '/api/storage': 'workspace',
+  '/api/storage-usage': 'workspace', // how much the workspace holds, and removing what belongs to no chat any more
   '/api/storage-status': 'workspace', // what could not be saved yet, for the notice on every page
   '/api/team-copy': 'workspace', // copy into another workspace without secrets; checks the target too (#575)
   '/api/telemetry/daily-active': 'admin', // installation-wide usage heartbeat

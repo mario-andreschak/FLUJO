@@ -10,6 +10,7 @@ import KeyRounded from '@mui/icons-material/KeyRounded';
 import SatelliteAltRounded from '@mui/icons-material/SatelliteAltRounded';
 import type { FleetMachineCreationView, FleetProblem, FleetTeamStartResult } from '@/shared/types/fleet';
 import PageHeader from '@/frontend/components/shared/PageHeader';
+import MachineChangesList from '@/frontend/components/MachineChanges/MachineChangesList';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import AccountsDialog from './AccountsDialog';
 import ActivityFeed from './ActivityFeed';
@@ -211,6 +212,7 @@ export default function FleetPage() {
         <Typography variant="subtitle2" component="h2" sx={{ fontWeight: 780, mb: 1 }}>{t('fleet.page.machines', { count: machines.length })}</Typography>
         <FleetTree overview={overview} selection={selection} onSelect={select} />
       </Box>
+      <MachineChangesList onNotice={setNotice} />
       <ActivityFeed events={fleet.events} live={fleet.live} machineNames={machineNames} onSelectMachine={(machineId) => setSelection({ kind: 'machine', machineId })} />
     </Stack>
   ) : null;

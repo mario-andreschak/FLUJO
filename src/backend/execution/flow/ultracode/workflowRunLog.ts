@@ -6,6 +6,7 @@ import {
 } from '@/utils/storage/backend';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { saveProblemOf } from '@/utils/durableSave';
+import type { RemoveChatRecord } from '@/shared/types/storageUsage';
 import type {
   WorkflowHelperState,
   WorkflowHelperView,
@@ -27,7 +28,6 @@ import type {
  */
 
 const log = createLogger('backend/execution/flow/ultracode/workflowRunLog');
-export const MAX_RUN_LOG_LINES = 200;
 
 export interface WorkflowCallEntry {
   /** Order in which the script asked for it in the execution that wrote it. */
@@ -131,6 +131,13 @@ export function workflowRunStored(runId: string): Promise<void> {
   return runLogs.stored(runId);
 }
 
+/** The workflow runs of chats go with the chats. One that is not over stays until it is. */
+export async function deleteWorkflowRunsOf(chats: ReadonlySet<string>, remove: RemoveChatRecord): Promise<void> {
+  for (const run of await listWorkflowRuns(({ conversationId }) => chats.has(conversationId))) {
+    if (run.finishedAt) await remove(run.conversationId, () => runLogs.delete(run.runId));
+  }
+}
+
 export type WorkflowRunIndexEntry = Pick<WorkflowRunRecord, 'conversationId' | 'status' | 'ownerId'>;
 
 const runIndex = runLogs.index<WorkflowRunIndexEntry>((run) => run?.version === 1
@@ -138,7 +145,7 @@ const runIndex = runLogs.index<WorkflowRunIndexEntry>((run) => run?.version === 
   : undefined);
 
 /** Reads only the runs that `wanted` asks for: a finished run of another chat stays closed. */
-export async function listWorkflowRuns(wanted: (run: WorkflowRunIndexEntry) => boolean): Promise<WorkflowRunRecord[]> {
+export async function listWorkflowRuns(wanted: (run: WorkflowRunIndexEntry) => boolean = () => true): Promise<WorkflowRunRecord[]> {
   try {
     const ids = [...await runIndex()].filter(([, run]) => wanted(run)).map(([runId]) => runId);
     const wantedRuns = await Promise.all(ids.map(loadWorkflowRun));
@@ -153,8 +160,7 @@ export async function listWorkflowRuns(wanted: (run: WorkflowRunIndexEntry) => b
 export function summarizeWorkflowResult(record: WorkflowRunRecord): string {
   if (record.status !== 'completed') return record.error ?? 'The workflow did not finish.';
   const value = record.result;
-  const text = typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2);
-  return text.length > 12_000 ? `${text.slice(0, 12_000)}\n…` : text;
+  return typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2);
 }
 
 export function helperView(entry: WorkflowCallEntry, replayed = entry.replayed === true): WorkflowHelperView {
@@ -169,7 +175,7 @@ export function helperView(entry: WorkflowCallEntry, replayed = entry.replayed =
     ...(entry.endedAt ? { endedAt: entry.endedAt } : {}),
     ...(entry.usage ? { usage: entry.usage } : {}),
     ...(replayed ? { replayed: true } : {}),
-    ...(entry.error ? { error: entry.error.slice(0, 500) } : {}),
+    ...(entry.error ? { error: entry.error } : {}),
   };
 }
 
@@ -190,7 +196,7 @@ export function workflowRunView(record: WorkflowRunRecord, unsavedEnd = false): 
     helpers: record.calls.filter((call) => call.kind === 'agent').map((call) => helperView(call)),
     helperCount: record.helpersStarted,
     usage: record.usage,
-    logs: record.logs.slice(-50),
+    logs: record.logs,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     ...(unsavedEnd ? {} : {

@@ -12,6 +12,7 @@ import { findPages, pageRoutes } from './check-feature-map.mjs';
 import {
   MODES, buildFreshness, buildInProgress, buildInputFiles, fileStat, inputFingerprint, memoryReport, processTreeBytes, readProcessTable, recordBuild, withBuildLock,
 } from './flujo-drive-instance.mjs';
+import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR_PREFIX = 'flujo-drive-data-';
@@ -323,12 +324,12 @@ export const HOST_INSTANCE_VARIABLES = new Set([
 ]);
 
 /**
- * The environment of a throwaway FLUJO. It loads the agy stand-ins unless --real-agy asks for the
+ * The environment of a throwaway FLUJO. It does not count as a daily user and loads the agy stand-ins unless --real-agy asks for the
  * real agy, so a check of the Antigravity screens never runs, updates or signs in the person's agy.
  */
 export function instanceEnv(env, { dataDir, port, realAgy = false }, log = console.log) {
   const own = Object.fromEntries(Object.entries(env).filter(([name]) => !HOST_INSTANCE_VARIABLES.has(name)));
-  const base = { ...own, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port), PORT: String(port) };
+  const base = { ...UNCOUNTED_INSTANCE, ...own, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port), PORT: String(port) };
   if (realAgy) {
     log('Warning: --real-agy starts the agy on this computer. It can update that agy and use its Google sign-in.');
     return base;

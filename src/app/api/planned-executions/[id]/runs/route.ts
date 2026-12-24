@@ -3,7 +3,8 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
-import { loadRunRecords } from '@/backend/services/scheduler/runHistory';
+import { loadRunHistoryPage } from '@/backend/services/scheduler/runHistory';
+import { parseHistoryCursor } from '@/utils/storage/packedPages';
 import { json } from '../../_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
@@ -12,7 +13,8 @@ const log = createLogger('app/api/planned-executions/[id]/runs/route');
 
 /**
  * GET /api/planned-executions/{id}/runs
- * The execution's run history (ring buffer of the newest 100, oldest first).
+ * The newest runs, oldest first. "older" is the "before" of the request for the
+ * runs before them, and null when there are none.
  */
 async function GET_handler(
   request: NextRequest,
@@ -27,7 +29,9 @@ async function GET_handler(
     if (!execution) {
       return json({ error: `No planned execution with id "${id}"` }, 404);
     }
-    const runs = await loadRunRecords(id);
+    const before = parseHistoryCursor(new URL(request.url).searchParams.get('before'));
+    if (before === null) return json({ error: '"before" must be the "older" value of a previous answer' }, 400);
+    const { entries: runs, older } = await loadRunHistoryPage(id, before);
     if (
       isPersonaControlledPlannedExecution(execution)
       || runs.some(run => (
@@ -38,7 +42,7 @@ async function GET_handler(
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
     }
-    return json({ runs }, 200);
+    return json({ runs, older }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json({ error: 'Internal server error' }, 500);

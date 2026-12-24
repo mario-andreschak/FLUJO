@@ -29,19 +29,12 @@ jest.mock('@/backend/services/ticket', () => ({
   ticketService: { createTicket: jest.fn(async () => ({ success: true })) },
 }));
 
-// Pin settings to defaults but with TIGHT caps so the cap paths are testable
-// without large payloads.
 jest.mock('@/utils/storage/backend', () => {
   const actual = jest.requireActual('@/utils/storage/backend');
   return {
     ...actual,
     writeFileAtomic: jest.fn(actual.writeFileAtomic),
-    loadItem: jest.fn(async (_key: unknown, defaultValue: unknown) => ({
-      ...(defaultValue as Record<string, unknown>),
-      maxValueBytes: 16,
-      maxKeysPerScope: 3,
-      maxScopeBytes: 32,
-    })),
+    loadItem: jest.fn(async (_key: unknown, defaultValue: unknown) => defaultValue),
   };
 });
 
@@ -81,26 +74,72 @@ describe('set / get / overwrite', () => {
   });
 });
 
-describe('caps refuse with a skip marker (never throw)', () => {
-  it('per-value size cap', async () => {
-    const res = await kvSet('cap1', 'k', 'x'.repeat(64)); // > 16 bytes
-    expect(res).toEqual({ skipped: 'size-cap' });
-    expect(await kvGet('cap1', 'k')).toBeUndefined();
+describe('saves whatever an agent gives it', () => {
+  it('keeps a value of any size', async () => {
+    const value = 'x'.repeat(9 * 1024 * 1024);
+    expect(await kvSet('large', 'k', value)).toMatchObject({ name: 'k', size: value.length });
+    expect(await kvGet('large', 'k')).toBe(value);
   });
 
-  it('per-scope key-count cap (but overwrite of an existing key still works)', async () => {
-    await kvSet('cap2', 'a', '1');
-    await kvSet('cap2', 'b', '2');
-    await kvSet('cap2', 'c', '3');
-    expect(await kvSet('cap2', 'd', '4')).toEqual({ skipped: 'keys-cap' });
-    expect('skipped' in (await kvSet('cap2', 'a', '9'))).toBe(false);
-    expect(await kvGet('cap2', 'a')).toBe('9');
+  it('keeps any number of values', async () => {
+    await kvSet('many', 'k0', '0');
+    const file = path.join(tmpDir, 'many', 'index.json');
+    const [saved] = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify(Array.from({ length: 5000 }, (_, index) => ({ ...saved, name: `k${index}` }))));
+    _setKvStoreDirForTests(tmpDir);
+
+    await kvSet('many', 'one-more', 'v');
+    expect(await listKv('many')).toHaveLength(5001);
+  });
+});
+
+describe('a board with long values', () => {
+  const files = (scope: string) => fs.readdir(path.join(tmpDir, scope, 'values'));
+
+  it('writes only the small index when a short value changes, however much is stored', async () => {
+    const long = 'x'.repeat(2 * 1024 * 1024);
+    for (let index = 0; index < 5; index += 1) await kvSet('heavy', `long${index}`, `${index}${long}`);
+    jest.mocked(writeFileAtomic).mockClear();
+    await kvSet('heavy', 'short', '1');
+    const written = jest.mocked(writeFileAtomic).mock.calls;
+    expect(written).toHaveLength(1);
+    expect(String(written[0][1]).length).toBeLessThan(5_000);
+    _setKvStoreDirForTests(tmpDir);
+    expect(await kvGet('heavy', 'long3')).toBe(`3${long}`);
+    expect((await listKv('heavy')).map(({ name, value }) => [name, value.length])).toContainEqual(['long0', long.length + 1]);
   });
 
-  it('per-scope byte budget cap', async () => {
-    await kvSet('cap3', 'a', 'x'.repeat(16)); // 16
-    await kvSet('cap3', 'b', 'y'.repeat(16)); // 32 total == budget
-    expect(await kvSet('cap3', 'c', 'z')).toEqual({ skipped: 'scope-cap' });
+  it('keeps no file of a value that was replaced or deleted', async () => {
+    const long = 'y'.repeat(10_000);
+    await kvSet('tidy', 'a', long);
+    await kvSet('tidy', 'b', long);
+    expect(await files('tidy')).toHaveLength(2);
+    await kvSet('tidy', 'a', `${long}!`);
+    expect(await files('tidy')).toHaveLength(2);
+    await kvSet('tidy', 'a', 'short');
+    await kvDelete('tidy', 'b');
+    expect(await files('tidy')).toEqual([]);
+    expect(await kvGet('tidy', 'a')).toBe('short');
+  });
+
+  it('never loses a value to a reader that looks while it is replaced', async () => {
+    await kvSet('race', 'k', `0${'z'.repeat(10_000)}`);
+    const writing = (async () => { for (let index = 1; index <= 20; index += 1) await kvSet('race', 'k', `${index}${'z'.repeat(10_000)}`); })();
+    let done = false;
+    void writing.finally(() => { done = true; });
+    while (!done) expect(await kvGet('race', 'k')).toMatch(/^\d+z+$/);
+    await writing;
+    expect(await kvGet('race', 'k')).toMatch(/^20z/);
+  });
+
+  it('reads a board of an older version, which held long values in its index', async () => {
+    const value = 'w'.repeat(10_000);
+    await fs.mkdir(path.join(tmpDir, 'old'), { recursive: true });
+    await fs.writeFile(path.join(tmpDir, 'old', 'index.json'), JSON.stringify([{ scope: 'old', name: 'k', value, size: value.length, createdAt: 1, updatedAt: 1 }]));
+    expect(await kvGet('old', 'k')).toBe(value);
+    await kvSet('old', 'other', '1');
+    expect(await fs.readFile(path.join(tmpDir, 'old', 'index.json'), 'utf8')).not.toContain(value);
+    expect(await kvGet('old', 'k')).toBe(value);
   });
 });
 
