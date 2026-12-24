@@ -19,7 +19,9 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import ErrorIcon from '@mui/icons-material/Error';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { ModelTestAttempt, ModelTestResult } from '@/shared/types/model/response';
+import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { Translator } from '@/frontend/i18n/core';
 import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderActions';
 
 export interface ModelTestDialogProps {
@@ -32,9 +34,15 @@ export interface ModelTestDialogProps {
   onRetry: () => void;
 }
 
-/** The provider's own words for the first check that did not get an answer. */
-export function firstFailureReason(attempts: Array<ModelTestAttempt | undefined>): string | undefined {
-  return attempts.find(attempt => attempt && !attempt.ok && !attempt.skipped)?.error?.message?.trim() || undefined;
+/** Why the first check that got no answer failed; `own` when FLUJO says it in the person's language. */
+function firstFailure(
+  attempts: Array<ModelTestAttempt | undefined>, t: Translator, locale: string,
+): { reason: string; own?: true } | undefined {
+  const error = attempts.find(attempt => attempt && !attempt.ok && !attempt.skipped)?.error;
+  const words = fleetErrorWords(error?.fleet, t, locale);
+  if (words) return { reason: [words.message, words.said].filter(Boolean).join(' '), own: true };
+  const reason = error?.message?.trim();
+  return reason ? { reason } : undefined;
 }
 
 const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAttempt }) => {
@@ -100,21 +108,21 @@ const AttemptBlock = ({ title, attempt }: { title: string; attempt: ModelTestAtt
 };
 
 const Outcome = ({ result }: { result: ModelTestResult }) => {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // The adapter round-trip is the path agents take; older results only have the SDK check.
   const main = result.adapter ?? result.sdk;
   if (!main.ok) {
-    const reason = firstFailureReason([result.adapter, result.sdk, result.axios]);
+    const failure = firstFailure([result.adapter, result.sdk, result.axios], t, locale);
     return (
       <Alert severity="error" sx={{ mb: 2 }}>
         <AlertTitle>{t('models.test.notAnswered')}</AlertTitle>
-        {reason ? t('models.test.providerReason', { reason }) : t('models.test.noReason')}
+        {failure?.own ? failure.reason : failure ? t('models.test.providerReason', { reason: failure.reason }) : t('models.test.noReason')}
       </Alert>
     );
   }
   const answer = main.content?.trim();
   const toolProblem = result.tool && !result.tool.ok && !result.tool.skipped
-    ? firstFailureReason([result.tool]) ?? t('models.test.noReason')
+    ? firstFailure([result.tool], t, locale)?.reason ?? t('models.test.noReason')
     : undefined;
   return (
     <Alert severity={toolProblem || !result.ok ? 'warning' : 'success'} sx={{ mb: 2 }}>
