@@ -21,7 +21,7 @@ jest.mock('@/backend/services/flow/index', () => ({ flowService: { getFlow: jest
 
 import { scopeMessagesForInput, toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { flujoControlMessage, turnLimitMessages } from '@/backend/execution/flow/flujoControlMessage';
-import { unattendedDriveForward } from '@/backend/execution/flow/unattendedDriveForward';
+import { unattendedDriveForward, type UnattendedProgress } from '@/backend/execution/flow/unattendedDriveForward';
 import { classifyStandingInstruction } from '@/backend/execution/flow/compaction/standingInstructions';
 import { GRACEFUL_CAP_SUMMARY_INSTRUCTION, GRACEFUL_CAP_TOOL_RESULT } from '@/backend/execution/flow/handlers/gracefulCap';
 import { sanitizeStatisticsEvent } from '@/shared/types/statistics';
@@ -104,15 +104,16 @@ describe('FLUJO notices reach every step', () => {
     expect(nudge).not.toMatch(/\bMUST\b/);
   });
 
-  it('a step that still does not hand off after the reminder ends the run as stalled, with a report', async () => {
+  it('a step that repeats the same answer after the reminder ends as a real circle, with a report', async () => {
     const state = stateWithTwoSuccessors([system, request, { id: 'r1', role: 'assistant', content: 'done', timestamp: 5 }]);
-    const nudges = new Map<string, number>();
+    const nudges = new Map<string, UnattendedProgress>();
     await expect(unattendedDriveForward(state, jest.fn(), nudges)).resolves.toBe('nudged');
     await expect(unattendedDriveForward(state, jest.fn(), nudges)).resolves.toBe('complete');
     expect(state.stalled).toEqual({ nodeId: STEP });
     expect(state.problemReports).toEqual([expect.objectContaining({
       kind: 'other', canContinue: false, nodeId: STEP,
-      detail: '"Worker" ended without handing off, even after a reminder, so the run stopped there.',
+      detail: '“Worker” gave the same answer again without choosing a route. The run stopped because the step is in a real circle.',
+      systemDetail: { kind: 'step_circle', step: 'Worker' },
     })]);
   });
 

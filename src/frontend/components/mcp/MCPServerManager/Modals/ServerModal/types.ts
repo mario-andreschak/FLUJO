@@ -1,5 +1,5 @@
 import { MCPServerConfig } from '@/utils/mcp';
-import type { AddServerResult } from '@/frontend/hooks/useServerStatus';
+import type { SaveServerResult } from '@/frontend/hooks/useServerStatus';
 
 export type ServerSetupTab = 'spotlight' | 'marketplace' | 'github' | 'configure' | 'reference' | 'remote';
 
@@ -23,11 +23,11 @@ export type SaveAndAuthenticateResult =
 export interface ServerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAdd: (config: MCPServerConfig) => Promise<AddServerResult>;
+  onAdd: (config: MCPServerConfig) => Promise<SaveServerResult>;
   initialConfig?: MCPServerConfig | null;
   /** Add-mode tab selected by the guided connection wizard. */
   initialTab?: ServerSetupTab;
-  onUpdate?: (config: MCPServerConfig) => void;
+  onUpdate?: (config: MCPServerConfig) => Promise<SaveServerResult>;
   onRestartAfterUpdate?: (serverName: string) => void;
   /** Persist the (streamable) server and start its OAuth flow without closing the modal
    * until it completes. Bound to the manager, which owns the store + modal state. */
@@ -50,10 +50,10 @@ export interface RepoInfo {
 
 export interface TabProps {
   initialConfig?: MCPServerConfig | null;
-  onAdd: (config: MCPServerConfig) => Promise<AddServerResult>;
+  onAdd: (config: MCPServerConfig) => Promise<SaveServerResult>;
   // options.autoTestRun marks a streamlined source handoff. Configure prepares a
   // cloned GitHub source when needed, then advances directly through the test run.
-  onUpdate?: (config: MCPServerConfig, options?: { autoTestRun?: boolean }) => void;
+  onUpdate?: (config: MCPServerConfig, options?: { autoTestRun?: boolean }) => Promise<SaveServerResult>;
   onClose: () => void;
   onRestartAfterUpdate?: (serverName: string) => void;
   /** Persist the (streamable) server and start its OAuth flow. See ServerModalProps. */

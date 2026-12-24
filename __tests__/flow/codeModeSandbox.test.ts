@@ -20,7 +20,9 @@ jest.mock('node:worker_threads', () => {
 });
 
 import {
+  defaultScriptLimits,
   defaultScriptMemoryBytes,
+  defaultScriptParallelCalls,
   runToolScript,
   scriptSlotCount,
   type ScriptCallReply,
@@ -126,17 +128,6 @@ describe('runToolScript', () => {
     expect(outcome.error).toMatch(/memory/i);
   });
 
-  it('stops a program that runs past its time limit while waiting on a tool', async () => {
-    const outcome = await runToolScript({
-      code: 'await tools.github.list_issues({}); return "never";',
-      bindings,
-      invoke: () => new Promise<ScriptCallReply>(() => undefined),
-      limits: { timeoutMs: 400 },
-    });
-    expect(outcome.ok).toBe(false);
-    expect(outcome.error).toMatch(/longer than/);
-  });
-
   it('stops when the run is stopped', async () => {
     const controller = new AbortController();
     const pending = runToolScript({
@@ -151,7 +142,7 @@ describe('runToolScript', () => {
     await expect(pending).resolves.toMatchObject({ ok: false, error: expect.stringMatching(/run stopped/) });
   });
 
-  it('limits the number of tool calls and makes extra parallel calls wait their turn', async () => {
+  it('keeps every tool call and makes extra parallel calls wait their turn', async () => {
     let running = 0;
     let peak = 0;
     mockCallMessages = 0;
@@ -170,13 +161,27 @@ describe('runToolScript', () => {
         running--;
         return { ok: true, value: null };
       },
-      limits: { maxCalls: 10, maxParallelCalls: 3 },
+      limits: { maxParallelCalls: 3 },
     });
     expect(outcome.ok).toBe(true);
     const statuses = outcome.result as string[];
-    expect(statuses.filter((status) => status === 'fulfilled')).toHaveLength(10);
-    expect(statuses.filter((status) => status === 'rejected')).toHaveLength(2);
+    expect(statuses).toEqual(Array(12).fill('fulfilled'));
     expect(peak).toBeLessThanOrEqual(3);
+  });
+
+  it('lets programs whose calls start another program finish, however many run at once', async () => {
+    const inner = () => runToolScript({ code: 'return 7;', bindings, invoke: fakeInvoke([]) });
+    const programs = Array.from({ length: scriptSlotCount() + 2 }, () => runToolScript({
+      code: 'const answer = await tools.github.list_issues({}); return answer + 1;',
+      bindings,
+      invoke: async () => ({ ok: true, value: (await inner()).result }),
+    }));
+    for (const outcome of await Promise.all(programs)) expect(outcome).toMatchObject({ ok: true, result: 8 });
+  });
+
+  it('ends a program that waits for something that can never happen', async () => {
+    await expect(runToolScript({ code: 'await new Promise(() => {}); return 1;', bindings, invoke: fakeInvoke([]) }))
+      .resolves.toMatchObject({ ok: false, error: expect.stringMatching(/nothing will ever settle/) });
   });
 
   it('reports syntax errors and thrown errors as a failed program', async () => {
@@ -186,7 +191,18 @@ describe('runToolScript', () => {
       .resolves.toMatchObject({ ok: false, error: 'Error: nope' });
   });
 
-  it('keeps console output within its limit', async () => {
+  it('keeps console output beyond the old default cutoff', async () => {
+    const outcome = await runToolScript({
+      code: 'for (let i = 0; i < 3000; i++) console.log("line " + i); return 1;',
+      bindings,
+      invoke: fakeInvoke([]),
+    });
+    expect(outcome.ok).toBe(true);
+    expect(outcome.logs.length).toBeGreaterThan(20_000);
+    expect(outcome.logsTrimmed).toBe(false);
+  });
+
+  it('keeps console output within an explicit buffer', async () => {
     const outcome = await runToolScript({
       code: 'for (let i = 0; i < 1000; i++) console.log("line " + i); return 1;',
       bindings,
@@ -200,6 +216,11 @@ describe('runToolScript', () => {
 });
 
 describe('sandbox sizing', () => {
+  it('has no wall-clock or call-count ending', () => {
+    expect(defaultScriptLimits()).not.toHaveProperty('timeoutMs');
+    expect(defaultScriptLimits()).not.toHaveProperty('maxCalls');
+  });
+
   it('scales interpreter memory with the machine within fixed bounds', () => {
     const gb = 1024 ** 3;
     expect(defaultScriptMemoryBytes(2 * gb)).toBe(32 * 1024 * 1024);
@@ -207,8 +228,10 @@ describe('sandbox sizing', () => {
     expect(defaultScriptMemoryBytes(256 * gb)).toBe(256 * 1024 * 1024);
   });
 
-  it('runs at least two programs at once and half the cores on bigger machines', () => {
-    expect(scriptSlotCount(1)).toBe(2);
+  it('scales program and tool-call concurrency with the processors', () => {
+    expect(scriptSlotCount(1)).toBe(1);
     expect(scriptSlotCount(16)).toBe(8);
+    expect(defaultScriptParallelCalls(1)).toBe(8);
+    expect(defaultScriptParallelCalls(16)).toBe(16);
   });
 });

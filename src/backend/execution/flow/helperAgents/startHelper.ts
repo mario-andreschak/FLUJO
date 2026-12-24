@@ -18,12 +18,13 @@ import { loadConversationState } from '../loadConversationState';
 import { requireApprovalOf } from '../toolApprovalGate';
 import { agentCapacityNow } from '../agentCapacityNow';
 import { providerPlaceKey } from '../backgroundPlaces';
+import { waitForRetryWindow } from '../retryAfter';
 import { runBackgroundChildJob, type BackgroundAttempt, type BackgroundJobState } from '../backgroundChildJob';
 import { detachedJobKey, detachedJobRegistry } from '../handlers/subflowDetachedInvocation';
 import type { FlowRunInput, FlowRunResult } from '../runFlowContract';
 import type { SharedState } from '../types';
 import { buildHelperFlow, findParentStep, narrowApps, resolveHelperModel, helperFlowId, type HelperAppChoice } from './helperFlow';
-import { checkAgainstSchema, MAX_SCHEMA_ATTEMPTS, schemaRetryPrompt } from './helperAnswer';
+import { checkAgainstSchema, schemaRetryPrompt } from './helperAnswer';
 import { linkHandedDownTodo } from '../handedDownTodos';
 
 /**
@@ -40,6 +41,7 @@ import { linkHandedDownTodo } from '../handedDownTodos';
  */
 
 const log = createLogger('backend/execution/flow/helperAgents/startHelper');
+const MAX_CORRECTION_PAUSE_MS = 5 * 60_000;
 
 export interface HelperRequest {
   parentConversationId: string;
@@ -334,19 +336,25 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
         log.info('Structured output was not available; asking again in the conversation', { error });
       }
     }
-    for (let attempt = 2; attempt <= MAX_SCHEMA_ATTEMPTS && !check.ok; attempt++) {
-      if (signal.aborted) return { ok: false, error: 'Stopped.' };
-      const reasons = check.reasons;
+    const seenAnswers = new Set([text.trim()]);
+    for (let corrections = 0; ; corrections++) {
+      const pauseMs = corrections === 0 ? 0 : Math.min(MAX_CORRECTION_PAUSE_MS, 1_000 * 2 ** (corrections - 1));
+      touch(Date.now() + pauseMs);
+      if (await waitForRetryWindow(pauseMs, { signal }) === 'aborted') return { ok: false, error: 'Stopped.' };
       const again = await runChild(signal, touch, {
-        messages: [{ role: 'user', content: schemaRetryPrompt(reasons, schema) }],
+        messages: [{ role: 'user', content: schemaRetryPrompt(check.reasons, schema) }],
         resumeAsNewTurn: true,
       });
       if (again.status !== 'completed' && again.status !== 'capped') return { ok: false, error: again.error?.message ?? 'The helper stopped.' };
       text = again.outputText;
       check = checkAgainstSchema(text, schema);
+      if (check.ok) { json = check.json; return { ok: true, text }; }
+      const fingerprint = text.trim();
+      if (seenAnswers.has(fingerprint)) {
+        return { ok: false, error: `The helper gave the same invalid answer again: ${check.reasons.join('; ')}` };
+      }
+      seenAnswers.add(fingerprint);
     }
-    if (check.ok) { json = check.json; return { ok: true, text }; }
-    return { ok: false, error: `The answer did not match the schema after ${MAX_SCHEMA_ATTEMPTS} tries: ${check.reasons.join('; ')}` };
   };
 
   const launch = bindToCurrentWorkspace(() => runBackgroundChildJob({
