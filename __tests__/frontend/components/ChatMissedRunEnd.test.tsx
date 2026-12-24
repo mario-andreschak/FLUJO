@@ -105,9 +105,10 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
 jest.mock('@/frontend/components/Chat/ChatHistory', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/ChatMessages', () => {
   const React = jest.requireActual<typeof import('react')>('react');
-  function ChatMessages({ messages, onLoadEarlierMessages, pendingToolCalls, onApproveToolCall }: {
+  function ChatMessages({ messages, onLoadEarlierMessages, pendingToolCalls, onApproveToolCall, pendingQuestion, onAnswerQuestion }: {
     messages: { id: string; content: string }[]; onLoadEarlierMessages: () => void;
     pendingToolCalls?: { id: string }[] | null; onApproveToolCall: (id: string) => void;
+    pendingQuestion?: { questionId: string } | null; onAnswerQuestion: (id: string, answers: string[][]) => void;
   }) {
     const [open, setOpen] = React.useState(false);
     return (
@@ -116,6 +117,7 @@ jest.mock('@/frontend/components/Chat/ChatMessages', () => {
         <button type="button" aria-pressed={open} onClick={() => setOpen(true)}>Tool details</button>
         {messages.map(message => <p key={message.id} data-testid="message">{message.content}</p>)}
         {pendingToolCalls?.map(({ id }) => <button type="button" key={id} onClick={() => onApproveToolCall(id)}>Approve {id}</button>)}
+        {pendingQuestion && <button type="button" onClick={() => onAnswerQuestion(pendingQuestion.questionId, [['Blue']])}>Answer {pendingQuestion.questionId}</button>}
       </>
     );
   }
@@ -130,7 +132,10 @@ jest.mock('@/frontend/components/Chat/ChatInput', () => ({
 jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/DebuggerPendingPanel', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/DevCanvasDock', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/frontend/components/Chat/LiveRunIndicator', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/LiveRunIndicator', () => ({
+  __esModule: true,
+  default: ({ awaitingApproval }: { awaitingApproval?: boolean }) => <output aria-label="Run">{awaitingApproval ? 'waits for you' : 'works'}</output>,
+}));
 jest.mock('@/frontend/components/Chat/ChatConsultCard', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/TodoDock', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/ConversationStats', () => ({ __esModule: true, default: () => null }));
@@ -289,6 +294,122 @@ describe('a run whose end this page never heard about', () => {
 
       expect(screen.getByText('Pull request texts')).toBeInTheDocument();
       expect(mockRename).not.toHaveBeenCalled();
+    } finally { view.unmount(); }
+  });
+});
+
+it('says that a running chat waits for the person as long as its question is open', async () => {
+  serverReports({ ...running, pendingInputs: { questions: [{ questionId: 'question-1', questions: [] }], elicitations: [], nextSeq: 5 } } as never);
+  const view = render(<Chat />);
+  try {
+    expect(await screen.findByRole('button', { name: 'Answer question-1' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Run')).toHaveTextContent('waits for you');
+    await act(async () => latestStream().onEvent({
+      type: 'run:question_resolved', conversationId: CONVERSATION_ID, seq: 9, timestamp: 4, questionId: 'question-1', action: 'answer',
+    } as Parameters<EventStreamHandlers['onEvent']>[0]));
+    expect(screen.getByLabelText('Run')).toHaveTextContent('works');
+  } finally { view.unmount(); }
+});
+
+describe('a chat whose run ended while it waited for the person', () => {
+  const waiting = (...ids: string[]) => ({
+    ...running, status: 'awaiting_tool_approval',
+    pendingInputs: { questions: ids.map((questionId) => ({ questionId, questions: [] })), elicitations: [], nextSeq: 9 },
+  });
+  const send = jest.fn();
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: jest.fn() });
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: jest.fn() });
+    mockSubscribeToEvents.mockReset().mockImplementation((_id: string, handlers: EventStreamHandlers) => {
+      queueMicrotask(() => handlers.onOpen?.());
+      return { close: jest.fn() };
+    });
+    send.mockReset();
+    globalThis.fetch = jest.fn(async (url, init) => {
+      if (!String(url).includes('/respond')) throw new Error('Nothing answers here.');
+      return send(url, init);
+    });
+  });
+  afterEach(() => { globalThis.fetch = originalFetch; });
+
+  it('follows the run that goes on with the answer, from before the answer is sent', async () => {
+    serverReports(waiting('question-1') as never);
+    send.mockImplementation(async () => {
+      expect(mockSubscribeToEvents).toHaveBeenCalledTimes(1);
+      serverReports({ ...finished, status: 'running' });
+      return { ok: true, json: async () => ({ status: 'running', conversation_id: CONVERSATION_ID }) };
+    });
+    const view = render(<Chat />);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Answer question-1' }));
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(send.mock.calls[0][1].body)).toEqual({ action: 'question-answer', questionId: 'question-1', answers: [['Blue']] });
+      expect(chatStatus()).toBe('running');
+
+      serverReports(finished);
+      await act(async () => latestStream().onEvent({
+        type: 'run:done', conversationId: CONVERSATION_ID, seq: 12, timestamp: 4, status: 'completed',
+      } as Parameters<EventStreamHandlers['onEvent']>[0]));
+      await waitFor(() => expect(chatStatus()).toBe('completed'));
+      expect(await screen.findByText(answer.content)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Answer/ })).toBeNull();
+    } finally { view.unmount(); }
+  });
+
+  it('shows the next question and no run while one is still open', async () => {
+    serverReports(waiting('question-1') as never);
+    send.mockImplementation(async () => {
+      serverReports(waiting('question-2') as never);
+      return { ok: true, json: async () => ({ status: 'awaiting_tool_approval', conversation_id: CONVERSATION_ID }) };
+    });
+    const view = render(<Chat />);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Answer question-1' }));
+      expect(await screen.findByRole('button', { name: 'Answer question-2' })).toBeInTheDocument();
+      await waitFor(() => expect(chatStatus()).toBe('awaiting_tool_approval'));
+    } finally { view.unmount(); }
+  });
+
+  it('shows the finished chat and says so when the answer came too late', async () => {
+    serverReports(waiting('question-1') as never);
+    send.mockImplementation(async () => {
+      serverReports(finished);
+      return { ok: true, json: async () => ({ status: 'running', conversation_id: CONVERSATION_ID, repeat: true, chat_status: 'completed' }) };
+    });
+    const view = render(<Chat />);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Answer question-1' }));
+      expect(await screen.findByText('This was already answered or stopped. What came first counts.')).toBeInTheDocument();
+      await waitFor(() => expect(chatStatus()).toBe('completed'));
+      expect(await screen.findByText(answer.content)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Answer/ })).toBeNull();
+    } finally { view.unmount(); }
+  });
+
+  it('shows what became of the chat when somebody answered elsewhere and its run is over already', async () => {
+    jest.useFakeTimers();
+    serverReports({ ...running, status: 'awaiting_tool_approval', pendingToolCalls: [{ id: 'write-1' }] } as never);
+    const view = render(<Chat />);
+    try {
+      expect(await screen.findByRole('button', { name: 'Approve write-1' })).toBeInTheDocument();
+      serverReports(finished);
+      await waitSeconds(40);
+      expect(screen.getByText(answer.content)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
+    } finally { view.unmount(); jest.useRealTimers(); }
+  });
+
+  it('keeps the question when the answer did not arrive', async () => {
+    serverReports(waiting('question-1') as never);
+    send.mockRejectedValue(new Error('offline'));
+    const view = render(<Chat />);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Answer question-1' }));
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(chatStatus()).toBe('awaiting_tool_approval'));
+      expect(screen.getByRole('button', { name: 'Answer question-1' })).toBeInTheDocument();
     } finally { view.unmount(); }
   });
 });

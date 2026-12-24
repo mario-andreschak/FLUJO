@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 it('keeps a link request with its server and answers accept with no content', async () => {
-  const pending = registerPendingElicitation('url-1', undefined, link('conv-1'));
+  const pending = registerPendingElicitation('url-1', link('conv-1'));
   expect(listPendingElicitations('conv-1')).toEqual([expect.objectContaining({
     elicitationId: 'url-1', mode: 'url', url: 'https://accounts.example.com/connect', serverName: 'links',
   })]);
@@ -42,13 +42,13 @@ it('keeps a link request with its server and answers accept with no content', as
 });
 
 it('refuses to store a link FLUJO cannot offer safely', () => {
-  expect(() => registerPendingElicitation('url-bad', undefined, { ...link('conv-1'), url: 'http://example.com' }))
+  expect(() => registerPendingElicitation('url-bad', { ...link('conv-1'), url: 'http://example.com' }))
     .toThrow(/cannot offer safely/);
   expect(listPendingElicitations('conv-1')).toEqual([]);
 });
 
 it('records decline separately from cancel for forms', async () => {
-  const pending = registerPendingElicitation('form-1', undefined, {
+  const pending = registerPendingElicitation('form-1', {
     conversationId: 'conv-2', message: 'Name', requestedSchema: { type: 'object', properties: { name: { type: 'string' } } },
   });
   expect(listPendingElicitations('conv-2')[0]).toMatchObject({ mode: 'form' });
@@ -58,7 +58,7 @@ it('records decline separately from cancel for forms', async () => {
 });
 
 it('finishes a link when the server sends notifications/elicitation/complete, and ignores unknown ids', async () => {
-  const pending = registerPendingElicitation('url-2', undefined, link('conv-3', 'server-id-9'));
+  const pending = registerPendingElicitation('url-2', link('conv-3', 'server-id-9'));
   createElicitationCompleteHandler('links')({ params: { elicitationId: 'unknown' } });
   createElicitationCompleteHandler('other-server')({ params: { elicitationId: 'server-id-9' } });
   expect(listPendingElicitations('conv-3')).toHaveLength(1);

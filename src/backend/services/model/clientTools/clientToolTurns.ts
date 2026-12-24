@@ -1,7 +1,6 @@
 import os from 'node:os';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { LIVE_APPROVAL_WAIT_MS } from '@/backend/execution/flow/toolApprovalGate';
 import { createLogger } from '@/utils/logger';
 import type { ClientToolCall, ClientToolRelay, CompletionResult, ModelStreamDelta } from '../adapters/types';
 import { mintCallerToolId } from './callerToolIds';
@@ -15,7 +14,7 @@ const log = createLogger('backend/services/model/clientTools/clientToolTurns');
  * A turn hands its calls out at a stop point, then waits. The next request
  * that answers those call ids continues the same run. A turn never blocks
  * anything for good: it is released (its run stopped, its process and slots
- * freed) after `LIVE_APPROVAL_WAIT_MS`, when the request listening to it stops,
+ * freed) after the caller-tool wait, when the request listening to it stops,
  * when more turns wait than the machine keeps (the least recently used goes
  * first) and when FLUJO exits. A result that arrives after that is answered by
  * a fresh run from the history the app sent (the replay path), so it is never
@@ -24,11 +23,12 @@ const log = createLogger('backend/services/model/clientTools/clientToolTurns');
 
 /** Calls that reach the relay within this quiet time leave together. Only grouping depends on it. */
 export const CALLER_TOOL_GROUPING_MS = 250;
+const CALLER_TOOL_WAIT_MS = 30 * 60 * 1000;
 
 /** How long a parked turn waits for its caller before it is released. */
 export function callerToolWaitMs(): number {
   const forChecks = Number(process.env.FLUJO_TEST_CALLER_TOOL_WAIT_MS);
-  return Number.isSafeInteger(forChecks) && forChecks > 0 && forChecks < LIVE_APPROVAL_WAIT_MS ? forChecks : LIVE_APPROVAL_WAIT_MS;
+  return Number.isSafeInteger(forChecks) && forChecks > 0 && forChecks < CALLER_TOOL_WAIT_MS ? forChecks : CALLER_TOOL_WAIT_MS;
 }
 
 /** How many turns may wait for their callers at once: one per GiB of memory, at least two. */
