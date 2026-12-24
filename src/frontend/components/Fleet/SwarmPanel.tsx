@@ -38,7 +38,8 @@ export interface SwarmPanelProps {
   openWindow?: OpenWindow;
 }
 
-const WAVES_PATH = '/automation/waves';
+/** Also an older FLUJO on another machine has this address. */
+const TEAMS_PATH = '/automation/waves?view=teams';
 
 /**
  * A swarm: its members with what each is doing, its board in numbers, and pause, resume, stop and "Open team".
@@ -97,12 +98,12 @@ export default function SwarmPanel({
   const openTeam = async () => {
     setProblem(null);
     if (!here) {
-      const failed = await openMachine(actions, key('open'), swarm.machineId, reserveWindow(), openWindow, factory || !chat ? WAVES_PATH : chat);
+      const failed = await openMachine(actions, key('open'), swarm.machineId, reserveWindow(), openWindow, factory || !chat ? TEAMS_PATH : chat);
       if (failed) setProblem(failed);
       return;
     }
     if (factory) {
-      router.push(WAVES_PATH);
+      router.push(TEAMS_PATH);
       return;
     }
     setOpening(true);

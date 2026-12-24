@@ -1,0 +1,20 @@
+[
+  { "do": "goto", "route": "/automation/waves" },
+  { "do": "wait-for", "role": "heading", "name": "Starts on this day" },
+  { "do": "click", "role": "button", "name": "Next day", "exact": true },
+  { "do": "wait-for", "role": "button", "name": "Morning news" },
+  { "do": "shot", "out": "automations/day.png" },
+  { "do": "aria", "out": "automations/day.yml" },
+  { "do": "click", "role": "tab", "name": "Map" },
+  { "do": "click", "role": "button", "name": "Morning news" },
+  { "do": "expect-text", "text": "What follows from “Morning news”." },
+  { "do": "shot", "out": "automations/map.png" },
+  { "do": "select", "label": "How much to show", "option": "With every step" },
+  { "do": "click", "role": "button", "name": "Show everything" },
+  { "do": "expect-text", "text": "Choose a start to see what follows from it." },
+  { "do": "shot", "out": "automations/map-steps.png" },
+  { "do": "click", "role": "tab", "name": "Day" },
+  { "do": "click", "role": "button", "name": "Next day", "exact": true },
+  { "do": "click", "role": "button", "name": "Morning news" },
+  { "do": "wait-for", "role": "heading", "name": "Morning news" }
+]

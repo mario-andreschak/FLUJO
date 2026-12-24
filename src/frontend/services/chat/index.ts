@@ -24,6 +24,7 @@ import { pause, RETRY_AFTER_MS } from '@/frontend/utils/uploadInParts';
 import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { readModelTurnInspection, type ModelTurnInspection } from './modelTurnInspection';
 
 // Create a logger instance for this file
@@ -272,6 +273,15 @@ class ChatService {
   }
 
   /** Build a read-only current-state model-input preview for one selected node. */
+  async getMessage(conversationId: string, messageId: string): Promise<FlujoChatMessage> {
+    const { messages } = await parse<{ messages: FlujoChatMessage[] }>(await getWithPressureRetry(
+      withWorkspaceUrl(`${BASE}/${encodeURIComponent(conversationId)}/messages?limit=1&around=${encodeURIComponent(messageId)}`),
+    ));
+    const message = messages.find(({ id }) => id === messageId);
+    if (!message) throw new Error('Message not found');
+    return message;
+  }
+
   async getWirePreview(
     conversationId: string,
     nodeId: string,

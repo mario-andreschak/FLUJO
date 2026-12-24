@@ -167,6 +167,8 @@ export interface AutomationMapComponent {
 
 export interface AutomationMapResponse {
   paused: boolean;
+  /** Where FLUJO runs. Automations without a time zone of their own go by its clock. */
+  timezone?: string;
   generatedAt: string;
   packages: AutomationMapPackage[];
   flows: AutomationMapFlow[];

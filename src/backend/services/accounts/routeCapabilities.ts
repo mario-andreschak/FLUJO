@@ -45,6 +45,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/avatar/work-model': 'workspace',
   '/api/avatar/world': 'workspace',
   '/api/backup': 'workspace',
+  '/api/backups': 'workspace',
+  '/api/backups/[backupId]': 'workspace',
+  '/api/backups/[backupId]/file': 'workspace',
   '/api/browse': 'host', // lists folders on the server machine
   '/api/bugs/enhance': 'workspace',
   '/api/chat/attachments': 'workspace',
@@ -406,6 +409,8 @@ export const SIGNED_OUT_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePattern
  */
 export const WORKSPACE_ADMIN_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePattern>([
   '/api/backup',
+  '/api/backups',
+  '/api/backups/[backupId]',
   '/api/credential-migration',
   '/api/credential-transfer',
   '/api/credential-transfer/restore',
@@ -420,6 +425,8 @@ export const WORKSPACE_ADMIN_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePa
  */
 // The handlers call `workspaceAdminStepRefused` (accounts/workspaceAdminStep.ts); `teamMatrix.test.ts` checks each step.
 export const WORKSPACE_ADMIN_STEPS: ReadonlyArray<{ readonly route: RoutePattern; readonly step: string }> = Object.freeze([
+  { route: '/api/backups', step: 'GET (lists the backups, with what they left out)' },
+  { route: '/api/backups/[backupId]/file', step: 'GET (the backup holds everything of the workspace)' },
   { route: '/api/encryption/secure', step: 'POST with action initialize or change_password (sets the workspace password; initialize_default never replaces a setup and stays open)' },
   { route: '/api/env', step: 'GET with includeSecrets=true (shows stored secrets in plain text)' },
   { route: '/api/storage', step: 'POST and DELETE of the settings when that changes folder access, model access or network access (settingsReach.ts); every other setting stays open to editors' },

@@ -93,14 +93,14 @@ describe('webhook deliveries under the current draft', () => {
     const { deliver, onNotice, getState } = setup();
     expect((await deliver('msg_gap_1', { type: 'gap', cursor: 'c-90' })).status).toBe(200);
     expect(getState().eventCursor).toBe('c-90');
-    expect(onNotice).toHaveBeenCalledWith('exec-1', expect.stringContaining('skipped'));
+    expect(onNotice).toHaveBeenCalledWith('exec-1', expect.stringContaining('skipped'), { kind: 'events-lost' });
   });
 
   it('takes a termination notice and tells the user', async () => {
     const { deliver, onNotice } = setup();
     const result = await deliver('msg_terminated_1', { type: 'terminated', error: { code: -32024, message: 'revoked' } });
     expect(result.status).toBe(200);
-    expect(onNotice).toHaveBeenCalledWith('exec-1', expect.stringContaining('ended the subscription'));
+    expect(onNotice).toHaveBeenCalledWith('exec-1', expect.stringContaining('ended the subscription'), { kind: 'reconnecting' });
   });
 
   it('refuses an unknown control message', async () => {

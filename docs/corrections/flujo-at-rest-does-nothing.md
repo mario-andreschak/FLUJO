@@ -14,6 +14,7 @@ Enforced by:
 - `__tests__/frontend/components/changes.test.tsx`
 - `__tests__/frontend/components/changesBetweenWindows.test.tsx`
 - `__tests__/frontend/components/AgentWithMemory/AgentPage.test.tsx`
+- `__tests__/frontend/automations/automationsPage.test.tsx`
 - `__tests__/flow/modelTurnPacking.test.ts`
 - `__tests__/fleet/fleetRegularLook.test.ts`
 - `__tests__/fleet/fleetWatching.test.ts`

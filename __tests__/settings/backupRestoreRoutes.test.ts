@@ -49,7 +49,10 @@ jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('@/utils/storage/backend'),
   loadItem: (key: string, ...args: unknown[]) => key.startsWith('conversations/')
     ? loadCollectionItemMock('conversations', key.slice('conversations/'.length), ...args) : loadItemMock(key, ...args),
-  loadItemForBackup: (...args: unknown[]) => loadItemMock(...args),
+  loadItemForBackup: (key: string, ...args: unknown[]) => key.startsWith('conversations/')
+    ? loadCollectionItemMock('conversations', key.slice('conversations/'.length), ...args) : loadItemMock(key, ...args),
+  listCollectionItemIds: jest.fn(async (collection: string) =>
+    [...(collection === 'conversations' ? conversationFiles : flowFiles).keys()]),
   saveItem: (key: string, ...args: unknown[]) => key.startsWith('conversations/')
     ? saveCollectionItemMock('conversations', key.slice('conversations/'.length), ...args) : saveItemMock(key, ...args),
   saveCollectionItem: (...args: unknown[]) => saveCollectionItemMock(...args),
@@ -195,7 +198,7 @@ describe('backup route', () => {
   });
 
   it('fails closed when conversation storage cannot be authoritatively read', async () => {
-    jest.requireMock('@/utils/storage/backend').listCollectionItemEntriesStrict.mockRejectedValueOnce(new Error('private-path-secret'));
+    jest.requireMock('@/utils/storage/backend').listCollectionItemIds.mockRejectedValueOnce(new Error('private-path-secret'));
     const response = await callBackup(['chatHistory', 'models']);
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain('private-path-secret');
@@ -245,14 +248,19 @@ describe('backup route', () => {
     expect(JSON.parse(await zip.file('storage/flows.json')!.async('string')).map((flow: { id: string }) => flow.id)).toEqual(['flow-1', 'alive']);
   });
 
-  it('fails closed on interrupted legacy history before constructing an archive', async () => {
+  it('says that interrupted legacy history is missing and saves the rest', async () => {
     loadItemMock.mockImplementation(async (key: StorageKey) => {
       if (key === StorageKey.CHAT_HISTORY) throw new Error('Backup storage item is empty');
       return modelsData;
     });
     const response = await callBackup(['chatHistory', 'models']);
-    expect(response.status).toBe(500);
-    expect(response.headers.get('Content-Type')).not.toBe('application/zip');
+    expect(response.headers.get('X-Flujo-Backup-Status')).toBe('partial');
+    const zip = await JSZip.loadAsync(await response.arrayBuffer());
+    expect(zip.file('storage/history.json')).toBeNull();
+    expect(JSON.parse(await zip.file('backup-info.json')!.async('string'))).toMatchObject({
+      selectionResults: { models: 'completed', chatHistory: 'failed' },
+      leftOut: [{ selection: 'chatHistory', name: '', reason: 'unreadable' }],
+    });
   });
 
   it('records unreadable legacy flows as failed while exporting healthy selections', async () => {
@@ -365,52 +373,24 @@ describe('backup route', () => {
 
     expect(JSON.parse(await zip.file('storage/history.json')!.async('string'))).toEqual(legacyHistory);
     expect(JSON.parse(await zip.file('storage/conversations/conversation-1.json')!.async('string')))
-      .toEqual(conversationFiles.get('conversation-1'));
+      .toEqual(JSON.parse(JSON.stringify(conversationFiles.get('conversation-1'))));
     expect(zip.file('storage/conversations/conversation-2.json')).toBeTruthy();
   });
 
-  it('requires strict loopback before backing up Persona-attributed chat history', async () => {
-    conversationFiles.set('persona-conversation', {
-      conversationId: 'persona-conversation',
-      messages: [],
-      personaAttribution: {
-        personaId: 'persona_backup',
-        activityId: 'activity_backup',
-        behaviorRevisionId: 'revision_backup',
-      },
-    });
-    const previousMode = process.env.FLUJO_EXPOSURE_MODE;
-    process.env.FLUJO_EXPOSURE_MODE = 'network';
-    try {
-      const response = await callBackup(['chatHistory']);
-      expect(response.status).toBe(403);
-      expect(response.headers.get('Content-Type')).not.toBe('application/zip');
-    } finally {
-      if (previousMode === undefined) delete process.env.FLUJO_EXPOSURE_MODE;
-      else process.env.FLUJO_EXPOSURE_MODE = previousMode;
-    }
+  it.each<readonly [string, object]>([
+    ['attributed state', { personaAttribution: { personaId: 'persona_backup', activityId: 'activity_backup', behaviorRevisionId: 'revision_backup' } }],
+    ...personaConversationMarkers,
+  ])('leaves out chats of agents with memory and says so (%s)', async (_label, marker) => {
+    conversationFiles.set('persona-conversation', { conversationId: 'persona-conversation', title: 'private title', messages: [], ...marker });
+    const response = await callBackup(['chatHistory']);
+    expect(response.headers.get('X-Flujo-Backup-Status')).toBe('complete');
+    const zip = await JSZip.loadAsync(await response.arrayBuffer());
+    expect(zip.file('storage/conversations/persona-conversation.json')).toBeNull();
+    expect(zip.file('storage/conversations/conversation-1.json')).toBeTruthy();
+    const info = await zip.file('backup-info.json')!.async('string');
+    expect(JSON.parse(info).leftOut).toEqual([{ selection: 'chatHistory', name: '', reason: 'agent-memory', count: 1 }]);
+    expect(info).not.toContain('private title');
   });
-
-  it.each(personaConversationMarkers)(
-    'requires strict loopback before backing up %s',
-    async (_label, marker) => {
-      conversationFiles.set('persona-conversation', {
-        conversationId: 'persona-conversation',
-        messages: [],
-        ...marker,
-      });
-      const previousMode = process.env.FLUJO_EXPOSURE_MODE;
-      process.env.FLUJO_EXPOSURE_MODE = 'network';
-      try {
-        const response = await callBackup(['chatHistory']);
-        expect(response.status).toBe(403);
-        expect(response.headers.get('Content-Type')).not.toBe('application/zip');
-      } finally {
-        if (previousMode === undefined) delete process.env.FLUJO_EXPOSURE_MODE;
-        else process.env.FLUJO_EXPOSURE_MODE = previousMode;
-      }
-    },
-  );
 
   it('rejects an empty selection list', async () => {
     expect((await callBackup([])).status).toBe(400);
@@ -425,9 +405,9 @@ describe('backup → restore round-trip', () => {
     zip.file('storage/models.json', JSON.stringify(modelsData));
     saveItemMock.mockRejectedValue(Object.assign(new Error('private-path/secret ENOSPC'), { code: 'ENOSPC' }));
     const response = await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['models']);
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(507);
     const result = await response.json();
-    expect(result).toMatchObject({ success: false, status: 'failed', selectionResults: { models: { restored: 0, failed: 1 } } });
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('free space') });
     expect(JSON.stringify(result)).not.toContain('private-path');
   });
 
@@ -491,15 +471,14 @@ describe('backup → restore round-trip', () => {
     expect(conversationFiles.has('good-chat')).toBe(true);
   });
 
-  it('aborts before any write when an existing conversation cannot be inspected', async () => {
+  it('never replaces a chat it cannot inspect', async () => {
     const zip = new JSZip();
     zip.file('backup-info.json', JSON.stringify({ version: '1.0' }));
     zip.file('storage/models.json', JSON.stringify(modelsData));
     zip.file('storage/conversations/unreadable.json', JSON.stringify({ conversationId: 'unreadable', messages: [] }));
     loadCollectionItemMock.mockRejectedValue(new Error('unreadable destination'));
     const response = await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['models', 'chatHistory']);
-    expect(response.status).toBe(500);
-    expect(saveItemMock).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({ status: 'partial', leftOut: [{ selection: 'chatHistory', name: 'unreadable', reason: 'unreadable' }] });
     expect(saveCollectionItemMock).not.toHaveBeenCalled();
   });
 
@@ -642,6 +621,16 @@ describe('backup → restore round-trip', () => {
       'good-id',
       { conversationId: 'good-id', messages: [] },
     );
+  });
+
+  it('says that a backup of a newer FLUJO needs an update', async () => {
+    const zip = new JSZip();
+    zip.file('backup-info.json', JSON.stringify({ version: '2.0' }));
+    zip.file('storage/models.json', JSON.stringify(modelsData));
+    const response = await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['models']);
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain('Update FLUJO');
+    expect(saveItemMock).not.toHaveBeenCalled();
   });
 
   it('skips keys missing from the zip without failing the restore', async () => {

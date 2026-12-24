@@ -12,6 +12,7 @@
  *
  * Requires a real `git` binary (present on dev + CI + Docker images).
  */
+import { randomBytes } from 'node:crypto';
 import { promises as fsp } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -94,6 +95,36 @@ describe('ShadowRepoService', () => {
       await fsp.rm(repo, { recursive: true, force: true }).catch(() => {});
     }
   });
+
+  it('keeps more than a hundred states of a folder, however old, and gives up the oldest first when they take too much room', async () => {
+    const repo = await makeRealRepo();
+    let policy: Record<string, unknown> | undefined;
+    const settings = { experimental: { enabled: false, snapshotsEnabled: true } };
+    loadItemMock.mockImplementation(async (key: StorageKey) => key === StorageKey.SNAPSHOT_RETENTION_POLICY ? policy : settings);
+    const states: string[] = [];
+    const now = jest.spyOn(Date, 'now');
+    try {
+      for (let index = 0; index < 110; index += 1) {
+        await fsp.writeFile(path.join(repo, 'kept.txt'), randomBytes(20_000));
+        states.push((await shadowRepoService.capture(repo))!);
+      }
+      now.mockReturnValue(Date.now() + 400 * 24 * 60 * 60 * 1000);
+      await snapshotStore.cleanupWhenNeeded();
+      expect((await snapshotStore.usage()).repositories[0].commitCount).toBe(110);
+      expect(await shadowRepoService.files(repo, states[0])).toEqual([expect.objectContaining({ path: 'kept.txt' })]);
+      now.mockRestore();
+
+      policy = { ...DEFAULT_SNAPSHOT_RETENTION_POLICY, maxBytes: 1_500_000 };
+      await snapshotStore.cleanupWhenNeeded();
+      const { onDiskBytes, repositories: [{ commitCount }] } = await snapshotStore.usage();
+      expect(onDiskBytes).toBeLessThanOrEqual(1_500_000);
+      expect(commitCount).toBeGreaterThan(40);
+      expect(await shadowRepoService.files(repo, states[109])).toEqual([]);
+    } finally {
+      now.mockRestore();
+      await fsp.rm(repo, { recursive: true, force: true }).catch(() => {});
+    }
+  }, 180_000);
 
   it('keeps retained SHAs usable after packed-history cleanup', async () => {
     const repo = await makeRealRepo();

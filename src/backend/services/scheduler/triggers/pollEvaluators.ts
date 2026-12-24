@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { PlannedExecutionState, RunRecordStatus } from '@/shared/types/plannedExecution';
+import { AutomationReason, PlannedExecutionState, RunCause, RunRecordStatus } from '@/shared/types/plannedExecution';
 
 /**
  * Pure evaluation logic for MCP polling triggers: given a tool result and the
@@ -29,6 +29,7 @@ export interface PollEvaluation {
   context?: unknown;
   /** Sticky summary for the RunRecord when firing. */
   summary?: string;
+  cause?: Pick<RunCause, 'found' | 'count'>;
   /**
    * State fields to persist IMMEDIATELY (merged over the existing state),
    * regardless of any fired run's outcome: priming baselines, no-change
@@ -45,6 +46,7 @@ export interface PollEvaluation {
   pendingState?: Partial<PlannedExecutionState>;
   /** Configuration-level problem (e.g. itemsPath doesn't resolve to a list). */
   error?: string;
+  reason?: AutomationReason;
 }
 
 /** JSON.stringify with recursively sorted object keys (deterministic). */
@@ -161,6 +163,7 @@ export function evaluateOnChange(
   return {
     fire: true,
     summary: 'Tool result changed',
+    cause: { found: 'change' },
     context: { result: capForContext(result) },
     // Hold the new hash pending: advance the baseline only once a fired run
     // actually processes this change (commit-after-success, issue #75).
@@ -228,6 +231,7 @@ export function evaluateNewItems(
   return {
     fire: true,
     summary: fresh.length === 1 ? '1 new item' : `${fresh.length} new items`,
+    cause: { found: 'new-entries', count: fresh.length },
     context: {
       newItems: capForContext(delivered.map(({ item }) => item)),
       ...(fresh.length > MAX_NEW_ITEMS ? { omitted: fresh.length - MAX_NEW_ITEMS } : {}),

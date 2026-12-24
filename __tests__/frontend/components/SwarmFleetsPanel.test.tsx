@@ -48,6 +48,22 @@ test('shows each fleet like a team card: members by machine, four columns, messa
   expect(fetcher).toHaveBeenCalledWith('/api/factory-observatory?fleets', { cache: 'no-store' });
 });
 
+test('shows every task, message and line of a large fleet, a part at a time and each text whole', async () => {
+  const large = fleet('velita-a', 'working', 'started');
+  large.board.tasks = Array.from({ length: 30 }, (_, index) => ({ ...large.board.tasks[0], taskId: `velita-${index}`, title: `Task ${index} ${'t'.repeat(200)}` }));
+  large.board.counts = { todo: 0, doing: 30, review: 0, done: 0 };
+  large.messages = Array.from({ length: 30 }, (_, index) => ({ ...large.messages[0], messageId: `msg-${index}`, text: `Message ${index} ${'m'.repeat(600)}` }));
+  large.feed = Array.from({ length: 30 }, (_, index) => ({ ...large.feed[0], text: `Line ${index}.` }));
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ observedAt: 'now', fleets: [large] }) })) as unknown as typeof fetch;
+  render(<SwarmFleetsPanel />);
+  const card = await screen.findByRole('region', { name: 'Swarm fleet: velita-a' });
+  expect(within(card).queryByText(/^Message 0 /)).not.toBeInTheDocument();
+  for (let more = within(card).queryAllByRole('button', { name: /^Show more/ }); more.length; more = within(card).queryAllByRole('button', { name: /^Show more/ })) fireEvent.click(more[0]);
+  expect(within(card).getByText(`Task 29 ${'t'.repeat(200)}`)).toBeInTheDocument();
+  expect(within(card).getByText(`Message 0 ${'m'.repeat(600)}`)).toBeInTheDocument();
+  expect(within(card).getByText(/Line 0\./)).toBeInTheDocument();
+});
+
 test('says when the fleets cannot be read, and offers to connect when none are set up', async () => {
   global.fetch = jest.fn(async () => ({ ok: false, json: async () => ({ error: 'FACTORY_UNAVAILABLE' }) })) as unknown as typeof fetch;
   const { unmount } = render(<SwarmFleetsPanel />);

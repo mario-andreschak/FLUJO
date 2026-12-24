@@ -50,7 +50,6 @@ function ShareForm({ suggestion, onClose, onShared }: Share & { suggestion: Beha
         help={t('agentPage.suggestions.whyHelp')}
         value={why}
         onChange={({ target }) => setWhy(target.value)}
-        slotProps={{ htmlInput: { maxLength: 10_000 } }}
       />
       {failed ? <Typography role="alert" color="error">{t('agentPage.failedKept')}</Typography> : null}
       <MainButton type="submit" loading={saving} disabled={!why.trim()} sx={{ alignSelf: 'flex-start' }}>
