@@ -9,14 +9,16 @@ import { waitUntil } from './waitFor';
 /**
  * The computer lost power now: a little later FLUJO starts again with the files as they were, and nothing in memory.
  * The locks of a FLUJO that is gone hold nobody up; this process lives on, so they are left out.
- * `copy` is the new data folder.
+ * `copy` is the new data folder. `powerIsGone` runs once the files are taken: nothing that happens from then on may be
+ * in them.
  */
-export async function afterPowerLoss(meetingId: string, copy: string): Promise<MeetingEngine> {
+export async function afterPowerLoss(meetingId: string, copy: string, powerIsGone = () => {}): Promise<MeetingEngine> {
   const filter = (source: string) => path.basename(source) !== '.runtime-locks';
   await waitUntil(() => fs.cp(process.env.FLUJO_DATA_DIR!, copy, { recursive: true, filter }).then(() => true, (error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
     return false;
   }));
+  powerIsGone();
   await meetingEngine.cancel(meetingId);
   await waitUntil(() => !meetingEngine.isRunning(meetingId));
   FlowExecutor.conversationStates.clear();

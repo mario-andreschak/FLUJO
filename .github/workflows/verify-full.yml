@@ -1172,6 +1172,8 @@ jobs:
       # The reading column of the next chat page: nothing moves what a person reads
       # (0 px), and no pause above 50 ms while an answer is written. Its panel at the
       # right moves nothing either, comes back after a reload and asks for nothing at rest.
+      # Its message box: a message goes out once, whatever happens to keys, files,
+      # windows and connection.
       - name: Test the tool tester and the next chat page on the same build
         env:
           FEATURE_BROWSER_APP_DIR: ${{ github.workspace }}

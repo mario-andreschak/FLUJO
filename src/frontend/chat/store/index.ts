@@ -1,5 +1,5 @@
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
-import type { ChatPageWord, Positions } from '@/shared/types/chatPage';
+import type { ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf, isNoAnswer, type AskOptions } from './asking';
 import { createChanges } from './changes';
@@ -8,17 +8,19 @@ import { contentOf } from './chatWords';
 import { createConnection } from './connection';
 import { createCore } from './core';
 import { createDeviceStorage, type DeviceStorage } from './deviceStorage';
-import { createDrafts, type DraftChange, type DraftFileChange } from './drafts';
+import { createDrafts, type DraftChange } from './drafts';
 import { createLanes } from './lanes';
 import { createChatList } from './list';
 import { createMatters } from './matters';
 import { createSending } from './sending';
 import type { ProblemAbout, ReadingPlace } from './state';
+import { createUploads } from './uploads';
 
 export * from './state';
 export type { ChatListener } from './chats';
 export type { ChatWord } from './chatWords';
-export type { DraftChange, DraftFileChange } from './drafts';
+export type { DraftChange } from './drafts';
+export { freeName, withNames, withWords, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
 
 export interface AskForPart extends Pick<AskOptions, 'onTrouble'> {
@@ -76,8 +78,12 @@ export function createChatStore(
       matters.copy.reset();
     },
   });
-  const drafts = createDrafts({ core, device, asking });
-  const sending = createSending({ api, asking, core, changes, lanes, device, drafts, chats });
+  const uploads = createUploads({
+    api, asking, core, device,
+    onArrived: (fileId, reference) => drafts.fileArrived(fileId, reference),
+  });
+  const drafts = createDrafts({ core, device, asking, uploads });
+  const sending = createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats });
   const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, sending });
 
   const openedCopy = () => {
@@ -184,6 +190,10 @@ export function createChatStore(
     showList: list.showList,
     showMore: list.showMore,
     helpersOf: (chatId: string) => api.helpers(chatId),
+    async findChats(q: string): Promise<ConversationListItem[]> {
+      const { groups, rows } = await api.list({ q });
+      return [...groups.needsYou, ...groups.working, ...rows];
+    },
     /** The newest messages of a chat and its run, for a part that shows more of them than the talk keeps. */
     readContent: async (chatId: string, limit: number) => contentOf(await api.openChat(chatId, { limit }), undefined),
     readMessages: (chatId: string, query: MessagePageQuery) => api.messages(chatId, query),
@@ -232,11 +242,13 @@ export function createChatStore(
 
     startChat: sending.start,
     send: sending.send,
+    isWithServer: sending.isWithServer,
     tryAgain: sending.tryAgain,
     editMessage: sending.edit,
     changeMessage: sending.change,
-    removeMessage: sending.takeOut,
+    removeMessage: sending.remove,
 
+    /** Shows at once, not with the next frame: a text field must have what was typed. */
     changeDraft(chat: string, next: DraftChange) {
       drafts.change(chat, next);
       core.publish();
@@ -246,11 +258,13 @@ export function createChatStore(
       core.publish();
       return files;
     },
-    changeDraftFile(chat: string, fileId: string, next?: DraftFileChange) {
-      drafts.changeFile(chat, fileId, next);
+    removeDraftFile(chat: string, fileId: string) {
+      drafts.removeFile(chat, fileId);
       core.publish();
     },
-    readDraftFile: drafts.readFile,
+    tryCommand: drafts.tryCommand,
+    uploadDraftFileAgain: drafts.uploadAgain,
+    readDraftFile: uploads.read,
 
     /** What a chat is set to, without opening it. */
     setupOf: async (chatId: string) => (await api.openChat(chatId, { limit: 1 })).setup,

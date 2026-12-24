@@ -20,6 +20,7 @@ server agree on what is shown.
 | `chatWords.ts`, `messagePages.ts` | What a word does to a chat; pages of messages and their gaps |
 | `changes.ts`, `actions.ts` | The person's own changes and what can be done with chats |
 | `sending.ts`, `drafts.ts`, `deviceStorage.ts` | Messages on their way, message boxes, and how both survive a reload |
+| `uploads.ts`, `mentions.ts` | Files on their way; the names in a text and the words they stand for |
 | `connection.ts`, `asking.ts`, `lanes.ts` | The stream; asking again after trouble; one after the other |
 | `core.ts`, `state.ts` | Putting copies and own changes together, and the state that parts read |
 
@@ -89,7 +90,22 @@ nothing goes out by itself. When one of them had arrived after all, the server's
 copy of it counts.
 
 A message stands either in the pages or in `outbox`, never in both.
-`messagesAtTheEnd` and `waitingMessages` say where an own message is shown.
+`standsInTalk` decides once where an own message is shown: at the end of the talk,
+or above the box when it was sent into a run that goes on. The server first answers
+`waiting` to every message, so its answer never moves a message to another place.
+
+A message that is not with the agent yet can be edited or taken back. When it is
+edited, its text and files are in the box at once, also without a connection. When
+the server says that the agent already has it, they leave the box again, the
+message stays, and a sentence above the box says so.
+
+A chat exists when one of its messages is with the server. When the last message
+that could make it is edited or taken back, there is no chat: what stands in its
+box, a command that was being tried there, and its setup go to the box of the new
+chat, and the page shows that one (`onMove` of `editMessage` and
+`removeMessage`). When it turns out that the server has the chat after all, because
+only its answer was lost or slow, the page goes back to it with everything that
+stands in the box.
 
 ## Messages
 
@@ -165,10 +181,43 @@ and each would let go of what the other one shows.
 
 Every change of a box is written to IndexedDB at once, one write at a time, and
 compared by time inside the transaction, so of two windows the newest wins. The
-bytes of a file are stored once and leave with the file. Drafts, unsent messages
-and reading places belong to one workspace and, with sign-in for several people,
-to one person. A slow device does not hold up the page: after a second the chat
-opens at its end.
+bytes of a file are stored once and stay until no draft and no message on its
+way has the file. Drafts, unsent messages and reading places belong to one
+workspace and, with sign-in for several people, to one person. A slow device
+does not hold up the page: after a second the chat opens at its end.
+
+Beside text, names and files a draft keeps the skills chosen for the next message,
+with their names, and, for a new chat, what the person chose of who answers, folder
+and level. Only what was chosen is kept: a new chat begins with the last choice of
+this device, which `box/` remembers, and somebody who is not there any more is
+replaced by the first AI.
+
+The text of a command leaves the box while `tryCommand` tries it. The draft keeps it
+meanwhile, so it stands in the box again when the command did nothing or the page
+was closed.
+
+A name such as `@Invoice checker` is short in the box and exact in the message:
+the draft keeps what each name stands for, and the message gets a link instead,
+`[@Invoice checker](/flows?flow=…)`. The talk shows the link, and a message that
+is edited comes back with the name.
+
+## Files
+
+A file goes to the server as soon as it is in a box, three at a time so that the
+stream and the person's actions keep their connections. It has the same id here
+and there, so an upload that is made twice gives one file. It goes in parts
+(`PUT /api/uploads/[id]`), so after a cut or a reload it goes on where it was;
+`PUT /api/chat/attachments/[id]?name=&type=` then gives it its name and answers
+what the AI gets of it. `uploads` in the state says how far each one is.
+
+Sending never waits for an upload in front of the person: the message leaves the
+box, stands in the talk as sending, and goes out when its files are on the
+server. An upload without an answer goes on by itself, also after a reload. One
+that the server refuses keeps the message on this device as failed, with "Try
+again" and "Edit". "Try again" also brings a file the server has thrown away
+because nobody used it for a long time. When a file changed on the disk before it
+was uploaded, the copy on this device goes to the server; without a copy the
+person is asked to add it again.
 
 ## Setup
 

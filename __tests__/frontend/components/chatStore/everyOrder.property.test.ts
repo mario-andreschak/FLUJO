@@ -30,6 +30,7 @@ const onServer = fc.oneof(
   fc.record({ do: fc.constant('answerElsewhere' as const), number }),
   fc.record({ do: fc.constant('changeRow' as const), chat, number }),
   fc.record({ do: fc.constant('failWaiting' as const), chat }),
+  fc.record({ do: fc.constant('full' as const), isFull: fc.boolean() }),
   fc.record({ do: fc.constant('goBack' as const), chat, number }),
   fc.record({ do: fc.constant('takeOutOfChat' as const), chat, number }),
   fc.record({ do: fc.constant('leaveMemory' as const), chat, number }),
@@ -44,6 +45,7 @@ const byPerson = fc.oneof(
   fc.record({ do: fc.constant('startChat' as const), which }),
   fc.record({ do: fc.constant('changeWaiting' as const), which, chat: anyChat, sendNow: fc.boolean() }),
   fc.record({ do: fc.constant('takeOut' as const), which, chat: anyChat }),
+  fc.record({ do: fc.constant('edit' as const), which, chat: anyChat }),
   fc.record({ do: fc.constant('rename' as const), which, chat: anyChat, number }),
   fc.record({ do: fc.constant('mark' as const), which, chat: anyChat, pinned: fc.constantFrom(true, null) }),
   fc.record({ do: fc.constant('setup' as const), which, chat, number }),
@@ -113,6 +115,7 @@ async function play(steps: Step[]) {
       }
       case 'changeRow': return server.changeRow(step.chat, { activity: `${count}`, lastUserMessageAt: server.now() - step.number });
       case 'failWaiting': return server.failWaiting(step.chat, 'No');
+      case 'full': server.isFull = step.isFull; return;
       case 'goBack': return server.goBack(step.chat, step.number);
       case 'takeOutOfChat': return server.takeOutOfChat(step.chat, step.number);
       case 'leaveMemory': return server.leaveMemory(step.chat, step.number);
@@ -142,6 +145,11 @@ async function play(steps: Step[]) {
         if (!message) return;
         sent.delete(message.text);
         void store.removeMessage(step.chat, message.clientId);
+        return;
+      }
+      case 'edit': {
+        const id = waiting(page, step.chat);
+        if (id) void store.editMessage(step.chat, id);
         return;
       }
       case 'rename': return void store.renameChat(step.chat, `Name ${count}`);
@@ -201,12 +209,16 @@ async function play(steps: Step[]) {
     network.release();
     network.deliver();
   }
+  server.isFull = false;
+  for (const id of server.wholeList()) server.takeMessages(id);
   await settle(200_000);
   return { server, windows, device, sent, deleted };
 }
 
 function compare({ server, windows, device, sent, deleted }: Awaited<ReturnType<typeof play>>) {
-  const stillHere = new Set([...device.unsent.values()].filter(message => message.refused).map(message => message.text));
+  const refused = [...device.unsent.values()].filter(message => message.refused).map(message => message.text);
+  const inBoxes = windows.flatMap(page => [...page.state().drafts.values()].flatMap(draft => draft.text.split('\n\n')));
+  const stillHere = new Set([...refused, ...inBoxes]);
   expect([...sent.keys()].filter(text => !server.gotText(text) && !stillHere.has(text))).toEqual([]);
 
   for (const [id, window] of deleted) {
