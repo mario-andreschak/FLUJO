@@ -36,7 +36,7 @@ type RequestBody = { model: string; stream?: boolean; messages: Array<{ role: st
 export class ChatsWithAis {
   readonly asked: AskedAi[] = [];
   /** The tools the AIs use next, one after the other, before they answer in words. */
-  toolsToUse: string[] = [];
+  toolsToUse: Array<string | { name: string; args: object }> = [];
   private held: Array<() => void> | undefined;
   private env: Array<string | undefined> = [];
   private logs = '';
@@ -122,10 +122,12 @@ export class ChatsWithAis {
       tools: tools.flatMap(tool => tool.function ? [tool.function.name] : []),
     });
     if (this.held) await new Promise<void>(resolve => this.held?.push(resolve));
-    const wanted = this.toolsToUse.shift();
-    if (!wanted) return { role, content: `Answer of ${model}` };
-    const name = tools.find(tool => tool.function?.name.includes(wanted))?.function?.name;
-    return { role, content: null, tool_calls: [{ index: 0, id: randomUUID(), type: 'function', function: { name, arguments: '{}' } }] };
+    const next = this.toolsToUse.shift();
+    if (!next) return { role, content: `Answer of ${model}` };
+    const wanted = typeof next === 'string' ? { name: next, args: {} } : next;
+    const name = tools.find(tool => tool.function?.name.includes(wanted.name))?.function?.name;
+    const call = { name, arguments: JSON.stringify(wanted.args) };
+    return { role, content: null, tool_calls: [{ index: 0, id: randomUUID(), type: 'function', function: call }] };
   }
 
   /** From now on every AI waits with its answer. */

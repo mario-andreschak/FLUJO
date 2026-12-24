@@ -27,6 +27,7 @@ export function forgetWorkOfAgent(state: SharedState): void {
   state.offeredToolNames = undefined;
   state.allowedToolNames = undefined;
   state.inheritedAllowedToolNames = undefined;
+  state.allowedCalls = undefined;
   state.turnBudgets = undefined;
   state.mcpAppContexts = undefined;
   state.mcpSkillSelections = undefined;

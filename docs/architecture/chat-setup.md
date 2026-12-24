@@ -65,7 +65,8 @@ project is gone by the time it counts, the chat has no folder, like every chat
 whose project is gone. A folder picked in another way meanwhile replaces it.
 
 An agent with memory gets its messages through its own line, so a message for one
-settles the change first (`chatForNextMessage`). It can be busy elsewhere. When
+settles the change first (`chatForNextMessage`). An answer that still asks the person
+something then goes on without it, as with every new message. It can be busy elsewhere. When
 somebody else is chosen before it comes to a message, it still answers that one,
 and the chat then goes back to whoever was chosen.
 

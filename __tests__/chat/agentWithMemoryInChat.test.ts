@@ -8,6 +8,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationAtRest } from '@/backend/execution/flow/persistConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { flowService } from '@/backend/services/flow';
 import {
   createPersonaFromRole, deletePersona, listPersonaFlowDispatches, listPersonas, PersonaDeletionConflictError, previewPersonaDeletion,
   pumpPersonaFlowDispatches,
@@ -37,8 +38,8 @@ afterEach(async () => {
 });
 afterAll(() => chats.stop());
 
-const newPersona = async (name: string) =>
-  (await createPersonaFromRole({ name, roleVersionId: TEST_ROLE_VERSION_ID, coreFlowRef: 'core' })).persona.id;
+const newPersona = async (name: string, coreFlowRef = 'core') =>
+  (await createPersonaFromRole({ name, roleVersionId: TEST_ROLE_VERSION_ID, coreFlowRef })).persona.id;
 const memory = (id: string) => ({ kind: 'memory', id });
 const ai = (id: string) => ({ kind: 'ai', id });
 const answersOf = async (chat: string) =>
@@ -246,6 +247,30 @@ describe('a chat it answered in', () => {
     expect(await isGone('deleted-meanwhile')).toBe(true);
   });
 });
+
+it.each([['comes', 'agent', 'memory'], ['goes', 'memory', 'agent']] as const)(
+  '%s without a wait for good when the answer before asks the person something', async (when, before, after) => {
+    const asking = await chats.saveAgent('asks', 'one', 'Ask when you do not know.');
+    asking.nodes[1].data.properties!.allowQuestion = true;
+    await flowService.saveFlow(asking);
+    const lou = await newPersona('Lou', 'asks');
+    const people = { agent: { kind: 'agent', id: 'asks' }, memory: memory(lou) };
+    const to = { agent: undefined, memory: { personaId: lou } };
+    const chat = `asks-and-${when}`;
+    await chats.newChat(chat);
+    await chats.setup(chat, { answerer: people[before] });
+    chats.toolsToUse = [{ name: 'question', args: { questions: [{ prompt: 'Which colour?', options: ['Blue', 'Red'] }] } }];
+    const first = chats.send(chat, 'Paint it.', to[before]);
+    await waitUntil(async () => (await loadConversationState(chat))?.pendingInputs?.length, { waitingFor: 'the question' });
+    await chats.setup(chat, { answerer: people[after] });
+    await chats.ask(chat, 'Leave it as it is.', to[after]);
+    expect((await first).status).toBe(200);
+
+    expect((await answersOf(chat)).map(([, id]) => id)).toEqual([people[before].id, people[after].id]);
+    expect(toldWith('Leave it as it is.')).toContain('did not answer and wrote a new message');
+    expect((await saved(chat)).pendingInputs).toBeUndefined();
+  },
+);
 
 it('waits for the answer that goes on before somebody else gets the message', async () => {
   const kim = await newPersona('Kim');

@@ -237,13 +237,15 @@ async function endWaitingAnswer(conversationId: string, chat: SharedState): Prom
 
 /**
  * Before a message is given to whoever answers next. An agent with memory gets its messages in another way than
- * everybody else, so a change to or from one waits for the answer that goes on and ends one that waits for the
- * person, as every new message does. All other changes are taken when the next answer starts.
+ * everybody else, so a change to or from one waits for the answer that goes on. What that answer asked the person is
+ * over, as with every new message. All other changes are taken when the next answer starts.
  */
 export async function chatForNextMessage(conversationId: string, loaded: SharedState | undefined): Promise<SharedState | undefined> {
   let chat = loaded;
   const staysOnItsWay = (next: SharedState) => next.nextSetup?.fields.personaTargetId === memoryAgentOf(next);
   while (chat?.nextSetup && answerInProgress(conversationId) && !staysOnItsWay(chat)) {
+    const { endWaitsForNewMessage } = await import('@/backend/services/pendingInputs/openMatters');
+    await endWaitsForNewMessage(conversationId);
     await withConversationExecutionLock(conversationId, async () => undefined);
     chat = await loadConversationState(conversationId);
   }
