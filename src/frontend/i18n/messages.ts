@@ -12,6 +12,7 @@ import { mcpMessageRows } from './catalogs/mcp';
 import { mcpBundleMessageRows } from './catalogs/mcpBundles';
 import { flowMessageRows } from './catalogs/flows';
 import { chatMessageRows } from './catalogs/chat';
+import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatListMessageRows } from './catalogs/chatList';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
@@ -258,6 +259,7 @@ const messageRows = {
   ...mcpBundleMessageRows,
   ...flowMessageRows,
   ...chatMessageRows,
+  ...chatBoxMessageRows,
   ...chatListMessageRows,
   ...chatSetupMessageRows,
   ...chatSlashMessageRows,

@@ -2,11 +2,13 @@
 import { useSyncExternalStore } from 'react';
 
 const listeners = new Set<() => void>();
-const pushState = window.history.pushState.bind(window.history);
-window.history.pushState = (...facts) => {
-  pushState(...facts);
-  for (const listener of listeners) listener();
-};
+for (const change of ['pushState', 'replaceState'] as const) {
+  const real = window.history[change].bind(window.history);
+  window.history[change] = (...facts) => {
+    real(...facts);
+    for (const listener of listeners) listener();
+  };
+}
 
 function subscribe(listener: () => void) {
   listeners.add(listener);

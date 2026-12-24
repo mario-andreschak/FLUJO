@@ -9,14 +9,15 @@
  * had actually been truncated.
  *
  * The new title:
+ *  - shows only the name of a link to something inside FLUJO,
  *  - collapses runs of whitespace/newlines to single spaces and trims,
  *  - keeps up to `MAX_TITLE_WORDS` words and `MAX_TITLE_CHARS` characters,
  *  - trims on a word boundary when the character cap bites,
  *  - only appends a single ellipsis ("…") when the source was actually
  *    truncated (so short messages read as clean, complete titles).
  *
- * Kept free of any React/Node dependency so it can be shared by the backend
- * (`runFlow`) and unit-tested in the node-env Jest harness.
+ * Kept free of any import so it can be shared by the backend (`runFlow`), the
+ * page and the scripts that Node runs directly.
  */
 
 /** Maximum number of words kept from the first user message. */
@@ -80,12 +81,20 @@ export function isDefaultConversationTitle(title: string | null | undefined): bo
   return normalized.length === 0 || PLACEHOLDER_TITLE_SET.has(normalized);
 }
 
+/** No part goes over an unescaped "[": the next name may begin there, so every letter is looked at once. */
+const linkedName = /(?<!\\)\[@((?:\\.|[^\]\\[])+)\]\((\/[^)\s[]+)\)/g;
+
+/** Puts something else in place of every "[@Name](/address)", the words for something inside FLUJO. */
+export function replaceLinkedNames(text: string, change: (name: string, words: string) => string): string {
+  return text.replace(linkedName, (words, name: string) => change(name.replace(/\\(.)/g, '$1'), words));
+}
+
 /**
  * Build a clean, human-readable conversation title from the first user message.
  * Returns {@link DEFAULT_CONVERSATION_TITLE} when the input is empty/whitespace.
  */
 export function buildConversationTitle(firstUserMessage: string | null | undefined): string {
-  const normalized = (firstUserMessage ?? '').replace(/\s+/g, ' ').trim();
+  const normalized = replaceLinkedNames(firstUserMessage ?? '', name => `@${name}`).replace(/\s+/g, ' ').trim();
   if (!normalized) return DEFAULT_CONVERSATION_TITLE;
 
   let candidate = normalized;

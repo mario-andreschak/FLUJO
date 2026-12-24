@@ -21,6 +21,10 @@ export interface ChatProblem {
 /** A message of this person that does not stand in the pages yet. */
 export interface OwnMessage extends Omit<OutboxEntry, 'state'> {
   state: 'sending' | OutboxEntry['state'];
+  /** The run it was sent into, or null when the agent did nothing then. Missing when only the server knows it. */
+  into?: string | null;
+  /** See `uploadedShare`. */
+  uploaded?: number;
   problem?: ChatProblem;
 }
 
@@ -63,12 +67,39 @@ export interface DraftFile {
   reference?: FileReference;
 }
 
+/** On its way to the server. */
+export interface FileUpload {
+  /** From 0 to 1. */
+  share: number;
+  problem?: ChatProblem;
+  /** It ended without the file on the server: only the person starts it again. */
+  failed?: true;
+}
+
+/** What an `@name` in a text stands for, by the name: the words the AI gets for it. */
+export type Mentions = Readonly<Record<string, string>>;
+
+/** A skill the AI gets with a message. The server knows it by its key. */
+export interface DraftSkill {
+  key: string;
+  name: string;
+}
+
 export interface ChatDraft {
   chat: string;
   text: string;
+  mentions?: Mentions;
   files: readonly DraftFile[];
-  setup?: ChatSetup;
+  skills?: readonly DraftSkill[];
+  /** What the person chose for a new chat. For the rest a new chat begins as the last one did. */
+  setup?: Partial<ChatSetup>;
+  /** Commands that are being tried, as they are sent. Those that did nothing come back into the text. */
+  commands?: readonly string[];
   updatedAt: number;
+}
+
+export function isEmptyDraft({ text, files, skills, setup, commands }: ChatDraft): boolean {
+  return !text && !files.length && !skills?.length && !setup && !commands?.length;
 }
 
 export interface ReadingPlace {
@@ -91,6 +122,8 @@ export interface ChatPageState {
   openedChat?: string;
   matters: ReadonlyMap<string, Matter>;
   drafts: ReadonlyMap<string, ChatDraft>;
+  /** By the id of the file. A file that is there has no entry. */
+  uploads: ReadonlyMap<string, FileUpload>;
   /** Per chat, the parts the person opened. */
   unfolded: ReadonlyMap<string, ReadonlySet<string>>;
   problems: ReadonlyMap<string, ChatProblem>;
@@ -130,16 +163,32 @@ export function mattersOf(state: ChatPageState, chatId: string): Matter[] {
   return [...state.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId);
 }
 
-function standsInTalk(message: OwnMessage): boolean {
-  return message.state === 'delivered' || (message.when === 'now' && message.state !== 'waiting');
+type Outbox = Pick<ChatContent, 'outbox' | 'run'> | undefined;
+
+/**
+ * A message for an agent that works stands above the box until the agent takes it; any other one begins the work and
+ * stands in the talk. What the server says on its way does not count here, so a message never moves back and forth.
+ */
+function standsInTalk({ state, when, into, acceptedAt }: OwnMessage, run: ChatRun | undefined): boolean {
+  if (state === 'delivered' || when === 'after') return state === 'delivered';
+  if (!run) return true;
+  return into === undefined ? acceptedAt <= run.startedAt : into !== run.id;
 }
 
 /** Own messages at the end of the talk, until the server has placed them. */
-export function messagesAtTheEnd(chat: Pick<ChatContent, 'outbox'>): OwnMessage[] {
-  return chat.outbox.filter(standsInTalk);
+export function messagesAtTheEnd(chat: Outbox): OwnMessage[] {
+  return chat?.outbox.filter(message => standsInTalk(message, chat.run)) ?? [];
 }
 
-/** Own messages above the box: they wait until the agent is finished. */
-export function waitingMessages(chat: ChatContent): OwnMessage[] {
-  return chat.outbox.filter(message => !standsInTalk(message));
+/** Own messages above the box: the agent takes them at the next good moment, or when it is finished. */
+export function waitingMessages(chat: Outbox): OwnMessage[] {
+  return chat?.outbox.filter(message => !standsInTalk(message, chat.run)) ?? [];
+}
+
+/** How much of a message's files is on the server, from 0 to 1. Undefined when all are there. */
+export function uploadedShare({ files = [] }: OwnMessage, uploads: ChatPageState['uploads']): number | undefined {
+  if (!files.some(file => uploads.has(file.id))) return undefined;
+  const all = files.reduce((sum, file) => sum + (file.size ?? 0), 0);
+  const arrived = files.reduce((sum, file) => sum + (file.size ?? 0) * (uploads.get(file.id)?.share ?? 1), 0);
+  return all ? arrived / all : 0;
 }
