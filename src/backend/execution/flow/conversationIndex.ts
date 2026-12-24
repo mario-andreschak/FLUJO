@@ -11,7 +11,7 @@ import { CONVERSATION_SUMMARY_VERSION, type ConversationSummary } from '@/shared
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { isConversationDeleted } from './cancellation';
 import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
-import { ConversationLogReadPressureError, withConversationLogReadAdmission } from './conversationLogReadAdmission';
+import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { readConversationNews, type ConversationNews } from './conversationNews';
 import { chatFolderOf, lineOf, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 import type { SharedState } from './types';
@@ -349,7 +349,7 @@ async function compareOnce(index: ConversationIndex): Promise<void> {
     try {
       await readChat(index, id);
     } catch (error) {
-      if (error instanceof ConversationLogReadPressureError || isTransientFileError(error)) allRead = false;
+      if (isTransientFileError(error)) allRead = false;
       log.warn(`Could not read chat ${id} for the chat list.`, error);
     }
   }

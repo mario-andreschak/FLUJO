@@ -9,8 +9,7 @@ import * as v8 from 'node:v8';
 import { withConversationSnapshot, loadItem, loadCollectionItem } from '@/utils/storage/backend';
 import { assertCredentialStoreReady } from '@/utils/encryption/credentialMigrationState';
 import { StorageKey } from '@/shared/types/storage';
-import { getConversationLogReadAdmission, withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
-import { queuedOrDone } from '../helpers/queuedReads';
+import { getConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 const file = () => path.join(mockDirectory, 'db', 'conversations', 'snapshot.json');
 beforeEach(async () => {
   mockDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-snapshot-admission-'));
@@ -27,22 +26,13 @@ it('keeps complete large snapshot messages and admission through consumer adopti
   })).toEqual(state);
   expect(await fs.readFile(file(), 'utf8')).toBe(raw);
 });
-async function whileAnotherReadHoldsTheMemory(read: () => Promise<unknown>, untouched: () => void): Promise<unknown> {
+it('reads a chat also when hardly any memory is left', async () => {
+  await fs.writeFile(file(), '{"kept":true}');
   const heap = v8.getHeapStatistics();
-  jest.mocked(v8.getHeapStatistics).mockReturnValue({ ...heap, heap_size_limit: heap.used_heap_size + 64 * 1024 * 1024 });
-  let release!: () => void;
-  const other = withConversationLogReadAdmission(0, () => new Promise<void>(resolve => { release = resolve; }));
-  const waiting = read();
-  await queuedOrDone(waiting);
-  untouched();
-  release(); await other;
-  return waiting;
-}
-it('waits before descriptor reads or cache consumer when memory is short, and reads once it is alone', async () => {
-  await fs.writeFile(file(), '{"title":"kept"}'); const consume = jest.fn(async value => value); const open = jest.spyOn(fs, 'open');
-  expect(await whileAnotherReadHoldsTheMemory(() => withConversationSnapshot('snapshot', consume), () => {
-    expect(open).not.toHaveBeenCalled(); expect(consume).not.toHaveBeenCalled();
-  })).toEqual({ title: 'kept' });
+  jest.mocked(v8.getHeapStatistics).mockReturnValue({ ...heap, heap_size_limit: heap.used_heap_size });
+  await expect(withConversationSnapshot('snapshot', async state => state)).resolves.toEqual({ kept: true });
+  await expect(loadItem('conversations/snapshot' as StorageKey, undefined)).resolves.toEqual({ kept: true });
+  await expect(loadCollectionItem('conversations', 'snapshot', undefined)).resolves.toEqual({ kept: true });
 });
 it.each(['growth', 'replacement'] as const)('rejects %s between metadata and open before allocating/reading the larger file', async change => {
   await fs.writeFile(file(), '{}'); const open = fs.open.bind(fs); const reads = jest.fn();
@@ -81,11 +71,6 @@ it('preserves missing/empty snapshots and releases on cancellation-like consumer
   await expect(withConversationSnapshot('snapshot', async () => { throw cancelled; })).rejects.toBe(cancelled);
 });
 
-it.each(['item', 'collection'] as const)('guards raw %s conversation reads before materializing', async kind => {
-  await fs.writeFile(file(), '{"title":"kept"}'); const open = jest.spyOn(fs, 'open');
-  const read = () => kind === 'item' ? loadItem('conversations/snapshot' as StorageKey, undefined) : loadCollectionItem('conversations', 'snapshot', undefined);
-  expect(await whileAnotherReadHoldsTheMemory(read, () => expect(open).not.toHaveBeenCalled())).toEqual({ title: 'kept' });
-});
 it.each([null, false, 0, ''])('preserves valid primitive JSON %p through both raw wrappers', async value => {
   await fs.writeFile(file(), JSON.stringify(value));
   expect(await loadItem('conversations/snapshot' as StorageKey, 'fallback')).toEqual(value);

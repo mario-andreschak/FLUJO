@@ -7,7 +7,7 @@ import { GetTaskRequestSchema, GetTaskPayloadRequestSchema } from '@modelcontext
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ info: jest.fn(), warn: jest.fn() }) }));
 jest.mock('@/backend/services/mcp/remoteTaskStore', () => ({
-  acquirePollSlot: jest.fn(), createRemoteTaskRecord: jest.fn(), getMcpRemoteTaskSettings: jest.fn(), patchRemoteTaskRecord: jest.fn(),
+  createRemoteTaskRecord: jest.fn(), getMcpRemoteTaskSettings: jest.fn(), patchRemoteTaskRecord: jest.fn(),
 }));
 jest.mock('@/backend/services/mcp/tasksProtocol', () => ({ cancelRemoteTask: jest.fn(), fetchTaskPayload: jest.fn(), fetchTaskStatus: jest.fn(), getTaskNegotiation: jest.fn(() => ({ generation: '2026-07-28' })), updateRemoteTask: jest.fn(async (client, taskId, responses, options) => {
   const session = jest.requireMock('@/backend/services/mcp/tasksExtensionSession').getTasksExtensionSession(client);
@@ -18,12 +18,11 @@ jest.mock('@/backend/services/mcp/taskInputRegistry', () => ({ clearTaskInputSta
 jest.mock('@/backend/services/mcp/tasksExtensionSession', () => ({ getTasksExtensionSession: jest.fn(), handleTasksInputRequest: jest.fn(), wasModernTasksExtensionClient: () => false, taskToolOutputValidator: jest.requireActual('@/backend/services/mcp/tasksExtensionSession').taskToolOutputValidator }));
 
 import { runRemoteTaskLifecycle } from '@/backend/services/mcp/clientTasks';
-import { acquirePollSlot, createRemoteTaskRecord, getMcpRemoteTaskSettings, patchRemoteTaskRecord } from '@/backend/services/mcp/remoteTaskStore';
+import { createRemoteTaskRecord, getMcpRemoteTaskSettings, patchRemoteTaskRecord } from '@/backend/services/mcp/remoteTaskStore';
 import { cancelRemoteTask, fetchTaskPayload, fetchTaskStatus } from '@/backend/services/mcp/tasksProtocol';
 import { getElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { getTasksExtensionSession, handleTasksInputRequest } from '@/backend/services/mcp/tasksExtensionSession';
 
-const release = jest.fn();
 const updateTask = jest.fn();
 const transport = {};
 const client = { transport, listTools: jest.fn() } as unknown as Client;
@@ -44,7 +43,6 @@ beforeEach(() => {
   jest.clearAllMocks(); jest.useFakeTimers();
   Object.assign(client, { transport });
   jest.mocked(client.listTools).mockResolvedValue({ tools: [{ name: 'task-tool', inputSchema: { type: 'object' } }] });
-  jest.mocked(acquirePollSlot).mockResolvedValue({ release });
   jest.mocked(getMcpRemoteTaskSettings).mockResolvedValue({ minPollIntervalMs: 1, maxPollIntervalMs: 100,
     defaultPollIntervalMs: 10, fallbackTtlMs: 10_000, inputRequiredTimeoutMs: 200,
     maxTransientPollFailures: 2 } as never);
@@ -65,7 +63,6 @@ test('modern terminal results use inline tasks/get payload; legacy terminal resu
   expect(jest.mocked(fetchTaskPayload).mock.calls.every(([, , options]) => options?.generation === '2026-07-28')).toBe(true);
   expect(await run({ taskId: 'legacy-task', status: 'completed' })).toMatchObject({ success: true, data: result });
   expect(fetchTaskPayload).toHaveBeenCalledTimes(2);
-  expect(release).toHaveBeenCalledTimes(2);
 });
 
 test('a modern already-terminal creation fetches detailed status once without legacy tasks/result', async () => {
@@ -86,7 +83,23 @@ test('polling persists ownership before wire follow-up and delivers the modern r
   const pending = run(); await advance();
   expect(await pending).toMatchObject({ success: true, data: result });
   expect(jest.mocked(createRemoteTaskRecord).mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(fetchTaskStatus).mock.invocationCallOrder[0]);
-  expect(jest.mocked(fetchTaskPayload).mock.calls.every(([, , options]) => options?.generation === '2026-07-28')).toBe(true); expect(release).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(fetchTaskPayload).mock.calls.every(([, , options]) => options?.generation === '2026-07-28')).toBe(true);
+});
+
+test('any number of tasks of one app finish; only their status questions take turns', async () => {
+  let atOnce = 0; let most = 0;
+  jest.mocked(fetchTaskStatus).mockImplementation(async (_client, taskId) => {
+    most = Math.max(most, ++atOnce);
+    let answer!: () => void; const answered = new Promise<void>(resolve => { answer = resolve; });
+    setTimeout(answer, 5); await answered;
+    atOnce--;
+    return { ok: true, task: { ...baseTask, taskId, status: 'completed', result } };
+  });
+  const pending = Array.from({ length: 100 }, (_, index) => run({ ...baseTask, taskId: `remote-${index}` }));
+  await advance(1_000);
+  expect((await Promise.all(pending)).every(outcome => outcome.success)).toBe(true);
+  expect(most).toBe(4);
+  expect(cancelRemoteTask).not.toHaveBeenCalled();
 });
 
 test('attended embedded input is answered and updated once across repeated snapshots, with no payload persistence', async () => {
@@ -113,7 +126,7 @@ test.each(['unattended', 'missing', 'different-conversation'])('input fails clos
     getUnattended: () => context === 'unattended' });
   expect(await run(inputTask)).toMatchObject({ success: false, errorType: 'task-input-required-unattended' });
   expect(handleTasksInputRequest).not.toHaveBeenCalled(); expect(updateTask).not.toHaveBeenCalled();
-  expect(cancelRemoteTask).toHaveBeenCalledTimes(1); expect(release).toHaveBeenCalledTimes(1);
+  expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
 });
 
 test('abort interrupts a sleeping poll immediately and cancels only once', async () => {
@@ -121,7 +134,7 @@ test('abort interrupts a sleeping poll immediately and cancels only once', async
   const pending = run(baseTask, { signal: controller.signal });
   await advance(0); controller.abort(); await advance(0);
   expect(await pending).toMatchObject({ errorType: 'cancelled' });
-  expect(fetchTaskStatus).not.toHaveBeenCalled(); expect(cancelRemoteTask).toHaveBeenCalledTimes(1); expect(release).toHaveBeenCalledTimes(1);
+  expect(fetchTaskStatus).not.toHaveBeenCalled(); expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
 });
 
 test('abort interrupts the actual in-flight status request instead of waiting for its timeout', async () => {
@@ -134,7 +147,7 @@ test('abort interrupts the actual in-flight status request instead of waiting fo
   await advance(11); expect(requestSignal?.aborted).toBe(false);
   controller.abort(); await advance(0);
   expect(await pending).toMatchObject({ errorType: 'cancelled' }); expect(requestSignal?.aborted).toBe(true);
-  expect(cancelRemoteTask).toHaveBeenCalledTimes(1); expect(release).toHaveBeenCalledTimes(1);
+  expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
 });
 
 test('caller deadline aborts an in-flight request and returns timeout with a single cooperative cancel', async () => {
@@ -143,13 +156,13 @@ test('caller deadline aborts an in-flight request and returns timeout with a sin
   }));
   const pending = run(baseTask, { timeoutMs: 30 }); await advance(31);
   expect(await pending).toMatchObject({ errorType: 'timeout', statusCode: 408 });
-  expect(cancelRemoteTask).toHaveBeenCalledTimes(1); expect(release).toHaveBeenCalledTimes(1);
+  expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
 });
 
-test('failed durable creation prevents polling and releases the acquired slot', async () => {
+test('failed durable creation prevents polling', async () => {
   jest.mocked(createRemoteTaskRecord).mockResolvedValue(null);
   expect(await run()).toMatchObject({ errorType: 'task-persistence-error' });
-  expect(fetchTaskStatus).not.toHaveBeenCalled(); expect(cancelRemoteTask).toHaveBeenCalledTimes(1); expect(release).toHaveBeenCalledTimes(1);
+  expect(fetchTaskStatus).not.toHaveBeenCalled(); expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
 });
 
 test('replacement transport receives no cancellation intended for the old task session', async () => {
@@ -167,7 +180,7 @@ test('embedded input has a bounded deadline and cannot send an answer after that
   const pending = run(inputTask); await advance(201);
   expect(await pending).toMatchObject({ errorType: 'task-input-timeout' });
   expect(requestSignal?.aborted).toBe(true); expect(updateTask).not.toHaveBeenCalled();
-  expect(cancelRemoteTask).toHaveBeenCalledTimes(1); expect(release).toHaveBeenCalledTimes(1);
+  expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
 });
 
 test('an attended conversation replacement while awaiting input cannot update the remote task', async () => {
@@ -179,10 +192,10 @@ test('an attended conversation replacement while awaiting input cannot update th
   expect(updateTask).not.toHaveBeenCalled(); expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
 });
 
-test('unexpected durable persistence exceptions also release admission and prevent unrecorded polling', async () => {
+test('unexpected durable persistence exceptions also prevent unrecorded polling', async () => {
   jest.mocked(createRemoteTaskRecord).mockRejectedValue(new Error('Synthetic storage failure'));
   expect(await run()).toMatchObject({ errorType: 'task-persistence-error' });
-  expect(fetchTaskStatus).not.toHaveBeenCalled(); expect(release).toHaveBeenCalledTimes(1);
+  expect(fetchTaskStatus).not.toHaveBeenCalled();
 });
 
 test('modern session retirement aborts a sleeping poll immediately and preserves a recoverable nonterminal record', async () => {
@@ -192,7 +205,6 @@ test('modern session retirement aborts a sleeping poll immediately and preserves
   expect(await pending).toMatchObject({ errorType: 'task-transport-error' });
   expect(fetchTaskStatus).not.toHaveBeenCalled(); expect(cancelRemoteTask).not.toHaveBeenCalled();
   expect(jest.mocked(patchRemoteTaskRecord).mock.calls.some(([, patch]) => patch.status === 'failed' || patch.status === 'cancelled')).toBe(false);
-  expect(release).toHaveBeenCalledTimes(1);
 });
 
 test('a newer run for the same conversation cannot consume input belonging to the captured originating run', async () => {
@@ -238,7 +250,7 @@ test('legacy poll sleep is abort-aware and preserves the once-only cancellation 
   const pending = run({ taskId: 'legacy-pending', status: 'working', ttl: null, pollInterval: 100 }, { signal: controller.signal });
   await advance(0); controller.abort(); await advance(0);
   expect(await pending).toMatchObject({ errorType: 'cancelled' });
-  expect(fetchTaskStatus).not.toHaveBeenCalled(); expect(cancelRemoteTask).toHaveBeenCalledTimes(1); expect(release).toHaveBeenCalledTimes(1);
+  expect(fetchTaskStatus).not.toHaveBeenCalled(); expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
 });
 
 test('a completed tool-level error preserves ordinary RPC success and the original isError/content payload', async () => {

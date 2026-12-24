@@ -43,7 +43,7 @@ jest.mock('@/backend/services/snapshot/ShadowRepoService', () => ({
   snapshotsEnabled: jest.fn(async () => true),
 }));
 
-import { ConversationLogReadPressureError, getConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { getConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { GET, POST } from '@/app/v1/chat/conversations/[conversationId]/revert/route';
 
@@ -296,25 +296,24 @@ describe('restore history admission', () => {
     expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 });
   });
 
-  it.each([429, 503] as const)('refuses restore under pressure (%s) without changing chat or files', async status => {
+  it('changes neither chat nor files when the history cannot be read', async () => {
     const state = await loadConversationStateMock();
     const before = JSON.stringify(state);
-    readConversationLogMock.mockRejectedValueOnce(new ConversationLogReadPressureError(status === 429 ? 'CONVERSATION_LOG_READ_BUSY' : 'CONVERSATION_LOG_READ_MEMORY', status));
-    const response = await restore({ messageId: 'm1', previewId: 'unused', mode: 'chat-and-files' });
-    expect(response.status).toBe(status);
+    readConversationLogMock.mockRejectedValueOnce(new Error('disk trouble'));
+    await expect(restore({ messageId: 'm1', previewId: 'unused', mode: 'chat-and-files' })).rejects.toThrow('disk trouble');
     expect(JSON.stringify(state)).toBe(before);
     expect(diffMock).not.toHaveBeenCalled(); expect(revertMock).not.toHaveBeenCalled();
     expect(appendAsOneMock).not.toHaveBeenCalled(); expect(persistConversationState).not.toHaveBeenCalled();
     expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 });
   });
 
-  it('holds undo admission through restored message append and rejects pressure before file undo', async () => {
+  it('holds undo admission through restored message append and undoes no file when the history cannot be read', async () => {
     const state = await loadConversationStateMock();
     state.messages = [];
     state.revertOperations = { op: { mode: 'chat-and-files', root: ROOT, snapshotId: 'undo', paths: ['file.ts'], chatHeadMessageIds: [], chatTailMessageIds: ['m1'] } };
     projectMessagesMock.mockReturnValue([]);
-    readConversationLogMock.mockRejectedValueOnce(new ConversationLogReadPressureError('CONVERSATION_LOG_READ_MEMORY', 503));
-    expect((await restore({ action: 'undo', operationId: 'op' })).status).toBe(503);
+    readConversationLogMock.mockRejectedValueOnce(new Error('disk trouble'));
+    await expect(restore({ action: 'undo', operationId: 'op' })).rejects.toThrow('disk trouble');
     expect(revertMock).not.toHaveBeenCalled(); expect(appendAsOneMock).not.toHaveBeenCalled();
     expect(state.revertOperations.op.undoneAt).toBeUndefined();
     readConversationLogMock.mockResolvedValueOnce([message('m1', 'user')]);

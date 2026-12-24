@@ -9,7 +9,7 @@ import { withConversationExecutionLock } from './conversationExecutionLock';
 import { loadConversationFileMetadata, type ConversationMetadata } from './conversationFiles';
 import { openConversationIndex } from './conversationIndex';
 import { helpersBelow } from './conversationList';
-import { CONVERSATION_LOG_READ_CONCURRENCY, ConversationLogReadPressureError } from './conversationLogReadAdmission';
+import { CONVERSATION_LOG_READ_CONCURRENCY } from './conversationLogReadAdmission';
 import { moveConversationToTrash } from './conversationTrash';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { stopConversationRun } from './stopConversationRun';
@@ -115,7 +115,7 @@ export async function deleteConversations(
         result.deleted.add(id);
       });
     } catch (error) {
-      if (!(error instanceof ConversationLogReadPressureError)) log.error(`Could not delete chat ${id}.`, error);
+      log.error(`Could not delete chat ${id}.`, error);
       result.kept.set(id, { reason: 'The chat could not be deleted.', error });
     } finally {
       if (!result.deleted.has(id)) unmarkConversationDeleted(id);

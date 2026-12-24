@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { estimateWireInputTokens } from '@/backend/execution/flow/handlers/wireTokenEstimate';
 import { createLogger } from '@/utils/logger';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
@@ -129,7 +128,6 @@ export async function handleMessagesRequest(request: NextRequest, ingress: ChatI
     return await toMessagesReply(chat, translated);
   } catch (error) {
     await externalTurn?.release();
-    if (error instanceof ConversationLogReadPressureError) throw error;
     if (error instanceof MessagesRequestError) return messagesErrorResponse(error.status, error.message);
     if (isChatIngressError(error)) {
       const busy = error.status === 429 || error.status === 503;

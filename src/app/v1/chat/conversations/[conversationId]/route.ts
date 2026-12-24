@@ -1,4 +1,3 @@
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -80,7 +79,6 @@ async function GET_handler(
     try {
       chat = await readConversationPage(conversationId, messageLimit === undefined ? undefined : { limit: messageLimit });
     } catch (storageError) {
-      if (storageError instanceof ConversationLogReadPressureError) throw storageError;
       log.warn(`Error loading conversation state from storage`, { requestId, conversationId, error: storageError });
       // Continue, maybe it's just not created yet or error is transient
     }
@@ -199,7 +197,6 @@ async function GET_handler(
 
   } catch (error) {
 
-    if (error instanceof ConversationLogReadPressureError) throw error;
     // Use variable for logging
     log.error('Error retrieving conversation state', {
       requestId,
@@ -237,7 +234,6 @@ async function PATCH_handler(
     updateData = jsonBody.value;
     log.debug('Received update data', { requestId, conversationId, updateData: JSON.stringify(updateData) });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.warn('Invalid JSON in PATCH request body', { requestId, conversationId, error });
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
   }
@@ -330,7 +326,6 @@ async function PATCH_handler(
         return NextResponse.json(conversationSummaryOf(conversationId, saved), { status: 200 });
       }
     } catch (error) {
-      if (error instanceof ConversationLogReadPressureError) throw error;
       log.error('Could not save the approval setting during a run', { requestId, conversationId,
         error: error instanceof Error ? { name: error.name, message: error.message } : error });
       return NextResponse.json({ error: 'Internal server error during update' }, { status: 500 });
@@ -509,7 +504,6 @@ async function PATCH_handler(
 
     } catch (error) {
 
-      if (error instanceof ConversationLogReadPressureError) throw error;
       log.error('Error updating conversation state', {
         requestId,
         conversationId,
@@ -578,7 +572,6 @@ async function DELETE_handler(
   const { kept } = await deleteConversations([conversationId], personaNotLocal ? 'never' : 'with-owner-rules', 'only-these');
   const problem = kept.get(conversationId);
   if (!problem) return new Response(null, { status: 204 });
-  if (problem.error instanceof ConversationLogReadPressureError) throw problem.error;
   if (problem.error) return NextResponse.json({ error: 'Failed to delete conversation' }, { status: 500 });
   return personaNotLocal ?? NextResponse.json({ error: problem.reason }, { status: 409 });
 }
