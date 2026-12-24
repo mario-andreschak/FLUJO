@@ -194,7 +194,7 @@ async function processChatCompletionInternal(
   // --- Flow not found → 400 (OpenAI invalid_request) ---
   if (result.flowNotFound) {
     return NextResponse.json({
-      error: { message: `Flow not found: ${result.flowNotFound.name}`, type: 'invalid_request_error', code: 'flow_not_found' },
+      error: { message: result.error?.message ?? `Flow not found: ${result.flowNotFound.name}`, type: 'invalid_request_error', code: 'flow_not_found' },
     }, { status: 400 });
   }
 

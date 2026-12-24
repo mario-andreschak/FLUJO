@@ -107,7 +107,7 @@ export async function updateModel(model: Model): Promise<ModelOperationResponse>
  * Delete a model by ID
  * This adapter delegates to the backend service
  */
-export async function deleteModel(id: string): Promise<ModelServiceResponse> {
+export async function deleteModel(id: string): ReturnType<typeof modelService.deleteModel> {
   log.debug('deleteModel: Delegating to backend service');
   return modelService.deleteModel(id);
 }

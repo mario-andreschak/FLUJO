@@ -1463,12 +1463,14 @@ export class SchedulerService {
   }
 
   /** Moves an automation to the trash. What runs goes on; what waits keeps its place until the automation is back. */
-  async delete(id: string): Promise<{ success: boolean; error?: string; undoId?: string }> {
+  async delete(id: string, trashParentId?: string): Promise<{ success: boolean; error?: string; undoId?: string }> {
     const undoId = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const current = file.executions.find((execution) => execution.id === id);
       if (!current) return undefined;
-      const deleted = await putInTrash({ kind: 'automation', itemId: id, label: current.name, payload: current });
+      const deleted = await putInTrash({
+        kind: 'automation', itemId: id, label: current.name, payload: current, parentId: trashParentId,
+      });
       try {
         await lock.assertOwned();
         await this.saveFile({

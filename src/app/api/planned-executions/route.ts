@@ -3,6 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { missingTargets } from '@/backend/services/scheduler/missingTargets';
 import { ensureBackendInitialized } from '@/backend/init';
 import { json } from './_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -15,9 +16,10 @@ const log = createLogger('app/api/planned-executions/route');
 /**
  * GET /api/planned-executions
  * List all planned executions with live trigger status and last run.
- * Response: { paused, executions: [{ execution, status, lastRun, needsStarter? }] }
+ * Response: { paused, executions: [{ execution, status, lastRun, needsStarter?, missing? }] }
  * `needsStarter` marks an automation of a team that nobody is recorded for:
- * it still acts for the team's owners until somebody takes it over.
+ * it still acts for the team's owners until somebody takes it over. `missing`
+ * (`agent` or `app`) marks one whose agent or app was deleted.
  */
 async function GET_handler(request: Request) {
   const _lock = await assertUnlocked();
@@ -26,10 +28,15 @@ async function GET_handler(request: Request) {
   try {
     const scheduler = getSchedulerService();
     const markUnattributed = await unattributedAutomationsNeedSomeone();
-    const marked = (entries: Awaited<ReturnType<typeof scheduler.list>>) => markUnattributed
-      ? entries.map(entry => (entry.execution.startedBy || entry.execution.personaRetired || entry.execution.personaArchived
-        ? entry : { ...entry, needsStarter: true }))
-      : entries;
+    const marked = async (entries: Awaited<ReturnType<typeof scheduler.list>>) => {
+      const missing = await missingTargets(entries.map(({ execution }) => execution));
+      return entries.map(entry => ({
+        ...entry,
+        ...(markUnattributed && !entry.execution.startedBy && !entry.execution.personaRetired && !entry.execution.personaArchived
+          ? { needsStarter: true } : {}),
+        ...(missing.has(entry.execution.id) ? { missing: missing.get(entry.execution.id) } : {}),
+      }));
+    };
     // Inspect persisted targets before backend initialization: initialization
     // may reconcile and arm triggers, which is itself a Persona control-plane
     // action. Public callers retain the legacy list but never see or arm
@@ -44,7 +51,7 @@ async function GET_handler(request: Request) {
         const paused = await scheduler.isPaused();
         return json({
           paused,
-          executions: marked(preflight.filter(entry => (
+          executions: await marked(preflight.filter(entry => (
             !isPersonaControlledPlannedExecution(entry.execution)
           ))),
         }, 200);
@@ -57,7 +64,7 @@ async function GET_handler(request: Request) {
       scheduler.isPaused(),
       scheduler.list(),
     ]);
-    return json({ paused, executions: marked(executions) }, 200);
+    return json({ paused, executions: await marked(executions) }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json({ error: 'Internal server error' }, 500);

@@ -66,6 +66,7 @@ import {
   unpinServer,
   type AcquireResult,
 } from "./mcpLeasePool";
+import { serverConfigInUse } from "./retiringServers";
 import { disconnectAllServers, type DisconnectAllResult } from "./disconnectAll";
 import { currentServerName } from "./renamedServers";
 import { observeHostRequests } from "./runtimeActivity";
@@ -489,14 +490,9 @@ export class MCPService {
       return null;
     }
 
-    const config = configs.find((c) => c.name === serverName);
-
-    if (!config) {
-      log.warn(`getServerConfig: Server ${serverName} not found in configs`);
-      return null;
-    }
-
-    return config;
+    const config = serverConfigInUse(configs, serverName);
+    if (!config) log.warn(`getServerConfig: Server ${serverName} not found in configs`);
+    return config ?? null;
   }
 
   /**
@@ -2325,6 +2321,10 @@ export class MCPService {
 
   async deleteServerConfig(serverName: string): Promise<MCPServiceResponse> {
     return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName);
+  }
+
+  restoreServerConfig(deleted: MCPServerConfig): Promise<string> {
+    return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted);
   }
 
   /**
