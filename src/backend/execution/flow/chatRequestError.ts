@@ -1,0 +1,24 @@
+import { fileErrorCode } from '@/utils/transientFileRetry';
+
+/** A request about a chat that cannot be carried out, with the words for the person. */
+export class ChatRequestError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = 'ChatRequestError';
+  }
+}
+
+export const isDiskFull = (error: unknown): boolean => ['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '');
+
+/** Carries out a request about a chat. What went wrong is told so that the page knows whether to ask again. */
+export async function answerChatRequest(work: () => Promise<Response>): Promise<Response> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof ChatRequestError) return Response.json({ error: error.message }, { status: error.status });
+    if (isDiskFull(error)) {
+      return Response.json({ error: 'The disk of the computer FLUJO runs on is full. Nothing was saved.' }, { status: 507 });
+    }
+    throw error;
+  }
+}

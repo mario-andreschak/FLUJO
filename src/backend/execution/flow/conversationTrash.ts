@@ -9,6 +9,8 @@ import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFil
 import { bindToCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { unmarkConversationDeleted } from './cancellation';
+import { forgetOutbox } from './chatOutbox';
+import { inOutboxLane, outboxFile } from './chatOutboxStore';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { CONVERSATION_FILE_FOLDERS } from './conversationFiles';
 import {
@@ -74,6 +76,7 @@ function partsBeside(id: string): Part[] {
     { files: [path.join('chat-projects', `${id}.json`)], queue: task => runInWriteChain(`chat-projects/${id}`, task) },
     { files: [path.join('model-turns', id)], queue: withWorkspaceMutation },
     { files: [path.join('run-resources', id)], queue: task => withRunResourcesOf(id, task) },
+    { files: [outboxFile(id)], queue: task => inOutboxLane(id, async () => { forgetOutbox(id); await task(); }) },
   ];
 }
 
@@ -248,6 +251,7 @@ export async function restoreConversations(
       await refreshConversationInIndex(id, deleted.get(id)!.summary);
     });
   }
+  for (const id of ids) if (!deleted.has(id)) unmarkConversationDeleted(id);
   const chats = await openConversationIndex();
   return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
 }

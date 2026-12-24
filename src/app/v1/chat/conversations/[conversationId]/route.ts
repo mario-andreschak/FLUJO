@@ -1,3 +1,5 @@
+import { tellSetup } from '@/backend/execution/flow/chatSetup';
+import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -491,6 +493,7 @@ async function PATCH_handler(
     if (clearQuickChatCache) {
       FlowExecutor.clearFlowCache(quickChatFlowId(conversationId));
     }
+    if (Object.keys(allowedUpdates).some(field => field !== 'title')) await tellSetup(conversationId);
 
     // 5. Return updated summary (including quick-chat model/overrides when applicable)
     const quickChatModelId = isQuickChatFlowId(updatedState.flowId)
@@ -501,6 +504,7 @@ async function PATCH_handler(
         ...conversationSummaryOf(conversationId, updatedState),
         ...(quickChatModelId ? { quickChatModelId } : {}),
         ...(updatedState.modelOverrides ? { modelOverrides: updatedState.modelOverrides } : {}),
+        at: { list: touchConversationsInIndex([]) },
       },
       { status: 200 },
     );

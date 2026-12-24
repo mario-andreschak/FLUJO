@@ -5,7 +5,9 @@ import { settleMcpRuntimeRetirements } from '@/backend/services/mcp/connection';
 import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
 import { sweepOldRunResources } from '@/backend/services/runResources';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
+import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { startChatDelivery } from '@/backend/execution/flow/chatDelivery';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { reconcileOrphanedTasks, sweepOldSubflowTasks } from '@/backend/services/subflowTasks';
@@ -305,6 +307,7 @@ function armRetentionSweep(): void {
       void sweepRecoveries();
       void sweepEveryWorkspace('run-resource', () => sweepOldRunResources());
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
+      void sweepEveryWorkspace('abandoned upload', () => sweepAbandonedUploads());
     });
     log.info('Armed run-resource retention sweep (hourly)');
   }
@@ -630,6 +633,8 @@ function startSecretDependentServices(): Promise<void> {
       } catch (error) {
         log.error('Failed to start Persona Flow dispatcher:', error);
       }
+
+      void startChatDelivery().catch(error => log.warn('Messages that waited go out when their chat is opened:', error));
 
       // Arm planned-execution triggers AFTER the MCP sweep so a catch-up or
       // early scheduled run doesn't race servers that are still connecting.

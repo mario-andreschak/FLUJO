@@ -1,9 +1,15 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { ConversationMessageNotFoundError, type ConversationMessagePageQuery } from '@/backend/execution/flow/conversationFiles';
-import { readConversationPage } from '@/backend/execution/flow/conversationPage';
+import { sendMessage, sentMessageOf } from '@/backend/execution/flow/chatMessages';
+import { answerChatRequest } from '@/backend/execution/flow/chatRequestError';
+import { messagePageOf, readTalkPage } from '@/backend/execution/flow/chatSnapshot';
+import type { ConversationMessagePageQuery } from '@/backend/execution/flow/conversationFiles';
+import { areConversationIds, openChats } from '@/backend/execution/flow/conversationList';
+import { currentSequence, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
+import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -36,31 +42,55 @@ async function GET_handler(
   const query = pageQuery(request);
   if (!query) return NextResponse.json({ error: 'Invalid message page' }, { status: 400 });
 
-  try {
-    const chat = await readConversationPage(conversationId, query);
-    if (!chat) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-    const { state, live, messages, totalCount, startIndex, endIndex, hasMoreBefore, hasMoreAfter } = chat;
-    if (isPersonaOwnedConversationState(state)) {
-      const notLoopback = assertLocalRequest(request, { strictLoopback: true });
-      if (notLoopback) return notLoopback;
-    }
-    return NextResponse.json({
-      messages: request.nextUrl.searchParams.get('compactToolPayloads') === '1'
-        ? await projectLazyToolPayloads(messages, conversationId)
-        : messages,
-      totalCount,
-      startIndex,
-      endIndex,
-      hasMoreBefore,
-      hasMoreAfter,
-      ...(live && state.openMessage ? { openMessage: state.openMessage } : {}),
-    });
-  } catch (error) {
-    if (error instanceof ConversationMessageNotFoundError) {
-      return NextResponse.json({ error: 'Message not found' }, { status: 404 });
-    }
-    throw error;
+  await warmConversationSequence(conversationId);
+  const seq = currentSequence(conversationId);
+  const chat = await readTalkPage(conversationId, query);
+  if (!chat) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  const { state, live, messages, totalCount, startIndex, endIndex, hasMoreBefore, hasMoreAfter } = chat;
+  if (isPersonaOwnedConversationState(state)) {
+    const notLoopback = assertLocalRequest(request, { strictLoopback: true });
+    if (notLoopback) return notLoopback;
   }
+  return NextResponse.json({
+    ...messagePageOf(chat),
+    ...(request.nextUrl.searchParams.get('compactToolPayloads') === '1'
+      ? { messages: await projectLazyToolPayloads(messages, conversationId) } : {}),
+    seq,
+    totalCount,
+    startIndex,
+    endIndex,
+    hasMoreBefore,
+    hasMoreAfter,
+    ...(live && state.openMessage ? { openMessage: state.openMessage } : {}),
+  });
+}
+
+/**
+ * Sends a message. It is safe when this answers, and it goes to the agent when its turn has come. The page makes the
+ * id of the message, so the same request can be made again until it is answered.
+ */
+async function POST_handler(
+  request: NextRequest,
+  { params }: { params: Promise<{ conversationId: string }> },
+) {
+  const locked = await assertUnlocked({ openai: true });
+  if (locked) return locked;
+  const notLocal = assertLocalRequest(request);
+  if (notLocal) return notLocal;
+  const personas = assertLocalRequest(request, { strictLoopback: true }) === null;
+  const { conversationId } = await params;
+  if (!areConversationIds([conversationId])) return NextResponse.json({ error: 'Invalid conversationId' }, { status: 400 });
+  const json = await readJsonBody(request);
+  if (!json.ok) return json.response;
+  return answerChatRequest(async () => {
+    const message = sentMessageOf(json.value);
+    if ((await openChats(personas)).isHidden(conversationId) || (message.setup?.answerer.kind === 'memory' && !personas)) {
+      return NextResponse.json({ error: 'There is no such chat.' }, { status: 404 });
+    }
+    return NextResponse.json(
+      await sendMessage(conversationId, message, currentAccountPrincipal()?.userId), { status: 202 });
+  });
 }
 
 export const GET = withWorkspaceRoute(GET_handler);
+export const POST = withWorkspaceRoute(POST_handler);

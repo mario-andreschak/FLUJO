@@ -13,6 +13,7 @@ import {
 } from '@/shared/types/chatPage';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
+import { chatRunOf } from './chatWork';
 import { conversationActivity, openConversationIndex } from './conversationIndex';
 import { loadConversationMarks, newestMarks, type PersonMarks } from './conversationMarks';
 import { getConversationStates } from './conversationStateRegistry';
@@ -191,6 +192,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
     const parent = chat.parentConversationId && chats.get(chat.parentConversationId) ? chat.parentConversationId : undefined;
     const activity = chat.status === 'running' ? conversationActivity(id) : undefined;
     const mark = marks.marks[id];
+    const run = chatRunOf(id);
     return {
       id,
       title: chat.title,
@@ -199,6 +201,7 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       updatedAt: chat.updatedAt,
       lastUserMessageAt: chat.lastUserMessageAt,
       ...(chat.status ? { status: stopped ? 'completed' : chat.status } : {}),
+      ...(run ? { run: run.id } : {}),
       ...(chat.recovery ? {
         recovery: underWay || !['running', 'paused', 'retryable_failure'].includes(chat.recovery.classification)
           ? chat.recovery : { ...chat.recovery, classification: 'interrupted' as const },

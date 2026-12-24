@@ -135,6 +135,11 @@ export function noteChatEvents(state: object, events: Iterable<ChatEvent>): void
   for (const event of events) logged.accept(event);
 }
 
+/** One message of the talk by its id. */
+export function shownMessage(state: { messages?: FlujoChatMessage[] }, id: string): FlujoChatMessage | undefined {
+  return chatHistory(state).logged.get(id) ?? state.messages?.find(message => message.id === id);
+}
+
 /** Notes the events of a rewrite. The answer takes exactly these back again. */
 export function noteChatRewrite(state: object, events: Iterable<ChatEvent>): () => void {
   const { logged } = chatHistory(state);
