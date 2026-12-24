@@ -1,0 +1,695 @@
+// What the programs of a command line do, as far as it matters to a person: what they change or delete, and what leaves
+// this computer. A program that is not listed here is one nobody can judge.
+import type { AskReason } from '@/shared/types/approval';
+import { readShellLine, type PlainCommand, type ShellGrammar, type Word } from './shellLine';
+
+export type Effect =
+  | { kind: 'delete' | 'change' | 'read'; path: Word }
+  | { kind: 'goTo'; path: Word }
+  /** What comes now runs also when the commands before it failed: a change of folder among them may not have happened. */
+  | { kind: 'goesOn' }
+  | { kind: 'open' | 'close' }
+  /** Runs a file, or what a folder holds: the project's own as long as it lies in the project. */
+  | { kind: 'runs'; path: Word }
+  /** Runs a program of the project when it is installed there, and one from the internet when it is not. */
+  | { kind: 'runsPackage'; name: string }
+  /** Sends something to a program on this computer: FLUJO itself, or one the project started. */
+  | { kind: 'tellsLocal'; port: string }
+  /** Fetches something from the internet. What nobody can read after that may be exactly this. */
+  | { kind: 'downloads' }
+  /** `isNamed`: the program and its subcommand say everything there is to say, so they can be allowed for good. */
+  | { kind: 'asks'; reason: AskReason; about?: string; isNamed?: boolean };
+
+interface Call {
+  program: string;
+  args: Word[];
+  grammar: ShellGrammar;
+  fed?: PlainCommand['fed'];
+  /** Whether the line sets a variable with it: `export NODE_ENV=test`. */
+  isSetting?: boolean;
+}
+
+type Rule = (call: Call) => Effect[];
+
+const asks = (reason: AskReason, about?: string): Effect => ({ kind: 'asks', reason, ...(about ? { about } : {}) });
+const isOption = (word: Word) => word !== undefined && /^-./.test(word);
+const setOf = (names: string) => new Set(names.split(' '));
+
+/** Many programs take `--outp` for `--output`. */
+const isNamed = (word: string, name: string) => word === name || (name.startsWith('--') && word.length > 4 && name.startsWith(word));
+
+/** The words that are no options, without the values of the options in `valued`. */
+function operands(args: Word[], valued = ''): Word[] {
+  const withValue = setOf(valued);
+  const found: Word[] = [];
+  for (let index = 0; index < args.length; index++) {
+    const word = args[index];
+    if (word === '--') return [...found, ...args.slice(index + 1)];
+    if (word !== undefined && withValue.has(word)) index++;
+    else if (!isOption(word)) found.push(word);
+  }
+  return found;
+}
+
+/** The values of an option, written as `--name value`, `--name=value`, `-nvalue` or `-Name:value`. */
+function valuesOf(args: Word[], names: string): Word[] {
+  const wanted = names.split(' ');
+  return args.flatMap((word, index) => {
+    if (word === undefined) return [];
+    const [, name, value] = /^(-[^=:]*)[=:](.*)$/.exec(word) ?? [];
+    if (name && wanted.some((candidate) => isNamed(name, candidate))) return [value];
+    if (wanted.some((candidate) => isNamed(word, candidate))) return index + 1 < args.length ? [args[index + 1]] : [];
+    const short = wanted.find((candidate) => /^-[a-zA-Z]$/.test(candidate) && word.startsWith(candidate) && word.length > 2);
+    return short ? [word.slice(2)] : [];
+  });
+}
+
+/** Every word that could be a path, also behind an option nobody listed. */
+const everyValue = (args: Word[], valued = ''): Word[] =>
+  [...operands(args, valued), ...args.flatMap((word) => /^-[^=:]*[=:](.+)$/.exec(word ?? '')?.[1] ?? [])];
+
+const hasOption = (args: Word[], names: string) => {
+  const wanted = names.split(' ');
+  return args.some((word) => word?.startsWith('-') && wanted.some((name) => isNamed(word.split('=')[0], name)));
+};
+/** One-letter options may stand together: `-rf`. */
+const hasLetter = (args: Word[], letter: string) => args.some((word) => word !== undefined && /^-[a-zA-Z]+$/.test(word) && word.includes(letter));
+
+const HERE: Effect = { kind: 'runs', path: '.' };
+const OUTSIDE = /(^|[\\/])\.\.([\\/]|$)|^(~([\\/]|$)|[\\/]|[a-z]:[\\/])/i;
+/** The folders and files outside this one that a program is pointed at. */
+const pointsAt = ({ args, grammar }: Pick<Call, 'args' | 'grammar'>): Effect[] => args.flatMap((word): Effect[] => {
+  if (word === undefined) return [{ kind: 'runs', path: undefined }];
+  const value = /^(?:-[^=:]*[=:]|\w+=|-o)(.+)$/.exec(word)?.[1] ?? word;
+  const isSwitch = grammar !== 'posix' && /^\/\w+(:|$)/.test(value);
+  return !isSwitch && OUTSIDE.test(value) ? [{ kind: 'runs', path: value }] : [];
+});
+
+const change = (paths: Word[]): Effect[] => paths.map((path) => ({ kind: 'change', path }));
+const remove = (paths: Word[]): Effect[] => paths.map((path) => ({ kind: 'delete', path }));
+const read = (paths: Word[]): Effect[] => paths.map((path) => ({ kind: 'read', path }));
+
+/** What nobody can read before it runs. */
+const runsUnknown = ({ program }: Pick<Call, 'program'>): Effect => asks('unclear', program);
+
+const reads: Rule = ({ args }) => read(args.filter((word) => !isOption(word)));
+const nothing: Rule = () => [];
+const cannotTell: Rule = (call) => [runsUnknown(call)];
+const always = (reason: AskReason): Rule => ({ program, args }) => [asks(reason, [program, operands(args)[0]].filter(Boolean).join(' '))];
+const changesAll: Rule = ({ args }) => change(everyValue(args));
+
+const removesAll: Rule = (call) => {
+  const paths = call.grammar === 'cmd' ? call.args.filter((word) => !word?.startsWith('/')) : everyValue(call.args, '-Include -Exclude -Filter -ErrorAction -EA');
+  return paths.length === 0 && call.fed ? [runsUnknown(call)] : remove(paths);
+};
+
+const COPY_OPTIONS = setOf('-Path -LiteralPath -Destination -Recurse -Force -Include -Exclude -Filter -Container -PassThru -ErrorAction -EA -t --target-directory');
+
+const copies: Rule = (call) => {
+  const isPlain = call.args.every((word) => !isOption(word) || COPY_OPTIONS.has(word!) || (call.grammar === 'posix' && !/^(--t|-[a-zA-Z]+t)/.test(word!)));
+  if (!isPlain) return change([...everyValue(call.args), ...valuesOf(call.args, '-t')]);
+  const target = valuesOf(call.args, '-t --target-directory -Destination');
+  const paths = operands(call.args, '-t --target-directory -Destination -Include -Exclude -Filter -m --mode -S --suffix').filter((word) => call.grammar !== 'cmd' || !word?.startsWith('/'));
+  if (paths.length < 2 && target.length === 0) return call.fed ? [runsUnknown(call)] : read(paths);
+  return target.length > 0 ? [...read(paths), ...change(target)] : [...read(paths.slice(0, -1)), ...change(paths.slice(-1))];
+};
+
+const moves: Rule = (call) => {
+  const paths = [...everyValue(call.args, '-S --suffix').filter((word) => call.grammar !== 'cmd' || !word?.startsWith('/')), ...valuesOf(call.args, '-t')];
+  return call.fed && paths.length === 0 ? [runsUnknown(call)] : [...read(paths), ...change(paths)];
+};
+
+/** A link inside the folder that points out of it would hide what the next command changes. */
+const links: Rule = ({ args }) => operands(args).map((path, index, all) =>
+  ({ kind: 'change', path: index < Math.max(1, all.length - 1) && path !== undefined && /(^|[\\/])\.\.([\\/]|$)/.test(path) ? undefined : path }));
+
+/** Windows PowerShell commands name what they write to; the text they write is no path. */
+const writesNamed = (names: string): Rule => (call) => {
+  const others = '-Value -Encoding -ItemType -Type -InputObject -Width';
+  const isPlain = call.args.every((word) => !isOption(word) || setOf(`${names} ${others} -Force -NoNewline -Append -PassThru -Recurse -NoTypeInformation`).has(word!));
+  const named = valuesOf(call.args, names);
+  const paths = !isPlain ? everyValue(call.args) : named.length > 0 ? named : operands(call.args, others).slice(0, 1);
+  return paths.length > 0 ? change(paths) : [runsUnknown(call)];
+};
+
+const newItem: Rule = (call) => /^(symboliclink|junction|hardlink)$/i.test(valuesOf(call.args, '-ItemType -Type')[0] ?? 'symboliclink') && hasOption(call.args, '-ItemType -Type')
+  ? [...change(valuesOf(call.args, '-Path -Name')), ...links({ ...call, args: [...valuesOf(call.args, '-Target -Value'), '.'] })]
+  : writesNamed('-Path -LiteralPath -Name')(call);
+
+const LOCAL_HOST = /^(localhost|127(\.\d+){3}|\[::1\]|0\.0\.0\.0|.+\.localhost)$/i;
+
+/** The address a word means, when it is one. Programs also take `example.com/x` without `https://`. */
+function addressOf(word: string): URL | undefined {
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(word) ? word : `http://${word}`);
+  } catch {
+    return undefined;
+  }
+}
+
+const RUNS_ELSEWHERE = /\.(sh|bash|zsh|ps1|psm1|bat|cmd|exe|msi|com|scr|vbs|js|mjs|cjs|ts|py|rb|pl|php|jar|dmg|pkg|deb|rpm|appimage|run|bin)$|(^|[\\/])[^.\\/]+$/i;
+
+interface WebOptions {
+  /** Options that only say how the page is fetched or shown, and those of them that take a value. */
+  plain: RegExp;
+  skipped: RegExp;
+  file: RegExp;
+  folder: RegExp;
+  /** Saves under the name the address ends with. */
+  named?: RegExp;
+  address?: RegExp;
+  method?: RegExp;
+  /** Options with a value that sends something. */
+  sent?: RegExp;
+}
+
+const PLAIN_HEADER = /^(accept|content-type|user-agent|cache-control|range|if-[\w-]+)\s*:/i;
+const isReading = (method: Word) => /^(GET|HEAD|OPTIONS)$/i.test(method ?? '');
+
+/** Fetching a page is reading. Everything else a web program does sends something. */
+function web(call: Call, options: WebOptions, isAlwaysNamed = false): Effect[] {
+  const files: Word[] = [];
+  const folders: Word[] = [];
+  const addresses: Word[] = [];
+  let sends = false;
+  let isNamedByAddress = false;
+  const isListed = (word: string) => Object.values(options).some((pattern: RegExp) => pattern.test(word));
+  const left = call.args.flatMap((word) => {
+    const [, name, value] = /^(-[a-zA-Z]*[oOXHP]|--[\w-]+(?==))=?(.+)$/.exec(word ?? '') ?? [];
+    return name && !isListed(word!) ? [name, value] : [word];
+  });
+  while (left.length > 0) {
+    const word = left.shift();
+    if (word === undefined || !isOption(word)) addresses.push(word);
+    else if (options.file.test(word)) files.push(left.shift());
+    else if (options.folder.test(word)) folders.push(left.shift());
+    else if (options.named?.test(word)) isNamedByAddress = true;
+    else if (options.address?.test(word)) addresses.push(left.shift());
+    else if (options.method?.test(word)) sends = !isReading(left.shift()) || sends;
+    else if (/^(-H|--header)$/.test(word)) sends = !PLAIN_HEADER.test(left.shift() ?? '') || sends;
+    else if (options.skipped.test(word)) left.shift();
+    else if (!options.plain.test(word)) {
+      sends = true;
+      if (options.sent?.test(word)) left.shift();
+    }
+  }
+  const effects: Effect[] = change([...files, ...folders]);
+  if (addresses.length === 0) return [...effects, asks('send', call.program)];
+  for (const word of addresses) {
+    const address = word === undefined ? undefined : addressOf(word);
+    if (!address) return [...effects, asks('send', call.program)];
+    const isLocal = LOCAL_HOST.test(address.hostname);
+    const names = isNamedByAddress || (isAlwaysNamed && files.length === 0) ? [address.pathname.split('/').at(-1) || 'index.html'] : [];
+    if (sends) effects.push(isLocal ? { kind: 'tellsLocal', port: address.port } : asks('send', address.host));
+    if (!isLocal) effects.push({ kind: 'downloads' }, ...[...files, ...names].flatMap((file) => file && file !== '-' && RUNS_ELSEWHERE.test(file) ? [asks('download', file)] : []));
+  }
+  return effects;
+}
+
+const CURL: WebOptions = {
+  plain: /^(-[sSLfIivk#46gN]+|--(silent|show-error|location|fail|fail-with-body|head|include|insecure|verbose|compressed|http1\.1|http2|no-progress-meter|progress-bar|globoff|no-buffer|ipv4|ipv6|create-dirs|retry-all-errors|version|help))$/,
+  skipped: /^(-[sSLfk]*[mAwer]|--(max-time|connect-timeout|retry|retry-delay|retry-max-time|user-agent|write-out|referer|range|max-redirs))$/,
+  file: /^(-[sSLfk]*o|--output)$/,
+  folder: /^--output-dir$/,
+  named: /^(-[sSLfk]*O|--remote-name)$/,
+  address: /^--url$/,
+  method: /^(-X|--request)$/,
+  sent: /^(-[sSLfk]*[dFTub]|--(data[\w-]*|form|form-string|json|upload-file|user|cookie))$/,
+};
+const WGET: WebOptions = {
+  plain: /^(-[qvcNrmkpSxEHKL46]+|-n[vcdHp]|--(quiet|verbose|no-verbose|continue|timestamping|recursive|mirror|convert-links|page-requisites|no-parent|no-clobber|no-check-certificate|show-progress|spider|server-response|version|help))$/,
+  skipped: /^(-[TtUwARlDX]|--(timeout|connect-timeout|read-timeout|tries|user-agent|wait|accept|reject|level|domains|progress))$/,
+  file: /^(-[qcnv]*[oO]|--output-document|--output-file)$/,
+  folder: /^(-P|--directory-prefix)$/,
+  method: /^--method$/,
+  sent: /^--(post-data|post-file|body-data|body-file|user|password)$/,
+};
+const WEB_REQUEST: WebOptions = {
+  plain: /^-(usebasicparsing|skipcertificatecheck|passthru|verbose)$/i,
+  skipped: /^-(timeoutsec|useragent|maximumredirection|retryintervalsec|maximumretrycount|erroraction)$/i,
+  file: /^-outfile$/i,
+  folder: /^$/,
+  address: /^-uri$/i,
+  method: /^-method$/i,
+  sent: /^-(body|headers|contenttype|infile|form|credential|token|authentication)$/i,
+};
+
+const RELEASES = /(^|[:_-])(publish|deploy|release|push|upload|ship)([:_-]|$)/i;
+const releases = (program: string, names: Word[]): Effect[] => names.flatMap((name) => name && RELEASES.test(name) ? [asks('publish', `${program} ${name}`)] : []);
+const isVersioned = (name: string) => /.@/.test(name);
+const fileName = (file: string) => file.split(/[\\/]/).at(-1)!;
+
+function runsFile({ program }: Pick<Call, 'program'>, file: Word): Effect[] {
+  return [{ kind: 'runs', path: file }, ...(file ? releases(program, [fileName(file).replace(/\.\w+$/, '')]) : [])];
+}
+
+/** `npx name`: the program of the project, or one from the internet. */
+const runsPackage: Rule = (call) => {
+  const { args, program } = call;
+  if (hasOption(args, '-c --call --shell-mode')) return [runsUnknown(call)];
+  const named = valuesOf(args, '-p --package');
+  const name = named[0] ?? operands(args, '--registry --userconfig')[0];
+  if (name === undefined) return [asks('download', program)];
+  if (isVersioned(name) || hasOption(args, '--registry --userconfig') || named.length > 0) return [asks('download', name)];
+  return [{ kind: 'runsPackage', name }, ...ownProgram(call, name)];
+};
+
+/** A program the project brings along does the same as one of the system. */
+const ownProgram = (call: Call, name: string): Effect[] => Object.hasOwn(listed, name)
+  ? programEffects({ ...call, fed: undefined }, call.args.slice(call.args.indexOf(name))) : [...pointsAt(call), ...releases(call.program, [name])];
+
+/** `uv run x` and `bundle exec x` run any program there is. */
+const runsRest = (words: string, rule: Rule): Rule => (call) => {
+  const [sub] = operands(call.args);
+  if (sub === undefined || !setOf(words).has(sub)) return rule(call);
+  const rest = call.args.slice(call.args.indexOf(sub) + 1);
+  const from = rest.findIndex((word) => !/^--(frozen|locked|no-sync|offline|quiet|)$/.test(word ?? 'x'));
+  if (from < 0) return [];
+  const program = rest[from];
+  return [HERE, ...(program !== undefined && /\.py$/.test(program) ? runsFile(call, program) : programEffects(call, rest.slice(from)))];
+};
+
+const NODE_FREE = setOf('install i ci test t tst run run-script start stop restart ls list la ll outdated view v info show why explain audit fund doctor help pack dedupe prune rebuild root prefix bin search ping update up upgrade uninstall un remove rm unlink version build lint format check install-test it store cache licenses');
+const NODE_PUBLISHES = setOf('publish unpublish deprecate dist-tag access owner team org hook star unstar');
+const NODE_SIGNS_IN = setOf('login adduser logout token profile whoami');
+const NODE_ADDS = setOf('install i add install-test it update up upgrade');
+
+/** npm, pnpm, yarn and bun: what the project brings runs, what comes new from the internet is asked for. */
+const nodePackages: Rule = (call) => {
+  const { program, args } = call;
+  const values = '--prefix -C --dir --cwd -w --workspace --filter -F --loglevel --registry --script-shell --userconfig --otp --tag';
+  if (args.includes(undefined) || hasOption(args, '--script-shell --userconfig --node-options') || (program === 'bun' && hasOption(args, '-e --eval -p --print -r --preload'))) return [runsUnknown(call)];
+  const [sub = program === 'npm' ? 'help' : 'install', ...names] = operands(args, values) as string[];
+  const placed = [HERE, ...pointsAt(call), ...change(valuesOf(args, '--prefix -C --dir --cwd'))];
+  const about = [sub, ...names].join(' ');
+  if (hasOption(args, '-g --global --location') || (program === 'yarn' && sub === 'global')) return [asks('system', `${program} ${about}`)];
+  if (sub === 'workspace' && program === 'yarn') return [HERE, ...nodePackages({ ...call, args: args.slice(args.indexOf(names[0]) + 1) })];
+  if (sub === 'workspaces' || sub === 'recursive') return [runsUnknown(call)];
+  if (NODE_PUBLISHES.has(sub)) return [asks('publish', `${program} ${sub}`)];
+  if (NODE_SIGNS_IN.has(sub)) return [asks('signIn', `${program} ${sub}`)];
+  if (['exec', 'x', 'dlx'].includes(sub)) return [...placed, ...runsPackage({ ...call, args: args.slice(args.indexOf(sub) + 1) })];
+  if (['create', 'init'].includes(sub)) return names.length > 0 ? [asks('download', names[0])] : placed;
+  if (['config', 'set', 'c', 'get'].includes(sub)) return sub === 'get' || ['get', 'list', 'ls'].includes(names[0]) ? [] : [asks('system', `${program} ${sub}`)];
+  if (NODE_ADDS.has(sub) && (names.length > 0 || hasOption(args, '--registry'))) return [asks('download', names.join(' ') || program)];
+  if (['link', 'ln', 'patch', 'env', 'setup', 'self-update'].includes(sub)) return [asks('system', `${program} ${sub}`)];
+  if (program === 'npm' && !NODE_FREE.has(sub)) return [runsUnknown(call)];
+  if (sub === 'cache' && names[0] !== 'ls') return [asks('system', `${program} ${about}`)];
+  if (['run', 'run-script'].includes(sub)) return [...placed, ...releases(`${program} run`, names.slice(0, 1))];
+  return [...placed, ...(program === 'npm' || NODE_FREE.has(sub) ? [] : ownProgram(call, sub))];
+};
+
+const GIT_FREE = setOf('status log diff show branch tag remote fetch pull add commit checkout switch restore reset stash merge rebase cherry-pick revert clean init clone mv rm blame grep ls-files ls-tree ls-remote rev-parse rev-list describe shortlog reflog show-ref show-branch for-each-ref cat-file hash-object merge-base merge-tree name-rev diff-tree diff-index diff-files apply am notes count-objects gc prune fsck archive bundle format-patch range-diff whatchanged worktree sparse-checkout symbolic-ref update-index update-ref write-tree read-tree commit-tree var version help check-ignore check-attr check-ref-format repack pack-refs submodule bisect config stripspace interpret-trailers mktree');
+const GIT_LOOKS = setOf('status log diff show blame grep ls-files ls-tree ls-remote rev-parse rev-list describe shortlog reflog show-ref show-branch for-each-ref cat-file merge-base name-rev diff-tree diff-index diff-files count-objects var version help check-ignore check-attr check-ref-format range-diff whatchanged stripspace');
+const GIT_TALKS = setOf('fetch pull clone ls-remote remote submodule');
+/** Settings of a repository that only say how things look or who writes; others can name a program to run. */
+const GIT_SETTINGS = /^(user\.(name|email)|color\..+|core\.(autocrlf|eol|safecrlf|longpaths|filemode|ignorecase|quotepath|whitespace|abbrev)|(pull|branch\..+)\.(rebase|ff|merge|remote)|init\.defaultbranch|merge\.(conflictstyle|ff)|diff\.(algorithm|renames|colormoved)|(fetch|push)\.(prune|default|autosetupremote)|log\..+|status\..+|rerere\.enabled|commit\.gpgsign|advice\..+)$/i;
+
+const git: Rule = (call) => {
+  const effects: Effect[] = [{ kind: 'open' }];
+  let index = 0;
+  for (; index < call.args.length && call.args[index]?.startsWith('-'); index++) {
+    const option = call.args[index]!;
+    if (option === '-C') effects.push({ kind: 'goTo', path: call.args[++index] });
+    else if (/^--(git-dir|work-tree|namespace)/.test(option)) effects.push(...change([option.includes('=') ? option.slice(option.indexOf('=') + 1) : call.args[++index]]));
+    else if (/^(-c|--config-env|--exec-path=)/.test(option)) return [runsUnknown(call)];
+  }
+  const sub = call.args[index];
+  const args = call.args.slice(index + 1);
+  if (sub === undefined) return index < call.args.length ? [runsUnknown(call)] : [];
+  effects.push(...gitCommand(call, sub, args), { kind: 'close' });
+  return effects;
+};
+
+function gitCommand(call: Call, sub: string, args: Word[]): Effect[] {
+  if (sub === 'push' || sub === 'send-email') return [asks('publish', `git ${sub}`)];
+  if (sub.startsWith('credential')) return [asks('secret', `git ${sub}`)];
+  const names = operands(args, '-b -B -m --message -F -n --reason');
+  const runsProgram = hasOption(args, '--upload-pack --receive-pack --exec --ext-diff --open-files-in-pager --template --config --unsafe-paths')
+    || args.some((word) => /^-O./.test(word ?? '')) || (sub === 'rebase' && args.some((word) => /^-x/.test(word ?? ''))) || (sub === 'clone' && args.some((word) => /^-[a-z]*[cu]/.test(word ?? '')));
+  if (!GIT_FREE.has(sub) || runsProgram || (sub === 'bisect' && names[0] === 'run') || (sub === 'submodule' && names[0] === 'foreach')) return [runsUnknown({ ...call, program: `git ${sub}` })];
+  if (sub === 'config') {
+    if (hasOption(args, '--global --system --file -f')) return hasOption(args, '--get --list -l') ? [] : [asks('system', 'git config')];
+    const name = ['get', 'set', 'list', 'unset'].includes(names[0] ?? '') ? names[1] : names[0];
+    return hasOption(args, '--get --get-all --list -l --unset') || names.length < 2 || names[0] === 'get' || GIT_SETTINGS.test(name ?? '') ? [] : [runsUnknown({ ...call, program: 'git config' })];
+  }
+  if (GIT_TALKS.has(sub) && args.some((word) => word === undefined || /^(ext|fd)::/.test(word))) return [args.includes(undefined) ? asks('send', `git ${sub}`) : runsUnknown({ ...call, program: `git ${sub}` })];
+  const files = [
+    ...(GIT_LOOKS.has(sub) ? read(args) : ['clone', 'init', 'worktree'].includes(sub) ? [] : change(['.'])),
+    ...change(valuesOf(args, '--output -o --output-directory --separate-git-dir')),
+  ];
+  if (sub === 'clone') return [...files, { kind: 'downloads' }, ...change(names.slice(1))];
+  if (sub === 'worktree') return ['add', 'move', 'remove'].includes(names[0] ?? '') ? [...files, ...(names[0] === 'remove' ? remove(names.slice(1)) : change(names.slice(1, 2)))] : files;
+  if (['init', 'mv', 'rm', 'bundle'].includes(sub)) return [...files, ...change(sub === 'bundle' ? names.slice(1, 2) : names)];
+  return files;
+}
+
+interface Subcommands { free: string; publish?: string; download?: string; system?: string; signIn?: string; secret?: string }
+
+const MATTERS_FIRST = ['publish', 'download', 'system', 'signIn', 'secret'] as const;
+
+/** A program whose first words say what it does. What is not listed goes to `otherwise`. */
+const byWords = (lists: Subcommands, otherwise: AskReason = 'unclear', valued = ''): Rule => (call) => {
+  const words = operands(call.args, valued);
+  const [first, second] = words;
+  const about = [call.program, first, second].filter(Boolean).join(' ');
+  if (first === undefined && words.length === 0) return otherwise === 'unclear' || call.args.some((word) => /^(-v|-h|--version|--help)$/.test(word!)) ? pointsAt(call) : [asks(otherwise, call.program)];
+  if (first === undefined) return [runsUnknown(call)];
+  const isListed = (list = '') => list.split(',').some((entry) => entry === first || entry === `${first} ${second}` || entry === `${first} *`);
+  const reason = MATTERS_FIRST.find((candidate) => isListed(lists[candidate]));
+  if (reason) return [asks(reason, about)];
+  if (isListed(lists.free)) return pointsAt(call);
+  return [{ kind: 'asks', reason: otherwise, about, isNamed: true }];
+};
+
+/** A tool that works on the project and runs what the project says. */
+const ofProject = (rule: Rule = projectTool): Rule => (call) => [HERE, ...rule(call)];
+
+function projectTool(call: Call): Effect[] {
+  if (call.args.some((word) => /^--?(e|eval|exec|execute|wrapper)(=|$)/.test(word ?? ''))) return [runsUnknown(call)];
+  return [...pointsAt(call), ...releases(call.program, operands(call.args))];
+}
+
+const PYTHON_MODULES = setOf('pytest unittest venv json.tool http.server compileall mypy black ruff flake8 pylint isort build coverage doctest timeit pyright tox');
+
+const pip: Rule = (call) => {
+  const [sub, ...names] = operands(call.args, '-r --requirement -i --index-url --extra-index-url -t --target -c --constraint');
+  if (sub === undefined) return call.args.length > 0 && call.args.includes(undefined) ? [runsUnknown(call)] : [];
+  if (['list', 'show', 'freeze', 'check', 'help', 'debug', 'index', 'inspect'].includes(sub)) return [];
+  return [asks(sub === 'install' || sub === 'download' ? 'download' : 'system', [call.program, sub, ...names.filter((name) => name !== undefined)].join(' '))];
+};
+
+/** Runs a file: one of the project is the project's own, code in the line itself nobody can judge. */
+const interpreter = (plain: RegExp): Rule => (call) => {
+  const { args } = call;
+  const at = args.findIndex((word) => !isOption(word));
+  const before = at < 0 ? args : args.slice(0, at);
+  if (before.some((word) => !plain.test(word!.replaceAll('_', '-')))) return [runsUnknown(call)];
+  if (at < 0) return before.some((word) => /^(-v|-V|-h|--version|--help|--test)$/.test(word!)) ? [HERE] : [runsUnknown(call)];
+  const script = args[at];
+  if (script !== undefined && /^[a-z]+:\/\//i.test(script)) return [asks('download', script)];
+  return [...runsFile(call, script), ...pointsAt({ ...call, args: args.slice(at + 1).filter((word) => word !== undefined) })];
+};
+
+const node = interpreter(/^(-[vh]|--(test|watch|no-|max-|enable-|disable-|trace-|env-file|experimental-(strip|transform|test|vm|sqlite|websocket|permission)|stack-|expose-|preserve-symlinks|unhandled-rejections|check|version|help|inspect|cpu-prof|heap-prof).*)$/);
+
+const pythonFile = interpreter(/^(-([uBOsSEIvqbVh]+|[WX].*)|--version|--help)$/);
+
+const python: Rule = (call) => {
+  const at = call.args.indexOf('-m');
+  if (at < 0 || !call.args.slice(0, at).every((word) => /^-[uBOsSEIvqb]+$/.test(word ?? ''))) return pythonFile(call);
+  const name = call.args[at + 1];
+  const inner = { ...call, program: name ?? '', args: call.args.slice(at + 2) };
+  return name === 'pip' ? pip(inner) : name && PYTHON_MODULES.has(name) ? [HERE, ...pointsAt(inner)] : [runsUnknown(call)];
+};
+
+const PLAIN_SED = /^(\d+|\$|\/[^/]*\/)?(,(\d+|\$|\/[^/]*\/))?\s*(!?[pdq=]|[sy]([^\w\s\\])(?:\\.|(?!\5).)*\5(?:\\.|(?!\5).)*\5[gIip\d]*)?$/;
+
+const sed: Rule = (call) => {
+  const { args } = call;
+  const scripts = valuesOf(args, '-e --expression');
+  const [first, ...files] = operands(args, '-e --expression -f --file');
+  const all = scripts.length > 0 ? scripts : [first];
+  if (hasOption(args, '-f --file') || args.some((word) => word === undefined || /^-[a-zA-Z]*f/.test(word)) || !all.every((script) => script!.split(';').every((part) => PLAIN_SED.test(part.trim())))) return [runsUnknown(call)];
+  const paths = scripts.length > 0 ? [first, ...files].filter((word) => word !== undefined) : files;
+  return args.some((word) => /^(-[a-zA-Z]*i|--in-place)/.test(word ?? '')) ? change(paths) : read(paths);
+};
+
+const awk: Rule = (call) => {
+  const [script, ...files] = operands(call.args, '-F -v');
+  return script === undefined || call.args.some((word) => isOption(word) && !/^-[Fv]/.test(word!)) || /system|getline|ENVIRON|\||>|@/.test(script) ? [runsUnknown(call)] : read(files);
+};
+
+const find: Rule = (call) => {
+  const { args } = call;
+  if (args.includes(undefined)) return [runsUnknown(call)];
+  const words = args as string[];
+  const firstTest = words.findIndex((word) => /^[-(!]/.test(word) && !/^-[HLPDO]/.test(word));
+  const starts = words.slice(0, firstTest < 0 ? undefined : firstTest).filter((word) => !word.startsWith('-'));
+  const roots = starts.length > 0 ? starts : ['.'];
+  const written = valuesOf(args, '-fprint -fprint0 -fls -fprintf');
+  const effects = [...change(written), ...(words.includes('-delete') ? roots.map((path): Effect => ({ kind: 'delete', path: `${path}/*` })) : [])];
+  for (let at = 0; at < words.length; at++) {
+    if (!/^-(exec|execdir|ok|okdir)$/.test(words[at])) continue;
+    const end = words.findIndex((word, index) => index > at && (word === ';' || word === '+'));
+    if (end < 0 || words.includes('-L') || words.includes('-follow')) return [runsUnknown(call)];
+    const inner = words.slice(at + 1, end);
+    effects.push(...roots.flatMap((root) => programEffects({ ...call, fed: undefined }, inner.map((word) => word === '{}' ? `${root}/*` : word.includes('{}') ? undefined : word))));
+    at = end;
+  }
+  return effects;
+};
+
+const xargs: Rule = (call) => {
+  let index = 0;
+  for (; index < call.args.length && isOption(call.args[index]); index++) {
+    if (/^-[nPILdasEJ]$|^--(max-args|max-procs|replace|delimiter|arg-file)$/.test(call.args[index]!)) index++;
+  }
+  const inner = call.args.slice(index).map((word) => word?.includes('{}') ? undefined : word);
+  return inner.length > 0 ? programEffects({ ...call, fed: undefined }, [...inner, undefined]) : [];
+};
+
+/** Programs that only start another one: `time npm test`. */
+const passesOn = (plain: RegExp, valued = ''): Rule => (call) => {
+  const withValue = setOf(valued);
+  let index = 0;
+  for (; index < call.args.length && isOption(call.args[index]); index++) {
+    if (withValue.has(call.args[index]!)) index++;
+    else if (!plain.test(call.args[index]!)) return [runsUnknown(call)];
+  }
+  return index < call.args.length ? programEffects(call, call.args.slice(index)) : [];
+};
+
+const timeout: Rule = (call) => {
+  if (/^\/t$/i.test(call.args[0] ?? '')) return [];
+  const at = call.args.findIndex((word) => word !== undefined && /^\d/.test(word));
+  return at < 0 ? [runsUnknown(call)] : programEffects(call, call.args.slice(at + 1));
+};
+
+const env: Rule = (call) => {
+  const at = call.args.findIndex((word) => word === undefined || !/^(\w+=|-i$|-u\w)/.test(word));
+  const set = (at < 0 ? call.args : call.args.slice(0, at)).map((word) => word!.split('=')[0]);
+  if (set.some(changesWhatRuns) || isOption(call.args[at])) return [runsUnknown(call)];
+  return at < 0 ? [asks('secret', call.program)] : programEffects(call, call.args.slice(at));
+};
+
+/** Reads the line a shell is given. Without one it runs a file, or what it is fed. */
+const shell = (inner: ShellGrammar): Rule => (call) => {
+  const { args } = call;
+  const line = (words: Word[]): Effect[] => words.length === 0 || words.includes(undefined)
+    ? [runsUnknown(call)] : [{ kind: 'open' }, ...lineEffects(words.join(' '), inner), { kind: 'close' }];
+  const at = args.findIndex((word) => !isOption(word) && !(inner === 'cmd' && /^\/[a-z]/i.test(word ?? '')));
+  const options = at < 0 ? args : args.slice(0, at);
+  const rest = at < 0 ? [] : args.slice(at);
+  if (inner === 'cmd') return options.length > 0 && options.every((word) => /^\/[ckdsq]$/i.test(word!)) ? line(rest) : [runsUnknown(call)];
+  if (inner === 'powershell') {
+    const found = args.findIndex((word) => /^-(f|file)$/i.test(word ?? ''));
+    if (found >= 0) return [...runsFile(call, args[found + 1]), ...pointsAt({ ...call, args: args.slice(0, found) })];
+    const values = /^-(ep|ex|executionpolicy|w|windowstyle)$/i;
+    const from = args.findIndex((word, index) => !values.test(word ?? '') && !values.test(args[index - 1] ?? '') && !/^-(nop|noprofile|nol|nologo|noni|noninteractive|sta|mta)$/i.test(word ?? ''));
+    if (from < 0) return [runsUnknown(call)];
+    return line(/^-c(o(m(m(a(nd?)?)?)?)?)?$/i.test(args[from] ?? '') ? args.slice(from + 1) : isOption(args[from]) ? [undefined] : args.slice(from));
+  }
+  if (options.some((word) => !/^(-[a-zA-Z]+|--(norc|noprofile|posix|login|verbose))$/.test(word!))) return [runsUnknown(call)];
+  if (options.some((word) => /^-[a-zA-Z]*c/.test(word!))) return line(rest.slice(0, 1));
+  return rest.length === 0 || options.some((word) => /^-[a-zA-Z]*[sioO]/.test(word!)) || rest[0]?.startsWith('+')
+    ? [runsUnknown(call)] : [...runsFile(call, rest[0]), ...pointsAt({ ...call, args: rest.slice(1).filter((word) => word !== undefined) })];
+};
+
+const goesTo: Rule = ({ args, grammar, program }) => {
+  const [folder] = args.filter((word) => grammar === 'cmd' ? !/^\/d$/i.test(word ?? '') : !isOption(word) || word === '-');
+  const isBack = folder === '-' || program === 'popd' || program === 'pop-location' || (args.length > 0 && args.includes(undefined));
+  return [{ kind: 'goTo', path: isBack ? undefined : folder ?? (grammar === 'cmd' ? '.' : '~') }];
+};
+
+const archives: Rule = (call) => {
+  const runsProgram = hasOption(call.args, '--to-command --checkpoint-action --use-compress-program --rsh-command --info-script --new-volume-script --absolute-names --unzip-command')
+    || call.args.some((word, index) => word === undefined || /^-TT/.test(word) || (call.program === 'tar' && (index === 0 ? /^-?[a-zA-Z]*[IFP][a-zA-Z]*$/ : /^-[a-zA-Z]*[IFP]/).test(word)));
+  return runsProgram ? [runsUnknown(call)] : change([...everyValue(call.args), ...valuesOf(call.args, '-C -o -d')]);
+};
+
+const listed: Record<string, Rule> = {};
+const define = (names: string, rule: Rule) => { for (const name of names.split(' ')) listed[name] = rule; };
+
+define('cat head tail more ls dir wc cut tr diff cmp comm stat file nl tac rev fold column od hexdump strings md5sum sha1sum sha224sum sha256sum sha384sum sha512sum shasum cksum grep egrep fgrep eza exa', reads);
+define('base64 tree', ({ args }) => [...read(operands(args)), ...change(valuesOf(args, '-o --output'))]);
+define('jq', (call) => call.args.some((word) => word !== undefined && /\$ENV|\benv\b/.test(word)) ? [asks('secret', 'jq')] : reads(call));
+define('bat ag ack', (call) => hasOption(call.args, '--pager') ? [runsUnknown(call)] : reads(call));
+define('less', (call) => call.args.some((word) => /^(\+|--|-(?![RSNFXeiInEM]+$))/.test(word ?? '')) ? [runsUnknown(call)] : reads(call));
+define('gc get-content select-string sls get-childitem gci type findstr fc import-csv get-filehash format-hex', reads);
+define('pwd echo which where whereis whoami id groups uname uptime df du free ps basename dirname realpath readlink seq true false test [ ] sleep wait jobs bg fg disown expr nproc lsof ss netstat tput clear cls exit break continue shift unset : return ver title color pause get-alias tasklist systeminfo lscpu lsblk', nothing);
+define('printf read', ({ program, args }) => args.some((word) => word === undefined ? program === 'read' : changesWhatRuns(word)) ? [asks('unclear', program)] : []);
+define('set export declare typeset local readonly', ({ program, args, isSetting }) => args.includes(undefined) ? [asks('unclear', program)] : (args.length === 0 && !isSetting) || args[0] === '-p' ? [asks('secret', program)] : []);
+define('% foreach foreach-object', (call) => call.args.some((word) => word !== undefined && !isOption(word)) ? [runsUnknown(call)] : []);
+define('? where-object where select select-object sort-object measure measure-object group group-object ft fl format-table format-list format-wide out-string out-host out-null write-host write-output write-error write-warning write-verbose compare compare-object start-sleep tee-host', nothing);
+define('sort', ({ args }) => hasOption(args, '--compress-program') || args.some((word) => /^\/o/i.test(word ?? '')) ? [asks('unclear', 'sort')] : [...read(operands(args)), ...change(valuesOf(args, '-o --output'))]);
+define('uniq', ({ args }) => change(operands(args).slice(1)));
+define('rg', (call) => hasOption(call.args, '--pre --hostname-bin') ? [runsUnknown(call)] : reads(call));
+define('fd fdfind', (call) => hasOption(call.args, '--exec --exec-batch') || hasLetter(call.args, 'x') || hasLetter(call.args, 'X') ? [runsUnknown(call)] : reads(call));
+define('date hostname', ({ program, args }) => operands(args).some((word) => !word?.startsWith('+')) || hasOption(args, '-s --set') ? [asks('system', program)] : []);
+define('ping nslookup dig host traceroute tracert test-netconnection resolve-dnsname', ({ program, args }) => args.includes(undefined) ? [asks('send', program)] : []);
+define('printenv', always('secret'));
+define('env', env);
+define('rm rmdir unlink shred del erase rd ri remove-item trash clear-content clc clear-item', removesAll);
+define('cp copy copy-item cpi xcopy install', copies);
+define('robocopy', (call) => call.args.some((word) => /^\/(mov|(uni)?log|job)/i.test(word ?? '')) ? [runsUnknown(call)] : [...read(call.args.slice(0, 1)), ...change(call.args.slice(1, 2))]);
+define('mv move move-item mi ren rename rename-item rni', moves);
+define('ln mklink', links);
+define('touch mkdir md truncate tee chmod chgrp mkfifo split csplit gzip gunzip bzip2 bunzip2 xz unxz zstd dos2unix unix2dos chown icacls attrib takeown', changesAll);
+define('tar zip unzip 7z 7za', archives);
+define('dd', ({ args }) => args.flatMap((word) => word === undefined ? [asks('unclear', 'dd')] : word.startsWith('of=') ? change([word.slice(3)]) : word.startsWith('if=') ? read([word.slice(3)]) : []));
+define('set-content add-content ac out-file tee-object export-csv epcsv export-clixml', writesNamed('-Path -LiteralPath -FilePath'));
+define('compress-archive expand-archive', ({ args }) => change(everyValue(args, '-Path -LiteralPath -CompressionLevel')));
+define('new-item ni', newItem);
+define('sed', sed);
+define('awk gawk mawk nawk', awk);
+define('find', find);
+define('xargs', xargs);
+define('time nohup builtin exec', passesOn(/^-p$/));
+define('command', (call) => /^-[vV]$/.test(call.args[0] ?? '') ? [] : passesOn(/^-p$/)(call));
+define('setsid stdbuf caffeinate nice ionice', passesOn(/^-([wfcdisu]+|[oien].+|\d+)$/, '-n -c -t'));
+define('timeout gtimeout', timeout);
+define('cd chdir pushd popd set-location sl push-location pop-location', goesTo);
+define('bash sh zsh dash ash ksh', shell('posix'));
+define('pwsh powershell', shell('powershell'));
+define('cmd', shell('cmd'));
+define('source .', (call) => runsFile(call, call.args[0]));
+define('eval', (call) => call.args.includes(undefined) || call.grammar !== 'posix' ? [runsUnknown(call)] : lineEffects(call.args.join(' '), 'posix'));
+define('iex invoke-expression invoke-command icm start-process saps start open xdg-open ii invoke-item start-job osascript wscript cscript mshta rundll32 regsvr32', cannotTell);
+
+define('git', git);
+define('npm pnpm yarn bun', nodePackages);
+define('npx bunx pnpx', runsPackage);
+define('node nodejs', node);
+define('python python3 py', python);
+define('pip pip3', pip);
+define('tsx ts-node ruby php perl lua rscript julia', interpreter(/^(-[vVhwW]|--(version|help|watch|tsconfig.*|project.*))$/));
+define('deno', (call) => ['test', 'fmt', 'lint', 'check', 'task', 'bench', 'doc', 'info'].includes(call.args[0] ?? '') ? projectTool(call)
+  : call.args[0] === 'run' ? interpreter(/^(-A|--(allow|no|deny|unstable|check|watch).*)$/)({ ...call, args: call.args.slice(1) }) : [runsUnknown(call)]);
+define('uv', runsRest('run', ofProject(byWords({ free: 'sync,lock,venv,tree,pip list,pip show,pip freeze,python list,build,version', publish: 'publish', download: 'add,tool *,pip install,pip sync,python install', system: 'self update,cache clean' }))));
+define('uvx pipx', always('download'));
+define('poetry pipenv', runsRest('run', ofProject(byWords({ free: 'install,show,lock,build,check,version,env info,env list,sync,graph', publish: 'publish', download: 'add,update,upgrade', system: 'remove,uninstall,config *,self *,cache *' }))));
+define('cargo', ofProject(byWords({ free: 'build,b,check,c,test,t,run,r,bench,fmt,clippy,doc,clean,tree,metadata,update,fetch,new,init,remove,version,search,vendor,package,nextest', publish: 'publish,yank,owner', download: 'install,add', signIn: 'login,logout' })));
+define('go', ofProject((call) => /@/.test(operands(call.args)[1] ?? '') ? [asks('download', operands(call.args)[1])] : byWords({ free: 'build,test,run,vet,fmt,mod *,list,env,doc,version,generate,clean,tool,work *', download: 'get,install' })(call)));
+define('dotnet', ofProject(byWords({ free: 'build,test,run,restore,clean,publish,pack,new,format,list,sln *,--info,watch', publish: 'nuget push,nuget delete', download: 'add package,tool install,package add', system: 'workload *,tool update,tool uninstall' })));
+define('make gmake cmake ninja', ofProject((call) => {
+  if (call.args.some((word) => /^(--?eval|-E.*)(=|$)|^\w+=.*[\s;&|$`(]/.test(word ?? '') || changesWhatRuns(/^(\w+)=/.exec(word ?? '')?.[1] ?? ''))) return [runsUnknown(call)];
+  return call.args.some((word) => word === 'install' || word === '--install') ? [asks('system', `${call.program} install`)] : [...pointsAt(call), ...releases(call.program, operands(call.args))];
+}));
+define('tsc jest vitest mocha ava eslint prettier biome stylelint vite next nuxt astro webpack rollup esbuild swc turbo nx parcel playwright cypress storybook tailwindcss postcss sass pytest tox nox mypy ruff black flake8 pylint isort coverage pyright rustc rustfmt gcc g++ cc clang clang-format clang-tidy javac java kotlinc swiftc swift rspec rubocop phpunit phpstan shellcheck hadolint markdownlint commitlint lint-staged husky lerna changeset mvn mvnw gradle gradlew just task rake msbuild ant bazel sbt', ofProject());
+define('composer bundle', runsRest('exec', ofProject(byWords({ free: 'install,check,show,list,outdated,validate,dump-autoload,run-script,run,test', download: 'require,update,add', system: 'global *,config *' }))));
+define('gem', byWords({ free: 'list,search,info,build,env', publish: 'push,yank,owner', download: 'install,update', system: 'uninstall', signIn: 'signin' }));
+define('twine', always('publish'));
+
+define('curl', (call) => web(call, CURL));
+define('wget', (call) => web(call, WGET, true));
+define('iwr invoke-webrequest irm invoke-restmethod', (call) => web(call, WEB_REQUEST));
+define('ssh scp sftp ftp rsync nc ncat netcat telnet socat ssh-copy-id http https httpie send-mailmessage start-bitstransfer mail sendmail', always('send'));
+const github = byWords({ free: 'pr view,pr list,pr status,pr diff,pr checks,pr checkout,issue view,issue list,issue status,repo view,repo list,repo clone,run view,run list,run watch,run download,release view,release list,release download,search *,workflow view,workflow list,label list,status,auth status,gist list,gist view,browse', secret: 'auth token', signIn: 'auth login,auth logout,auth refresh,auth setup-git' }, 'publish', '-R --repo');
+define('gh', (call) => call.args[0] === 'api' && !call.args.includes(undefined) && !hasOption(call.args, '-X --method -f --raw-field -F --field --input -H --header') ? [] : github(call));
+define('glab', byWords({ free: 'mr view,mr list,mr diff,issue view,issue list,repo view,ci status,ci view,ci list', signIn: 'auth login' }, 'publish', '-R --repo'));
+define('docker podman', byWords({ free: 'ps,images,logs,inspect,version,info,build,stats,top,port,history,compose ps,compose logs,compose build,compose config,compose images,image ls,container ls,volume ls,network ls,buildx build', publish: 'push,image push,compose push', signIn: 'login,logout', download: 'pull,compose pull,image pull', system: 'rm,rmi,prune,system prune,volume rm,volume prune,network rm,image prune,image rm,container rm,container prune,compose down,compose rm,stop,kill' }, 'unclear', '-f --file --context -H --host -p --project-name'));
+define('kubectl', byWords({ free: 'get,describe,logs,version,explain,top,api-resources,cluster-info,diff', secret: 'get secret,get secrets' }, 'publish', '-n --namespace --context --kubeconfig'));
+define('helm', byWords({ free: 'list,status,history,template,lint,show,search,get,version' }, 'publish'));
+define('terraform tofu pulumi', byWords({ free: 'plan,validate,fmt,show,output,version,providers,graph,preview', secret: 'login' }, 'publish'));
+define('aws gcloud az fly flyctl vercel netlify heroku firebase wrangler railway supabase doctl eb serverless sls cdk sam ansible ansible-playbook surge now', byWords({ free: 'version,--version,help,status,logs,apps list', signIn: 'login,logout,auth login,auth *,configure,sso login' }, 'publish'));
+
+define('sudo su doas runas gsudo apt apt-get aptitude dpkg yum dnf rpm zypper pacman apk port snap flatpak service sc net netsh reg regedit setx shutdown reboot halt poweroff init telinit crontab at schtasks useradd userdel usermod adduser deluser groupadd groupdel passwd chsh visudo mount umount mkfs fdisk parted diskpart format bcdedit iptables nft ufw firewall-cmd sysctl modprobe insmod rmmod defaults spctl csrutil dism sfc powercfg tzutil timedatectl hostnamectl localectl ldconfig update-alternatives launchctl nvm fnm volta corepack rustup pyenv rbenv sdk', always('system'));
+define('kill pkill killall taskkill stop-process spps', always('system'));
+define('set-service start-service stop-service restart-service new-service remove-service restart-computer stop-computer set-executionpolicy install-module install-package install-packageprovider uninstall-module uninstall-package set-itemproperty new-itemproperty remove-itemproperty new-localuser register-scheduledtask unregister-scheduledtask enable-windowsoptionalfeature disable-windowsoptionalfeature', always('system'));
+define('brew', byWords({ free: 'list,info,search,outdated,doctor,config,deps,leaves,--prefix,--version' }, 'system'));
+define('choco winget scoop', byWords({ free: 'list,search,show,info,outdated' }, 'system'));
+define('systemctl', byWords({ free: 'status,list-units,list-unit-files,is-active,is-enabled,show,cat' }, 'system'));
+define('get-credential get-secret cmdkey security secret-tool pass gpg op bw vault', always('secret'));
+
+const RUNS_OTHER_CODE = /^(PATH|PATHEXT|CDPATH|PWD|OLDPWD|IFS|ENV|BASH_ENV|SHELLOPTS|PROMPT_COMMAND|PS4|HOME|USERPROFILE|COMSPEC|EDITOR|VISUAL|PAGER|MANPAGER|LESSOPEN|SHELL|LD_\w+|DYLD_\w+|GIT_\w+|SSH_ASKPASS|NODE_OPTIONS|NODE_PATH|PYTHON\w+|PERL\w+|RUBY\w+|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS|NPM_CONFIG_\w+|PSModulePath)$/i;
+/** Whether a variable of this name decides which program or code runs. */
+export const changesWhatRuns = (name: string): boolean => RUNS_OTHER_CODE.test(name);
+
+const SECRET_VARIABLE = /(^|_)(api_?key|key|token|secret|password|passwd|credentials?)(_|$)/i;
+
+/** The name a program is listed under: without its folder and the ending Windows gives it. */
+export function programName(word: string): string {
+  return (word.split(/[\\/]/).at(-1) || word).replace(/\.(exe|cmd|bat|com|ps1)$/i, '').toLowerCase();
+}
+
+const READS_BY_NAME = /^(get|test|select|sort|measure|group|convertto|convertfrom|resolve|split|join|find|search|wait)-[a-z]+$/;
+
+function programEffects(call: Omit<Call, 'program' | 'args'>, words: Word[]): Effect[] {
+  const [word, ...args] = words;
+  if (word === undefined) return [runsUnknown({ ...call, program: '' })];
+  const program = programName(word);
+  const isPath = /[\\/]/.test(word);
+  const rule = Object.hasOwn(listed, program) ? listed[program] : undefined;
+  const known = rule ?? (READS_BY_NAME.test(program) ? reads : undefined);
+  const inner: Call = { ...call, program, args };
+  if (!isPath) return known ? known(inner) : [{ kind: 'asks', reason: 'unclear', about: program, isNamed: true }];
+  // A file of the project is the project's own, also when it is called like a program of the system.
+  const isSystem = /^(\/(usr|bin|sbin|opt)\/|[a-z]:[\\/](windows|program files))/i.test(word);
+  return known ? [...(isSystem ? [] : runsFile(inner, word)), ...known(inner)] : runsFile(inner, word);
+}
+
+/** Everything a line does, in the order it does it. */
+export function lineEffects(line: string, grammar: ShellGrammar): Effect[] {
+  const parts = readShellLine(line, grammar);
+  if (!parts) return [asks('unclear')];
+  const effects: Effect[] = [];
+  const set = new Set<string>();
+  let hidesPath = false;
+  let isAfterDownload = false;
+  for (const part of parts) {
+    if (typeof part === 'string') {
+      effects.push({ kind: part });
+      continue;
+    }
+    if (!part.isAfterSuccess) effects.push({ kind: 'goesOn' });
+    for (const name of part.sets) if (changesWhatRuns(name)) effects.push(asks('unclear', name));
+    for (const name of part.uses) if (SECRET_VARIABLE.test(name) && !set.has(name)) effects.push(asks('secret', name));
+    for (const name of part.sets) set.add(name);
+    // The words a loop goes through are read below; what else a variable holds, nobody sees from here.
+    hidesPath ||= part.sets.length > 0 && part.reads.length === 0;
+    for (const effect of part.words.length > 0 ? programEffects({ grammar, fed: part.fed, isSetting: part.sets.length > 0 }, part.words) : []) {
+      const about = programName(part.words[0] ?? '');
+      if (effect.kind === 'downloads') isAfterDownload = true;
+      if (isAfterDownload && (effect.kind === 'runs' || effect.kind === 'runsPackage' || (effect.kind === 'asks' && effect.reason === 'unclear'))) effects.push(asks('download', about));
+      else if (effect.kind === 'read' && effect.path === undefined && hidesPath) effects.push(asks('unclear', about));
+      else effects.push(effect);
+    }
+    effects.push(...read(part.reads), ...change(part.writes));
+  }
+  return effects;
+}
+
+const TWO_WORDS = setOf('gh glab aws gcloud az fly flyctl kubectl helm');
+const TWO_AFTER = setOf('run run-script compose nuget');
+const INTERPRETERS = setOf('node nodejs python python3 py ruby php perl deno bun tsx ts-node lua rscript julia');
+const NO_SUBCOMMAND = setOf('curl wget iwr irm invoke-webrequest invoke-restmethod ssh scp sftp ftp rsync http https');
+/** These can do everything, whatever stands behind them. */
+const NEVER_FOR_GOOD = setOf('sudo su doas runas gsudo bash sh zsh dash ash ksh fish pwsh powershell cmd eval source . iex invoke-expression invoke-command icm env xargs find command builtin exec time nohup timeout start start-process open');
+/** Programs without subcommands: their first word is a file. */
+const WHOLE_PROGRAMS = new Set<Rule>([reads, nothing, removesAll, copies, moves, changesAll]);
+const SOMEWHERE_ELSE = /:\/\/|^[^/]*@[^/]*:|^[\\/~]|(^|[\\/])\.\.([\\/]|$)/;
+
+/**
+ * What of a line can be allowed for good: a program with its subcommand ("git push"), or with the address it talks to.
+ * Nothing for a line with a second command in it, and nothing for a program that runs whatever it is given.
+ */
+export function lastingPattern(line: string, grammar: ShellGrammar): string | undefined {
+  const parts = readShellLine(line, grammar);
+  const only = parts?.length === 1 ? parts[0] : undefined;
+  if (!only || typeof only === 'string' || only.sets.length > 0 || only.fed || only.words.length === 0 || only.words[0] === undefined || /[\\/]/.test(only.words[0])) return undefined;
+  const program = programName(only.words[0]);
+  if (NEVER_FOR_GOOD.has(program) || (INTERPRETERS.has(program) && isOption(only.words[1]))) return undefined;
+  if (WHOLE_PROGRAMS.has(listed[program])) return program;
+  const words = operands(only.words.slice(1), '-C --prefix --dir --cwd -R --repo -n --namespace');
+  if (NO_SUBCOMMAND.has(program)) {
+    const hosts = [...new Set(words.map((word) => word && /[.:]/.test(word) ? addressOf(word.replace(/^[^/@]*@/, ''))?.host : undefined).filter(Boolean))];
+    return hosts.length === 1 ? `${program} ${hosts[0]}` : undefined;
+  }
+  // "git push" is a push to where this project lives, not to an address in the line.
+  if (only.words.some((word) => word === undefined || SOMEWHERE_ELSE.test(/^-[^=]*=(.*)$/.exec(word)?.[1] ?? word)) || hasOption(only.words, '--receive-pack --upload-pack --exec')) return undefined;
+  const isName = (word: Word): word is string => word !== undefined && /^[\w:.@+-]+$/.test(word);
+  if (!isName(words[0])) return words.length === 0 ? program : undefined;
+  const isDeep = TWO_WORDS.has(program) || TWO_AFTER.has(words[0]);
+  if (isDeep && words.length > 1 && !isName(words[1])) return undefined;
+  return [program, words[0], ...(isDeep && words[1] ? [words[1]] : [])].join(' ');
+}

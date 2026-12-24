@@ -1,0 +1,294 @@
+// Whether a person has to say yes before a tool runs. The rules are the same for every AI, helper, agent with memory
+// and automation (docs/architecture/approval-levels.md).
+import path from 'node:path';
+import { APPROVAL_LEVELS, type ApprovalLevel, type AskReason, type PermissionScope } from '@/shared/types/approval';
+import { changesWhatRuns, lastingPattern, lineEffects, type Effect } from './commandRules';
+import type { ShellGrammar, Word } from './shellLine';
+
+/** What is about to happen, whichever AI or program asks for it. */
+export interface ToolAction {
+  tool: string;
+  /** The app's id; FLUJO's own tools have none. */
+  app?: string;
+  /** What FLUJO knows about it: its own tool, one of its own apps, or an app of somebody else. */
+  kind: 'own' | 'files' | 'shell' | 'browser' | 'flujo' | 'app';
+  readOnly?: boolean;
+  destructive?: boolean;
+  args: Record<string, unknown>;
+}
+
+/** Where the chat works, on the computer the tool runs on. */
+export interface ChatPlace {
+  /** The folders the chat may change without a question, as the disk spells them. None: a chat without a folder. */
+  folders: string[];
+  /** Where relative paths begin. */
+  start: string;
+  home: string;
+  isWindows: boolean;
+  /** Where a path really leads once every link is followed; `undefined` when nobody can tell. */
+  leadsTo(file: string): Promise<string | undefined>;
+  exists(file: string): Promise<boolean>;
+  /** The port FLUJO itself answers on. */
+  ownPort?: string;
+}
+
+export interface Question {
+  reason: AskReason;
+  about?: string;
+  /** What of it can be allowed for good. Missing: it is asked every time. */
+  lasting?: { only?: string };
+}
+
+export interface Decision {
+  ask: boolean;
+  question?: Question;
+  /** The person allowed it for good, but the tool is another one now. */
+  isChanged?: boolean;
+}
+
+/** The stricter of two levels. */
+export const stricterLevel = (a: ApprovalLevel, b: ApprovalLevel): ApprovalLevel =>
+  APPROVAL_LEVELS[Math.min(APPROVAL_LEVELS.indexOf(a), APPROVAL_LEVELS.indexOf(b))];
+
+/** Asking the person, reading what FLUJO keeps of this chat, and waiting for a tool. */
+const NEVER_ASKED = new Set([
+  'question', 'todo', 'report_problem', 'read_resource', 'list_mcp_resources', 'search_tools', 'wait_tool_call',
+  'subflow_list', 'subflow_wait', 'subflow_task_get', 'team_status',
+]);
+const SHELL_WAITS = new Set(['status', 'wait', 'sleep']);
+
+const SHELL_RUNS = new Set(['run', 'start', 'open_terminal']);
+const SHELL_TYPES = new Set(['write_stdin', 'terminal_write']);
+const BROWSER_LOOKS = /^browser_(open|navigate|back|forward|reload|snapshot|scroll|screenshot|capture_\w+|record_\w+|list_sessions|diagnostics|close|release_owner)$/;
+const FLUJO_LOOKS = /^(list|read|explain|discover|validate|search|get|describe)_|^(kv_get|kv_set|create_ticket_for_human|propose_ui_action)$/;
+const FLUJO_STARTS = new Set(['execute_flow', 'run_planned_execution']);
+
+const NAMED: Array<[AskReason, RegExp]> = [
+  ['signIn', /^(login|signin|auth|authorize|authenticate|password|credentials?|token)$/],
+  ['appPay', /^(pay|payments?|buy|purchase|checkout|charge|refund|transfer|order|donate)$/],
+  ['appDelete', /^(delete|remove|destroy|drop|erase|purge|wipe|uninstall|trash|clear|cancel)$/],
+  ['appInvite', /^(invite|invitation)$/],
+  ['appSend', /^(send|post|publish|reply|forward|email|mail|tweet|share|message|comment|notify|upload|submit)$/],
+];
+const wordsOf = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/);
+
+const SECRET_FILE = /(^|[\\/:])(\.ssh([\\/](?!.*\.pub$)|$)|\.gnupg|\.aws|\.azure|\.kube|\.docker[\\/]config\.json|[._]netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.vault-token|\.htpasswd|id_(rsa|dsa|ecdsa|ed25519)|\.env(\.(?!example|sample|template|dist|defaults|schema)[\w.-]+)?|(credentials|secrets?|passwords?)(\.(json|ya?ml|toml|ini|env|txt|csv|xml))?|[^\\/]+\.(pem|key|p12|pfx|jks|keystore|kdbx|ovpn|ppk)|shadow|login data|logins\.json|key[34]\.db|system-key\.json)$|(^|[\\/])\.(ssh|gnupg|aws|azure|kube)[\\/](?!.*\.pub$)|^env:|^\/proc\/[^/]+\/environ$/i;
+const SECRET_NAMES = ['.env', '.env.local', '.npmrc', '.netrc', '.ssh', '.aws', '.git-credentials', 'id_rsa', 'id_ed25519', 'credentials.json'];
+
+/** Whether a path, or a pattern such as `.e*`, reaches a file that holds passwords or keys. */
+function isSecret(file: string): boolean {
+  if (SECRET_FILE.test(file)) return true;
+  const last = file.split(/[\\/]/).at(-1)!;
+  if (!/[*?[]/.test(last) || /^\*+(\.\w+)?$/.test(last)) return false;
+  const pattern = new RegExp(`^${last.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*+/g, '.*').replace(/\?/g, '.').replace(/\[!/g, '[^')}$`.replace(/\[(?![^\]]*\])/g, '\\['), 'i');
+  return SECRET_NAMES.some((name) => pattern.test(name));
+}
+
+const NO_FILE = /^(\/dev\/(null|stdout|stderr|stdin|tty|fd\/\d)|nul|con|\$null|-)$/i;
+
+const holds = (paths: path.PlatformPath, folder: string, file: string): boolean => {
+  const rest = paths.relative(folder, file);
+  return !/^\.\.([\\/]|$)/.test(rest) && !paths.isAbsolute(rest);
+};
+
+/** Signing in, paying and handing out secrets is asked every time. */
+const EVERY_TIME = new Set<AskReason>(['secret', 'signIn', 'appPay']);
+
+class EffectReader {
+  private readonly path: path.PlatformPath;
+  readonly questions: Question[] = [];
+
+  constructor(private readonly place: ChatPlace, private readonly lasting: Question['lasting']) {
+    this.path = place.isWindows ? path.win32 : path.posix;
+  }
+
+  async read(effects: Effect[], start: Array<string | undefined>): Promise<void> {
+    /** The folders the line may be in now, and the ones it may have been in when the running chain of commands began. */
+    let now = { folders: start, before: start };
+    const outer: Array<typeof now> = [];
+    for (const effect of effects) {
+      switch (effect.kind) {
+        case 'open': outer.push(now); break;
+        case 'close': now = outer.pop()!; break;
+        case 'goesOn': {
+          const folders = [...new Set([...now.before, ...now.folders])];
+          now = { folders, before: folders };
+          break;
+        }
+        case 'goTo': now = { ...now, folders: await this.enter(effect.path, now.folders) }; break;
+        case 'asks': this.ask(effect.reason, effect.about, effect.reason === 'unclear' && !effect.isNamed ? undefined : this.lasting); break;
+        case 'tellsLocal': if (effect.port === this.place.ownPort) this.ask('flujo', `localhost:${effect.port}`, undefined); break;
+        case 'downloads': break;
+        case 'runsPackage': for (const folder of now.folders) await this.runsPackage(effect.name, folder); break;
+        case 'read': for (const folder of now.folders) await this.reads(effect.path, folder); break;
+        default: for (const folder of now.folders) await this.touches(effect.kind, effect.path, folder);
+      }
+    }
+  }
+
+  private ask(reason: AskReason, about: string | undefined, lasting: Question['lasting']): void {
+    this.questions.push({ reason, ...(about ? { about: about.slice(0, 300) } : {}), ...(lasting && !EVERY_TIME.has(reason) ? { lasting } : {}) });
+  }
+
+  /** Several changes of folder that may each have failed leave more places than anybody can follow. */
+  async enter(word: Word, folders: Array<string | undefined>): Promise<Array<string | undefined>> {
+    if (folders.length > 16) return [undefined];
+    return Promise.all(folders.map((folder) => this.really(word, folder)));
+  }
+
+  /** Where the path a word names really lies, or `undefined` when only the running program knows. */
+  async really(word: Word, folder: string | undefined): Promise<string | undefined> {
+    if (word === undefined) return undefined;
+    const { isWindows, home } = this.place;
+    let file = isWindows ? word : word.replaceAll('\\', '/');
+    if (/^~([\\/]|$)/.test(file)) file = this.path.join(home, file.slice(1));
+    if (isWindows) {
+      file = file.replace(/^\/([a-z])(?=\/|$)/i, (_all, drive: string) => `${drive}:/`);
+      if (/^[a-z]:(?![\\/])/i.test(file) || /^[\\/](?![\\/])/.test(file) || /[^\\/. ][. ]+([\\/]|$)/.test(file)) return undefined;
+    }
+    if (/^[a-z][\w+.-]+:/i.test(file)) return undefined;
+    // `link/../x` lies beside what the link leads to, not beside the link.
+    const steps = file.split(/(?<=[^\\/])[\\/]+(?=\.\.(?:[\\/]|$))/);
+    let at = this.path.isAbsolute(steps[0]) ? this.path.normalize(steps[0]) : folder && this.path.join(folder, steps[0]);
+    for (const step of steps.slice(1)) {
+      const real = at && await this.place.leadsTo(at);
+      at = real && this.path.join(real, step);
+    }
+    return at && this.followed(at);
+  }
+
+  /** What a pattern finds lies in the folder the pattern stands in. */
+  private async followed(file: string): Promise<string | undefined> {
+    const name = this.path.basename(file);
+    if (!/[*?]/.test(name)) return this.place.leadsTo(file);
+    const real = await this.place.leadsTo(this.path.dirname(file));
+    return real && this.path.join(real, name);
+  }
+
+  async touches(kind: 'delete' | 'change' | 'runs', word: Word, folder: string | undefined): Promise<void> {
+    if (kind !== 'runs' && word !== undefined && NO_FILE.test(word)) return;
+    // Some shells find the folder above with `.*`.
+    const real = word === '-' || /^\.{1,2}[*?[]/.test((word ?? '').split(/[\\/]/).at(-1)!) ? undefined : await this.really(word, folder);
+    if (!real) return this.ask('unclear', word, undefined);
+    const isFolder = this.place.folders.some((own) => this.path.relative(own, real) === '');
+    if (this.place.folders.some((own) => holds(this.path, own, real)) && !(isFolder && kind === 'delete')) return;
+    if (kind === 'runs') this.ask('unclear', real, undefined);
+    else this.ask(kind, real, this.lasting && !this.lasting.only ? { only: this.path.dirname(real) } : undefined);
+  }
+
+  async reads(word: Word, folder: string | undefined): Promise<void> {
+    if (word === undefined) return;
+    const real = isSecret(word) ? undefined : await this.really(word, folder);
+    if (isSecret(word) || (real && isSecret(real))) this.ask('secret', word, undefined);
+  }
+
+  private async runsPackage(name: string, folder: string | undefined): Promise<void> {
+    for (let at = folder; at && this.place.folders.some((own) => holds(this.path, own, at!)); at = this.path.dirname(at)) {
+      if (await this.place.exists(this.path.join(at, 'node_modules', '.bin', name))) return;
+    }
+    this.ask('download', name, this.lasting);
+  }
+}
+
+/** The grammars a command may be read with. Left to itself, the Bash app takes PowerShell on Windows, or Git Bash for `&&`. */
+function grammarsOf(shell: unknown, command: string, isWindows: boolean): ShellGrammar[] {
+  if (shell === 'bash') return ['posix'];
+  if (shell === 'powershell' || shell === 'pwsh') return ['powershell'];
+  if (shell === 'cmd') return ['cmd'];
+  if (!isWindows) return ['posix'];
+  return /&&|\|\|/.test(command) ? ['powershell', 'posix'] : ['powershell'];
+}
+
+const textOf = (value: unknown): Word => (typeof value === 'string' ? value : undefined);
+
+function lastingCommand({ args }: ToolAction, isWindows: boolean): Question['lasting'] {
+  const command = textOf(args.command) ?? '';
+  const only = lastingPattern(command, grammarsOf(args.shell, command, isWindows)[0]);
+  return only ? { only } : undefined;
+}
+
+async function shellQuestions(action: ToolAction, place: ChatPlace): Promise<Question[]> {
+  const { tool, args } = action;
+  if (SHELL_TYPES.has(tool)) return [{ reason: 'typing', about: textOf(args.data) ?? textOf(args.input) ?? textOf(args.text) }];
+  if (!SHELL_RUNS.has(tool)) return [];
+  const command = textOf(args.command) ?? '';
+  const grammars = grammarsOf(args.shell, command, place.isWindows);
+  const reader = new EffectReader(place, lastingCommand(action, place.isWindows));
+  const start = [args.cwd === undefined ? place.start : await reader.really(textOf(args.cwd), place.start)];
+  for (const name of args.env && typeof args.env === 'object' ? Object.keys(args.env) : []) {
+    if (changesWhatRuns(name)) reader.questions.push({ reason: 'unclear', about: name });
+  }
+  if (args.outputFile !== undefined) await reader.touches('change', textOf(args.outputFile), start[0]);
+  for (const grammar of grammars) await reader.read(lineEffects(command, grammar), start);
+  return reader.questions.map((question) => question.reason === 'unclear' && !question.about ? { reason: 'unclear', about: command.trim().split(/\s/, 1)[0] } : question);
+}
+
+async function fileQuestions({ tool, args, readOnly }: ToolAction, place: ChatPlace): Promise<Question[]> {
+  const reader = new EffectReader(place, {});
+  const named = (names: string[]) => names.flatMap((name) => args[name] === undefined ? [] : [args[name]].flat().map(textOf));
+  const changed = named(['path', 'paths', 'source', 'from', 'destination', 'to', 'target']);
+  if (['read_file', 'get_file_info', 'search', 'list_dir', 'dir_tree', 'file_browser_ui', 'get_allowed_directories'].includes(tool)) {
+    for (const file of named(['path', 'paths'])) await reader.reads(file, place.start);
+  } else if (['write_file', 'edit_file', 'create_directory', 'move', 'delete'].includes(tool)) {
+    for (const file of changed.length > 0 ? changed : [undefined]) await reader.touches(tool === 'delete' ? 'delete' : 'change', file, place.start);
+  } else if (!readOnly) reader.questions.push({ reason: 'appUnknown' });
+  return reader.questions;
+}
+
+function appQuestion({ tool, readOnly, destructive }: ToolAction): Question[] {
+  if (readOnly) return [];
+  const words = wordsOf(tool);
+  const reason = NAMED.find(([, pattern]) => words.some((word) => pattern.test(word)))?.[0] ?? (destructive ? 'appChange' : 'appUnknown');
+  return [{ reason, ...(EVERY_TIME.has(reason) ? {} : { lasting: {} }) }];
+}
+
+/** What about this action matters to a person, whatever the chat's level is. */
+async function questionsOf(action: ToolAction, place: ChatPlace): Promise<Question[]> {
+  const { kind, tool, readOnly } = action;
+  switch (kind) {
+    case 'own': return [];
+    case 'shell': return shellQuestions(action, place);
+    case 'files': return fileQuestions(action, place);
+    case 'browser': return BROWSER_LOOKS.test(tool) || readOnly ? [] : [{ reason: 'page', lasting: {} }];
+    case 'flujo':
+      if (readOnly || FLUJO_LOOKS.test(tool)) return [];
+      if (FLUJO_STARTS.has(tool)) return [{ reason: 'agent', about: textOf(action.args.flow) ?? textOf(action.args.execution) }];
+      return [{ reason: /^(fleet|a2a)_/.test(tool) ? 'send' : 'flujo', about: tool, ...(/^(fleet|a2a)_/.test(tool) ? {} : { lasting: {} }) }];
+    default: return appQuestion(action);
+  }
+}
+
+export interface KnownPermission extends Pick<PermissionScope, 'reason' | 'only' | 'definition'> {
+  /** What the tool is now. */
+  definitionNow?: string;
+}
+
+/** An allowed folder also holds what lies deeper in it; an allowed command is exactly that one. */
+function covers(only: string | undefined, { reason, lasting }: Question, isWindows: boolean): boolean {
+  if (only === lasting?.only) return true;
+  return Boolean(only && lasting?.only && (reason === 'change' || reason === 'delete') && holds(isWindows ? path.win32 : path.posix, only, lasting.only));
+}
+
+/**
+ * The one decision. `level` is the chat's own; `atLeast` is what this computer demands, which no permission takes away.
+ * `permissions` are the ones this person gave for this tool in this place.
+ */
+export async function needsApproval(
+  level: ApprovalLevel, action: ToolAction, place: ChatPlace, permissions: readonly KnownPermission[] = [], atLeast: ApprovalLevel = 'never',
+): Promise<Decision> {
+  const strictest = stricterLevel(level, atLeast);
+  if (strictest === 'never' || (action.kind === 'own' && NEVER_ASKED.has(action.tool)) || (action.kind === 'shell' && SHELL_WAITS.has(action.tool))) return { ask: false };
+  const matters = await questionsOf(action, place);
+  const every = (): Question => ({ reason: 'every', lasting: action.kind === 'shell' ? lastingCommand(action, place.isWindows) : {} });
+  const asked = (at: ApprovalLevel): Question[] => at === 'never' ? [] : matters.length > 0 || at === 'matters' ? matters : [every()];
+  const [demanded] = asked(atLeast);
+  if (demanded) return { ask: true, question: { reason: demanded.reason, ...(demanded.about ? { about: demanded.about } : {}) } };
+  let changed: Question | undefined;
+  for (const question of asked(level)) {
+    const given = question.lasting && permissions.filter(({ reason, only }) => reason === question.reason && covers(only, question, place.isWindows));
+    if (given?.some(({ definition, definitionNow }) => definition === definitionNow)) continue;
+    if (!given?.length) return { ask: true, question };
+    changed ??= question;
+  }
+  return changed ? { ask: true, question: changed, isChanged: true } : { ask: false };
+}

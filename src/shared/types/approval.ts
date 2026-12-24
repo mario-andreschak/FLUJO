@@ -1,0 +1,52 @@
+/** When a chat asks before a tool runs, from the strictest to the freest. */
+export const APPROVAL_LEVELS = ['ask', 'matters', 'never'] as const;
+export type ApprovalLevel = typeof APPROVAL_LEVELS[number];
+
+/** Why a call needs a person. Each one has a sentence in the catalog `approvals.ts`. */
+export const ASK_REASONS = [
+  'every', 'step', 'changed', 'delete', 'change', 'system', 'publish', 'send', 'download', 'secret', 'signIn', 'unclear', 'typing',
+  'page', 'flujo', 'agent', 'appDelete', 'appSend', 'appPay', 'appInvite', 'appChange', 'appUnknown',
+] as const;
+export type AskReason = typeof ASK_REASONS[number];
+
+/** What a person allows for good: one kind of action of one tool, in one folder or chat. */
+export interface PermissionScope {
+  /** The app's id. Several apps can have the same shown name. FLUJO's own tools have none. */
+  app?: string;
+  tool: string;
+  reason: AskReason;
+  /** A command with its subcommand ("git push"), or the folder outside the chat's own that may be changed. */
+  only?: string;
+  place: { folder: string } | { chat: string };
+  /** What the tool was when it was allowed. A tool that changed since is asked about again. */
+  definition?: string;
+}
+
+/** What a waiting approval says about the call: which tool, why it asks, and what "Always allow here" would allow. */
+export interface AskedCall {
+  tool: string;
+  app?: string;
+  reason: AskReason;
+  /** The path, address, program or name the reason is about. */
+  about?: string;
+  always?: PermissionScope;
+}
+
+export interface Permission extends PermissionScope {
+  id: string;
+  person: string;
+  allowedAt: number;
+}
+
+/** A permission as the settings show it. */
+export interface PermissionView extends Pick<Permission, 'id' | 'app' | 'tool' | 'reason' | 'only' | 'allowedAt'> {
+  place: { folder: string } | { chat: string; title: string };
+}
+
+export interface PermissionsAnswer {
+  permissions: PermissionView[];
+  /** This computer asks at least this often, whatever a chat says. */
+  atLeast: ApprovalLevel;
+  /** Whether this person may change `atLeast`. */
+  mayChangeAtLeast: boolean;
+}
