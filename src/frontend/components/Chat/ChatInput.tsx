@@ -54,6 +54,7 @@ import {
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { PointerDragShield, usePointerDrag } from './floatingPanel';
 import { useKeyedState } from './hooks/useKeyedState';
+import { useProjectChanges } from '@/frontend/hooks/useProjects';
 import { useInterval } from '@/frontend/hooks/timing';
 import {
   SLASH_COMMANDS,
@@ -361,7 +362,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
         enabledResources: string[] | 'all' | undefined;
       } => !!context.server);
   }, [flow, pickerSelectedId]);
-  const referenceContextsKey = JSON.stringify([conversationId, referenceContexts]);
+  const projectChanges = useProjectChanges();
+  const referenceContextsKey = JSON.stringify([conversationId, projectChanges, referenceContexts]);
   const [referenceSuggestions, setReferenceSuggestions] = useKeyedState<PromptReferenceSuggestion[]>(
     referenceContextsKey,
     [],

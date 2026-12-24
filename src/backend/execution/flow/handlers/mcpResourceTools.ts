@@ -420,7 +420,7 @@ export async function executeNativeReadResource(
     // Re-list the server's resources to confirm the URI is advertised
     try {
       await ctx.executionAuthority?.authorizePersonaCoreMcp?.(boundServer, mcpNode.id);
-      const resourcesResult = await mcpService.listServerResources(boundServer, undefined, ctx.conversationId);
+      const resourcesResult = await mcpService.listServerResources(boundServer);
       const found = (resourcesResult.resources ?? []).some((r) => r.uri === uri);
       if (found) {
         owningServer = boundServer;

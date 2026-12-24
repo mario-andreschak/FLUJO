@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 
 jest.mock('@/frontend/contexts/StorageContext', () => ({
   useStorage: () => ({ settings: {}, globalEnvVars: {} }),
@@ -7,6 +7,7 @@ jest.mock('@/frontend/contexts/StorageContext', () => ({
 jest.mock('@/frontend/components/Chat/FlowNodePicker', () => ({ __esModule: true, default: () => null }));
 
 import ChatInput from '@/frontend/components/Chat/ChatInput';
+import { useProjects } from '@/frontend/hooks/useProjects';
 import type { Flow } from '@/shared/types/flow';
 
 const node = (id: string, type: string, properties = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
@@ -20,7 +21,7 @@ const flow = {
   ],
 } as unknown as Flow;
 
-it('asks for the files of the open chat, again after switching chats', async () => {
+it('asks for the files of the open chat, again after switching chats or moving the chat to another project', async () => {
   const asked: string[] = [];
   const priorFetch = global.fetch;
   global.fetch = jest.fn(async (url: string) => {
@@ -35,6 +36,10 @@ it('asks for the files of the open chat, again after switching chats', async () 
       await waitFor(() => expect(asked).toHaveLength(count));
       expect(asked.at(-1)).toBe(`/api/mcp/servers/filesystem/resources?conversationId=${chat}`);
     }
+    const projectButton = renderHook(() => useProjects('shop'));
+    await act(async () => { await projectButton.result.current.act('bindChat', { project: '/code/blog' }); });
+    await waitFor(() => expect(asked).toHaveLength(4));
+    expect(asked.at(-1)).toBe('/api/mcp/servers/filesystem/resources?conversationId=shop');
   } finally {
     global.fetch = priorFetch;
   }

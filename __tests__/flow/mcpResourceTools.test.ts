@@ -281,18 +281,16 @@ describe('executeMCPResourceTool(list_mcp_resources)', () => {
 // executeNativeReadResource
 // ---------------------------------------------------------------------------
 
-it('lists and opens the resources the chat itself is offered', async () => {
-  mockListServerResources.mockResolvedValue({ resources: [sampleResource('file://small.txt')] });
+it('lists what the chat is offered and still reads a file picked for the step from another project', async () => {
+  const picked = 'file:///code/blog/post.txt';
+  mockListServerResources.mockImplementation(async (_server: string, _cursor?: string, chat?: string) => ({
+    resources: chat ? [] : [sampleResource(picked)],
+  }));
   mockReadResource.mockResolvedValue({ success: true, data: { contents: [{ text: 'small' }] } });
-  const ctx = { mcpNodes: [mcpRef('filesystem', 'all')], conversationId: 'conv-1' };
+  const ctx = { mcpNodes: [mcpRef('filesystem', [picked], [])], conversationId: 'conv-1' };
 
-  await executeMCPResourceTool('list_mcp_resources', {}, ctx);
-  await executeNativeReadResource('file://small.txt', ctx);
-
-  expect(mockListServerResources.mock.calls).toEqual([
-    ['filesystem', undefined, 'conv-1'],
-    ['filesystem', undefined, 'conv-1'],
-  ]);
+  await expect(executeMCPResourceTool('list_mcp_resources', {}, ctx)).resolves.toMatchObject({ data: { servers: [] } });
+  await expect(executeNativeReadResource(picked, ctx)).resolves.toMatchObject({ success: true, data: { content: 'small' } });
 });
 
 describe('executeNativeReadResource', () => {

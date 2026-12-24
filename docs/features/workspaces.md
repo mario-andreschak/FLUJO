@@ -39,11 +39,12 @@ data folder when it is allowed, else in the first allowed folder (#1494).
 
 The `filesystem` server also remembers the files the AI opened or changed, in all
 chats, and offers them as resources: in the chat's "@" list and to the AI. A chat
-that belongs to a project is offered the files of that project's folder and the
-ones touched from it, never those of another project. A chat without a project
-and the lists outside a chat (such as the MCP page) show all of them. This only
-shortens the list: a file you pick yourself in an agent or a prompt is read as
-before.
+that belongs to a project is offered the files in the folder it works in and the
+ones touched from there, not those of another project. A chat that works in a
+worktree is offered that worktree's files, not those of the main folder. A chat
+without a project and the lists outside a chat (such as the MCP page) show all of
+them. This only shortens the list: a file you pick yourself in an agent or a
+prompt is read as before.
 
 ## On-disk layout
 
