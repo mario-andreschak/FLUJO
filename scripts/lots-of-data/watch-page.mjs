@@ -46,27 +46,39 @@ export function watchPage() {
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
 }
 
-/** Texts that are cut off and things that stick out of the window. A cut text whose full wording is one hover or one label away counts as shortened. */
+/** Texts that end where a box around them ends, and texts that stick out of the window. A text that ends in "…" or has its full wording in a label counts as shortened, not as cut. */
 export function measureLayout() {
   const visible = (element) => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
   const words = (element) => element.textContent.replace(/\s+/g, ' ').trim().slice(0, 60);
-  const result = { cut: [], shortened: 0, sticksOut: [], pageWiderThanWindow: Math.max(0, document.scrollingElement.scrollWidth - window.innerWidth) };
-  const scrolls = (element) => /auto|scroll/.test(getComputedStyle(element).overflowX);
-  const insideScroller = (element) => { for (let up = element.parentElement; up; up = up.parentElement) if (scrolls(up)) return true; return false; };
+  const endsWithSign = (style) => style.textOverflow === 'ellipsis' || style.webkitLineClamp !== 'none';
+  const result = { cut: [], shortened: 0, sticksOut: [] };
   for (const element of document.body.querySelectorAll('*')) {
-    const ownText = [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim());
+    const ownText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
     if (!ownText || !visible(element)) continue;
-    const box = element.getBoundingClientRect();
-    if (box.width <= 1 || box.height <= 1) continue;
-    const style = getComputedStyle(element);
-    const wide = element.scrollWidth > element.clientWidth + 1 && /hidden|clip/.test(style.overflowX) && element.clientWidth > 0;
-    const tall = element.scrollHeight > element.clientHeight + 2 && /hidden|clip/.test(style.overflowY) && element.clientHeight > 0;
-    if (wide || tall) {
-      const said = style.textOverflow === 'ellipsis' || style.webkitLineClamp !== 'none' || element.closest('[title],[aria-label]');
-      if (said) result.shortened += 1;
-      else result.cut.push(words(element));
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const text = range.getBoundingClientRect();
+    if (text.width <= 1 || text.height <= 1 || element.clientWidth === 1) continue;
+    let hidden = false;
+    let signed = Boolean(element.closest('[title],[aria-label]'));
+    let scrolls = false;
+    for (let box = element; box && !hidden; box = box.parentElement) {
+      const style = getComputedStyle(box);
+      if (/auto|scroll/.test(`${style.overflowX} ${style.overflowY}`)) { scrolls = true; break; }
+      const edge = box.getBoundingClientRect();
+      const clips = (overflow) => /hidden|clip/.test(overflow);
+      signed ||= endsWithSign(style);
+      hidden = (clips(style.overflowX) && (text.right > edge.right + 1 || text.left < edge.left - 1))
+        || (clips(style.overflowY) && (text.bottom > edge.bottom + 2 || text.top < edge.top - 2));
     }
-    if (box.top < window.innerHeight && box.bottom > 0 && (box.right > window.innerWidth + 1 || box.left < -1) && !insideScroller(element)) result.sticksOut.push(words(element));
+    if (hidden && signed) result.shortened += 1;
+    else if (hidden) result.cut.push(words(element));
+    else if (!scrolls && text.top < window.innerHeight && text.bottom > 0 && (text.right > window.innerWidth + 1 || text.left < -1)) result.sticksOut.push(words(element));
   }
   return result;
+}
+
+export function slowestRequests() {
+  return performance.getEntriesByType('resource').sort((left, right) => right.duration - left.duration).slice(0, 5)
+    .map(({ name, duration, startTime }) => ({ address: name.replace(location.origin, ''), tookMs: Math.round(duration), startedMs: Math.round(startTime) }));
 }

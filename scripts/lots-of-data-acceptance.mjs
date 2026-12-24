@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { findPages, pageRoutes } from './check-feature-map.mjs';
 import { closeSharingNoticeWhenShown, evidencePath, isAlive, loadChromium, main as drive, parseArgs, readState } from './flujo-drive.mjs';
 import { readNote, seedRequest, startChat } from './flujo-drive-seed.mjs';
-import { measureLayout, watchPage } from './lots-of-data/watch-page.mjs';
+import { measureLayout, slowestRequests, watchPage } from './lots-of-data/watch-page.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
@@ -47,7 +47,7 @@ const COLUMNS = [
   ['Page', ({ name }) => name], ['Width', ({ width }) => width], ['First content', ({ firstContentMs }) => firstContentMs], ['Quiet after', ({ quietMs, moving }) => (moving ? `${quietMs}+` : quietMs)],
   ['Shift', ({ shift }) => shift], ['Browser blocked', ({ browserBlockedMs }) => browserBlockedMs], ['Server blocked', ({ serverBlockedMs }) => serverBlockedMs],
   ['Server MB', ({ serverMemoryMb }) => serverMemoryMb], ['Page MB', ({ pageMemoryMb }) => pageMemoryMb], ['Cut', ({ cut }) => cut?.length], ['Shortened', ({ shortened }) => shortened],
-  ['Sticks out', ({ sticksOut }) => sticksOut?.length], ['Requests', ({ requests }) => requests], ['KB', ({ kilobytes }) => kilobytes], ['Problems', (result) => problemsOf(result).join('; ')],
+  ['Sticks out', ({ sticksOut }) => sticksOut?.length], ['Requests', ({ requests }) => requests], ['KB', ({ kilobytes }) => kilobytes], ['Slowest request', ({ slowest }) => (slowest?.[0] ? `${slowest[0].address} ${slowest[0].tookMs}` : undefined)], ['Problems', (result) => problemsOf(result).join('; ')],
 ];
 
 export function tableOf(results) {
@@ -105,6 +105,7 @@ async function measurePage(session, screenshot) {
       const failure = await untilQuiet(page).then(() => undefined, () => `had no content, or still a loading sign, after ${PATIENCE_MS / 1000} s`);
       const watch = await page.evaluate(() => ({ ...window.__watch, now: performance.now() }));
       const layout = await page.evaluate(measureLayout);
+      const slowest = await page.evaluate(slowestRequests);
       await page.screenshot({ path: screenshot });
       await cdp.send('HeapProfiler.collectGarbage');
       const { usedSize } = await cdp.send('Runtime.getHeapUsage');
@@ -113,7 +114,7 @@ async function measurePage(session, screenshot) {
         ...result, ...(failure ? { error: failure } : {}), firstContentMs: Math.round(watch.firstContentAt ?? watch.now), quietMs: Math.round(moving ? watch.now : watch.lastChangeAt), moving,
         ...(moving ? { stillChanging: Object.entries(watch.changes).sort(([, left], [, right]) => right - left).slice(0, 5) } : {}),
         shift: Number(watch.shift.toFixed(3)), jumps: watch.jumps, browserBlockedMs: Math.round(watch.longTask), ...server(), pageMemoryMb: Math.round(usedSize / 1024 ** 2),
-        ...layout, requests: seen.requests, kilobytes: Math.round(seen.bytes / 1024), pageErrors: seen.pageErrors,
+        ...layout, slowest, requests: seen.requests, kilobytes: Math.round(seen.bytes / 1024), pageErrors: seen.pageErrors,
       };
     });
   } catch (error) {
@@ -135,6 +136,7 @@ const showsWords = (words) => document.querySelector('main')?.innerText.includes
 /** What somebody does in a chat, on the page at `route`. Each step runs in a fresh session. */
 function chatSteps(route, seeded, baseUrl) {
   const longest = `${route}?conversation=${seeded.chats.longest}`;
+  let opened;
   const messageBox = (page) => page.getByRole('textbox', { name: /message/i }).or(page.getByPlaceholder(/message/i)).filter({ visible: true }).first();
   return [
     { name: 'open the longest chat at its end', route: longest, async work(page) {
@@ -148,7 +150,7 @@ function chatSteps(route, seeded, baseUrl) {
       while (Date.now() < until) {
         if (await page.evaluate(showsWords, seeded.words.first)) return { reached: true };
         await page.evaluate(scrollMessages, 0);
-        const earlier = page.getByRole('button', { name: /earlier messages/i }).first();
+        const earlier = page.getByRole('button', { name: /earlier messages|load full history/i }).first();
         if (await earlier.isVisible()) await earlier.click({ timeout: 5_000 }).catch(() => undefined);
         await page.waitForTimeout(50);
       }
@@ -187,12 +189,13 @@ function chatSteps(route, seeded, baseUrl) {
       return { reached: true, note: `found ${Date.now() - asked} ms after the word was typed` };
     } },
     { name: 'send a message and watch the answer', async prepare() {
-      const conversationId = randomUUID();
-      await startChat(baseUrl, { agent: 'Talk to stand-in-fast', question: 'Please answer in 5 words.', conversationId });
-      return `${route}?conversation=${conversationId}`;
+      opened = randomUUID();
+      await startChat(baseUrl, { agent: 'Talk to stand-in-fast', question: 'Please answer in 5 words.', conversationId: opened });
+      return `${route}?conversation=${opened}`;
     }, async work(page) {
-      await page.waitForFunction(showsWords, 'Please answer in 5 words.', { timeout: PATIENCE_MS });
       await untilQuiet(page);
+      const chat = new URL(page.url()).searchParams.get('conversation');
+      if (chat !== opened) throw new Error('The page shows another chat than the one its address named.');
       const box = messageBox(page);
       await box.fill('Tell me more in 1500 words, my friend.');
       const sent = Date.now();
