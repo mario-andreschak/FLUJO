@@ -172,7 +172,7 @@ describe('callTool timeout handling', () => {
       return {};
     });
     const client = {
-      __flujoBeta: true,
+      __flujoNegotiating: true,
       callTool: callToolMock,
       request: requestMock,
     } as unknown as Client;

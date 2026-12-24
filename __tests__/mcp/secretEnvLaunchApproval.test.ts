@@ -3,11 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StdioClientTransport as BetaStdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { StdioClientTransport as V2StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { createStdioTransport, localLaunchFingerprint } from '@/backend/services/mcp/connection';
-import { createBetaTransport } from '@/backend/services/mcp/betaClient';
+import { createNegotiatingTransport } from '@/backend/services/mcp/negotiatingClient';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { assertMcpIsolationDispatch } from '@/backend/services/mcp/isolation';
 import { stdioLaunchForm } from '@/backend/services/mcp/launchForm';
@@ -48,9 +48,9 @@ function setEnv(config: Omit<MCPStdioConfig, 'env'>, env: Record<string, unknown
   return { ...config, env: env as MCPStdioConfig['env'] };
 }
 
-async function launch(era: 'v1' | 'beta') {
+async function launch(era: 'v1' | 'v2') {
   const launched = await stdioLaunchForm(stored);
-  const transport = era === 'v1' ? await createStdioTransport(launched) : await createBetaTransport(launched);
+  const transport = era === 'v1' ? await createStdioTransport(launched) : await createNegotiatingTransport(launched);
   const close = jest.fn(async () => { await transport.close(); });
   return { transport, close, client: { transport, close } as unknown as Client };
 }
@@ -77,7 +77,7 @@ describe('a local server in localhost mode', () => {
     configs.mockReset().mockImplementation(async () => [stored]);
   });
 
-  test.each(['v1', 'beta'] as const)('%s: starts with the decrypted secret and passes its first tool call check', async era => {
+  test.each(['v1', 'v2'] as const)('%s: starts with the decrypted secret and passes its first tool call check', async era => {
     const { transport, client, close } = await launch(era);
     const parameters = (transport as unknown as { _serverParams: { env: Record<string, string> } })._serverParams;
     expect(parameters.env.FLY_API_TOKEN).toBe('fly-token-one');
@@ -104,7 +104,7 @@ describe('a local server in localhost mode', () => {
     ['a changed plain value', { REGION: 'ams' }],
     ['a removed value', { MODE: undefined }],
   ])('%s refuses the running server and closes it', async (_change, changed) => {
-    const { client, close } = await launch('beta');
+    const { client, close } = await launch('v2');
     stored = setEnv(stored, { ...stored.env, ...changed });
     await expect(assertMcpIsolationDispatch(client, stored.name)).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
     expect(close).toHaveBeenCalledTimes(1);
@@ -192,8 +192,8 @@ describe('a protected server with an owner approval', () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  test.each(['v1', 'beta'] as const)('%s: an approved secret env starts, passes its tool call check and lists its roots', async era => {
-    jest.spyOn(era === 'v1' ? StdioClientTransport.prototype : BetaStdioClientTransport.prototype, 'start').mockResolvedValue();
+  test.each(['v1', 'v2'] as const)('%s: an approved secret env starts, passes its tool call check and lists its roots', async era => {
+    jest.spyOn(era === 'v1' ? StdioClientTransport.prototype : V2StdioClientTransport.prototype, 'start').mockResolvedValue();
     const { transport, client, close } = await launch(era);
     await expect(transport.start()).resolves.toBeUndefined();
     await expect(assertMcpIsolationDispatch(client, stored.name)).resolves.toBeUndefined();

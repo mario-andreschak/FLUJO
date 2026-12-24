@@ -18,6 +18,7 @@ import { promises as fs } from 'fs';
 import type { MachineChangeView } from '@/shared/types/fleet';
 import { Flow } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
+import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
 import {
   saveCollectionItem,
   loadCollectionItem,
@@ -129,7 +130,7 @@ export async function getFlowVersion(flowId: string, versionId: string): Promise
       null,
     );
     return record
-      ? { ...record, flow: FlowSnapshotSchema.parse(record.flow) }
+      ? { ...record, flow: withSavedSessionScopes(FlowSnapshotSchema.parse(record.flow)) }
       : null;
   } catch (error) {
     log.debug(`getFlowVersion: could not load ${flowId}/${versionId}`, error);
