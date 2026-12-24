@@ -27,19 +27,17 @@ active invocation is three completed, one failed and four queued lanes. The real
 parent graph must reuse it, fold it and persist terminal parent/child histories.
 The pool admits at most four simultaneous children; the coordinating parent is
 an additional waiting `runFlow` owner. Physical provider concurrency is at most
-four. Every admitted child is checked against fixed provider outcome counters,
+four. Every child is checked against fixed provider outcome counters,
 its logical archive dispatch count and its durable lane/history. Child 3 must
 have exactly one permanent 400 with the exact provider code and marker; child 4
 must have exactly two physical requests, one 429 and one exact completion marker.
-Children 5–7 must have exactly one matching completion, or zero requests with a
-typed archive-memory refusal and no logical dispatch. This exception applies
-only to children 5–7; the required child 3 and 4 provider paths cannot be skipped.
+Children 5–7 must have exactly one matching completion.
 Arbitrary lane errors fail. Completed fixtures must never redispatch.
 
 Other controls exercise a held live request, a debugger pause, real unread and
 disconnected SSE bodies, SDK retry, explicit same-conversation `runFlow` retry
-after a permanent 400 with distinct archive dispatch IDs, pre-SDK archive
-refusal, and actual media write/read. Canonical hashes and real SDK archives are
+after a permanent 400 with distinct archive dispatch IDs, and actual media
+write/read. Canonical hashes and real SDK archives are
 checked. The unread body exercises production byte queues, not browser/TCP
 backpressure. The live provider request remains physically held until explicit
 release; disconnect and slow-consumer cleanup must remove the subscriptions and
@@ -86,7 +84,7 @@ zero-swap requirements.
 
 Runtime samples include heap, RSS, external, ArrayBuffers, CPU, GC, event-loop
 delay, resource counts, admissions, queues, cache/replay/sequence registries,
-archive read/write pressure and dispatch counts. Three short inspector allocation
+and dispatch counts. Three short inspector allocation
 sampling windows produce bounded top-allocation summaries, not heap snapshots.
 They start after inventory/control I/O and immediately before materializing the
 first warmup batch, the first batch at or after hour two (first measured pilot
@@ -117,8 +115,8 @@ unknown fields, invalid counters or arbitrary marker text cannot become evidence
 
 Publication owners, allocation/retained bytes, writer queues, chains, fences,
 recovery receipts and quarantined writer slots must all settle to zero. Ingress
-owners/parsers/reservations, all shared allocation slots, archive read allocation
-and cleanup failures, and cache loads must also reach zero; the workspace gate
+owners/parsers/reservations, all shared allocation slots and cache loads must
+also reach zero; the workspace gate
 must be unblocked. Rate keys and bytes may remain within their fixed capacities
 because quota expiry is lazy. Unexpected rate/capacity refusals fail. Historical
 rejection/expiry counters are evidence, not live owners. Collecting ingress/rate

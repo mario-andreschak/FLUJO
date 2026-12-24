@@ -82,7 +82,6 @@ export class PieceWriter {
     this.endText();
   }
 
-
   /** To be asked between two parts, and then waited for. */
   get needsPause(): boolean { return this.store.isFull || performance.now() - this.startedAt >= AT_ONCE_MS; }
 

@@ -20,6 +20,7 @@ const DAY_MS = 24 * 60 * 60_000;
 const FIRST_SWEEP_MS = 10 * 60_000;
 /** The log is packed again when it has grown to a part of the pack, so packing costs no more than what was added. */
 const LOG_SHARE = 1 / 4;
+const TURNS_TOGETHER = 1000;
 /** The pack is built here with the same code that writes a chat, and takes its place when it is whole. */
 const PACKING = 'packing';
 /** Pages that version 2 wrote beside its requests; nothing ever reads them. */
@@ -107,12 +108,20 @@ async function buildPack(directory: string, conversationId: string, found: Found
   await fs.mkdir(target);
   const from = await ModelTurnStore.open(directory), to = await ModelTurnStore.open(target, 'write');
   const taken: string[] = [], media = new Set<string>(), copied = new Set<string>();
-  const turns: SavedTurn[] = [], outcomes: Array<[string, FinalOutcome]> = [];
+  const packed = new Set<string>();
+  let turns: SavedTurn[] = [], outcomes: Array<[string, FinalOutcome]> = [];
+  const save = async () => {
+    await to.save({ turns, outcomes });
+    turns = [];
+    outcomes = [];
+  };
   const add = async (turn: SavedTurn, outcome: FinalOutcome | undefined) => {
+    packed.add(turn.entry.id);
     turns.push(turn);
     if (outcome) outcomes.push([turn.entry.id, outcome]);
     const named = turn.text ?? turn.fields?.media;
     if (named) await hashesIn(readText(to, named), media);
+    if (turns.length === TURNS_TOGETHER) await save();
     await nextTurn();
   };
   try {
@@ -132,7 +141,7 @@ async function buildPack(directory: string, conversationId: string, found: Found
         log.warn(`An old archived request of the chat ${conversationId} stays as it is.`, error);
       }
     }
-    await to.save({ turns, outcomes });
+    await save();
   } finally {
     await from.close();
     await to.close();
@@ -141,7 +150,7 @@ async function buildPack(directory: string, conversationId: string, found: Found
   const written = await ModelTurnStore.open(target);
   await written.close();
   forgetTurns(target);
-  if (written.turns.size !== turns.length) throw new Error('The packed requests cannot be read back.');
+  if (written.turns.size !== packed.size) throw new Error('The packed requests cannot be read back.');
   return { taken, media };
 }
 

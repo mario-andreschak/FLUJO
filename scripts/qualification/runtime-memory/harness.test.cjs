@@ -299,8 +299,7 @@ test('launch preflight compares actual canonical files and installed dependency 
 test('settlement rejects quarantined scanners, leaked output owners and missing public counters', () => {
   const d = { flow: { activeRuns: 0, reservedBytes: 0, activeWorkspaces: 0, workspaceActiveRuns: 0,
     workspaceReservedBytes: 0, workspaceConversations: 0 }, subflowPreparation: { active: 0, reservedBytes: 0 },
-    subflowOutput: { active: 0, reservedBytes: 0 }, archive: { bytes: 0, writers: 0, quarantined: 0 },
-    archiveRead: { activeReads: 0, quarantinedReads: 0, reservedJsonAllocationBytes: 0, cleanupFailures: 0 },
+    subflowOutput: { active: 0, reservedBytes: 0 },
     cache: { inFlightLoads: 0 }, publication: { owners: 0, writers: 0, allocationBytes: 0, retainedBytes: 0,
       queuedWriters: 0, chains: 0, fences: 0, receipts: 0, quarantinedWriterSlots: 0, openBatches: 0, rejected: 7 },
     ingress: { active: 0, parsing: 0, reservedBytes: 0, rejectedSize: 3 },
@@ -315,7 +314,7 @@ test('settlement rejects quarantined scanners, leaked output owners and missing 
     ...['owners', 'writers', 'allocationBytes', 'retainedBytes', 'queuedWriters', 'chains', 'fences', 'receipts', 'quarantinedWriterSlots', 'openBatches'].map(f => ['publication', f]),
     ...['active', 'parsing', 'reservedBytes'].map(f => ['ingress', f]),
     ...['run', 'preparation', 'output', 'ingress', 'publication', 'total'].map(f => ['allocation', f]),
-    ['archiveRead', 'reservedJsonAllocationBytes'], ['archiveRead', 'cleanupFailures'], ['cache', 'inFlightLoads']]) {
+    ['cache', 'inFlightLoads']]) {
     assert.throws(() => assertSettledDiagnostics({ ...d, [group]: { ...d[group], [field]: 1 } }));
     const missing = { ...d[group] }; delete missing[field];
     assert.throws(() => assertSettledDiagnostics({ ...d, [group]: missing }));
@@ -332,18 +331,7 @@ test('settlement rejects quarantined scanners, leaked output owners and missing 
 test('child outcomes reject missing dispatch, arbitrary errors, wrong retry counts and wrong markers', () => {
   const empty = { success: 0, retry429: 0, permanent400: 0, terminalMarker: '', retryMarker: '', completionMarker: '' };
   const provider = (index, count, outcome = empty) => ({ batch: 7, counts: { ['child-' + index]: count }, outcomes: { ['child-' + index]: outcome } });
-  const refused = { status: 'error', lastResponse: { errorDetails: { code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT' } } };
-  const failedLane = { status: 'error', error: 'typed archive refusal' };
-  assert.equal(assertChildOutcome(5, failedLane, refused, provider(5, 0), 0).kind, 'pre-sdk-archive-refusal');
-  for (const code of ['MODEL_TURN_ARCHIVE_MEMORY_LIMIT', 'MODEL_TURN_ARCHIVE_MEMORY_BUSY']) {
-    const archiveRefusal = { ...refused, lastResponse: { errorDetails: { code } } };
-    for (const index of [3, 4]) assert.throws(() => assertChildOutcome(index, failedLane, archiveRefusal, provider(index, 0), 0),
-      /Required child outcome cannot be replaced/);
-    for (const index of [5, 6, 7]) assert.equal(assertChildOutcome(index, failedLane, archiveRefusal, provider(index, 0), 0).kind,
-      'pre-sdk-archive-refusal');
-  }
-  assert.throws(() => assertChildOutcome(5, failedLane, { ...refused, lastResponse: { errorDetails: { code: 'arbitrary_error' } } }, provider(5, 0), 0));
-  assert.throws(() => assertChildOutcome(5, failedLane, refused, provider(5, 0), 1));
+  assert.throws(() => assertChildOutcome(5, { status: 'error', error: 'refused' }, { status: 'error' }, provider(5, 0), 0), /one logical SDK archive dispatch/);
   const permanent = { status: 'error', lastResponse: { error: TERMINAL_MARKER, errorDetails: { code: TERMINAL_CODE } } };
   const p400 = provider(3, 1, { ...empty, permanent400: 1, terminalMarker: TERMINAL_MARKER });
   assert.equal(assertChildOutcome(3, { status: 'error', error: TERMINAL_MARKER }, permanent, p400, 1).kind, 'permanent-400');

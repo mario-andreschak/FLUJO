@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -202,6 +203,19 @@ describe('modelTurnArchive', () => {
     await expect(archiveModelDispatch({ ...requestOf([message(0)]), id: 'native' })).rejects.toThrow('already exists');
     await writeFormerTurn(tempDir, { ...requestOf([message(0)]), id: 'former', timestamp: 5 }, 2);
     await expect(archiveModelDispatch({ ...requestOf([message(0)]), id: 'former' })).rejects.toThrow('already exists');
+  });
+
+  (process.platform === 'win32' ? it.skip : it)('neither follows a link nor waits for a pipe that stands in place of a request', async () => {
+    const chat = path.join(tempDir, 'chat'), outside = path.join(tempDir, 'outside.json.gz');
+    await fs.mkdir(chat);
+    await fs.writeFile(outside, 'secret');
+    await fs.symlink(outside, path.join(chat, 'link.json.gz'));
+    execFileSync('mkfifo', [path.join(chat, 'pipe.v2.json.gz')]);
+    for (const id of ['link', 'pipe']) await expect(readModelTurnSnapshot('chat', id)).rejects.toThrow();
+
+    const { id } = await archiveModelDispatch(requestOf([message(1)]));
+    execFileSync('mkfifo', [path.join(chat, 'turns.pack')]);
+    await expect(readModelTurnSnapshot('chat', id)).rejects.toThrow('is not a file');
   });
 
   it('knows no turn under an id that cannot be one', async () => {
