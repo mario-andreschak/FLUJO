@@ -146,7 +146,7 @@ async function readAgents(): Promise<FleetRemoteResources['agents']> {
 async function readTools(): Promise<{ tools: FleetRemoteResources['tools']; problems: FleetProblem[]; isCounting: boolean }> {
   const { mcpService } = await import('@/backend/services/mcp');
   const configs = await mcpService.loadServerConfigs();
-  if (!Array.isArray(configs)) throw FleetError.of('INTERNAL', 'The tool servers could not be read.', { detail: configs.error });
+  if (!Array.isArray(configs)) throw FleetError.of('INTERNAL', 'The apps could not be read.', { detail: configs.error });
   const statuses = await mcpService.getAllServerStatuses();
   const problems: FleetProblem[] = [];
   const tools = configs.map(({ name, disabled }) => {
@@ -256,7 +256,7 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
     getThisMachine(),
     part(workspace, tick, 'models', readModels, []),
     part(workspace, tick, 'agents', readAgents, []),
-    part(workspace, tick, 'tool servers', readTools, { tools: [], problems: [], isCounting: false }),
+    part(workspace, tick, 'apps', readTools, { tools: [], problems: [], isCounting: false }),
     part(workspace, tick, 'chats', readChats, { chats: [], total: 0, running: 0 }),
     part(workspace, tick, 'personas', readPersonas, []),
     part(workspace, tick, 'meetings', readMeetings, { meetings: [], total: 0 }),
@@ -418,7 +418,7 @@ const no = (reason: FleetControlReason, why: string): FleetControlState => ({ av
 
 function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<FleetMachineControl, FleetControlState> {
   const managed = Boolean(link.managed);
-  const notManaged = no('not-managed', 'Fleet did not create this machine, so it cannot switch it on or off, resize or delete it. Do that where it runs.');
+  const notManaged = no('not-managed', 'FLUJO did not make this machine, so it cannot switch it on or off, resize or delete it. Do that where it runs.');
   const unreachable = no('unreachable', 'That machine cannot be reached right now.');
   const notRunning = no('not-running', 'It is not running right now.');
   const reachable = state === 'online';
@@ -426,7 +426,7 @@ function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<Fl
   const fixedDisk = link.managed?.provider === 'runpod' && link.managed.resources.storage === 'machine-disk';
   return {
     open: !link.scopesHeld.includes('impersonate')
-      ? no('no-impersonate', 'That machine does not let this one open it. On that machine, allow "Open it in a browser" for this one in Fleet.')
+      ? no('no-impersonate', 'That machine does not let this one open it. On that machine, allow "Open it in a browser" for this one on the page Machines.')
       : reachable || managed ? yes : unreachable,
     wake: !managed ? notManaged : canWake ? yes : no('awake', 'It is already awake.'),
     sleep: !managed ? notManaged : state === 'online' ? yes : notRunning,
@@ -438,7 +438,7 @@ function controlsFor(link: FleetLinkRecord, state: FleetMachineState): Record<Fl
     'set-power': !managed ? notManaged : yes,
     copy: link.scopesHeld.includes('manage')
       ? (reachable || managed ? yes : unreachable)
-      : no('no-copy-scope', 'That machine does not accept copies from this one. On that machine, allow "Change settings" for this one in Fleet (and "Copy logins" to send keys and logins too).'),
+      : no('no-copy-scope', 'That machine does not accept copies from this one. On that machine, allow "Change settings" for this one on the page Machines (and "Copy logins" to send keys and logins too).'),
     rename: yes,
     unlink: yes,
     delete: !managed ? notManaged : yes,

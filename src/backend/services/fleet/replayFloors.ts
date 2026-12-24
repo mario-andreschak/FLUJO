@@ -47,7 +47,7 @@ async function load(): Promise<Floors> {
   try {
     state.saved = (await readFleetFile(FILE, parseFloors)) ?? new Map();
   } catch (error) {
-    report(state, undefined, error, 'Fleet could not read which signed requests it accepted before it started; the next request writes them again.');
+    report(state, undefined, error, 'FLUJO could not read which signed requests it accepted before it started; the next request writes them again.');
   }
   state.atStart = new Map(state.saved);
   return state;
@@ -90,7 +90,7 @@ export async function holdFloor(machineId: string, signedAt: number, dropBefore:
     try {
       await save(state, dropBefore);
     } catch (error) {
-      report(state, machineId, error, 'Fleet could not save which signed requests it accepted, so one recorded now could run again after a restart. Check free disk space.');
+      report(state, machineId, error, 'FLUJO could not save which signed requests it accepted, so one recorded now could run again after a restart. Check free disk space.');
       return;
     }
   }

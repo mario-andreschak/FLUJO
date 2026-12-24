@@ -28,7 +28,7 @@ async function readJson<T>(file: string): Promise<T | undefined> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     if (error instanceof SyntaxError) return undefined;
-    throw FleetError.of('INTERNAL', 'Fleet could not read its own settings file.', { detail: (error as Error).message });
+    throw FleetError.of('INTERNAL', 'FLUJO could not read its own settings file.', { detail: (error as Error).message });
   }
 }
 
@@ -50,7 +50,7 @@ export async function writeFleetState(name: string, value: unknown): Promise<voi
     noteFleetWrite();
   } catch (error) {
     await fs.rm(temporary, { force: true });
-    throw FleetError.of('INTERNAL', 'Fleet could not save its own settings file.', { detail: (error as Error).message });
+    throw FleetError.of('INTERNAL', 'FLUJO could not save its own settings file.', { detail: (error as Error).message });
   }
 }
 

@@ -184,7 +184,7 @@ export type FleetCloudflareMode = 'quick' | 'named';
 
 /** The installation-wide reach settings (`<data>/fleet/reach.json`), as the page sees them. Secrets never leave. */
 export interface FleetReachSettingsView {
-  /** "Let FLUJOs on my network reach this one". */
+  /** "In the home network". */
   network: boolean;
   /** "Reach this FLUJO over Tailscale". */
   tailscale: boolean;

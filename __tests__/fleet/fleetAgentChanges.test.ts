@@ -204,7 +204,7 @@ describe('fleet_copy', () => {
     expect((await tool('fleet_copy', { items: [{ kind: 'agent', name: 'Poet' }] })).text).toContain('There is no agent called "Poet". What to do: Pick one of these: "Writer" (writer).');
     expect((await tool('fleet_copy', { items: [{ kind: 'login', name: 'codex' }] })).text).toBe('"kind" must be one of: agent, model, app, agent_with_memory.');
     scopes = ['read'];
-    expect((await tool('fleet_copy', { items: [{ kind: 'agent', name: 'Writer' }] })).text).toContain('allow "manage"');
+    expect((await tool('fleet_copy', { items: [{ kind: 'agent', name: 'Writer' }] })).text).toContain('allow "Change settings"');
     expect(await onStudio(() => flowService.loadFlows())).toEqual([]);
   });
 });

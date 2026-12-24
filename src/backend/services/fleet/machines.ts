@@ -282,28 +282,28 @@ function cardFrom(value: unknown): FleetMachineCard | null {
 export async function withoutFleetProblem(image: string | undefined, linked: boolean, detail: string): Promise<FleetError> {
   const own = await flujoVersion().catch(() => undefined);
   const theirs = image ? imageVersion(image) : undefined;
-  const thenDo = linked ? 'then delete the machine in Fleet and make it again' : 'then make the machine again';
+  const thenDo = linked ? 'then delete the machine on the page Machines and make it again' : 'then make the machine again';
   const builtHere = 'set FLUJO_FLEET_IMAGE to an image built from this FLUJO (the Dockerfile in FLUJO\'s folder)';
   if (!own || !theirs) {
-    return FleetError.of('VERSION_MISMATCH', `The machine runs an image without Fleet${image ? ` (${image})` : ''}.`, {
-      detail, action: `Use an image of FLUJO ${own ?? 'with Fleet'}: ${builtHere}, ${thenDo}.`,
+    return FleetError.of('VERSION_MISMATCH', `The machine runs an image of FLUJO that cannot work with other machines${image ? ` (${image})` : ''}.`, {
+      detail, action: `Use an image of FLUJO ${own ?? '3.51.0 or newer'}: ${builtHere}, ${thenDo}.`,
     });
   }
   const order = compareVersions(theirs, own);
   if (order < 0) {
-    return FleetError.of('VERSION_MISMATCH', `The machine runs FLUJO ${theirs}, which is older than this FLUJO (${own}) and has no Fleet.`, {
+    return FleetError.of('VERSION_MISMATCH', `The machine runs FLUJO ${theirs}, which is older than this FLUJO (${own}) and cannot work with it.`, {
       detail,
       action: linked
-        ? `Update it to FLUJO ${own}: use "Update to ${own}" on the machine in Fleet.`
+        ? `On the page Machines, open the machine and press "Update to ${own}".`
         : `FLUJO_FLEET_IMAGE names an older FLUJO. Remove it, or point it to an image of FLUJO ${own}, ${thenDo}.`,
     });
   }
   if (order === 0) {
-    return FleetError.of('VERSION_MISMATCH', `The published image of FLUJO ${own} has no Fleet: this FLUJO is a development build that is newer than that image.`, {
+    return FleetError.of('VERSION_MISMATCH', `The published image of FLUJO ${own} cannot work with other machines: this FLUJO is a development build that is newer than that image.`, {
       detail, action: `Use the next released FLUJO, or ${builtHere}, ${thenDo}.`,
     });
   }
-  return FleetError.of('VERSION_MISMATCH', `The machine runs FLUJO ${theirs}, which is newer than this FLUJO (${own}), and does not answer as a Fleet machine.`, {
+  return FleetError.of('VERSION_MISMATCH', `The machine runs FLUJO ${theirs}, which is newer than this FLUJO (${own}), and does not answer it.`, {
     detail, action: `Update FLUJO here to ${theirs} or newer, then try again.`,
   });
 }
@@ -847,7 +847,7 @@ async function managedLink(machineId: string): Promise<FleetLinkRecord & { manag
   const link = await getLink(machineId);
   if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked here.');
   if (!link.managed) {
-    throw FleetError.of('INVALID_REQUEST', `"${machineName(link)}" was not made by Fleet here, so it cannot be woken, put to sleep, resized or deleted from here.`, {
+    throw FleetError.of('INVALID_REQUEST', `"${machineName(link)}" was not made by this FLUJO, so it cannot be woken, put to sleep, resized or deleted from here.`, {
       action: 'Open that FLUJO itself to change it.',
     });
   }
@@ -1108,7 +1108,7 @@ export async function machineAction(machineId: string, action: FleetMachineActio
       case 'update': {
         if (!adapter.update) {
           throw FleetError.of('INVALID_REQUEST', `${PROVIDER_NAMES[link.managed.provider]} machines cannot change their FLUJO version from here.`, {
-            action: 'Make a new machine, copy your things to it from Fleet, then delete this one.',
+            action: 'Make a new machine, copy your things to it on the page Machines, then delete this one.',
           });
         }
         const image = await officialImage(signal);

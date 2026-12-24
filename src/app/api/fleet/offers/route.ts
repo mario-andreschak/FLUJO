@@ -17,7 +17,7 @@ async function GET_handler(request: Request) {
   return fleetRoute('Listing what this machine offers', async () => {
     const principal = await readFleetPrincipal(request);
     if (!principal?.scopes.includes('read')) {
-      throw FleetError.of('SCOPE_DENIED', 'Only a linked machine with "read" can see what this machine offers.');
+      throw FleetError.of('SCOPE_DENIED', 'Only a linked machine that may see what this one has can see what this machine offers.');
     }
     return fleetAnswer(await localOffers(principal.scopes));
   });

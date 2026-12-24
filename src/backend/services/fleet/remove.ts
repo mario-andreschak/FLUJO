@@ -29,11 +29,11 @@ const UNKNOWN_THERE = /needs the "impersonate" scope|^404:/;
 /** `POST /api/fleet/machines/[machineId]/remove`. */
 export async function removeFromMachine(machineId: string, request: FleetRemoveRequest): Promise<FleetRemoveResult> {
   const link = await getLink(machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the page Machines first.' });
   const name = link.localName || link.card.name;
   if (!link.scopesHeld.includes('manage')) {
     throw FleetError.of('SCOPE_DENIED', `${name} does not allow this machine to delete things there.`, {
-      action: `On ${name}, open Fleet and allow "manage" for this machine.`,
+      action: `On ${name}, open Machines and allow "Change settings" for this machine.`,
     });
   }
   const removed = await fleetJson<FleetRemoveResult>(machineId, REMOVE_PATH, {
@@ -56,7 +56,7 @@ export async function removeFromMachine(machineId: string, request: FleetRemoveR
 /** `POST /api/fleet/remove`: a linked machine deletes something here. The person can take it back ("Changed by other machines"). */
 export async function removeHere(principal: FleetPrincipal | null, request: FleetRemoveRequest): Promise<FleetRemoveResult> {
   if (!principal?.scopes.includes('manage')) {
-    throw FleetError.of('SCOPE_DENIED', 'That machine may not delete things here.', { action: 'Allow "manage" for it on the Fleet page of this machine.' });
+    throw FleetError.of('SCOPE_DENIED', 'That machine may not delete things here.', { action: 'Allow "Change settings" for it on the page Machines here.' });
   }
   return runWithWorkspace(DEFAULT_WORKSPACE, () => asWorkOf(principal.peerId, async () => {
     const { id, name } = await itemByName(request.kind, request.name);

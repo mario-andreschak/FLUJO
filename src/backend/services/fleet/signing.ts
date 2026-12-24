@@ -100,19 +100,19 @@ export async function verifyFleetRequest(request: {
   if (!link) {
     throw FleetError.of('NOT_LINKED', 'This machine is not linked with the machine that called.', {
       detail: `Caller ${from} is unknown here.`,
-      action: 'Link the two machines again from Fleet.',
+      action: 'Link the two machines again on the page Machines.',
     });
   }
   if (link.revokedAt) {
     throw FleetError.of('LINK_REVOKED', 'The link between these machines was removed.', {
       detail: `Removed on ${link.revokedAt}.`,
-      action: 'Link the two machines again from Fleet if they should work together.',
+      action: 'Link the two machines again on the page Machines if they should work together.',
     });
   }
   const text = fleetStringToSign(request.method, request.path, time, nonce, to, sha256Hex(asBytes(request.body)));
   if (!verifySignature(link.card.publicKey, text, signature)) {
     throw FleetError.of('SIGNATURE_REJECTED', 'The signature on this request does not match the linked machine.', {
-      action: 'Link the two machines again from Fleet if the other machine was set up again.',
+      action: 'Link the two machines again on the page Machines if the other machine was set up again.',
     });
   }
   const now = options.now ?? Date.now();
