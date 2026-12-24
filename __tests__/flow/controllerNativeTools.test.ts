@@ -59,8 +59,9 @@ test('mismatched and foreign receipts cannot become model results',async()=>{
 });
 
 test('concurrent tool calls retain separate receipts on the same context',async()=>{
-  const e=equipment();const args=[{path:'repo/a'},{path:'repo/b'}];
-  const issued=await Promise.all(args.map(arg=>e.gateway.requestMeta(e.context,'seagulled-worker','worker_read_file',arg)));
+  const e=equipment();const args=Array.from({length:150},(_,index)=>({path:`repo/${index}`}));
+  const issue=(some:typeof args)=>Promise.all(some.map(arg=>e.gateway.requestMeta(e.context,'seagulled-worker','worker_read_file',arg)));
+  const issued=[...await issue(args.slice(0,100)),...await issue(args.slice(100))];
   issued.forEach((meta,index)=>expect(e.gateway.validateResult(e.context,'worker_read_file',{content:[],
     _meta:{seagulledNative:{...(meta.seagulledNative as {ticket:string}),name:'worker_read_file',argsDigest:hash(args[index])}}})).toEqual({content:[]}));
 });

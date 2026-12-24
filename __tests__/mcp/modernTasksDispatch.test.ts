@@ -36,7 +36,8 @@ jest.mock('@/backend/services/mcp/config', () => ({ loadServerConfigs: jest.fn(a
   name: 'srv', transport: 'streamable', serverUrl: 'http://localhost:4200/reference', disabled: false,
 }]) }));
 jest.mock('@/backend/execution/extensions', () => ({
-  isProtectedExecutionServer: () => false, assertExecutionToolDispatch: jest.fn(async () => undefined),
+  isProtectedExecutionServer: () => false, executionExtensionSignal: () => undefined,
+  assertExecutionToolDispatch: jest.fn(async () => undefined),
   normalizeExecutionToolArguments: jest.fn((_ctx, _name, args) => args),
   executionToolRequestMeta: jest.fn(async () => ({ syntheticExecutionWitness: 'private' })),
   assertExecutionExtensionCurrent: jest.fn(async () => undefined), validateExecutionToolResult: (_ctx: unknown, _name: unknown, result: unknown) => result,
