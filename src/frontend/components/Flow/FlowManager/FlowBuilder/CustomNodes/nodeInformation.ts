@@ -157,7 +157,7 @@ const PROPERTY_SPECS: Record<NodeType, readonly PropertySpec[]> = {
     { key: 'name', label: 'Name' },
     { key: 'enabled', label: 'Enabled', defaultValue: true },
     { key: 'trigger', label: 'Trigger configuration' },
-    { key: 'overlapStrategy', label: 'Overlap strategy', defaultValue: 'skip' },
+    { key: 'overlapStrategy', label: 'Overlap strategy', defaultValue: 'queue' },
     { key: 'prompt', label: 'Initial prompt' },
   ],
 };

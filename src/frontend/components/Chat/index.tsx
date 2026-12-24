@@ -267,6 +267,8 @@ export interface Conversation {
 }
 
 export interface ChatApiResponse extends Partial<Conversation> {
+  /** Set when an answered call belongs to a team and the chat's own run is over: the chat's own status (#1965). */
+  chat_status?: Conversation['status'];
   conversation_id?: string;
   pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];
   debugState?: DebuggerStateView;
@@ -1361,6 +1363,9 @@ const Chat: React.FC = () => {
       if (conversation.status === 'awaiting_tool_approval' && conversation.pendingToolCalls?.length
         && loadingConversationIdRef.current !== id) {
         setPendingToolCalls(unansweredToolCalls(conversation.pendingToolCalls, answeredToolCallIdsRef.current));
+      } else if (isFinishedRunStatus(conversation.status) && !conversation.pendingInputs?.toolCalls?.length
+        && loadingConversationIdRef.current !== id) {
+        setPendingToolCalls(null);
       }
       // Issue #383 (gap 2): rehydrate the error message + code from the
       // server so it survives a reload or re-selecting an older errored
@@ -4414,6 +4419,13 @@ const Chat: React.FC = () => {
       // handler. Live updates also arrive over the already-open SSE stream.
       const data = await chatService.respondToToolCall(currentConversationId, action, toolCallId);
       log.debug(`Tool response successful`, { conversationId: currentConversationId, action, toolCallId });
+      if (data.chat_status && runRequestsRef.current.isNewest(request)) {
+        markConvRunning(currentConversationId, false);
+        patchConversationStatus(currentConversationId, data.chat_status);
+        releaseLiveView(currentConversationId);
+        void fetchDetailedConversation(currentConversationId);
+        return;
+      }
       handleApiResponse(data, request);
 
     } catch (err) {
@@ -6476,6 +6488,7 @@ const Chat: React.FC = () => {
             modelControlActive={viewingQuickChat && Boolean(quickChatConfig.config.modelOverrides)}
             slashCommands={slashCommands}
             slashNoticeKey={currentConversationId}
+            conversationId={currentConversationId}
           />
         </Box>}
         </Box> {/* End Chat Area */}

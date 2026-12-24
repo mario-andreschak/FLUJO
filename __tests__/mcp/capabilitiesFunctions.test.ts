@@ -82,6 +82,30 @@ describe('listServerResources', () => {
   });
 });
 
+describe("the calling chat's folders", () => {
+  const folders = { cwd: '/code/shop', roots: ['/code/shop', '/code/blog'] };
+
+  it('go with every page of a resource list', async () => {
+    const listResources = jest.fn()
+      .mockResolvedValueOnce({ resources: [{ uri: 'file://a', name: 'A' }], nextCursor: 'two' })
+      .mockResolvedValueOnce({ resources: [{ uri: 'file://b', name: 'B' }] });
+
+    const listed = await listServerResources(makeClient({ listResources }), 'filesystem', undefined, folders);
+
+    expect(listed.resources).toHaveLength(2);
+    expect(listResources.mock.calls.map(([params]) => params)).toEqual([
+      { _meta: { flujo: folders } },
+      { cursor: 'two', _meta: { flujo: folders } },
+    ]);
+  });
+
+  it('add nothing to a list without any', async () => {
+    const listResources = jest.fn(async () => ({ resources: [] }));
+    await listServerResources(makeClient({ listResources }), 'srv', undefined, { cwd: undefined });
+    expect(listResources).toHaveBeenCalledWith(undefined, undefined);
+  });
+});
+
 describe('listServerResourceTemplates', () => {
   it('swallows method-not-found as an empty list', async () => {
     const client = makeClient({

@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 
 const inspect = jest.fn(() => ({ workspace: 'fixture-workspace', started: true, pausedAtLastReconcile: false, armedTriggers: 0, runningRuns: 0,
-  overlapQueued: 0, maxOverlapDepth: 0, exclusiveWaiting: 0, blockedByExclusive: 0, queueCap: 50, ownedWorkerRunIds: new Set(), statuses: [] }));
+  overlapQueued: 0, maxOverlapDepth: 0, exclusiveWaiting: 0, blockedByExclusive: 0, ownedWorkerRunIds: new Set(), statuses: [] }));
 const read = jest.fn(async () => undefined);
 const recheck = jest.fn();
 const resolve = jest.fn();

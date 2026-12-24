@@ -8,11 +8,20 @@
  * `items` defaults to `[]`, `total` to the item count, and a malformed ticket
  * record must render instead of throwing.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const listTickets = jest.fn();
 const deleteTicket = jest.fn();
 const updateTicket = jest.fn();
+
+const restoreTrash = jest.fn();
+const listTrash = jest.fn();
+jest.mock('@/frontend/services/trash', () => ({
+  trashService: {
+    restore: (...args: unknown[]) => restoreTrash(...args),
+    list: (...args: unknown[]) => listTrash(...args),
+  },
+}));
 
 jest.mock('@/frontend/services/ticket', () => ({
   ticketService: {
@@ -23,7 +32,7 @@ jest.mock('@/frontend/services/ticket', () => ({
 }));
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({ t: (key: string) => key, formatDate: String }),
 }));
 
 jest.mock('next/navigation', () => ({
@@ -48,6 +57,9 @@ const ticket = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  deleteTicket.mockResolvedValue({ undoId: 'undo-1' });
+  restoreTrash.mockResolvedValue(undefined);
+  listTrash.mockResolvedValue([]);
 });
 
 describe('TicketsSection', () => {
@@ -113,6 +125,28 @@ describe('TicketsSection', () => {
     render(<TicketsSection />);
 
     await waitFor(() => expect(screen.getByText('no labels here')).toBeInTheDocument());
+  });
+
+  it('moves a ticket to trash immediately and restores it with Undo', async () => {
+    listTickets.mockResolvedValue({ items: [ticket()], total: 1, hasMore: false });
+    render(<TicketsSection />);
+    await waitFor(() => expect(screen.getByText('Please review the deploy')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByLabelText('tickets.action.delete'));
+    await waitFor(() => expect(deleteTicket).toHaveBeenCalledWith('ticket-1'));
+    fireEvent.click(await screen.findByText('trash.undo'));
+    await waitFor(() => expect(restoreTrash).toHaveBeenCalledWith('undo-1'));
+  });
+
+  it('stays reachable without open tickets while deleted ones can be restored', async () => {
+    listTickets.mockResolvedValue({ items: [], total: 0, hasMore: false });
+    listTrash.mockResolvedValue([{ id: 'undo-1', kind: 'ticket', itemId: 'ticket-1', label: 'Review', deletedAt: 1, expiresAt: 2 }]);
+    render(<TicketsSection />);
+    fireEvent.click(await screen.findByLabelText('trash.more'));
+    fireEvent.click(await screen.findByText('trash.recentlyDeleted'));
+    expect(await screen.findByText('Review')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('trash.restore'));
+    await waitFor(() => expect(restoreTrash).toHaveBeenCalledWith('undo-1'));
   });
 
   it('shows a localized error and no stale list when loading fails', async () => {
