@@ -8,11 +8,15 @@
 // This keeps all compiled rules for as long as the page of one test file lives,
 // and asks `:has()`, which searches the page, only of elements with the class
 // the rule names.
-const createSelectorEngine = require('nwsapi');
+const { createRequire } = require('node:module');
+
+const fromTestEnvironment = createRequire(require.resolve('jest-environment-jsdom'));
+const fromJsdom = createRequire(fromTestEnvironment.resolve('jsdom'));
+const createSelectorEngine = fromJsdom('nwsapi');
 
 const CLASS_THAT_HAS = /^\.([\w-]+):has\((?:[^()]|\([^()]*\))*\)$/;
 
-require.cache[require.resolve('nwsapi')].exports = (host) => {
+require.cache[fromJsdom.resolve('nwsapi')].exports = (host) => {
   const engine = createSelectorEngine(host);
   const compiled = new Map();
   engine.matchResolvers.get = (selector) => compiled.get(selector);

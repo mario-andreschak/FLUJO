@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readArchivedFixture } from './read-archived-fixture.mjs';
 import { test } from 'node:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { TRIAGE_FLOWS, READ_FLOW_TOOLS, repairDefinition, repairRuntime, definitionHash } from './repair-production-issue-triage.mjs';

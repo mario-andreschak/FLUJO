@@ -15,6 +15,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { checkHealth } from './healthcheck.mjs';
 import { createPrivateSmokeProfile } from './smoke-cloud-worker-profile.mjs';
 import { createSmokeOperator, approveSmokeServer } from './smoke-bundled-operator.mjs';
+import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 // Recovery equipment is loaded only by the explicit opt-in profile.
 if (!process.argv.includes('--worker-recovery')) {
@@ -660,7 +661,6 @@ async function performSmoke() {
   const harness = path.join(root, 'next-harness.mjs');
   if (!production) await fs.writeFile(harness, `import {createRequire} from 'node:module';
 import http from 'node:http';
-import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 const require=createRequire(${JSON.stringify(path.join(runtimeApplication, 'package.json'))});
 const next=require('next');
 const app=next({dev:true,dir:${JSON.stringify(runtimeApplication)},webpack:true});

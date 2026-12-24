@@ -24,17 +24,20 @@ function startsOf(name, text) {
   if (/\.ps1$/.test(name)) return [...text.matchAll(/^.*Start-Process.*(?:\$launcher|\$program)\b.*$/gm)].map(([line]) => ({ line, scope: text }));
   const servers = [...text.matchAll(/^(?!\s*(?:\*|\/\/)).*(?:\[(?:path\.join\([^\]]*)?'(?:scripts\/)?launch-next\.mjs'\)?,|'bin', 'flujo\.mjs'\)).*$/gm)]
     .map(([line]) => ({ line, scope: text }));
-  const containers = [...text.matchAll(/\['run', '(?:-d|--detach)'[\s\S]*?\]\)/g)].map(([call]) => ({ line: call.split('\n')[0], scope: call }))
+  const containers = [...text.matchAll(/\['(?:run', '(?:-d|--detach)|create', '--(?:name|pull)[^']*)'[\s\S]*?\]\)/g)].map(([call]) => ({ line: call.split('\n')[0], scope: call }))
     .filter(({ scope }) => !/'--network', 'none'/.test(scope));
-  return [...servers, ...containers];
+  const direct = [...text.matchAll(/^(?!\s*(?:\*|\/\/)).*\b(?:startServer|next)\(\{ ?(?:dir|dev)\b.*$/gm)].map(([line]) => ({ line, scope: text }));
+  return [...servers, ...direct, ...containers];
 }
 
-const switchedOff = (scope) => /FLUJO_TELEMETRY_URL|\.\.\.UNCOUNTED_|\b(?:instanceEnv|drillEnvironment|hostEnvironment)\(/.test(scope);
+const withoutComments = (scope) => scope.replace(/^\s*(?:\/\/|\/?\*|#).*$/gm, '');
+const switchedOff = (scope) => /FLUJO_TELEMETRY_URL|\.\.\.UNCOUNTED_|\b(?:instanceEnv|drillEnvironment|hostEnvironment)\(/.test(withoutComments(scope));
 
 test('a FLUJO that a script or workflow starts does not count as a daily user', () => {
   const starting = [...files('scripts', /\.(?:[cm]js|ps1)$/), ...files('desktop/scripts', /\.(?:[cm]js|ps1)$/), ...files('.github/workflows', /\.ya?ml$/)]
     .flatMap((name) => startsOf(name, readFileSync(path.join(ROOT, name), 'utf8').replaceAll('\r\n', '\n')).map((start) => ({ name, ...start })));
   for (const known of ['scripts/flujo-drive.mjs', 'scripts/fleet-instances.mjs', 'scripts/smoke-container-image.mjs', 'scripts/release-sweep/run.mjs',
+    'scripts/persona-browser-acceptance/next-process.cjs', 'scripts/mcp-subscriptions-process.cjs', 'scripts/smoke-cloud-worker.mjs',
     'scripts/verify-windows-install.ps1', 'desktop/scripts/verify-windows-app.ps1', '.github/workflows/publish-image.yml']) {
     assert.ok(starting.some(({ name }) => name === known), `${known} starts FLUJO, but this check no longer sees it`);
   }
@@ -48,6 +51,9 @@ test('a new script that forgets the switch is found', () => {
     ['a.mjs', "const args = [path.join(application, 'scripts', 'launch-next.mjs'), 'start'];"],
     ['a.mjs', "const entry = path.join(root, 'bin', 'flujo.mjs');"],
     ['a.mjs', "await docker(['run', '--detach', '--name', name, image]);"],
+    ['a.mjs', "await docker(['create', '--pull=never', '--name', name, image]);"],
+    ['a.cjs', "startServer({ dir: process.cwd(), isDev: false, port });"],
+    ['a.mjs', "// ...UNCOUNTED_INSTANCE is for tests\nconst app = next({ dev: true });"],
     ['a.yml', '          docker run -d --name x flujo'],
     ['a.yml', '      - run: npm start'],
   ];
