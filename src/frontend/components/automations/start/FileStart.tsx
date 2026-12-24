@@ -21,7 +21,7 @@ export default function FileStart({ config, onChange }: FileStartProps) {
   const { t } = useI18n();
   const [isPicking, setIsPicking] = useState(false);
   return (
-    <Stack spacing={1.5}>
+    <Stack useFlexGap spacing={1.5}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end', '& > :first-of-type': { flex: 1 } }}>
         <Field label={t('automations.start.folder')} value={config.path} onChange={event => onChange({ ...config, path: event.target.value })} />
         <QuietButton onClick={() => setIsPicking(true)} sx={{ flexShrink: 0 }}>{t('automations.start.choose')}</QuietButton>
@@ -53,7 +53,7 @@ export default function FileStart({ config, onChange }: FileStartProps) {
       </div>
       <Typography variant="body2" color="textSecondary">{t('automations.start.fileHelp')}</Typography>
       <Fold title={t('automations.start.fileFold')} defaultOpen={Boolean(config.glob) || config.debounceMs !== undefined}>
-        <Stack spacing={1.5}>
+        <Stack useFlexGap spacing={1.5}>
           <Field label={t('automations.start.onlyFiles')} help={t('automations.start.onlyFilesHelp')} placeholder="*.pdf" value={config.glob ?? ''} onChange={event => onChange({ ...config, glob: event.target.value || undefined })} />
           <NumberField
             label={t('automations.start.quiet')}

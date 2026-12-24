@@ -17,6 +17,8 @@ export interface AutomationNames {
   agent: (flowId: string) => string | undefined;
   automation: (id: string) => string | undefined;
   app: (name: string) => string;
+  /** The time zone of the computer where FLUJO runs, for a schedule that names none. */
+  timezone?: string;
 }
 
 export interface Fix {
@@ -44,7 +46,8 @@ export function agoText(at: string, now: number, { formatRelative }: Pick<Words,
   return formatRelative(Math.round(minutes * MINUTE / DAY), 'day');
 }
 
-const clock = (at: Date | string, { formatDate }: Pick<Words, 'formatDate'>) => formatDate(at, { hour: '2-digit', minute: '2-digit' });
+/** "8:00 AM" or "08:00", as the language writes it. */
+export const clockText = (at: Date | string | number, { formatDate }: Pick<Words, 'formatDate'>) => formatDate(at, { timeStyle: 'short' });
 
 const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
 
@@ -52,22 +55,28 @@ const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getD
 export function dayAndTime(at: string, now: number, words: Pick<Words, 'formatDate' | 'formatRelative'>): string {
   const date = new Date(at);
   const days = Math.round((midnight(date) - midnight(new Date(now))) / DAY);
-  if (Math.abs(days) <= 1) return `${words.formatRelative(days, 'day')} ${clock(date, words)}`;
-  return words.formatDate(date, {
-    weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  const day = Math.abs(days) <= 1 ? words.formatRelative(days, 'day') : words.formatDate(date, {
+    weekday: 'short', day: 'numeric', month: 'short',
     ...(date.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }),
   });
+  return `${day} ${clockText(date, words)}`;
 }
 
 /** 4 January 1970 was a Sunday. */
 export const weekdayName = (day: number, { formatDate }: Pick<Words, 'formatDate'>) => formatDate(new Date(1970, 0, 4 + day), { weekday: 'long' });
+
+/** This browser's time zone when it is another one than the given. One zone can have several names. */
+export function ownZoneIfNot(timezone: string | undefined): string | undefined {
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return timezone && own !== Intl.DateTimeFormat(undefined, { timeZone: timezone }).resolvedOptions().timeZone ? own : undefined;
+}
 
 export function rhythmText(pattern: string, words: Words, timezone?: string): string {
   const { t, tp } = words;
   const rhythm = rhythmOf(pattern);
   const time = (at: string) => {
     const [hour, minute] = at.split(':').map(Number);
-    return clock(new Date(2000, 0, 1, hour, minute), words);
+    return clockText(new Date(2000, 0, 1, hour, minute), words);
   };
   const say = () => {
     if (!rhythm) return t('automations.when.pattern', { pattern });
@@ -76,8 +85,7 @@ export function rhythmText(pattern: string, words: Words, timezone?: string): st
     if (rhythm.every === 'month') return t('automations.when.month', { day: rhythm.on, time: time(rhythm.at) });
     return t(`automations.when.${rhythm.every}`, { time: time(rhythm.at) });
   };
-  const isElsewhere = timezone && timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return isElsewhere ? t('automations.when.zone', { when: say(), zone: timezone }) : say();
+  return timezone && ownZoneIfNot(timezone) ? t('automations.when.zone', { when: say(), zone: timezone }) : say();
 }
 
 const lastPart = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1);
@@ -100,7 +108,7 @@ function otherAgentText({ source, on = [] }: FlowEventTriggerConfig, { t }: Pick
 export function whenText(trigger: TriggerConfig, words: Words, names: AutomationNames): string {
   const { t } = words;
   switch (trigger.type) {
-    case 'schedule': return rhythmText(trigger.cron, words, trigger.timezone);
+    case 'schedule': return rhythmText(trigger.cron, words, trigger.timezone ?? names.timezone);
     case 'webhook': return t('automations.when.called');
     case 'file-watch': {
       const only: FileWatchEvent = trigger.events.length === 1 ? trigger.events[0] : 'change';

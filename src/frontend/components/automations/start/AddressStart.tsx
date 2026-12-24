@@ -33,7 +33,7 @@ export default function AddressStart({ config, onChange, executionId, saved }: A
   const { t } = useI18n();
   const address = withWorkspaceUrl(`${window.location.origin}/api/webhooks/${encodeURIComponent(executionId)}`);
   return (
-    <Stack spacing={1.5}>
+    <Stack useFlexGap spacing={1.5}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end', '& > :first-of-type': { flex: 1 } }}>
         <Field label={t('automations.start.address')} value={address} slotProps={{ input: { readOnly: true } }} />
         <CopyButton key={address} text={address} label={t('automations.start.copy')} />

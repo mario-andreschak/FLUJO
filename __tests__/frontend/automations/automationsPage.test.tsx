@@ -54,7 +54,7 @@ describe('the list', () => {
   it('says when and who, shows the first one beside it and puts the clicked one in the address', async () => {
     renderPage([report(), mail()]);
     expect(await screen.findByRole('heading', { level: 2, name: 'Morning mail' })).toBeInTheDocument();
-    expect(rowOf('Morning mail')).toHaveTextContent(/Every day at 08:00 AM · Research assistant/);
+    expect(rowOf('Morning mail')).toHaveTextContent(/Every day at 8:00 AM · Research assistant/);
     click(within(rowOf('Weekly report')!).getByRole('link'));
     expect(window.location.search).toBe('?automation=report');
     expect(screen.getByRole('heading', { level: 2, name: 'Weekly report' })).toBeInTheDocument();
@@ -299,7 +299,7 @@ describe('the other tabs', () => {
   it('shows a day, moves to another one in the address and opens what is clicked', async () => {
     renderPage([mail(), report()], { address: '/automation/triggers?view=day&day=2026-12-31', map });
     expect(await screen.findByText(/Thursday, December 31, 2026/)).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: /03:30 PM.*Morning mail/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /3:30 PM.*Morning mail/ })).toBeInTheDocument();
     await press('Previous day');
     expect(window.location.search).toBe('?view=day&day=2026-12-30');
     await press('Today');
@@ -324,4 +324,16 @@ describe('the other tabs', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Morning mail' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Teams at work' })).not.toBeInTheDocument();
   });
+});
+
+it('starts a new one on the clock of this person when FLUJO runs in another time zone', async () => {
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const elsewhere = own === 'Asia/Tokyo' ? 'America/Bogota' : 'Asia/Tokyo';
+  const { create } = renderPage([mail()], { timezone: elsewhere });
+  expect(await screen.findByText(`Every day at 8:00 AM (${elsewhere}) · Research assistant`)).toBeInTheDocument();
+  await press('New automation');
+  await pick('Agent', 'Writer');
+  await press('Save');
+  await waitFor(() => expect(create).toHaveBeenCalled());
+  expect(create.mock.calls[0][0].trigger).toMatchObject({ type: 'schedule', timezone: own });
 });

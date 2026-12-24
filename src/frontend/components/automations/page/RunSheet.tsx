@@ -79,7 +79,7 @@ function RunFacts({ record, execution, names, onRunAgain }: {
         </Typography>
         {technical && detail !== technical && <TechnicalText>{technical}</TechnicalText>}
       </div>
-      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', '&:empty': { display: 'none' } }}>
+      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', mx: -1.5, '&:empty': { display: 'none' } }}>
         {record.interrupted && <QuietButton onClick={() => onRunAgain(record.runId)}>{t('automations.run.again')}</QuietButton>}
         {keepsChats && record.conversationId && (
           <QuietButton href={magicLinkPath({ kind: 'conversation', id: record.conversationId })}>{t('automations.run.openChat')}</QuietButton>

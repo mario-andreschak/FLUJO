@@ -39,15 +39,15 @@ export const flows = [{ id: 'research', name: 'Research assistant' }, { id: 'wri
 const emptyMap = { paused: false, flows: [], executions: [], relations: [], waves: [] } as unknown as AutomationMapResponse;
 
 /** A FLUJO that keeps what the page changes. */
-export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', runs = [], map = emptyMap, locale = 'en', teams = false }: {
-  address?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; teams?: boolean;
+export function renderPage(saved: PlannedExecutionListEntry[], { address = '/automation/triggers', runs = [], map = emptyMap, locale = 'en', teams = false, timezone }: {
+  address?: string; runs?: RunRecord[]; map?: AutomationMapResponse; locale?: SupportedLocale; teams?: boolean; timezone?: string;
 } = {}) {
   const flujo = { entries: saved, paused: false, trash: new Map<string, PlannedExecutionListEntry>(), runs };
   const changed = (id: string, changes: PlannedExecutionPatch) => {
     flujo.entries = flujo.entries.map(item => item.execution.id === id ? { ...item, execution: { ...item.execution, ...changes } as PlannedExecution } : item);
     return { success: true, execution: flujo.entries.find(item => item.execution.id === id)!.execution };
   };
-  const list = jest.spyOn(plannedExecutionsService, 'list').mockImplementation(async () => ({ paused: flujo.paused, executions: flujo.entries }));
+  const list = jest.spyOn(plannedExecutionsService, 'list').mockImplementation(async () => ({ paused: flujo.paused, timezone, executions: flujo.entries }));
   const update = jest.spyOn(plannedExecutionsService, 'update').mockImplementation(async (id, changes) => changed(id, changes));
   const create = jest.spyOn(plannedExecutionsService, 'create').mockImplementation(async ({ id = 'made', ...input }) => {
     flujo.entries = [...flujo.entries, entry(id, input as Partial<PlannedExecution>)];

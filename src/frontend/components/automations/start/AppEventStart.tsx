@@ -53,7 +53,7 @@ export default function AppEventStart({ config, onChange }: AppEventStartProps) 
   const isUnable = offered && (isMessages ? !offered.channel : !offered.supported);
 
   return (
-    <Stack spacing={1.5}>
+    <Stack useFlexGap spacing={1.5}>
       <AppField app={serverName} onPick={app => onChange({ ...config, ...FRESH, serverName: app })} />
       {isUnable && <Typography role="status" color="error">{t(isMessages ? 'automations.start.noMessages' : 'automations.start.noEvents')}</Typography>}
       {!isMessages && (
@@ -77,7 +77,7 @@ export default function AppEventStart({ config, onChange }: AppEventStartProps) 
         <SchemaParamsForm schema={event.inputSchema} values={config.arguments ?? {}} onChange={args => onChange({ ...config, arguments: args })} />
       )}
       <Fold title={t('automations.start.eventFold')} defaultOpen={isMessages || Boolean(config.steerConversationId)}>
-        <Stack spacing={1.5}>
+        <Stack useFlexGap spacing={1.5}>
           {!isMessages && ways.length > 0 && (
             <Field
               select

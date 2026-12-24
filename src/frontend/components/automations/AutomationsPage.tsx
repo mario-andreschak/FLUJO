@@ -11,7 +11,7 @@ import FactoryObservatoryPanel from '@/frontend/components/Waves/FactoryObservat
 import { useFactoryConfigured } from '@/frontend/components/Waves/useFactoryConfigured';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
-import { whenText } from '@/frontend/utils/automationText';
+import { ownZoneIfNot, whenText } from '@/frontend/utils/automationText';
 import { copyOf, draftOf } from './form/automationDraft';
 import type { AutomationWork } from './form/AutomationForm';
 import AutomationSheet from './form/AutomationSheet';
@@ -34,8 +34,8 @@ export default function AutomationsPage() {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const address = useAutomationAddress();
-  const { entries, paused, at, isStale, load, write, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
-  const { flows, withMemory, names } = useAutomationNames(entries);
+  const { entries, paused, at, timezone, isStale, load, write, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
+  const { flows, withMemory, names } = useAutomationNames(entries, timezone);
   const hasTeams = useFactoryConfigured();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
@@ -55,7 +55,7 @@ export default function AutomationsPage() {
     if (!isAdding || !entries) return undefined;
     if (resumed && !resumed.isSaved) return resumed;
     const source = find(sourceId);
-    return { id: newId, isSaved: false, draft: source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf() };
+    return { id: newId, isSaved: false, draft: source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf(undefined, ownZoneIfNot(timezone)) };
   };
   const work = workOf();
   const whenOf = useCallback((id: string) => {

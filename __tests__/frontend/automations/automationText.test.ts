@@ -9,7 +9,7 @@ const when = (trigger: TriggerConfig, words = english) => whenText(trigger, word
 
 describe('what starts an automation', () => {
   it.each<[TriggerConfig, string, string]>([
-    [{ type: 'schedule', cron: '0 8 * * 1' }, 'Every Monday at 08:00 AM', 'Jeden Montag um 08:00'],
+    [{ type: 'schedule', cron: '0 8 * * 1' }, 'Every Monday at 8:00 AM', 'Jeden Montag um 08:00'],
     [{ type: 'schedule', cron: '*/15 * * * *' }, 'Every 15 minutes', 'Alle 15 Minuten'],
     [{ type: 'schedule', cron: '5 4 1-7 * 2' }, 'By its own schedule: 5 4 1-7 * 2', 'Nach eigenem Zeitplan: 5 4 1-7 * 2'],
     [{ type: 'file-watch', path: 'C:\\Mail\\Invoices', events: ['add'] }, 'When a file appears in Invoices', 'Wenn eine Datei in Invoices erscheint'],
@@ -30,7 +30,8 @@ describe('what starts an automation', () => {
   it('says another time zone, and only another one', () => {
     const elsewhere = Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Tokyo' ? 'America/Bogota' : 'Asia/Tokyo';
     expect(when({ type: 'schedule', cron: '0 8 * * *', timezone: elsewhere })).toContain(elsewhere);
-    expect(when({ type: 'schedule', cron: '0 8 * * *', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })).toBe('Every day at 08:00 AM');
+    expect(whenText({ type: 'schedule', cron: '0 8 * * *' }, english, { ...names, timezone: elsewhere })).toContain(elsewhere);
+    expect(when({ type: 'schedule', cron: '0 8 * * *', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })).toBe('Every day at 8:00 AM');
   });
 });
 

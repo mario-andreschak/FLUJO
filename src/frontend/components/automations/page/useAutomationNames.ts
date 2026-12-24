@@ -19,7 +19,7 @@ const NO_ONE: readonly Persona[] = [];
 const nameIn = (items: readonly { id: string; name: string }[] | undefined, id: string | undefined) => items?.find(item => item.id === id)?.name;
 
 /** Who can work, and what everything is called. A name is missing until it is known, so nothing wrong is said meanwhile. */
-export function useAutomationNames(entries: readonly PlannedExecutionListEntry[] | undefined) {
+export function useAutomationNames(entries: readonly PlannedExecutionListEntry[] | undefined, timezone: string | undefined) {
   const [flows, setFlows] = useState<readonly Flow[]>();
   const [withMemory, setWithMemory] = useState(NO_ONE);
   const [apps, setApps] = useState<readonly { name: string; shownName?: string }[]>([]);
@@ -37,7 +37,8 @@ export function useAutomationNames(entries: readonly PlannedExecutionListEntry[]
     agent: id => nameIn(flows, id),
     automation: id => entries?.find(({ execution }) => execution.id === id)?.execution.name,
     app: name => shownServerName(apps, name),
+    timezone,
     runs: ({ flowId, personaId }) => personaId ? nameIn(withMemory, personaId) : nameIn(flows, flowId),
-  }), [flows, withMemory, apps, entries]);
+  }), [flows, withMemory, apps, entries, timezone]);
   return { flows, withMemory, names };
 }

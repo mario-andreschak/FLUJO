@@ -13,10 +13,13 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/planned-executions/route');
 
+/** Schedules that name no time zone follow this one. */
+const OWN_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 /**
  * GET /api/planned-executions
  * List all planned executions with live trigger status and last run.
- * Response: { paused, executions: [{ execution, status, lastRun, needsStarter?, missing? }] }
+ * Response: { paused, timezone, executions: [{ execution, status, lastRun, needsStarter?, missing? }] }
  * `needsStarter` marks an automation of a team that nobody is recorded for:
  * it still acts for the team's owners until somebody takes it over. `missing`
  * (`agent` or `app`) marks one whose agent or app was deleted.
@@ -51,6 +54,7 @@ async function GET_handler(request: Request) {
         const paused = await scheduler.isPaused();
         return json({
           paused,
+          timezone: OWN_ZONE,
           executions: await marked(preflight.filter(entry => (
             !isPersonaControlledPlannedExecution(entry.execution)
           ))),
@@ -64,7 +68,7 @@ async function GET_handler(request: Request) {
       scheduler.isPaused(),
       scheduler.list(),
     ]);
-    return json({ paused, executions: await marked(executions) }, 200);
+    return json({ paused, timezone: OWN_ZONE, executions: await marked(executions) }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json({ error: 'Internal server error' }, 500);

@@ -15,6 +15,7 @@ const AT_REST_MS = 10_000;
 interface Loaded {
   entries: PlannedExecutionListEntry[];
   paused: boolean;
+  timezone?: string;
   /** When FLUJO said so. "3 hours ago" counts from here. */
   at: number;
 }
@@ -40,9 +41,9 @@ export function useAutomations() {
     const read = ++lastRead.current;
     const isCurrent = () => read === lastRead.current;
     isReading.current = true;
-    return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused }) => {
+    return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, timezone }) => {
       if (!isCurrent()) return;
-      setLoaded({ entries: executions, paused, at: Date.now() });
+      setLoaded({ entries: executions, paused, timezone, at: Date.now() });
       setIsStale(false);
       setPauseInDoubt(wanted => wanted === paused ? undefined : wanted);
     }, error => {
@@ -93,6 +94,7 @@ export function useAutomations() {
     entries: loaded?.entries,
     paused: loaded?.paused ?? false,
     at: loaded?.at ?? 0,
+    timezone: loaded?.timezone,
     isStale,
     load,
     write,

@@ -8,6 +8,7 @@ import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import { GrowingList, ItemRow, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
+import { clockText } from '@/frontend/utils/automationText';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { addCalendarDays, calendarDayKey, calendarDayOf, isSameCalendarDay, normalizeCalendarDay, planOfDay, type PlannedAutomation, type PlannedStart } from './dayCalendar';
 import type { IsShown } from './mapGraph';
@@ -80,7 +81,8 @@ const NOW = 'now';
 
 /** One day: what starts when, what starts all the time, and what waits for something. */
 export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen, whenOf }: DayPlanProps) {
-  const { t, formatDate } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const [now, setNow] = useState(() => Date.now());
   useInterval(() => setNow(Date.now()), MINUTE);
   const today = normalizeCalendarDay(now);
@@ -90,7 +92,6 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
   const isToday = isSameCalendarDay(day, today);
   const passed = plan.starts.filter(({ at }) => at < now).length;
   const lines: (PlannedStart | typeof NOW)[] = isToday && plan.starts.length ? [...plan.starts.slice(0, passed), NOW, ...plan.starts.slice(passed)] : plan.starts;
-  const clock = (at: number) => formatDate(at, { hour: '2-digit', minute: '2-digit' });
   const row = { isPaused: map.paused, onOpen };
 
   return (
@@ -104,9 +105,9 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
         <GrowingList key={dayAt} items={lines} atLeast={isToday ? passed : 0}>
           {line => line === NOW ? (
             <Stack key={NOW} component="li" direction="row" spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, color: 'primary.main', '&::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'primary.main' } }}>
-              <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>{t('automations.plan.now', { time: clock(now) })}</Typography>
+              <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>{t('automations.plan.now', { time: clockText(now, i18n) })}</Typography>
             </Stack>
-          ) : <PlannedRow key={line.key} automation={line} time={clock(line.at)} isPast={line.at < now} {...row} />}
+          ) : <PlannedRow key={line.key} automation={line} time={clockText(line.at, i18n)} isPast={line.at < now} {...row} />}
         </GrowingList>
       </Section>
       {plan.often.length > 0 && (

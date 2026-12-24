@@ -70,7 +70,7 @@ export default function HowOften({ cron, timezone, onChange, catchUp, onCatchUpC
   const put = (next: Rhythm) => onChange({ cron: cronOf(next), timezone });
 
   return (
-    <Stack spacing={1.5}>
+    <Stack useFlexGap spacing={1.5}>
       <Stack direction="row" useFlexGap spacing={1.5} sx={{ flexWrap: 'wrap', '& > *': { flex: '1 1 140px' } }}>
         <Field
           select
@@ -125,7 +125,7 @@ export default function HowOften({ cron, timezone, onChange, catchUp, onCatchUpC
           value={timezone ?? null}
           onChange={(_event, zone) => onChange({ cron, timezone: zone ?? undefined })}
           renderInput={params => (
-            <Field {...params} label={t('automations.start.zone')} help={t('automations.start.zoneHelp')} placeholder={Intl.DateTimeFormat().resolvedOptions().timeZone} />
+            <Field {...params} label={t('automations.start.zone')} help={t('automations.start.zoneHelp')} />
           )}
         />
       </Fold>

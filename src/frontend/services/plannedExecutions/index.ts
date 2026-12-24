@@ -39,6 +39,8 @@ export interface PlannedExecutionListEntry {
 }
 
 export interface PlannedExecutionListResponse {
+  /** The time zone of the computer where FLUJO runs. */
+  timezone?: string;
   paused: boolean;
   executions: PlannedExecutionListEntry[];
 }

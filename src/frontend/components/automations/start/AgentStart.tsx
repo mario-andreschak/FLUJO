@@ -80,7 +80,7 @@ export default function AgentStart({ config, onChange, flows, currentExecutionId
   const chosenId = watched === 'executionId' ? source.executionId : source.flowId;
 
   return (
-    <Stack spacing={1.5}>
+    <Stack useFlexGap spacing={1.5}>
       <Field select label={t('automations.start.waitFor')} value={watched} onChange={({ target }) => onChange({ ...config, source: EMPTY[target.value as Watched] })}>
         <MenuItem value="flowId">{t('automations.start.waitFor.agent')}</MenuItem>
         <MenuItem value="executionId">{t('automations.start.waitFor.automation')}</MenuItem>
@@ -122,7 +122,7 @@ export default function AgentStart({ config, onChange, flows, currentExecutionId
       )}
       <Typography variant="body2" color="textSecondary">{t('automations.start.agentHelp')}</Typography>
       <Fold title={t('automations.start.agentFold')} defaultOpen={Boolean(config.outputMatch) || config.maxChainDepth !== undefined || config.minIntervalMs !== undefined}>
-        <Stack spacing={1.5}>
+        <Stack useFlexGap spacing={1.5}>
           <Field
             label={t('automations.start.contains')}
             help={t('automations.start.containsHelp')}

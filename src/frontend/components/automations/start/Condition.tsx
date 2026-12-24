@@ -34,7 +34,7 @@ export default function Condition({ condition, onChange, flows }: ConditionProps
   const isGone = condition && checkerIdOf(condition) && !checker && (condition.mode === 'llm-gate' ? models.list : flows.length > 0);
 
   return (
-    <Stack spacing={1.5}>
+    <Stack useFlexGap spacing={1.5}>
       <FormControlLabel
         control={(
           <Switch

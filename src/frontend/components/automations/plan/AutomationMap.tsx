@@ -67,7 +67,7 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
   // Shows the whole map once its first parts have their size.
   const fit = useDebouncedCallback(() => {
     const duration = isStill ? 0 : 150;
-    if (isLarge) void drawing.current?.setViewport({ x: 24, y: 24, zoom: 0.7 }, { duration });
+    if (isLarge) void drawing.current?.setViewport({ x: 24, y: 24, zoom: 1 }, { duration });
     else void drawing.current?.fitView({ padding: 0.1, maxZoom: 1, duration });
   }, 30);
 
