@@ -42,7 +42,7 @@ export function AppCard({ chatId, message, step, isNew, onAppContext }: {
       toolCancelledReason={ui.cancelledReason}
       toolIsError={ui.isError}
       toolUpdateId={message.id}
-      defaultExpanded={isNew && !settings?.experimental?.requireMcpAppLaunchClick}
+      defaultExpanded={isNew && !settings?.mcp?.requireAppLaunchClick}
       onUpdateModelContext={onAppContext}
       onAppMessage={text => {
         sendBeside(chatId, { text, when: 'now' });

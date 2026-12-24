@@ -5,7 +5,7 @@ import { openTalk, wait } from './openTalk';
 import { asks, calls, results } from './talkFixtures';
 
 const mockPainted: McpAppFrameProps[] = [];
-const mockSettings = { requireMcpAppLaunchClick: false };
+const mockSettings = { requireAppLaunchClick: false };
 jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   __esModule: true,
   default: (props: McpAppFrameProps) => {
@@ -15,12 +15,12 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
 }));
 jest.mock('@/frontend/contexts/StorageContext', () => ({
   ...jest.requireActual('@/frontend/contexts/StorageContext'),
-  useStorage: () => ({ settings: { experimental: mockSettings } }),
+  useStorage: () => ({ settings: { mcp: mockSettings } }),
 }));
 
 beforeEach(() => {
   mockPainted.length = 0;
-  mockSettings.requireMcpAppLaunchClick = false;
+  mockSettings.requireAppLaunchClick = false;
 });
 
 const showsMap = [
@@ -48,7 +48,7 @@ describe('the view of an app', () => {
       return mockPainted.findLast(({ serverName }) => serverName === id)!.defaultExpanded;
     };
     expect(await comes('7')).toBe(true);
-    mockSettings.requireMcpAppLaunchClick = true;
+    mockSettings.requireAppLaunchClick = true;
     expect(await comes('8')).toBe(false);
   });
 

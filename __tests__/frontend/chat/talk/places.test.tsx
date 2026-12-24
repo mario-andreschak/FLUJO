@@ -49,6 +49,7 @@ describe('a place in the talk', () => {
     expect(screen.queryByRole('search')).toBeNull();
     button.blur();
     fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
+    await wait(300);
     expect(screen.getByRole('search')).toBeTruthy();
     dialog.remove();
   });

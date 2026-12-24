@@ -76,7 +76,7 @@ it('leaves the focus where it was when the browser only knows the old way to cop
   writeText.mockRejectedValue(new Error('not allowed'));
   execCommand.mockReturnValue(true);
   render(<CopyLinkButton target={{ kind: 'flow', id: 'flow-1' }} />);
-  screen.getByRole('button').focus();
+  act(() => screen.getByRole('button').focus());
   await clickButton();
   expect(screen.getByRole('button', { name: 'Link copied' })).toHaveFocus();
 });
