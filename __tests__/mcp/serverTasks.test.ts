@@ -190,30 +190,20 @@ describe('durable MCP server Tasks', () => {
     revoked = true;
     await expect(inWorkspace(() => store.get(auth, 'tasks-workspace', created.taskId))).rejects.toMatchObject({ code: 'TASK_ACCESS_DENIED' });
   });
-  it('enforces per-owner active admission across reconstructed instances and credentials', async () => {
+  it('runs any number of tasks of one owner at once', async () => {
     const gate = deferred<Record<string, unknown>>();
-    for (let n = 0; n < 4; n++) await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: () => gate.promise }));
-    const other = new ServerTaskStore({ directory: root, now: () => now });
-    const anotherCredential = { ...auth, principal: { ...auth.principal, credentialId: 'credential2' } };
-    await expect(inWorkspace(() => other.create(anotherCredential, 'tasks-workspace', { run: async () => ({}) }))).rejects.toMatchObject({ code: 'TASK_LIMIT' });
-    gate.resolve({});
-  });
-  it('enforces the shared global active cap across distinct owners', async () => {
-    const gate = deferred<Record<string, unknown>>(), tasks: { id: string; auth: OwnerRequestAuthorization }[] = [];
-    try {
-      for (let n = 0; n < 32; n++) {
-        const owner = { ...auth, principal: { ...auth.principal, ownerId: `owner${Math.floor(n / 4)}` } };
-        const created = await inWorkspace(() => store.create(owner, 'tasks-workspace', { run: () => gate.promise }));
-        tasks.push({ id: created.taskId, auth: owner });
-      }
-      const anotherOwner = { ...auth, principal: { ...auth.principal, ownerId: 'owner33' } };
-      await expect(inWorkspace(() => store.create(anotherOwner, 'tasks-workspace', { run: async () => ({}) }))).rejects.toMatchObject({ code: 'TASK_LIMIT' });
-    } finally { gate.resolve({}); }
-    for (const task of tasks) await waitFor(task.id, 'completed', task.auth);
-    // About 100 locked, flushed ledger transactions: 5 s on its own, 43 s in a
-    // full two-worker MCP run on Windows (2026-11-28), where neighbouring files
-    // start PowerShell permission checks and every flush waits for the disk.
+    const created = await Promise.all(Array.from({ length: 60 }, () => inWorkspace(() => store.create(auth, 'tasks-workspace', { run: () => gate.promise }))));
+    const statuses = await Promise.all(created.map(task => inWorkspace(() => store.get(auth, 'tasks-workspace', task.taskId))));
+    expect(statuses.every(task => task.status === 'working')).toBe(true);
+    gate.resolve({ ok: true });
+    for (const task of created) expect((await waitFor(task.taskId, 'completed')).result).toEqual({ ok: true });
   }, 120_000);
+  it('keeps a result of any size', async () => {
+    const text = 'result '.repeat(100_000);
+    const rows = Array.from({ length: 20_000 }, (_, index) => ({ index }));
+    const created = await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({ text, rows }) }));
+    expect((await waitFor(created.taskId, 'completed')).result).toEqual({ text, rows });
+  });
   it('lets running tasks watch the ledger without queueing for its lock every tick', async () => {
     const gate = deferred<Record<string, unknown>>();
     const recheck = jest.fn(async () => null);
@@ -282,7 +272,7 @@ describe('durable MCP server Tasks', () => {
     await inWorkspace(() => store.cancel(auth, 'tasks-workspace', complete.taskId));
     expect((await waitFor(complete.taskId, 'completed')).result).toEqual({ ok: true });
   });
-  it('retains execution slots for cancelled callbacks until they actually settle', async () => {
+  it('keeps cancelled callbacks pending until they actually settle, and starts new tasks meanwhile', async () => {
     const gate = deferred<Record<string, unknown>>(), ids: string[] = [];
     try {
       for (let n = 0; n < 4; n++) {
@@ -290,7 +280,8 @@ describe('durable MCP server Tasks', () => {
         ids.push(task.taskId);
       }
       for (const id of ids) await inWorkspace(() => store.cancel(auth, 'tasks-workspace', id));
-      await expect(inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({}) }))).rejects.toMatchObject({ code: 'TASK_LIMIT' });
+      const meanwhile = await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({}) }));
+      await waitFor(meanwhile.taskId, 'completed');
     } finally { gate.resolve({ late: 'ignored' }); }
     await until(async () => {
       const ledger = JSON.parse(await fs.readFile(path.join(root, '.mcp-server-tasks', 'ledger.json'), 'utf8'));
@@ -356,10 +347,8 @@ describe('durable MCP server Tasks', () => {
     revoked = false;
     expect((await waitFor(created.taskId, 'failed')).error?.message).toBe('TASK_AUTH_REVOKED');
   });
-  it('bounds input/output and TTL; expiry releases active capacity without replay', async () => {
+  it('bounds the lifetime; an expired task is gone and never runs again', async () => {
     await expect(inWorkspace(() => store.create(auth, 'tasks-workspace', { ttlMs: 999, run: async () => ({}) }))).rejects.toMatchObject({ code: 'TASK_INPUT_INVALID' });
-    const oversized = await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({ text: 'x'.repeat(64 * 1024) }) }));
-    expect((await waitFor(oversized.taskId, 'failed')).error?.message).toBe('TASK_FAILED');
     const gate = deferred<Record<string, unknown>>();
     const expiring = await inWorkspace(() => store.create(auth, 'tasks-workspace', { ttlMs: 1000, run: () => gate.promise }));
     now += 1001;
@@ -408,9 +397,10 @@ describe('durable MCP server Tasks', () => {
     });
     return { child, ids };
   }
-  it('enforces cross-process admission and delivers cancellation to the actual owning process', async () => {
+  it('starts tasks beside those of another process and delivers cancellation to the actual owning process', async () => {
     const { child, ids } = await startChild(4);
-    await expect(inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({}) }))).rejects.toMatchObject({ code: 'TASK_LIMIT' });
+    const beside = await inWorkspace(() => store.create(auth, 'tasks-workspace', { run: async () => ({}) }));
+    await waitFor(beside.taskId, 'completed');
     const aborted = new Promise<void>(resolve => child.on('message', message => { if ((message as { aborted?: boolean }).aborted) resolve(); }));
     for (const id of ids) await inWorkspace(() => store.cancel(auth, 'tasks-workspace', id));
     await aborted;

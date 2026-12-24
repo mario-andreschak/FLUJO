@@ -85,7 +85,7 @@ and advertising it would claim partial support.
    legacy `failed` → the server's `statusMessage`; `cancelled` → FLUJO's distinct
    `cancelled` response.
 5. Cancellation is cooperative and sent **at most once** (`tasks/cancel`) on
-   abort, timeout, expiry, protocol violation or a poll-limit refusal. Terminal
+   abort, timeout, expiry or a protocol violation. Terminal
    records are immutable, so a terminal result that lands first wins the
    cancel-vs-complete race.
 6. Task creation is never retried after an ambiguous transport failure — the
@@ -163,15 +163,13 @@ Stored under `StorageKey.MCP_REMOTE_TASK_SETTINGS` (no secrets), defaults in
 | `minPollIntervalMs` / `maxPollIntervalMs` | 1s / 60s | clamp an untrusted `pollInterval` |
 | `defaultPollIntervalMs` | 5s | used when the server suggests none |
 | `requestedTtlMs` / `fallbackTtlMs` | 1h | TTL requested / assumed when omitted |
-| `maxConcurrentPolls` | 16 | global poll-concurrency cap |
-| `maxConcurrentPollsPerServer` | 4 | per-server poll-concurrency cap |
 | `maxTransientPollFailures` | 5 | bounded backoff before failing closed |
 | `inputRequiredTimeoutMs` | 5 min | `input_required` wait window |
 | `retentionAgeDays` | 7 | terminal-record retention |
 | `maxResumePerStartup` | 25 | resume sweep budget |
 
-Exceeding a concurrency cap refuses the task (`task-poll-limit`) rather than
-creating a poll storm. An hourly cron sweeps expiry and retention per workspace.
+Any number of tasks of one app can be under way. Their status questions take
+turns: at most four at once per app, so an app never gets a storm of them. An hourly cron sweeps expiry and retention per workspace.
 
 ## Always on
 
