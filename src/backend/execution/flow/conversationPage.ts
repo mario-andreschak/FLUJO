@@ -10,8 +10,9 @@ import {
   type ConversationMessagePageQuery,
 } from './conversationFiles';
 import { flushConversationLogForRead, hasMessagesAfter, recoverConversationTranscript } from './conversationLog';
+import { withNamesOfMemoryAgents } from './chatSetup/memoryAgents';
 import { getConversationStates } from './conversationStateRegistry';
-import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { isAnsweredByPersona } from './personaConversationOwnership';
 import { isInterruptedRun, reconcileInterruptedRecovery } from './recoveryCheckpoint';
 import { displayedMessage, isInModelContext, tellsContextUsage } from './shownMessages';
 import type { SharedState } from './types';
@@ -34,6 +35,11 @@ export async function readConversationPage(
   conversationId: string,
   query?: ConversationMessagePageQuery,
 ): Promise<ConversationPage | undefined> {
+  const page = await readPage(conversationId, query);
+  return page && { ...page, messages: await withNamesOfMemoryAgents(page.messages, page.state) };
+}
+
+async function readPage(conversationId: string, query?: ConversationMessagePageQuery): Promise<ConversationPage | undefined> {
   const live = getConversationStates().get(conversationId);
   if (live) return wholeConversation(live, true, query);
 
@@ -65,7 +71,7 @@ export async function readConversationPage(
 }
 
 function mayFinishInterruptedRun(state: Omit<SharedState, 'messages'>): boolean {
-  return isInterruptedRun(state) && !isPersonaOwnedConversationState(state);
+  return isInterruptedRun(state) && !isAnsweredByPersona(state);
 }
 
 async function wholeConversation(state: SharedState, live: boolean, query?: ConversationMessagePageQuery): Promise<ConversationPage> {

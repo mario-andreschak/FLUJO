@@ -1,7 +1,7 @@
 /**
  * Ultrateam (#1706 step 5): a team of FLUJO agents on a FACTORY board, started
  * from a chat or the API. See teamSpec (what a team is), teamRunner (how it
- * runs), teamMembers (changing a team at work), remoteMembers (members on other
+ * runs), teamMembers (changing a team at work), taskChanges (changing its tasks), remoteMembers (members on other
  * machines), teamTools (the chat's team tools) and teamView (what the screens
  * show).
  */
@@ -17,6 +17,7 @@ export {
 export {
   addUltrateamMember, addUltrateamTask, memberMachineChoices, messageUltrateamLead, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember, startUltrateamTeam,
 } from './teamMembers';
+export { changeUltrateamTask } from './taskChanges';
 export { attachTeamToMeeting } from './meetingSink';
 export { UltrateamActionError } from './teamErrors';
 export { pageUltrateamEvents, readEventsLimit } from './teamEvents';

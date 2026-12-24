@@ -10,7 +10,6 @@ import {
   ProjectGitError,
   addProjectWorktree,
   createProjectBranch,
-  isProjectCheckout,
   readProjectGit,
   removeProjectWorktree,
   switchProjectBranch,
@@ -26,6 +25,8 @@ import {
   setActiveProject,
 } from '@/backend/services/projects/projectStore';
 import { assertAgentsCanWorkIn, chatFolderUse, type ChatFolderUse } from '@/backend/services/projects/projectAccess';
+import { projectOwning } from '@/backend/services/projects/chatFolder';
+import { forgetNextFolder } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { SharedFreshChecks } from '@/utils/sharedFreshCheck';
 
@@ -126,20 +127,6 @@ function stringField(body: Record<string, unknown>, key: string): string | undef
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
-/** The project whose checkout (main folder or worktree) `folder` is. */
-async function projectOwning(folder: string | undefined): Promise<string> {
-  if (!folder || !path.isAbsolute(folder)) {
-    throw new WorkspaceMutationError('WORKSPACE_INVALID_ROOTS', 'A project folder is required.');
-  }
-  const { projects } = await loadProjectState();
-  const direct = projects.find(project => sameFilesystemPath(project, folder));
-  if (direct) return direct;
-  const owners = await Promise.all(projects.map(async project => (await isProjectCheckout(project, folder)) ? project : null));
-  const owner = owners.find((project): project is string => project !== null);
-  if (owner) return owner;
-  throw new WorkspaceMutationError('WORKSPACE_INVALID_ROOTS', 'That folder is not a project of this workspace or one of its worktrees.');
-}
-
 async function GET_handler(request: NextRequest) {
   const _lock = await assertUnlocked();
   if (_lock) return _lock;
@@ -194,6 +181,7 @@ async function POST_handler(request: NextRequest) {
         const project = folder ? await projectOwning(folder) : stringField(body, 'project');
         if (folder) await assertAgentsCanWorkIn(path.resolve(folder));
         await bindChatProject(conversationId, project, folder);
+        await forgetNextFolder(conversationId);
         break;
       }
       case 'switchBranch':
@@ -207,7 +195,10 @@ async function POST_handler(request: NextRequest) {
       case 'addWorktree': {
         const project = await projectOwning(folder);
         worktree = await addProjectWorktree(folder!, body.branch, body.createBranch === true);
-        if (conversationId) await bindChatProject(conversationId, project, worktree);
+        if (conversationId) {
+          await bindChatProject(conversationId, project, worktree);
+          await forgetNextFolder(conversationId);
+        }
         rootsChanged = true;
         break;
       }
