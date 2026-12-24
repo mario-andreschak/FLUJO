@@ -12,7 +12,7 @@ import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './
 import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
-import { TeamGates, unusableHandIn, unusableTests, type GatedTask } from './teamGates';
+import { TEST_COMMANDS, TeamGates, unusableHandIn, unusableTests, type GatedTask } from './teamGates';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { fleetSummaryOf, readUltrateamSummaryView } from './teamFleetSummary';
 import {
@@ -132,7 +132,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * run is refused with what to write instead (#1965).
  */
 export async function callMemberBoardTool(teamId: string, handle: Pick<FactoryTeamMember, 'call'>, toolName: string, args: Record<string, unknown>): Promise<unknown> {
-  const unusable = unusableTests(toolName, args) ?? await unusableHandIn(handle, toolName, args);
+  const unusable = await unusableTests(toolName, args) ?? await unusableHandIn(handle, toolName, args);
   if (unusable) throw new Error(unusable);
   if (toolName !== 'factory_assign' && toolName !== 'factory_status') return handle.call(toolName, args);
   const retired = new Set((await loadUltrateam(teamId))?.members.filter((member) => member.retired).map((member) => member.name) ?? []);
@@ -183,7 +183,7 @@ const TAKEOVER_REASON: Record<UltrateamReplaceReason, string> = {
 
 function firstPrompt(record: UltrateamRecord, member: UltrateamMemberRecord, handle: FactoryTeamMember, actions: BoardAction[]): string {
   const role = member.role === 'lead'
-    ? 'You lead this team. Claim the team\'s job, split it into one task per builder with factory_assign (parentTask set to the job), then end your turn. Once every piece is accepted you are woken with "integrate": put the pieces together and hand in the whole job with factory_submit_workspace. Your hand-in is what the person gets, so its summary and files are the final answer. Answer your team\'s questions with factory_message. When a command can check a piece, declare it as a gate with scope "development" and a timeoutMs: FLUJO runs the tests you declare by itself after the review, on a fresh copy of the handed-in files only, and a failed test sends the piece back to its builder. So say in the task which files to hand in, its tests too. Builders can join or leave while the team works: factory_status shows who is on the team now.'
+    ? `You lead this team. Claim the team's job, split it into one task per builder with factory_assign (parentTask set to the job), then end your turn. Once every piece is accepted you are woken with "integrate": put the pieces together and hand in the whole job with factory_submit_workspace. Your hand-in is what the person gets, so its summary and files are the final answer. Answer your team's questions with factory_message. When a command can check a piece, declare it as a gate with scope "development" and a timeoutMs: FLUJO runs the tests you declare by itself after the review, on a fresh copy of the handed-in files only, and a failed test sends the piece back to its builder. So say in the task which files to hand in, its tests too. ${TEST_COMMANDS} Builders can join or leave while the team works: factory_status shows who is on the team now.`
     : undefined;
   const former = member.formerOccupants?.at(-1);
   return [

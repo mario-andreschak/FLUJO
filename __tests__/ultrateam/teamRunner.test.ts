@@ -28,9 +28,27 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   },
 }));
 jest.mock('node:fs/promises', () => ({ mkdir: jest.fn(async () => undefined) }));
-const chat = { requireApproval: false, apps: [{ name: 'shell', tools: ['run'] }] as Array<{ name: string; tools: string[] }> };
+const runs = { runner: undefined as number | undefined, ended: jest.fn(), recorded: jest.fn() };
+jest.mock('@/backend/services/ultrateam/testPrograms', () => ({
+  programsOfRunner: async () => null, endTestPrograms: async (runner: number) => { runs.ended(runner); }, endRunner: async () => undefined,
+}));
+jest.mock('@/backend/services/ultrateam/testRuns', () => ({
+  runnerOf: () => runs.runner,
+  recordTestResult: (_database: string, candidateId: string, _gate: unknown, given: Record<string, unknown>) => {
+    runs.recorded(candidateId, given);
+    const task = jest.requireActual<typeof import('./fakeFactoryTeam')>('./fakeFactoryTeam').board.tasks.find((one) => (one.candidate as { id: string }).id === candidateId)!;
+    task.status = 'revision_required';
+    return { ...given, diagnosticsRef: 'sha256:none' };
+  },
+}));
+const chat = {
+  requireApproval: false, apps: [{ name: 'shell', tools: ['run'] }] as Array<{ name: string; tools: string[] }>,
+  rules: {} as Record<string, unknown>, onApprovalRequired: undefined as 'fail' | undefined,
+};
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({
-  loadConversationState: async (conversationId: string) => ({ conversationId, requireApproval: chat.requireApproval, flowSnapshot: {} }),
+  loadConversationState: async (conversationId: string) => ({ conversationId, requireApproval: chat.requireApproval, onApprovalRequired: chat.onApprovalRequired,
+    flowSnapshot: { nodes: [{ id: 'chat', data: { properties: chat.rules } }] },
+  }),
 }));
 jest.mock('@/backend/execution/flow/helperAgents/helperFlow', () => ({ findParentStep: () => ({ nodeId: 'chat', servers: chat.apps }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { getFlow: async () => null } }));
@@ -548,7 +566,7 @@ describe('the Ultrateam runner (#1706)', () => {
     type Run = { action: string; runId: string; candidateId?: string; gateId?: string };
     const gate = (id = 'unit') => ({ id, command: '$node', args: ['--test', `${id}.test.mjs`], adapter: 'node-tap', scope: 'development', timeoutMs: 1_000 });
     const inVerification = (taskId = 'part-1', gates = [gate()]) => ({ taskId, assignee: 'ana', status: 'verification', gates, candidate: { id: `${taskId}-v1` }, verifications: [] as Array<Record<string, unknown>> });
-    const runs = (action: string) => board.supervisorCalls.filter(([name, args]) => name === 'factory_verification' && (args as Run).action === action).map(([, args]) => args as Run);
+    const calls = (action: string) => board.supervisorCalls.filter(([name, args]) => name === 'factory_verification' && (args as Run).action === action).map(([, args]) => args as Run);
     const messages = () => board.supervisorCalls.filter(([name]) => name === 'factory_message').map(([, args]) => args as { recipient: string; text: string; taskId: string });
     const accepted = (taskId = 'part-1') => {
       for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'review_recorded', taskId, agentId: 'ana', details: { accepted: true }, at: '' }] });
@@ -568,6 +586,10 @@ describe('the Ultrateam runner (#1706)', () => {
       jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
       chat.requireApproval = false;
       chat.apps = [{ name: 'shell', tools: ['run'] }];
+      chat.rules = {};
+      chat.onApprovalRequired = undefined;
+      Object.assign(runs, { runner: undefined });
+      runs.ended.mockClear();
     });
     afterEach(async () => {
       for (const id of [...records.keys()]) await stopUltrateam(id);
@@ -577,22 +599,24 @@ describe('the Ultrateam runner (#1706)', () => {
     });
     const start = async (teamId: string) => { records.set(teamId, record(teamId)); await ensureUltrateamRunning(records.get(teamId)!); };
 
-    it('run one after the other once the reviewer accepted the hand-in', async () => {
+    it('run once the reviewer accepted the hand-in: one after the other for a task, beside each other for two', async () => {
       await start('team-t1');
-      let atOnce = 0;
-      let most = 0;
+      const going = new Set<string>();
+      const together = new Set<string>();
       board.verify = (raw) => {
         const args = raw as Run;
-        if (args.action === 'start') { atOnce += 1; most = Math.max(most, atOnce); return { runId: args.runId, status: 'running' }; }
-        atOnce -= 1;
-        return finishes({ ...runs('start').find((run) => run.runId === args.runId)! });
+        if (args.action === 'start') { going.add(`${args.candidateId} ${args.gateId}`); together.add([...going].sort().join(' + ')); return { runId: args.runId, status: 'running' }; }
+        const run = calls('start').find((started) => started.runId === args.runId)!;
+        going.delete(`${run.candidateId} ${run.gateId}`);
+        return finishes(run);
       };
       board.tasks = [inVerification('part-1', [gate('unit'), gate('lint')]), inVerification('part-2')];
       accepted();
       accepted('part-2');
       await until(() => board.tasks.every((task) => task.status === 'accepted'), 1_000);
-      expect(runs('start').map(({ candidateId, gateId }) => [candidateId, gateId])).toEqual([['part-1-v1', 'unit'], ['part-1-v1', 'lint'], ['part-2-v1', 'unit']]);
-      expect(most).toBe(1);
+      expect(calls('start').map(({ candidateId, gateId }) => [candidateId, gateId])).toEqual([['part-1-v1', 'unit'], ['part-2-v1', 'unit'], ['part-1-v1', 'lint']]);
+      expect(together).toContain('part-1-v1 unit + part-2-v1 unit');
+      expect([...together].filter((names) => names.includes('lint') && names.includes('part-1-v1 unit'))).toEqual([]);
       expect(messages()).toEqual([]);
     });
 
@@ -602,7 +626,7 @@ describe('the Ultrateam runner (#1706)', () => {
       await start('team-t2');
       accepted();
       await settled(20);
-      expect(runs('start')).toEqual([]);
+      expect(calls('start')).toEqual([]);
     });
 
     it('tell the builder what failed, with the output', async () => {
@@ -614,7 +638,7 @@ describe('the Ultrateam runner (#1706)', () => {
       await until(() => messages().length === 1, 1_000);
       expect(messages()[0]).toMatchObject({ recipient: 'ana', taskId: 'part-1', text: expect.stringMatching(/its test "unit" failed: node --test unit\.test\.mjs[\s\S]*not ok 1 - makes a slug[\s\S]*hand in again/) });
       await settled(20);
-      expect(runs('start')).toHaveLength(1);
+      expect(calls('start')).toHaveLength(1);
     });
 
     it('that waited while FLUJO was closed run after a restart, and a run that was still going is picked up', async () => {
@@ -627,7 +651,7 @@ describe('the Ultrateam runner (#1706)', () => {
       };
       await start('team-t4');
       await until(() => board.tasks[0].status === 'accepted', 1_000);
-      expect(new Set([...runs('start'), ...runs('reconcile')].map((run) => run.runId)).size).toBe(1);
+      expect(new Set([...calls('start'), ...calls('reconcile')].map((run) => run.runId)).size).toBe(1);
     });
 
     it('start again under a new name when a run ended without a result, and the lead hears of it once', async () => {
@@ -638,7 +662,7 @@ describe('the Ultrateam runner (#1706)', () => {
       accepted();
       await until(() => messages().length === 1, 1_000);
       expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/"unit" of part-1 ended 2 times without a result[\s\S]*starting it again by itself/) });
-      const names = () => runs('start').map((run) => run.runId);
+      const names = () => calls('start').map((run) => run.runId);
       expect(new Set(names()).size).toBe(2);
       await ensureUltrateamRunning(records.get('team-t5')!);
       await settled(5);
@@ -653,13 +677,63 @@ describe('the Ultrateam runner (#1706)', () => {
       expect(messages()).toHaveLength(1);
     });
 
-    it('that never end count as lost after their own time limit, so the task goes on', async () => {
+    it('that never end are ended after their time limit, and the builder hears that they took too long', async () => {
+      runs.runner = 4242;
       await start('team-t6');
+      board.verify = (raw) => ({ runId: (raw as Run).runId, status: 'running' });
+      board.output = { stdout: '', stderr: '' };
+      board.tasks = [inVerification()];
+      accepted();
+      await until(() => messages().length === 1, 1_000);
+      expect(messages()[0]).toMatchObject({ recipient: 'ana', text: expect.stringMatching(/took too long and was stopped[\s\S]*still ran after its time limit of 1000 ms[\s\S]*hand in again/) });
+      expect(runs.ended).toHaveBeenCalledWith(4242);
+      expect(calls('start')).toHaveLength(1);
+    });
+
+    it('that were already going before a restart and never end start again, because their process may be another program by now', async () => {
+      await start('team-t16');
       board.verify = (raw) => ((raw as Run).runId.endsWith('-1') ? { runId: (raw as Run).runId, status: 'running' } : finishes(raw as Run));
       board.tasks = [inVerification()];
       accepted();
       await until(() => board.tasks[0].status === 'accepted', 1_000);
-      expect(runs('start')).toHaveLength(2);
+      expect(calls('start')).toHaveLength(2);
+      expect(runs.ended).not.toHaveBeenCalled();
+    });
+
+    it('without a time limit hold up only their own task', async () => {
+      await start('team-t17');
+      board.verify = (raw) => ((raw as Run).candidateId === 'part-2-v1' ? finishes(raw as Run) : { runId: (raw as Run).runId, status: 'running' });
+      board.tasks = [inVerification('part-1', [{ ...gate(), timeoutMs: undefined as never }]), inVerification('part-2')];
+      accepted();
+      await until(() => board.tasks[1].status === 'accepted', 1_000);
+      await settled(200);
+      expect(calls('start').filter((run) => run.candidateId === 'part-1-v1')).toHaveLength(1);
+    });
+
+    it('whose program is not on this computer wait for it, and the lead hears which one it is', async () => {
+      await start('team-t18');
+      board.verify = (args) => finishes(args as Run);
+      const missing = { ...gate(), command: 'no-such-program' };
+      board.tasks = [inVerification('part-1', [missing])];
+      accepted();
+      await until(() => messages().length === 1, 1_000);
+      expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/cannot start: there is no program "no-such-program"[\s\S]*Tell the person/) });
+      expect(calls('start')).toEqual([]);
+      missing.command = process.execPath;
+      jest.advanceTimersByTime(10 * 60_000);
+      await ensureUltrateamRunning(records.get('team-t18')!);
+      await until(() => board.tasks[0].status === 'accepted', 1_000);
+      expect(messages()).toHaveLength(1);
+    });
+
+    it('on a Git commit send the task back at once, because they run on handed-in files', async () => {
+      await start('team-t19');
+      board.output = { stdout: '', stderr: '' };
+      board.tasks = [{ ...inVerification(), candidate: { id: 'part-1-v1', source: { repository: 'x', commit: 'y' } } }];
+      accepted();
+      await until(() => messages().length === 1, 1_000);
+      expect(messages()[0]).toMatchObject({ recipient: 'ana', text: expect.stringMatching(/this hand-in is a Git commit\. Hand in the files with factory_submit_workspace/) });
+      expect(calls('start')).toEqual([]);
     });
 
     it('of other tasks go on while one keeps ending without a result', async () => {
@@ -677,7 +751,7 @@ describe('the Ultrateam runner (#1706)', () => {
       await pauseUltrateam('team-t8');
       accepted();
       await settled(20);
-      expect(runs('start')).toEqual([]);
+      expect(calls('start')).toEqual([]);
       await resumeUltrateam('team-t8');
       for (const listener of board.listeners) listener({ events: [{ topic: 'team', type: 'resumed', at: '' }] });
       await until(() => board.tasks[0].status === 'accepted', 1_000);
@@ -695,7 +769,7 @@ describe('the Ultrateam runner (#1706)', () => {
         accepted();
         await until(() => cards().length === 1);
         expect(JSON.parse(cards()[0].function.arguments)).toEqual({ task: 'part-1', command: 'node --test unit.test.mjs' });
-        expect(runs('start')).toEqual([]);
+        expect(calls('start')).toEqual([]);
         resolvePendingApproval('chat-1', cards()[0].id, true);
         await until(() => board.tasks[0].status === 'accepted', 1_000);
         expect(cards()).toEqual([]);
@@ -715,7 +789,7 @@ describe('the Ultrateam runner (#1706)', () => {
         await ensureUltrateamRunning(records.get('team-t10')!);
         await settled(20);
         expect(cards()).toEqual([]);
-        expect(runs('start')).toEqual([]);
+        expect(calls('start')).toEqual([]);
         for (const listener of board.listeners) listener({ events: [{ topic: 'team', type: 'resumed', at: '' }] });
         await until(() => cards().length === 1);
         // An open page hides a call it answered, so the new question needs a name of its own.
@@ -753,7 +827,35 @@ describe('the Ultrateam runner (#1706)', () => {
         board.tasks = [inVerification()];
         accepted();
         await until(() => cards().length === 1);
-        expect(runs('start')).toEqual([]);
+        expect(calls('start')).toEqual([]);
+      });
+
+      it.each([[{ requireApprovalForWrites: true }], [{ requireApprovalFor: ['run'] }]])('need one when the agent\'s own step asks before it runs a command: %j', async (rules) => {
+        chat.rules = rules;
+        await start('team-t20');
+        board.tasks = [inVerification()];
+        accepted();
+        await until(() => cards().length === 1);
+        expect(calls('start')).toEqual([]);
+      });
+
+      it('need one when the lead marked them as live, also where commands run unasked', async () => {
+        await start('team-t21');
+        board.tasks = [inVerification('part-1', [{ ...gate(), scope: 'live' }])];
+        accepted();
+        await until(() => cards().length === 1);
+        expect(JSON.parse(cards()[0].function.arguments)).toEqual({ task: 'part-1', command: 'node --test unit.test.mjs', scope: 'live' });
+      });
+
+      it('are not called refused when nobody can be asked', async () => {
+        chat.requireApproval = true;
+        chat.onApprovalRequired = 'fail';
+        await start('team-t22');
+        board.tasks = [inVerification()];
+        accepted();
+        await until(() => messages().length === 1);
+        expect(messages()[0]).toMatchObject({ recipient: 'boss', text: expect.stringMatching(/needs the person's OK, and nobody can be asked/) });
+        expect((await viewUltrateam(records.get('team-t22')!)).tasks[0].tests).toBe('waiting');
       });
     });
 
@@ -785,9 +887,9 @@ describe('the Ultrateam runner (#1706)', () => {
       records.set('team-t14', record('team-t14'));
       const handle = { call: jest.fn(async () => ({ taskId: 'part-1', gates: [gate()] })) };
       const assign = (change: Record<string, unknown>) => callMemberBoardTool('team-t14', handle as never, 'factory_assign', { taskId: 'part-1', assignee: 'ana', gates: [{ ...gate(), ...change }] });
-      await expect(assign({ scope: 'release' })).rejects.toThrow(/scope "development" only[\s\S]*Write scope "development"/);
+      await expect(assign({ command: 'no-such-program' })).rejects.toThrow(/no program "no-such-program"[\s\S]*"\$node"/);
       await expect(assign({ timeoutMs: undefined })).rejects.toThrow(/"unit" a timeoutMs/);
-      await expect(callMemberBoardTool('team-t14', handle as never, 'factory_workflow', { action: 'create', input: { taskId: 'part-1', gates: [{ ...gate(), scope: 'live' }] } })).rejects.toThrow(/scope "development"/);
+      await expect(callMemberBoardTool('team-t14', handle as never, 'factory_workflow', { action: 'create', input: { taskId: 'part-1', gates: [{ ...gate(), command: 'no-such-program' }] } })).rejects.toThrow(/no program "no-such-program"/);
       await expect(callMemberBoardTool('team-t14', handle as never, 'factory_verification', { action: 'run', candidateId: 'part-1-v1', gateId: 'unit' })).rejects.toThrow(/FLUJO runs a task's tests by itself/);
       expect(handle.call).not.toHaveBeenCalled();
       await expect(assign({})).resolves.toMatchObject({ taskId: 'part-1' });

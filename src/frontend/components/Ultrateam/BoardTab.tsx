@@ -96,6 +96,7 @@ export const BoardTab: React.FC<{ team: UltrateamView }> = ({ team }) => {
                       {task.column === 'review' && <Chip size="small" variant="outlined" label={t('ultrateam.task.reviewer', { name: task.reviewer })} />}
                       {task.tests && <Chip size="small" variant="outlined" color={TESTS[task.tests].color} label={t(TESTS[task.tests].label)} />}
                     </Stack>
+                    {task.tests === 'declined' && <Typography variant="caption" color="text.secondary">{t('ultrateam.tests.declinedHint')}</Typography>}
                   </Box>
                   <Collapse in={open} unmountOnExit><TaskDetails task={task} /></Collapse>
                 </Paper>

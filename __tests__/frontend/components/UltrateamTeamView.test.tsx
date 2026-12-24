@@ -46,6 +46,7 @@ function teamView(change: Partial<UltrateamView> = {}): UltrateamView {
       { taskId: 'part-1', title: 'Write part one', assignee: 'ana', reviewer: 'rita', status: 'running', column: 'doing', problem: 'Explain the setup.', acceptance: 'Readers can follow it.', checklistItems: [{ content: 'Draft', status: 'completed' }] },
       { taskId: 'part-2', title: 'Write part two', assignee: 'bea', reviewer: 'rita', status: 'accepted', column: 'done', tests: 'passed' },
       { taskId: 'part-3', title: 'Write part three', assignee: 'bea', reviewer: 'rita', status: 'verification', column: 'review', tests: 'running' },
+      { taskId: 'part-4', title: 'Write part four', assignee: 'bea', reviewer: 'rita', status: 'verification', column: 'review', tests: 'declined' },
     ],
     messages: [],
     ...change,
@@ -120,6 +121,7 @@ describe('the team view', () => {
     expect(await screen.findByText('Write part one')).toBeTruthy();
     expect(screen.getByText('Write part two')).toBeTruthy();
     expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Tests are running')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Pause the team and resume it, and FLUJO asks you again.')).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: 'Accepted' })).getByText('Tests passed')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Messages' }));
     expect(await screen.findByText('Part one is ready for review.')).toBeTruthy();

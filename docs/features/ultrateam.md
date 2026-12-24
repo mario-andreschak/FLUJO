@@ -54,7 +54,10 @@ The lead can give a task its own tests: a command that must pass, for example
 2. The reviewer accepts them.
 3. FLUJO runs the tests on a fresh copy of exactly the handed-in files.
 4. When they pass, the task is accepted. When one fails or takes too long, the task
-   goes back to its builder, who gets the output.
+   goes back to its builder, who gets the output. FLUJO also ends whatever the test
+   started, for example a server.
+
+Tests of different tasks run beside each other, so none waits for another one.
 
 The **Board** tab shows where a task's tests stand: *Tests are waiting*, *running*,
 *passed* or *failed*.
@@ -63,10 +66,16 @@ Tests are commands an AI chose, and they run with FLUJO's rights on your compute
 So FLUJO asks you in the team's chat first (*Tests need your OK in the chat*) when
 
 - the chat's **Require tool approvals** is on, or
-- the chat's agent cannot run commands itself.
+- the chat's agent cannot run commands itself, or its step asks before it runs one, or
+- the lead marked the test as one for publishing, a release or a live system.
 
 If you say no, the task waits and the lead hears why. FLUJO asks again when you
 pause and resume the team.
+
+A test can only start when its program is on your computer. Tests start without a
+shell, so `npm test` does not work on Windows; the lead is told to write `node --test …`
+instead. If a program is missing later, the task waits, the lead tells you which one it
+is, and FLUJO runs the test by itself once it is installed.
 
 Tests go on after FLUJO restarts. A run that ends without a result (FLUJO was closed,
 the computer went to sleep) is started again by itself.
@@ -107,8 +116,13 @@ The agent then names the program and the folder for that member.
   them; `PATCH /api/ultrateam/<teamId>` with `{"action": "pause" | "resume" | "stop"}`
   or `{"action": "stop-member", "member": "<name>"}` changes one.
 - Tests are FACTORY gates. `teamGates.ts` runs them as the board's supervisor, one at a
-  time per team, for every task in `verification`. The lead must write
-  `scope: "development"` and a `timeoutMs`; a task without them is refused with what to
-  write instead.
+  time per task, for every task in `verification`. The lead must write a `timeoutMs` and
+  a program that starts without a shell; otherwise the task is refused with what to write
+  instead. A task handed in as a Git commit goes back to its builder, who is told to hand
+  in files.
+- FACTORY 0.17.0 stops only the test's own program at the time limit and then waits for
+  everything that keeps the output open. `testPrograms.ts` ends the rest and
+  `testRuns.ts` records the time limit. FACTORY's main branch does this itself, so both
+  can go once FLUJO uses a release with it.
 - The board lives in the workspace's data folder under `ultrateam/<teamId>/`.
 - `npm run journey:team` checks it end to end with free local stand-in AIs.
