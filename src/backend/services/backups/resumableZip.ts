@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import { openZipOutput } from '@/backend/utils/zip/zipFile';
 import type { ZipMember } from '@/backend/utils/zip/zipFormat';
+import { zipMemberChunks } from '@/backend/utils/zip/zipReader';
 import { ZipWriter } from '@/backend/utils/zip/zipWriter';
 import { isNotThere } from '@/utils/transientFileRetry';
 
@@ -33,6 +34,18 @@ export async function openResumableZip(archive: string, journal: string) {
     async keep() {
       await output.save();
       await fs.appendFile(journal, asLines(zip.takeFinished()));
+    },
+    /** Forgets an entry and everything after it, also after an interruption. */
+    async dropFrom(name: string) {
+      await zip.dropFrom(name);
+      await output.save();
+      zip.takeFinished();
+      await fs.writeFile(journal, asLines(zip.names().map(kept => zip.member(kept))), { mode: 0o600 });
+    },
+    /** What an entry holds. */
+    read(name: string) {
+      const member = zip.member(name)!;
+      return zipMemberChunks(output, { ...member, data: member.end - member.compressed });
     },
     save: () => output.save(),
     close: () => output.close(),

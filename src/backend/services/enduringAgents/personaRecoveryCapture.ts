@@ -5,6 +5,7 @@ import { chatFileLines } from '@/backend/services/backups/chatFile';
 import { isDiskFull } from '@/backend/services/backups/layout';
 import { LeftOutList } from '@/backend/services/backups/leftOut';
 import { openResumableZip } from '@/backend/services/backups/resumableZip';
+import { createSnapshotFolder } from '@/backend/services/workspace/snapshotInput';
 import { whileWritersWait } from '@/backend/services/workspace/whileWritersWait';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { sleep } from '@/backend/utils/sleep';
@@ -33,13 +34,11 @@ import { PersonaRecoveryFileReader, type PersonaRecoverySource } from './persona
 import { validatePersonaRecoveryGraph, type PersonaRecoveryRecordInput } from './personaRecoveryGraph';
 import { PERSONA_RECOVERY_ORIGIN_PATH } from './personaRecoveryOrigins';
 import { PERSONA_RECOVERY_RECORD_SPECS } from './personaRecoveryRecords';
-import { personaRecoveryBytes, personaRecoveryFile, PersonaRecoveryPaths } from './personaRecoveryZip';
+import { noted, personaRecoveryBytes, personaRecoveryFile, PersonaRecoveryPaths } from './personaRecoveryZip';
 import { getPersonaFilesystemClock } from './runtimeClock';
 
 const sharded = new Set<string>(PERSONA_SHARDED_COLLECTIONS);
 const id = (value: unknown) => EnduringAgentIdSchema.parse(value);
-/** When files change this often while they are read, everybody waits until they are. */
-const LOOKS_WHILE_OTHERS_WORK = 2;
 const LOOK_AGAIN_MS = 1_000;
 const HOME = 'home/';
 
@@ -55,10 +54,18 @@ export interface PersonaRecoveryCaptureOptions {
 type Inspected = Pick<Awaited<ReturnType<typeof inspectPersonaRecoveryFiles>>, 'counts' | 'requiredModelIds' | 'requiredAppNames'>;
 /** One moment of the workspace with everything but the homes. It stays valid while the homes are added. */
 interface Moment extends Inspected { generation: number; capturedAt: number; personaIds: string[]; weight: number }
-interface Collected { generation: number; files: PersonaRecoverySource[]; personaIds: string[] }
+interface Collected { generation: number; files: PersonaRecoverySource[]; personaIds: string[]; stamps: Map<string, string> }
+interface Look {
+  generation: number;
+  signal?: AbortSignal;
+  /** What the first look found. Whatever is different by now is copied to `copies` at once. */
+  first?: ReadonlyMap<string, string>;
+  copies: string;
+}
+const GROWS = { grows: true };
 
 function recordSource(path: string, bytes: Buffer): PersonaRecoverySource {
-  return { ...personaRecoveryFile(path, bytes), weight: bytes.length, stamp: createHash('sha256').update(bytes).digest('hex') };
+  return { ...personaRecoveryFile(path, bytes), weight: bytes.length, changedAt: Infinity, stamp: createHash('sha256').update(bytes).digest('hex') };
 }
 
 /** The chats of agents, each with the whole family it belongs to. Other chats are not even looked at. */
@@ -80,6 +87,7 @@ async function chatSource(reader: PersonaRecoveryFileReader, conversationId: str
   return {
     path: state.path,
     weight: parts.reduce((sum, { weight }) => sum + weight, state.weight),
+    changedAt: parts.reduce((last, { changedAt }) => Math.max(last, changedAt), state.changedAt),
     stamp: createHash('sha256').update([state, ...parts].map(({ stamp }) => stamp).join('\n')).digest('hex'),
     async *chunks() {
       const saved = parsePersonaRecoveryJson(await personaRecoveryBytes(state), state.path);
@@ -92,14 +100,17 @@ async function chatSource(reader: PersonaRecoveryFileReader, conversationId: str
   };
 }
 
-/** Finds all that belongs to the backup without calling stores that migrate on read. Its content is read later. */
-async function collect(chats: ConversationIndexView, generation: number, signal?: AbortSignal): Promise<Collected> {
+/**
+ * Finds all that belongs to the backup without calling stores that migrate on read. Its content is read later, what
+ * nobody has touched for the longest time first.
+ */
+async function collect(chats: ConversationIndexView, { generation, signal, first, copies }: Look): Promise<Collected> {
   const reader = new PersonaRecoveryFileReader(getWorkspaceDataDir(), { signal });
   const files = new Map<string, PersonaRecoverySource>();
   const add = (file: PersonaRecoverySource) => { files.set(file.path, file); };
   const addIfThere = (file: PersonaRecoverySource | undefined) => { if (file) add(file); };
   addIfThere(await reader.file('db/persona-recovery/origin.json', PERSONA_RECOVERY_ORIGIN_PATH));
-  addIfThere(await reader.file('db/persona-recovery/source.zip', 'evidence/recovery-source.zip'));
+  addIfThere(await reader.file('db/persona-recovery/source.zip', 'evidence/recovery-source.zip', GROWS));
 
   const stored: Array<PersonaRecoveryRecordInput & { name: string; bytes: Buffer; value: Record<string, unknown> }> = [];
   for (const collection of Object.keys(PERSONA_RECOVERY_RECORD_SPECS)) {
@@ -167,23 +178,27 @@ async function collect(chats: ConversationIndexView, generation: number, signal?
     if (!state) continue;
     add(await chatSource(reader, conversationId, state));
     for (const [kind, extension] of [[CONVERSATION_FILE_FOLDERS.logs, 'jsonl'], [CONVERSATION_FILE_FOLDERS.summaries, 'json']] as const) {
-      addIfThere(await reader.file(`db/${kind}/${conversationId}.${extension}`, `${kind}/${conversationId}.${extension}`));
+      addIfThere(await reader.file(`db/${kind}/${conversationId}.${extension}`, `${kind}/${conversationId}.${extension}`, { grows: extension === 'jsonl' }));
     }
     const turns = `db/model-turns/${conversationId}`;
     for (const relative of await reader.scan(turns)) {
-      if (isArchived(relative.slice(turns.length + 1))) add(await reader.required(relative, relative.slice(3)));
+      if (isArchived(relative.slice(turns.length + 1))) add(await reader.required(relative, relative.slice(3), GROWS));
     }
   }
 
   for (const personaId of personaIds) {
     for (const relative of await reader.scan(`db/persona-runtime-events/${personaId}`)) {
-      add(await reader.required(relative, relative.replace('db/persona-runtime-events/', 'evidence/runtime-events/')));
+      add(await reader.required(relative, relative.replace('db/persona-runtime-events/', 'evidence/runtime-events/'), { grows: relative.endsWith('.jsonl') }));
     }
-    addIfThere(await reader.file(`db/persona-runtime-events/${personaId}.jsonl`, `evidence/runtime-events/${personaId}/legacy.jsonl`));
+    addIfThere(await reader.file(`db/persona-runtime-events/${personaId}.jsonl`, `evidence/runtime-events/${personaId}/legacy.jsonl`, GROWS));
   }
+  if (first) await reader.copyChanged(first, copies);
   await reader.verifyUnchanged();
-  return { generation, files: [...files.values()].sort((a, b) => a.path.localeCompare(b.path)), personaIds: [...personaIds] };
+  const oldestFirst = [...files.values()].sort((a, b) => a.changedAt === b.changedAt ? a.path.localeCompare(b.path) : a.changedAt < b.changedAt ? -1 : 1);
+  return { generation, files: oldestFirst, personaIds: [...personaIds], stamps: reader.stamps() };
 }
+
+const sorted = (names: string[]) => names.sort((left, right) => left.localeCompare(right));
 
 type ResumableZip = Awaited<ReturnType<typeof openResumableZip>>;
 
@@ -216,15 +231,15 @@ function adding({ zip, keep }: ResumableZip, total: number, begin: number, optio
 async function addMoment(target: ResumableZip, { generation, files, personaIds }: Collected, options: PersonaRecoveryCaptureOptions): Promise<Moment> {
   const { zip } = target;
   const wanted = new Map(files.map(file => [file.path, file.stamp]));
-  if (zip.names().some(name => zip.member(name)!.note?.stamp !== wanted.get(name))) {
-    throw new PersonaRecoveryChangedError('Files changed since the backup was interrupted.');
-  }
-  const { counts, requiredModelIds, requiredAppNames } = await inspectPersonaRecoveryFiles(files, getCurrentWorkspace());
+  const changed = zip.names().find(name => zip.member(name)!.note?.stamp !== wanted.get(name));
+  if (changed) await target.dropFrom(changed);
   const weight = files.reduce((sum, file) => sum + file.weight, 0);
   const add = adding(target, weight, 0, options);
   for (const file of files) await add(file.path, file.weight, file.stamp, async () => ({ size: file.weight, chunks: file.chunks() }));
+  const written = sorted(zip.names()).map(path => ({ path, size: zip.member(path)!.size, chunks: () => noted(target.read(path), () => options.signal?.throwIfAborted()) }));
+  const { counts, requiredModelIds, requiredAppNames } = await inspectPersonaRecoveryFiles(written, getCurrentWorkspace());
   const moment = { counts, requiredModelIds, requiredAppNames, generation, personaIds, weight, capturedAt: getPersonaFilesystemClock().now() };
-  const last = zip.member(files.at(-1)?.path ?? '');
+  const last = zip.member(zip.names().at(-1) ?? '');
   if (last) zip.note(last, { ...last.note!, moment });
   return moment;
 }
@@ -256,7 +271,7 @@ async function addHomes(target: ResumableZip, moment: Moment, options: PersonaRe
 
 async function finish(target: ResumableZip, { counts, requiredModelIds, requiredAppNames, generation, capturedAt }: Moment): Promise<PersonaRecoveryManifest> {
   const { zip } = target;
-  const files = zip.names().sort((left, right) => left.localeCompare(right)).map(name => {
+  const files = sorted(zip.names()).map(name => {
     const { size, note } = zip.member(name)!;
     return { path: name, bytes: size, sha256: note!.sha256 };
   });
@@ -270,43 +285,49 @@ async function finish(target: ResumableZip, { counts, requiredModelIds, required
   return manifest;
 }
 
+/** Everything but the homes, as it is at one moment. A file that changes before its turn comes makes that a later moment. */
+async function takeMoment(target: ResumableZip, options: PersonaRecoveryCaptureOptions): Promise<Moment> {
+  const { signal } = options;
+  await listConversationSummaries();
+  const chats = await openConversationIndex();
+  let first: Map<string, string> | undefined;
+  let refused: string | undefined;
+  for (;;) {
+    const copies = await createSnapshotFolder('agents-backup');
+    try {
+      const collected = await whileWritersWait(generation => collect(chats, { generation, signal, first, copies }), { signal });
+      first ??= collected.stamps;
+      return await addMoment(target, collected, options);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!(error instanceof PersonaRecoveryError) || error.message === refused) throw error;
+      if (!(error instanceof PersonaRecoveryChangedError)) refused = error.message;
+    } finally { await fs.rm(copies, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+    await abortable(sleep(LOOK_AGAIN_MS), signal);
+  }
+}
+
 /**
  * Writes the agents of the selected workspace, with all that belongs to them, into one file while they go on working.
- * Whoever writes in this workspace waits only while the list of files is made. A file that changes before it was read
- * starts the work anew, and a moment in which something is half done is waited out; only what stays wrong in an
- * unchanged way is reported. The HTTP boundary must separately enforce local, unlocked, non-worker access.
+ * Whoever writes in this workspace waits only while the list of files is made and what the agents work on is copied.
+ * When something is half done at that moment it is tried again; only what stays wrong in an unchanged way is reported.
+ * The HTTP boundary must separately enforce local, unlocked, non-worker access.
  */
 export async function capturePersonaRecovery(archive: string, options: PersonaRecoveryCaptureOptions = {}): Promise<{ manifest: PersonaRecoveryManifest; leftOut: LeftOut[]; size: number }> {
   if (isWorkerMode()) throw new PersonaRecoveryError('Persona recovery is unavailable on execution workers.');
-  const { signal } = options;
   const journal = options.journal ?? `${archive}.journal`;
-  await listConversationSummaries();
-  const chats = await openConversationIndex();
-  const look = (generation: number) => collect(chats, generation, signal);
-  let refused: string | undefined;
-  for (let changes = 0; ;) {
-    const target = await openResumableZip(archive, journal);
-    try {
-      const { zip } = target;
-      const moment = zip.names().map(name => zip.member(name)!.note?.moment as Moment | undefined).find(Boolean)
-        ?? (changes < LOOKS_WHILE_OTHERS_WORK
-          ? await addMoment(target, await whileWritersWait(look, { signal }), options)
-          : await whileWritersWait(async generation => addMoment(target, await look(generation), options), { signal }));
-      const leftOut = await addHomes(target, moment, options);
-      const manifest = await finish(target, moment);
-      await fs.rm(journal, { force: true });
-      return { manifest, leftOut, size: target.size };
-    } catch (error) {
-      signal?.throwIfAborted();
-      if (error instanceof PersonaRecoveryChangedError) {
-        changes++;
-        await fs.rm(journal, { force: true });
-      } else if (error instanceof PersonaRecoveryError && error.message !== refused) refused = error.message;
-      else throw error;
-    } finally {
-      await target.close();
-      if (!options.journal) await fs.rm(journal, { force: true });
-    }
-    await abortable(sleep(LOOK_AGAIN_MS), signal);
+  const target = await openResumableZip(archive, journal);
+  let isDone = false;
+  try {
+    const { zip } = target;
+    const saved = zip.names().map(name => zip.member(name)!.note?.moment as Moment | undefined).find(Boolean);
+    const moment = saved ?? await takeMoment(target, options);
+    const leftOut = await addHomes(target, moment, options);
+    const manifest = await finish(target, moment);
+    isDone = true;
+    return { manifest, leftOut, size: target.size };
+  } finally {
+    await target.close();
+    if (isDone || !options.journal) await fs.rm(journal, { force: true });
   }
 }

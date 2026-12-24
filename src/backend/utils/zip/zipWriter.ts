@@ -139,6 +139,14 @@ export class ZipWriter {
     if (!this.fresh.includes(member)) this.fresh.push(member);
   }
 
+  /** Forgets an entry and everything after it. */
+  async dropFrom(name: string): Promise<void> {
+    const { offset } = this.members.get(name)!;
+    await this.output.rewind!(offset);
+    for (const member of this.members.values()) if (member.offset >= offset) this.members.delete(member.name);
+    this.fresh = this.fresh.filter(member => member.offset < offset);
+  }
+
   /** The entries finished since the last call. */
   takeFinished(): ZipMember[] {
     const finished = this.fresh;

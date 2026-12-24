@@ -1,4 +1,4 @@
-import { constants, promises as fs, type Stats } from 'node:fs';
+import { constants, createReadStream, promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
 import { canonicalRealpath } from '@/utils/realpath';
 import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
@@ -8,7 +8,6 @@ import { personaRecoveryBytes, type PersonaRecoveryFile } from './personaRecover
 const BLOCK = 1024 * 1024;
 const FINGERPRINT = ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'nlink'] as const;
 const stampOf = (stats: Stats) => FINGERPRINT.map(field => stats[field]).join(':');
-const same = (a: Stats, b: Stats) => stampOf(a) === stampOf(b);
 
 /** A file of this workspace, as it was when it was looked at. Reading it ends with an error when it is another one by then. */
 export interface PersonaRecoverySource extends PersonaRecoveryFile {
@@ -16,6 +15,12 @@ export interface PersonaRecoverySource extends PersonaRecoveryFile {
   stamp: string;
   /** About how many bytes will be read. */
   weight: number;
+  changedAt: number;
+}
+
+interface FileOptions {
+  /** Nobody ever changes what the file holds: it gets longer, or another file takes its place. It may have more than one name. */
+  grows?: boolean;
 }
 
 /**
@@ -27,6 +32,9 @@ export class PersonaRecoveryFileReader {
   private readonly files = new Map<string, Stats>();
   private readonly directories = new Map<string, { stats: Stats; names?: string }>();
   private readonly absent = new Set<string>();
+  private readonly growing = new Set<string>();
+  /** Files whose content is read later, and where it was copied to. */
+  private readonly given = new Map<string, string | undefined>();
   readonly root: string;
 
   constructor(root: string, private readonly options: { signal?: AbortSignal } = {}) {
@@ -71,32 +79,65 @@ export class PersonaRecoveryFileReader {
     return true;
   }
 
-  /** The file under the name it has in the archive, or nothing when it is not there. */
-  async file(relative: string, name = relative): Promise<PersonaRecoverySource | undefined> {
-    const target = this.resolve(relative);
-    let stats = this.files.get(target);
-    if (!stats) {
-      stats = await this.directory(path.dirname(target)) ? await this.statOptional(target) : undefined;
-      if (!stats) return undefined;
-      if (stats.isSymbolicLink() || !stats.isFile() || stats.nlink !== 1) throw new PersonaRecoveryError(`Recovery input is not an unlinked regular file: ${relative}`);
-      this.files.set(target, stats);
-    }
-    const found = stats;
-    return { path: name, size: found.size, weight: found.size, stamp: stampOf(found), chunks: () => this.chunks(target, found) };
+  private isUnchanged(target: string, found: Stats, now: Stats): boolean {
+    if (!now.isFile()) return false;
+    return this.growing.has(target) ? now.dev === found.dev && now.ino === found.ino && now.size >= found.size : stampOf(now) === stampOf(found);
   }
 
-  async required(relative: string, name = relative): Promise<PersonaRecoverySource> {
-    const file = await this.file(relative, name);
+  private async find(relative: string, { grows = false }: FileOptions = {}): Promise<{ target: string; stats: Stats } | undefined> {
+    const target = this.resolve(relative);
+    if (grows) this.growing.add(target);
+    const known = this.files.get(target);
+    const stats = known ?? (await this.directory(path.dirname(target)) ? await this.statOptional(target) : undefined);
+    if (!stats) return undefined;
+    if (!known && (stats.isSymbolicLink() || !stats.isFile() || (stats.nlink !== 1 && !grows))) {
+      throw new PersonaRecoveryError(`Recovery input is not an unlinked regular file: ${relative}`);
+    }
+    this.files.set(target, stats);
+    return { target, stats };
+  }
+
+  /** The file under the name it has in the archive, or nothing when it is not there. */
+  async file(relative: string, name = relative, options: FileOptions = {}): Promise<PersonaRecoverySource | undefined> {
+    const found = await this.find(relative, options);
+    if (!found) return undefined;
+    const { target, stats } = found;
+    this.given.set(target, undefined);
+    const stamp = options.grows ? [stats.dev, stats.ino, stats.size, stats.mtimeMs].join(':') : stampOf(stats);
+    return { path: name, size: stats.size, weight: stats.size, changedAt: stats.mtimeMs, stamp, chunks: () => this.chunks(target, stats) };
+  }
+
+  async required(relative: string, name = relative, options: FileOptions = {}): Promise<PersonaRecoverySource> {
+    const file = await this.file(relative, name, options);
     if (!file) throw new PersonaRecoveryError(`Persona recovery is missing ${relative}.`);
     return file;
   }
 
   async read(relative: string): Promise<Buffer | undefined> {
-    const file = await this.file(relative);
-    return file && personaRecoveryBytes(file);
+    const found = await this.find(relative);
+    return found && personaRecoveryBytes({ path: relative, chunks: () => this.chunks(found.target, found.stats) });
+  }
+
+  /** All files of this look, each with what tells whether it changed. */
+  stamps(): Map<string, string> {
+    return new Map([...this.files].map(([target, stats]) => [target, stampOf(stats)]));
+  }
+
+  /** Copies what somebody has worked on since an earlier look, because it may change again before it is read. */
+  async copyChanged(since: ReadonlyMap<string, string>, folder: string): Promise<void> {
+    for (const [index, target] of [...this.given.keys()].entries()) {
+      if (this.growing.has(target) || since.get(target) === stampOf(this.files.get(target)!)) continue;
+      const copy = path.join(folder, String(index));
+      await fs.copyFile(target, copy, constants.COPYFILE_FICLONE).catch(error => {
+        throw isNotThere(error) ? new PersonaRecoveryChangedError('Recovery file disappeared during capture.') : error;
+      });
+      this.given.set(target, copy);
+    }
   }
 
   private async *chunks(target: string, found: Stats): AsyncGenerator<Buffer> {
+    const copy = this.given.get(target);
+    if (copy) return yield* createReadStream(copy, { signal: this.options.signal, highWaterMark: BLOCK }) as AsyncIterable<Buffer>;
     const changed = (error?: unknown) => {
       if (error && !isNotThere(error)) throw error;
       return new PersonaRecoveryChangedError('Recovery file changed while being read.');
@@ -107,7 +148,7 @@ export class PersonaRecoveryFileReader {
     ).catch(error => { throw changed(error); });
     try {
       const opened = await handle.stat();
-      if (!opened.isFile() || !same(found, opened)) throw changed();
+      if (!this.isUnchanged(target, found, opened)) throw changed();
       let offset = 0;
       while (offset < found.size) {
         this.options.signal?.throwIfAborted();
@@ -118,7 +159,7 @@ export class PersonaRecoveryFileReader {
         yield bytes.subarray(0, bytesRead);
       }
       const now = await fs.lstat(target).catch(error => { throw changed(error); });
-      if (offset !== found.size || !same(opened, await handle.stat()) || !same(opened, now)) throw changed();
+      if (offset !== found.size || ![await handle.stat(), now].every(stats => this.isUnchanged(target, opened, stats))) throw changed();
     } finally { await handle.close(); }
   }
 
@@ -151,7 +192,7 @@ export class PersonaRecoveryFileReader {
   async verifyUnchanged(): Promise<void> {
     for (const [target, original] of this.files) {
       const current = await this.statOptional(target);
-      if (!current?.isFile() || !same(original, current)) throw new PersonaRecoveryChangedError('Recovery file changed during capture.');
+      if (!current || !this.isUnchanged(target, original, current)) throw new PersonaRecoveryChangedError('Recovery file changed during capture.');
     }
     for (const [target, original] of this.directories) {
       const current = await this.statOptional(target);

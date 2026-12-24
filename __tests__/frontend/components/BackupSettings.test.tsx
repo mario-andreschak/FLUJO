@@ -69,14 +69,14 @@ it.each([
   [{ kind: 'restore', state: 'failed', error: 'newer' }, 'A newer FLUJO made this backup. Update FLUJO on this computer, then try again.'],
   [{ kind: 'restore', state: 'failed', error: 'invalid' }, 'This file is damaged or is not a FLUJO backup.'],
   [{ kind: 'restore', restore: { success: false, status: 'empty' } }, /There is nothing of that in this file/],
-  [{ kind: 'restore', restore: { success: false, status: 'partial', code: 'HOST_ACCESS_REQUIRED' } }, /^Apps that run as programs .* were left as they are now\./],
+  [{ kind: 'restore', restore: { success: false, status: 'partial', retryHelps: true, code: 'HOST_ACCESS_REQUIRED' } }, /^Apps that run as programs .* were left as they are now\./],
 ] as Array<[Partial<BackupJob>, string | RegExp]>)('tells what happened: %j', async (change, text) => {
   serve([job(change)]);
   render(<BackupSettings />);
   await shown();
   expect(screen.getByText(text)).toBeInTheDocument();
   const again = screen.queryByRole('button', { name: 'Try again' });
-  if (change.error === 'invalid' || change.kind !== 'restore') expect(again).toBeNull();
+  if (change.error !== 'newer' && !change.restore?.retryHelps) expect(again).toBeNull();
   else expect(again).toBeEnabled();
 });
 

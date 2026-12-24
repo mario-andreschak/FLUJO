@@ -102,11 +102,11 @@ export default function BackupJobs({ backups, file, onReview, onRestore, onSendA
   };
 
   const row = (backup: BackupJob) => {
-    const { kind, state, bytesDone, bytesTotal, error, leftOut, restore, path, agents } = backup;
+    const { kind, state, bytesDone, bytesTotal, error, leftOut, restore, path, agents, selections } = backup;
     const [resultState, text] = resultOf(backup);
     const atWork = isAtWork(backup);
     const isKept = kind === 'backup' && state === 'finished';
-    const mayTryAgain = state === 'failed' ? error !== 'invalid' : state === 'finished' && restore !== undefined && restore.status !== 'complete';
+    const mayTryAgain = state === 'failed' ? error !== 'invalid' && selections.length > 0 : state === 'finished' && restore?.retryHelps;
     const keptAgents = state === 'finished' && agents?.preview?.keptPersonas;
     const detail = atWork
       ? bytesTotal ? t('settings.backup.progress', { done: size(bytesDone), total: size(bytesTotal) }) : undefined

@@ -11,6 +11,8 @@ export interface RestoreResponse {
   success: boolean;
   status?: 'complete' | 'partial' | 'failed' | 'empty';
   selectionResults?: Record<string, RestoreSelectionResult>;
+  /** Something that is in the file did not come back. */
+  retryHelps?: boolean;
   /** What stayed behind, and why. */
   leftOut?: LeftOut[];
   error?: string;

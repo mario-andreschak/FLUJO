@@ -362,6 +362,40 @@ describe('Persona recovery capture and complete manifest preflight', () => {
     expect(opened.filter(([name, isHeld]) => isHeld || name.startsWith('conversation_unrelated'))).toEqual([]);
   }));
 
+  it('never lets an agent that works all the time wait for the copy, and packs what nobody touches once', async () => fresh(async () => {
+    const { persona, root, flowId } = await fixture();
+    const saveAnswer = (count: number) => saveCollectionItem('conversations', 'conversation_recovery', {
+      conversationId: 'conversation_recovery', flowId, personaTargetId: persona.id, status: 'running',
+      messages: [{ id: 'user_recovery', role: 'assistant', content: `answer ${count}`, timestamp: 1 }],
+    });
+    await saveCollectionItem('conversations', 'conversation_resting', {
+      conversationId: 'conversation_resting', flowId, personaTargetId: persona.id, status: 'completed', messages: [],
+    });
+    const resting = path.join(root, 'db', 'conversations', 'conversation_resting.json');
+    await fs.utimes(resting, 1, 1);
+    await listConversationSummaries();
+    const open = fs.open.bind(fs);
+    let packed = 0;
+    const opening = jest.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+      if (args[0] === resting) packed++;
+      return open(...args);
+    });
+    let answers = 0;
+    const { bytes } = await capturePersonaRecovery({
+      onFile: async () => {
+        expect(areWorkspaceWritesHeld()).toBe(false);
+        await saveAnswer(++answers);
+        await archiveModelDispatch({ ...modelTurn, attempt: answers });
+      },
+    }).finally(() => opening.mockRestore());
+    expect(packed).toBe(1);
+    const files = await decodePersonaRecoveryZip(bytes);
+    await expect(validatePersonaRecoveryArchive(files)).resolves.toBeDefined();
+    const answer = JSON.parse(files.find(file => file.path === 'conversations/conversation_recovery.json')!.bytes.toString()).messages[0].content;
+    expect(answer).toMatch(/^answer \d+$/);
+    expect(answer).not.toBe(`answer ${answers}`);
+  }));
+
   it('takes the chats a Persona answered before somebody else did, also when that agent is gone, and the ones it has not answered yet', async () => fresh(async () => {
     const { persona } = await fixture();
     const chats = {

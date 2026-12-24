@@ -144,6 +144,8 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   const failedInBackup = isRecord(metadata.selectionResults) ? metadata.selectionResults : {};
   const results: Record<string, RestoreSelectionResult> = Object.fromEntries(selections.map(selection =>
     [selection, { restored: 0, failed: failedInBackup[selection] === 'failed' ? 1 : 0 }]));
+  const sum = (field: 'restored' | 'failed') => Object.values(results).reduce((total, result) => total + result[field], 0);
+  const failedBefore = sum('failed');
   const done = new Set(before.map(({ entry }) => entry));
   for (const { selection, restored } of before) results[selection].restored += restored;
   const leftOut = new LeftOutList();
@@ -303,10 +305,9 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   }
 
   onProgress?.(bytesTotal, bytesTotal);
-  const sum = (field: 'restored' | 'failed') => Object.values(results).reduce((total, result) => total + result[field], 0);
   const status = sum('failed') ? (sum('restored') ? 'partial' : 'failed') : (sum('restored') ? 'complete' : 'empty');
   return {
     success: status === 'complete', status, selectionResults: results, leftOut: [...leftOut.entries],
-    ...(hostAccessNeeded ? { code: 'HOST_ACCESS_REQUIRED' } : {}),
+    ...(sum('failed') > failedBefore ? { retryHelps: true } : {}), ...(hostAccessNeeded ? { code: 'HOST_ACCESS_REQUIRED' } : {}),
   };
 }

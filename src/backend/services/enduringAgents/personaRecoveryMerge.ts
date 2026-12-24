@@ -1,7 +1,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
-import { conversationIdFromPortableStateFile, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { CONVERSATION_FILE_FOLDERS, conversationIdFromPortableStateFile, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { flowService } from '@/backend/services/flow';
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
@@ -23,6 +23,8 @@ const sharded = new Set<string>(PERSONA_SHARDED_COLLECTIONS);
 const jsonOf = async <T>(file: PersonaRecoveryPlannedFile) => JSON.parse((await personaRecoveryBytes(file)).toString('utf8')) as T;
 
 const isOfHome = (file: PersonaRecoveryPlannedFile) => file.path.startsWith('userdata/');
+const LARGE = ['userdata', 'db/model-turns', `db/${CONVERSATION_FILE_FOLDERS.logs}`, `db/${CONVERSATION_FILE_FOLDERS.states}`].map(folder => `${folder}/`);
+const isLarge = (file: PersonaRecoveryPlannedFile) => LARGE.some(folder => file.path.startsWith(folder));
 
 async function exists(file: string): Promise<boolean> {
   return fs.lstat(file).then(() => true, (error: NodeJS.ErrnoException) => {
@@ -46,7 +48,7 @@ export async function personasStillThere(files: readonly PersonaRecoveryPlannedF
  * Puts a backup into a workspace that is in use: what is there stays as it is, and what is missing comes back.
  * A Persona that is still there keeps everything of its own as it is now. The Personas come last, so a stop in
  * between leaves nothing half usable, and doing it again completes it. Only the small part at the end needs the
- * workspace to stay the way it is; the files of the homes, which can be large, do not.
+ * workspace to stay the way it is; chats and the files of the homes, which can be large, do not.
  */
 export async function addPersonaRecovery(plan: PersonaRecoveryRestorePlan, { signal, onProgress }: PersonaRecoveryPlanOptions = {}): Promise<{ kept: Persona[] }> {
   const root = getWorkspaceDataDir();
@@ -90,9 +92,9 @@ export async function addPersonaRecovery(plan: PersonaRecoveryRestorePlan, { sig
     }
   };
 
-  await bringBackAll(plan.files.filter(isOfHome));
+  await bringBackAll(plan.files.filter(isLarge));
   await withWorkspaceNamespaceMutation(async () => {
-    await bringBackAll(plan.files.filter(file => !isOfHome(file)));
+    await bringBackAll(plan.files.filter(file => !isLarge(file)));
     for (const [collection, shards] of records) {
       for (const [personaId, missing] of shards) await saveIndexedCollectionItems(collection, personaId, missing);
     }

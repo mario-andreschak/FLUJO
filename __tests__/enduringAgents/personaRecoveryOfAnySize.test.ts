@@ -89,12 +89,15 @@ describe('a backup of the agents of any size', () => {
     expect(restored).toMatchObject({ restore: { status: 'complete' }, agents: { destination }, bytesDone: restored.bytesTotal });
     const newHome = path.join(getWorkspaceDir(destination), 'userdata', 'personas', persona.id);
     for (const name of ['photos.bin', 'disk-image.bin']) expect(await digestOf(path.join(newHome, name))).toBe(await digestOf(path.join(home, name)));
-    await deleteBackup(made.id);
-    await runWithWorkspace(destination, async () => {
-      expect(await getPersona(persona.id)).toMatchObject({ lifecycleState: 'disabled' });
-      expect((await fs.stat(path.join(getWorkspaceDataDir(), 'db/persona-recovery/source.zip'))).nlink).toBe(1);
-      expect((await start({ selections: ['agents'] }).then(({ id: again }) => reached(again, 'finished'))).backup?.status).toBe('complete');
+    const saveAgain = () => runWithWorkspace(destination, async () => {
+      const { id: again } = await start({ selections: ['agents'] });
+      expect((await reached(again, 'finished')).backup?.status).toBe('complete');
+      await deleteBackup(again);
     });
+    expect(await runWithWorkspace(destination, () => getPersona(persona.id))).toMatchObject({ lifecycleState: 'disabled' });
+    await saveAgain();
+    await deleteBackup(made.id);
+    await saveAgain();
   }));
 
   it('goes on after an interruption where it was, also when agents have worked since', async () => fresh(async () => {

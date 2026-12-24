@@ -154,7 +154,7 @@ export async function readZipMembers(input: ZipInput): Promise<StoredZipMember[]
 }
 
 /** The content of one entry. It ends with an error when the bytes are not the ones that were packed. */
-export async function* zipMemberChunks(input: ZipInput, member: StoredZipMember): AsyncGenerator<Buffer> {
+export async function* zipMemberChunks(input: Pick<ZipInput, 'range'>, member: StoredZipMember): AsyncGenerator<Buffer> {
   const packed = Readable.from(input.range(member.data, member.compressed), { objectMode: false, highWaterMark: 64 * 1024 });
   const inflater = member.method === DEFLATED ? createInflateRaw() : undefined;
   const stream = inflater ? packed.pipe(inflater) : packed;

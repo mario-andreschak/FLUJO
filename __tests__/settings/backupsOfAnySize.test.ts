@@ -12,10 +12,13 @@ import { GET as DOWNLOAD } from '@/app/api/backups/[backupId]/file/route';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
-import { resumeInterruptedBackups } from '@/backend/services/backups';
+import { resumeInterruptedBackups, retryBackup } from '@/backend/services/backups';
+import { openResumableZip } from '@/backend/services/backups/resumableZip';
+import { writeBackup } from '@/backend/services/backups/writeBackup';
 import { captureRuntimeChildIdentity } from '@/backend/services/enduringAgents/runtimeLock';
 import { getRunResourceLocalPath, runResourceFiles, writeRunResource } from '@/backend/services/runResources';
 import { receiveUpload, uploadPath } from '@/backend/services/uploads';
+import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
 import type { BackupJob } from '@/shared/types/backup';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, saveChat, says } from '../helpers/chatOnDisk';
@@ -165,6 +168,56 @@ describe('backups of any size', () => {
     await fs.rm((await runResourceFiles('incomplete'))[0].file!);
     const made = await finished((await start({ selections: ['chatHistory'] })).id);
     expect(made).toMatchObject({ backup: { status: 'partial' }, leftOut: [{ name: 'incomplete.bin', chat: 'incomplete', reason: 'missing' }] });
+
+    const restored = await finished((await start({ selections: ['chatHistory'], from: { backupId: made.id } })).id);
+    expect(restored.restore).toMatchObject({ status: 'partial' });
+    expect(restored.restore).not.toHaveProperty('retryHelps');
+    await expect(fs.access(archiveOf(restored.id))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('brings back a file that the chat still names and that is gone', async () => {
+    await chatWithFile('kept', 10);
+    await chatWithFile('lost', 10);
+    const made = await finished((await start({ selections: ['chatHistory'] })).id);
+    const [[kept], [lost]] = await Promise.all(['kept', 'lost'].map(runResourceFiles));
+    const content = await fs.readFile(lost.file!);
+    await fs.rm(lost.file!);
+    const { ino } = await fs.stat(kept.file!);
+    const restored = await finished((await start({ selections: ['chatHistory'], from: { backupId: made.id } })).id);
+    expect(restored).toMatchObject({ restore: { status: 'complete' }, leftOut: [] });
+    expect(await fs.readFile(lost.file!)).toEqual(content);
+    expect((await fs.stat(kept.file!)).ino).toBe(ino);
+    expect(await runResourceFiles('lost')).toHaveLength(1);
+  });
+
+  it('names only what is not in it when an earlier try could not read something', async () => {
+    await chatWithFile('chat', 10);
+    const target = await openResumableZip(path.join(root, 'made.zip'), path.join(root, 'made.jsonl'));
+    try {
+      const earlier = { selection: 'chatHistory', reason: 'unreadable' } as const;
+      const gone = { ...earlier, name: 'gone.bin', chat: 'chat' };
+      const leftOut = [{ ...earlier, name: 'chat' }, { ...earlier, name: 'chat.bin', chat: 'chat' }, gone];
+      expect((await writeBackup({ zip: target.zip, selections: ['chatHistory'], leftOut })).leftOut).toEqual([gone]);
+    } finally { await target.close(); }
+  });
+
+  it('goes on after the last entry that is still wanted, also when it is interrupted again', async () => {
+    const files = [path.join(root, 'made.zip'), path.join(root, 'made.jsonl')] as const;
+    const first = await openResumableZip(...files);
+    for (const name of ['a', 'b', 'c']) await first.zip.file(name, Buffer.from(`content of ${name}`));
+    await first.keep();
+    await first.dropFrom('b');
+    await first.zip.file('d', Buffer.from('content of d, longer than what was there'));
+    await first.close();
+    const second = await openResumableZip(...files);
+    expect(second.zip.names()).toEqual(['a']);
+    await second.zip.file('e', Buffer.from('content of e'));
+    const read: Buffer[] = [];
+    for await (const chunk of second.read('e')) read.push(chunk);
+    expect(Buffer.concat(read).toString()).toBe('content of e');
+    await second.zip.finish();
+    await second.close();
+    expect(Object.keys((await JSZip.loadAsync(await fs.readFile(files[0]))).files)).toEqual(['a', 'e']);
   });
 
   it('downloads the rest of a file whose download broke off', async () => {
@@ -234,6 +287,47 @@ describe('backups of any size', () => {
     await REMOVE(request(`/api/backups/${id}`, 'DELETE'), params(id));
     expect(await list()).toEqual([]);
     await expect(fs.access(path.dirname(archiveOf(id)))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('stops what is at work in a workspace that is deleted', async () => {
+    workspace = 'to-delete';
+    await runWithWorkspace(workspace, async () => {
+      await fs.mkdir(getWorkspaceDataDir(), { recursive: true });
+      await chatWithFile('large', 2000 * MB);
+      const { id } = await start({ selections: ['chatHistory'] });
+      await reached(id, 'running');
+    });
+    await deleteWorkspace(workspace);
+    expect(host.__flujoBackupWork!.size).toBe(0);
+    await expect(fs.access(getWorkspaceDataDir(workspace))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('starts once when it is asked twice at the same moment', async () => {
+    await addAndSave(newChat('talk'), [says('m-1')]);
+    const { id } = await finished((await start({ selections: ['chatHistory'] })).id);
+    await host.__flujoBackupWork!.values().next().value?.ended;
+    const record = path.join(path.dirname(archiveOf(id)), 'job.json');
+    await fs.writeFile(record, JSON.stringify({ ...JSON.parse(await fs.readFile(record, 'utf8')), state: 'failed' }));
+    const read = fs.readFile.bind(fs) as (...args: unknown[]) => Promise<string>;
+    let reads = 0;
+    jest.spyOn(fs, 'readFile').mockImplementation((async (...args: unknown[]) => {
+      const text = await read(...args);
+      if (args[0] === record) { reads++; await waitUntil(() => reads >= 2); }
+      return text;
+    }) as never);
+    const starting = jest.spyOn(host.__flujoBackupWork!, 'set');
+    await Promise.all([retryBackup(id), retryBackup(id)]);
+    expect(starting).toHaveBeenCalledTimes(1);
+    expect(await finished(id)).toMatchObject({ state: 'finished' });
+  });
+
+  it('lists a backup whose record is damaged, so that it can be removed', async () => {
+    const id = randomUUID();
+    await fs.mkdir(path.dirname(archiveOf(id)), { recursive: true });
+    await fs.writeFile(path.join(path.dirname(archiveOf(id)), 'job.json'), '{ "id"');
+    expect(await list()).toMatchObject([{ id, kind: 'backup', state: 'failed' }]);
+    await REMOVE(request(`/api/backups/${id}`, 'DELETE'), params(id));
+    expect(await list()).toEqual([]);
   });
 
   it('says why a file cannot be restored', async () => {

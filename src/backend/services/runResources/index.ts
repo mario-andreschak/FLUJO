@@ -15,7 +15,7 @@ import {
   RunResourceSettings,
   DEFAULT_RUN_RESOURCE_SETTINGS,
 } from '@/shared/types/runResources';
-import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { fileErrorCode, isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import type { MCPReadResourceResult } from '@/shared/types/mcp';
 import type { VisualArchiveResourceMetadata } from '@/shared/types/visualArchive';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
@@ -837,16 +837,19 @@ export async function runResourceFiles(conversationId: string): Promise<Array<{ 
     ? { entry } : { entry, file: payloadPath(conversationId, entry.id) });
 }
 
-/** Brings something back from a copy under the id by which its conversation knows it. `file` moves into the store. */
+/** Brings something back from a copy under the id by which its conversation knows it. `file` moves into the store unless it is there. */
 export async function restoreRunResource(conversationId: string, entry: RunResourceEntry, file?: string): Promise<void> {
   assertSafeId(conversationId, 'conversationId');
   assertSafeId(entry.id, 'id');
   await mutateIndex(conversationId, async entries => {
-    if (entries.some(({ id }) => id === entry.id)) return { next: entries, result: undefined };
-    if (file) {
+    const known = entries.find(({ id }) => id === entry.id);
+    const target = payloadPath(conversationId, entry.id);
+    const kept = file ? await fs.stat(target).catch(error => { if (isNotThere(error)) return undefined; throw error; }) : undefined;
+    if (file && kept?.size !== (known ?? entry).size) {
       await fs.mkdir(conversationDir(conversationId), { recursive: true });
-      await moveIntoStore(file, payloadPath(conversationId, entry.id));
+      await moveIntoStore(file, target);
     }
+    if (known) return { next: entries, result: undefined };
     return { next: [...entries, { ...entry, conversationId, uri: buildRunResourceUri(conversationId, entry.id) }], result: undefined };
   });
 }

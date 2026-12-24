@@ -32,7 +32,7 @@ export interface BackupRun {
   signal?: AbortSignal;
   onProgress?: (bytesDone: number, bytesTotal: number) => void;
   /** Called after each entry, and once before the first. The backup goes on when it is done. */
-  onEntry?: (leftOut: readonly LeftOut[]) => Promise<void> | void;
+  onEntry?: (leftOut: LeftOut[]) => Promise<void> | void;
 }
 
 /** Nothing that was chosen could be read. */
@@ -72,6 +72,7 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
     const text = JSON.stringify(ordinaryBackupData(selection, data), null, 2);
     if (text === undefined) return;
     await zip.file(name, Buffer.from(text));
+    leftOut.forget(selection, '');
     if (!Array.isArray(data) || data.length > 0) written.add(selection);
     await onEntry?.(leftOut.entries);
   };
@@ -88,6 +89,7 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
         if (saved.conversationId !== id) throw new Error('The chat names another id.');
         const { item, complete } = await wholeConversation(id, saved);
         const title = item.title ?? id;
+        for (const name of [id, title]) leftOut.forget('chatHistory', name);
         if (!complete) leftOut.add({ selection: 'chatHistory', name: title, reason: 'incomplete' });
         const { messages = [], ...state } = item;
         const given = new Map(messages.map(message => [message.id, message]));
@@ -115,6 +117,7 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
       try {
         const { size } = await fs.stat(file);
         await zip.file(name, counted(createReadStream(file, { signal, highWaterMark: FILE_BLOCK }), passed), { size });
+        leftOut.forget('chatHistory', entry.name ?? entry.id, chat);
       } catch (error) {
         unlessStopped(error);
         leftOut.add({ selection: 'chatHistory', name: entry.name ?? entry.id, chat, reason: isNotThere(error) ? 'missing' : 'unreadable' });

@@ -119,7 +119,7 @@ export async function restorePersonaRecovery(
 }
 
 export interface PersonaRecoveryRestoreOptions extends PersonaRecoveryPlanOptions {
-  /** The archive belongs to the restored workspace afterwards. The caller only removes its own name of it. */
+  /** Nobody changes the archive any more, so the restored workspace may keep it under a name of its own instead of a copy. */
   giveArchive?: boolean;
   /** Internal fault-injection seam; routes never accept this from a caller. */
   onCheckpoint?: (checkpoint: PersonaRecoveryRestoreCheckpoint, fileIndex?: number) => Promise<void>;

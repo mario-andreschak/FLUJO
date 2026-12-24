@@ -5,7 +5,7 @@ const sameEntry = (left: LeftOut, right: LeftOut) =>
 
 /** What a backup does not hold or did not bring back. Whoever goes on after an interruption finds the same things again. */
 export class LeftOutList {
-  readonly entries: LeftOut[];
+  entries: LeftOut[];
 
   constructor(before: readonly LeftOut[] = []) {
     this.entries = before.filter(({ reason }) => reason !== 'agent-memory');
@@ -13,6 +13,11 @@ export class LeftOutList {
 
   add(entry: LeftOut): void {
     if (!this.entries.some(known => sameEntry(known, entry))) this.entries.push(entry);
+  }
+
+  /** An earlier try left it out, and now it is there. */
+  forget(selection: string, name: string, chat?: string): void {
+    this.entries = this.entries.filter(entry => entry.selection !== selection || entry.name !== name || entry.chat !== chat);
   }
 
   /** These chats have a backup of their own, so they are counted and not named. */

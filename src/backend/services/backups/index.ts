@@ -72,8 +72,15 @@ async function load(id: string): Promise<StoredJob | undefined> {
   if (!isBackupId(id)) return undefined;
   const working = atWork.get(workKey(id))?.job;
   if (working) return working;
-  const text = await readText(filesOf(id).job);
-  return text === undefined ? undefined : JSON.parse(text) as StoredJob;
+  const file = filesOf(id).job;
+  const text = await readText(file);
+  if (text === undefined) return undefined;
+  try { return JSON.parse(text) as StoredJob; }
+  catch (error) {
+    log.error('A backup record could not be read', { id, error });
+    const { mtimeMs } = await fs.stat(file);
+    return { id, kind: 'backup', state: 'failed', createdAt: mtimeMs, selections: [], fileName: '', bytesDone: 0, bytesTotal: 0, leftOut: [] };
+  }
 }
 
 /** Tells the disk is full before it is, when what is left to do cannot fit. */
@@ -89,14 +96,14 @@ function noteProgress(job: StoredJob) {
   return (bytesDone: number, bytesTotal: number) => { Object.assign(job, { bytesDone, bytesTotal }); };
 }
 
-/** Saves how far a job is, once a second. `keep` first makes sure that what is done stays done. */
+/** Saves how far a job is, once a second. After that `keep` makes sure that what is done stays done. */
 function savesProgress(job: StoredJob) {
   let saved = 0;
   return async (keep: () => Promise<void>) => {
     if (Date.now() - saved < SAVE_EVERY_MS) return;
     await requireRoom(job);
-    await keep();
     await save(job);
+    await keep();
     saved = Date.now();
   };
 }
@@ -115,10 +122,10 @@ async function makeBackup(job: StoredJob, signal: AbortSignal): Promise<void> {
   try {
     const { leftOut, ...result } = await writeBackup({
       zip: target.zip, selections: job.selections, leftOut: job.leftOut, signal, onProgress: noteProgress(job),
-      onEntry: leftOutSoFar => progress(async () => {
-        await target.keep();
-        job.leftOut = [...leftOutSoFar];
-      }),
+      onEntry: leftOutSoFar => {
+        job.leftOut = leftOutSoFar;
+        return progress(target.keep);
+      },
     });
     await target.save();
     Object.assign(job, { state: 'finished', size: target.size, leftOut, backup: result });
@@ -152,10 +159,17 @@ async function restoreAgents(job: StoredJob, archive: string, signal: AbortSigna
     return save(job);
   }
   const { workspace, kept } = await restorePersonaRecovery(archive, destination, { ...options, giveArchive: true });
-  job.agents = { destination: workspace, preview: preview && { ...preview, keptPersonas: kept } };
-  await fs.rm(archive, { force: true, maxRetries: 5, retryDelay: 200 });
-  Object.assign(job, { state: 'finished', size: undefined, restore: { success: true, status: 'complete' } });
-  await save(job);
+  await finishRestore(job, {
+    size: undefined, restore: { success: true, status: 'complete' }, agents: { destination: workspace, preview: preview && { ...preview, keptPersonas: kept } },
+  });
+}
+
+/** Without a size the file is not needed any more. */
+async function finishRestore(job: StoredJob, result: Partial<StoredJob>): Promise<void> {
+  const done: Partial<StoredJob> = { ...result, state: 'finished' };
+  await save({ ...job, ...done });
+  if ('size' in done) await fs.rm(filesOf(job.id).archive, { force: true, maxRetries: 5, retryDelay: 200 });
+  Object.assign(job, done);
 }
 
 async function restore(job: StoredJob, signal: AbortSignal): Promise<void> {
@@ -177,11 +191,9 @@ async function restore(job: StoredJob, signal: AbortSignal): Promise<void> {
         await progress(async () => undefined);
       },
     });
-    done = { state: 'finished', leftOut, restore: result, ...(result.status === 'complete' ? { size: undefined } : {}) };
+    done = { leftOut, restore: result, ...(result.retryHelps ? {} : { size: undefined }) };
   } finally { await input.close(); }
-  await save({ ...job, ...done });
-  if (done.restore?.status === 'complete') await fs.rm(archive, { force: true });
-  Object.assign(job, done);
+  await finishRestore(job, done);
 }
 
 function reasonOf(error: unknown, { kind }: StoredJob): BackupJob['error'] {
@@ -255,13 +267,14 @@ export async function retryBackup(id: string, confirmed = false): Promise<Backup
   const worker = await getRuntimeProcessIdentity();
   const job = await load(id);
   if (!job) return undefined;
-  const mayStart = job.state === 'review' ? confirmed : job.state === 'failed' || job.kind === 'restore';
-  if (!isAtWork(job) && mayStart) {
-    await atWork.get(workKey(id))?.ended;
+  const mayStart = job.selections.length > 0 && (job.state === 'review' ? confirmed : job.state === 'failed' || job.kind === 'restore');
+  if (isAtWork(job) || !mayStart) return shown(job);
+  await atWork.get(workKey(id))?.ended;
+  if (!atWork.has(workKey(id))) {
     Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed, worker });
     start(job);
   }
-  return shown(job);
+  return shown(atWork.get(workKey(id))?.job ?? job);
 }
 
 async function backupIds(): Promise<string[]> {
@@ -270,10 +283,7 @@ async function backupIds(): Promise<string[]> {
 }
 
 async function loadAll(): Promise<StoredJob[]> {
-  const jobs = await Promise.all((await backupIds()).map(id => load(id).catch(error => {
-    log.error('A backup record could not be read', { id, error });
-    return undefined;
-  })));
+  const jobs = await Promise.all((await backupIds()).map(load));
   return jobs.filter(job => job !== undefined).sort((left, right) => right.createdAt - left.createdAt);
 }
 
@@ -288,6 +298,13 @@ export async function deleteBackup(id: string): Promise<void> {
   work?.stop.abort();
   await work?.ended;
   await fs.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+/** Stops all that is at work in this workspace. Where the workspace stays, it goes on with the next check. */
+export async function stopBackups(): Promise<void> {
+  const works = (await backupIds()).flatMap(id => atWork.get(workKey(id)) ?? []);
+  for (const { stop } of works) stop.abort();
+  await Promise.all(works.map(({ ended }) => ended));
 }
 
 export async function isBackupOfAgents(id: string): Promise<boolean> {

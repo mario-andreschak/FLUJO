@@ -11,8 +11,23 @@ async function writeAll(file: FileHandle, bytes: Buffer, position: number): Prom
   }
 }
 
+/** Reads one piece of an open file; fewer bytes than asked for mean that the file changed. */
+export async function readExactly(file: FileHandle, position: number, length: number): Promise<Buffer> {
+  const bytes = Buffer.allocUnsafe(length);
+  for (let offset = 0; offset < length;) {
+    const { bytesRead } = await file.read(bytes, offset, length - offset, position + offset);
+    if (!bytesRead) throw new ZipFormatError();
+    offset += bytesRead;
+  }
+  return bytes;
+}
+
+async function* rangeOf(file: FileHandle, position: number, length: number): AsyncGenerator<Buffer> {
+  for (let offset = 0; offset < length; offset += BLOCK) yield await readExactly(file, position + offset, Math.min(BLOCK, length - offset));
+}
+
 /** A ZIP file being written to disk. Opened at a position it forgets everything after it. */
-export async function openZipOutput(filename: string, position = 0): Promise<ZipOutput & { save(): Promise<void>; close(): Promise<void> }> {
+export async function openZipOutput(filename: string, position = 0): Promise<ZipOutput & Pick<ZipInput, 'range'> & { save(): Promise<void>; close(): Promise<void> }> {
   const file = await fs.open(filename, position ? 'r+' : 'w+', 0o600);
   try { await file.truncate(position); } catch (error) { await file.close(); throw error; }
   return {
@@ -26,20 +41,10 @@ export async function openZipOutput(filename: string, position = 0): Promise<Zip
       await file.truncate(to);
       position = to;
     },
+    range: (at, length) => rangeOf(file, at, length),
     save: () => file.datasync(),
     close: () => file.close(),
   };
-}
-
-/** Reads one piece of an open file; fewer bytes than asked for mean that the file changed. */
-export async function readExactly(file: FileHandle, position: number, length: number): Promise<Buffer> {
-  const bytes = Buffer.allocUnsafe(length);
-  for (let offset = 0; offset < length;) {
-    const { bytesRead } = await file.read(bytes, offset, length - offset, position + offset);
-    if (!bytesRead) throw new ZipFormatError();
-    offset += bytesRead;
-  }
-  return bytes;
 }
 
 export async function openZipInput(filename: string): Promise<ZipInput & { close(): Promise<void> }> {
@@ -49,9 +54,7 @@ export async function openZipInput(filename: string): Promise<ZipInput & { close
     return {
       size,
       read: (position, length) => readExactly(file, position, length),
-      async *range(position, length) {
-        for (let offset = 0; offset < length; offset += BLOCK) yield await readExactly(file, position + offset, Math.min(BLOCK, length - offset));
-      },
+      range: (position, length) => rangeOf(file, position, length),
       close: () => file.close(),
     };
   } catch (error) { await file.close(); throw error; }
