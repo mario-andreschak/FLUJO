@@ -23,9 +23,9 @@ it('returns native question ids with structured answers through the existing exe
   expect(execute).toHaveBeenCalledTimes(1);
 });
 
-it('retains the existing unattended policy and supplies no invented answer', async () => {
+it('supplies no invented answer when a run without a chat has nobody to ask', async () => {
   expect(await answerCodexUserInput(questions, new AbortController().signal,
-    args => executeQuestionTool(args, { conversationId, unattended: true }))).toEqual({ answers: {} });
+    args => executeQuestionTool(args, { runId: 'run-without-chat', unattended: true }))).toEqual({ answers: {} });
   expect(listPendingQuestions(conversationId)).toHaveLength(0);
 });
 
@@ -61,9 +61,9 @@ it('normalizes released async questions and preserves the actual free-text answe
   });
 });
 
-it('reports a declined or unattended asynchronous request without inventing an answer', async () => {
+it('reports an asynchronous request of a run without a chat without inventing an answer', async () => {
   const result = await answerCodexAsyncUserInput([{ title: 'Your preference?', options: null }],
-    new AbortController().signal, args => executeQuestionTool(args, { conversationId, unattended: true }));
+    new AbortController().signal, args => executeQuestionTool(args, { runId: 'run-without-chat', unattended: true }));
   expect(result.action).toBe('unanswered');
   if (result.action === 'decline') throw new Error('Expected unattended policy response.');
   expect(JSON.parse(result.text.slice(result.text.indexOf('{')))).toMatchObject({ answers: {}, status: expect.stringContaining('No answer') });

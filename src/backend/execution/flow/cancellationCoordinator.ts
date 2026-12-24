@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
@@ -301,7 +301,7 @@ export async function cancelAllRunningConversations(input: {
     }
   }
 
-  for (const [conversationId, state] of FlowExecutor.conversationStates) {
+  for (const [conversationId, state] of getConversationStates()) {
     if (!state || !ACTIVE_FLOW_STATUSES.has(state.status ?? '')) continue;
     if (state.logicalRunId && state.logicalRunId === input.exceptRunId) continue;
     state.isCancelled = true;
