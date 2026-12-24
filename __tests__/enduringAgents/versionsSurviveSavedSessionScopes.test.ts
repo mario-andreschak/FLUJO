@@ -123,7 +123,7 @@ it('publishes nothing new for an agent that only follows its source', inWorkspac
   expect((await resolvePersonaCoreRevision(agent.personaId)).id).toBe(agent.base.id);
 }));
 
-it('keeps the version chosen in Harness Lab for an ability', inWorkspace(async () => {
+it('keeps the version chosen under Improve agents for an ability', inWorkspace(async () => {
   const { base } = await agentSavedBy351();
   const source = 'ability-source';
   await save({ ...copy(base.flowSnapshot), executionDependencies: undefined, personaOwnership: undefined, id: source, name: source });
