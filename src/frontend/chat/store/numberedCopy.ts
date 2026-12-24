@@ -36,7 +36,7 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
     return options.request();
   };
 
-  const read = async () => {
+  const read = async (): Promise<void> => {
     if (gapsInARow > 1) await options.asking.pause(gapsInARow - 2);
     for (;;) {
       try {
@@ -44,24 +44,23 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
         if (askedAfterResets !== resets) continue;
         position = options.install(answer);
         installedResets = resets;
-        return;
+        break;
       } catch (error) {
-        if (askedAfterResets === resets) throw error;
+        if (askedAfterResets !== resets) continue;
+        loading = undefined;
+        options.onFailed(error);
+        return;
       }
     }
+    loading = undefined;
+    const words = held;
+    held = [];
+    for (const takeWord of words) takeWord();
+    options.onMoved();
   };
 
   const load = (): Promise<void> => {
-    loading ??= read().then(() => {
-      loading = undefined;
-      const words = held;
-      held = [];
-      for (const takeWord of words) takeWord();
-      options.onMoved();
-    }, error => {
-      loading = undefined;
-      options.onFailed(error);
-    });
+    loading ??= read();
     return loading;
   };
 

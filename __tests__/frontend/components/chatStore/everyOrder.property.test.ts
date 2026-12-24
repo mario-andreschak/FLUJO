@@ -250,6 +250,13 @@ const foundBefore: Step[][] = [
     { do: 'stop', which: 0, chat: 'chat-0' },
     { do: 'takeOut', which: 0, chat: 'chat-0' },
   ],
+  [
+    { do: 'open', which: 0, chat: 'chat-1' },
+    { do: 'write', chat: 'chat-1', number: 0 },
+    { do: 'restart' },
+    { do: 'setup', which: 0, chat: 'chat-0', number: 0 },
+    { do: 'delete', which: 0, chat: 'chat-0' },
+  ],
 ];
 
 describe('whatever order things happen and arrive in', () => {
