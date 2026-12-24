@@ -108,6 +108,37 @@ it('offers the caller\'s tool, sends a whole step of calls to the caller togethe
   expect(result.completion.choices[0].message.content).toBe('Graz is sunny, Wien is rainy.');
 });
 
+it('takes back an announced call whose arguments Claude Code refused, so only the retry reaches the caller', async () => {
+  const relay = {
+    announce: jest.fn(), withdraw: jest.fn(),
+    call: jest.fn(async (): Promise<CallToolResult> => ({ content: [{ type: 'text', text: 'sunny' }] })),
+  };
+  queryMock.mockImplementation(({ options }: { options: Record<string, unknown> }) => (async function* () {
+    const preToolUse = (options.hooks as { PreToolUse: Array<{ hooks: PreToolUse[] }> }).PreToolUse[0].hooks[0];
+    const signal = (options.abortController as AbortController).signal;
+    const step = async function* (id: string, args: Record<string, unknown>) {
+      yield event({ type: 'message_start', message: { id: `msg_${id}` } });
+      yield event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id, name: 'mcp__flujo__lookup', input: {} } });
+      yield event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(args) } });
+      yield event({ type: 'message_stop' });
+      await preToolUse({ hook_event_name: 'PreToolUse', tool_name: 'mcp__flujo__lookup', tool_input: args, tool_use_id: id }, id, { signal });
+    };
+    yield* step('toolu_refused', { city: 1 });
+    yield { type: 'user', parent_tool_use_id: null, session_id: 's', message: { role: 'user', content: [
+      { type: 'tool_result', tool_use_id: 'toolu_refused', is_error: true, content: 'Input validation error' }] } };
+    yield* step('toolu_retried', { city: 'Graz' });
+    await sdkTools[0].handler({ city: 'Graz' });
+    yield { type: 'result', subtype: 'success', result: 'Graz is sunny.', session_id: 's', usage: { input_tokens: 1, output_tokens: 1 } };
+  })());
+
+  const result = await new ClaudeSubscriptionAdapter().createCompletion(input({ clientToolRelay: relay }));
+
+  expect(relay.withdraw.mock.calls).toEqual([['toolu_refused']]);
+  expect(relay.call).toHaveBeenCalledTimes(1);
+  expect(result.transcript?.flatMap(message => message.role === 'tool' ? [[message.tool_call_id, message.content]] : []))
+    .toEqual([['toolu_refused', 'Input validation error'], ['toolu_retried', 'sunny']]);
+});
+
 it('replays earlier caller calls and their results when a run starts from the history', () => {
   const { content } = buildUserMessage([
     { role: 'user', content: 'Weather in Graz?' },
