@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, FormControlLabel, LinearProgress, MenuItem, Paper, Stack, Switch, TextField, Typography } from '@mui/material';
 import { ScienceRounded } from '@mui/icons-material';
+import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
@@ -127,6 +128,7 @@ export default function HarnessLab() {
     });
   }
 
+  const flowNames = distinctFlowNames(flows);
   const importOptions = flows.flatMap(flow => flow.nodes.filter(node => node.type === 'process'
     && typeof node.data.properties?.promptTemplate === 'string').map(node => ({ value: `${flow.id}/${node.id}`, flow, node })));
   const callLimit = harnessCallLimit({ name, domain, modelId, basePrompt, rounds, reuseLessons, cases });
@@ -178,7 +180,7 @@ export default function HarnessLab() {
                 if (choice) { setBasePrompt(String(choice.node.data.properties?.promptTemplate)); setName(choice.flow.name);
                   const bound = choice.node.data.properties?.boundModel; if (models.some(model => model.id === bound)) setModelId(String(bound)); }
               }}>
-              <MenuItem value="">—</MenuItem>{importOptions.map(choice => <MenuItem key={choice.value} value={choice.value}>{choice.flow.name} / {choice.node.data.label}</MenuItem>)}
+              <MenuItem value="">—</MenuItem>{importOptions.map(choice => <MenuItem key={choice.value} value={choice.value}>{flowNames.get(choice.flow.id)} / {choice.node.data.label}</MenuItem>)}
             </TextField>}
             <TextField label={t('harness.prompt')} value={basePrompt} disabled={busy || Boolean(target)} fullWidth multiline minRows={5} onChange={event => setBasePrompt(event.target.value)} />
             <TextField label={t('harness.rubric')} value={rubric} disabled={busy} fullWidth multiline minRows={2} onChange={event => setRubric(event.target.value)} />

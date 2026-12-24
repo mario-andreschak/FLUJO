@@ -74,19 +74,19 @@ async function POST_handler(request: NextRequest) {
       return json({ error: nameError }, 400);
     }
 
-    // POST keeps create semantics: a taken name is refused in the same turn as the save (use PUT to update).
-    const result = await mcpService.updateServerConfig(config.name, withoutSignIn(config), { createOnly: true });
+    // POST always adds: a server whose name is in use is added beside the other one (use PUT to update).
+    const result = await mcpService.updateServerConfig(config.name, withoutSignIn(config), { addBeside: true });
     if ('error' in result) {
       log.warn(`Error creating config for ${config.name}:`, result.error);
-      const status = result.statusCode && [403, 409, 500].includes(result.statusCode) ? result.statusCode : 400;
+      const status = result.statusCode && [403, 500].includes(result.statusCode) ? result.statusCode : 400;
       return json({ error: result.error, ...(result.errorCode ? { code: result.errorCode } : {}) }, status);
     }
 
     // Multi-user mode (#575): the change history starts with who made it.
     const editor = await currentSharedEditor();
-    if (editor) {
-      await recordChange(editor, { kind: 'mcp-server', itemId: config.name, action: 'created', before: null,
-        after: await loadSharedItem('mcp-server', config.name) });
+    if (editor && 'transport' in result) {
+      await recordChange(editor, { kind: 'mcp-server', itemId: result.name, action: 'created', before: null,
+        after: await loadSharedItem('mcp-server', result.name) });
     }
     log.info(`Successfully created config for ${config.name}`);
     return json('transport' in result ? redactServerConfig(result) : result, 201);

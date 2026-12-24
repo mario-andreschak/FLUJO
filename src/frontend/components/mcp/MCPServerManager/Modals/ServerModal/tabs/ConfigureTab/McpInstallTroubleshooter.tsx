@@ -1,5 +1,6 @@
 'use client';
 
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
@@ -101,7 +102,7 @@ export default function McpInstallTroubleshooter({ context, onApplyPatch }: McpI
               onChange={(event) => setModelId(event.target.value)}
               disabled={working || models.length === 0}
             >
-              {models.map((model) => <MenuItem key={model.id} value={model.id}>{model.displayName || model.name}</MenuItem>)}
+              {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
             </Select>
           </FormControl>
           <Button

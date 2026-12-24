@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, Checkbox, CircularProgress, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
 import LoginRounded from '@mui/icons-material/LoginRounded';
+import { distinctNames } from '@/utils/shared/distinctNames';
 import type { FleetCopyItem, FleetCopyItemKind } from '@/shared/types/fleet';
 import { isModelAdapter, isModelProvider, resolveModelAdapter, type ModelAdapter } from '@/shared/types/model/provider';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -77,6 +78,16 @@ async function readSettings(): Promise<string[] | null> {
 
 const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 
+/** What each model or agent is called in the list, by id. */
+function shownNames(records: Array<Record<string, unknown>>): Map<string, string> {
+  return distinctNames(records.flatMap((record) => {
+    const id = text(record.id);
+    if (!id) return [];
+    const name = text(record.displayName) ?? text(record.name) ?? id;
+    return [{ id, name, folder: text(record.folder) ?? undefined, apiName: text(record.apiName) ?? undefined }];
+  }), (item) => item.name, [(item) => item.folder]);
+}
+
 /** Which program drives a model (the provider decides when no adapter was saved), e.g. `claude-cli` for a Claude login. */
 export function adapterOf(model: Record<string, unknown>): ModelAdapter {
   if (isModelAdapter(model.adapter)) return model.adapter;
@@ -110,15 +121,18 @@ export async function loadLocalItems(): Promise<LocalItems> {
       logins.push({ item: { kind: 'login', id: `claude:${id}` }, label: `Claude · ${text(model.displayName) ?? text(model.name) ?? id}`, hint: 'claude' });
     }
   }
+  const agentRecords = (flows ?? []).filter(isRecord);
+  const modelNames = shownNames(modelRecords);
+  const agentNames = shownNames(agentRecords);
   return {
     models: modelRecords.flatMap((model) => {
       const id = text(model.id);
       if (!id) return [];
-      return [{ item: { kind: 'model' as const, id }, label: text(model.displayName) ?? text(model.name) ?? id, hint: adapterOf(model) }];
+      return [{ item: { kind: 'model' as const, id }, label: modelNames.get(id)!, hint: adapterOf(model) }];
     }),
-    agents: (flows ?? []).filter(isRecord).flatMap((flow) => {
+    agents: agentRecords.flatMap((flow) => {
       const id = text(flow.id);
-      return id ? [{ item: { kind: 'flow' as const, id }, label: text(flow.name) ?? id }] : [];
+      return id ? [{ item: { kind: 'flow' as const, id }, label: agentNames.get(id)! }] : [];
     }),
     tools: (servers ?? []).filter(isRecord).flatMap((server) => {
       const name = text(server.name);

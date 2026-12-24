@@ -4,7 +4,6 @@ import type { Translator } from '@/frontend/i18n';
 type Refused = Extract<SaveServerResult, { ok: false }>;
 
 function saveMessage(failed: 'mcp.server.addFailed' | 'mcp.server.updateFailed', result: Refused, name: string, t: Translator): string {
-  if (result.nameTaken) return t('mcp.server.nameTaken', { name });
   if (result.hostAccessRequired) return t('mcp.server.hostAccessNeeded', { name });
   return result.error ? `${t(failed, { name })} ${result.error}` : t(failed, { name });
 }

@@ -66,7 +66,7 @@ export class FallbackAdapter implements CompletionAdapter {
     if (input.executionExtensionContext || isOwnerCredentialBoundModel(input.model)) {
       throw new ExecutionExtensionError('execution_model_fallback_forbidden');
     }
-    const { models } = await loadStoredModels();
+    const models = input.policyMembers ?? (await loadStoredModels()).models;
     const invalid = validateFallbackPolicy(input.model, models);
     if (invalid) throw new Error(invalid);
     const policy = input.model.fallbackPolicy!;

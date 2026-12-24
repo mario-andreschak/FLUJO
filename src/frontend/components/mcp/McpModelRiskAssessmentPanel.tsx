@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, TextField, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -77,7 +78,7 @@ type Choice = { id: string; name: string };
 function eligibleModels(value: unknown): Choice[] {
   if (!Array.isArray(value) || value.length > 1000) throw new Error('Invalid model list');
   const seen = new Set<string>();
-  return value.flatMap(model => {
+  const eligible = value.flatMap(model => {
     if (!record(model) || !text(model.id, 256) || !text(model.name, 256)
       || (model.outputModalities !== undefined && (!Array.isArray(model.outputModalities) || !model.outputModalities.every(item => typeof item === 'string')))
       // A provider or adapter FLUJO does not know is never a supported text model.
@@ -90,8 +91,14 @@ function eligibleModels(value: unknown): Choice[] {
         fallbackPolicy: model.fallbackPolicy,
       }) || seen.has(String(model.id))) return [];
     seen.add(String(model.id));
-    return [{ id: String(model.id), name: String(model.displayName || model.name).slice(0, 256) }];
+    return [{
+      id: model.id, name: model.name,
+      displayName: typeof model.displayName === 'string' ? model.displayName.slice(0, 256) : undefined,
+      provider: isModelProvider(model.provider) ? model.provider : undefined,
+      adapter: isModelAdapter(model.adapter) ? model.adapter : undefined,
+    }];
   });
+  return [...distinctModelNames(eligible)].map(([id, name]) => ({ id, name }));
 }
 
 type PanelState = {

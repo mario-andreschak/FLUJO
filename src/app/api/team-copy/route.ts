@@ -1,3 +1,5 @@
+import { distinctWorkspaceNames } from '@/utils/shared/distinctNames';
+import { shownTeamNames } from '@/backend/services/accounts/teams';
 import { NextRequest } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -44,7 +46,10 @@ async function GET_handler(_request: NextRequest): Promise<Response> {
   try {
     const now = Date.now();
     const source = getCurrentWorkspace();
-    const targets = (await listWorkspaces())
+    const workspaces = await listWorkspaces();
+    const workspaceNames = distinctWorkspaceNames(workspaces);
+    const teamNames = shownTeamNames(editor.accounts);
+    const targets = workspaces
       .filter(workspace => workspace.name !== source)
       .filter(workspace => decideWorkspaceAccess(editor.accounts, principal, workspace.name, 'edit', now).allowed)
       .map(workspace => {
@@ -53,8 +58,9 @@ async function GET_handler(_request: NextRequest): Promise<Response> {
         const team = owner?.ownerType === 'team' ? editor.accounts.teams.find(candidate => candidate.id === owner.ownerId) : undefined;
         return {
           workspace: workspace.name,
+          shownName: workspaceNames.get(workspace.name),
           ownerType: owner?.ownerType ?? null,
-          ...(team ? { teamName: team.name } : {}),
+          ...(team ? { teamName: teamNames.get(team.id) } : {}),
           mine: owner?.ownerType === 'user' && owner.ownerId === editor.user.id,
         };
       })
