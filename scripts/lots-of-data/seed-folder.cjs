@@ -4,7 +4,7 @@
 const request = JSON.parse(process.argv[2]);
 const { seed } = require('./app-code.cjs').load('./seed.ts');
 
-seed(request, (line) => process.stderr.write(`${line}\n`)).then(
+seed(request, (line) => process.stderr.write(`seed: ${line}\n`)).then(
   (seeded) => { process.stdout.write(`\n${JSON.stringify(seeded)}\n`, () => process.exit(0)); },
   (error) => { process.stderr.write(`${error.stack}\n`, () => process.exit(1)); },
 );

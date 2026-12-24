@@ -1,5 +1,6 @@
 import { deflateSync, crc32 } from 'node:zlib';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { isConversationPublicationError } from '@/backend/execution/flow/conversationPublicationError';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { changeConversationMarks } from '@/backend/execution/flow/conversationMarks';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
@@ -151,7 +152,7 @@ async function forEach(count: number, make: (index: number) => Promise<void>): P
 }
 
 export class ChatSeeder {
-  constructor(private readonly plan: ChatPlan) {}
+  constructor(private readonly plan: ChatPlan, private readonly log: (line: string) => void) {}
 
   private stateOf(id: string, title: string, dice: Dice, updatedAt: number, messageCount: number): SharedState {
     const agent = dice.oneOf(this.plan.agents);
@@ -193,15 +194,26 @@ export class ChatSeeder {
     return id;
   }
 
-  private async special(): Promise<Record<string, string>> {
-    const { size, today } = this.plan;
-    return {
-      longest: await this.chat('longest', `A chat with ${size.longestChat} messages`, today - 5 * MINUTE, size.longestChat, (state, dice) => {
+  /** As long as asked for, or as long as this version of FLUJO can save. */
+  private async longest(messageCount: number): Promise<string> {
+    try {
+      return await this.chat('longest', `A chat with ${messageCount} messages`, this.plan.today - 5 * MINUTE, messageCount, (state, dice) => {
         const questions = state.messages.filter(message => message.role === 'user');
         questions[0].content = LONGEST_CHAT_WORDS.first;
         questions[Math.floor(questions.length / 2)].content = `${sentencesOf(1, dice)} ${LONGEST_CHAT_WORDS.once}`;
         return {};
-      }),
+      });
+    } catch (error) {
+      if (!isConversationPublicationError(error) || messageCount < 1_000) throw error;
+      this.log(`FLUJO cannot save a chat with ${messageCount} messages, the longest one gets half of them: ${error.message}`);
+      return this.longest(Math.floor(messageCount / 2));
+    }
+  }
+
+  private async special(): Promise<Record<string, string>> {
+    const { size, today } = this.plan;
+    return {
+      longest: await this.longest(size.longestChat),
       biggestAnswer: await this.chat('biggest-answer', 'A chat with one enormous answer', today - 8 * MINUTE, 2, (state, dice) => ({
         messages: [state.messages[0], { ...state.messages[1], role: 'assistant', content: longAnswerOf(size.biggestAnswer, dice) }],
       })),

@@ -1,4 +1,5 @@
 import { flowService } from '@/backend/services/flow';
+import { getSchedulerService } from '@/backend/services/scheduler';
 import { ChatSeeder, LONGEST_CHAT_WORDS, messagesOf } from './chats';
 import { Dice, atMoment, takeOverClockAndIds } from './repeatable';
 import { SIZES, type SizeName } from './sizes';
@@ -49,8 +50,9 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
   await step('Meetings', () => seedMeetings(plan, agents, personas));
   await step('Machines', () => seedMachines(plan));
   await step('Usage', () => seedUsage(plan, agents, models));
-  const chats = await step('Chats', () => new ChatSeeder({ ...plan, agents, projects }).all());
+  const chats = await step('Chats', () => new ChatSeeder({ ...plan, agents, projects }, log).all());
   await step('A deleted agent', () => flowService.deleteFlow(agents[agents.length - 1].id));
+  await step('Automations go on', () => getSchedulerService().setPaused(false));
 
   const speeds = ['stand-in-never', 'stand-in-slow', 'stand-in-many-tools'];
   return {

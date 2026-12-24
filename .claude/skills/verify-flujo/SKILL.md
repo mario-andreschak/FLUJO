@@ -49,6 +49,20 @@ page can take minutes while dev mode compiles it. `warm` with routes
 A fresh instance is not empty: it has the built-in agent "FLUJO" and four
 built-in Connected Apps, but no AI model, so anything that needs a reply from a model cannot pass.
 
+A page that is empty or holds three things says little about one somebody has
+used for a year. When you change anything that shows a list, a chat, a name or
+a number, look at it with data too:
+
+```
+node scripts/flujo-drive.mjs seed --size much      # little, much or huge; restarts the instance on the data
+```
+
+It holds every state a thing can have, names that are hard to show (seven
+languages, right to left, a 200-letter word) and stand-in AI models that
+answer, so chats can be sent; the agents named "Talk to stand-in-…" pick how
+the AI behaves. To measure every page with huge data, see "Lots of data" in
+`docs/feature-map/README.md`.
+
 Antigravity runs on stand-ins in every `launch` (`scripts/agy-standin-preload.cjs`):
 no agy on this computer runs or is updated, Google's installer is refused, and
 the Google account always shows "not signed in". Never pass `--real-agy` in a

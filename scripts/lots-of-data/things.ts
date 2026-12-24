@@ -207,8 +207,10 @@ const RUN_ENDS: Array<Partial<RunRecord> & Pick<RunRecord, 'status'>> = [
   { status: 'error', error: 'FLUJO was closed while this ran.', interrupted: true }, { status: 'completed', stalled: true },
 ];
 
+/** Leaves all automations paused, so that none of them starts while the rest is made. */
 export async function seedAutomations(plan: Plan, agents: Flow[], apps: string[]): Promise<PlannedExecution[]> {
   const scheduler = getSchedulerService();
+  await scheduler.setPaused(true);
   const made = await eachOf(plan, 'automation', plan.size.automations, async (index, dice) => {
     const { trigger, runs, every } = triggerOf(index, dice, plan, apps, agents);
     const agent = dice.oneOf(agents);

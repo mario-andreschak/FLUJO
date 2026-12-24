@@ -58,7 +58,7 @@ export async function fillDataDir(dataDir, request, env, log) {
   child.stdout.setEncoding('utf8').on('data', (text) => { output = (output + text).slice(-1_000_000); });
   child.stderr.setEncoding('utf8').on('data', (text) => {
     problems = (problems + text).slice(-4_000);
-    for (const line of text.split('\n')) if (/^[A-Z][\w ]+: [\d.]+ s$/.test(line)) log(`  ${line}`);
+    for (const line of text.split('\n')) if (line.startsWith('seed: ')) log(`  ${line.slice(6)}`);
   });
   const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); });
   if (code !== 0) throw new Error(`Filling ${dataDir} failed (exit ${code}):\n${problems}`);
