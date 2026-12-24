@@ -318,17 +318,15 @@ export async function recordWorkspaceCreated(workspace: string, creatorUserId: s
     detail: teamId ? { created: true, ownerType: 'team', ownerId: teamId } : { created: true } });
 }
 
-/** Keep the owner record with a renamed workspace, and drop it for a deleted one. No-op while the mode is off. */
-export async function recordWorkspaceRenamed(from: string, to: string | null): Promise<void> {
+/** Drop the owner record of a deleted workspace. No-op while the mode is off. */
+export async function recordWorkspaceDeleted(name: string): Promise<void> {
   const state = await loadAccountsState();
   if (state.mode === 'off' && !state.accounts) return;
   const accounts = state.accounts;
-  if (!accounts || !Object.prototype.hasOwnProperty.call(accounts.workspaces, from)) return;
+  if (!accounts || !Object.prototype.hasOwnProperty.call(accounts.workspaces, name)) return;
   await write(current => {
     const workspaces = { ...current!.workspaces };
-    const owner = workspaces[from];
-    delete workspaces[from];
-    if (owner && to) workspaces[to] = owner;
+    delete workspaces[name];
     return { ...current!, workspaces };
   });
 }
