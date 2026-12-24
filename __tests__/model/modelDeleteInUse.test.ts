@@ -92,7 +92,7 @@ it('prepares the step for the AI that answers instead, with the settings of that
     messages: [{ id: 'u', role: 'user', content: 'Hello', timestamp: 1 }], conversationId: 'chat', title: 't', createdAt: 1, updatedAt: 1,
     statisticsRunStartedAt: Date.now() + 1,
   } as unknown as SharedState;
-  const prepared = await new ProcessNode().prep(state, { id: 'ask', label: 'Ask', ...flow.nodes[1].data } as ProcessNodeParams);
+  const prepared = await new ProcessNode().prep(state, { id: 'ask', ...flow.nodes[1].data } as ProcessNodeParams);
 
   expect(prepared.boundModel).toBe(standard.id);
   expect(prepared.currentPrompt).toContain('You are Standard.');
