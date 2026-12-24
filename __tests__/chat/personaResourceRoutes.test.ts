@@ -51,8 +51,8 @@ function request(path: string) {
 describe('Persona run-resource HTTP boundaries', () => {
   it('reads no resources when it cannot tell whose chat it is', async () => {
     loadConversationStateMock.mockRejectedValue(new Error('disk trouble'));
-    expect((await listResources(request('/v1/chat/conversations/conversation_persona/resources'), conversationContext)).status).toBe(500);
-    expect((await readResource(request('/v1/chat/conversations/conversation_persona/resources/resource_1/content'), resourceContext)).status).toBe(500);
+    await expect(listResources(request('/v1/chat/conversations/conversation_persona/resources'), conversationContext)).rejects.toThrow('disk trouble');
+    await expect(readResource(request('/v1/chat/conversations/conversation_persona/resources/resource_1/content'), resourceContext)).rejects.toThrow('disk trouble');
     expect(listRunResourcesMock).not.toHaveBeenCalled();
     expect(readRunResourceMock).not.toHaveBeenCalled();
   });
