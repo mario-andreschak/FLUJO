@@ -821,7 +821,7 @@ export class StandInDevice {
           dropDraft(id, deletedAt);
           this.places.delete(id);
           for (const message of [...this.unsent.values()]) {
-            if (message.chat === id && message.createdAt <= deletedAt) this.unsent.delete(message.clientId);
+            if (message.chat === id && message.createdAt < deletedAt) this.unsent.delete(message.clientId);
           }
         }
       }),
