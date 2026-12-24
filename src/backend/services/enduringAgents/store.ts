@@ -65,6 +65,7 @@ import {
   getMemoryIndex,
   getWorkItemIndex,
   saveIndexedCollectionItem,
+  saveIndexedCollectionItems,
   syncIndexEntry,
 } from './indexing';
 import { loadPersonaRecords } from './personaRecordCache';
@@ -1813,30 +1814,46 @@ async function assertValidMemoryReferences(record: MemoryItem): Promise<void> {
 }
 
 /** Mutable lifecycle persistence; semantic corrections still create a successor item. */
-export function saveMemoryItem(value: MemoryItem): Promise<MemoryItem> {
-  // expiresAt is the candidate-review deadline, and the schema rejects it on any
-  // other status. Every lifecycle transition spreads the prior record
-  // (`{ ...item, status: 'active' }`), so the stamp would otherwise ride along
-  // and make activating, promoting, forgetting, or superseding an expiring
-  // candidate fail validation. Retire the deadline with the candidacy it belongs
-  // to, here at the one choke point every transition passes through.
-  const normalized = value.status !== 'candidate' && value.expiresAt !== undefined
-    ? (() => { const { expiresAt: _retired, ...rest } = value; return rest as MemoryItem; })()
-    : value;
-  const record = parseRecord('MemoryItem', MemoryItemSchema, normalized);
-  return recordMutation(ENDURING_AGENT_COLLECTIONS.memoryItems, record.id, async () => {
-    const existing = await getMemoryItem(record.personaId, record.id);
-    if (existing) {
-      if (existing.personaId !== record.personaId || existing.createdAt !== record.createdAt) {
-        throw new Error(`MemoryItem ${JSON.stringify(record.id)} changed immutable ownership.`);
+export async function saveMemoryItem(value: MemoryItem): Promise<MemoryItem> {
+  const [saved] = await saveMemoryItems(value.personaId, [value]);
+  return saved;
+}
+
+/** Save several notes of one Persona with a single rewrite of the memory index. */
+export async function saveMemoryItems(
+  personaId: string,
+  values: readonly MemoryItem[],
+): Promise<MemoryItem[]> {
+  if (values.length === 0) return [];
+  const records = values.map((value) => {
+    // expiresAt is the candidate-review deadline, and the schema rejects it on any
+    // other status. Every lifecycle transition spreads the prior record
+    // (`{ ...item, status: 'active' }`), so the stamp would otherwise ride along
+    // and make activating, promoting, forgetting, or superseding an expiring
+    // candidate fail validation. Retire the deadline with the candidacy it belongs
+    // to, here at the one choke point every transition passes through.
+    const { expiresAt, ...rest } = value;
+    return parseRecord('MemoryItem', MemoryItemSchema, value.status === 'candidate' && expiresAt !== undefined
+      ? value
+      : rest);
+  });
+  for (const { id } of records) assertSafeCollectionId(id);
+  const keys = records.map(({ id }) => `enduring-agent:${ENDURING_AGENT_COLLECTIONS.memoryItems}/${id}`);
+  return compositeMutation(keys, async () => {
+    await Promise.all(records.map(async (record) => {
+      const existing = await getMemoryItem(personaId, record.id);
+      if (existing) {
+        if (existing.personaId !== record.personaId || existing.createdAt !== record.createdAt) {
+          throw new Error(`MemoryItem ${JSON.stringify(record.id)} changed immutable ownership.`);
+        }
+        if (record.updatedAt < existing.updatedAt) {
+          throw new Error(`MemoryItem ${JSON.stringify(record.id)} updatedAt moved backwards.`);
+        }
       }
-      if (record.updatedAt < existing.updatedAt) {
-        throw new Error(`MemoryItem ${JSON.stringify(record.id)} updatedAt moved backwards.`);
-      }
-    }
-    await assertValidMemoryReferences(record);
-    await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, record);
-    return record;
+      await assertValidMemoryReferences(record);
+    }));
+    await saveIndexedCollectionItems(ENDURING_AGENT_COLLECTIONS.memoryItems, personaId, records);
+    return records;
   });
 }
 

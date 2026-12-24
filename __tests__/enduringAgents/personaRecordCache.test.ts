@@ -20,7 +20,7 @@ describe('Persona record cache mutation fencing', () => {
     const read = (revision: number) => loadPersonaRecords({ collection, personaId, revision, entries, load });
     expect(await read(1)).toEqual(['detailed', 'unchanged']);
     records.a = 'compacted'; // Compaction preserves updatedAt.
-    advancePersonaRecordCache(collection, personaId, 'a', 1, 2);
+    advancePersonaRecordCache(collection, personaId, ['a'], 1, 2);
     load.mockClear();
     expect(await read(2)).toEqual(['compacted', 'unchanged']);
     expect(load.mock.calls).toEqual([['a']]);
@@ -29,7 +29,7 @@ describe('Persona record cache mutation fencing', () => {
   it('discards all cached records when the index revision includes unobserved writes', async () => {
     const load = jest.fn(async (id: string) => `old-${id}`);
     await loadPersonaRecords({ collection, personaId, revision: 1, entries, load });
-    advancePersonaRecordCache(collection, personaId, 'a', 2, 3);
+    advancePersonaRecordCache(collection, personaId, ['a'], 2, 3);
     load.mockImplementation(async id => `new-${id}`);
     load.mockClear();
     expect(await loadPersonaRecords({ collection, personaId, revision: 3, entries, load }))
@@ -44,7 +44,7 @@ describe('Persona record cache mutation fencing', () => {
       load: () => new Promise<string>(resolve => { finish = resolve; }),
     });
     await Promise.resolve();
-    advancePersonaRecordCache(collection, personaId, 'a', 1, 2);
+    advancePersonaRecordCache(collection, personaId, ['a'], 1, 2);
     const load = jest.fn(async () => 'new');
     const read = () => loadPersonaRecords({ collection, personaId, revision: 2, entries: entries.slice(0, 1), load });
     expect(await read()).toEqual(['new']);
@@ -80,7 +80,7 @@ describe('Persona record cache mutation fencing', () => {
       },
     });
     await expect(oldRead).rejects.toThrow('storage unavailable');
-    advancePersonaRecordCache(collection, personaId, 'a', 1, 2);
+    advancePersonaRecordCache(collection, personaId, ['a'], 1, 2);
     const read = () => loadPersonaRecords({
       collection, personaId, revision: 2, entries: entries.slice(0, 1),
       load: async () => 'new',
