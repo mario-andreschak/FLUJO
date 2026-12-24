@@ -14,9 +14,10 @@ export function useTaskDetail() {
   const { detail } = useAgentPage();
   return (task: PersonaTaskSummary): string => {
     const item = detail.workItems.find(({ id }) => id === task.id);
+    const others = formatList(task.blockerTitles);
     const goal = item?.parentGoalId ? detail.workItems.find(({ id }) => id === item.parentGoalId) : undefined;
     return [
-      task.blockerTitles.length > 0 ? t('agentPage.task.waitsFor', { tasks: formatList(task.blockerTitles) }) : '',
+      others && task.state !== 'blocked' ? t('agentPage.task.waitsFor', { tasks: others }) : others,
       task.priority === 'normal' ? '' : t('agentPage.task.priority', { priority: t(`personas.priority.${task.priority}`) }),
       task.deadline ? t('agentPage.task.due', { date: formatDate(task.deadline, { dateStyle: 'medium' }) }) : '',
       goal ? t('agentPage.task.partOf', { goal: goal.title }) : '',

@@ -55,7 +55,7 @@ export default function SuggestionItem({ suggestion, onUse, onReject, onStop, on
     t(kind in SOURCE ? SOURCE[kind as keyof typeof SOURCE] : 'agentPage.suggestions.fromNotes')
   )))];
   return (
-    <Stack spacing={0.75} sx={{ py: 1.5, minWidth: 0, overflowWrap: 'anywhere' }}>
+    <Stack useFlexGap spacing={0.75} sx={{ py: 1.5, minWidth: 0, overflowWrap: 'anywhere' }}>
       <Typography component="h3" variant="h3">{suggestion.changeSummary ?? suggestion.rationale}</Typography>
       <StatusLabel
         state={STATE[status]}

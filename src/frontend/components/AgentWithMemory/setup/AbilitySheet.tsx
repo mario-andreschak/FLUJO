@@ -58,7 +58,7 @@ function Details({ shown: { card, ability, binding }, changes }: { shown: Shown;
   const { id, detail } = useAgentPage();
   const flow = card.flow ? localizePersonaFlow(card.flow as Flow, detail.persona, t) : null;
   return (
-    <Stack spacing={2.5}>
+    <Stack useFlexGap spacing={2.5}>
       {ability ? (
         <SavedField
           label={t('agentPage.setup.name')}
@@ -69,7 +69,7 @@ function Details({ shown: { card, ability, binding }, changes }: { shown: Shown;
         />
       ) : <Typography color="textSecondary">{t('agentPage.setup.stepsHelp')}</Typography>}
       {ability?.slotKey === 'maintain_memory' ? <Typography color="textSecondary">{t('agentPage.setup.memoryUpkeepHelp')}</Typography> : null}
-      <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+      <Stack useFlexGap spacing={0.5} sx={{ alignItems: 'flex-start' }}>
         <Typography sx={{ fontWeight: 570 }}>{flow?.name ?? t('agentPage.setup.agentMissing')}</Typography>
         {flow?.description ? <Typography color="textSecondary">{flow.description}</Typography> : null}
         {flow ? (

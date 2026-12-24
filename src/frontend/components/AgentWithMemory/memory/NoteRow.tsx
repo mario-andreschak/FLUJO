@@ -2,12 +2,14 @@
 
 import React from 'react';
 import { Box, Checkbox } from '@mui/material';
-import { CutText, ItemRow, MoreMenu, QuietButton } from '@/frontend/components/ui';
+import { CutText, ItemRow, LongList, MoreMenu, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import { daysLeft, mayBeImportant, noteSource } from './notes';
 import type { NoteActions } from './useNoteActions';
+
+const FIRST_OTHERS = 2;
 
 export function useNoteFacts() {
   const { t, tp, formatDate } = useI18n();
@@ -77,13 +79,16 @@ export default function NoteRow({ note, now, important, others, actions, chosen,
             </>
           )}
         />
-        {others.map((other) => (
-          <ItemRow
-            key={other.id}
-            primary={t('agentPage.memory.contradicts', { note: other.content })}
-            trailing={<QuietButton size="small" onClick={() => onDecide(other)}>{t('agentPage.memory.decide')}</QuietButton>}
-          />
-        ))}
+        {others.length > 0 ? (
+          <LongList items={others} itemKey={(other) => other.id} step={FIRST_OTHERS}>
+            {(other) => (
+              <ItemRow
+                primary={t('agentPage.memory.contradicts', { note: other.content })}
+                trailing={<QuietButton size="small" onClick={() => onDecide(other)}>{t('agentPage.memory.decide')}</QuietButton>}
+              />
+            )}
+          </LongList>
+        ) : null}
       </Box>
     </Box>
   );

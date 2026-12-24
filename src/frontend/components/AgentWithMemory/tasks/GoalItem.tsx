@@ -19,7 +19,7 @@ function GoalLimits({ item, goal }: { item: PersonaWorkItem; goal: PersonaGoalSt
   const { save } = useTaskActions();
   const set = (part: Parameters<typeof save>[1]['goal']) => save(item.id, { goal: part });
   return (
-    <Stack spacing={2}>
+    <Stack useFlexGap spacing={2}>
       <SavedChoice
         label={t('agentPage.goal.ends')}
         stored={goal.completionPolicy ?? 'success_criteria'}
@@ -86,7 +86,7 @@ export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?:
     ...(goal.lastProgressAt === undefined ? [] : [t('agentPage.goal.lastProgress', { date: at(goal.lastProgressAt) })]),
   ];
   return (
-    <Stack spacing={0.75} sx={{ py: 1.5, minWidth: 0, overflowWrap: 'anywhere' }}>
+    <Stack useFlexGap spacing={0.75} sx={{ py: 1.5, minWidth: 0, overflowWrap: 'anywhere' }}>
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography component="h3" variant="h3">{item.title}</Typography>

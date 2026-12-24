@@ -20,18 +20,18 @@ function Decide({ pair: { note, other }, decide, onClose }: { pair: Pair; decide
     void decide(note, other, keep, reason.trim() || label);
   };
   const choice = (item: MemoryItem, keep: 'this' | 'other') => (
-    <Stack spacing={0.5} sx={{ alignItems: 'flex-start', borderTop: 1, borderColor: 'divider', pt: 2 }}>
+    <Stack useFlexGap spacing={0.5} sx={{ alignItems: 'flex-start', borderTop: 1, borderColor: 'divider', pt: 2 }}>
       <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.content}</Typography>
       <QuietButton sx={{ ml: -1.5 }} onClick={() => choose(keep, t('agentPage.memory.keepOnly'))}>{t('agentPage.memory.keepOnly')}</QuietButton>
     </Stack>
   );
   return (
-    <Stack spacing={2}>
+    <Stack useFlexGap spacing={2}>
       <Typography color="textSecondary">{t('agentPage.memory.decideHelp')}</Typography>
       {choice(note, 'this')}
       {choice(other, 'other')}
       <Field label={t('agentPage.memory.why')} value={reason} onChange={({ target }) => setReason(target.value)} multiline />
-      <QuietButton sx={{ alignSelf: 'flex-start' }} onClick={() => choose('both', t('agentPage.memory.keepBoth'))}>{t('agentPage.memory.keepBoth')}</QuietButton>
+      <QuietButton sx={{ alignSelf: 'flex-start', ml: -1.5 }} onClick={() => choose('both', t('agentPage.memory.keepBoth'))}>{t('agentPage.memory.keepBoth')}</QuietButton>
     </Stack>
   );
 }

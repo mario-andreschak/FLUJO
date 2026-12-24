@@ -98,7 +98,7 @@ function WhereFrom({ note }: { note: MemoryItem }) {
   const earlier = earlierVersions(note, new Map(detail.memoryItems.map((item) => [item.id, item])));
   const at = (time: number) => formatDate(time, { dateStyle: 'medium', timeStyle: 'short' });
   return (
-    <Stack spacing={1}>
+    <Stack useFlexGap spacing={1}>
       <Typography component="h3" variant="h3">{t('agentPage.memory.whereFrom')}</Typography>
       <Typography>{t(noteSource(note))}</Typography>
       <Typography variant="body2" color="textSecondary">{t('agentPage.memory.changedAt', { date: at(note.updatedAt) })}</Typography>
@@ -128,7 +128,7 @@ export default function NoteSheet({ open, note, onClose }: { open: boolean; note
   const { t } = useI18n();
   return (
     <Sheet open={open} title={t(note ? 'agentPage.memory.note' : 'agentPage.memory.add')} onClose={onClose}>
-      <Stack spacing={3} key={note?.id ?? 'new'}>
+      <Stack useFlexGap spacing={3} key={note?.id ?? 'new'}>
         <NoteForm note={note} onClose={onClose} />
         {note ? <WhereFrom note={note} /> : null}
       </Stack>
