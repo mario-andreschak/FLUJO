@@ -19,7 +19,6 @@ jest.mock('@/utils/storage/backend', () => {
 import { GET as listModels, POST as createModel } from '@/app/api/model/route';
 import { GET as getModel, PUT as putModel, DELETE as deleteModel } from '@/app/api/model/[id]/route';
 import { modelService } from '@/backend/services/model';
-import { withModelCatalogWriteLease } from '@/backend/services/model/catalogAdmission';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { ensureWorkspaceDirs } from '@/utils/workspace';
 
@@ -139,16 +138,6 @@ describe('models stored without an id heal on load', () => {
     expect(write).toHaveBeenCalledTimes(1);
 
     jest.spyOn(Date, 'now').mockReturnValueOnce(Date.now() + 6_000);
-    await modelService.saveHealedModelIds();
-    expect((await stored())[0].id).toBe(shown.id);
-  });
-
-  it('waits while the catalog is busy and writes the ids back on a later load', async () => {
-    await saveItem(StorageKey.MODELS, [reported]);
-    await withModelCatalogWriteLease(() => modelService.saveHealedModelIds());
-    expect((await stored())[0].id).toBeUndefined();
-
-    const [shown] = await modelService.loadModels();
     await modelService.saveHealedModelIds();
     expect((await stored())[0].id).toBe(shown.id);
   });

@@ -26,6 +26,7 @@ import {
   Typography,
 } from '@mui/material';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import AskFlujoButton from '@/frontend/components/AskFlujo/AskFlujoButton';
 import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
 import { v4 as uuidv4 } from 'uuid';
@@ -361,11 +362,7 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
                 value={modelId}
                 onChange={(event) => setModelId(event.target.value)}
               >
-                {models.map((model) => (
-                  <MenuItem key={model.id} value={model.id}>
-                    {model.displayName?.trim() || model.name}
-                  </MenuItem>
-                ))}
+                {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
               </Select>
             </FormControl>
             <FormControlLabel
