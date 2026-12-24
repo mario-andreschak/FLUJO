@@ -1572,7 +1572,8 @@ export class CodexAdapter implements CompletionAdapter {
       }));
     }
     if (finalToolCalls) {
-      recordMessage({ role: 'assistant', content: null, tool_calls: finalToolCalls });
+      // The native port already recorded each call with its answer.
+      if (!nativeToolPort) recordMessage({ role: 'assistant', content: null, tool_calls: finalToolCalls });
     } else if (!streamedText && !endedByCaller) {
       recordMessage({ role: 'assistant', content: resultText || '' });
     }
