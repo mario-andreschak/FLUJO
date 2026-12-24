@@ -19,14 +19,27 @@ import { assertExecutionConversationAccess, assertExecutionStateAccess, isExecut
 const log = createLogger('backend/execution/flow/loadConversationState');
 
 /**
+ * A Persona run or a protected run is only repaired by its owner. Without that owner's authority
+ * its saved state may be read, but not replayed, reclassified or saved again.
+ */
+export function mayRepairSavedState(state: SharedState): boolean {
+  return (!state.personaAttribution || Boolean(state.executionAuthority))
+    && (!isExecutionProtectedState(state) || Boolean(state.executionExtensionContext));
+}
+
+/**
  * Read canonical conversation state without adopting it into the runtime cache,
  * replaying logs, reconciling recovery, repairing tool calls, or persisting.
  * Live state is returned as a readonly view; callers must snapshot the fields
  * they inspect because an active run may continue updating it.
+ *
+ * With `throwOnReadError` a failed read is thrown instead of looking like an
+ * unknown conversation.
  */
 export async function loadConversationStateReadOnly(
   conversationId: string,
   assertGuardEligibility?: (state?: unknown) => void,
+  options: { throwOnReadError?: boolean } = {},
 ): Promise<Readonly<SharedState> | undefined> {
   assertGuardEligibility?.();
   await assertExecutionConversationAccess(conversationId);
@@ -54,7 +67,7 @@ export async function loadConversationStateReadOnly(
       return state || undefined;
     });
   } catch (error) {
-    if (guardEligibilityFailed || error instanceof ConversationLogReadPressureError) throw error;
+    if (options.throwOnReadError || guardEligibilityFailed || error instanceof ConversationLogReadPressureError) throw error;
     log.warn('Error reading conversation state without recovery', { conversationId, error });
     return undefined;
   }
@@ -75,8 +88,14 @@ export async function loadConversationStateReadOnly(
  * cache may evict a completed conversation, several control routes can miss at
  * the same instant; without coalescing each would independently replay the log
  * and re-persist the same dangling-tool repair.
+ *
+ * With `throwOnReadError` a failed read is thrown instead of looking like an
+ * unknown conversation, for callers that would otherwise repeat its work.
  */
-export async function loadConversationState(conversationId: string): Promise<SharedState | undefined> {
+export async function loadConversationState(
+  conversationId: string,
+  options: { throwOnReadError?: boolean } = {},
+): Promise<SharedState | undefined> {
   await assertExecutionConversationAccess(conversationId);
   // Path-traversal guard (issue #126): the conversationId becomes a filesystem
   // path via getFilePath(). Reject unsafe ids as "not found" to preserve the
@@ -94,7 +113,12 @@ export async function loadConversationState(conversationId: string): Promise<Sha
     return FlowExecutor.conversationStates.get(conversationId);
   }
   noteRead(conversationId, false);
-  return coalesceLoad(conversationId, () => loadFromDurableStorage(conversationId));
+  try {
+    return await coalesceLoad(conversationId, () => loadFromDurableStorage(conversationId));
+  } catch (error) {
+    if (options.throwOnReadError || error instanceof ConversationLogReadPressureError) throw error;
+    return undefined;
+  }
 }
 
 /**
@@ -118,7 +142,7 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
         // replacement snapshot without first reacquiring the owning Activity.
         // The Persona dispatcher installs authority before runFlow performs these
         // recovery steps.
-        if ((state.personaAttribution && !state.executionAuthority) || (isExecutionProtectedState(state) && !state.executionExtensionContext)) {
+        if (!mayRepairSavedState(state)) {
           FlowExecutor.conversationStates.set(conversationId, state);
           noteWrite(conversationId, state);
           return state;
@@ -162,8 +186,9 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
       return undefined;
     });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
-    log.warn('Error loading conversation state from storage', { conversationId, error });
+    if (!(error instanceof ConversationLogReadPressureError)) {
+      log.warn('Error loading conversation state from storage', { conversationId, error });
+    }
+    throw error;
   }
-  return undefined;
 }

@@ -802,6 +802,13 @@ export class FlowService { // Add export keyword here
     return record && await this.ownerExists(record.flow) ? record : null;
   }
 
+  /** The agent as it was at `time`: the first version replaced after it, or today's agent. */
+  async getFlowAsOf(flowId: string, time: number): Promise<Flow | null> {
+    const replaced = (await listFlowVersions(flowId)).filter(version => version.savedAt > time).at(-1);
+    const record = replaced && await this.getFlowVersion(flowId, replaced.versionId);
+    return record ? record.flow : this.getFlow(flowId);
+  }
+
   /**
    * Restore an archived version as the flow's current definition. Goes through
    * saveFlow, so the definition being reverted AWAY from is archived first —

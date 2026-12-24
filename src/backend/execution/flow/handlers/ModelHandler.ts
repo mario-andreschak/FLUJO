@@ -61,7 +61,7 @@ import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { mayFollowRetryPlan, noteRetryPlanFollowed, planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import { withSubflowOutputConsumption } from '../subflowOutputBudget';
-import type { ModelStreamDelta, ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
+import type { ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -88,9 +88,9 @@ import { extractProviderErrorDetails, shapeCompletionError } from './providerErr
 import type { GenerateCompletionOptions } from './modelCompletionContract';
 import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
-import { buildWireContext } from '../context/wireContext';
+import { buildWireContext, prepareNextFold, type WireContextDeps, type WireContextStep } from '../context/wireContext';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
-import { createLiveModelProjection } from './liveModelProjection';
+import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
 import { materializeModelTurn } from './modelTurnResult';
 import { prepareProviderWire } from './providerWire';
@@ -109,8 +109,6 @@ const log = createLogger('backend/flow/execution/handlers/ModelHandler'
 // isCancelled flag. The flag lives in process memory (set by the cancel route),
 // so polling is cheap; 250ms keeps Stop feeling immediate.
 const CANCEL_POLL_MS = 250;
-
-type WireContextArgs = Parameters<typeof buildWireContext> extends [unknown, ...infer Rest] ? Rest : never;
 
 export class ModelHandler {
   /** MCP Apps (#97): the `ui://` resource a tool links to. See resolveToolUiLink in toolCallProcessing.ts. */
@@ -202,15 +200,10 @@ export class ModelHandler {
     });
   }
 
-  /** The request for one step, from the conversation's turn checkpoint. See context/wireContext.ts. */
-  private static buildWireContext(
-    ...args: WireContextArgs
-  ): ReturnType<typeof buildWireContext> {
-    return buildWireContext({
-      generateCompletion: (...completion) => ModelHandler.generateCompletion(...completion),
-      isConversationCancelled: conversationId => ModelHandler.isConversationCancelled(conversationId),
-    }, ...args);
-  }
+  private static readonly wireContextDeps: WireContextDeps = {
+    generateCompletion: (...completion) => ModelHandler.generateCompletion(...completion),
+    isConversationCancelled: conversationId => ModelHandler.isConversationCancelled(conversationId),
+  };
 
   /**
    * Call model with tool support - performs a SINGLE API call.
@@ -367,21 +360,15 @@ export class ModelHandler {
     // the provider wire; the canonical `messages` array remains the base for returned/persisted output.
     const projectedMessages = stripHandoffPlumbing(wireMessages ?? messages);
     const onSessionEvent = live.modelStatusSink({ nodeId, nodeName }, shouldAbort);
-    const compaction = input.executionExtensionContext ? undefined : await ModelHandler.buildWireContext(
-      projectedMessages,
-      conversationId,
-      nodeId,
-      wireMessages ? 'node-projected' : 'full-history',
-      { id: modelId, name: modelTechnicalName, provider: modelCompactionProvider, adapter: modelAdapter, contextWindow: modelContextWindow,
+    const wireStep: WireContextStep | undefined = input.executionExtensionContext ? undefined : {
+      conversationId, nodeId, view: wireMessages ? 'node-projected' : 'full-history',
+      model: { id: modelId, name: modelTechnicalName, provider: modelCompactionProvider, adapter: modelAdapter, contextWindow: modelContextWindow,
         compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent },
-      effectiveMaxTokens,
-      { compactionMode, compactionKeepTokens },
-      durableContext,
-      tools,
-      input.modelCatalogAdmission,
-      shouldAbort,
-      active => onSessionEvent(contextCompactionStatus(active)),
-    );
+      maxTokens: effectiveMaxTokens, nodeCompaction: { compactionMode, compactionKeepTokens },
+      tools, modelCatalogAdmission: input.modelCatalogAdmission, durableContext, shouldAbort,
+    };
+    const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages,
+      active => onSessionEvent(contextCompactionStatus(active)));
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
     });
@@ -484,9 +471,14 @@ export class ModelHandler {
       };
     }
 
-    return materializeModelTurn({
+    const turn = await materializeModelTurn({
       modelId, conversationId, nodeId, messages, toolNameMap, durableContext, emit, liveMessageIds, effectiveMaxTurns,
     }, response.value);
+    if (wireStep && turn.success) {
+      prepareNextFold(ModelHandler.wireContextDeps, wireStep,
+        [...projectedMessages, ...stripHandoffPlumbing(turn.value.messages.slice(messages.length))]);
+    }
+    return turn;
   }
 
   /**
@@ -817,29 +809,9 @@ export class ModelHandler {
         // Same guard for streamed deltas and for virtual tools executed in-loop
         // by self-orchestrating adapters: a side effect (or user-visible text)
         // means the call must fail terminally instead of being replayed.
-        // Blank leading deltas are not an answer. Withhold them until visible
-        // content arrives so an empty/length response can retry without leaving
-        // a blank assistant draft. Bound this transient buffer; the final message
-        // still retains the provider's complete content.
-        let pendingWhitespace: ModelStreamDelta | undefined;
-        const onModelDelta = opts?.onModelDelta
-          ? (delta: ModelStreamDelta) => {
-              if (!attemptProducedOutput && !delta.mediaPart && !delta.toolCallDelta
-                && !delta.contentDelta?.trim()) {
-                const prefix = pendingWhitespace?.messageId === delta.messageId
-                  ? pendingWhitespace.contentDelta ?? '' : '';
-                pendingWhitespace = { messageId: delta.messageId,
-                  contentDelta: (prefix + (delta.contentDelta ?? '')).slice(0, 8192) };
-                return;
-              }
-              attemptProducedOutput = true;
-              if (pendingWhitespace?.messageId === delta.messageId && pendingWhitespace.contentDelta) {
-                opts.onModelDelta!(pendingWhitespace);
-              }
-              pendingWhitespace = undefined;
-              opts.onModelDelta!(delta);
-            }
-          : undefined;
+        const { onModelDelta, finishedToolCalls } = createAttemptDeltas(canonicalSource, {
+          started: () => attemptProducedOutput, start: () => { attemptProducedOutput = true; },
+        }, opts?.onModelDelta);
         const onToolProgress = opts?.onToolProgress
           ? (progress: ModelToolProgress) => {
               // A live tool has started; retrying this provider attempt could
@@ -1286,6 +1258,9 @@ export class ModelHandler {
           // instead of a silent empty message keeps the flow from advancing on
           // nothing.
           const hasToolCalls = !!choice.message?.tool_calls?.length;
+          if (hasToolCalls && !transcript?.length && !providerMetadata) {
+            choice.message.tool_calls = finishedToolCalls(choice.message.tool_calls!, liveMessageId);
+          }
           const fallbackMedia = extractAssistantMedia(choice.message);
           const generatedMedia = media?.length ? media : fallbackMedia;
           const hasGeneratedMedia = generatedMedia.length > 0;

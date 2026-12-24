@@ -7,6 +7,7 @@ import { closeSync, openSync } from 'node:fs';
 import { mkdir, open, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { connect, createServer } from 'node:net';
 import path from 'node:path';
+import { previousVersion } from '../operator-runbook/registry.mjs';
 
 export const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
@@ -154,6 +155,19 @@ export async function readCandidateTarballs(directory) {
     tarballs.push(file);
   }
   return { version: manifest.version, revision: manifest.revision, tarballs };
+}
+
+/** The newest published flujo-ai older than `version`, asked of npm the way an install does. */
+export async function versionBefore(version, { npmCli, attempts = 2, run = runCommand, pause = delay }) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const { versions, 'dist-tags': tags } = JSON.parse(await run(process.execPath, [npmCli, 'view', 'flujo-ai', 'versions', 'dist-tags', '--json'], { timeoutMs: 60_000 }));
+      return previousVersion({ versions: Object.fromEntries(versions.map((published) => [published, {}])), 'dist-tags': tags }, version);
+    } catch (error) {
+      if (attempt >= attempts) throw error;
+      await pause(10_000);
+    }
+  }
 }
 
 /** Install packages into a fresh consumer folder the way `npm install flujo-ai` does. */

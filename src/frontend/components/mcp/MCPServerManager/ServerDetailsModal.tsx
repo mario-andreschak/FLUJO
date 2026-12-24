@@ -29,6 +29,7 @@ type EnvRecord = Record<string, { value: string; metadata: { isSecret: boolean }
 // The subset of the server state this modal needs (from useServerStatus).
 export interface DetailsServer {
   name: string;
+  shownName: string | undefined;
   status: string;
   env?: Record<string, EnvVarValue>;
 }
@@ -91,6 +92,7 @@ const ServerDetailsModal: React.FC<ServerDetailsModalProps> = ({
     return () => document.removeEventListener('keydown', onDocumentKeyDown);
   }, [open, onClose]);
   const serverName = server?.name || '';
+  const visibleName = server?.shownName || serverName;
   const statusLabel = (status: string) => {
     switch (status) {
       case 'connected': return t('mcp.status.connected');
@@ -137,7 +139,7 @@ const ServerDetailsModal: React.FC<ServerDetailsModalProps> = ({
       <DialogHeaderActions
         title={(
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.5, minWidth: 0 }}>
-            <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{serverName}</Typography>
+            <Typography variant="h6" sx={{ overflowWrap: 'anywhere' }}>{visibleName}</Typography>
             {server && (
               <Typography variant="body2" sx={{ color: statusColor(server.status) }}>
                 {statusLabel(server.status)}
@@ -159,14 +161,15 @@ const ServerDetailsModal: React.FC<ServerDetailsModalProps> = ({
       <Divider />
       <DialogContent sx={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
         {/* Keep the active server name; render only the active tab's content. */}
-        {open && tab === 'tools' && <ToolManager serverName={serverName} prefill={toolPrefill} />}
+        {open && tab === 'tools' && <ToolManager serverName={serverName} shownName={visibleName} prefill={toolPrefill} />}
         {open && tab === 'resources' && <CapabilitiesManager serverName={serverName} show="resources" />}
         {open && tab === 'prompts' && <CapabilitiesManager serverName={serverName} show="prompts" />}
-        {open && tab === 'skills' && <MCPSkillsManager serverName={serverName} />}
+        {open && tab === 'skills' && <MCPSkillsManager serverName={serverName} shownName={visibleName} />}
         {open && tab === 'env' && (
           <Box sx={{ mt: 1 }}>
             <EnvEditor
               serverName={serverName}
+              shownName={visibleName}
               initialEnv={server?.env || {}}
               onSave={handleSaveEnv}
               onServerRestart={async (name) => {

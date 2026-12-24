@@ -68,7 +68,7 @@ test('missing candidate and invalid ports fail before process/profile creation',
 test('server selection waits for startup, uses typed disable updates and retains disabled configurations', async () => {
   let release;
   const initialization = new Promise(resolve => { release = resolve; });
-  let configs = {};
+  const configs = {};
   const mutations = [];
   const liveClients = new Set();
   const request = async (route, body, _timeout, method) => {
@@ -78,18 +78,17 @@ test('server selection waits for startup, uses typed disable updates and retains
       liveClients.add('builtin');
       return { success: true };
     }
+    if (route === '/api/mcp/servers' && method === 'POST') {
+      mutations.push({ name: body.name, method });
+      configs[body.name] = body;
+      return body;
+    }
     if (route === '/api/mcp/servers') return Object.values(configs);
     if (method === 'PUT') {
       const name = decodeURIComponent(route.split('/').at(-1));
       mutations.push({ name, method });
       configs[name] = { ...configs[name], ...body };
       liveClients.delete(name);
-      return { success: true };
-    }
-    if (route.startsWith('/api/storage?')) return { value: configs };
-    if (route === '/api/storage') {
-      mutations.push({ method: 'POST' });
-      configs = body.value;
       return { success: true };
     }
     throw new Error('Unexpected candidate route.');
@@ -101,7 +100,7 @@ test('server selection waits for startup, uses typed disable updates and retains
   const observed = await pending;
   assert.deepEqual(observed.observedEnabledNames, ['fixture']);
   assert.equal(observed.initializationJoined, true);
-  assert.deepEqual(mutations, [{ name: 'builtin', method: 'PUT' }, { method: 'POST' }]);
+  assert.deepEqual(mutations, [{ name: 'builtin', method: 'PUT' }, { name: 'fixture', method: 'POST' }]);
   assert.equal(configs.builtin.marker, 'preserve');
   assert.equal(configs.builtin.disabled, true);
   assert.equal(liveClients.size, 0);
@@ -123,7 +122,7 @@ test('UI mode disables initialized defaults without creating a selected fixture 
   assert.deepEqual(Object.keys(seeded), ['Feature HTTP fixture', 'Feature SSE fixture']);
   assert.equal(seeded['Feature HTTP fixture'].serverUrl, 'http://127.0.0.1:9317/mcp');
   assert.equal(seeded['Feature SSE fixture'].serverUrl, 'http://127.0.0.1:9317/sse');
-  let configs = {};
+  const configs = {};
   const mutations = [];
   const request = async (route, body, _timeout, method) => {
     if (route === '/api/init') {
@@ -138,20 +137,13 @@ test('UI mode disables initialized defaults without creating a selected fixture 
       configs.builtin = { ...configs.builtin, ...body };
       return { success: true };
     }
-    if (route.startsWith('/api/storage?')) return { value: configs };
-    if (route === '/api/storage') {
-      assert.deepEqual(Object.keys(body.value), ['builtin']);
-      mutations.push('preserve-disabled');
-      configs = body.value;
-      return { success: true };
-    }
     throw new Error('Unexpected synthetic request.');
   };
   const observed = await configureFeatureServers(request, selected);
   assert.equal(observed.initializationJoined, true);
   assert.deepEqual(observed.expectedEnabledNames, []);
   assert.deepEqual(observed.observedEnabledNames, []);
-  assert.deepEqual(mutations, ['typed-disable', 'preserve-disabled']);
+  assert.deepEqual(mutations, ['typed-disable']);
   assert.deepEqual(configs.builtin, { name: 'builtin', disabled: true, transport: 'stdio', marker: 'preserve' });
 });
 
@@ -179,7 +171,7 @@ test('post-save selection verification only reads and never repairs unexpected e
   assert.deepEqual(reads, ['/api/mcp/servers', '/api/mcp/servers']);
 });
 
-test('a failed typed disable stops selection before storage replacement or fixture seeding', async () => {
+test('a failed typed disable stops selection before fixture seeding', async () => {
   const calls = [];
   const failure = new Error('SYNTHETIC_TYPED_DISABLE_FAILURE');
   const request = async (route, _body, _timeout, method) => {
@@ -187,7 +179,7 @@ test('a failed typed disable stops selection before storage replacement or fixtu
     if (route === '/api/init') return { success: true };
     if (route === '/api/mcp/servers') return [{ name: 'builtin', disabled: false }];
     if (method === 'PUT') throw failure;
-    throw new Error('Storage replacement must not be reached.');
+    throw new Error('Fixture seeding must not be reached.');
   };
   await assert.rejects(configureFeatureServers(request,
     featureFixtureConfigurations('seeded', 'http://127.0.0.1:9317')), error => error === failure);

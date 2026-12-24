@@ -72,6 +72,7 @@ export type PersonaProcessCommand =
   | { type: 'catalogGateEnter'; token: string; mode: 'reader' | 'writer'; modelId?: string; models?: import('@/shared/types/model').Model[]; parentToken?: string }
   | { type: 'catalogGateLeave' | 'catalogGateStatus' | 'catalogGateCheck'; token: string }
   | { type: 'captureRecovery' }
+  | { type: 'removeAbandonedRecoveries' }
   | { type: 'previewRecovery'; archive: string; destination: string }
   | { type: 'restoreRecovery'; archive: string; destination: string; previewToken: string; holdAt?: 'file_written' | 'before_publish' | 'published' }
   | { type: 'recoveryCheckpoint' }

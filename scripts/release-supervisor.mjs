@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { attemptFailures as readAttemptFailures, attemptJobs as readAttemptJobs, cancelledByPerson, failedBefore, failedBeforeText, failedJobNames, failedJobsText, GitHubLoginError, machineRetryAt,
   onlyLackedMachine, onlyReports, readGitHub, reasonOf, rerunFailedJobs, stoppedByGitHub, triesUsedUp } from './github-run-watch.mjs';
 import { ATTENTION_LABEL, BOOKKEEPING_JOBS, jobStarted, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
-import { readAttemptFailure } from './release-failure.mjs';
+import { readAttemptFailure, rerunCanHelp } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { childRunToFollow, releaseTagCommit, runReleaseCommand, TAG_REFUSED, tagCommand, tagWasRefused } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
@@ -64,6 +64,7 @@ export const RECENT_TAG_MS = 3 * DAY;
  * COMPLETE_WITHIN_MS, so one still unfinished by then has an issue, which keeps it watched.
  */
 export const OLDER_TAG_MS = DAY;
+/** How often a full check may fail on a passing glitch before it is reported. One that failed for a real reason is not rerun at all. */
 export const FULL_CHECK_ATTEMPTS = 3;
 export const EVIDENCE_ATTEMPTS = 2;
 export const MIN_CALLS_LEFT = 200;
@@ -241,8 +242,8 @@ function planReleased(actions, problems, notes, v, owner, now) {
     if (lacksMachine(check) && (rerunnable || isActive(check))) notes.push(machineNote(workflow, check, now));
     if (rerunnable && lacksMachine(check)) {
       actions.push(askForMachine(check, { version: v.version, name: workflow, now }));
-    } else if (rerunnable && !outOfTries(check, FULL_CHECK_ATTEMPTS)) {
-      actions.push({ kind: 'rerun', runId: check.id, attempt: check.attempt, version: v.version, why: `${workflow} on v${v.version} ended ${check.conclusion} on attempt ${check.attempt}` });
+    } else if (rerunnable && rerunCanHelp(check.failure) && !outOfTries(check, FULL_CHECK_ATTEMPTS)) {
+      actions.push({ kind: 'rerun', runId: check.id, attempt: check.attempt, version: v.version, why: `${workflow} on v${v.version} ended ${check.conclusion} on attempt ${check.attempt} without a real failure (${check.failure.summary})` });
     } else if (failed(check)) {
       problems.push(failedCheckText(workflow, v.version, check, now));
     } else if (green(check) && check.attempt > 1 && evidence && evidence.createdAt < check.completedAt && !isActive(evidence)) {
@@ -264,9 +265,17 @@ const waitsForMachine = (run, now) => failed(run) && lacksMachine(run) && !run.s
 function failedCheckText(workflow, version, check, now) {
   const red = check.failedNow?.length ? ` ${failedJobsText({ failed: check.failedNow, neverStarted: check.neverStarted })}` : '';
   const stopped = check.stoppedByPerson ? ' A person cancelled it, so it is not rerun. Rerun its failed jobs by hand to go on.' : '';
-  const uncounted = check.attempt > FULL_CHECK_ATTEMPTS ? ' Attempts in which GitHub only had no machine free are not counted as tries.' : '';
+  const why = check.stoppedByPerson || lacksMachine(check) ? '' : whyNotRerun(check);
+  const uncounted = rerunCanHelp(check.failure) && check.attempt > FULL_CHECK_ATTEMPTS ? ' Attempts in which GitHub only had no machine free are not counted as tries.' : '';
   const over = !canRerun(check, now) ? ` It cannot be rerun any more (GitHub allows ${MAX_RUN_ATTEMPTS} attempts within 30 days); start it afresh with \`gh workflow run ${workflow} --repo ${RELEASE_REPOSITORY} --ref v${version}\`.` : '';
-  return `${workflow} on v${version} ended ${check.conclusion} after ${check.attempt} attempts: ${runUrl(check.id)}${red || stopped || uncounted || over ? `.${red}${stopped}${uncounted}${over}` : ''}`;
+  return `${workflow} on v${version} ended ${check.conclusion} after ${check.attempt} attempt${check.attempt === 1 ? '' : 's'}: ${runUrl(check.id)}.${red}${stopped}${why}${uncounted}${over}`;
+}
+/** A tag always runs its own code, so only a check that met a passing glitch can pass later. */
+function whyNotRerun(check) {
+  const { failure } = check;
+  if (rerunCanHelp(failure)) return `${outOfTries(check, FULL_CHECK_ATTEMPTS) ? ` It failed ${FULL_CHECK_ATTEMPTS} times, so it is not rerun again` : ' The last try only met passing trouble'}: ${failure.summary}.`;
+  if (!failure || failure.undecided) return ` Why it failed could not be read, and nothing is rerun on a guess; the supervisor reads it again on its next run: ${failure?.summary ?? 'its failed jobs could not be read'}.`;
+  return ` It is not rerun: it failed for a real reason, and the tag runs the same code again, so only a newer version with the fix can pass (rerun its failed jobs by hand only if you know it was a race): ${failure.summary}.`;
 }
 
 /** What a release whose run passed still lacks: the tag, the installer and image runs, the release files and the full checks. */
@@ -737,7 +746,11 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
     facts.children = {};
     for (const [key, workflow] of [['installer', 'installer.yml'], ['image', 'publish-image.yml']]) facts.children[key] = await newestOn({ run, workflow, tag: tagName, tagRuns, wait, pick: childRunToFollow });
     facts.fullChecks = {};
-    for (const workflow of FULL_CHECKS) facts.fullChecks[workflow] = await newestOn({ run, workflow, tag: tagName, tagRuns, wait, tries: FULL_CHECK_ATTEMPTS });
+    for (const workflow of FULL_CHECKS) {
+      const check = await newestOn({ run, workflow, tag: tagName, tagRuns, wait, tries: FULL_CHECK_ATTEMPTS });
+      const unexplained = failed(check) && !check.stoppedByPerson && !lacksMachine(check);
+      facts.fullChecks[workflow] = unexplained ? { ...check, failure: await readAttemptFailure({ run, repository: RELEASE_REPOSITORY, runId: check.id, attempt: check.attempt, wait }) } : check;
+    }
     facts.desktopApp = await newestOn({ run, workflow: DESKTOP_WORKFLOW, tag: tagName, tagRuns, wait });
     try {
       facts.assets = ((await api(run, `releases/tags/${tagName}`, `reading the release ${tagName}`, wait)).assets ?? []).map((asset) => asset.name);

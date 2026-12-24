@@ -65,10 +65,30 @@ export default function MeetingsManager() {
   const [wizardOpen, setWizardOpen] = useState(Boolean(launchIntent));
   const [wizardSeed, setWizardSeed] = useState<CreateMeetingInput | null>(launchIntent);
   const [submitting, setSubmitting] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busyMeetingIds, setBusyMeetingIds] = useState<ReadonlySet<string>>(new Set());
   const [streamConnected, setStreamConnected] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [meetingErrors, setMeetingErrors] = useState<{ load?: string | null; change?: string | null }>({});
   const [wizardError, setWizardError] = useState<string | null>(null);
+  const openMeetingIdRef = useRef(selectedId);
+
+  /**
+   * Every answer about a meeting goes through these two: one that arrives after the person left that meeting is
+   * dropped, and so is an older version of the meeting than the one shown.
+   */
+  const showMeeting = useCallback((meeting: MeetingRecord, events: MeetingEvent[] = []) => {
+    if (openMeetingIdRef.current !== meeting.id) return;
+    setDetail((current) => {
+      if (current?.meeting.id !== meeting.id) return { meeting, events: mergeEvents([], events) };
+      return {
+        meeting: current.meeting.updatedAt > meeting.updatedAt ? current.meeting : meeting,
+        events: mergeEvents(current.events, events),
+      };
+    });
+  }, []);
+  const showMeetingError = useCallback((id: string, from: 'load' | 'change', message: string | null) => {
+    if (openMeetingIdRef.current === id) setMeetingErrors((current) => ({ ...current, [from]: message }));
+  }, []);
 
   useEffect(() => {
     if (!launchIntent || typeof window === 'undefined') return;
@@ -85,11 +105,11 @@ export default function MeetingsManager() {
   const fetchList = useCallback(() => meetingsService.list()
     .then((items) => {
       setMeetings(items.slice().sort((a, b) => b.updatedAt - a.updatedAt));
-      setError(null);
+      setListError(null);
     })
     .catch((loadError) => {
       log.warn('Failed to load meetings', loadError);
-      setError(loadError instanceof Error ? loadError.message : t('meetings.error.load'));
+      setListError(loadError instanceof Error ? loadError.message : t('meetings.error.load'));
     })
     .finally(() => setListLoading(false)), [t]);
 
@@ -101,19 +121,16 @@ export default function MeetingsManager() {
   /** `foreground` ends the loading state that choosing a meeting started. */
   const loadDetail = useCallback((id: string, foreground = false) => meetingsService.get(id)
     .then((next) => {
-      setDetail((current) => ({
-        meeting: next.meeting,
-        events: mergeEvents(current?.meeting.id === id ? current.events : [], next.events),
-      }));
-      setError(null);
+      showMeeting(next.meeting, next.events);
+      showMeetingError(id, 'load', null);
     })
     .catch((loadError) => {
       log.warn('Failed to load meeting', { id, loadError });
-      setError(loadError instanceof Error ? loadError.message : t('meetings.error.loadOne'));
+      showMeetingError(id, 'load', loadError instanceof Error ? loadError.message : t('meetings.error.loadOne'));
     })
     .finally(() => {
-      if (foreground) setDetailLoading(false);
-    }), [t]);
+      if (foreground && openMeetingIdRef.current === id) setDetailLoading(false);
+    }), [showMeeting, showMeetingError, t]);
 
   useEffect(() => {
     void fetchList();
@@ -157,8 +174,9 @@ export default function MeetingsManager() {
   }, [activeStatus, refreshDetailSoon, selectedId]);
 
   const selectMeeting = (id: string | null) => {
+    openMeetingIdRef.current = id;
     setSelectedId(id);
-    setError(null);
+    setMeetingErrors({});
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       if (id) url.searchParams.set('meeting', id);
@@ -175,13 +193,12 @@ export default function MeetingsManager() {
       setWizardOpen(false);
       setWizardSeed(null);
       selectMeeting(created.id);
-      setDetail({ meeting: created, events: [] });
+      showMeeting(created);
       try {
-        const started = await meetingsService.start(created.id);
-        setDetail((current) => ({ meeting: started, events: current?.events ?? [] }));
+        showMeeting(await meetingsService.start(created.id));
         await loadDetail(created.id);
       } catch (startError) {
-        setError(startError instanceof Error ? startError.message : t('meetings.error.start'));
+        showMeetingError(created.id, 'change', startError instanceof Error ? startError.message : t('meetings.error.start'));
       }
       await loadList();
     } catch (createError) {
@@ -191,26 +208,27 @@ export default function MeetingsManager() {
     }
   };
 
-  const runContinuation = async (steeringPrompt?: string) => {
-    if (!selectedId || !selectedMeeting) return;
-    setBusy(true);
+  /** Asks the server to change a meeting. The meeting is busy meanwhile, also when the person leaves it and comes back. */
+  const changeMeeting = async (id: string, change: () => Promise<MeetingRecord>) => {
+    setBusyMeetingIds((current) => new Set(current).add(id));
+    showMeetingError(id, 'change', null);
     try {
-      const resumed = await meetingsService.resume(selectedId, steeringPrompt?.trim() || undefined);
-      setDetail((current) => current?.meeting.id === selectedId
-        ? { ...current, meeting: resumed }
-        : { meeting: resumed, events: [] });
-      await loadDetail(selectedId);
+      showMeeting(await change());
+      await loadDetail(id);
       await loadList();
     } finally {
-      setBusy(false);
+      setBusyMeetingIds((current) => new Set([...current].filter((busyId) => busyId !== id)));
     }
   };
 
-  const continueMeeting = async () => {
+  const continueMeeting = async (steeringPrompt?: string) => {
+    if (!selectedId || !selectedMeeting) return;
     try {
-      await runContinuation();
+      await changeMeeting(selectedId, () => meetingsService.resume(selectedId, steeringPrompt?.trim() || undefined));
     } catch (continueError) {
-      setError(continueError instanceof Error ? continueError.message : t('meetings.error.create'));
+      const message = continueError instanceof Error ? continueError.message : t('meetings.error.create');
+      showMeetingError(selectedId, 'change', message);
+      throw continueError instanceof Error ? continueError : new Error(message);
     }
   };
 
@@ -255,13 +273,7 @@ export default function MeetingsManager() {
   const steerMeeting = async (content: string) => {
     if (!selectedId || !selectedMeeting) return;
     if (['completed', 'cancelled', 'error'].includes(selectedMeeting.status)) {
-      try {
-        await runContinuation(content);
-      } catch (continueError) {
-        const message = continueError instanceof Error ? continueError.message : t('meetings.error.create');
-        setError(message);
-        throw continueError instanceof Error ? continueError : new Error(message);
-      }
+      await continueMeeting(content);
       return;
     }
     const event = await meetingsService.steer(selectedId, content);
@@ -281,35 +293,24 @@ export default function MeetingsManager() {
 
   const startMeeting = async () => {
     if (!selectedId) return;
-    setBusy(true);
     try {
-      const meeting = await meetingsService.start(selectedId);
-      setDetail((current) => current ? { ...current, meeting } : { meeting, events: [] });
-      await loadDetail(selectedId);
-      await loadList();
+      await changeMeeting(selectedId, () => meetingsService.start(selectedId));
     } catch (startError) {
-      setError(startError instanceof Error ? startError.message : t('meetings.error.start'));
-    } finally {
-      setBusy(false);
+      showMeetingError(selectedId, 'change', startError instanceof Error ? startError.message : t('meetings.error.start'));
     }
   };
 
   const stopMeeting = async () => {
     if (!selectedId) return;
-    setBusy(true);
     try {
-      const meeting = await meetingsService.cancel(selectedId);
-      setDetail((current) => current ? { ...current, meeting } : { meeting, events: [] });
-      await loadDetail(selectedId);
-      await loadList();
+      await changeMeeting(selectedId, () => meetingsService.cancel(selectedId));
     } catch (stopError) {
-      setError(stopError instanceof Error ? stopError.message : t('meetings.error.stop'));
-    } finally {
-      setBusy(false);
+      showMeetingError(selectedId, 'change', stopError instanceof Error ? stopError.message : t('meetings.error.stop'));
     }
   };
 
   const selectedMeeting: MeetingRecord | null = detail?.meeting.id === selectedId ? detail.meeting : null;
+  const meetingError = meetingErrors.change ?? meetingErrors.load ?? null;
 
   return (
     <Box sx={{ minHeight: 'calc(100vh - var(--app-bar-height))' }}>
@@ -321,7 +322,7 @@ export default function MeetingsManager() {
         badge={<Chip size="small" color="warning" variant="outlined" label={t('meetings.experimental')} />}
         actions={(
           <>
-            {!selectedId && error && (
+            {!selectedId && listError && (
               <Button variant="outlined" startIcon={<ActionIcon.Retry />} onClick={() => void loadList()}>{t('common.tryAgain')}</Button>
             )}
             <Button variant="contained" startIcon={<AddRounded />} onClick={() => { setWizardSeed(null); setWizardError(null); setWizardOpen(true); }}>
@@ -332,7 +333,7 @@ export default function MeetingsManager() {
       />
 
       <Box component="main" sx={{ width: '100%', maxWidth: 1440, mx: 'auto', px: { xs: 2, sm: 3, lg: 4 }, py: { xs: 2.5, sm: 3.5 } }}>
-        {!selectedId && error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+        {!selectedId && listError && <Alert severity="error" sx={{ mb: 2 }}>{listError}</Alert>}
         {selectedId ? (
           detailLoading && !selectedMeeting ? (
             <Stack spacing={1.5} sx={{ alignItems: "center", justifyContent: "center",  minHeight: 430 }}>
@@ -341,15 +342,16 @@ export default function MeetingsManager() {
             </Stack>
           ) : selectedMeeting ? (
             <MeetingView
+              key={selectedMeeting.id}
               meeting={selectedMeeting}
               events={detail?.events ?? []}
               streamConnected={streamConnected}
-              busy={busy}
-              error={error}
+              busy={busyMeetingIds.has(selectedMeeting.id)}
+              error={meetingError}
               onBack={() => selectMeeting(null)}
               onStart={startMeeting}
               onStop={stopMeeting}
-              onContinue={continueMeeting}
+              onContinue={() => void continueMeeting().catch(() => undefined)}
               onFollowup={openFollowup}
               onPrivateNote={addPrivateNote}
               onSteer={steerMeeting}
@@ -360,7 +362,7 @@ export default function MeetingsManager() {
               severity="error"
               action={<Button color="inherit" onClick={() => selectMeeting(null)}>{t('meetings.back')}</Button>}
             >
-              {error ?? t('meetings.error.notFound')}
+              {meetingError ?? t('meetings.error.notFound')}
             </Alert>
           )
         ) : (

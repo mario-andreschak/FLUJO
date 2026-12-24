@@ -133,9 +133,57 @@ class LiteralReader {
   }
 }
 
-/** Strings and comments blanked out, so word checks do not trip over text inside them. */
+/** Where the comment that starts at `start` ends. */
+function endOfComment(script: string, start: number): number | undefined {
+  const opening = script.slice(start, start + 2);
+  const closing = opening === '//' ? '\n' : opening === '/*' ? '*/' : undefined;
+  if (!closing) return undefined;
+  const end = script.indexOf(closing, start + 2);
+  return end < 0 ? script.length : end + closing.length;
+}
+
+/** Where the string or template that starts at `start` ends. A quote without its partner starts none. */
+function endOfText(script: string, start: number): number | undefined {
+  const quote = script[start];
+  if (quote !== '"' && quote !== "'" && quote !== '`') return undefined;
+  for (let index = start + 1; index < script.length; index++) {
+    if (script[index] === quote) return index + 1;
+    if (script[index] === '\n' && quote !== '`') return undefined;
+    if (script[index] === '\\') index++;
+  }
+  return undefined;
+}
+
+/** Strings and comments blanked out, so word checks do not trip over text inside them. Reads every character once. */
 function codeOnly(script: string): string {
-  return script.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|`(?:\\[\s\S]|[^\\`])*`|"(?:\\.|[^\\"\n])*"|'(?:\\.|[^\\'\n])*'/g, (match) => match.replace(/[^\n]/g, ' '));
+  const parts: string[] = [];
+  let copied = 0;
+  let index = 0;
+  while (index < script.length) {
+    const end = endOfComment(script, index) ?? endOfText(script, index);
+    if (end === undefined) {
+      index += script[index] === '\\' ? 2 : 1;
+      continue;
+    }
+    parts.push(script.slice(copied, index), script.slice(index, end).replace(/[^\n]/g, ' '));
+    index = end;
+    copied = end;
+  }
+  return parts.join('') + script.slice(copied);
+}
+
+/** Where the literal after `export const meta =` starts. Only blanks and comments may stand before it. */
+function startOfMeta(script: string): number | undefined {
+  let index = 0;
+  for (;;) {
+    while (/\s/.test(script[index] ?? '')) index++;
+    const end = endOfComment(script, index);
+    if (end === undefined) break;
+    index = end;
+  }
+  const declaration = /export\s+const\s+meta\s*=\s*/y;
+  declaration.lastIndex = index;
+  return declaration.test(script) ? declaration.lastIndex : undefined;
 }
 
 export type ParsedWorkflow =
@@ -170,22 +218,20 @@ export function parseWorkflowScript(script: unknown): ParsedWorkflow {
   if (script.length > MAX_WORKFLOW_SCRIPT_CHARS) return { ok: false, error: `A workflow script may have at most ${MAX_WORKFLOW_SCRIPT_CHARS} characters.` };
   const code = codeOnly(script);
   if (/(^|[^\w$.])import\s*\(/.test(code)) return { ok: false, error: 'import() is not available in workflows. Use agent(), tools and args instead.' };
-  if (/(^|\n)\s*import[\s{*'"]/.test(code)) return { ok: false, error: 'import is not available in workflows. Use agent(), tools and args instead.' };
+  if (/(^|\n)[^\S\n]*import[\s{*'"]/.test(code)) return { ok: false, error: 'import is not available in workflows. Use agent(), tools and args instead.' };
   if (/(^|[^\w$.])require\s*\(/.test(code)) return { ok: false, error: 'require() is not available in workflows.' };
-  const start = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*export\s+const\s+meta\s*=\s*/.exec(script);
-  if (!start) return { ok: false, error: 'A workflow script starts with `export const meta = { name, description, phases }`.' };
+  const start = startOfMeta(script);
+  if (start === undefined) return { ok: false, error: 'A workflow script starts with `export const meta = { name, description, phases }`.' };
   let reader: LiteralReader;
   let value: Literal;
   try {
-    reader = new LiteralReader(script, start[0].length);
+    reader = new LiteralReader(script, start);
     value = reader.value();
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
   const meta = readMeta(value);
   if (typeof meta === 'string') return { ok: false, error: meta };
-  if (/(^|\n)\s*export\s/.test(code.slice(reader.index))) return { ok: false, error: 'Only `meta` may be exported from a workflow script.' };
-  const literalEnd = reader.index;
-  const body = `${script.slice(0, start.index)}const meta = ${script.slice(start[0].length, literalEnd)}${script.slice(literalEnd)}`;
-  return { ok: true, meta, body };
+  if (/(^|\n)[^\S\n]*export\s/.test(code.slice(reader.index))) return { ok: false, error: 'Only `meta` may be exported from a workflow script.' };
+  return { ok: true, meta, body: `const meta = ${script.slice(start)}` };
 }

@@ -999,6 +999,10 @@ async function listMcpServers(
   return pagedCallToolResult(paginateList(servers, parsed));
 }
 
+function listAudienceOf(source: ToolCallSource): ToolListAudience {
+  return source === 'model' || source === 'app' ? source : 'all';
+}
+
 async function listMcpServerTools(
   service: InternalDispatchService,
   args: Record<string, unknown>,
@@ -1014,7 +1018,7 @@ async function listMcpServerTools(
   if (!server) {
     return textResult({ error: 'Provide "server": a FLUJO server name.' }, true);
   }
-  const audience: ToolListAudience = source === 'host' ? 'all' : source;
+  const audience = listAudienceOf(source);
   const { tools, error } = await service.listServerTools(server, audience);
   if (error) {
     return textResult({ error }, true);
@@ -1119,7 +1123,7 @@ async function discoverCapabilities(
     if (serverFilter && candidates.length === 0) {
       return textResult({ error: `No enabled MCP server named "${serverFilter}".` }, true);
     }
-    const audience: ToolListAudience = source === 'host' ? 'all' : source;
+    const audience = listAudienceOf(source);
     const perServerTimeoutMs = options?.serverTimeoutMs
       ?? (serverFilter ? DISCOVER_TARGETED_SERVER_TIMEOUT_MS : DISCOVER_BROAD_SERVER_TIMEOUT_MS);
 

@@ -284,7 +284,7 @@ describe('restricted Codex credential/runtime isolation', () => {
           expect(Object.keys(runtime.env)).not.toContain(field);
         }
         expect(runtime.configOverrides).toContain('project_root_markers=[]');
-        expect(runtime.configOverrides.some(value => value.endsWith('.trust_level="untrusted"'))).toBe(true);
+        expect(runtime.configOverrides).toContain(`projects={${JSON.stringify(runtime.workingDirectory)}={trust_level="untrusted"}}`);
         expect(await fs.readdir(runtime.workingDirectory)).toEqual([]);
       }
       await runtimes[0].cleanup();

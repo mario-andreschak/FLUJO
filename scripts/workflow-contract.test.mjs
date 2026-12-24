@@ -25,8 +25,42 @@ test('the main bridge runs genuine required jobs and the broad workflow remains 
   assertWorkflowContract(files);
   assert.equal(files['verify.yml'].jobs['production-build'].strategy.matrix.os.length, 1);
   assert.equal(files['verify-full.yml'].jobs['production-build'].strategy.matrix.os.length, 2);
-  assert.equal(files['verify.yml'].jobs.test.steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run,
-    files['verify-full.yml'].jobs.test.steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run);
+  assert.equal(files['verify.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run,
+    files['verify-full.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run);
+});
+
+test('main checks both supported Nodes at the same time, right after each was verified', () => {
+  const mainFiles = () => Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
+    .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
+  const build = files => files['verify.yml'].jobs['production-build'];
+  const smoke = files => build(files).steps.find(step => step.run?.includes('smoke:mcp-artifacts:each-node'));
+  for (const [change, why] of [
+    [files => { smoke(files).run = smoke(files).run.replace(' 22.23.4', ''); }, /Node 22\.23\.4 and 24\.22\.1 must enforce actual packed-process acceptance/],
+    [files => { smoke(files)['continue-on-error'] = true; }, /packed-process acceptance/],
+    [files => { delete smoke(files).shell; }, /packed-process acceptance/],
+    [files => { smoke(files).env = { FLUJO_SMOKE_TIMEOUT_MS: '1' }; }, /packed-process acceptance/],
+    [files => { build(files).steps = build(files).steps.filter(step => step !== smoke(files)); }, /packed-process acceptance/],
+  ]) {
+    const files = mainFiles();
+    change(files);
+    assert.throws(() => assertWorkflowContract(files), why);
+  }
+});
+
+test('the TLA+ models may be skipped only on main and pull requests, and only while unchanged since the last release', () => {
+  const mainFiles = () => Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
+    .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
+  const formal = (files, file) => files[file].jobs.lint.steps.find(step => step.run?.includes('check:formal'));
+  for (const change of [
+    files => { formal(files, 'verify-full.yml').run += ' -- --unless-released'; },
+    files => { formal(files, 'verify-full.yml')['continue-on-error'] = true; },
+    files => { formal(files, 'verify.yml').run += ' legacy'; },
+    files => { files['verify.yml'].jobs.lint.steps = files['verify.yml'].jobs.lint.steps.filter(step => !step.run?.includes('check:formal')); },
+  ]) {
+    const files = mainFiles();
+    change(files);
+    assert.throws(() => assertWorkflowContract(files), /TLA\+ models|Unapproved optional command in lint/);
+  }
 });
 
 for (const [label, change] of [
@@ -47,6 +81,8 @@ for (const [label, change] of [
   ['floating direct Linux runner', files => { files['verify.yml'].jobs.test['runs-on'] = 'ubuntu-latest'; }],
   ['unqualified direct Linux runner', files => { files['verify.yml'].jobs.codeql['runs-on'] = 'ubuntu-26.04'; }],
   ['changed Windows matrix runner', files => { files['verify.yml'].jobs['release-safety']['runs-on'] = "${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || 'ubuntu-24.04' }}"; }],
+  ['one system of release safety cancelled by a failure on the other', files => { delete files['verify.yml'].jobs['release-safety'].strategy['fail-fast']; }],
+  ['one system of the production build cancelled by a failure on the other', files => { files['verify.yml'].jobs['production-build'].strategy['fail-fast'] = true; }],
   ['additional matrix combinations', files => { files['verify.yml'].jobs['release-safety'].strategy.matrix.include = [{ os: 'ubuntu-latest' }]; }],
   ['excluded Windows matrix coverage', files => { files['verify.yml'].jobs['release-safety'].strategy.matrix.exclude = [{ os: 'windows-latest' }]; }],
   ['renamed required platform check', files => { files['verify.yml'].jobs['production-build'].name = 'Production build (${{ matrix.runner }})'; }],
@@ -66,13 +102,13 @@ for (const [label, change] of [
   ['shallow historical fixture checkout', files => { files['verify.yml'].jobs['workflow-contract'].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'] = 1; }],
   ['untrusted production comparison revision', files => { files['verify.yml'].jobs['production-build'].steps.find(step => step.id === 'application-change').env.HEAD_REVISION = '${{ github.event.pull_request.title }}'; }],
   ['omitted publisher syntax validation', files => { files['verify.yml'].jobs['production-build'].steps = files['verify.yml'].jobs['production-build'].steps.filter(step => step.name !== 'Validate Worker publisher shell syntax'); }],
-  ['disabled real container probes', files => { delete files['verify.yml'].jobs.test.steps.find(step => step.run === 'npm run test:ci').env.FLUJO_RUN_ISOLATION_SOURCE_PROBE; }],
-  ['missing Linux Docker preparation', files => { files['verify.yml'].jobs.test.steps = files['verify.yml'].jobs.test.steps.filter(step => step.name !== 'Prepare real Linux MCP isolation image'); }],
-  ['optional Linux Docker preparation', files => { files['verify.yml'].jobs.test.steps.find(step => step.name === 'Prepare real Linux MCP isolation image')['continue-on-error'] = true; }],
-  ['unpinned isolation image', files => { files['verify.yml'].jobs.test.steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run = files['verify.yml'].jobs.test.steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run.replace("digest='sha256:", "digest='moving:"); }],
-  ['unbounded registry retries', files => { files['verify.yml'].jobs.test.steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run = files['verify.yml'].jobs.test.steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run.replace('for attempt in 1 2; do', 'while true; do'); }],
-  ['optional isolation image identity', files => { files['verify.yml'].jobs.test.steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run = files['verify.yml'].jobs.test.steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run.replace('test -n "$image_ref"', 'true'); }],
-  ['optional assertion baseline', (files) => { files['verify.yml'].jobs.test.steps.find((step) => step.run?.startsWith('npm run verify:test-baseline'))['continue-on-error'] = true; }],
+  ['disabled real container probes', files => { delete files['verify.yml'].jobs['test-part'].steps.find(step => step.run?.startsWith('npm run test:ci ')).env.FLUJO_RUN_ISOLATION_SOURCE_PROBE; }],
+  ['missing Linux Docker preparation', files => { files['verify.yml'].jobs['test-part'].steps = files['verify.yml'].jobs['test-part'].steps.filter(step => step.name !== 'Prepare real Linux MCP isolation image'); }],
+  ['optional Linux Docker preparation', files => { files['verify.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image')['continue-on-error'] = true; }],
+  ['unpinned isolation image', files => { files['verify.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run = files['verify.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run.replace("digest='sha256:", "digest='moving:"); }],
+  ['unbounded registry retries', files => { files['verify.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run = files['verify.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run.replace('for attempt in 1 2; do', 'while true; do'); }],
+  ['optional isolation image identity', files => { files['verify.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run = files['verify.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run.replace('test -n "$image_ref"', 'true'); }],
+  ['optional assertion baseline', (files) => { files['verify.yml'].jobs['test-part'].steps.find((step) => step.run?.startsWith('npm run verify:test-baseline'))['continue-on-error'] = true; }],
   ['omitted final dependency', (files) => { files['verify.yml'].jobs.verification.needs.pop(); }],
   ['conditionally skipped final gate', (files) => { delete files['verify.yml'].jobs.verification.if; }],
   ['conditional CodeQL action', (files) => { files['verify.yml'].jobs.codeql.steps.find((step) => step.uses?.startsWith('github/codeql-action/analyze@')).if = 'false'; }],
@@ -99,7 +135,9 @@ for (const [label, change] of [
   ['filtered canonical runtime fixtures', (files) => { files['verify.yml'].jobs['workflow-contract'].steps.find((step) => step.run?.startsWith('node --test')).run += ' --test-name-pattern=embedding'; }],
   ['tolerated canonical runtime failure', (files) => { files['verify.yml'].jobs['workflow-contract'].steps.find((step) => step.run?.startsWith('node --test')).run += ' || true'; }],
   ['omitted installed npm package acceptance', files => { const job = files['verify.yml'].jobs['npm-package-acceptance']; job.steps = job.steps.filter(step => !step.run?.includes('packaged-acceptance.mjs')); }],
-  ['installed npm package acceptance without upgrade', files => { const step = files['verify.yml'].jobs['npm-package-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')); step.run = step.run.replace(' --from npm:latest', ''); }],
+  ['installed npm package acceptance without upgrade', files => { const step = files['verify.yml'].jobs['npm-package-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')); step.run = step.run.replace(/ --from npm:.*?(?= --report)/, ''); }],
+  ...[['verify.yml', 'npm-package-acceptance'], ['verify.yml', 'installed-windows-acceptance'], ['installer.yml', 'installer-acceptance'], ['publish-npm.yml', 'prepare']].map(([file, id]) =>
+    [`a release upgraded to itself in ${file}/${id}`, files => { const step = files[file].jobs[id].steps.find(step => step.run?.includes('packaged-acceptance.mjs')); step.run = step.run.replace(/--from npm:(?:previous|\$\{\{.*?\}\})/, '--from npm:latest'); }]),
   ['installed npm package acceptance before the build is unpacked', files => { const steps = files['verify.yml'].jobs['npm-package-acceptance'].steps; const index = steps.findIndex(step => step.run?.includes('packaged-acceptance.mjs')); steps.splice(steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@')), 0, ...steps.splice(index, 1)); }],
   ['skipped release package acceptance', files => { files['publish-npm.yml'].jobs.prepare.steps.find(step => step.run?.includes('packaged-acceptance.mjs')).if = 'false'; }],
   ['release package acceptance after upload', files => { const steps = files['publish-npm.yml'].jobs.prepare.steps; const index = steps.findIndex(step => step.run?.includes('packaged-acceptance.mjs')); steps.push(...steps.splice(index, 1)); }],
@@ -451,7 +489,7 @@ test('actual isolation setup retries identical manifest mirrors and fails closed
   const git = spawnSync('git', ['--exec-path'], { encoding: 'utf8', windowsHide: true });
   assert.equal(git.status, 0, git.stderr);
   const bash = process.platform === 'win32' ? path.resolve(git.stdout.trim(), '..', '..', '..', 'bin', 'bash.exe') : 'bash';
-  const preparation = readWorkflows()['verify.yml'].jobs.test.steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run;
+  const preparation = readWorkflows()['verify.yml'].jobs['test-part'].steps.find(step => step.name === 'Prepare real Linux MCP isolation image').run;
   const image = `sha256:${'a'.repeat(64)}`;
   // Run the actual YAML with fixture commands; no real daemon or registry is used.
   const fixture = `
@@ -881,7 +919,7 @@ test('every check the Windows production build ran one after another still runs,
   const commands = PRODUCTION_QUALIFICATION_JOB_IDS.flatMap(id => full.jobs[id].steps.map(step => step.run?.trim()).filter(Boolean));
   for (const command of [
     'set -euo pipefail\nnpm run smoke:mcp-artifacts',
-    'node scripts/packaged-acceptance.mjs --form npm --pack --from npm:latest --report "$env:RUNNER_TEMP/packaged-acceptance/npm.json"',
+    `node scripts/packaged-acceptance.mjs --form npm --pack --from npm:\${{ startsWith(github.ref, 'refs/tags/v') && 'previous' || 'latest' }} --report "$env:RUNNER_TEMP/packaged-acceptance/npm.json"`,
     'set -euo pipefail\nnode scripts/operator-runbook.mjs --pack --report "$RUNNER_TEMP/packaged-acceptance/operator-runbook.json"',
     'node --test scripts/antigravity-cli-consumer.test.mjs',
   ]) assert.ok(commands.includes(command), command);

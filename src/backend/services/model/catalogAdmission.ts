@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   assertModelCatalogFilesystemLeaseOwned,
+  isModelCatalogEditWaiting,
   scopeModelCatalogFilesystemLease,
   withModelCatalogFilesystemAdditionLease,
   withModelCatalogFilesystemLease,
@@ -73,6 +74,7 @@ export const withModelCatalogWriteLease = withModelCatalogFilesystemWriteLease;
 export const withModelCatalogAdditionLease = withModelCatalogFilesystemAdditionLease;
 export const assertModelCatalogLeaseOwned = assertModelCatalogFilesystemLeaseOwned;
 export const scopeModelCatalogLease = scopeModelCatalogFilesystemLease;
+export { isModelCatalogEditWaiting };
 
 function normalized(value: unknown): string {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';

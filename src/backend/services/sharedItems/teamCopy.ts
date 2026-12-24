@@ -12,6 +12,7 @@ import { ensureWorkspaceDirs, getCurrentWorkspace, getWorkspaceDataDir, runWithW
 import { loadItem } from '@/utils/storage/backend';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
+import { keyNeededMessage } from '@/backend/services/model/storedKey';
 import { mcpService } from '@/backend/services/mcp';
 import { appendAudit } from '@/backend/services/accounts/store';
 import { recordChange, type SharedEditor } from './guard';
@@ -89,6 +90,8 @@ type McpFieldName =
 
 export const MCP_FIELDS = {
   name: 'copy',
+  shownName: 'drop',
+  fleet: 'copy',
   transport: 'copy',
   /** Always copied as `true`: nothing starts before the team enters its own values. */
   disabled: 'copy',
@@ -553,6 +556,7 @@ export async function copySharedItem(request: CopyRequest): Promise<TeamCopyResu
       }
       const result = await modelService.addModel(item as Model);
       if (!result.success) throw new TeamCopyError(result.error || 'The model could not be copied.', result.code === 'MODEL_CATALOG_BUSY' ? 409 : 400);
+      if (result.keyNeeded) prepared.missing.add('API key', keyNeededMessage(result.keyNeeded));
       copied = { kind: 'model', id: modelId, name: item.displayName || item.name || modelId };
     } else if (prepared.kind === 'mcp-server') {
       const item = prepared.item;

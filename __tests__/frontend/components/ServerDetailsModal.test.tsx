@@ -84,7 +84,7 @@ describe('ServerDetailsModal Escape handling (#1846)', () => {
     const onClose = jest.fn();
     render(
       <ServerDetailsModal
-        server={{ name: 'filesystem', status: 'connected' }}
+        server={{ name: 'filesystem', shownName: undefined, status: 'connected' }}
         onClose={onClose}
         onSaveEnv={jest.fn()}
         onServerRestart={jest.fn()}
@@ -102,7 +102,7 @@ describe('ServerDetailsModal Escape handling (#1846)', () => {
     const onClose = jest.fn();
     render(
       <ServerDetailsModal
-        server={{ name: 'filesystem', status: 'connected' }}
+        server={{ name: 'filesystem', shownName: undefined, status: 'connected' }}
         onClose={onClose}
         onSaveEnv={jest.fn()}
         onServerRestart={jest.fn()}

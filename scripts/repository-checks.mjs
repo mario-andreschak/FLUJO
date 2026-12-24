@@ -62,8 +62,16 @@ export const NARROWED = [
   },
 ];
 
+/** What `npm run typecheck` reads: TypeScript, the JavaScript and JSON it imports, the packages' own types and the settings. */
+const TYPED = /\.[cm]?[jt]sx?$|^(?:tsconfig[^/]*\.json|package(?:-lock)?\.json|(?:src|__tests__|githubpages|scripts)\/.+\.json)$/;
+
 /** Checks CI runs inside slower jobs that are quick here, when the branch changed what they guard. */
 export const WHEN_CHANGED = [
+  {
+    command: 'npm run typecheck',
+    applies: (paths) => paths.some((file) => TYPED.test(file)),
+    fix: 'Fix the type errors it names, in the tests too: a test that no longer fits the code it calls turns main red as well (#1984). Never silence one with a cast.',
+  },
   {
     command: 'npm run check:routes',
     applies: (paths) => paths.some((file) => file.startsWith('src/app/api/') || file === 'docs/api-reference/routes.md'),

@@ -1,9 +1,8 @@
-import type { FleetSwarmMemberState, FleetSwarmMemberSummary, FleetSwarmSummary } from '@/shared/types/fleet';
+import type { FleetSwarmMemberState, FleetSwarmSummary } from '@/shared/types/fleet';
 import type { FactoryFleet, FactoryFleetMemberState } from '@/shared/types/factoryFleets';
-import type { UltrateamView, UltrateamViewMemberState } from '@/shared/types/ultrateam';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_WORKSPACE, listWorkspaces, runWithWorkspace } from '@/utils/workspace';
-import { listUltrateams, viewUltrateam } from '@/backend/services/ultrateam';
+import { hasUltrateamEnded, listUltrateams, ultrateamFleetSummary } from '@/backend/services/ultrateam';
 import { resolveFleetsConfig } from '@/backend/services/factory/fleetsConfig';
 import { readFactoryFleets } from '@/backend/services/factory/fleetsSnapshot';
 import { fleetProblem } from './errors';
@@ -32,31 +31,21 @@ export interface ListFleetSwarmsOptions {
   now?: number;
 }
 
-const ULTRATEAM_STATE: Record<UltrateamViewMemberState, FleetSwarmMemberState> = {
-  working: 'working', waiting: 'waiting', done: 'done', stopped: 'stopped', failed: 'failed', retired: 'stopped',
-};
-
 const FACTORY_STATE: Record<FactoryFleetMemberState, FleetSwarmMemberState> = {
   working: 'working', waiting: 'waiting', starting: 'waiting', broken: 'failed', asleep: 'idle',
 };
 
-function ultrateamSummary(view: UltrateamView, machineId: string, workspace: string, updatedAt: number): FleetSwarmSummary {
-  const counts = { open: 0, working: 0, review: 0, done: 0 };
-  for (const task of view.tasks) counts[task.column === 'todo' ? 'open' : task.column === 'doing' ? 'working' : task.column]++;
-  const members: FleetSwarmMemberSummary[] = view.members.filter((member) => member.state !== 'retired').map((member) => {
-    const task = view.tasks.find((candidate) => candidate.assignee === member.name && candidate.column === 'doing')
-      ?? view.tasks.find((candidate) => candidate.assignee === member.name && candidate.column !== 'done');
-    return {
-      name: member.name, role: member.role,
-      state: view.status === 'paused' && ['working', 'waiting'].includes(member.state) ? 'paused' : ULTRATEAM_STATE[member.state],
-      ...(member.model ? { model: member.model } : {}), ...(member.effort ? { effort: member.effort } : {}),
-      machineId: member.machineId ?? machineId,
-      ...(task ? { currentTask: task.title } : {}), ...(member.lastError ? { lastError: member.lastError } : {}),
-    };
-  });
+function hostedUltrateamSummary(
+  summary: Omit<FleetSwarmSummary, 'machineId' | 'workspace' | 'updatedAt'>,
+  machineId: string,
+  workspace: string,
+  updatedAt: number,
+): FleetSwarmSummary {
   return {
-    swarmId: view.teamId, kind: 'ultrateam', machineId, title: view.title ?? view.goal.split('\n')[0].slice(0, 120), status: view.status,
-    members, tasks: counts, conversationId: view.conversationId, updatedAt: new Date(updatedAt).toISOString(),
+    ...summary,
+    machineId,
+    members: summary.members.map((member) => ({ ...member, machineId: member.machineId ?? machineId })),
+    updatedAt: new Date(updatedAt).toISOString(),
     ...(workspace !== DEFAULT_WORKSPACE ? { workspace } : {}),
   };
 }
@@ -79,16 +68,23 @@ async function workspaceTeams(workspace: string, machineId: string, now: number)
   return runWithWorkspace(workspace, async () => {
     const summaries: FleetSwarmSummary[] = [];
     for (const record of await listUltrateams()) {
-      const ended = !['working', 'paused'].includes(record.status);
-      if (ended && now - (record.finishedAt ?? record.updatedAt) > ENDED_SHOWN_MS) continue;
+      if (hasUltrateamEnded(record) && now - (record.finishedAt ?? record.updatedAt) > ENDED_SHOWN_MS) continue;
       try {
-        summaries.push(ultrateamSummary(await viewUltrateam(record), machineId, workspace, record.updatedAt));
+        summaries.push(hostedUltrateamSummary(await ultrateamFleetSummary(record), machineId, workspace, record.updatedAt));
       } catch (error) {
         log.warn('A team\'s board could not be read; the team is left off the fleet map this time', { workspace, teamId: record.teamId, error });
       }
     }
     return summaries;
   });
+}
+
+/** Whether an AI team works in any workspace, from the team records alone: no board and no FACTORY server is asked. */
+export async function isAnyUltrateamWorking(): Promise<boolean> {
+  for (const workspace of await listWorkspaces()) {
+    if ((await runWithWorkspace(workspace.name, listUltrateams)).some((record) => record.status === 'working')) return true;
+  }
+  return false;
 }
 
 async function factoryFleets(machineId: string): Promise<FleetSwarmSummary[]> {

@@ -1,4 +1,4 @@
-const Sequencer = require('@jest/test-sequencer').default;
+const Sequencer = require('./sharded-test-sequencer.cjs');
 
 module.exports = class IsolatedTestSequencer extends Sequencer {
   sort(tests) {

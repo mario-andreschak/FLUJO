@@ -53,6 +53,17 @@ function renderDialog(overrides: Partial<React.ComponentProps<typeof McpServerDe
 }
 
 describe('McpServerDeleteDialog (#1389)', () => {
+  it('names the apps as the Apps page does and saves the key of the chosen one', () => {
+    const { onConfirm } = renderDialog({
+      usage: { serverName: 'github-old', uses: [usage.uses[0]] },
+      servers: [{ name: 'github-old', shownName: 'github · Studio PC' }, { name: 'github-new', shownName: 'github · Laptop' }],
+    });
+    expect(screen.getByText('Delete “github · Studio PC”?')).toBeInTheDocument();
+    choose('Triage: Agent with 2 steps that use this app', 'github · Laptop');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete app' }));
+    expect(onConfirm).toHaveBeenCalledWith({ choices: { 'flow:triage': { replaceWith: 'github-new' } } });
+  });
+
   it('names every place that still uses the app and deletes only once each has an answer', () => {
     const { onConfirm } = renderDialog();
 

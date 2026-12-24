@@ -124,6 +124,7 @@ class ClientToolTurn {
   readonly relay: ClientToolRelay = {
     call: (call, signal) => this.callTool(call, signal),
     announce: calls => this.announce(calls),
+    withdraw: providerCallId => this.withdraw(providerCallId),
   };
 
   readonly runHooks: TurnRunHooks = {
@@ -250,6 +251,12 @@ class ClientToolTurn {
       else if (!this.known(call)) this.track(call, true);
     }
     this.scheduleStop();
+  }
+
+  private withdraw(providerCallId: string): void {
+    for (const state of [...this.calls.values()]) {
+      if (state.providerCallId === providerCallId && !state.invoked && !state.handedOut) this.forget(state);
+    }
   }
 
   private callTool(call: ClientToolCall, signal: AbortSignal): Promise<CallToolResult> {

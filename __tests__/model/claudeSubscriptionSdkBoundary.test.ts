@@ -7,6 +7,8 @@
  *    rule or saved consent) asks FLUJO itself before anything runs.
  *  - Frames Claude Code writes itself ("Prompt is too long", "Invalid API
  *    key", the output-token notice) are diagnostics, never the answer.
+ *  - Every tool call keeps its own answer: Claude Code drops unknown arguments
+ *    before a handler runs and answers calls it refuses itself.
  */
 import type OpenAI from 'openai';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
@@ -27,9 +29,10 @@ jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
   })),
 }));
 
+import { FlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
 
-type SdkTool = { name: string; handler: (args: Record<string, unknown>) => Promise<{ isError?: boolean; content: Array<{ text?: string }> }> };
+type SdkTool = { name: string; handler: (args: Record<string, unknown>, extra?: unknown) => Promise<{ isError?: boolean; content: Array<{ text?: string }> }> };
 type SdkOptions = {
   hooks: { PreToolUse: Array<{ hooks: Array<(input: unknown, id: string, options: { signal: AbortSignal }) => Promise<unknown>> }> };
   canUseTool: (name: string, input: Record<string, unknown>, options: { toolUseID: string; signal: AbortSignal }) => Promise<{ behavior: string }>;
@@ -44,13 +47,13 @@ const baseInput = (overrides: Partial<CompletionInput> = {}): CompletionInput =>
   ...overrides,
 } as CompletionInput);
 
-const localTool = (name = 'local'): OpenAI.ChatCompletionFunctionTool[] => [{
-  type: 'function', function: { name, parameters: { type: 'object', properties: {} } },
+const localTool = (name = 'local', properties: Record<string, unknown> = {}): OpenAI.ChatCompletionFunctionTool[] => [{
+  type: 'function', function: { name, parameters: { type: 'object', properties } },
 }];
 
-const preToolUse = (options: SdkOptions, toolName: string, toolUseId: string) =>
+const preToolUse = (options: SdkOptions, toolName: string, toolUseId: string, input: Record<string, unknown> = {}) =>
   options.hooks.PreToolUse[0].hooks[0]({
-    hook_event_name: 'PreToolUse', tool_name: `mcp__flujo__${toolName}`, tool_input: {}, tool_use_id: toolUseId,
+    hook_event_name: 'PreToolUse', tool_name: `mcp__flujo__${toolName}`, tool_input: input, tool_use_id: toolUseId,
   }, toolUseId, { signal: options.abortController.signal });
 
 const handlerOf = (options: SdkOptions, name: string) =>
@@ -178,5 +181,95 @@ describe('ClaudeSubscriptionAdapter — frames Claude Code writes itself', () =>
     })());
     await expect(new ClaudeSubscriptionAdapter().createCompletion(baseInput()))
       .rejects.toThrow('Invalid API key · Please run /login');
+  });
+});
+
+describe('ClaudeSubscriptionAdapter — every tool call keeps its own answer', () => {
+  const orderTool = { tools: localTool('lookup', { order_id: { type: 'string' } }) };
+  const sentWith = (toolUseId: string) => ({ _meta: { 'claudecode/toolUseId': toolUseId } });
+  const answerFrame = (toolUseId: string, content: unknown, isError = true) => ({
+    type: 'user', parent_tool_use_id: null, session_id: 'boundary-session',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, is_error: isError, content }] },
+  });
+  const toolAnswers = (transcript: Array<{ role: string; tool_call_id?: string; content?: unknown }> | undefined) =>
+    (transcript ?? []).filter(message => message.role === 'tool').map(message => [message.tool_call_id, message.content]);
+
+  it('joins each answer to its call when Claude Code drops the argument that told the calls apart', async () => {
+    let second = false;
+    queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
+      await preToolUse(options, 'lookup', 'call-a', { order_id: 'A-1', note: 'first' });
+      await preToolUse(options, 'lookup', 'call-b', { order_id: 'A-1', note: 'second' });
+      const answers = [
+        await handlerOf(options, 'lookup')({ order_id: 'A-1' }, sentWith('call-b')),
+        await handlerOf(options, 'lookup')({ order_id: 'A-1' }, sentWith('call-a')),
+      ];
+      expect(answers.map(answer => answer.isError ?? false)).toEqual([false, false]);
+      yield success('all good');
+    })());
+    const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+      ...orderTool,
+      localToolExecutors: { lookup: async () => { const own = second ? 'answer a' : 'answer b'; second = true; return own; } },
+    }));
+    expect(toolAnswers(result.transcript)).toEqual([['call-b', '"answer b"'], ['call-a', '"answer a"']]);
+    expect(result.completion.choices[0].message.content).toBe('all good');
+  });
+
+  it('records the answer Claude Code gives itself when the arguments do not fit, and the retry after it', async () => {
+    const execute = jest.fn(async () => 'found');
+    queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
+      await preToolUse(options, 'lookup', 'refused', { order_id: 123 });
+      yield answerFrame('refused', 'MCP error -32602: Input validation error (token: oauth-token)');
+      await preToolUse(options, 'lookup', 'retried', { order_id: 'A-1' });
+      await handlerOf(options, 'lookup')({ order_id: 'A-1' }, sentWith('retried'));
+      yield answerFrame('retried', [{ type: 'text', text: '"found"' }], false);
+      yield success('recovered');
+    })());
+    const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+      ...orderTool, localToolExecutors: { lookup: execute },
+    }));
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(toolAnswers(result.transcript)).toEqual([
+      ['refused', 'MCP error -32602: Input validation error (token: [credential redacted])'],
+      ['retried', '"found"'],
+    ]);
+    expect(result.completion.choices[0].message.content).toBe('recovered');
+  });
+
+  it('records an answer that arrives while a plain hand-off of the same turn is ending', async () => {
+    queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
+      await preToolUse(options, 'lookup', 'refused', { order_id: 123 });
+      await preToolUse(options, 'handoff_to_next', 'handoff');
+      await handlerOf(options, 'handoff_to_next')({}, sentWith('handoff'));
+      yield answerFrame('refused', 'Input validation error');
+      yield success('handed over');
+    })());
+    const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+      tools: [...orderTool.tools, ...localTool('handoff_to_next')], localToolExecutors: { lookup: async () => 'found' },
+    }));
+    expect(toolAnswers(result.transcript)).toEqual([['refused', 'Input validation error']]);
+    expect(result.completion.choices[0].message.tool_calls?.map(call => call.id)).toEqual(['handoff']);
+  });
+
+  it('ends the run when a tool call finds its authority lost, although Claude Code goes on with the error', async () => {
+    const lost = new FlowExecutionAuthorityError('Run lease expired');
+    queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
+      await preToolUse(options, 'lookup', 'late', { order_id: 'A-1' });
+      const error = await handlerOf(options, 'lookup')({ order_id: 'A-1' }, sentWith('late')).catch((reason: Error) => reason.message);
+      yield answerFrame('late', error);
+      yield success('SDK continued');
+    })());
+    await expect(new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+      ...orderTool, localToolExecutors: { lookup: async () => 'found' }, afterToolDispatch: async () => { throw lost; },
+    }))).rejects.toBe(lost);
+  });
+
+  it('still fails when a call got no answer from anyone', async () => {
+    queryMock.mockImplementationOnce(({ options }: { options: SdkOptions }) => (async function* () {
+      await preToolUse(options, 'local', 'orphaned');
+      yield success('orphan');
+    })());
+    await expect(new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+      tools: localTool(), localToolExecutors: { local: async () => 'ran' },
+    }))).rejects.toThrow('Claude terminal result has unresolved tool calls.');
   });
 });

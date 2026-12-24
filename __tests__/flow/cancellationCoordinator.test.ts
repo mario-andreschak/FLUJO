@@ -50,7 +50,9 @@ import {
   cancelAllRunningConversations,
   cancelConversationExecution,
   registerCancellableRun,
+  takeWorkspaceRunBarrierOnStart,
   waitForWorkspaceRunAdmission,
+  withWorkspaceRunAdmission,
 } from '@/backend/execution/flow/cancellationCoordinator';
 import { runWithWorkspace } from '@/utils/workspace';
 
@@ -175,6 +177,94 @@ describe('workspace cancellation coordinator', () => {
     const registration = await pending;
     expect(registered).toBe(true);
     registration.release();
+  });
+
+  it('lets in what the barrier holder starts, at any depth, and holds back everyone else', async () => {
+    const release = acquireWorkspaceRunBarrier('holder');
+    const order: string[] = [];
+    const stranger = withWorkspaceRunAdmission({}, async () => { order.push('stranger'); });
+
+    await withWorkspaceRunAdmission({ runId: 'holder' }, () =>
+      withWorkspaceRunAdmission({}, async () => {
+        order.push('subflow');
+        await withWorkspaceRunAdmission({ runId: 'nested-run-with-its-own-id' }, async () => {
+          (await registerCancellableRun({ conversationId: 'helper' })).release();
+          order.push('helper');
+        });
+      }));
+    expect(order).toEqual(['subflow', 'helper']);
+
+    release();
+    await stranger;
+    expect(order).toEqual(['subflow', 'helper', 'stranger']);
+  });
+
+  it('ends the right to pass with the barrier it was given for', async () => {
+    const releaseFirst = acquireWorkspaceRunBarrier('first');
+    let releaseSecond!: () => void;
+    let entered = false;
+    let late!: Promise<void>;
+    await withWorkspaceRunAdmission({ runId: 'first' }, async () => {
+      releaseFirst();
+      releaseSecond = acquireWorkspaceRunBarrier('second');
+      late = withWorkspaceRunAdmission({}, async () => { entered = true; });
+    });
+    await Promise.resolve();
+    expect(entered).toBe(false);
+    releaseSecond();
+    await late;
+    expect(entered).toBe(true);
+  });
+
+  it('takes the barrier only when an announced run starts, and gives it back when that run ends', async () => {
+    const withdraw = takeWorkspaceRunBarrierOnStart('announced');
+    (await registerCancellableRun({ runId: 'work-ahead-of-it' })).release();
+
+    let strangerIn = false;
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    const stranger = running.then(() => withWorkspaceRunAdmission({}, async () => { strangerIn = true; }));
+    await withWorkspaceRunAdmission({ runId: 'announced' }, async () => {
+      started();
+      (await registerCancellableRun({ conversationId: 'subflow-of-the-announced-run' })).release();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(strangerIn).toBe(false);
+    });
+    await stranger;
+    expect(strangerIn).toBe(true);
+
+    withdraw();
+    await withWorkspaceRunAdmission({ runId: 'announced' }, async () => {
+      (await registerCancellableRun({ runId: 'nothing-is-held-any-more' })).release();
+    });
+  });
+
+  it('does not wait for a barrier its own parent holds, even when the run is Super-Exclusive itself', async () => {
+    const release = acquireWorkspaceRunBarrier('parent');
+    const withdraw = takeWorkspaceRunBarrierOnStart('exclusive-child');
+    let strangerIn = false;
+    const stranger = withWorkspaceRunAdmission({}, async () => { strangerIn = true; });
+
+    await withWorkspaceRunAdmission({ runId: 'parent' }, () =>
+      withWorkspaceRunAdmission({ runId: 'exclusive-child' }, async () => undefined));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(strangerIn).toBe(false);
+
+    withdraw();
+    release();
+    await stranger;
+  });
+
+  it('stops waiting for the barrier when the run is cancelled', async () => {
+    const release = acquireWorkspaceRunBarrier('holder');
+    const controller = new AbortController();
+    const reason = new Error('Stopped by the person');
+    const task = jest.fn(async () => undefined);
+    const waiting = withWorkspaceRunAdmission({ signal: controller.signal }, task);
+    controller.abort(reason);
+    await expect(waiting).rejects.toBe(reason);
+    expect(task).not.toHaveBeenCalled();
+    release();
   });
 
   it('cancels multiple direct runs and active Persona dispatches', async () => {

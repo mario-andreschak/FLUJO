@@ -6,9 +6,9 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 // Type-only imports (erased at compile time, so they don't trigger the ESM
 // runtime-load issue that forces the Agent SDK itself to be imported lazily).
 import type Anthropic from '@anthropic-ai/sdk';
-import type { SDKPartialAssistantMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { SDKMessage, SDKPartialAssistantMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createLogger } from '@/utils/logger';
-import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
+import { isFlowExecutionAuthorityError, rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { assertNativeToolPort } from '@/backend/execution/flow/handlers/nativeToolBroker';
 import { assertNativeOriginalProcessHost } from '@/backend/execution/flow/handlers/nativeOriginalHost';
@@ -41,10 +41,11 @@ import { steeringSource, watchSteering } from './liveSteering';
 import {
   extractMediaParts,
   extractNativeMediaParts,
+  extractText,
   toAnthropicImageMediaType,
 } from './messageUtils';
 import { normalizeMessageInput, isMalformedToolCallProse } from './messageNormalization';
-import { embedSchemaInDescription } from './jsonSchemaToZod';
+import { embedSchemaInDescription, type ToolInputShape } from './jsonSchemaToZod';
 import { createOwnedToolSchemaBuilder } from './ownedArchiveSchema';
 import { mapSdkUsage, type SdkUsage } from './claudeUsage';
 import { ClaudeUsageTracker } from './claudeUsageTracker';
@@ -96,6 +97,11 @@ const SDK_SERVER_NAME = 'flujo';
 // within milliseconds. Past this, the run is stopped as it was before the
 // wait, which can cost one extra model turn but never blocks the run.
 const HANDOFF_STOP_WAIT_MS = 3_000;
+
+/** The id of the tool call Claude Code is running, sent along with every call of a tool handler. */
+function claudeToolUseId(extra: unknown): unknown {
+  return (extra as { _meta?: Record<string, unknown> } | undefined)?._meta?.['claudecode/toolUseId'];
+}
 
 /**
  * Iterate the Agent SDK's messages without waiting for its process to exit
@@ -586,6 +592,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     let toolScopeClosed = false;
     const abortController = new AbortController();
     let endedByCaller = false;
+    const withoutCredential = (text: string): string => apiKey ? text.split(apiKey).join('[credential redacted]') : text;
     const endedToolResult = (): CallToolResult => ({
       content: [{ type: 'text', text: 'This agentic turn has ended; no further tools may run.' }],
       isError: true,
@@ -653,31 +660,25 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     };
     // canUseTool sees the SDK's stable tool-use id before the in-process handler
     // starts. Record the call there, then let the handler append only its result.
-    const queuedToolCalls = new Map<string, Array<{ id: string; argsJson: string }>>();
+    const pendingToolCalls = new Map<string, { name: string; argsJson: string }>();
     const recordedToolCallIds = new Set<string>();
     const nativePermissionBindings = new Map<string, { name: string; argsJson: string }>();
     const recordedNativeToolResults = new Set<string>();
     const partialToolMessageIds = new Map<string, string>();
-    const enqueueToolCall = (name: string, callId: string, argsJson: string): void => {
-      const queue = queuedToolCalls.get(name) ?? [];
-      queue.push({ id: callId, argsJson });
-      queuedToolCalls.set(name, queue);
-    };
-    const takeToolCall = (name: string, args: Record<string, unknown>): string => {
-      const queue = queuedToolCalls.get(name);
-      const argsJson = canonicalSessionValue(args ?? {});
-      const matchingIndex = queue?.findIndex(entry => entry.argsJson === argsJson) ?? -1;
-      const [matching] = matchingIndex >= 0 ? queue!.splice(matchingIndex, 1) : [];
-      if (!matching) throw new Error('Claude tool is missing its FLUJO authority binding.');
-      const callId = matching.id;
-      if (queue?.length === 0) queuedToolCalls.delete(name);
-      if (!isHandoffName(name) && !recordedToolCallIds.has(callId)) {
-        recordToolCall(
-          { id: callId, name, argsJson },
-          partialToolMessageIds.get(callId),
-        );
-        recordedToolCallIds.add(callId);
+    // Claude Code's schema check may drop or fill in arguments before a handler
+    // runs, so the call is found by its id. Equal arguments decide only when
+    // that id is missing or unknown.
+    const takeToolCall = (name: string, args: Record<string, unknown>, extra: unknown): string => {
+      const sentId = claudeToolUseId(extra);
+      const argsJson = canonicalSessionValue(args);
+      const pending = [...pendingToolCalls].filter(([, call]) => call.name === name);
+      const sent = pending.filter(([id]) => id === sentId);
+      const matches = sent.length ? sent : pending.filter(([, call]) => call.argsJson === argsJson);
+      if (!matches.length || (nativeToolPort && matches.length > 1)) {
+        throw new Error('Claude tool call has a missing or ambiguous FLUJO authority binding.');
       }
+      const [callId] = matches[0];
+      pendingToolCalls.delete(callId);
       return callId;
     };
     // FLUJO's decision is the only approval gate. canUseTool normally asks for
@@ -718,15 +719,35 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       }
       return { content: [{ type: 'text', text: rejectionText }], isError: true };
     };
-    const takeNativeToolCall = (name: string, args: Record<string, unknown>): string => {
-      const queue = queuedToolCalls.get(name);
-      const argsJson = canonicalSessionValue(args ?? {});
-      const matches = queue?.filter(entry => entry.argsJson === argsJson) ?? [];
-      if (matches.length !== 1) throw new Error('Native Claude tool-use identity is missing or ambiguous.');
-      const index = queue!.findIndex(entry => entry.id === matches[0].id);
-      const [matching] = queue!.splice(index, 1);
-      if (queue!.length === 0) queuedToolCalls.delete(name);
-      return matching.id;
+    const hostTool = (name: string, description: string, shape: ToolInputShape['shape'],
+      run: (args: Record<string, unknown>, callId: string) => Promise<CallToolResult>) =>
+      tool(name, description, shape, async (args: Record<string, unknown>, extra: unknown): Promise<CallToolResult> => {
+        if (toolScopeClosed || shouldEndAgenticTurn?.()) return endedToolResult();
+        try {
+          return await run(args ?? {}, takeToolCall(name, args ?? {}, extra));
+        } catch (error) {
+          // The SDK turns a handler error into an ordinary tool error and goes
+          // on. A run that lost its authority must end instead.
+          if (isFlowExecutionAuthorityError(error)) {
+            toolAuthorityFailure ??= error;
+            stopClaude();
+          }
+          throw error;
+        }
+      });
+    // Claude Code answers a call itself when its arguments do not fit the
+    // tool's schema or the handler failed; that answer exists only in its frame.
+    const recordAnswersByClaude = (message: SDKMessage): void => {
+      const content = message.type === 'user' && !message.parent_tool_use_id ? message.message?.content : undefined;
+      for (const block of Array.isArray(content) ? content : []) {
+        if (block.type !== 'tool_result' || !unansweredTools.has(block.tool_use_id)) continue;
+        pendingToolCalls.delete(block.tool_use_id);
+        clientToolRelay?.withdraw?.(block.tool_use_id);
+        recordToolResult({
+          id: block.tool_use_id,
+          resultContent: withoutCredential(extractText(block.content as Parameters<typeof extractText>[0])) || 'Tool call failed.',
+        });
+      }
     };
 
     // Build the in-process MCP server from the node's tools. MCP tools dispatch to
@@ -756,9 +777,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         if (callerNames.has(fnName)) {
           // The caller runs this tool under its own approvals; FLUJO hands the
           // call over and waits for the result in this same live turn.
-          return tool(fnName, description, schemaShape, async (args: Record<string, unknown>): Promise<CallToolResult> => {
-            if (toolScopeClosed || shouldEndAgenticTurn?.()) return endedToolResult();
-            const callId = takeToolCall(fnName, args);
+          return hostTool(fnName, description, schemaShape, async (args, callId) => {
             await callerSteps.stepAnnounced(callId, abortController.signal);
             abortController.signal.throwIfAborted();
             const result = await clientToolRelay!.call(
@@ -778,13 +797,11 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             (t.function.parameters as { properties?: Record<string, unknown> } | undefined)?.properties?.task
           );
           // Keep the exact name so FLUJO's `handoff_to_<nodeId>` routing matches.
-          return tool(fnName, description, schemaShape, async (args: Record<string, unknown>): Promise<CallToolResult> => {
-            if (toolScopeClosed || shouldEndAgenticTurn?.()) return endedToolResult();
+          return hostTool(fnName, description, schemaShape, async (args, callId) => {
             // Spawn-with-brief (issue #156): EVERY handoff call counts — a model
             // splitting work calls the same spawn tool once per brief, and
             // dropping the extras silently discarded its work.
             const toolStartedAt = Date.now();
-            const callId = takeToolCall(fnName, args);
             if (!await approvedByFlujo(callId, fnName, args ?? {})) return deniedByFlujo(callId, fnName, args ?? {});
             abortController.signal.throwIfAborted();
             await beforeToolDispatch?.();
@@ -827,10 +844,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           // Caller-executed virtual tool: run the supplied executor in-loop and
           // hand its JSON result back to the SDK. Keep the exact name — these
           // names are already OpenAI-safe and the caller keys executors by them.
-          return tool(fnName, description, schemaShape, async (args: Record<string, unknown>): Promise<CallToolResult> => {
-            if (toolScopeClosed || shouldEndAgenticTurn?.()) return endedToolResult();
+          return hostTool(fnName, description, schemaShape, async (args, callId) => {
             log.debug('Claude subscription local tool call', { tool: fnName });
-            const callId = takeToolCall(fnName, args);
             if (!await approvedByFlujo(callId, fnName, args ?? {})) return deniedByFlujo(callId, fnName, args ?? {});
             const toolStartedAt = Date.now();
             let resultContent: string;
@@ -893,10 +908,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           presetArgs,
           context,
         });
-        return tool(readableName, description, schemaShape, async (args: Record<string, unknown>): Promise<CallToolResult> => {
-          if (toolScopeClosed || shouldEndAgenticTurn?.()) return endedToolResult();
+        return hostTool(readableName, description, schemaShape, async (args, callId) => {
           log.debug('Claude subscription tool call', { server, tool: originalTool, exposedAs: readableName });
-          const callId = takeToolCall(readableName, args);
           if (!await approvedByFlujo(callId, readableName, args ?? {})) {
             const uiLink = await resolveInvokedToolUiLink(server, originalTool, uiResourceUri, undefined, args ?? {});
             return deniedByFlujo(callId, readableName, args ?? {},
@@ -1046,14 +1059,14 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           nativeToolShapes.push({ name: advertised.name, properties: archiveShape });
           return tool(advertised.name,
             embedSchemaInDescription(advertised.description, fallbackSchema), shape,
-            async (args: Record<string, unknown>): Promise<CallToolResult> => {
+            async (args: Record<string, unknown>, extra: unknown): Promise<CallToolResult> => {
               if (toolScopeClosed) return endedToolResult();
               try {
                 // Keep deferred routing bound to the same JSON arguments as
                 // permission and the durable broker fingerprint, even if the
                 // SDK mutates its callback object during an awaited dispatch.
                 const capturedArgs = JSON.parse(JSON.stringify(args)) as Record<string, unknown>;
-                const callId = takeNativeToolCall(advertised.name, capturedArgs);
+                const callId = takeToolCall(advertised.name, capturedArgs, extra);
                 const dispatched = await nativeToolPort.dispatch({
                   toolInvocationId: callId, name: advertised.name, args: capturedArgs,
                   signal: abortController.signal,
@@ -1205,7 +1218,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               recordToolCall({ id: opts.toolUseID, name: readableName, argsJson });
               recordedToolCallIds.add(opts.toolUseID);
               nativePermissionBindings.set(opts.toolUseID, { name: readableName, argsJson });
-              enqueueToolCall(readableName, opts.toolUseID, argsJson);
+              pendingToolCalls.set(opts.toolUseID, { name: readableName, argsJson });
             }
             return { behavior: 'allow' as const, updatedInput: input };
           }
@@ -1230,7 +1243,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           abortController.signal.throwIfAborted();
           if (!prior) {
             nativePermissionBindings.set(opts.toolUseID, binding);
-            if (isHandoffName(readableName)) enqueueToolCall(readableName, opts.toolUseID, binding.argsJson);
+            if (isHandoffName(readableName)) pendingToolCalls.set(opts.toolUseID, binding);
           }
           if (shouldEndAgenticTurn?.()) {
             return {
@@ -1250,7 +1263,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               partialToolMessageIds.get(opts.toolUseID),
             );
             recordedToolCallIds.add(opts.toolUseID);
-            enqueueToolCall(readableName, opts.toolUseID, canonicalSessionValue(args));
+            pendingToolCalls.set(opts.toolUseID, binding);
           }
       return { behavior: 'allow' as const, updatedInput: input };
     };
@@ -1352,12 +1365,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               recordToolCall({ id: opts.toolUseID, name: readableName, argsJson: JSON.stringify(args) });
               recordedToolCallIds.add(opts.toolUseID);
             }
-            const queued = queuedToolCalls.get(readableName);
-            if (queued) {
-              const index = queued.findIndex(entry => entry.id === opts.toolUseID);
-              if (index >= 0) queued.splice(index, 1);
-              if (queued.length === 0) queuedToolCalls.delete(readableName);
-            }
+            pendingToolCalls.delete(opts.toolUseID);
             const uiLink = linkedTool
               ? await resolveInvokedToolUiLink(
                   linkedTool.serverName,
@@ -1706,6 +1714,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         // Once cancelled, stop recording/streaming anything the detached loop
         // may still drain out of the dying subprocess.
         if (signal?.aborted) break;
+        recordAnswersByClaude(message);
         usageTracker.observe(message);
         if (message.type === 'system' && message.subtype === 'session_state_changed' && message.state === 'idle'
           && foregroundSettled && backgroundTasks === 0 && resultCorrelation.pendingCount === 0 && !queuedDelivery && !activeDelivery && unansweredTools.size === 0) {
@@ -1882,7 +1891,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             const errs = (message as { errors?: string[] }).errors;
             const reported = Array.isArray(errs) && errs.length ? errs.join('; ')
               : (message as { result?: string }).result?.trim();
-            const detail = reported && apiKey ? reported.split(apiKey).join('[credential redacted]') : reported;
+            const detail = reported && withoutCredential(reported);
             throw claudeTerminalError(`Claude invocation incomplete: ${terminalReason}${detail ? ` (${detail.slice(0, 500)})` : ''}`,
               message, limitResetsAt);
           }
@@ -1899,7 +1908,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             const errorResult = message.is_error ? (message as { result?: string }).result : undefined;
             const rawDetail = Array.isArray(errs) && errs.length ? errs.join('; ')
               : errorResult?.trim() || (message.is_error ? 'SDK reported an error result' : message.subtype);
-            const redacted = apiKey ? rawDetail.split(apiKey).join('[credential redacted]') : rawDetail;
+            const redacted = withoutCredential(rawDetail);
             // The run loop lands a step whose rounds ran out calmly; it reads the subtype from this text.
             const detail = message.subtype === 'error_max_turns' && !redacted.includes('max_turns') ? `${redacted} (error_max_turns)` : redacted;
             throw claudeTerminalError(`Claude subscription run failed: ${detail}`, message, limitResetsAt);
@@ -1949,8 +1958,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       if (!handoffCalls.length && !endedByCaller && (!nativeSdkTerminal || !foregroundSettled || backgroundTasks > 0
         || resultCorrelation.pendingCount > 0 || queuedDelivery || activeDelivery || unansweredTools.size > 0)) {
         if (sdkDiagnostic) {
-          const detail = sdkDiagnostic.text || sdkDiagnostic.error;
-          throw new Error(`Claude subscription run failed: ${apiKey ? detail.split(apiKey).join('[credential redacted]') : detail}`);
+          throw new Error(`Claude subscription run failed: ${withoutCredential(sdkDiagnostic.text || sdkDiagnostic.error)}`);
         }
         throw new Error('Claude stream ended before a terminal result settled all submitted turns, tools and background work.');
       }
@@ -2088,7 +2096,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       }));
     }
     if (finalToolCalls) {
-      recordMessage({ role: 'assistant', content: null, tool_calls: finalToolCalls });
+      // The native port already recorded each call with its answer.
+      if (!nativeToolPort) recordMessage({ role: 'assistant', content: null, tool_calls: finalToolCalls });
     } else if (!streamedText && !endedByCaller) {
       recordMessage({ role: 'assistant', content: finalText || '' });
     }

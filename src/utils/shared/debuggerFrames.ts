@@ -15,6 +15,8 @@ export interface DebuggerFrame {
   key: string;
   parentKey: string | null;
   flowId: string;
+  /** The stored chat this frame runs in; absent for a helper without a chat of its own. */
+  conversationId?: string;
   invokingNodeId?: string;
   displayName: string;
   depth: number;
@@ -88,11 +90,16 @@ const activityKind = (event: ExecutionEvent): DebuggerNodeActivityKind => {
  * Frame keys include the start sequence, so repeated and parallel invocations
  * of the same saved flow never share node activity.
  */
-export function buildDebuggerFrames(rootFlowId: string, events: readonly ExecutionEvent[]): DebuggerFrameState {
+export function buildDebuggerFrames(
+  rootFlowId: string,
+  events: readonly ExecutionEvent[],
+  rootConversationId?: string,
+): DebuggerFrameState {
   const root: DebuggerFrame = {
     key: DEBUGGER_ROOT_FRAME_KEY,
     parentKey: null,
     flowId: rootFlowId,
+    conversationId: rootConversationId,
     displayName: 'Root flow',
     depth: 0,
     status: 'active',
@@ -124,6 +131,7 @@ export function buildDebuggerFrames(rootFlowId: string, events: readonly Executi
         key: frameKey,
         parentKey: parent.key,
         flowId: event.subflowId,
+        conversationId: event.laneConversationId,
         invokingNodeId: event.node?.nodeId,
         displayName: event.laneTitle || event.subflowName || event.subflowId,
         depth,
