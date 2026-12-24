@@ -400,7 +400,6 @@ const QuickChatDialog: React.FC<QuickChatDialogProps> = ({
     content: (
       <ModelCard
         model={model}
-        selectable
         selected={model.id === modelId}
         onSelect={pickModel}
       />
