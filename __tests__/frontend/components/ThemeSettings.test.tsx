@@ -12,15 +12,10 @@ jest.mock('@/frontend/contexts/ThemeContext', () => ({
     resolvedMode: 'light',
     isDarkMode: false,
     landscapeMode: 'start',
-    livingWorldEnabled: true,
     themeHydrated: true,
-    visualStyle: 'modern',
     toggleTheme: jest.fn(),
     setMode,
-    setVisualStyle: jest.fn(),
     setLandscapeMode,
-    setLivingWorldEnabled: jest.fn(),
-    setThemePreset: jest.fn(),
   }),
 }));
 

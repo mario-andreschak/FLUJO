@@ -1,5 +1,5 @@
 import type { Theme } from '@mui/material/styles';
-import { getThemeOptions } from '@/frontend/utils/muiTheme';
+import { createAppTheme } from '@/frontend/utils/muiTheme';
 
 // #1650: a theme rule aimed at one kind of control (`&.MuiButton-contained...`)
 // outranks MUI's own `&.Mui-disabled` greying, so a switched-off button kept
@@ -7,7 +7,6 @@ import { getThemeOptions } from '@/frontend/utils/muiTheme';
 
 type Style = Record<string, unknown>;
 
-const PRESETS = [['modern', 'light'], ['modern', 'dark'], ['legacy', 'light'], ['legacy', 'dark']] as const;
 const COLOUR_PROPERTIES = ['color', 'background', 'backgroundColor', 'backgroundImage', 'boxShadow', 'borderColor', 'outlineColor', 'opacity'] as const;
 /** Parts of the screen that are never switched off, so they need no disabled look. */
 const NEVER_DISABLED = new Set([
@@ -75,7 +74,7 @@ function disabledButtonStyle(theme: Theme): Style | undefined {
 
 describe('switched-off controls look switched off (#1650)', () => {
   it.each(['light', 'dark'] as const)('a disabled filled main button gets the disabled colours and no shadow (%s)', (mode) => {
-    const theme = getThemeOptions(mode, 'modern');
+    const theme = createAppTheme(mode);
 
     expect(disabledButtonStyle(theme)).toMatchObject({
       color: theme.palette.action.disabled,
@@ -85,8 +84,8 @@ describe('switched-off controls look switched off (#1650)', () => {
     });
   });
 
-  it.each(PRESETS)('every theme colour rule that outranks the disabled look also sets one (%s %s)', (style, mode) => {
-    const theme = getThemeOptions(mode, style);
+  it.each(['light', 'dark'] as const)('every theme colour rule that outranks the disabled look also sets one (%s)', (mode) => {
+    const theme = createAppTheme(mode);
 
     expect(resolvedOverrides(theme).flatMap(([path, slotStyle]) => problems(path, slotStyle))).toEqual([]);
   });

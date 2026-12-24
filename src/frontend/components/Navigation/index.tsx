@@ -22,6 +22,7 @@ import {
 } from '@mui/material';
 import {
   AccountTreeRounded,
+  AddCommentRounded,
   AutoStoriesRounded,
   BoltRounded,
   Brightness4Rounded,
@@ -72,7 +73,6 @@ interface NavLink {
   icon: ElementType;
   aliases?: string[];
   experimental?: boolean;
-  newChat?: boolean;
   /** Shown nested under this sibling's path (Roles under Personas). */
   parent?: string;
 }
@@ -90,7 +90,7 @@ const navItems: NavItem[] = [
   { type: 'link', label: 'nav.aiSetup', path: '/models', tour: 'nav-models', icon: MemoryRounded },
   { type: 'link', label: 'nav.connectedApps', path: '/mcp', tour: 'nav-mcp', icon: HubRounded },
   { type: 'link', label: 'nav.agents', path: '/flows', tour: 'nav-flows', icon: AccountTreeRounded },
-  { type: 'link', label: 'nav.newChat', path: '/chat', tour: 'nav-chat', icon: ChatBubbleRounded, newChat: true },
+  { type: 'link', label: 'nav.talk', path: '/chat', tour: 'nav-chat', icon: ChatBubbleRounded },
   { type: 'link', label: 'nav.fleet', path: '/fleet', tour: 'nav-fleet', icon: SatelliteAltRounded },
   {
     type: 'group',
@@ -197,7 +197,6 @@ interface NavigationEntriesProps {
   pathname: string;
   mobile?: boolean;
   onNavigate: (href: string) => (event: React.MouseEvent) => void;
-  onNewChat: (event: React.MouseEvent) => void;
   /** Mobile drawer only: start the guided tour from Help. */
   onStartTour?: () => void;
 }
@@ -208,13 +207,11 @@ const drawerSubheaderSx = {
   px: 2.5,
   color: 'text.secondary',
   bgcolor: 'transparent',
-  fontWeight: 760,
-  letterSpacing: '0.13em',
-  lineHeight: 2.8,
-  textTransform: 'uppercase',
+  fontWeight: 570,
+  lineHeight: 2.4,
 } as const;
 
-function NavigationEntries({ items, pathname, mobile = false, onNavigate, onNewChat, onStartTour }: NavigationEntriesProps) {
+function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStartTour }: NavigationEntriesProps) {
   const { t } = useI18n();
 
   const renderLink = (item: NavLink, nested = false) => {
@@ -230,7 +227,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onNewC
           href={item.path}
           aria-current={active ? 'page' : undefined}
           data-tour={item.tour}
-          onClick={item.newChat ? onNewChat : onNavigate(item.path)}
+          onClick={onNavigate(item.path)}
           selected={active}
           sx={{
             mx: 1,
@@ -272,7 +269,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onNewC
         href={item.path}
         aria-current={active ? 'page' : undefined}
         data-tour={item.tour}
-        onClick={item.newChat ? onNewChat : onNavigate(item.path)}
+        onClick={onNavigate(item.path)}
         sx={{
           position: 'relative',
           display: 'inline-flex',
@@ -509,19 +506,8 @@ export default function Navigation() {
     }
   };
 
-  const handleNewChat = (event: React.MouseEvent) => {
-    if (
-      event.defaultPrevented
-      || event.metaKey
-      || event.ctrlKey
-      || event.shiftKey
-      || event.altKey
-      || event.button !== 0
-    ) {
-      return;
-    }
-
-    event.preventDefault();
+  const handleNewChat = () => {
+    setDrawerOpen(false);
     const token = createQuickActionToken();
     if (pathname === '/chat') {
       emitNewChatRequest(token);
@@ -530,11 +516,6 @@ export default function Navigation() {
 
     const href = newChatPath(token);
     if (!interceptNavigation(() => router.push(href))) router.push(href);
-  };
-
-  const handleDrawerNewChat = (event: React.MouseEvent) => {
-    setDrawerOpen(false);
-    handleNewChat(event);
   };
 
   return (
@@ -629,19 +610,30 @@ export default function Navigation() {
               items={navItems}
               pathname={pathname}
               onNavigate={handleNavClick}
-              onNewChat={handleNewChat}
             />
           </Box>
         )}
 
         {isCompact && <Box sx={{ flex: 1 }} />}
 
-        {/* The chat link adds a fifth action. Keep each control's hit area and
+        {/* The chat link adds a sixth action. Keep each control's hit area and
             use smaller gaps on phones so the whole row fits at 320px. */}
         <Stack direction="row" spacing={{ xs: 0.25, sm: 0.5 }} sx={{ alignItems: "center", '& .MuiIconButton-root': { width: 32, height: 32 } }}>
           {/* The workspace menu owns namespace selection and management. It is
               always visible so a single-workspace install can create another. */}
           {!isCompact && <WorkspaceTabs />}
+
+          <Tooltip title={t('nav.newChat')}>
+            <IconButton
+              onClick={handleNewChat}
+              color="inherit"
+              aria-label={t('nav.newChat')}
+              data-app-new-chat
+              sx={{ border: 1, borderColor: 'divider' }}
+            >
+              <AddCommentRounded fontSize="small" />
+            </IconButton>
+          </Tooltip>
 
           {/* Rendered in this shared action cluster so it is present in both the
               desktop and the compact/mobile navbar. */}
@@ -878,12 +870,15 @@ export default function Navigation() {
         <WorkspaceTabs variant="drawer" onSwitch={() => setDrawerOpen(false)} />
 
         <List disablePadding sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+          <ListItemButton onClick={handleNewChat} sx={{ mx: 1, mb: 0.5, pl: 1.5, minHeight: 48 }}>
+            <ListItemIcon sx={{ minWidth: 38, color: 'text.secondary' }}><AddCommentRounded fontSize="small" /></ListItemIcon>
+            <ListItemText primary={t('nav.newChat')} />
+          </ListItemButton>
           <NavigationEntries
             items={navItems}
             pathname={pathname}
             mobile
             onNavigate={handleDrawerNavClick}
-            onNewChat={handleDrawerNewChat}
             onStartTour={() => { setDrawerOpen(false); startTour(); }}
           />
         </List>

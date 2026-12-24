@@ -13,7 +13,7 @@ import React, {
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider as MuiThemeProvider } from '@mui/material/styles';
 import { createLogger } from '@/utils/logger';
-import { getThemeOptions, type VisualThemeStyle } from '@/frontend/utils/muiTheme';
+import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { loadItem, saveItem, StorageKey } from '../../utils/storage';
 
 const log = createLogger('frontend/contexts/ThemeContext');
@@ -22,25 +22,15 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export type ResolvedThemeMode = 'light' | 'dark';
 export type LandscapeMode = 'off' | 'start' | 'everywhere';
 
-export interface ThemePreset {
-  mode: ThemeMode;
-  style: VisualThemeStyle;
-}
-
 export interface ThemeContextProps {
   mode: ThemeMode;
   resolvedMode: ResolvedThemeMode;
   isDarkMode: boolean;
-  visualStyle: 'modern';
   landscapeMode: LandscapeMode;
-  livingWorldEnabled: boolean;
   themeHydrated: boolean;
   toggleTheme: () => void;
   setMode: (mode: ThemeMode) => void;
-  setVisualStyle: (style: VisualThemeStyle) => void;
   setLandscapeMode: (mode: LandscapeMode) => void;
-  setLivingWorldEnabled: (enabled: boolean) => void;
-  setThemePreset: (preset: ThemePreset) => void;
 }
 
 export const THEME_CACHE_KEY = 'flujo-theme';
@@ -69,9 +59,6 @@ function resolveMode(mode: ThemeMode): ResolvedThemeMode {
 function applyDocumentTheme(mode: ResolvedThemeMode) {
   const root = document.documentElement;
   root.classList.toggle('dark-theme', mode === 'dark');
-  root.classList.add('modern-theme');
-  root.classList.remove('legacy-theme');
-  root.dataset.visualStyle = 'modern';
   root.style.colorScheme = mode;
 }
 
@@ -93,16 +80,11 @@ const DEFAULT_THEME_CONTEXT: ThemeContextProps = {
   mode: 'system',
   resolvedMode: 'light',
   isDarkMode: false,
-  visualStyle: 'modern',
   landscapeMode: 'start',
-  livingWorldEnabled: true,
   themeHydrated: false,
   toggleTheme: () => undefined,
   setMode: () => undefined,
-  setVisualStyle: () => undefined,
   setLandscapeMode: () => undefined,
-  setLivingWorldEnabled: () => undefined,
-  setThemePreset: () => undefined,
 };
 
 export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -140,9 +122,8 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   useEffect(() => {
     const loadTheme = async () => {
-      const [storedMode, storedStyle, storedLandscape] = await Promise.all([
-        loadItem<ThemeMode>(StorageKey.THEME, 'system'),
-        loadItem<VisualThemeStyle>(StorageKey.THEME_STYLE, 'modern'),
+      const [storedMode, storedLandscape] = await Promise.all([
+        loadItem<ThemeMode>(StorageKey.THEME, cachedMode()),
         loadItem<LandscapeMode | boolean>(StorageKey.LIVING_WORLD_ENABLED, 'start'),
       ]);
       if (!changedMode.current) {
@@ -151,9 +132,6 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       }
       if (!changedLandscape.current) {
         setLandscapeModeState(normalizeLandscape(storedLandscape));
-      }
-      if (storedStyle === 'legacy') {
-        void saveItem<VisualThemeStyle>(StorageKey.THEME_STYLE, 'modern');
       }
       setThemeHydrated(true);
     };
@@ -176,44 +154,22 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setMode(resolvedMode === 'dark' ? 'light' : 'dark');
   }, [resolvedMode, setMode]);
 
-  const setVisualStyle = useCallback((_style: VisualThemeStyle) => {
-    applyDocumentTheme(resolvedMode);
-    void saveItem<VisualThemeStyle>(StorageKey.THEME_STYLE, 'modern');
-  }, [resolvedMode]);
-
-  const setLivingWorldEnabled = useCallback((enabled: boolean) => {
-    setLandscapeMode(enabled ? 'everywhere' : 'off');
-  }, [setLandscapeMode]);
-
-  const setThemePreset = useCallback(({ mode: nextMode }: ThemePreset) => {
-    setMode(nextMode);
-    void saveItem<VisualThemeStyle>(StorageKey.THEME_STYLE, 'modern');
-  }, [setMode]);
-
-  const theme = useMemo(() => getThemeOptions(resolvedMode), [resolvedMode]);
+  const theme = useMemo(() => createAppTheme(resolvedMode), [resolvedMode]);
   const value = useMemo<ThemeContextProps>(() => ({
     mode,
     resolvedMode,
     isDarkMode: resolvedMode === 'dark',
-    visualStyle: 'modern',
     landscapeMode,
-    livingWorldEnabled: landscapeMode !== 'off',
     themeHydrated,
     toggleTheme,
     setMode,
-    setVisualStyle,
     setLandscapeMode,
-    setLivingWorldEnabled,
-    setThemePreset,
   }), [
     landscapeMode,
     mode,
     resolvedMode,
     setLandscapeMode,
-    setLivingWorldEnabled,
     setMode,
-    setThemePreset,
-    setVisualStyle,
     themeHydrated,
     toggleTheme,
   ]);

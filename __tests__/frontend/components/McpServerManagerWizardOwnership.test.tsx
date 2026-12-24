@@ -8,13 +8,12 @@ const reserveMock = jest.fn();
 const openMock = jest.fn();
 let latestWizardProps: { onInstalled: (name: string) => Promise<void>; onAuthenticate: (name: string) => Promise<void> };
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
-jest.mock('@/frontend/contexts/ThemeContext', () => ({ useTheme: () => ({ visualStyle: 'modern' }) }));
+jest.mock('@/frontend/contexts/ThemeContext', () => ({ useTheme: () => ({}) }));
 jest.mock('@/frontend/hooks/useServerStatus', () => ({ useServerStatus: () => ({
   servers: [], connectingServers: new Set(), retryServer: retryMock,
 }) }));
 jest.mock('@/frontend/hooks/useUiPreference', () => ({ useWorkspaceUiPreference: (_key: string, initial: unknown) => React.useState(initial) }));
 jest.mock('@/frontend/hooks/useAutoFocusSearch', () => ({ useAutoFocusSearch: () => React.useRef(null) }));
-jest.mock('@/frontend/hooks/useListScrollNav', () => ({ useListScrollNav: () => ({ ref: React.useRef(null), clusterProps: {} }) }));
 jest.mock('@/frontend/utils/oauth', () => ({ reserveOAuthPopup: (...args: unknown[]) => reserveMock(...args), openOAuthPopup: (...args: unknown[]) => openMock(...args) }));
 jest.mock('@/frontend/components/shared/PageHeader', () => ({ __esModule: true, default: ({ actions }: { actions: React.ReactNode }) => <div>{actions}</div> }));
 jest.mock('@/frontend/components/mcp/MCPServerManager/ServerList', () => () => null);

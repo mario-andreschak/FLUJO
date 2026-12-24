@@ -55,6 +55,7 @@
   --global-mcp-dock-right: 0px;
   --global-mcp-dock-top: 0px;
   --global-mcp-dock-bottom: 0px;
+  --page-gutter: 0px;
 }
 
 :root.dark-theme {
@@ -195,7 +196,7 @@ a {
   position: relative;
   z-index: 0;
   box-sizing: border-box;
-  width: calc(100% - var(--global-mcp-dock-left) - var(--global-mcp-dock-right));
+  width: calc(100% - var(--global-mcp-dock-left) - var(--global-mcp-dock-right) - 2 * var(--page-gutter));
   min-height: calc(
     100dvh
     - var(--app-bar-height)
@@ -204,9 +205,9 @@ a {
     - var(--global-mcp-dock-bottom)
   );
   margin-top: var(--global-mcp-dock-top);
-  margin-right: var(--global-mcp-dock-right);
+  margin-right: calc(var(--global-mcp-dock-right) + var(--page-gutter));
   margin-bottom: var(--global-mcp-dock-bottom);
-  margin-left: var(--global-mcp-dock-left);
+  margin-left: calc(var(--global-mcp-dock-left) + var(--page-gutter));
   transition: margin 160ms ease, width 160ms ease, min-height 160ms ease;
 }
 
@@ -253,18 +254,6 @@ a {
   border: 1px solid var(--line);
   background: var(--raised);
   box-shadow: none;
-}
-
-.premium-eyebrow {
-  color: var(--text-2);
-  font-size: var(--font-small);
-  font-weight: 570;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.stagger-in {
-  animation: none;
 }
 
 .sr-only {

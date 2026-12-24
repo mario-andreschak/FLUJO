@@ -1,9 +1,9 @@
 # Dialogs use the shared dialog shells
 
-One-off dialogs had different focus, spacing and phone behaviour. Questions,
-sheets and existing shared modal shells now own those details. New interface
-code must use a shared dialog shell instead of rendering a Material UI dialog
-directly.
+One-off dialogs had different focus, spacing and phone behaviour. `Question`
+and `Sheet` in `src/frontend/components/ui` own those details. Only these two
+files may import the Material UI `Dialog`, `Drawer`, `SwipeableDrawer` or
+`Modal`. Older dialogs are listed in `eslint-suppressions.json` until they move.
 
 Enforced by:
 - `flujo/dialog-through-shell`

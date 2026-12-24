@@ -241,29 +241,30 @@ export default defineConfig([
       'flujo/no-blur-or-slow-motion': 'error',
       'flujo/no-raw-colour-in-ui': 'error',
       'flujo/dialog-through-shell': 'error',
+      'flujo/ui-text-from-catalogs': ['error', {
+        names: ['FLUJO', 'Flujo', 'flujo', 'FLUJO.COM.CO', 'MCP', 'KB ·', 'SHA-256:', 'OpenRouter', 'Requesty', 'Antigravity CLI', 'Claude', 'ChatGPT / Codex', 'Azure OpenAI', 'Ollama · OpenRouter · API'],
+      }],
     },
   },
   {
-    // Text shown by app pages and components comes from the seven-language catalogs.
-    // Attribute text is visible to people using labels and assistive technology too.
-    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx'],
+    // These screens showed English to every language (#1563). Their text now
+    // comes from the catalogs in src/frontend/i18n; plain text written
+    // straight into the JSX would be English-only again.
+    files: [
+      'src/frontend/components/AskFlujo/**/*.tsx',
+      'src/frontend/components/AvatarWorld/**/*.tsx',
+      'src/frontend/components/HarnessLab/**/*.tsx',
+      'src/frontend/components/Meetings/**/*.tsx',
+      'src/frontend/components/Tour/**/*.tsx',
+      'src/frontend/components/Settings/SnapshotStorageSettings.tsx',
+      'src/frontend/components/Settings/UserAccountsSettings.tsx',
+      'src/frontend/components/WorkspaceBootstrap.tsx',
+      'src/app/owner/login/**/*.tsx',
+      'src/frontend/components/FirstOwnerPairing.tsx',
+      'src/frontend/components/Settings/OnboardingSettings.tsx',
+    ],
     rules: {
-      'react/jsx-no-literals': ['error', {
-        noStrings: false,
-        noAttributeStrings: false,
-        allowedStrings: ['·', '–', '/', '(', ')', ':', '.', '…', '×', '%', '% ·', '+', '-', '|', '•', '→', '←', '✓', 's', 's ·', 'v', 'F', '/ 4', 'SHA-256:', 'KB ·', '↗', '↻', '↑', '↓', '↩', '· ↩', '＋', '◌', '◈', '···', 'FLUJO', 'flujo', 'Ollama · OpenRouter · API'],
-      }],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: "JSXAttribute[name.name=/^(?:label|title|placeholder|aria-label|alt)$/][value.type='Literal']",
-          message: 'Put text a person reads in the seven-language catalogs and pass the translated value to this attribute.',
-        },
-        {
-          selector: "JSXAttribute[name.name=/^(?:label|title|placeholder|aria-label|alt)$/] > JSXExpressionContainer > Literal",
-          message: 'Put text a person reads in the seven-language catalogs and pass the translated value to this attribute.',
-        },
-      ],
+      'react/jsx-no-literals': ['error', { noStrings: false, allowedStrings: ['·', '—', '–', '/', '(', ')', ':', '.', '…', '×', '%', '% ·', '+', '-', '|', '•', '→', '←', '✓', 's', 's ·', 'v', 'F', '/ 4', 'SHA-256:', 'KB ·', '↗', '↻', '↑', '↓', '↩', '· ↩', '＋', '◌', '◈', '···', 'FLUJO', 'flujo', 'Ollama · OpenRouter · API'] }],
     },
   },
   {

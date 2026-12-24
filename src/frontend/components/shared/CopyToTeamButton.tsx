@@ -93,7 +93,6 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
 
   if (!enabled) return null;
 
-  const words = t(KIND_KEYS[kind]);
   const title = t('teamCopy.title');
 
   const load = () => {
@@ -180,7 +179,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
             {step.kind === 'done' && (
               <>
                 <Alert severity="success" role="status">
-                  {t('teamCopy.copied', { kind: words, name: step.result.copied.name, workspace: step.result.targetWorkspace })}
+                  {t('teamCopy.copied', { name: step.result.copied.name, workspace: step.result.targetWorkspace })}
                   {kind === 'mcp-server' ? ` ${t('teamCopy.appOff')}` : null}
                 </Alert>
                 {step.result.missingValues.length > 0 && (
@@ -198,7 +197,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
                 {step.result.missingDependencies.length > 0 && (
                   <Stack spacing={1}>
                     <Typography variant="subtitle2" component="h3">
-                      {t('teamCopy.missingDependencies', { kind: words })}
+                      {t('teamCopy.missingDependencies')}
                     </Typography>
                     <DependencyList items={step.result.missingDependencies} />
                   </Stack>

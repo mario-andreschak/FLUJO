@@ -818,6 +818,8 @@ export const mcpMessageRows = {
     "Os aplicativos rodam no sandbox isolado de aplicativos MCP do FLUJO.",
     "应用通过 FLUJO 现有的隔离 MCP 应用沙箱运行。",
   ],
+  "mcp.apps.open": ['Open app', 'Abrir aplicación', 'App öffnen', 'Ouvrir l’application', 'Apri app', 'Abrir aplicativo', '打开应用'],
+  "mcp.apps.openHelp": ['The app stays open while you use other pages', 'La aplicación sigue abierta mientras usas otras páginas', 'Die App bleibt offen, während du andere Seiten benutzt', 'L’application reste ouverte pendant que vous utilisez d’autres pages', 'L’app resta aperta mentre usi altre pagine', 'O aplicativo continua aberto enquanto você usa outras páginas', '使用其他页面时，应用会保持打开'],
   "mcp.apps.preview": [
     "Preview — {app}",
     "Vista previa — {app}",
@@ -1380,15 +1382,6 @@ export const mcpMessageRows = {
     "Atualizar",
     "更新",
   ],
-  "mcp.server.eyebrow": [
-    "Connect",
-    "Conectar",
-    "Verbinden",
-    "Connecter",
-    "Collega",
-    "Conectar",
-    "连接",
-  ],
   "mcp.server.title": [
     "Connected Apps",
     "Aplicaciones conectadas",
@@ -1433,15 +1426,6 @@ export const mcpMessageRows = {
     "Formato {name}",
     "Formato {name}",
     "{name} 格式",
-  ],
-  "mcp.server.add": [
-    "Add app",
-    "Añadir app",
-    "App hinzufügen",
-    "Ajouter une appli",
-    "Aggiungi app",
-    "Adicionar app",
-    "添加应用",
   ],
   "mcp.server.connectApp": [
     "Connect App",

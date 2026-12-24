@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { describeGrowth, findGrowth, findNewFileEntries, parseNameStatus } from './check-lint-ratchet.mjs';
+import { describeGrowth, findGrowth, findNewFileEntries, parseNameStatus, rulesSwitchedOn } from './check-lint-ratchet.mjs';
 
 const entry = (rules) => Object.fromEntries(Object.entries(rules).map(([rule, count]) => [rule, { count }]));
 
@@ -31,6 +31,13 @@ test('a rule enabled for the first time can baseline existing files once', () =>
   };
   assert.deepEqual(findGrowth(base, current, new Map(), new Set(['flujo/new-rule'])), []);
   assert.equal(findGrowth(base, current).length, 2);
+});
+
+test('only a rule that the base did not switch on counts as new, however the config is rewritten', () => {
+  const base = "rules: { 'react/jsx-no-literals': ['error', { a: 1 }], 'no-var': shared, 'flujo/later': 'off' }";
+  const now = "rules: {\n 'react/jsx-no-literals': ['error', { a: 2 }],\n 'no-var': 'error',\n 'flujo/later': 'error', 'flujo/new': ['warn'] }";
+  const onBase = rulesSwitchedOn(base);
+  assert.deepEqual([...rulesSwitchedOn(now)].filter((rule) => !onBase.has(rule)), ['flujo/later', 'flujo/new']);
 });
 
 test('a renamed file keeps the allowance of its old path', () => {

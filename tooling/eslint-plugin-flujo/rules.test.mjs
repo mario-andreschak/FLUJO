@@ -619,68 +619,120 @@ tester.run('action-icons-from-table', rules['action-icons-from-table'], {
 });
 
 
-const jsxLanguage = {
-  parserOptions: { ecmaFeatures: { jsx: true } },
-};
+const ui = (code, options = {}) => ({
+  code,
+  filename: '/repo/src/frontend/components/Row.tsx',
+  languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+  ...options,
+});
+const uiBad = (code, ...messageIds) => ui(code, { errors: messageIds.map((messageId) => ({ messageId })) });
+const inShell = (code, shell) => ui(code, { filename: `/repo/src/frontend/components/ui/${shell}.tsx` });
 
 tester.run('no-cut-text-without-full-text', rules['no-cut-text-without-full-text'], {
   valid: [
-    { code: 'const view = <CutText lines={2}>{name}</CutText>;', filename: '/repo/src/frontend/components/Row.tsx', languageOptions: jsxLanguage },
-    { code: 'const view = <Typography>{message}</Typography>;', filename: '/repo/src/frontend/components/Row.tsx', languageOptions: jsxLanguage },
-    { code: "const style = { overflow: 'auto' };", filename: '/repo/src/frontend/components/Row.tsx' },
+    ui('const view = <CutText lines={2}>{name}</CutText>;'),
+    ui('const view = <Typography>{message}</Typography>;'),
+    ui('const view = <Typography noWrap={false}>{message}</Typography>;'),
+    ui("const style = { overflow: 'auto', textOverflow: 'clip' };"),
+    inShell("const style = { textOverflow: 'ellipsis' };", 'CutText'),
   ],
   invalid: [
-    { code: 'const view = <Typography noWrap>{name}</Typography>;', filename: '/repo/src/frontend/components/Row.tsx', languageOptions: jsxLanguage, errors: [{ messageId: 'useCutText' }] },
-    { code: "const view = <Box sx={{ textOverflow: 'ellipsis', overflow: 'hidden' }}>{name}</Box>;", filename: '/repo/src/frontend/components/Row.tsx', languageOptions: jsxLanguage, errors: [{ messageId: 'useCutText' }] },
-    { code: 'const style = { WebkitLineClamp: 2 };', filename: '/repo/src/frontend/components/Row.tsx', errors: [{ messageId: 'useCutText' }] },
+    uiBad('const view = <Typography noWrap>{name}</Typography>;', 'useCutText'),
+    uiBad("const view = <Box sx={{ textOverflow: 'ellipsis', overflow: 'hidden' }}>{name}</Box>;", 'useCutText'),
+    uiBad("const style = { textOverflow: { xs: 'ellipsis', md: 'clip' } };", 'useCutText'),
+    uiBad("const style = { textOverflow: open ? 'clip' : 'ellipsis' };", 'useCutText'),
+    uiBad('const style = { WebkitLineClamp: 2 };', 'useCutText'),
   ],
 });
 
 tester.run('no-floating-over-content', rules['no-floating-over-content'], {
   valid: [
-    { code: "const style = { position: 'sticky' };", filename: '/repo/src/frontend/components/Navigation.tsx' },
-    { code: "const style = { position: 'fixed' };", filename: '/repo/src/frontend/components/ui/Sheet.tsx' },
-    { code: "const style = { position: 'fixed' };", filename: '/repo/src/frontend/components/ui/UndoToast.tsx' },
+    ui("const style = { position: 'sticky' };"),
+    ui("const style = { position: { xs: 'static', md: 'sticky' } };"),
+    inShell("const style = { position: 'fixed' };", 'UndoToast'),
   ],
   invalid: [
-    { code: "const style = { position: 'fixed', bottom: 16, right: 16 };", filename: '/repo/src/frontend/components/QuickActions.tsx', errors: [{ messageId: 'floating' }] },
-    { code: "const view = <Box sx={{ position: 'fixed' }} />;", filename: '/repo/src/app/page.tsx', languageOptions: jsxLanguage, errors: [{ messageId: 'floating' }] },
+    uiBad("const style = { position: 'fixed', bottom: 16, right: 16 };", 'floating'),
+    uiBad("const style = { position: { xs: 'fixed', md: 'static' } };", 'floating'),
+    uiBad("const style = { position: open ? 'fixed' : 'static' };", 'floating'),
+    uiBad('const view = <AppBar position="fixed" />;', 'floating'),
+    uiBad('const view = <Fab>+</Fab>;', 'floating'),
   ],
 });
 
 tester.run('no-blur-or-slow-motion', rules['no-blur-or-slow-motion'], {
   valid: [
-    { code: "const style = { transition: 'color 150ms ease', filter: 'none' };", filename: '/repo/src/frontend/components/Row.tsx' },
-    { code: "const style = { transitionDuration: '200ms' };", filename: '/repo/src/frontend/components/Row.tsx' },
+    ui("const style = { transition: 'color 150ms ease', filter: 'none', backdropFilter: 'none' };"),
+    ui("const style = { transitionDuration: '200ms' };"),
+    ui('const view = <Collapse in timeout={150} />;'),
+    ui('const view = <Snackbar timeout={6000} />;'),
   ],
   invalid: [
-    { code: "const style = { backdropFilter: 'blur(12px)' };", filename: '/repo/src/frontend/components/Card.tsx', errors: [{ messageId: 'blur' }, { messageId: 'blur' }] },
-    { code: "const style = { filter: 'blur(2px)' };", filename: '/repo/src/frontend/components/Card.tsx', errors: [{ messageId: 'blur' }] },
-    { code: "const style = { transition: 'opacity 300ms ease' };", filename: '/repo/src/frontend/components/Card.tsx', errors: [{ messageId: 'slow' }] },
-    { code: "const style = { animationDuration: '0.4s' };", filename: '/repo/src/frontend/components/Card.tsx', errors: [{ messageId: 'slow' }] },
+    uiBad("const style = { backdropFilter: 'blur(12px)' };", 'blur'),
+    uiBad('const style = { filter: `blur(${size}px)` };', 'blur'),
+    uiBad("const style = { transition: 'opacity 300ms ease' };", 'slow'),
+    uiBad("const style = { transition: moving ? 'none' : `opacity 0.3s ${easing}` };", 'slow'),
+    uiBad("const style = { animationDuration: '0.4s' };", 'slow'),
+    uiBad('const view = <Fade in timeout={300}><p /></Fade>;', 'slow'),
+    uiBad('const view = <Slide in timeout={{ enter: 150, exit: 400 }}><p /></Slide>;', 'slow'),
+    uiBad('const view = <Grow in timeout="300"><p /></Grow>;', 'slow'),
   ],
 });
 
 tester.run('no-raw-colour-in-ui', rules['no-raw-colour-in-ui'], {
   valid: [
-    { code: 'const style = { color: theme.palette.primary.main, boxShadow: theme.shadows[2], fontSize: theme.typography.body1.fontSize };', filename: '/repo/src/frontend/components/Row.tsx' },
-    { code: "const view = <Box color='primary.main' />;", filename: '/repo/src/frontend/components/Row.tsx', languageOptions: jsxLanguage },
+    ui('const style = { color: theme.palette.primary.main, boxShadow: theme.shadows[2], fontSize: theme.typography.body1.fontSize };'),
+    ui("const style = { bgcolor: 'grey.100', border: '1px solid var(--line)', borderColor: 'divider', background: 'none' };"),
+    ui("const view = <Box color='primary.main' />;"),
+    ui('const view = <SvgIcon fontSize="small" />;'),
   ],
   invalid: [
-    { code: "const style = { color: '#5546d8' };", filename: '/repo/src/frontend/components/Row.tsx', errors: [{ messageId: 'rawColour' }] },
-    { code: "const style = { backgroundColor: 'rgba(0,0,0,.2)' };", filename: '/repo/src/app/page.tsx', errors: [{ messageId: 'rawColour' }] },
-    { code: "const style = { boxShadow: '0 1px 4px #000', fontSize: '13px' };", filename: '/repo/src/frontend/components/Row.tsx', errors: [{ messageId: 'rawShadow' }, { messageId: 'rawFontSize' }] },
+    uiBad("const style = { color: '#5546d8' };", 'rawColour'),
+    uiBad("const style = { backgroundColor: 'rgba(0,0,0,.2)' };", 'rawColour'),
+    uiBad("const style = { bgcolor: dark ? '#111111' : 'background.paper' };", 'rawColour'),
+    uiBad("const style = { bgcolor: { xs: 'white', md: 'transparent' } };", 'rawColour'),
+    uiBad("const style = { border: '1px solid #cccccc' };", 'rawColour'),
+    uiBad("const style = { borderTop: '1px solid red' };", 'rawColour'),
+    uiBad('const style = { outline: `2px solid rgba(1, 2, 3, ${strength})` };', 'rawColour'),
+    uiBad('const style = { backgroundImage: `linear-gradient(145deg, ${from}, ${to})` };', 'rawColour'),
+    uiBad("const style = { borderColor: (theme) => alpha('#ffffff', 0.4) };", 'rawColour'),
+    uiBad("const view = <Box bgcolor={active ? '#5546d8' : 'inherit'} />;", 'rawColour'),
+    uiBad("const style = { boxShadow: active ? '0 1px 4px #000' : 'none', fontSize: '13px' };", 'rawShadow', 'rawFontSize'),
+    uiBad('const style = { boxShadow: `0 6px 16px ${colour}` };', 'rawShadow'),
+    uiBad('const style = { fontSize: { xs: 12, md: 14 } };', 'rawFontSize'),
   ],
 });
 
 tester.run('dialog-through-shell', rules['dialog-through-shell'], {
   valid: [
-    { code: "import { Question } from '@/frontend/components/ui';", filename: '/repo/src/frontend/components/DeleteAction.tsx' },
-    { code: "import { Dialog } from '@mui/material';", filename: '/repo/src/frontend/components/ui/Question.tsx' },
-    { code: "import Drawer from '@mui/material/Drawer';", filename: '/repo/src/frontend/components/ui/Sheet.tsx' },
+    ui("import { Question } from '@/frontend/components/ui';"),
+    inShell("import { Dialog } from '@mui/material';", 'Question'),
+    inShell("import Drawer from '@mui/material/Drawer';", 'Sheet'),
   ],
   invalid: [
-    { code: "import { Dialog } from '@mui/material';", filename: '/repo/src/frontend/components/DeleteAction.tsx', errors: [{ messageId: 'useShell' }] },
-    { code: "import Dialog from '@mui/material/Dialog';", filename: '/repo/src/app/settings/page.tsx', errors: [{ messageId: 'useShell' }] },
+    uiBad("import { Dialog } from '@mui/material';", 'useShell'),
+    uiBad("import Dialog from '@mui/material/Dialog';", 'useShell'),
+    uiBad("import { SwipeableDrawer } from '@mui/material';", 'useShell'),
+    uiBad('const view = <dialog open />;', 'useShell'),
+  ],
+});
+
+const names = [{ names: ['OpenRouter'] }];
+tester.run('ui-text-from-catalogs', rules['ui-text-from-catalogs'], {
+  valid: [
+    ui("const view = <p title={t('row.help')}>{t('row.name')} · {count}%</p>;"),
+    ui('const view = <code>Authorization</code>;'),
+    ui('const view = <Card title="OpenRouter">OpenRouter</Card>;', { options: names }),
+    ui('const view = <TextField placeholder="https://example.com/mcp" />;'),
+    ui('const view = <TextField placeholder="npm start" />;'),
+    ui('const view = <Button type="submit" variant="outlined">{kind === "all" ? t("a") : t("b")}</Button>;'),
+  ],
+  invalid: [
+    uiBad('const view = <p>Loading page</p>;', 'fromCatalog'),
+    uiBad("const view = <p>{busy ? 'Loading' : t('row.done')}</p>;", 'fromCatalog'),
+    uiBad('const view = <p>{`${count} characters`}</p>;', 'fromCatalog'),
+    uiBad('const view = <button aria-label="Close" />;', 'fromCatalog'),
+    uiBad("const view = <button title={open ? 'Close' : 'Open'} />;", 'fromCatalog'),
+    uiBad('const view = <TextField placeholder="Search your chats" />;', 'fromCatalog'),
   ],
 });

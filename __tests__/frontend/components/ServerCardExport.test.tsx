@@ -8,7 +8,7 @@ jest.mock('@/frontend/services/mcp', () => ({ mcpService: {
 } }));
 jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/utils/theme', () => ({ useThemeUtils: () => ({
-  visualStyle: 'modern', getThemeColor: (color: string) => color,
+ , getThemeColor: (color: string) => color,
 }) }));
 jest.mock('@/frontend/utils/workspaceSelection', () => ({
   getSelectedWorkspace: () => 'team-a', withWorkspaceUrl: (url: string) => `${url}?workspace=team-a`,

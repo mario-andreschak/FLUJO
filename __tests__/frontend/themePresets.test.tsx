@@ -4,8 +4,10 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { CSSObject } from '@mui/material/styles';
-import { createAppTheme, createLegacyAppTheme, getThemeOptions } from '@/frontend/utils/muiTheme';
+import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { themeColors } from '@/frontend/utils/paletteTokens';
+import { Typography } from '@mui/material';
+import { ThemeProvider as MuiThemeProvider } from '@mui/material/styles';
 import { ThemeProvider, useTheme } from '@/frontend/contexts/ThemeContext';
 import { loadItem, saveItem, StorageKey } from '@/utils/storage';
 
@@ -49,7 +51,6 @@ function ThemeProbe() {
     themeHydrated,
     setMode,
     setLandscapeMode,
-    setThemePreset,
   } = useTheme();
   return (
     <div>
@@ -58,7 +59,6 @@ function ThemeProbe() {
       <button onClick={() => setMode('light')}>Use light</button>
       <button onClick={() => setMode('system')}>Use computer</button>
       <button onClick={() => setLandscapeMode('off')}>Hide landscape</button>
-      <button onClick={() => setThemePreset({ mode: 'dark', style: 'legacy' })}>Old dark choice</button>
     </div>
   );
 }
@@ -88,9 +88,18 @@ describe('calm MUI theme', () => {
     expect(JSON.stringify(button['&:focus-visible'])).toContain(palette.accent);
   });
 
-  it('maps a saved legacy choice to the new look', () => {
-    expect(JSON.stringify(createLegacyAppTheme('light').palette)).toBe(JSON.stringify(createAppTheme('light').palette));
-    expect(JSON.stringify(getThemeOptions('dark', 'legacy').palette)).toBe(JSON.stringify(getThemeOptions('dark').palette));
+  it.each(['light', 'dark'] as const)('shows the colour a text asks for by its dotted name in %s mode', (mode) => {
+    const palette = themeColors[mode];
+    render(
+      <MuiThemeProvider theme={createAppTheme(mode)}>
+        <Typography color="text.secondary">Quiet</Typography>
+        <Typography color="error.main">Broken</Typography>
+        <Typography>Plain</Typography>
+      </MuiThemeProvider>,
+    );
+    expect(screen.getByText('Quiet')).toHaveStyle({ color: palette.text2 });
+    expect(screen.getByText('Broken')).toHaveStyle({ color: palette.bad });
+    expect(screen.getByText('Plain')).not.toHaveStyle({ color: palette.text2 });
   });
 
   it.each(['light', 'dark'] as const)('does not put glass, gradients, glow, or shadow on ordinary controls in %s mode', (mode) => {
@@ -154,22 +163,17 @@ describe('ThemeProvider appearance behavior', () => {
     await waitFor(() => expect(mockedSaveItem).toHaveBeenCalledWith(StorageKey.THEME, 'light'));
   });
 
-  it('maps an old legacy preset to the new look', async () => {
+  it('keeps the colors remembered on this device when the saved choice cannot be read', async () => {
+    window.localStorage.setItem('flujo-theme', 'light');
     render(
       <ThemeProvider>
         <ThemeProbe />
       </ThemeProvider>,
     );
-    await screen.findByText('system/dark');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Old dark choice' }));
-
-    expect(screen.getByText('dark/dark')).toBeInTheDocument();
-    expect(document.documentElement).toHaveAttribute('data-visual-style', 'modern');
-    await waitFor(() => {
-      expect(mockedSaveItem).toHaveBeenCalledWith(StorageKey.THEME, 'dark');
-      expect(mockedSaveItem).toHaveBeenCalledWith(StorageKey.THEME_STYLE, 'modern');
-    });
+    await screen.findByText('true/start');
+    expect(screen.getByText('light/light')).toBeInTheDocument();
+    expect(window.localStorage.getItem('flujo-theme')).toBe('light');
   });
 
   it('defaults the landscape to the start page and persists all three-valued choices', async () => {

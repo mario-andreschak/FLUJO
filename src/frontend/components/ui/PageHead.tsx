@@ -11,7 +11,7 @@ export interface PageHeadProps {
   leading?: React.ReactNode;
   /** After the title, for example a state. */
   badge?: React.ReactNode;
-  /** One low bar for pages that need the height: smaller title, no description. */
+  /** One low bar for pages that need the height: smaller title, the description beside it and not on a phone. */
   compact?: boolean;
 }
 
@@ -28,6 +28,11 @@ export default function PageHead({ title, description, action, leading, badge, c
             {title}
           </Typography>
           {badge}
+          {description && compact ? (
+            <Typography variant="body2" color="textSecondary" sx={{ minWidth: 0, display: { xs: 'none', sm: 'block' } }}>
+              {description}
+            </Typography>
+          ) : null}
         </Box>
         {description && !compact ? (
           <Typography color="textSecondary" sx={{ mt: 0.5, maxWidth: 720 }}>

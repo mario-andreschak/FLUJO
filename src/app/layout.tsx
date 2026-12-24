@@ -20,9 +20,6 @@ const themeScript = `
     || (choice === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const root = document.documentElement;
   root.classList.toggle('dark-theme', dark);
-  root.classList.add('modern-theme');
-  root.classList.remove('legacy-theme');
-  root.dataset.visualStyle = 'modern';
   root.style.colorScheme = dark ? 'dark' : 'light';
 })();
 `;
@@ -68,8 +65,6 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className="modern-theme"
-      data-visual-style="modern"
       style={{ colorScheme: 'light' }}
       suppressHydrationWarning
     >

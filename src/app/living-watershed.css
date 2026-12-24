@@ -1,98 +1,55 @@
-.living-watershed,
-.living-watershed__location {
-  display: none;
-  pointer-events: none;
-}
-
-:root.modern-theme.living-world-active {
-  --living-world-accent: var(--accent);
-  --living-world-line: var(--line);
-}
-
-:root.modern-theme.living-world-active body {
-  background: var(--page);
-}
-
-:root.modern-theme.living-world-active .app-shell {
-  isolation: isolate;
-}
-
-:root.modern-theme.living-world-active .living-watershed {
+/* The landscape stands behind the page and shows only in the margins around it: no text ever stands on it. */
+.living-watershed {
   position: fixed;
   z-index: 0;
   inset: 0;
-  display: block;
   contain: strict;
   overflow: hidden;
+  pointer-events: none;
   user-select: none;
 }
 
-:root.modern-theme.living-world-active .living-watershed__canvas {
+.living-watershed__canvas {
   position: absolute;
   inset: 0;
   display: block;
   width: 100%;
   height: 100%;
-  opacity: 0.32;
+  opacity: 0.6;
 }
 
-:root.modern-theme.dark-theme.living-world-active .living-watershed__canvas {
-  opacity: 0.24;
+:root.dark-theme .living-watershed__canvas {
+  opacity: 0.45;
 }
 
-:root.modern-theme.living-world-active .living-watershed__atmosphere,
-:root.modern-theme.living-world-active .living-watershed__caustics,
-:root.modern-theme.living-world-active .living-watershed__location {
-  display: none;
+:root.living-world-active {
+  --page-gutter: clamp(0px, 3vw, 48px);
 }
 
-:root.modern-theme.living-world-active .app-main {
+:root.living-world-active .app-shell {
+  isolation: isolate;
+}
+
+:root.living-world-active .app-main {
   z-index: 1;
+  background: var(--page);
 }
 
-:root.modern-theme.living-world-active [data-app-navigation] {
-  border-bottom-color: var(--line);
-  background: var(--side);
-  background-image: none;
-  box-shadow: none;
+:root.living-world-active[data-living-scene='home'] .app-main {
+  min-height: 0;
+  margin-bottom: calc(var(--global-mcp-dock-bottom) + clamp(48px, 14vh, 140px));
+  border-bottom: 1px solid var(--line);
+  border-radius: 0 0 16px 16px;
 }
 
-:root.modern-theme.living-world-active .living-watershed-brand-mark {
-  background: var(--accent) !important;
-  background-image: none !important;
-  box-shadow: none !important;
-  animation: none !important;
-}
-
-:root.modern-theme.living-world-active .living-watershed-nav-link {
-  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
-}
-
-:root.modern-theme.living-world-active .living-watershed-nav-link:hover,
-:root.modern-theme.living-world-active .living-watershed-nav-link:focus-visible {
-  color: var(--text);
-  background: var(--hover);
-}
-
-:root.modern-theme.living-world-active .living-watershed-nav-link.is-active,
-:root.modern-theme.living-world-active .living-watershed-mobile-nav-link.is-active {
-  color: var(--text);
-  background: var(--selected);
-  box-shadow: none;
-}
-
-:root.modern-theme.living-world-active .living-watershed-nav-link.is-active::after {
-  background: var(--accent);
-  animation: none;
-}
-
-:root.modern-theme.living-world-active :where(.MuiCard-root, .premium-surface):hover {
-  box-shadow: none;
+@media (max-width: 599px) {
+  :root.living-world-active {
+    --page-gutter: 0px;
+  }
 }
 
 @media print {
-  :root.modern-theme.living-world-active .living-watershed,
-  :root.modern-theme.living-world-active .living-watershed__canvas {
-    display: none !important;
+  .living-watershed {
+    display: none;
   }
 }

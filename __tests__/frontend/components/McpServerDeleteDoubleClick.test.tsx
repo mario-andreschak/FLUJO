@@ -7,14 +7,13 @@ const deleteServerMock = jest.fn();
 const server = { name: 'search', transport: 'stdio', command: 'node', args: [], env: {}, disabled: false, status: 'connected' };
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
-jest.mock('@/frontend/contexts/ThemeContext', () => ({ useTheme: () => ({ visualStyle: 'modern' }) }));
+jest.mock('@/frontend/contexts/ThemeContext', () => ({ useTheme: () => ({}) }));
 jest.mock('@/frontend/hooks/useServerStatus', () => ({ useServerStatus: () => ({
   servers: [server], connectingServers: new Set(), retryServer: jest.fn(), loadServers: jest.fn(),
   deleteServer: (...args: unknown[]) => deleteServerMock(...args),
 }) }));
 jest.mock('@/frontend/hooks/useUiPreference', () => ({ useWorkspaceUiPreference: (_key: string, initial: unknown) => React.useState(initial) }));
 jest.mock('@/frontend/hooks/useAutoFocusSearch', () => ({ useAutoFocusSearch: () => React.useRef(null) }));
-jest.mock('@/frontend/hooks/useListScrollNav', () => ({ useListScrollNav: () => ({ ref: React.useRef(null), clusterProps: {} }) }));
 jest.mock('@/frontend/components/shared/PageHeader', () => ({ __esModule: true, default: ({ actions }: { actions: React.ReactNode }) => <div>{actions}</div> }));
 jest.mock('@/frontend/components/mcp/MCPServerManager/ServerList', () => ({
   __esModule: true,

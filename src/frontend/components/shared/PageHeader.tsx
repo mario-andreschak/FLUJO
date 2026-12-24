@@ -15,7 +15,7 @@ export interface PageHeaderProps {
   leading?: ReactNode;
   badge?: ReactNode;
   actions?: ReactNode;
-  /** One low bar without the description, for pages that need the height (the agent editor, Fleet). */
+  /** One low bar, for pages that need the height (the agent editor, Fleet). */
   compact?: boolean;
   /** Width of the content below, so the title starts where it starts. */
   maxWidth?: number | string;

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const SUPPRESSIONS_FILE = 'eslint-suppressions.json';
+const CONFIG_FILE = 'eslint.config.mjs';
 
 /** Reads `git diff --name-status -M` output: renamed files (new path -> old path) and added files. */
 export function parseNameStatus(nameStatus) {
@@ -28,7 +29,7 @@ export function findNewFileEntries(current, added) {
     .flatMap(([file, rules]) => Object.entries(rules).map(([rule, { count }]) => ({ file, rule, allowed: 0, count })));
 }
 
-/** Lists every file and rule whose suppressed count is higher than on the base. */
+/** Lists every file and rule whose suppressed count is higher than on the base. A rule this branch switches on for the first time may list old code once. */
 export function findGrowth(base, current, renames = new Map(), initialRuleBaselines = new Set()) {
   const growth = [];
   for (const [file, rules] of Object.entries(current)) {
@@ -41,13 +42,9 @@ export function findGrowth(base, current, renames = new Map(), initialRuleBaseli
   return growth;
 }
 
-export function rulesAddedToConfig(diff) {
-  const rules = new Set();
-  for (const line of diff.split('\n')) {
-    if (!line.startsWith('+') || line.startsWith('+++')) continue;
-    for (const match of line.matchAll(/["']([^"']+)["']\s*:/g)) rules.add(match[1]);
-  }
-  return rules;
+/** Names of the rules a version of eslint.config.mjs switches on somewhere. */
+export function rulesSwitchedOn(config) {
+  return new Set([...config.matchAll(/["']([\w@/-]+)["']\s*:(?!\s*\[?\s*(?:["']off["']|0\b))/g)].map(([, rule]) => rule));
 }
 
 export function describeGrowth(growth) {
@@ -95,11 +92,9 @@ export function run({ cwd = process.cwd(), env = process.env, log = console.log,
   }
   let growth;
   if (before) {
-    const baseRules = new Set(Object.values(before).flatMap((rules) => Object.keys(rules)));
-    const configDiff = git(['diff', '--unified=0', base, '--', 'eslint.config.mjs'], cwd);
-    const initialRuleBaselines = new Set(
-      [...rulesAddedToConfig(configDiff)].filter((rule) => !baseRules.has(rule)),
-    );
+    const onBase = rulesSwitchedOn(git(['show', `${base}:${CONFIG_FILE}`], cwd));
+    const onNow = rulesSwitchedOn(readFileSync(path.join(cwd, CONFIG_FILE), 'utf8'));
+    const initialRuleBaselines = new Set([...onNow].filter((rule) => !onBase.has(rule)));
     growth = [
       ...findGrowth(before, current, renames, initialRuleBaselines),
       ...findNewFileEntries(current, added),

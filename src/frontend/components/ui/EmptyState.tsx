@@ -17,7 +17,7 @@ export default function EmptyState({ title, action, description, example }: Empt
         {title}
       </Typography>
       {description ? <Typography color="textSecondary">{description}</Typography> : null}
-      {example ? <Typography variant="body2" color="textSecondary">{example}</Typography> : null}
+      {example ? <Typography component="div" variant="body2" color="textSecondary">{example}</Typography> : null}
       {action}
     </Stack>
   );

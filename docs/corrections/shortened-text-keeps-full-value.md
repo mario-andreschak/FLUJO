@@ -1,9 +1,12 @@
 # Shortened names always reveal their full text
 
 Names used to be clipped without a reliable way to read the complete value.
-Names that may be shortened now use `CutText`, which reveals the full text on
-hover, keyboard focus and touch. A one-line or multi-line clamp outside that
-component must provide the same full-text access.
+A name that may be too long for its place uses `CutText`, which shows the full
+text on hover, keyboard focus and touch. Only names are shortened: errors,
+states, descriptions and the labels of controls wrap.
+
+The rule finds `noWrap`, `textOverflow: 'ellipsis'` and line clamps outside
+`CutText`. Whether a text is a name needs judgment.
 
 Enforced by:
 - `flujo/no-cut-text-without-full-text`

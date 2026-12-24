@@ -31,40 +31,9 @@ import {
 import { emitBigTutorialEvent } from './bigTutorialEvents';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useInterval, useLater, useTimeout } from '@/frontend/hooks/timing';
+import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, type Rect } from './cardPlacement';
 
-const SPOTLIGHT_PADDING = 8;
 const CARD_WIDTH = 390;
-const CARD_GAP = 16;
-
-interface Rect { top: number; left: number; width: number; height: number }
-
-function clampLeft(left: number, transform: string, viewportWidth: number): number {
-  const half = CARD_WIDTH / 2;
-  if (transform.includes('-50%')) return Math.min(Math.max(left, half + 8), viewportWidth - half - 8);
-  if (transform.includes('-100%')) return Math.min(Math.max(left, CARD_WIDTH + 8), viewportWidth - 8);
-  return Math.min(Math.max(left, 8), viewportWidth - CARD_WIDTH - 8);
-}
-
-function cardPosition(rect: Rect | null, placement: BigTutorialStep['placement']): React.CSSProperties {
-  if (!rect || placement === 'center') {
-    return { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' };
-  }
-  const vw = typeof window === 'undefined' ? 1024 : window.innerWidth;
-  if (placement === 'top') {
-    const transform = 'translate(-50%, -100%)';
-    return { top: rect.top - CARD_GAP, left: clampLeft(rect.left + rect.width / 2, transform, vw), transform };
-  }
-  if (placement === 'left') {
-    const transform = 'translate(-100%, -50%)';
-    return { top: rect.top + rect.height / 2, left: clampLeft(rect.left - CARD_GAP, transform, vw), transform };
-  }
-  if (placement === 'right') {
-    const transform = 'translate(0, -50%)';
-    return { top: rect.top + rect.height / 2, left: clampLeft(rect.left + rect.width + CARD_GAP, transform, vw), transform };
-  }
-  const transform = 'translate(-50%, 0)';
-  return { top: rect.top + rect.height + CARD_GAP, left: clampLeft(rect.left + rect.width / 2, transform, vw), transform };
-}
 
 function visibleTargets(selector: string): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(candidate => {
@@ -149,7 +118,7 @@ export default function BigTutorialOverlay() {
       }
   }, step?.onEnter && pathname === step.path ? 350 : null, `${step?.id}:${pathname}:${bigTutorialProgress.recommendedServerName}`);
 
-  // The spotlight follows its target: measured at once, then every 200 ms.
+  // The spotlight follows its target: measured at once, on every scroll and resize, and every 200 ms.
   const remeasure = useRef<(() => void) | undefined>(undefined);
   const spotlightActive = Boolean(step && pathname === step.path && target);
   useLayoutEffect(() => {
@@ -163,9 +132,12 @@ export default function BigTutorialOverlay() {
       }
       setRect(unionRect(elements));
     };
-    measure();
     remeasure.current = measure;
-    return () => { remeasure.current = undefined; };
+    const stopFollowing = followLayout(measure);
+    return () => {
+      stopFollowing();
+      remeasure.current = undefined;
+    };
   }, [pathname, step, target]);
   useInterval(() => remeasure.current?.(), spotlightActive ? 200 : null);
 
@@ -260,12 +232,12 @@ export default function BigTutorialOverlay() {
     step,
   ]);
 
+  // The measured spotlight only belongs to a step whose target is on this page.
+  const showSpotlight = spotlightActive && rect !== null;
+  const { cardRef, cardStyle } = useCardPlacement(showSpotlight ? rect : null, step?.placement);
+
   if (!isBigTutorialActive || !step) return null;
 
-  const onRightPage = pathname === step.path;
-  // The measured spotlight only belongs to a step whose target is on this page.
-  const showSpotlight = onRightPage && Boolean(target) && rect !== null;
-  const position = cardPosition(showSpotlight ? rect : null, step.placement);
   const hasBack = !!step.back;
   const waiting = !!step.waitFor;
   const runFailed = waiting && (failedRunStep === step.id || bigTutorialRunStatus === 'error');
@@ -295,13 +267,15 @@ export default function BigTutorialOverlay() {
       )}
 
       <Paper
+        ref={cardRef}
         elevation={10}
+        style={cardStyle}
         data-tutorial-app-connected={
           bigTutorialConnectedServer === bigTutorialProgress.recommendedServerName ? 'true' : undefined
         }
         sx={{
-        position: 'absolute', width: CARD_WIDTH, maxWidth: 'calc(100vw - 28px)', p: 2.5,
-        pointerEvents: 'auto', borderRadius: 3, ...position,
+        position: 'absolute', width: CARD_WIDTH, maxWidth: 'calc(100vw - 16px)', maxHeight: 'calc(100dvh - 16px)', overflowY: 'auto', p: 2.5,
+        pointerEvents: 'auto',
       }}>
         <IconButton aria-label={t('tour.big.continueLater')} size="small" onClick={pauseBigTutorial}
           sx={{ position: 'absolute', top: 6, right: 6 }}>

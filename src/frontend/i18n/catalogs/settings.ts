@@ -171,7 +171,7 @@ export const settingsMessageRows = {
   'settings.theme.aria': ['Colors', 'Colores', 'Farben', 'Couleurs', 'Colori', 'Cores', '颜色'],
   'settings.theme.light': ['Light', 'Claro', 'Hell', 'Clair', 'Chiaro', 'Claro', '浅色'],
   'settings.theme.dark': ['Dark', 'Oscuro', 'Dunkel', 'Sombre', 'Scuro', 'Escuro', '深色'],
-  'settings.theme.system': ['Same as my computer', 'Igual que mi computadora', 'Wie auf meinem Computer', 'Comme sur mon ordinateur', 'Come sul mio computer', 'Igual ao meu computador', '与我的电脑相同'],
+  'settings.theme.system': ['Same as my computer', 'Igual que mi ordenador', 'Wie auf meinem Computer', 'Comme sur mon ordinateur', 'Come sul mio computer', 'Igual ao meu computador', '与我的电脑相同'],
   'settings.theme.landscape': ['Landscape', 'Paisaje', 'Landschaft', 'Paysage', 'Paesaggio', 'Paisagem', '景观'],
   'settings.theme.landscapeDescription': ['Choose where the landscape appears around your work.', 'Elige dónde aparece el paisaje alrededor de tu trabajo.', 'Wähle, wo die Landschaft um deine Arbeit erscheint.', 'Choisissez où le paysage apparaît autour de votre travail.', 'Scegli dove appare il paesaggio intorno al tuo lavoro.', 'Escolha onde a paisagem aparece ao redor do seu trabalho.', '选择景观在工作区域周围出现的位置。'],
   'settings.theme.landscapeOff': ['Off', 'Desactivado', 'Aus', 'Désactivé', 'Disattivato', 'Desativado', '关闭'],

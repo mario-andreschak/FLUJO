@@ -1,8 +1,13 @@
 # Controls do not float over page content
 
-Fixed and sticky controls could cover text or other controls at small window
-sizes. Page actions now stay in the page layout. A fixed or sticky control must
-use a shared shell that reserves the space it needs.
+Controls fixed to the window covered text or other controls at small window
+sizes. Page actions now stay in the page. A message with Undo uses `UndoToast`,
+a side panel `Sheet` and a question `Question`; they are the only parts that
+stand above a page.
+
+The rule finds `position: 'fixed'` (also inside conditions and responsive
+values) and the components `Fab` and `SpeedDial`. It does not look at
+`sticky`: a sticky bar is fine when it keeps its own room in the page.
 
 Enforced by:
 - `flujo/no-floating-over-content`

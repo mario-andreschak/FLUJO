@@ -30,6 +30,7 @@ import platformSkipNeedsBaseline from './rules/platform-skip-needs-baseline.mjs'
 import realpathThroughHelper from './rules/realpath-through-helper.mjs';
 import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
+import uiTextFromCatalogs from './rules/ui-text-from-catalogs.mjs';
 import visuallyHiddenFromMui from './rules/visually-hidden-from-mui.mjs';
 
 export default {
@@ -65,6 +66,7 @@ export default {
     'realpath-through-helper': realpathThroughHelper,
     'route-request-required': routeRequestRequired,
     'single-tool-approval-gate': singleToolApprovalGate,
+    'ui-text-from-catalogs': uiTextFromCatalogs,
     'visually-hidden-from-mui': visuallyHiddenFromMui,
   },
 };

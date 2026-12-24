@@ -1,5 +1,5 @@
 const SHELL_FILE = /[\\/]src[\\/]frontend[\\/]components[\\/]ui[\\/](?:Question|Sheet)\.tsx$/;
-const SHELL_COMPONENTS = new Set(['Dialog', 'Drawer', 'Modal']);
+const SHELL_COMPONENTS = new Set(['Dialog', 'Drawer', 'Modal', 'SwipeableDrawer']);
 
 const importedName = (specifier) => specifier.imported?.name ?? specifier.imported?.value;
 
@@ -25,7 +25,7 @@ export default {
           }
           return;
         }
-        const match = /^@mui\/material\/(Dialog|Drawer|Modal)$/.exec(source);
+        const match = /^@mui\/material\/(Dialog|Drawer|Modal|SwipeableDrawer)$/.exec(source);
         if (match) context.report({ node, messageId: 'useShell' });
       },
       JSXOpeningElement(node) {

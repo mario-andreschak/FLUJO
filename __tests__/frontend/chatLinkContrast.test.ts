@@ -16,7 +16,7 @@
  * and the link renderer always underlines, so affordance no longer depends on
  * color alone (WCAG 1.4.1 "Use of Color").
  */
-import { createAppTheme, createLegacyAppTheme } from '@/frontend/utils/muiTheme';
+import { createAppTheme } from '@/frontend/utils/muiTheme';
 import {
   LINK_COLOR_VAR,
   markdownLinkVars,
@@ -57,12 +57,9 @@ function contrast(a: string, b: string): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-describe.each([
-  ['modern', createAppTheme],
-  ['legacy', createLegacyAppTheme],
-] as const)('%s theme — chat link contrast', (_style, factory) => {
+describe('chat link contrast', () => {
   describe.each(['light', 'dark'] as const)('%s mode', (mode) => {
-    const theme = factory(mode);
+    const theme = createAppTheme(mode);
     const link = surfaceLinkColor(theme);
 
     it('links on the assistant bubble (paper) meet WCAG AA (>= 4.5:1)', () => {
