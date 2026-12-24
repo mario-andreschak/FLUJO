@@ -22,6 +22,11 @@ export class RunRequests {
   }
 
   isNewest(request: RunRequest): boolean {
-    return this.newest.get(request.conversationId) === request.seq;
+    return this.newestSeq(request.conversationId) === request.seq;
+  }
+
+  /** The newest request of a conversation; a different value later means that a run was started in between. */
+  newestSeq(conversationId: string): number | undefined {
+    return this.newest.get(conversationId);
   }
 }
