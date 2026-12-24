@@ -21,6 +21,7 @@ import { formatMcpSkillModelContext } from '@/backend/services/mcp/skillModelCon
 import { registerPendingQuestion } from '@/backend/services/questionRegistry';
 import { parseMcpSkillUri, type McpSkillEntry } from '@/shared/types/mcp';
 import { TOOL_RESULT_BYTES_PER_TOKEN, toolResultContextWindow } from '@/shared/toolResultLimit';
+import { shortenToFit } from '@/shared/utils/shortenToFit';
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import type { MCPNodeReference, ToolDefinition } from '../types';
 
@@ -102,18 +103,8 @@ function catalogLines(catalog: readonly McpSkillCatalogEntry[], contextWindow?: 
   let left = contextBytes(contextWindow) / CATALOG_WINDOW_DIVISOR;
   const named = catalog.filter((entry) => (left -= Buffer.byteLength(skillName(entry)) + ': …\n'.length) >= 0);
   if (named.length < catalog.length) left = 0;
-  let longest = 0;
-  const lengths = named.map((entry) => entry.description.length).sort((a, b) => a - b);
-  for (const [index, length] of lengths.entries()) {
-    longest = Math.min(length, Math.floor(left / (lengths.length - index)));
-    if (longest < length) break;
-    left -= length;
-  }
-  const lines = named.map((entry) => {
-    const { description } = entry;
-    const shown = description.length > longest ? longest > 0 ? `${description.slice(0, longest)}…` : '' : description;
-    return shown ? `${skillName(entry)}: ${shown}` : skillName(entry);
-  });
+  const descriptions = shortenToFit(named.map((entry) => entry.description), left);
+  const lines = named.map((entry, index) => descriptions[index] ? `${skillName(entry)}: ${descriptions[index]}` : skillName(entry));
   return { lines: lines.join('\n'), unnamed: catalog.length - named.length };
 }
 

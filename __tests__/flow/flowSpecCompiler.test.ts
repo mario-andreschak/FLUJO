@@ -1089,25 +1089,19 @@ describe('compileFlowSpec — nested subflows (bundle)', () => {
     expect(result.flows).toHaveLength(1); // only the root
   });
 
-  it('rejects a bundle exceeding maxFlows', () => {
+  it('compiles every flow of a bundle, however many and however deep', () => {
+    const lanes = Array.from({ length: 30 }, (_, index) => ({ key: `lane${index}`, type: 'subflow' as const, subflowSpec: leafSpec() }));
     const siblings: FlowSpec = {
-      nodes: [
-        { key: 's', type: 'start' },
-        { key: 'a', type: 'subflow', subflowSpec: leafSpec() },
-        { key: 'b', type: 'subflow', subflowSpec: leafSpec() },
-        { key: 'c', type: 'subflow', subflowSpec: leafSpec() },
-        { key: 'f', type: 'finish' },
-      ],
-      edges: [
-        { from: 's', to: 'a' },
-        { from: 'a', to: 'b' },
-        { from: 'b', to: 'c' },
-        { from: 'c', to: 'f' },
-      ],
+      nodes: [{ key: 's', type: 'start' }, ...lanes, { key: 'f', type: 'finish' }],
+      edges: [...lanes, { key: 'f' }].map((node, index) => ({ from: index ? lanes[index - 1].key : 's', to: node.key })),
     };
-    const result = compileFlowSpec(siblings, context, { maxDepth: 3, maxFlows: 3 });
-    expect(result.issues).toContainEqual(expect.objectContaining({ code: 'subflow-too-many', severity: 'error' }));
-    expect(result.flows.length).toBeLessThanOrEqual(3);
+    const nested = Array.from({ length: 6 }).reduce<FlowSpec>((child) => ({
+      nodes: [{ key: 's', type: 'start' }, { key: 'sub', type: 'subflow', subflowSpec: child }, { key: 'f', type: 'finish' }],
+      edges: [{ from: 's', to: 'sub' }, { from: 'sub', to: 'f' }],
+    }), siblings);
+    const result = compileFlowSpec(nested, context);
+    expect(result.errorCount).toBe(0);
+    expect(result.flows).toHaveLength(6 + 1 + 30);
   });
 
   it('precedence flow > subflowSpec: uses the existing flow, warns, and skips the inline child', () => {
@@ -1287,15 +1281,12 @@ describe('compileFlowSpec — parallel fan-out (1a)', () => {
     expect(laneIds.sort()).toEqual(childIds.sort());
   });
 
-  it('inline parallel lanes honour the maxFlows cap', () => {
-    const spec = subflowWrap({
-      parallelSubflowSpecs: [leafSpec(), leafSpec(), leafSpec()],
-    });
-    // root(1) + 2 children == cap 3; the third lane cannot be compiled.
-    const result = compileFlowSpec(spec, parallelContext, { maxDepth: 2, maxFlows: 3 });
-    expect(result.issues).toContainEqual(expect.objectContaining({ code: 'subflow-too-many', severity: 'error' }));
+  it('keeps every inline parallel lane', () => {
+    const spec = subflowWrap({ parallelSubflowSpecs: Array.from({ length: 20 }, () => leafSpec()) });
+    const result = compileFlowSpec(spec, parallelContext, { maxDepth: 2 });
+    expect(result.errorCount).toBe(0);
     const gate = result.flow!.nodes.find((n) => n.type === 'subflow')!;
-    expect((gate.data.properties!.parallelSubflowIds as string[]).length).toBe(2);
+    expect(gate.data.properties!.parallelSubflowIds).toHaveLength(20);
   });
 
   it('clamps concurrencyLimit to >= 1 and warns on a non-number', () => {
@@ -1474,10 +1465,10 @@ describe('compileFlowSpec — process maxTurns / prompt flags / allowedTools (1b
   const proc = (flow: NonNullable<ReturnType<typeof compileFlowSpec>['flow']>) =>
     flow.nodes.find((n) => n.type === 'process')!;
 
-  it('maps and clamps maxTurns', () => {
+  it('maps maxTurns, at least 1 and as many as asked for', () => {
     expect(proc(compileFlowSpec(procWrap({ maxTurns: 20 }), context).flow!).data.properties!.maxTurns).toBe(20);
     expect(proc(compileFlowSpec(procWrap({ maxTurns: 0 }), context).flow!).data.properties!.maxTurns).toBe(1);
-    expect(proc(compileFlowSpec(procWrap({ maxTurns: 999999 }), context).flow!).data.properties!.maxTurns).toBe(1000);
+    expect(proc(compileFlowSpec(procWrap({ maxTurns: 999999 }), context).flow!).data.properties!.maxTurns).toBe(999999);
   });
 
   it('preserves an explicit 255 (the new system default) without clamping (#399)', () => {

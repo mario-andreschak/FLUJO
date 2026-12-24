@@ -6,7 +6,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import {
   AGENT_CAPACITY_FIELDS,
-  AGENT_CAPACITY_RANGES,
+  LEAST_AGENT_CAPACITY,
   type AgentCapacityField,
   type AgentCapacityPatch,
   type AgentCapacitySettings as SavedCapacity,
@@ -41,13 +41,12 @@ function fieldsFrom(saved: SavedCapacity): Record<AgentCapacityField, string> {
   return Object.fromEntries(AGENT_CAPACITY_FIELDS.map((field) => [field, saved[field] === undefined ? '' : String(saved[field])])) as Record<AgentCapacityField, string>;
 }
 
-function parsed(field: AgentCapacityField, text: string): number | null | 'invalid' {
+function parsed(text: string): number | null | 'invalid' {
   const trimmed = text.trim();
   if (!trimmed) return null;
   if (!/^\d+$/.test(trimmed)) return 'invalid';
   const value = Number(trimmed);
-  const range = AGENT_CAPACITY_RANGES[field];
-  return Number.isSafeInteger(value) && value >= range.min && value <= range.max ? value : 'invalid';
+  return Number.isSafeInteger(value) && value >= LEAST_AGENT_CAPACITY ? value : 'invalid';
 }
 
 /**
@@ -83,7 +82,7 @@ export default function AgentCapacitySettings() {
   if (status === 'loading') return <CircularProgress size={18} aria-label={t('settings.agentCapacity.loading')} />;
   if (!view || !fields) return <Alert severity="error">{t('settings.agentCapacity.loadFailed')}</Alert>;
 
-  const values = AGENT_CAPACITY_FIELDS.map((field) => [field, parsed(field, fields[field])] as const);
+  const values = AGENT_CAPACITY_FIELDS.map((field) => [field, parsed(fields[field])] as const);
   const invalid = values.some(([, value]) => value === 'invalid');
   const changed = values.some(([field, value]) => value !== 'invalid' && (value ?? undefined) !== view.saved[field])
     || size !== (view.saved.workflowSize ?? 'medium');
@@ -112,8 +111,7 @@ export default function AgentCapacitySettings() {
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>{t('settings.agentCapacity.intro')}</Typography>
       <Stack spacing={2} sx={{ maxWidth: 420 }}>
         {AGENT_CAPACITY_FIELDS.map((field) => {
-          const value = parsed(field, fields[field]);
-          const range = AGENT_CAPACITY_RANGES[field];
+          const value = parsed(fields[field]);
           return (
             <TextField
               key={field}
@@ -123,7 +121,7 @@ export default function AgentCapacitySettings() {
               onChange={(event) => { setFields({ ...fields, [field]: event.target.value }); if (status !== 'saving') setStatus('idle'); }}
               placeholder={t('settings.agentCapacity.automatic', { value: formatNumber(view.automatic[field]) })}
               helperText={value === 'invalid'
-                ? t('settings.agentCapacity.invalid', { min: formatNumber(range.min), max: formatNumber(range.max) })
+                ? t('settings.agentCapacity.invalid')
                 : t('settings.agentCapacity.automatic', { value: formatNumber(view.automatic[field]) })}
               error={value === 'invalid'}
               slotProps={{ htmlInput: { inputMode: 'numeric' } }}

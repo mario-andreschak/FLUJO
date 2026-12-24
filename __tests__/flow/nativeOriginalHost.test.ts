@@ -295,7 +295,7 @@ beforeEach(async () => {
       await beforePrompt?.();
       observedPrompt = (await prompt[Symbol.asyncIterator]().next()).value;
       phase('prompt received');
-      expect((await ledger()).reservations[0].state).toBe('registered');
+      expect((await ledger()).reservations.at(-1).state).toBe('registered');
       expect(child.exitCode).toBeNull();
       promptCount++;
       await afterPrompt?.();

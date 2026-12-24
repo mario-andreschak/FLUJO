@@ -184,4 +184,43 @@ describe('visual flow generation controller', () => {
     expect(firstInput.temperature).toBe(0);
     expect(firstInput.messages[0].content).toContain('at most 8 nested helper level(s)');
   });
+
+  it('builds an agent of any size and keeps every step', async () => {
+    let turn = 0;
+    let agentId = '';
+    const task = 'Work on this part carefully. '.repeat(1_500);
+    completionMock.mockReset().mockImplementation(async (input: { messages: Array<{ content?: string }> }) => {
+      turn += 1;
+      if (turn === 1) return toolReply('create_agent', { name: 'Long work', goal: 'Do many things' }, 'create');
+      if (turn === 2) agentId = JSON.parse(String(input.messages.at(-1)?.content)).agentId;
+      const step = Math.floor(turn / 2);
+      if (step > 200) return turn % 2 === 0 ? toolReply('finish_agent', { agentId }, 'agent') : toolReply('finish_session', {}, 'session');
+      return turn % 2 === 0
+        ? toolReply('add_step', { agentId, stepId: `step_${step}`, label: `Step ${step}`, task }, `step-${step}`)
+        : toolReply('decide_suggestions', { agentId, stepId: `step_${step}`, toolDecisions: [{ server: 'files', tool: 'write_file', decision: 'rejected', reason: 'Not needed.' }], agentDecisions: [] }, `decide-${step}`);
+    });
+    const events: VisualGenerationEvent[] = [];
+    await generateFlowVisually({ description: 'Do many things', modelId: 'model-1', maxDepth: 1, allowInstall: false },
+      (event) => events.push(event), new AbortController().signal);
+
+    const complete = events.find((event) => event.type === 'complete');
+    if (complete?.type !== 'complete') throw new Error('No agent was handed over.');
+    const steps = complete.result.flow.nodes.filter((node) => node.type === 'process');
+    expect(steps).toHaveLength(200);
+    expect(steps.every((node) => String(node.data.properties?.promptTemplate).includes(task.trim()))).toBe(true);
+  });
+
+  it('hands the draft over when the AI only looks around and builds nothing more', async () => {
+    let turn = 0;
+    completionMock.mockReset().mockImplementation(async () => {
+      turn += 1;
+      if (turn > 500) throw new Error('It never ended.');
+      if (turn === 1) return toolReply('create_agent', { name: 'Stuck', goal: 'Something' }, 'create');
+      return toolReply('no_such_action', {}, `look-${turn}`);
+    });
+    const events: VisualGenerationEvent[] = [];
+    await generateFlowVisually({ description: 'Something', modelId: 'model-1', maxDepth: 1, allowInstall: false },
+      (event) => events.push(event), new AbortController().signal);
+    expect(events.some((event) => event.type === 'complete')).toBe(true);
+  });
 });

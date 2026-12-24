@@ -21,8 +21,8 @@ fixed. Only tests can change them (the environment variables below).
 
 | Suffix | Default | Resource |
 | --- | ---: | --- |
-| `MAX_PROCESS_RUNS` | 4 per GB of memory, from 64 to 1,024 (Settings) | Admitted setup, waiting and executing calls, all workspaces |
-| `MAX_WORKSPACE_RUNS` | half of the above, from 32 to 512 (Settings) | The same calls in one workspace |
+| `MAX_PROCESS_RUNS` | 4 per GB of memory, at least 64 (Settings) | Admitted setup, waiting and executing calls, all workspaces |
+| `MAX_WORKSPACE_RUNS` | half of the above, at least 32 (Settings) | The same calls in one workspace |
 | `MAX_CONVERSATION_RUNS` | 4 | The same calls for one workspace/conversation |
 | `MAX_PROCESS_BYTES` | 512 MiB | Combined conservative input reservations |
 | `MAX_WORKSPACE_BYTES` | 256 MiB | Reservations in one workspace |

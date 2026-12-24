@@ -40,7 +40,6 @@ const FALLBACK_CONTEXT_TOKENS = 128 * 1024;
 export const CATALOG_BUDGET_CHARS = 8_000;
 const SUMMARY_MAX_CHARS = 100;
 export const DEFAULT_SEARCH_LIMIT = 5;
-export const MAX_SEARCH_LIMIT = 20;
 
 /** Rough token count of tools as the model receives them (name, description, schema). */
 export function toolDefinitionTokens(tools: readonly ToolDefinition[]): number {
@@ -143,8 +142,12 @@ export function buildSearchToolsTool(
         limit: {
           type: 'integer',
           minimum: 1,
-          maximum: MAX_SEARCH_LIMIT,
-          description: `How many tools to return at most (default ${DEFAULT_SEARCH_LIMIT}).`,
+          description: `How many tools to return (default ${DEFAULT_SEARCH_LIMIT}; every tool you name in \`names\`).`,
+        },
+        offset: {
+          type: 'integer',
+          minimum: 0,
+          description: 'How many matches to skip, to see the next ones of the same search.',
         },
       },
     },
@@ -214,25 +217,24 @@ export interface ToolSearchRequest {
   query?: string;
   names?: readonly string[];
   limit?: number;
+  offset?: number;
 }
 
 export function normalizeToolSearchRequest(args: Record<string, unknown>): ToolSearchRequest {
   const query = typeof args.query === 'string' ? args.query : undefined;
   const names = Array.isArray(args.names) ? args.names.filter((name): name is string => typeof name === 'string') : undefined;
-  const rawLimit = typeof args.limit === 'number' && Number.isFinite(args.limit) ? Math.floor(args.limit) : undefined;
-  const limit = rawLimit === undefined ? undefined : Math.min(MAX_SEARCH_LIMIT, Math.max(1, rawLimit));
-  return { query, names, limit };
+  const whole = (value: unknown, least: number) => typeof value === 'number' && Number.isFinite(value) ? Math.max(least, Math.floor(value)) : undefined;
+  return { query, names, limit: whole(args.limit, 1), offset: whole(args.offset, 0) };
 }
 
 /**
  * Exact names first, then the best keyword matches. A word in the tool's
- * name counts most, then its server, then its description.
+ * name counts most, then its server, then its description. `total` counts every match.
  */
 export function searchDeferredTools(
   tools: readonly ToolDefinition[],
   request: ToolSearchRequest,
-): ToolDefinition[] {
-  const limit = request.limit ?? DEFAULT_SEARCH_LIMIT;
+): { tools: ToolDefinition[]; total: number } {
   const picked: ToolDefinition[] = [];
   const seen = new Set<string>();
   const add = (tool: ToolDefinition) => {
@@ -246,6 +248,7 @@ export function searchDeferredTools(
       ?? tools.find((tool) => (tool.originalName ?? '').toLowerCase() === lower);
     if (exact) add(exact);
   }
+  const named = picked.length;
   const queryWords = [...new Set(words(request.query ?? ''))];
   if (queryWords.length > 0) {
     const phrase = queryWords.join(' ');
@@ -266,5 +269,6 @@ export function searchDeferredTools(
     scored.sort((a, b) => b.score - a.score || byName(a.tool, b.tool));
     for (const entry of scored) add(entry.tool);
   }
-  return picked.slice(0, limit);
+  const from = request.offset ?? 0;
+  return { tools: picked.slice(from, from + (request.limit ?? Math.max(DEFAULT_SEARCH_LIMIT, named))), total: picked.length };
 }
