@@ -1,7 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { hash } = require('./profile.cjs');
-const ARCHIVE_REFUSALS = new Set(['MODEL_TURN_ARCHIVE_MEMORY_LIMIT']);
 const TERMINAL_MARKER = 'deterministic_terminal_400';
 const TERMINAL_CODE = 'qualification_terminal_400';
 const RETRY_MARKER = 'deterministic_retry';
@@ -10,8 +9,6 @@ const completionMarker = (model, batch) => 'completed ' + model + ' batch ' + ba
 function assertSettledDiagnostics(d) {
   for (const [group, fields] of Object.entries({
     flow: ['activeRuns', 'reservedBytes', 'activeWorkspaces', 'workspaceActiveRuns', 'workspaceReservedBytes', 'workspaceConversations'],
-    archive: ['bytes', 'writers', 'waiting'],
-    archiveRead: ['activeReads', 'waitingReads', 'reservedJsonAllocationBytes'],
     cache: ['inFlightLoads'],
     publication: ['owners', 'writers', 'allocationBytes', 'retainedBytes', 'queuedWriters', 'chains', 'fences',
       'receipts', 'quarantinedWriterSlots', 'openBatches'],
@@ -43,15 +40,7 @@ function assertChildOutcome(index, lane, state, provider, dispatchCount) {
     assert.equal(lane.outputText, 'previously completed fixture lane');
     return { model, kind: 'saved-completed-fixture', physicalRequests: 0 };
   }
-  if (count === 0) {
-    assert(index >= 5 && index <= 7, 'Required child outcome cannot be replaced by an archive refusal');
-    const code = state.lastResponse?.errorDetails?.code;
-    assert.equal(state.status, 'error'); assert.equal(lane.status, 'error'); assert.equal(dispatchCount, 0);
-    assert(ARCHIVE_REFUSALS.has(code), 'Missing child dispatch was not a typed pre-SDK archive refusal');
-    assert.equal(typeof lane.error, 'string'); assert(lane.error.length > 0);
-    return { model, kind: 'pre-sdk-archive-refusal', code, physicalRequests: 0 };
-  }
-  assert.equal(dispatchCount, 1, 'Each admitted child needs one logical SDK archive dispatch');
+  assert.equal(dispatchCount, 1, 'Each child needs one logical SDK archive dispatch');
   if (index === 3) {
     assert.equal(count, 1); assert.deepEqual(outcome, { success: 0, retry429: 0, permanent400: 1,
       terminalMarker: TERMINAL_MARKER, retryMarker: '', completionMarker: '' });
@@ -97,5 +86,5 @@ function foldIdentity(state, expected) {
     messagesSha256: hash(JSON.stringify(messages)), effectsSha256: hash(JSON.stringify({ variables: state.variables,
       lastResponse: state.lastResponse, captureKvReceipt: invocation.captureKvReceipt })) };
 }
-module.exports = { assertSettledDiagnostics, assertChildOutcome, foldIdentity, ARCHIVE_REFUSALS,
+module.exports = { assertSettledDiagnostics, assertChildOutcome, foldIdentity,
   TERMINAL_MARKER, TERMINAL_CODE, RETRY_MARKER, completionMarker };

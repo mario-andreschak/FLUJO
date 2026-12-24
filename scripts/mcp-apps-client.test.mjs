@@ -3,13 +3,13 @@ import test from 'node:test';
 import { App } from '@modelcontextprotocol/ext-apps';
 import { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge';
 import { InMemoryTransport } from '@modelcontextprotocol/client';
-import { makeMcpAppClient } from '../src/frontend/components/Chat/mcpAppClient.ts';
+import { routeMcpAppRequests } from '../src/frontend/components/Chat/mcpAppClient.ts';
 
 async function connect(t, backend, onAccessRevoked = () => {}, onToolResult) {
-  const client = makeMcpAppClient('owned-server', 'run:host-owner', onAccessRevoked, backend);
-  const bridge = new AppBridge(client, { name: 'FLUJO regression host', version: '1.0.0' }, {
+  const bridge = new AppBridge(null, { name: 'FLUJO regression host', version: '1.0.0' }, {
     serverTools: {}, serverResources: {},
   });
+  routeMcpAppRequests(bridge, 'owned-server', 'run:host-owner', onAccessRevoked, backend);
   const app = new App({ name: 'Regression View', version: '1.0.0' }, {}, { autoResize: false });
   if (onToolResult) app.ontoolresult = onToolResult;
   const [hostTransport, appTransport] = InMemoryTransport.createLinkedPair();
@@ -19,7 +19,7 @@ async function connect(t, backend, onAccessRevoked = () => {}, onToolResult) {
   return { app, bridge };
 }
 
-test('real SDK2 AppBridge forwards tools and resources through the host-bound client', async t => {
+test('real SDK2 AppBridge forwards tools and resources through the host-bound routes', async t => {
   const calls = [];
   const reads = [];
   const { app } = await connect(t, {

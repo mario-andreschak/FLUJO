@@ -1,12 +1,24 @@
+const mockUnpacked = jest.fn();
+jest.mock('node:zlib', () => {
+  const zlib = jest.requireActual<typeof import('node:zlib')>('node:zlib');
+  return { ...zlib, zstdDecompress: (bytes: Buffer, done: (error: Error | null, text: Buffer) => void) => {
+    mockUnpacked();
+    zlib.zstdDecompress(bytes, done);
+  } };
+});
+
+import { execFileSync } from 'child_process';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 import { z } from 'zod';
-import { gzipSync, gunzipSync } from 'zlib';
-import { MODEL_TURN_OUTCOME_MAX_BYTES } from '@/shared/types/modelTurn';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { freezeFinishedMessage } from '@/backend/execution/flow/conversationMessages';
 import { withWorkspaceRecoveryCapture, workspaceMutationStatus } from '@/backend/services/workspace/workspaceMutationGate';
+import { frameAt, type Frame } from '@/backend/execution/flow/modelTurnFrames';
 import { getCurrentWorkspace, normalizeWorkspaceName } from '@/utils/workspace';
 import { waitUntil } from '../helpers/waitFor';
+import { formerRequest, withPlainMedia, writeFormerTurn } from './fixtures/formerModelTurnArchive';
 import {
   _setModelTurnArchiveDirForTests,
   archiveModelDispatch,
@@ -16,6 +28,24 @@ import {
   readModelTurnSnapshot,
   updateModelDispatchOutcome,
 } from '@/backend/execution/flow/modelTurnArchive';
+
+const readText = async (conversationId: string, dispatchId: string) =>
+  new Response(await readModelTurnSnapshotResponse(conversationId, dispatchId)).text();
+
+const words = ['river', 'lamp', 'quiet', 'seven', 'paper', 'cloud', 'engine', 'north', 'glass', 'winter', 'signal', 'bread'];
+/** Text that differs from message to message and compresses like text that people write. */
+function wordsOf(seed: number, length: number): string {
+  let text = '', state = seed * 2_654_435_761 >>> 0;
+  while (text.length < length) {
+    state = Math.imul(state ^ state >>> 15, 2_246_822_519) + 1 >>> 0;
+    text += `${words[state % words.length]}${state % 977} `;
+  }
+  return text.slice(0, length);
+}
+const message = (index: number, length = 200): FlujoChatMessage => freezeFinishedMessage({
+  id: `message-${index}`, role: index % 2 ? 'assistant' : 'user', content: wordsOf(index + 1, length), timestamp: index,
+} as FlujoChatMessage);
+const wireOf = (messages: readonly FlujoChatMessage[]) => messages.map(({ role, content }) => ({ role, content })) as never;
 
 describe('modelTurnArchive', () => {
   let tempDir: string;
@@ -32,118 +62,207 @@ describe('modelTurnArchive', () => {
     await fs.rm(tempDir, { recursive: true, force: true });
   });
 
-  const input = (conversationId = 'large_context', attempt = 1) => ({
+  const requestOf = (messages: readonly FlujoChatMessage[], conversationId = 'chat') => ({
     conversationId, nodeId: 'model_node', modelId: 'model_test', modelName: 'Test model',
-    adapter: 'openai', operation: 'create', attempt,
-    canonicalMessages: [{ id: 'user_large', role: 'user' as const, timestamp: 1, content: 'history'.repeat(800_000) }],
-    genericWire: [{ role: 'user' as const, content: 'wire'.repeat(500_000) }],
-    sdkRequest: { image: `data:image/png;base64,${Buffer.alloc(1024 * 1024, 7).toString('base64')}` },
+    adapter: 'openai', operation: 'create', attempt: 1,
+    canonicalMessages: messages, genericWire: wireOf(messages), sdkRequest: { model: 'test', messages: wireOf(messages) },
+  });
+  const bytesOf = async (conversationId = 'chat') => {
+    let size = 0;
+    for (const file of await fs.readdir(path.join(tempDir, conversationId), { withFileTypes: true })) {
+      if (file.isFile()) size += (await fs.stat(path.join(tempDir, conversationId, file.name))).size;
+    }
+    return size;
+  };
+  /** As after a restart: what is known comes from the files alone. */
+  const forgetAll = () => { (globalThis as { __flujoModelTurnsV1?: Map<string, unknown> }).__flujoModelTurnsV1!.clear(); };
+
+  it('writes only what is new while a chat grows to 100,000 messages in 1,000 answers', async () => {
+    const answers = 1_000, messagesAnAnswer = 100, window = 200;
+    const messages: FlujoChatMessage[] = [], sizes: number[] = [];
+    let first = '', last = '';
+    for (let answer = 0; answer < answers; answer++) {
+      for (let count = 0; count < messagesAnAnswer; count++) messages.push(message(messages.length));
+      const wire = wireOf(messages.slice(-window));
+      const { id } = await archiveModelDispatch({ ...requestOf(messages), genericWire: wire, sdkRequest: { model: 'test', messages: wire } });
+      first ||= id;
+      last = id;
+      sizes.push(await bytesOf());
+    }
+    const grownIn = (from: number, to: number) => sizes[to - 1] - sizes[from];
+    expect(grownIn(900, 1_000) / grownIn(100, 200)).toBeLessThan(1.5);
+    // Every message is kept as it is in the chat and as it was sent, and both together fit into what the messages are.
+    expect(sizes.at(-1)!).toBeLessThan(JSON.stringify(messages).length);
+    expect((await readModelTurnSnapshot('chat', last))!.canonicalMessages).toEqual(messages);
+    expect((await readModelTurnSnapshot('chat', first))!.canonicalMessages).toEqual(messages.slice(0, messagesAnAnswer));
+  }, 300_000);
+
+  it('reads what a request was, to the byte, as the former way kept it', async () => {
+    const circular: Record<string, unknown> = { name: 'around' };
+    circular.self = circular;
+    const picture = `data:image/png;base64,${Buffer.from('a picture').toString('base64')}`;
+    const localImage = path.join(tempDir, 'local picture.webp');
+    await fs.writeFile(localImage, 'a local picture');
+    const input = {
+      ...requestOf([message(0), message(1, 9_000), { id: 'open', role: 'user', timestamp: 3, content: [{ type: 'image_url', image_url: { url: picture } }] } as FlujoChatMessage, message(2, 90_000)]),
+      genericWire: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: picture } }, { type: 'text', text: '\ud83d\ude80 \u2028 \ud800 "quoted" \\ \u0000' }] }] as never,
+      sdkRequest: {
+        circular, when: new Date(0), nothing: null, missing: undefined, list: [undefined, , BigInt(1), Symbol('s'), NaN, () => 1], call: () => 1,
+        apiKey: 'secret', env: { PATH: 'x' }, signal: new AbortController().signal, schema: z.object({ query: z.string() }),
+        link: 'https://user:word@example.test/a?token=1&keep=2', input: [{ type: 'local_image', path: localImage }, { type: 'local_image', path: `${localImage}.gone` }],
+        file: { type: 'base64', data: Buffer.from('a file').toString('base64'), filename: 'notes.pdf' }, sound: { type: 'input_audio', data: '', format: 'wav' },
+        2: 'a number as a name', 1: 'comes first', '': 'no name', empty: [], none: {},
+      },
+      modelInput: { systemMessage: null, wireMessages: [], inputMode: 'full-history' as const, counts: { threaded: 4, sent: 4, folded: 0, scopedOut: 0, handoffStripped: 0 },
+        provenance: Array.from({ length: 2_000 }, (_, index) => ({ id: `message-${index}`, role: 'user', status: 'sent' as const, preview: 'https://example.test/?token=1' })) },
+    };
+    const { request } = await formerRequest(input);
+    const entry = await archiveModelDispatch(input);
+    forgetAll();
+    expect(withPlainMedia(await readText('chat', entry.id)))
+      .toBe(withPlainMedia(JSON.stringify({ version: 3, entry, ...request })));
   });
 
-  it('keeps each large-context/media dispatch immutable across retry outcomes without reading transcripts', async () => {
-    const request = input();
-    const entries = [];
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      const entry = await archiveModelDispatch({ ...request, attempt });
-      const file = path.join(tempDir, request.conversationId, `${entry.id}.v2.json.gz`);
-      const before = await fs.readFile(file);
-      const reads = jest.spyOn(fs, 'readFile');
-      const outcome = attempt === 3 ? 'completed' : 'error';
-      await updateModelDispatchOutcome(request.conversationId, entry.id, outcome);
-      expect(reads.mock.calls.filter(([name]) => String(name).endsWith('.json.gz'))).toEqual([]);
-      reads.mockRestore();
-      expect(await fs.readFile(file)).toEqual(before);
-      const record = await fs.readFile(path.join(tempDir, request.conversationId, `${entry.id}.outcome.json`));
-      expect(record.length).toBeLessThanOrEqual(MODEL_TURN_OUTCOME_MAX_BYTES);
-      const snapshot = (await readModelTurnSnapshot(request.conversationId, entry.id))!;
-      expect(snapshot.entry).toMatchObject({ id: entry.id, attempt, outcome, archiveVersion: 2 });
-      expect(snapshot.canonicalMessages).toEqual(request.canonicalMessages);
-      expect(snapshot.genericWire).toEqual(request.genericWire);
-      expect((await readModelTurnMedia(request.conversationId, entry.id, snapshot.media[0].id))?.bytes)
-        .toEqual(Buffer.alloc(1024 * 1024, 7));
-      expect(JSON.parse(gunzipSync(before).toString()).entry.outcome).toBe('running');
-      entries.push(entry.id);
+  it('keeps every request when a power cut ends a write anywhere', async () => {
+    const messages = [message(0), message(1, 3_000)];
+    const { id: before } = await archiveModelDispatch(requestOf(messages));
+    await updateModelDispatchOutcome('chat', before, 'completed');
+    const log = path.join(tempDir, 'chat', 'turns.log'), whole = await fs.readFile(log);
+    const expected = await readText('chat', before);
+    await archiveModelDispatch(requestOf([...messages, message(2, 500)]));
+    const longer = await fs.readFile(log);
+    for (let end = whole.length; end < longer.length; end += 7) {
+      for (const rest of [Buffer.alloc(0), Buffer.alloc(longer.length - end)]) {
+        await fs.writeFile(log, Buffer.concat([longer.subarray(0, end), rest]));
+        forgetAll();
+        expect(await readText('chat', before)).toBe(expected);
+        const { id } = await archiveModelDispatch(requestOf([...messages, message(3, 700)]));
+        forgetAll();
+        expect((await readModelTurnSnapshot('chat', id))!.canonicalMessages).toEqual([...messages, message(3, 700)]);
+        expect(await readText('chat', before)).toBe(expected);
+      }
     }
-    expect(new Set(entries).size).toBe(3);
-    expect(request.canonicalMessages[0].content).toBe('history'.repeat(800_000));
   }, 60_000);
 
-  it('preserves running state after a failed atomic outcome write and removes its temporary file', async () => {
-    const entry = await archiveModelDispatch({ ...input('failed_outcome'), canonicalMessages: [], genericWire: [], sdkRequest: {} });
-    const originalRename = fs.rename.bind(fs);
-    const outcomeFile = path.join(tempDir, 'failed_outcome', `${entry.id}.outcome.json`);
-    const rename = jest.spyOn(fs, 'rename').mockImplementation(async (source, destination) => {
-      if (String(destination) === outcomeFile) throw new Error('disk unavailable');
-      return originalRename(source, destination);
+  it('keeps what came after a write that a power cut ended, and what is said again', async () => {
+    const said = [message(0), message(1, 3_000)], log = path.join(tempDir, 'chat', 'turns.log');
+    await archiveModelDispatch(requestOf([message(9)]));
+    const { size } = await fs.stat(log);
+    await archiveModelDispatch(requestOf(said));
+    const bytes = await fs.readFile(log);
+    bytes.fill(0, (frameAt(bytes, size) as Frame).textsAt);
+    await fs.writeFile(log, bytes);
+    forgetAll();
+    const { id: next } = await archiveModelDispatch(requestOf([message(2)]));
+    forgetAll();
+    const { id: again } = await archiveModelDispatch(requestOf(said));
+    forgetAll();
+    expect((await readModelTurnSnapshot('chat', next))!.canonicalMessages).toEqual([message(2)]);
+    expect((await readModelTurnSnapshot('chat', again))!.canonicalMessages).toEqual(said);
+  });
+
+  it('knows what a chat holds without unpacking all of its texts', async () => {
+    const messages: FlujoChatMessage[] = [];
+    for (let answer = 0; answer < 60; answer++) {
+      messages.push(message(answer, 3_000));
+      await archiveModelDispatch(requestOf(messages));
+    }
+    forgetAll();
+    mockUnpacked.mockClear();
+    await archiveModelDispatch(requestOf([...messages, message(60)]));
+    expect(mockUnpacked.mock.calls.length).toBeLessThan(3);
+  });
+
+  it('goes on after another process wrote into the same chat', async () => {
+    const state = globalThis as { __flujoModelTurnsV1?: Map<string, unknown> };
+    const { id: first } = await archiveModelDispatch(requestOf([message(0)]));
+    const own = new Map(state.__flujoModelTurnsV1);
+    forgetAll();
+    const { id: second } = await archiveModelDispatch(requestOf([message(0), message(1)]));
+    forgetAll();
+    for (const [directory, known] of own) state.__flujoModelTurnsV1!.set(directory, known);
+    const { id: third } = await archiveModelDispatch(requestOf([message(0), message(1), message(2)]));
+    for (const [index, id] of [first, second, third].entries()) {
+      expect((await readModelTurnSnapshot('chat', id))!.canonicalMessages).toHaveLength(index + 1);
+    }
+  });
+
+  it('archives and streams a request of any size', async () => {
+    const huge = { id: 'huge', role: 'user', timestamp: 1, content: wordsOf(7, 1024).repeat(80 * 1024) } as FlujoChatMessage;
+    const { id } = await archiveModelDispatch({ ...requestOf([huge]), genericWire: [], sdkRequest: {} });
+    let bytes = 0, longest = 0;
+    for await (const part of (await readModelTurnSnapshotResponse('chat', id))!) {
+      bytes += part.length;
+      longest = Math.max(longest, part.length);
+    }
+    expect(bytes).toBeGreaterThan(80 * 1024 * 1024);
+    expect(longest).toBeLessThan(1024 * 1024);
+    expect(await bytesOf()).toBeLessThan(1024 * 1024);
+  }, 60_000);
+
+  it('stops reading, and lets go of the files, when nobody wants the answer any more', async () => {
+    const { id } = await archiveModelDispatch(requestOf(Array.from({ length: 2_000 }, (_, index) => message(index, 1_500))));
+    const opened: Array<{ closed: boolean }> = [], open = fs.open.bind(fs);
+    jest.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
+      const handle = await open(...args), file = { closed: false }, close = handle.close.bind(handle);
+      opened.push(file);
+      handle.close = async () => { await close(); file.closed = true; };
+      return handle;
     });
-    await expect(updateModelDispatchOutcome('failed_outcome', entry.id, 'cancelled')).rejects.toThrow('disk unavailable');
-    rename.mockRestore();
-    expect((await readModelTurnSnapshot('failed_outcome', entry.id))?.entry.outcome).toBe('running');
-    expect(await fs.readdir(path.join(tempDir, 'failed_outcome'))).toEqual([`${entry.id}.v2.json.gz`]);
-    await updateModelDispatchOutcome('failed_outcome', entry.id, 'cancelled');
-    expect((await readModelTurnSnapshot('failed_outcome', entry.id))?.entry.outcome).toBe('cancelled');
+    const abort = new AbortController();
+    const aborted = (await readModelTurnSnapshotResponse('chat', id, abort.signal, true))!.getReader();
+    await aborted.read();
+    abort.abort();
+    await expect((async () => { while (!(await aborted.read()).done); })()).rejects.toThrow();
+    await (await readModelTurnSnapshotResponse('chat', id))!.cancel();
+    await waitUntil(() => opened.length > 1 && opened.every(({ closed }) => closed), { waitingFor: 'the files to be closed' });
+  });
+
+  it('keeps the outcome of requests that were archived before, whichever version they have', async () => {
+    const dispatch = { ...requestOf([message(0)]), id: 'former', timestamp: 5 };
+    for (const [version, long] of [[1, false], [2, false], [2, true]] as const) {
+      const id = `former-${version}-${long}`;
+      const text = await writeFormerTurn(tempDir, { ...dispatch, id, outcome: 'error' }, version, long);
+      expect(await readText('chat', id)).toBe(text.replace('"outcome":"running"', '"outcome":"error"'));
+      await updateModelDispatchOutcome('chat', id, 'cancelled');
+      forgetAll();
+      expect(await readText('chat', id)).toBe(text.replace(/"outcome":"(?:running|error)"/, '"outcome":"cancelled"'));
+    }
+  });
+
+  it('never brings back a chat for the outcome of a request that is gone', async () => {
+    const { id } = await archiveModelDispatch(requestOf([message(0)]));
+    await deleteModelTurnArchive('chat');
+    await expect(updateModelDispatchOutcome('chat', id, 'completed')).rejects.toThrow('never archived');
+    await expect(fs.access(path.join(tempDir, 'chat'))).rejects.toThrow();
+  });
+
+  it('gives a request that has to be found again its own name only once', async () => {
+    await archiveModelDispatch({ ...requestOf([message(0)]), id: 'native' });
+    await expect(archiveModelDispatch({ ...requestOf([message(0)]), id: 'native' })).rejects.toThrow('already exists');
+    await writeFormerTurn(tempDir, { ...requestOf([message(0)]), id: 'former', timestamp: 5 }, 2);
+    await expect(archiveModelDispatch({ ...requestOf([message(0)]), id: 'former' })).rejects.toThrow('already exists');
+  });
+
+  (process.platform === 'win32' ? it.skip : it)('neither follows a link nor waits for a pipe that stands in place of a request', async () => {
+    const chat = path.join(tempDir, 'chat'), outside = path.join(tempDir, 'outside.json.gz');
+    await fs.mkdir(chat);
+    await fs.writeFile(outside, 'secret');
+    await fs.symlink(outside, path.join(chat, 'link.json.gz'));
+    execFileSync('mkfifo', [path.join(chat, 'pipe.v2.json.gz')]);
+    for (const id of ['link', 'pipe']) await expect(readModelTurnSnapshot('chat', id)).rejects.toThrow();
+
+    const { id } = await archiveModelDispatch(requestOf([message(1)]));
+    execFileSync('mkfifo', [path.join(chat, 'turns.pack')]);
+    await expect(readModelTurnSnapshot('chat', id)).rejects.toThrow('is not a file');
   });
 
   it('knows no turn under an id that cannot be one', async () => {
-    for (const id of ['turn.json', '../other', 'a b', '']) {
-      await expect(readModelTurnSnapshot('conversation', id)).resolves.toBeUndefined();
-      await expect(readModelTurnSnapshotResponse('conversation', id)).resolves.toBeUndefined();
-      await expect(readModelTurnMedia('conversation', id, 'media')).resolves.toBeUndefined();
+    await archiveModelDispatch(requestOf([message(0)]));
+    for (const id of ['..', 'turns/log', '../chat/x', '']) {
+      expect(await readModelTurnSnapshot('chat', id)).toBeUndefined();
+      expect(await readModelTurnMedia('chat', id, 'x')).toBeUndefined();
     }
-  });
-
-  it('reads and updates historical v1 snapshots without rewriting their format', async () => {
-    const entry = await archiveModelDispatch({ ...input('legacy'), canonicalMessages: [], genericWire: [], sdkRequest: {} });
-    const current = path.join(tempDir, 'legacy', `${entry.id}.v2.json.gz`);
-    const snapshot = JSON.parse(gunzipSync(await fs.readFile(current)).toString());
-    snapshot.version = 1;
-    snapshot.entry.archiveVersion = 1;
-    const file = path.join(tempDir, 'legacy', `${entry.id}.json.gz`);
-    await fs.writeFile(file, gzipSync(JSON.stringify(snapshot)));
-    await fs.unlink(current);
-    expect((await readModelTurnSnapshot('legacy', entry.id))?.version).toBe(1);
-    await updateModelDispatchOutcome('legacy', entry.id, 'error');
-    expect((await readModelTurnSnapshot('legacy', entry.id))?.entry).toMatchObject({ archiveVersion: 1, outcome: 'error' });
-    expect(await fs.readdir(path.join(tempDir, 'legacy'))).toEqual([`${entry.id}.json.gz`]);
-  });
-
-  it('rejects a nonregular outcome descriptor before reading its bytes', async () => {
-    const entry = await archiveModelDispatch({ ...input('nonregular_outcome'), canonicalMessages: [], genericWire: [], sdkRequest: {} });
-    const file = path.join(tempDir, 'nonregular_outcome', `${entry.id}.outcome.json`);
-    await fs.writeFile(file, '{}');
-    const originalOpen = fs.open.bind(fs);
-    let swapped = false;
-    jest.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
-      if (String(args[0]) === file && !swapped) {
-        swapped = true;
-        await fs.unlink(file);
-        await fs.mkdir(file);
-      }
-      return originalOpen(...args);
-    });
-    await expect(readModelTurnSnapshot('nonregular_outcome', entry.id)).rejects.toThrow();
-    expect(swapped).toBe(true);
-  });
-
-  it('rejects oversized, foreign, malformed and nonterminal outcome records without changing dispatch bytes', async () => {
-    const entry = await archiveModelDispatch({ ...input('invalid_outcome'), canonicalMessages: [], genericWire: [], sdkRequest: {} });
-    const file = path.join(tempDir, 'invalid_outcome', `${entry.id}.outcome.json`);
-    const record = { version: 1, archiveVersion: 2, conversationId: 'invalid_outcome', dispatchId: entry.id, outcome: 'completed' };
-    for (const invalid of [
-      { ...record, conversationId: 'other' }, { ...record, dispatchId: 'other' },
-      { ...record, outcome: 'running' }, { ...record, version: 2 }, { ...record, extra: 'unknown' },
-    ]) {
-      await fs.writeFile(file, JSON.stringify(invalid));
-      await expect(readModelTurnSnapshot('invalid_outcome', entry.id)).rejects.toThrow('Invalid model-turn outcome');
-    }
-    await fs.writeFile(file, Buffer.alloc(MODEL_TURN_OUTCOME_MAX_BYTES + 1, 32));
-    await expect(readModelTurnSnapshot('invalid_outcome', entry.id)).rejects.toThrow('byte limit');
-    await fs.writeFile(file, '{');
-    await expect(readModelTurnSnapshot('invalid_outcome', entry.id)).rejects.toThrow();
-    await fs.unlink(file);
-    expect((await readModelTurnSnapshot('invalid_outcome', entry.id))?.entry.outcome).toBe('running');
-    await expect(updateModelDispatchOutcome('invalid_outcome', 'missing', 'completed')).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(updateModelDispatchOutcome('../escape', entry.id, 'completed')).rejects.toThrow('Unsafe conversation');
   });
 
   it('holds model-turn outcome writes behind a coherent recovery capture', async () => {
@@ -250,7 +369,7 @@ describe('modelTurnArchive', () => {
       entry.id,
       snapshot!.media[0].id,
     );
-    expect(archivedMedia?.bytes).toEqual(imageBytes);
+    expect(Buffer.from(await new Response(archivedMedia?.bytes).arrayBuffer())).toEqual(imageBytes);
 
     await updateModelDispatchOutcome('conversation_1', entry.id, 'completed');
     expect((await readModelTurnSnapshot('conversation_1', entry.id))?.entry.outcome).toBe('completed');

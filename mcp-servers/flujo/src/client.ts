@@ -32,21 +32,32 @@ const workloadCredential = (() => {
  * changes that work makes as that machine's (#1926).
  */
 export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
-const fleetCallers = new AsyncLocalStorage<string | undefined>();
+/** The linked machine a request works for, and the run in FLUJO that sent it. */
+const askers = new AsyncLocalStorage<{ fleetCaller?: string; run?: string }>();
+
+function flujoMeta(meta: unknown): Record<string, unknown> {
+  const flujo = meta && typeof meta === 'object' ? (meta as { flujo?: unknown }).flujo : undefined;
+  return flujo && typeof flujo === 'object' ? flujo as Record<string, unknown> : {};
+}
 
 export function fleetCallerOf(meta: unknown): string | undefined {
-  const flujo = meta && typeof meta === 'object' ? (meta as { flujo?: unknown }).flujo : undefined;
-  const caller = flujo && typeof flujo === 'object' ? (flujo as { fleetCaller?: unknown }).fleetCaller : undefined;
+  const caller = flujoMeta(meta).fleetCaller;
   return typeof caller === 'string' && /^m_[A-Za-z0-9]{26}(?:\+person)?$/.test(caller) ? caller : undefined;
 }
 
 /** Runs one request of this server as the work `_meta` names. */
 export function withFleetCaller<T>(meta: unknown, work: () => T): T {
-  return fleetCallers.run(fleetCallerOf(meta), work);
+  const { ownerScope } = flujoMeta(meta);
+  return askers.run({ fleetCaller: fleetCallerOf(meta), ...(typeof ownerScope === 'string' ? { run: ownerScope } : {}) }, work);
+}
+
+/** The run in FLUJO this request belongs to, so FLUJO can ask the person in its chat. */
+export function askingRun(): string | undefined {
+  return askers.getStore()?.run;
 }
 
 export function fleetCallerHeaders(): Record<string, string> {
-  const caller = fleetCallers.getStore();
+  const caller = askers.getStore()?.fleetCaller;
   return caller ? { [FLEET_CALLER_HEADER]: caller } : {};
 }
 

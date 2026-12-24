@@ -6,7 +6,6 @@ leaving ends a wait.
 
 Enforced by:
 - `__tests__/utils/waitingLine.test.ts`
-- `__tests__/flow/modelTurnArchiveWriteBudget.test.ts`
 - `__tests__/flow/runResourceCopyAllocation.test.ts`
 - `__tests__/mcp/clientTasksLifecycle.test.ts`
 - `__tests__/mcp/serverTasks.test.ts`

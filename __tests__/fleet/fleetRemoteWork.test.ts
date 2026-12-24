@@ -151,6 +151,14 @@ describe('teams on another machine', () => {
     expect(checkTeamWorkspace(null)).toBeUndefined();
   });
 
+  it('passes a new task on, and a message about a task with the task it is about (#1918)', () => {
+    expect(validateTeamChange({ action: 'add-task', name: 'ana', text: 'Fix the login page', model: 'dropped' })).toEqual({ action: 'add-task', name: 'ana', text: 'Fix the login page' });
+    expect(validateTeamChange({ action: 'message', text: 'Too long', taskId: 'part-1' })).toEqual({ action: 'message', text: 'Too long', taskId: 'part-1' });
+    for (const bad of [{ action: 'add-task', name: 'ana' }, { action: 'add-task', text: 'Fix it' }, { action: 'message', text: 'x', taskId: 5 }]) {
+      expect(() => validateTeamChange(bad)).toThrow(FleetError);
+    }
+  });
+
   it('reads a page of the team\'s board events there', async () => {
     jest.mocked(fleetJson).mockResolvedValue({ events: [], cursor: 'ue1:9', more: false });
     expect(await teamEventsOn(MACHINE, TEAM, { after: 'ue1:3', limit: '1000' }, 'team-b')).toEqual({ events: [], cursor: 'ue1:9', more: false });

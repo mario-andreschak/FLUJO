@@ -311,8 +311,7 @@ describe('worker snapshot restore', () => {
       await fs.writeFile(mount, secret, { mode: 0o600 });
       expect(await decryptWithPassword(ciphertext)).toBe('restored-operator-token');
     });
-    const child = spawnSync(process.execPath, [path.join(process.cwd(), '__tests__/encryption/fixtures/private-profile-child.cjs'),
-      process.cwd(), require.resolve('typescript')], {
+    const child = spawnSync(process.execPath, [path.join(process.cwd(), '__tests__/encryption/fixtures/private-profile-child.cjs')], {
       env: { ...process.env },
       input: JSON.stringify({ operation: 'read', workspace: 'research', ciphertexts: [ciphertext], expected: ['restored-operator-token'] }) + '\n',
       encoding: 'utf8', timeout: 20_000,

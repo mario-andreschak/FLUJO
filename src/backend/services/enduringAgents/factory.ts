@@ -749,12 +749,13 @@ export async function reconcilePersonaRoleBehaviors(personaId?: string): Promise
             : []
         )));
         if (
-          inheritedRoleVersionIds.size > 0
+          bundle.behaviorRevisions.length > 0
           && !inheritedRoleVersionIds.has(roleVersion.id)
         ) {
           // A post-create Role choice intentionally changes only the frame for
-          // future Activities. Existing Behavior choices are user-owned; adding
-          // the new Role's defaults here would silently change that selection.
+          // future Activities, and a copy from another machine brings all of its
+          // Behaviors. Existing Behavior choices are user-owned; adding the
+          // Role's defaults here would silently change that selection.
           return;
         }
         const existingBindings = new Map(

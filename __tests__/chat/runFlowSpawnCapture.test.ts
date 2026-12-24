@@ -33,7 +33,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
   const W = 'bbbbbbbb-worker';
   const E = `${S}->${W}`;
   const FINAL = 'FINAL_RESPONSE';
-  const conversationStates = new Map();
+  const conversationStates = jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates();
   return {
     FlowExecutor: {
       conversationStates,

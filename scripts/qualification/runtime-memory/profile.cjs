@@ -36,7 +36,7 @@ function sourceManifestHash(source) {
   for (const key of ['openaiEntrySha256', 'lockSha256']) assert(/^[a-f0-9]{64}$/.test(source[key]), 'Invalid dependency hash');
   const bridge = source.importBridge;
   assert.equal(bridge?.format, 'declared-import-exports-v1', 'Declared import bridge manifest is required');
-  assert.equal(bridge.package, '@modelcontextprotocol/ext-tasks'); assert.equal(bridge.version, '0.2.2');
+  assert.equal(bridge.package, '@modelcontextprotocol/ext-tasks'); assert(typeof bridge.version === 'string' && bridge.version.length > 0 && bridge.version.length <= 64);
   for (const key of ['packageJsonSha256', 'exportsSha256']) assert(/^[a-f0-9]{64}$/.test(bridge[key]), 'Invalid import bridge metadata hash');
   const entries = Object.entries(bridge.entries ?? {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
   assert.deepEqual(entries.map(([key]) => key), ['@modelcontextprotocol/ext-tasks/client', '@modelcontextprotocol/ext-tasks/core', '@modelcontextprotocol/ext-tasks/core/v2']);

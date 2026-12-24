@@ -22,6 +22,11 @@ export function freezeFinishedMessages(messages: readonly FlujoChatMessage[]): v
   for (const message of messages) freezeFinishedMessage(message);
 }
 
+/** The message as it is now, whatever becomes of it. */
+export function keepMessage(message: FlujoChatMessage): FlujoChatMessage {
+  return Object.isFrozen(message) ? message : freezeFinishedMessage(structuredClone(message));
+}
+
 export function ensureMessageId(messages: FlujoChatMessage[], index: number): FlujoChatMessage {
   const message = messages[index];
   if (message.id) return message;

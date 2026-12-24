@@ -343,10 +343,10 @@ test('partitionRunnableJestTests omits unset opt-in suites and includes them whe
   assert.deepEqual(enabled.skipped, []);
 
   const posixSkipped = partitionRunnableJestTests(
-    ['/repo/__tests__/flow/nativeArchiveFifo.test.ts', '/repo/__tests__/mcp/bashNpmRunEnv.test.ts'],
+    ['/repo/__tests__/mcp/sandboxShutdownPaths.test.ts', '/repo/__tests__/mcp/bashNpmRunEnv.test.ts'],
     { root: '/repo', env: {}, platform: 'linux' },
   );
-  assert.deepEqual(posixSkipped.runnable, ['/repo/__tests__/flow/nativeArchiveFifo.test.ts']);
+  assert.deepEqual(posixSkipped.runnable, ['/repo/__tests__/mcp/sandboxShutdownPaths.test.ts']);
   assert.deepEqual(posixSkipped.skipped.map((item) => item.suite), ['__tests__/mcp/bashNpmRunEnv.test.ts']);
 
   const agyLocal = partitionRunnableJestTests(
@@ -414,7 +414,6 @@ test('every OPT_IN_JEST_SUITES entry toggles on and off with its documented env 
     ['__tests__/model/codexOrdinary.live.test.ts', { FLUJO_CODEX_ORDINARY_ACCEPTANCE: '1', FLUJO_CODEX_ORDINARY_ACCEPTANCE_ROOT: '/tmp/root' }, 'linux', 'linux'],
     ['__tests__/model/codexUserInput.live.test.ts', { FLUJO_CODEX_USER_INPUT_ACCEPTANCE: '1', FLUJO_CODEX_USER_INPUT_ACCEPTANCE_ROOT: '/tmp/root' }, 'linux', 'linux'],
     ['__tests__/model/conversationRecovery.live.test.ts', { FLUJO_RECOVERY_ACCEPTANCE: '1', FLUJO_RECOVERY_ACCEPTANCE_ROOT: '/tmp/root' }, 'linux', 'linux'],
-    ['__tests__/flow/nativeArchiveFifo.test.ts', {}, 'linux', 'win32'],
     ['__tests__/mcp/sandboxShutdownPaths.test.ts', {}, 'linux', 'win32'],
     ['__tests__/mcp/bashNpmRunEnv.test.ts', {}, 'win32', 'linux'],
   ];

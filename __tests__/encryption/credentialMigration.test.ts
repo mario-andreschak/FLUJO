@@ -29,17 +29,13 @@ let saved: Record<string, string | undefined>;
 let sourceBytes: Map<string, Buffer>;
 const fileFor = (store: string) => path.join(getWorkspaceDir('default-workspace'), 'db', `${store}.json`);
 async function readStore(store: string) { return JSON.parse(await fs.readFile(fileFor(store), 'utf8')); }
-beforeEach(async () => {
-  saved = Object.fromEntries(['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_ENCRYPTION_SECRET_FILE', 'FLUJO_WORKER_MODE', 'FLUJO_OWNER_AUTH_FILE', 'FLUJO_EXPOSURE_MODE'].map(key => [key, process.env[key]]));
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-credential-migration-'));
-  process.env.FLUJO_DATA_DIR = root;
-  delete process.env.FLUJO_PARENT_DATA_DIR; delete process.env.FLUJO_ENCRYPTION_SECRET_FILE; delete process.env.FLUJO_WORKER_MODE;
-  await fs.mkdir(path.dirname(fileFor('models')), { recursive: true });
+/** The stores before a migration. Protecting their key takes long, so every test begins with the same ones. */
+const credentials = (async () => {
   const ring = newKeyring(randomBytes(16).toString('hex'));
   const iv = randomBytes(16);
   const legacy = createCipheriv('aes-128-cbc', Buffer.from(ring.legacyKey!, 'hex'), iv);
   const oldCipher = `${iv.toString('hex')}:${Buffer.concat([legacy.update('legacy-canary', 'utf8'), legacy.final()]).toString('base64')}`;
-  const records = {
+  return {
     encryption_key: await wrapKeyring(ring, 'user', sourcePassphrase, 'passphrase'),
     models: [{ id: 'new', ApiKey: `encrypted:${seal('v2-canary', ring.activeKey, 'flujo:secret:v2')}` },
       { id: 'legacy', ApiKey: oldCipher }, { id: 'plain', ApiKey: 'plaintext-canary' }, { id: 'failed', ApiKey: 'encrypted_failed:failed-canary' }],
@@ -48,8 +44,15 @@ beforeEach(async () => {
     global_env_vars: { UNMARKED: 'global-canary', MARKED: { value: `encrypted:${seal('global-v2-canary', ring.activeKey, 'flujo:secret:v2')}`, metadata: { isSecret: true } } },
     registry_account: { accessToken: 'registry-canary', refreshToken: 'encrypted_failed:refresh-canary' },
   };
+})();
+beforeEach(async () => {
+  saved = Object.fromEntries(['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_ENCRYPTION_SECRET_FILE', 'FLUJO_WORKER_MODE', 'FLUJO_OWNER_AUTH_FILE', 'FLUJO_EXPOSURE_MODE'].map(key => [key, process.env[key]]));
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-credential-migration-'));
+  process.env.FLUJO_DATA_DIR = root;
+  delete process.env.FLUJO_PARENT_DATA_DIR; delete process.env.FLUJO_ENCRYPTION_SECRET_FILE; delete process.env.FLUJO_WORKER_MODE;
+  await fs.mkdir(path.dirname(fileFor('models')), { recursive: true });
   sourceBytes = new Map();
-  for (const [store, value] of Object.entries(records)) {
+  for (const [store, value] of Object.entries(await credentials)) {
     const bytes = Buffer.from(JSON.stringify(value)); sourceBytes.set(store, bytes);
     await fs.writeFile(fileFor(store), bytes, { mode: 0o600 });
   }
@@ -407,7 +410,7 @@ test('operator profile migration keeps the independent mount boundary and locks 
 
 test('a new OS process resumes a partial journal, and a third process unlocks after restart', async () => {
   await pending('record_written');
-  const args = [path.join(__dirname, 'fixtures/credential-migration-child.cjs'), process.cwd(), require.resolve('typescript')];
+  const args = [path.join(__dirname, 'fixtures/credential-migration-child.cjs')];
   for (const operation of ['resume', 'read']) {
     const result = spawnSync(process.execPath, args, { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 30_000,
       input: JSON.stringify({ operation, recoveryPassphrase, expected: ['v2-canary', 'legacy-canary', 'plaintext-canary', 'failed-canary'] }) });
@@ -439,7 +442,7 @@ test('actual migration HTTP route requires owner secret authority, loopback, con
 
 test('a separate OS process rolls back partial migration and restores every original byte', async () => {
   await pending('record_written');
-  const args = [path.join(__dirname, 'fixtures/credential-migration-child.cjs'), process.cwd(), require.resolve('typescript')];
+  const args = [path.join(__dirname, 'fixtures/credential-migration-child.cjs')];
   const result = spawnSync(process.execPath, args, { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 30_000,
     input: JSON.stringify({ operation: 'rollback', recoveryPassphrase }) });
   expect(result.error).toBeUndefined(); expect(result.status).toBe(0); expect(result.stderr).toBe('');
@@ -497,7 +500,7 @@ test('public-default v2 migration retires the exposed active key for every live 
       expect(typeof open(value, target.activeKey, 'flujo:secret:v2')).toBe('string');
     }
   }
-  const result = spawnSync(process.execPath, [path.join(__dirname, 'fixtures/credential-migration-child.cjs'), process.cwd(), require.resolve('typescript')],
+  const result = spawnSync(process.execPath, [path.join(__dirname, 'fixtures/credential-migration-child.cjs')],
     { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 30_000,
       input: JSON.stringify({ operation: 'read', recoveryPassphrase, expected: ['v2-canary', 'legacy-canary', 'plaintext-canary', 'failed-canary'] }) });
   expect(result.error).toBeUndefined(); expect(result.status).toBe(0); expect(result.stderr).toBe('');
@@ -576,7 +579,7 @@ test('explicit retirement protects future credentials from copied DEFAULT metada
   for (const store of ['models', 'mcp_servers', 'global_env_vars', 'registry_account']) {
     for (const ciphertext of ciphertexts(await readStore(store))) expect(() => open(ciphertext, attacker.activeKey, 'flujo:secret:v2')).toThrow();
   }
-  const result = spawnSync(process.execPath, [path.join(__dirname, 'fixtures/credential-migration-child.cjs'), process.cwd(), require.resolve('typescript')],
+  const result = spawnSync(process.execPath, [path.join(__dirname, 'fixtures/credential-migration-child.cjs')],
     { env: { ...process.env, LOG_LEVEL: 'error' }, windowsHide: true, encoding: 'utf8', timeout: 30_000,
       input: JSON.stringify({ operation: 'read', recoveryPassphrase, expected: ['v2-canary', 'legacy-canary', 'plaintext-canary', 'failed-canary'] }) });
   expect(result.error).toBeUndefined(); expect(result.status).toBe(0); expect(result.stderr).toBe('');

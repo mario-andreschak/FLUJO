@@ -16,7 +16,7 @@ import type { FileWatch } from '@/backend/services/snapshot/toolCallFiles';
  * `ACTS_AS_PERSON` and only says who set the work going, for the changes that work makes here (#1926).
  */
 
-export const FLEET_TOOL_NAMES = ['fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_power'] as const;
+export const FLEET_TOOL_NAMES = ['fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_copy', 'fleet_remove', 'fleet_power'] as const;
 
 type FleetToolName = (typeof FLEET_TOOL_NAMES)[number];
 
@@ -26,8 +26,8 @@ type FleetToolName = (typeof FLEET_TOOL_NAMES)[number];
  */
 export const FLEET_TOOL_SECONDS: Partial<Record<FleetToolName, number>> = { fleet_power: 20 * 60 };
 
-/** Tools that wait for another agent, which may work for hours; Stop ends it. */
-const TOOLS_WITHOUT_TIME_LIMIT = new Set(['a2a_invoke', 'fleet_ask']);
+/** Tools that wait for another agent, which may work for hours, or for the person to allow keys; Stop ends them. */
+const TOOLS_WITHOUT_TIME_LIMIT: ReadonlySet<string> = new Set(['a2a_invoke', 'fleet_ask', 'fleet_copy']);
 
 /**
  * The time limit of a tool call, in seconds: the agent's own limit for its tools (`toolTimeout`; none by default, and
@@ -88,6 +88,11 @@ export function continueLinkedWork<T>(run: { linkedMachine?: string }, work: () 
 /** The mark of a machine whose link lets it act as the person here. */
 export function actingAsPerson(peerId: string): string {
   return `${peerId}${ACTS_AS_PERSON}`;
+}
+
+/** Runs `work` so that what it changes is noted as the linked machine's, also when its link lets it act as the person. */
+export function asWorkOf<T>(peerId: string, work: () => T): T {
+  return linkedWork() ? work() : runForLinkedMachine(actingAsPerson(peerId), work);
 }
 
 /** The machine `mark` names when its work is limited, or undefined when it acts as the person. */

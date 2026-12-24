@@ -9,7 +9,7 @@ import {
 } from '../../mcp-servers/flujo/src/fleetTools';
 import { a2aToolDefinitions, callA2ATool } from '../../mcp-servers/flujo/src/a2aTools';
 import { fleetToolsEnabled, withFleetCaller } from '../../mcp-servers/flujo/src/client';
-import { FLEET_TOOL_SECONDS, toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
+import { FLEET_TOOL_NAMES as GUARDED_TOOL_NAMES, FLEET_TOOL_SECONDS, toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
 import { SHIPPED_MCP_SERVERS, createShippedServerConfig } from '@/backend/services/mcp/shippedServers';
 import { fleetActionLimitMs } from '@/shared/types/fleet';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -19,6 +19,10 @@ describe('how long a fleet tool may wait', () => {
     expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('wake'));
     expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('sleep'));
     expect((FLEET_TOOL_SECONDS.fleet_power ?? 0) * 1000).toBeGreaterThan(POWER_WAIT_MS);
+  });
+
+  it('knows the same fleet tools on both sides, so none is open to work another machine started', () => {
+    expect([...FLEET_TOOL_NAMES]).toEqual([...GUARDED_TOOL_NAMES]);
   });
 
   it('raises only the fleet tools of FLUJO\'s own tool server, and keeps a longer or switched-off limit', () => {
@@ -31,6 +35,7 @@ describe('how long a fleet tool may wait', () => {
     expect(toolTimeoutFor('fleet_ask', builtIn, 60)).toBe(0);
     expect(toolTimeoutFor('fleet_machines', builtIn, undefined)).toBeUndefined();
     expect(toolTimeoutFor('a2a_invoke', builtIn, 60)).toBe(0);
+    expect(toolTimeoutFor('fleet_copy', builtIn, 60)).toBe(0);
     expect(toolTimeoutFor('a2a_invoke', other, 60)).toBe(60);
     expect(toolTimeoutFor('fleet_ask', other, undefined)).toBeUndefined();
   });

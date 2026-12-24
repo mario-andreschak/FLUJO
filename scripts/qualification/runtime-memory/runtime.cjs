@@ -82,8 +82,6 @@ async function main(output) {
   const logs = load('backend/execution/flow/conversationLog.ts');
   const chatFiles = load('backend/execution/flow/conversationFiles.ts');
   const archive = load('backend/execution/flow/modelTurnArchive.ts');
-  const archiveBudget = load('backend/execution/flow/modelTurnArchiveWriteBudget.ts');
-  const archiveRead = load('backend/execution/flow/modelTurnArchiveReadBudget.ts');
   const admission = load('backend/execution/flow/runAdmission.ts');
   // The qualification base must include the separately delivered preparation fix.
   const publication = load('backend/execution/flow/conversationPublication.ts');
@@ -123,7 +121,6 @@ async function main(output) {
     let cancellable = 0;
     for (const registry of globalThis.__flujoCancellableRuns?.values() ?? []) cancellable += registry.size;
     return { flow: admission.getFlowRunAdmissionDiagnostics(), cache: cache.getConversationCacheDiagnostics(),
-      archive: archiveBudget.getArchiveWritePressure(), archiveRead: archiveRead.getModelTurnArchiveReadDiagnostics(),
       streams: streams.executionStreamAdmission.diagnostics(), replay: bus.getReplayPressure(),
       channels: bus.getConversationReplayPressure(), gate: gate.workspaceMutationStatus('default-workspace'),
       sequence: logs.getConversationSequenceDiagnostics(),
@@ -370,17 +367,9 @@ async function main(output) {
     const mediaAfterRetry = await archive.readModelTurnMedia(retryId, retryMediaEntry.id, mediaBeforeRetry.media[0].id);
     assert(mediaAfterRetry.bytes.equals(retryMedia), 'Explicit retry changed earlier archived media');
     await terminal(retryId, resumed.sharedState);
-    const beforeRefusal = (await providerControl('status')).totalRequests;
-    const oversized = history(prefix + '-refusal', 7_000_000);
-    const refusal = await load('backend/execution/flow/handlers/ModelHandler.ts').ModelHandler.generateCompletion(
-      'parent', '', oversized.messages, undefined, { archiveModelTurns: true, canonicalMessages: oversized.messages,
-        conversationId: prefix + '-refusal', nodeId: 'process', runId: prefix + '-refusal' });
-    assert.equal(refusal.success, false); assert.match(refusal.error?.code ?? '', /^MODEL_TURN_ARCHIVE_MEMORY_(LIMIT|BUSY)$/);
-    assert.equal((await providerControl('status')).totalRequests, beforeRefusal, 'Refused archive reached SDK transport');
     return { liveBytes, slowConsumerReleased: true, disconnectedOwnerPreserved: true, pausedOwnerPreserved: true,
       physicallyHeldThroughDisconnects: true, subscriptionCleanupCounts: sessions.map(item => item.subscription.cleanups),
-      sdkPhysicalRequests: 2, explicitRetryDispatches: afterDispatches, explicitRetryMediaSha256: hash(retryMedia),
-      refusalBeforePhysicalDispatch: refusal.error.code };
+      sdkPhysicalRequests: 2, explicitRetryDispatches: afterDispatches, explicitRetryMediaSha256: hash(retryMedia) };
   }
   async function verifyFoldReplay(state, expected) {
     const identity = foldIdentity(state, expected);
@@ -420,8 +409,7 @@ async function main(output) {
     phase = 'parent-model-boundary';
     const parentBoundary = await runFlow({ flowId: 'parent', conversationId: prepared.prefix + '-parent-model',
       messages: prepared.parent.messages, source: 'api' });
-    if (parentBoundary.status === 'error') assert.match(parentBoundary.error?.details?.code ?? '', /^MODEL_TURN_ARCHIVE_MEMORY_(LIMIT|BUSY)$/);
-    else assert.equal(parentBoundary.status, 'completed');
+    assert.equal(parentBoundary.status, 'completed');
     await terminal(parentBoundary.conversationId, parentBoundary.sharedState);
     phase = 'real-subflow-prep-exec-post';
     const result = await runFlow({ flowDefinition: prepared.parent.flowSnapshot, conversationId: prepared.parent.conversationId,
