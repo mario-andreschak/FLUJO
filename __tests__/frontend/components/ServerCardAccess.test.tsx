@@ -10,6 +10,7 @@ jest.mock('@/frontend/utils/theme', () => ({ useThemeUtils: () => ({
   visualStyle: 'modern', getThemeColor: (color: string) => color,
 }) }));
 jest.mock('@/frontend/utils/workspaceSelection', () => ({
+  ...jest.requireActual('@/frontend/utils/workspaceSelection'),
   getSelectedWorkspace: () => 'default-workspace', withWorkspaceUrl: (url: string) => url,
 }));
 jest.mock('@/frontend/components/shared/CopyLinkButton', () => () => null);
