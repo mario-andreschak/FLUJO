@@ -43,14 +43,14 @@ const scroller = page => list(page).locator('xpath=..');
 test('10,000 chats scroll without a stutter and without an empty place', async ({ page }) => {
   await open(page);
   await scroller(page).hover();
-  await page.evaluate(() => {
+  await scroller(page).evaluate(box => {
     window.nextPicture = () => new Promise(resolve => { requestAnimationFrame(resolve); });
-    window.box = document.querySelector('section section').parentElement.closest('section').parentElement;
+    window.box = box;
     window.emptyPictures = 0;
     const look = () => {
-      const { left, top, width, height } = window.box.getBoundingClientRect();
-      const isEmpty = [0.1, 0.5, 0.9].some(part =>
-        !document.elementsFromPoint(left + width / 2, top + height * part).some(element => element.closest('section section')));
+      const { left, top, width, height } = box.getBoundingClientRect();
+      const isEmpty = [0.1, 0.5, 0.9].some(part => !document.elementsFromPoint(left + width / 2, top + height * part)
+        .some(element => box.contains(element) && element.closest('section section')));
       if (isEmpty) window.emptyPictures += 1;
       requestAnimationFrame(look);
     };
