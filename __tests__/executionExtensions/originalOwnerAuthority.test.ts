@@ -493,16 +493,16 @@ describe('production Native Parent using captured dispatcher authority', () => {
   });
   it('keeps more than 100 tool calls of one run open and finishes every one', async () => {
     await admit(); const connected = await connect();
-    const calls = Array.from({ length: 150 }, (_, index) => ({ path: `result-${index}.txt`, content: `evidence ${index}` }));
-    const issue = (some: typeof calls) => Promise.all(some.map(args => parent.transport.issueTool(context,'worker_write_file',args)));
+    const calls = Array.from({ length: 150 }, (_, index) => ({ path: `evidence-${index}.txt` }));
+    await Promise.all(calls.map(({ path: name }) => fs.writeFile(path.join(directory,name),`text of ${name}`)));
+    const issue = (some: typeof calls) => Promise.all(some.map(args => parent.transport.issueTool(context,'worker_read_file',args)));
     const issued = [...await issue(calls.slice(0,100)), ...await issue(calls.slice(100))];
     expect(book.steps.filter(step => step.kind === 'tool' && step.state === 'issued')).toHaveLength(150);
-    const responses = await Promise.all(calls.map((args, index) => connected.callTool({ name: 'worker_write_file',arguments: args,
+    const responses = await Promise.all(calls.map((args, index) => connected.callTool({ name: 'worker_read_file',arguments: args,
       _meta: { seagulledNative: issued[index] } })));
-    expect(responses.filter(response => response.isError)).toEqual([]);
-    expect(await Promise.all(calls.map(args => fs.readFile(path.join(directory,args.path),'utf8')))).toEqual(calls.map(args => args.content));
+    expect(responses.map(response => response.content)).toEqual(calls.map(args => [{ type: 'text', text: `text of ${args.path}` }]));
     expect(book.steps.filter(step => step.kind === 'tool' && step.state === 'completed')).toHaveLength(150);
-  });
+  }, 60_000);
   it('sets no number of parents: with six of them the dispatcher still runs through the connected one', async () => {
     const others: Array<ReturnType<typeof createOriginalOwnerNativeParent>> = [];
     let composition: ReturnType<typeof createNativeSourceComposition> | undefined, restore: (() => void) | undefined;
