@@ -330,11 +330,11 @@ test('2,000 more steps in live work that has 10,000: no pause, and only the last
 test('the answer stands still when it is finished', async ({ page }) => {
   await open(page, 'stream');
   await goOn(page);
-  const end = page.getByText('That is all of it.');
-  await expect(end).toBeVisible({ timeout: 60_000 });
   const places = await page.evaluate(async () => {
-    const last = [...window.look.scroller().querySelectorAll('p')].at(-1);
-    const stop = window.look.watch(last);
+    const { scroller, pictures, watch } = window.look;
+    const last = () => [...scroller().querySelectorAll('p')].at(-1);
+    while (!last()?.textContent.includes('That is all of it.')) await pictures(1);
+    const stop = watch(last());
     await new Promise(resolve => setTimeout(resolve, 2500));
     return stop();
   });
