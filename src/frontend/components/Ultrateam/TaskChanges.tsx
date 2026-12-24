@@ -10,7 +10,7 @@ import {
 } from '@/shared/types/ultrateam';
 import { readTaskChanges } from './api';
 import { LeadMessage } from './LeadMessage';
-import { errorText } from './teamText';
+import { errorText, isTeamLive } from './teamText';
 import { TEAM_MACHINE, useModelChoices } from './useModelChoices';
 import type { Act, TeamMachines } from './useTeam';
 
@@ -176,7 +176,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
   const [toLead, setToLead] = useState<Partial<Record<string, string>>>({});
   const [justChanged, setJustChanged] = useState<JustChanged[]>([]);
   const wholeJob = team.tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK);
-  const isLive = team.status === 'working' || team.status === 'paused';
+  const isLive = isTeamLive(team);
   const isJobOpen = isLive && (wholeJob?.column === 'todo' || wholeJob?.column === 'doing');
 
   const write = (taskId: string, draft: Draft | undefined) => setDrafts((now) => ({ ...now, [taskId]: draft }));

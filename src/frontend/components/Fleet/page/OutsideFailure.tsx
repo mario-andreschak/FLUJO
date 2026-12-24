@@ -19,7 +19,7 @@ export default function OutsideFailure({ failure: { text, otherAddress }, isBusy
     <Alert
       severity={otherAddress ? 'warning' : 'error'}
       action={otherAddress && <QuietButton size="small" disabled={isBusy} onClick={() => onAgree(otherAddress)}>{t('fleet.outside.useAddress')}</QuietButton>}
-      sx={{ overflowWrap: 'anywhere', '& .MuiAlert-message': { minWidth: 0 } }}
+      sx={{ overflowWrap: 'anywhere' }}
     >
       {otherAddress ? t('fleet.outside.otherAddress', { address: otherAddress }) : text}
     </Alert>

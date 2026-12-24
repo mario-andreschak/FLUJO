@@ -1,10 +1,10 @@
 "use client";
 
 import React from 'react';
+import FactoryConnection from '@/frontend/components/Fleet/teams/FactoryConnection';
 import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamSettings as Saved } from '@/shared/types/ultrateam';
-import FactoryConnection from '@/frontend/components/Fleet/teams/FactoryConnection';
 import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useReading } from '@/frontend/hooks/useReading';
 import { request } from '@/frontend/utils/request';

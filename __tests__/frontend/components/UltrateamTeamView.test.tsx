@@ -62,10 +62,8 @@ const history: UltrateamEvent[] = [
 type Route = (init?: RequestInit) => { status?: number; body: unknown };
 let routes: Record<string, Route>;
 const calls: Array<{ url: string; init?: RequestInit }> = [];
-let stream: ReturnType<typeof installChangeStream>;
 
 beforeEach(() => {
-  stream = installChangeStream();
   calls.length = 0;
   routes = {
     [`/api/ultrateam/${TEAM}`]: (init) => ({ body: { team: init?.method === 'PATCH' ? teamView({ members: teamView().members.map((member) => member.name === 'ana' ? { ...member, state: 'waiting', lastError: undefined } : member) }) : teamView() } }),
@@ -148,6 +146,7 @@ describe('the team view', () => {
 
   it('goes on by itself after the team could not be read, and then rests', async () => {
     jest.useFakeTimers({ advanceTimers: true });
+    const stream = installChangeStream();
     const [team, events] = [`/api/ultrateam/${TEAM}`, `/api/ultrateam/${TEAM}/events`].map(path => ({ path, answer: routes[path] }));
     for (const { path } of [team, events]) routes[path] = () => ({ status: 500, body: { error: 'The board is locked.' } });
     render(<UltrateamTeamView teamId={TEAM} />);
@@ -168,9 +167,11 @@ describe('the team view', () => {
     const answerWith = (view: UltrateamView, made?: string) => {
       routes[`/api/ultrateam/${TEAM}`] = (init) => ({ body: { team: view, ...(init?.method === 'PATCH' ? { task: made ?? JSON.parse(String(init.body)).taskId } : {}) } });
     };
-    const changeBoard = async (view: UltrateamView) => {
+    let stream: ReturnType<typeof installChangeStream>;
+    beforeEach(() => { stream = installChangeStream(); });
+    const teamBecomes = (view: UltrateamView) => {
       answerWith(view);
-      await act(async () => stream.changed('teams'));
+      act(() => stream.changed('teams'));
     };
     const openBoard = async (view: UltrateamView) => {
       answerWith(view);
@@ -228,7 +229,7 @@ describe('the team view', () => {
       before.setSelectionRange(2, 2);
       fireEvent.mouseUp(before);
       const [first, ...others] = teamView().tasks;
-      await changeBoard(withJob([{ ...first, status: 'review', column: 'review' }, ...others]));
+      teamBecomes(withJob([{ ...first, status: 'review', column: 'review' }, ...others]));
       await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy(), newLook);
       const now = textOf(screen.getByRole('form', { name: 'Change the text' }));
       expect(now.value).toBe('A long new text');
@@ -250,7 +251,7 @@ describe('the team view', () => {
       await openBoard(withJob());
       await choose('Write part one', 'Change the text');
       const [first, ...others] = teamView().tasks;
-      await changeBoard(withJob([{ ...first, title: 'Newer text of the lead', problem: 'Newer text of the lead' }, ...others]));
+      teamBecomes(withJob([{ ...first, title: 'Newer text of the lead', problem: 'Newer text of the lead' }, ...others]));
       expect(await screen.findByText('Newer text of the lead', {}, newLook)).toBeTruthy();
       const form = screen.getByRole('form', { name: 'Change the text' });
       fireEvent.change(within(form).getByLabelText('Done when'), { target: { value: 'Readers understand it.' } });
@@ -376,7 +377,7 @@ describe('the team view', () => {
       fireEvent.click(screen.getByText('Write part one'));
       fireEvent.change(await screen.findByLabelText('Tell the lead about this'), { target: { value: 'Shorter' } });
       const [first, ...others] = teamView().tasks;
-      await changeBoard(teamView({ tasks: [{ ...first, status: 'review', column: 'review' }, ...others] }));
+      teamBecomes(teamView({ tasks: [{ ...first, status: 'review', column: 'review' }, ...others] }));
       await waitFor(() => expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Write part one')).toBeTruthy(), newLook);
       if (!screen.queryByLabelText('Tell the lead about this')) fireEvent.click(screen.getByText('Write part one'));
       expect((await screen.findByLabelText('Tell the lead about this') as HTMLTextAreaElement).value).toBe('Shorter');
@@ -385,6 +386,7 @@ describe('the team view', () => {
 
   it('reads its history once, page by page, and after that only what is new, when the team changed', async () => {
     jest.useFakeTimers({ advanceTimers: true });
+    const stream = installChangeStream();
     const board = Array.from({ length: 5_000 }, () => ({ topic: 'task', type: 'task_updated', at: 'x' }) as unknown as UltrateamEvent);
     const pages: Record<string, { events: UltrateamEvent[]; cursor: string; more: boolean }> = {
       '': { events: [...board, history[0]], cursor: 'one', more: true },

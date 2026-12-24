@@ -79,11 +79,11 @@ function gitStateOf(dir: string): Promise<ProjectGitState> {
 
 async function payload(conversationId?: string) {
   const { projects, activeProject } = await loadProjectState();
-  // One after the other: while Git starts, everything else FLUJO does waits.
-  const entries: ProjectEntry[] = [];
-  for (const project of projects) {
-    entries.push({ path: project, name: path.basename(project) || project, ...await gitStateOf(project) });
-  }
+  const entries: ProjectEntry[] = await Promise.all(projects.map(async project => ({
+    path: project,
+    name: path.basename(project) || project,
+    ...await gitStateOf(project),
+  })));
 
   let chat: ChatProjectEntry | null = null;
   // A subflow chat shows the folder its agents actually use: its root chat's.

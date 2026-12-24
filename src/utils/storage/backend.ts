@@ -21,6 +21,7 @@ import { publishConversation, conversationJsonChunks, recordConversationSnapshot
   fenceConversationPublication, retryConversationPublication } from '@/backend/execution/flow/conversationPublication';
 import { withConversationPublicationIntent, conversationPublicationIO } from '@/backend/execution/flow/conversationPublicationIO';
 import { canonicalRealpath } from '../realpath';
+import { SharedFreshChecks } from '../sharedFreshCheck';
 
 const log = createLogger('utils/storage/backend');
 
@@ -601,7 +602,17 @@ async function lstatOrNull(filePath: string): Promise<import('fs').Stats | null>
   }
 }
 
+const shardChecks = new SharedFreshChecks<string | null>();
+
 async function assertLinkFreeDirectory(
+  collection: PersonaShardedCollection,
+  personaId: string,
+  create: boolean,
+): Promise<string | null> {
+  return shardChecks.run(JSON.stringify([getCollectionDir(collection), personaId, create]), () => checkShard(collection, personaId, create));
+}
+
+async function checkShard(
   collection: PersonaShardedCollection,
   personaId: string,
   create: boolean,

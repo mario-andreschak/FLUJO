@@ -128,9 +128,9 @@ export function useTeam({ teamId, workspace, machineId, onChanged }: { teamId: s
     setIsBusy(true);
     setActionProblem(null);
     try {
-      const { team: next, task } = await actOnTeam(teamId, action, place);
-      setRead((now) => ({ of: teamId, answer: { ...(now?.of === teamId ? now.answer : {}), team: next } }));
-      onChanged?.(next);
+      const { team: changed, task } = await actOnTeam(teamId, action, place);
+      setRead((now) => ({ of: teamId, answer: { ...(now?.of === teamId ? now.answer : {}), team: changed } }));
+      onChanged?.(changed);
       return { task };
     } catch (error) {
       setActionProblem(t('ultrateam.action.failed', { error: errorText(error) }));
