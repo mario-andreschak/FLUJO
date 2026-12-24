@@ -133,9 +133,14 @@ const waiting: Matter[] = [
     ],
   }),
   matter('approval', 'approval', {
-    text: 'bash__run', actions: ['approve', 'always', 'reject'], takesReason: true,
-    why: 'It deletes files outside of the folder of this chat.',
-    options: { tool: 'bash__run', arguments: JSON.stringify({ command: 'rm -rf ../old-shop && npm run build -- --mode production' }) },
+    text: 'run', actions: ['approve', 'always', 'reject'], takesReason: true,
+    options: {
+      tool: 'run', app: 'bash', arguments: JSON.stringify({ command: 'rm -rf ../old-shop && npm run build -- --mode production' }),
+      asks: {
+        tool: 'run', app: 'bash', reason: 'delete', about: '/home/anna/old-shop',
+        always: { tool: 'run', app: 'bash', reason: 'delete', only: '/home/anna', place: { folder: '/home/anna/shop' } },
+      },
+    },
   }),
   matter('form', 'form', {
     text: 'Where should the parcel go?', actions: ['submit', 'decline', 'cancel'], options: { app: 'Parcels' },

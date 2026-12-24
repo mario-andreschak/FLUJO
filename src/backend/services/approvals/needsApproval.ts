@@ -1,7 +1,7 @@
 // Whether a person has to say yes before a tool runs. The rules are the same for every AI, helper, agent with memory
 // and automation (docs/architecture/approval-levels.md).
 import path from 'node:path';
-import { APPROVAL_LEVELS, type ApprovalLevel, type AskReason, type PermissionScope } from '@/shared/types/approval';
+import { APPROVAL_LEVELS, type ApprovalLevel, type AskedKind, type PermissionScope } from '@/shared/types/approval';
 import { changesWhatRuns, lastingPattern, lineEffects, type Effect } from './commandRules';
 import type { ShellGrammar, Word } from './shellLine';
 
@@ -35,7 +35,7 @@ export interface ChatPlace {
 }
 
 export interface Question {
-  reason: AskReason;
+  reason: AskedKind;
   about?: string;
   /** What of it can be allowed for good. Missing: it is asked every time. */
   lasting?: { only?: string };
@@ -65,7 +65,7 @@ const BROWSER_LOOKS = /^browser_(open|navigate|back|forward|reload|snapshot|scro
 const FLUJO_LOOKS = /^(list|read|explain|discover|validate|search|get|describe)_|^(kv_get|kv_set|create_ticket_for_human|propose_ui_action)$/;
 const FLUJO_STARTS = new Set(['execute_flow', 'run_planned_execution']);
 
-const NAMED: Array<[AskReason, RegExp]> = [
+const NAMED: Array<[AskedKind, RegExp]> = [
   ['signIn', /^(login|signin|auth|authorize|authenticate|password|credentials?|token)$/],
   ['appPay', /^(pay|payments?|buy|purchase|checkout|charge|refund|transfer|order|donate)$/],
   ['appDelete', /^(delete|remove|destroy|drop|erase|purge|wipe|uninstall|trash|clear|cancel)$/],
@@ -94,7 +94,7 @@ const holds = (paths: path.PlatformPath, folder: string, file: string): boolean 
 };
 
 /** Signing in, paying and handing out secrets is asked every time. */
-const EVERY_TIME = new Set<AskReason>(['secret', 'signIn', 'appPay']);
+const EVERY_TIME = new Set<AskedKind>(['secret', 'signIn', 'appPay']);
 
 class EffectReader {
   private readonly path: path.PlatformPath;
@@ -128,7 +128,7 @@ class EffectReader {
     }
   }
 
-  private ask(reason: AskReason, about: string | undefined, lasting: Question['lasting']): void {
+  private ask(reason: AskedKind, about: string | undefined, lasting: Question['lasting']): void {
     this.questions.push({ reason, ...(about ? { about: about.slice(0, 300) } : {}), ...(lasting && !EVERY_TIME.has(reason) ? { lasting } : {}) });
   }
 

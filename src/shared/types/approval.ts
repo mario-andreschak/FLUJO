@@ -9,19 +9,22 @@ export type RequestedApproval = boolean | ApprovalLevel;
 export const isRequestedApproval = (value: unknown): value is RequestedApproval =>
   typeof value === 'boolean' || APPROVAL_LEVELS.some((level) => level === value);
 
-/** Why a call needs a person. Each one has a sentence in the catalog `approvals.ts`. */
-export const ASK_REASONS = [
-  'every', 'step', 'changed', 'delete', 'change', 'system', 'publish', 'send', 'download', 'secret', 'signIn', 'unclear', 'typing',
-  'page', 'flujo', 'agent', 'machine', 'test', 'appDelete', 'appSend', 'appPay', 'appInvite', 'appChange', 'appUnknown',
+/** What matters to a person, in the order the settings show it. */
+export const WHAT_MATTERS = [
+  'delete', 'change', 'system', 'publish', 'send', 'download', 'secret', 'signIn', 'unclear', 'typing', 'page',
+  'appDelete', 'appSend', 'appPay', 'appInvite', 'appChange', 'appUnknown', 'agent', 'flujo',
 ] as const;
-export type AskReason = typeof ASK_REASONS[number];
+/** What a call does that asks: something that matters, or any call where a chat asks before everything. */
+export type AskedKind = typeof WHAT_MATTERS[number] | 'every';
+/** Why a call needs a person. Each one has a sentence in the catalog `approvals.ts`. */
+export type AskReason = AskedKind | 'step' | 'changed' | 'machine' | 'test';
 
 /** What a person allows for good: one kind of action of one tool, in one folder or chat. */
 export interface PermissionScope {
   /** The app's id. Several apps can have the same shown name. FLUJO's own tools have none. */
   app?: string;
   tool: string;
-  reason: AskReason;
+  reason: AskedKind;
   /** A command with its subcommand ("git push"), or the folder outside the chat's own that may be changed. */
   only?: string;
   place: { folder: string } | { chat: string };

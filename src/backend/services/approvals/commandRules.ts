@@ -1,6 +1,6 @@
 // What the programs of a command line do, as far as it matters to a person: what they change or delete, and what leaves
 // this computer. A program that is not listed here is one nobody can judge.
-import type { AskReason } from '@/shared/types/approval';
+import type { AskedKind } from '@/shared/types/approval';
 import { readShellLine, type PlainCommand, type ShellGrammar, type Word } from './shellLine';
 
 export type Effect =
@@ -18,7 +18,7 @@ export type Effect =
   /** Fetches something from the internet. What nobody can read after that may be exactly this. */
   | { kind: 'downloads' }
   /** `isNamed`: the program and its subcommand say everything there is to say, so they can be allowed for good. */
-  | { kind: 'asks'; reason: AskReason; about?: string; isNamed?: boolean };
+  | { kind: 'asks'; reason: AskedKind; about?: string; isNamed?: boolean };
 
 interface Call {
   program: string;
@@ -31,7 +31,7 @@ interface Call {
 
 type Rule = (call: Call) => Effect[];
 
-const asks = (reason: AskReason, about?: string): Effect => ({ kind: 'asks', reason, ...(about ? { about } : {}) });
+const asks = (reason: AskedKind, about?: string): Effect => ({ kind: 'asks', reason, ...(about ? { about } : {}) });
 const isOption = (word: Word) => word !== undefined && /^-./.test(word);
 const setOf = (names: string) => new Set(names.split(' '));
 
@@ -95,7 +95,7 @@ const runsUnknown = ({ program }: Pick<Call, 'program'>): Effect => asks('unclea
 const reads: Rule = ({ args }) => read(args.filter((word) => !isOption(word)));
 const nothing: Rule = () => [];
 const cannotTell: Rule = (call) => [runsUnknown(call)];
-const always = (reason: AskReason): Rule => ({ program, args }) => [asks(reason, [program, operands(args)[0]].filter(Boolean).join(' '))];
+const always = (reason: AskedKind): Rule => ({ program, args }) => [asks(reason, [program, operands(args)[0]].filter(Boolean).join(' '))];
 const changesAll: Rule = ({ args }) => change(everyValue(args));
 
 const removesAll: Rule = (call) => {
@@ -348,7 +348,7 @@ interface Subcommands { free: string; publish?: string; download?: string; syste
 const MATTERS_FIRST = ['publish', 'download', 'system', 'signIn', 'secret'] as const;
 
 /** A program whose first words say what it does. What is not listed goes to `otherwise`. */
-const byWords = (lists: Subcommands, otherwise: AskReason = 'unclear', valued = ''): Rule => (call) => {
+const byWords = (lists: Subcommands, otherwise: AskedKind = 'unclear', valued = ''): Rule => (call) => {
   const words = operands(call.args, valued);
   const [first, second] = words;
   const about = [call.program, first, second].filter(Boolean).join(' ');

@@ -21,6 +21,7 @@ function mockPart(name: string) {
 jest.mock('@/frontend/components/Settings/AccessSettings', () => mockPart('access'));
 jest.mock('@/frontend/components/Settings/AgentCapacitySettings', () => mockPart('agentCapacity'));
 jest.mock('@/frontend/components/Settings/AppearanceSettings', () => mockPart('appearance'));
+jest.mock('@/frontend/components/Settings/ApprovalSettings', () => mockPart('approvals'));
 jest.mock('@/frontend/components/Settings/AppsKeptReadySettings', () => ({
   ...jest.requireActual('@/frontend/components/Settings/AppsKeptReadySettings'), ...mockPart('mcpStartup'),
 }));

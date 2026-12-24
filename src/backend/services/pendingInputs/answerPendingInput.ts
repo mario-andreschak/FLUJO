@@ -300,8 +300,8 @@ export async function answerPendingInput(conversationId: string, inputId: string
     if (isLive(chats, inputId)) {
       const complete = async () => {
         const settled = input && settlePendingInput(state!, inputId, resolutionOf(state!, input, answer, false));
-        if (settled) await saveChats(settled.changed);
         if (settled?.first !== false) await keepForGood(chat, answer);
+        if (settled) await saveChats(settled.changed);
         return answerLive(chats, inputId, answer) || settled ? { answer: settled?.answer, repeat: settled?.first === false } : undefined;
       };
       const agrees = answer.kind === 'question' ? answer.resolution.action === 'answer' : answer.kind === 'form' && answer.result.action === 'accept';
