@@ -73,9 +73,11 @@ export async function createChat(chat: string, setup: ChatSetup, firstText: stri
   const answered = await answeredBy(chat, setup);
   const project = setup.folder && await projectOf(setup.folder.path);
   const now = Date.now();
+  const firstWordsTitle = buildConversationTitle(firstText);
   const state: SharedState = {
     conversationId: chat,
-    title: buildConversationTitle(firstText),
+    title: firstWordsTitle,
+    firstWordsTitle,
     ...answered,
     trackingInfo: { executionId: `exec-${chat}-${now}`, startTime: now, nodeExecutionTracker: [] },
     messages: [],

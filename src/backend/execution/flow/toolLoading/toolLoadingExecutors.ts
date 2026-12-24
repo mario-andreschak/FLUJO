@@ -115,7 +115,7 @@ async function stepToolDefinitions(context: ToolLoadingContext, allowed: Readonl
   if (context.catalog) return context.catalog.tools;
   if (!context.mcpNodes?.length) return [];
   const { ToolHandler } = await import('../handlers/ToolHandler');
-  const listed = await ToolHandler.processMCPNodes({ mcpNodes: [...context.mcpNodes] });
+  const listed = await ToolHandler.processMCPNodes({ mcpNodes: [...context.mcpNodes], signal: context.signal });
   if (!listed.success) throw new Error(listed.error.message);
   return listed.value.availableTools.filter((tool) => tool.server && allowed.has(tool.name));
 }

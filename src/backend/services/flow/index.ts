@@ -2,6 +2,7 @@ import { BundledFlujoWorkloadError } from '@/backend/services/security/bundledFl
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
+import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
 import { 
   FlowServiceResponse, 
   FlowOperationResponse, 
@@ -63,7 +64,7 @@ export interface MigrateMcpServerReferencesResponse extends FlowServiceResponse 
 }
 
 function canonicalizeFlow(value: unknown): Flow {
-  return FlowSnapshotSchema.parse(value);
+  return withSavedSessionScopes(FlowSnapshotSchema.parse(value));
 }
 
 /** Remove runtime/legacy data before a flow crosses the persistence boundary. */
@@ -829,25 +830,6 @@ export class FlowService { // Add export keyword here
     }
     // The id is pinned to the live flow id (defensive — records store it too).
     return this.saveFlow({ ...record.flow, id: flowId });
-  }
-
-  /**
-   * Create a new node of the specified type at the given position
-   */
-  createNode(type: string, position: { x: number; y: number }): FlowNode {
-    log.debug(`Creating new node of type: ${type}`, { position });
-    const node = {
-      id: uuidv4(),
-      type,
-      position,
-      data: {
-        label: `${type === 'mcp' ? 'MCP' : type.charAt(0).toUpperCase() + type.slice(1)} Node`,
-        type,
-        properties: {},
-      },
-    };
-    log.debug(`Node created with ID: ${node.id}`);
-    return node;
   }
 
   /**

@@ -30,8 +30,8 @@ export interface TransportWithConfigKey {
 }
 
 export interface ClientMarks {
-  /** Built by the negotiating SDK (betaClient.ts). */
-  __flujoBeta?: true;
+  /** Built by the negotiating SDK (negotiatingClient.ts). */
+  __flujoNegotiating?: true;
   /** capabilityKey() of the config the client was built for. */
   __flujoCapKey?: string;
 }
@@ -92,8 +92,8 @@ export function transportKind(transport: unknown): TransportKind | undefined {
 }
 
 /** Whether a client (as stored in the connection map) was built by the negotiating SDK. */
-export function isBetaClient(client: unknown): boolean {
-  return mark(client, '__flujoBeta') === true;
+export function isNegotiatingClient(client: unknown): boolean {
+  return mark(client, '__flujoNegotiating') === true;
 }
 
 export function clientCapabilityKey(client: unknown): string | undefined {

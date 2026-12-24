@@ -1,6 +1,6 @@
 import type { SharedState } from './types';
 import { getConversationStates } from './conversationStateRegistry';
-import { isConversationExecutionLocked } from './conversationExecutionLock';
+import { saveDuringRun } from './conversationChange';
 import { workspaceCacheKey } from '@/utils/workspace';
 
 /**
@@ -42,32 +42,12 @@ export function approvalSettingForRun(requested: boolean | undefined, saved: boo
   return requested === undefined ? saved === true : requested;
 }
 
-/**
- * Save a new value while a run of the conversation is going, without waiting
- * for that run to end: the change goes into the run's own state and is saved
- * with it, so the run's later saves keep it. Returns the saved state, or
- * undefined when no run is going (the caller saves the usual way then).
- * A failed save puts the old value back and throws.
- */
-export async function saveApprovalSettingDuringRun(
-  conversationId: string,
-  value: boolean,
-  persist: (state: SharedState) => Promise<void>,
-): Promise<SharedState | undefined> {
-  if (!isConversationExecutionLocked(conversationId)) return undefined;
-  const live = getConversationStates().get(conversationId);
-  if (!live || live.status !== 'running' || live.ephemeral || live.personaAttribution
-    || live.personaInstructionContext || live.personaTargetId || live.personaArchived) return undefined;
+/** `saveDuringRun` for this setting: while it is being saved, the next batch asks. */
+export async function saveApprovalSettingDuringRun(...[conversationId, settings, persist]: Parameters<typeof saveDuringRun>): ReturnType<typeof saveDuringRun> {
   const key = workspaceCacheKey(conversationId);
-  const previous = live.requireApproval;
   savesInFlight.set(key, (savesInFlight.get(key) ?? 0) + 1);
-  live.requireApproval = value;
   try {
-    await persist(live);
-    return live;
-  } catch (error) {
-    if (live.requireApproval === value) live.requireApproval = previous;
-    throw error;
+    return await saveDuringRun(conversationId, settings, persist);
   } finally {
     const left = (savesInFlight.get(key) ?? 1) - 1;
     if (left > 0) savesInFlight.set(key, left);

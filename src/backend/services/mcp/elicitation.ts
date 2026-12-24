@@ -204,7 +204,7 @@ async function askPerson(
 
 /**
  * The `elicitation/create` handler body, shared by the v1 registration above
- * and the v2 client (betaClient.ts, which also uses it for 2026-07-28
+ * and the v2 client (negotiatingClient.ts, which also uses it for 2026-07-28
  * `input_required` results).
  *
  * A link that belongs to a local server's account sign-in goes to

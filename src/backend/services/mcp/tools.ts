@@ -10,7 +10,7 @@ import {
   MCPServiceResponse,
 } from "@/shared/types/mcp";
 import { classifyToolCallResult } from "@/shared/types/mcp/tasks";
-import { isBetaClient } from "./betaClient";
+import { isNegotiatingClient } from "./negotiatingClient";
 import {
   buildTaskAugmentation,
   decideTaskAugmentation,
@@ -92,7 +92,7 @@ export async function listServerTools(
     log.info(`Listing tools for server ${serverName}`);
     const options = getManagedTrustedHost(client.transport) ? { timeout: 180_000 } : undefined;
     const response = cursor === undefined ? await listCompleteTools(client, options)
-      : isBetaClient(client) ? await client.listTools({ cursor }, options)
+      : isNegotiatingClient(client) ? await client.listTools({ cursor }, options)
       // SDK1 listTools replaces its validator cache with a single page. Raw
       // validated cursor reads preserve the already complete dispatch cache.
       : await client.request({ method: 'tools/list', params: { cursor } }, ListToolsResultSchema, options);
@@ -277,8 +277,8 @@ export async function callTool(
       goOn?.();
     }
 
-    // The ONE v1/v2 signature difference FLUJO hits (see betaClient.ts): v1 is
-    // callTool(params, resultSchema?, options?), the v2-beta SDK dropped the
+    // The ONE v1/v2 signature difference FLUJO hits (see negotiatingClient.ts): v1 is
+    // callTool(params, resultSchema?, options?), the v2 SDK dropped the
     // schema parameter — passing options in the v1 slot would silently discard
     // the timeout and progress forwarding.
     // This hook sees finalized business arguments. Authority never enters tool maps
@@ -325,9 +325,9 @@ export async function callTool(
     life = watchServerLife(client, () => serverGone.abort());
     const response = modernTasks
       ? await modernTasks.callTool(JSON.parse(JSON.stringify(requestParams)), { ...extensionDispatchOptions(callOptions), expectedConversationId: trustedConversationId })
-      : isBetaClient(client)
+      : isNegotiatingClient(client)
       ? await (
-          // eslint-disable-next-line flujo/no-double-cast -- betaClient.ts types a v2-beta client as the SDK1 Client, whose callTool takes a result schema before the options.
+          // eslint-disable-next-line flujo/no-double-cast -- negotiatingClient.ts types a v2 client as the SDK1 Client, whose callTool takes a result schema before the options.
           client.callTool as unknown as (
             params: typeof requestParams,
             options?: typeof callOptions,

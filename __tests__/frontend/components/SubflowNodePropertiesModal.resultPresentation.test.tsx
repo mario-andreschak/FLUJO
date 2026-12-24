@@ -60,8 +60,8 @@ describe('SubflowNodePropertiesModal result presentation', () => {
 });
 
 describe('SubflowNodePropertiesModal child conversation memory', () => {
-  it('defaults legacy nodes to a fresh child on every visit', async () => {
-    renderModal({});
+  it('shows the memory saved with the step', async () => {
+    renderModal({ sessionScope: 'per-visit' });
 
     expect(await screen.findByRole('radio', { name: /fresh every visit/i })).toHaveAttribute('aria-checked', 'true');
   });
@@ -93,7 +93,7 @@ describe('SubflowNodePropertiesModal child conversation memory', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: /fresh every visit/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(saved.data.properties.sessionScope).toBeUndefined();
+    expect(saved.data.properties.sessionScope).toBe('per-visit');
     expect(saved.data.properties.sessionInputMode).toBeUndefined();
     expect(saved.data.properties.sessionTurnCap).toBeUndefined();
   });

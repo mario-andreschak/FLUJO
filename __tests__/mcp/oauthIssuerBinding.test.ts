@@ -1,5 +1,5 @@
 import { auth as authV1, fetchToken as fetchTokenV1 } from '@modelcontextprotocol/sdk/client/auth.js';
-import { auth as authV2, fetchToken as fetchTokenV2, type OAuthClientProvider as BetaOAuthClientProvider } from '@modelcontextprotocol/client';
+import { auth as authV2, fetchToken as fetchTokenV2, type OAuthClientProvider as V2OAuthClientProvider } from '@modelcontextprotocol/client';
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 let privateFixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
@@ -100,11 +100,11 @@ it('binds manual credentials only to operator configuration while ignoring v2 di
   config.oauthClientId = 'synthetic-manual-client';
   config.oauthClientSecret = 'encrypted:synthetic-secret';
   config.oauthIssuer = trustedIssuer;
-  const beta: BetaOAuthClientProvider = provider;
-  await expect(beta.clientInformation({ issuer: changedIssuer })).resolves.toEqual({
+  const v2: V2OAuthClientProvider = provider;
+  await expect(v2.clientInformation({ issuer: changedIssuer })).resolves.toEqual({
     client_id: 'synthetic-manual-client', client_secret: 'synthetic-manual-secret', issuer: trustedIssuer,
   });
-  await expect(beta.tokens({ issuer: changedIssuer })).resolves.toBeUndefined();
+  await expect(v2.tokens({ issuer: changedIssuer })).resolves.toBeUndefined();
   expect(mockSaveConfigs).not.toHaveBeenCalled();
 });
 

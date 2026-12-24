@@ -267,6 +267,11 @@ export interface QuestionPrompt {
   multiple?: boolean;
   /** Whether a free-text "Type your own answer" option is offered. */
   custom?: boolean;
+  /**
+   * FLUJO itself asks whether the agent may use this skill. The chat words the
+   * question in the person's language; `options` stay "yes", then "no".
+   */
+  skill?: { name: string; description: string };
 }
 /**
  * A model asked the user a structured multiple-choice question mid-run via the
