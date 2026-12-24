@@ -173,12 +173,7 @@ export class ModelHandler {
     input: {
       system: string;
       user: string;
-      outputSchema?: Record<string, unknown>;
-      answerTokens?: number;
-      shouldAbort?: () => boolean;
-      onModelRouted?: (modelId: string) => void;
-      durableContext?: FlowDurableMutationContext;
-    },
+    } & Pick<GenerateCompletionOptions, 'outputSchema' | 'answerTokens' | 'modelOverrides' | 'shouldAbort' | 'onModelRouted' | 'durableContext'>,
   ): Promise<Result<ModelCallResult>> {
     const { model } = admission;
     const supportsSchema = model.adapter === 'codex-cli'
@@ -192,6 +187,7 @@ export class ModelHandler {
       modelCatalogAdmission: admission,
       answerTokens: input.answerTokens,
       temperatureOverride: 0,
+      modelOverrides: input.modelOverrides,
       ...(supportsSchema && input.outputSchema ? { outputSchema: input.outputSchema } : {}),
       shouldAbort: input.shouldAbort,
       onModelRouted: input.onModelRouted,

@@ -53,7 +53,7 @@ import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResult
 import { StorageKey } from '@/shared/types/storage';
 import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
 import { createRunAbortGuard, isConversationDeleted } from '@/backend/execution/flow/cancellation';
-import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
+import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
 import { withToolRoundNotice } from './toolRoundNotice';
@@ -579,13 +579,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
     try {
       sharedState.updatedAt = Date.now();
-      if (isDefaultConversationTitle(sharedState.title) && sharedState.messages.length > 0) {
-        const firstUserMessage = sharedState.messages.find(m => m.role === 'user');
-        if (firstUserMessage && typeof firstUserMessage.content === 'string') {
-          sharedState.title = buildConversationTitle(firstUserMessage.content);
-          log.verbose(`Updated conversation title for ${effectiveConvId} before pausing to: ${sharedState.title}`);
-        }
-      }
       await persistState(storageKey, sharedState); // chokepoint refuses ephemeral states
       log.verbose(`Saved state before pausing for approval for conv ${effectiveConvId}`);
     } catch (error) {
@@ -886,13 +879,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           }, recoveryEmit);
         }
         sharedState.updatedAt = Date.now();
-        if (isDefaultConversationTitle(sharedState.title) && sharedState.messages.length > 0) {
-          const firstUserMessage = sharedState.messages.find(m => m.role === 'user');
-          if (firstUserMessage && typeof firstUserMessage.content === 'string') {
-            sharedState.title = buildConversationTitle(firstUserMessage.content);
-            log.verbose(`Updated conversation title for ${effectiveConvId} after step ${internalIterations} to: ${sharedState.title}`);
-          }
-        }
 
         log.info(`Step ${internalIterations} completed for conv ${effectiveConvId}. Action: ${currentAction}`, { currentNodeId: sharedState.currentNodeId });
         log.verbose(`Shared state after step ${internalIterations}`, sharedState);
@@ -1811,13 +1797,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   let finalSnapshotFailure: ConversationSequenceSafetyError | ConversationPublicationError | undefined;
   try {
     sharedState.updatedAt = Date.now();
-    if (isDefaultConversationTitle(sharedState.title) && sharedState.messages.length > 0) {
-      const firstUserMessage = sharedState.messages.find(m => m.role === 'user');
-      if (firstUserMessage && typeof firstUserMessage.content === 'string') {
-        sharedState.title = buildConversationTitle(firstUserMessage.content);
-        log.verbose(`Updated conversation title for ${effectiveConvId} before final return to: ${sharedState.title}`);
-      }
-    }
     traceMark('terminal.events');
     await persistState(storageKey, sharedState); // chokepoint refuses ephemeral + deleted states
     finalSnapshotPersisted = true;
@@ -1877,6 +1856,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         }
       }));
     }
+    if (finalSnapshotPersisted && sharedState.status !== 'error') nameChatByItsAi(sharedState);
   }
 
   if (!finalSnapshotPersisted && finalSnapshotFailure) recordTerminalSequenceFailure(finalSnapshotFailure);

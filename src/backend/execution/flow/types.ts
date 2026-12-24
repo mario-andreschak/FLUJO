@@ -1424,6 +1424,8 @@ export interface SharedState extends DebuggerStateView {
     isCancelled?: boolean;
     // --- Added fields for UI listing ---
     title: string;
+    /** The title FLUJO made from the first message. While it is still the title, the AI that answers may name the chat. */
+    firstWordsTitle?: string;
     createdAt: number; // Timestamp (Date.now())
     updatedAt: number; // Timestamp (Date.now())
     /** Timestamp of the most recent user-role message. Used by the sidebar to

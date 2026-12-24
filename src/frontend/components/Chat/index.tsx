@@ -625,6 +625,7 @@ const Chat: React.FC = () => {
   // Inline conversation-title rename (issue #134, item 2).
   const [isEditingTitle, setIsEditingTitle] = useState<boolean>(false);
   const [titleDraft, setTitleDraft] = useState<string>('');
+  const titleBeforeEditRef = useRef('');
   const [executeInDebugger, setExecuteInDebugger] = useState<boolean>(false); // State for debugger checkbox
   const [pendingToolCalls, setPendingToolCalls] = useState<OpenAI.ChatCompletionMessageFunctionToolCall[] | null>(null);
   const answeredToolCallIdsRef = useRef<Set<string>>(new Set());
@@ -1602,6 +1603,8 @@ const Chat: React.FC = () => {
   const currentConversationSummary = conversationList.find(
     (conv) => conv.id === currentConversationId
   ) || null;
+  // The list hears first when the AI names the chat.
+  const currentTitle = currentConversationSummary?.title || detailedConversation?.title;
   // Details of the chat on screen, never those of the one shown before it.
   const viewedConversation = detailedConversation?.id === currentConversationId ? detailedConversation : null;
   const viewedFlowId = currentConversationSummary?.flowId || viewedConversation?.flowId || null;
@@ -1673,7 +1676,7 @@ const Chat: React.FC = () => {
     scopeId: detailedConversation ? `chat:${detailedConversation.id}` : 'chat:none',
     pageType: 'chat',
     route: '/chat',
-    title: detailedConversation?.title ?? t('nav.talk'),
+    title: currentTitle ?? t('nav.talk'),
     identifiers: {
       conversationId: detailedConversation?.id ?? currentConversationId,
       flowId: detailedConversation?.flowId ?? null,
@@ -3194,8 +3197,8 @@ const Chat: React.FC = () => {
   // --- Conversation rename (issue #134, item 2) ---
   // Enter edit mode, seeding the draft with the current title.
   const beginEditTitle = () => {
-    const current = detailedConversation?.title ?? currentConversationSummary?.title ?? '';
-    setTitleDraft(current);
+    titleBeforeEditRef.current = currentTitle ?? '';
+    setTitleDraft(titleBeforeEditRef.current);
     setIsEditingTitle(true);
   };
 
@@ -3207,9 +3210,9 @@ const Chat: React.FC = () => {
     const id = currentConversationId;
     setIsEditingTitle(false);
     if (!id) return;
-    const previousTitle = detailedConversation?.title ?? currentConversationSummary?.title ?? '';
+    const previousTitle = currentTitle ?? '';
     const newTitle = titleDraft.trim().slice(0, 200);
-    if (!newTitle || newTitle === previousTitle) return;
+    if (!newTitle || newTitle === titleBeforeEditRef.current) return;
 
     setDetailedConversation(prev => (prev && prev.id === id ? { ...prev, title: newTitle } : prev));
     setConversationList(prevList => prevList.map(c => (c.id === id ? { ...c, title: newTitle } : c)));
@@ -5291,7 +5294,7 @@ const Chat: React.FC = () => {
   const slashFlowId = detailedConversation?.flowId ?? currentConversationSummary?.flowId ?? null;
   const slashContext = useMemo<ChatSlashContext>(() => ({
     conversationId: currentConversationId,
-    title: detailedConversation?.title ?? currentConversationSummary?.title,
+    title: currentTitle,
     flowId: slashFlowId,
     agentName: slashFlowId ? flowNames[slashFlowId] : undefined,
     personaId: slashPersonaId,
@@ -5604,10 +5607,10 @@ const Chat: React.FC = () => {
                     variant="subtitle1"
                     noWrap
                     onClick={beginEditTitle}
-                    title={detailedConversation?.title || currentConversationSummary?.title || ''}
+                    title={currentTitle || ''}
                     sx={{ flex: '1 1 160px', minWidth: 0, cursor: 'text', fontSize: '0.88rem', fontWeight: 650 }}
                   >
-                    {detailedConversation?.title || currentConversationSummary?.title || t('chat.page.untitled')}
+                    {currentTitle || t('chat.page.untitled')}
                   </Typography>
                   <Tooltip title={t('chat.page.rename')}>
                     <IconButton size="small" onClick={beginEditTitle} aria-label={t('chat.page.rename')}>
