@@ -1,5 +1,5 @@
 import escapeRegExp from 'lodash/escapeRegExp';
-import { replaceLinkedNames } from '@/utils/shared/linkedNames';
+import { replaceLinkedNames } from '@/utils/shared/conversationTitle';
 import type { Mentions } from './state';
 
 const markdownSigns = /[\\`*_[\]<>]/g;

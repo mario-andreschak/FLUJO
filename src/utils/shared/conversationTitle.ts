@@ -16,11 +16,9 @@
  *  - only appends a single ellipsis ("…") when the source was actually
  *    truncated (so short messages read as clean, complete titles).
  *
- * Kept free of any React/Node dependency so it can be shared by the backend
- * (`runFlow`) and unit-tested in the node-env Jest harness.
+ * Kept free of any import so it can be shared by the backend (`runFlow`), the
+ * page and the scripts that Node runs directly.
  */
-
-import { replaceLinkedNames } from './linkedNames';
 
 /** Maximum number of words kept from the first user message. */
 export const MAX_TITLE_WORDS = 10;
@@ -81,6 +79,13 @@ const PLACEHOLDER_TITLE_SET = new Set(
 export function isDefaultConversationTitle(title: string | null | undefined): boolean {
   const normalized = normalizeForComparison(title);
   return normalized.length === 0 || PLACEHOLDER_TITLE_SET.has(normalized);
+}
+
+const linkedName = /\[@((?:\\.|[^\]\\])+)\]\((\/[^)\s]+)\)/g;
+
+/** Puts something else in place of every "[@Name](/address)", the words for something inside FLUJO. */
+export function replaceLinkedNames(text: string, change: (name: string, words: string) => string): string {
+  return text.replace(linkedName, (words, name: string) => change(name.replace(/\\(.)/g, '$1'), words));
 }
 
 /**
