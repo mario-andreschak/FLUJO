@@ -1,12 +1,21 @@
 .page {
   position: relative;
   display: flex;
-  height: calc(100dvh - var(--app-bar-height) - var(--active-subnav-height, 0px) - var(--keyboard-height, 0px));
+  height: calc(100% - var(--keyboard-height, 0px));
   flex-direction: column;
 }
 
 .page[data-new] {
   overflow-y: auto;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  height: 52px;
+  padding: 0 24px;
 }
 
 .talk {
@@ -28,6 +37,12 @@
   font-weight: 600;
   line-height: 32px;
   text-align: center;
+}
+
+@media (max-width: 999px) {
+  .head {
+    padding: 0 8px;
+  }
 }
 
 @media (max-width: 599.95px) {

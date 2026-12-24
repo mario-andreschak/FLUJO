@@ -13,6 +13,7 @@ import { mcpBundleMessageRows } from './catalogs/mcpBundles';
 import { flowMessageRows } from './catalogs/flows';
 import { chatMessageRows } from './catalogs/chat';
 import { chatBoxMessageRows } from './catalogs/chatBox';
+import { chatListMessageRows } from './catalogs/chatList';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { ultrateamMessageRows } from './catalogs/ultrateam';
@@ -30,6 +31,7 @@ import { userAccountsMessageRows } from './catalogs/userAccounts';
 import { tourMessageRows } from './catalogs/tour';
 import { worldMessageRows } from './catalogs/world';
 import { askFlujoMessageRows } from './catalogs/askFlujo';
+import { frameMessageRows } from './catalogs/frame';
 import { fleetMessageRows } from './catalogs/fleet';
 import { fleetProblemMessageRows } from './catalogs/fleetProblems';
 import { fleetIntroductionMessageRows } from './catalogs/fleetIntroductions';
@@ -101,6 +103,7 @@ const messageRows = {
   'nav.workspaces': ['Workspaces', 'Espacios de trabajo', 'Arbeitsbereiche', 'Espaces de travail', 'Spazi di lavoro', 'Espaços de trabalho', '工作区'],
   'nav.workspaceSelected': ['Current workspace: {workspace}', 'Espacio de trabajo actual: {workspace}', 'Aktueller Arbeitsbereich: {workspace}', 'Espace de travail actuel : {workspace}', 'Spazio di lavoro corrente: {workspace}', 'Espaço de trabalho atual: {workspace}', '当前工作区：{workspace}'],
   'nav.workspaces.current': ['Current', 'Actual', 'Aktuell', 'Actuel', 'Corrente', 'Atual', '当前'],
+  'nav.workspaces.main': ['Main workspace', 'Espacio principal', 'Hauptbereich', 'Espace principal', 'Spazio principale', 'Espaço principal', '主工作区'],
   'nav.workspaces.default': ['Default workspace', 'Espacio predeterminado', 'Standardarbeitsbereich', 'Espace par défaut', 'Spazio predefinito', 'Espaço padrão', '默认工作区'],
   'nav.workspaces.create': ['Create workspace', 'Crear espacio', 'Arbeitsbereich erstellen', 'Créer un espace', 'Crea spazio', 'Criar espaço', '创建工作区'],
   'nav.workspaces.edit': ['Edit {workspace}', 'Editar {workspace}', '{workspace} bearbeiten', 'Modifier {workspace}', 'Modifica {workspace}', 'Editar {workspace}', '编辑 {workspace}'],
@@ -258,6 +261,7 @@ const messageRows = {
   ...flowMessageRows,
   ...chatMessageRows,
   ...chatBoxMessageRows,
+  ...chatListMessageRows,
   ...chatSetupMessageRows,
   ...chatSlashMessageRows,
   ...ultrateamMessageRows,
@@ -277,6 +281,7 @@ const messageRows = {
   ...tourMessageRows,
   ...worldMessageRows,
   ...askFlujoMessageRows,
+  ...frameMessageRows,
   ...fleetMessageRows,
   ...fleetProblemMessageRows,
   ...fleetReachMessageRows,
