@@ -24,6 +24,8 @@ const TAIL = 22 + FULL16;
 const DIRECTORY_WINDOW = 256 * 1024;
 const HEADER_WINDOW = 4 * 1024;
 const BLOB_BLOCK = 256 * 1024;
+/** Large enough that a well packed file does not wait for a helper thread every 16 KB. */
+const UNPACKED_BLOCK = 256 * 1024;
 
 /** Reads small pieces that lie close together with few reads of the file. */
 function windowed(input: ZipInput, limit: number, window: number) {
@@ -156,7 +158,7 @@ export async function readZipMembers(input: ZipInput): Promise<StoredZipMember[]
 /** The content of one entry. It ends with an error when the bytes are not the ones that were packed. */
 export async function* zipMemberChunks(input: Pick<ZipInput, 'range'>, member: StoredZipMember): AsyncGenerator<Buffer> {
   const packed = Readable.from(input.range(member.data, member.compressed), { objectMode: false, highWaterMark: 64 * 1024 });
-  const inflater = member.method === DEFLATED ? createInflateRaw() : undefined;
+  const inflater = member.method === DEFLATED ? createInflateRaw({ chunkSize: UNPACKED_BLOCK }) : undefined;
   const stream = inflater ? packed.pipe(inflater) : packed;
   if (inflater) packed.on('error', error => inflater.destroy(error));
   let size = 0;
