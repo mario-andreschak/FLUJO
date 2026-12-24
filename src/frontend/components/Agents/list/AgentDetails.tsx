@@ -57,7 +57,7 @@ export default function AgentDetails({ row, at, menu, onChat, onEdit }: {
         </div>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
           <MainButton onClick={onChat}>{t('agents.chat')}</MainButton>
-          <QuietButton onClick={onEdit}>{t('agents.edit')}</QuietButton>
+          <QuietButton data-tour="agent-edit" onClick={onEdit}>{t('agents.edit')}</QuietButton>
           {menu}
         </Box>
       </Stack>

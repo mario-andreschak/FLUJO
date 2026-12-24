@@ -69,9 +69,7 @@ export default function RegistryAccountSettings({ onSignInResult }: RegistryAcco
     void refresh();
   }, [refresh]);
 
-  // Surface the OAuth callback outcome (#207). The callback route redirects back
-  // to `/packages?registry_oauth=success|error`; show a banner, refresh masked
-  // status, then strip the param so a reload doesn't re-show it.
+  // Surface the OAuth callback outcome (#207), then strip the param so a reload doesn't re-show it.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);

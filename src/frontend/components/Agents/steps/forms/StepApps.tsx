@@ -21,7 +21,7 @@ export interface Addable { id: string; name: string; about?: string }
 export function Attached({ label, help, items, onOpen, onRemove, addLabel, addable, onAdd, emptyMenu }: {
   label: string;
   help?: string;
-  items: readonly { id: string; name: string; problem?: string }[];
+  items: readonly { id: string; name: string; problem?: string; app?: string }[];
   onOpen: (id: string) => void;
   onRemove: (id: string) => void;
   addLabel: string;
@@ -39,8 +39,8 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
     <Box role="group" aria-label={label} sx={{ minWidth: 0 }}>
       <FormLabel component="div" sx={{ mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{label}</FormLabel>
       <Stack direction="row" useFlexGap spacing={0.75} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-        {items.map(({ id, name, problem }) => (
-          <Box key={id} sx={{ display: 'inline-flex', alignItems: 'center', maxWidth: '100%', minHeight: 36, border: 1, borderColor: problem ? 'warning.main' : 'divider', borderRadius: 1 }}>
+        {items.map(({ id, name, problem, app }) => (
+          <Box key={id} data-tutorial-app-added={app} sx={{ display: 'inline-flex', alignItems: 'center', maxWidth: '100%', minHeight: 36, border: 1, borderColor: problem ? 'warning.main' : 'divider', borderRadius: 1 }}>
             <Button variant="text" color="inherit" onClick={() => onOpen(id)} sx={{ minWidth: 0, minHeight: 34, py: 0.25, pl: 1.25, pr: 0.5, textAlign: 'left', fontWeight: 'fontWeightRegular', overflowWrap: 'anywhere' }}>
               <span>{name}{problem && <Typography component="span" variant="body2" color="warning.main" sx={{ display: 'block' }}>{problem}</Typography>}</span>
             </Button>
@@ -77,7 +77,7 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
           </Box>
         )}
         {found?.map(({ id, name, about }) => (
-          <MenuItem key={id} onClick={() => { setAnchor(null); onAdd(id); }} sx={{ display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+          <MenuItem key={id} data-tutorial-app-to-add={id} onClick={() => { setAnchor(null); onAdd(id); }} sx={{ display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
             <Typography component="div">{name}</Typography>
             {about && <Typography component="div" variant="body2" color="textSecondary">{about}</Typography>}
           </MenuItem>
@@ -106,25 +106,28 @@ export function StepApps({ step }: { step: FlowNode }) {
     change(current => addApp(current, step.id, { server, name: appLabel(app), tools }));
   };
   return (
-    <Attached
-      label={t('agentEdit.apps')}
-      items={used.map(node => {
-        const app = serverOf(node);
-        const isMissing = apps !== undefined && !app;
-        return {
-          id: node.id,
-          name: app ? appLabel(app) : stepName(node, t),
-          problem: isMissing ? t('agentEdit.apps.missing') : app?.disabled ? t('agentEdit.apps.off') : undefined,
-        };
-      })}
-      onOpen={open}
-      onRemove={id => change(current => detach(current, step.id, id))}
-      addLabel={t('agentEdit.apps.add')}
-      addable={apps?.filter(({ name }) => !used.some(node => node.data.properties?.boundServer === name))
-        .map(app => ({ id: app.name, name: appLabel(app) })).toSorted((left, right) => left.name.localeCompare(right.name))}
-      onAdd={server => void add(server)}
-      emptyMenu={t('agentEdit.apps.none')}
-    />
+    <Box data-tour="agent-apps">
+      <Attached
+        label={t('agentEdit.apps')}
+        items={used.map(node => {
+          const app = serverOf(node);
+          const isMissing = apps !== undefined && !app;
+          return {
+            id: node.id,
+            name: app ? appLabel(app) : stepName(node, t),
+            problem: isMissing ? t('agentEdit.apps.missing') : app?.disabled ? t('agentEdit.apps.off') : undefined,
+            app: app?.name,
+          };
+        })}
+        onOpen={open}
+        onRemove={id => change(current => detach(current, step.id, id))}
+        addLabel={t('agentEdit.apps.add')}
+        addable={apps?.filter(({ name }) => !used.some(node => node.data.properties?.boundServer === name))
+          .map(app => ({ id: app.name, name: appLabel(app) })).toSorted((left, right) => left.name.localeCompare(right.name))}
+        onAdd={server => void add(server)}
+        emptyMenu={t('agentEdit.apps.none')}
+      />
+    </Box>
   );
 }
 

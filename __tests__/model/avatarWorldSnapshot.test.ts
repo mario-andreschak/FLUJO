@@ -31,7 +31,7 @@ it('projects bounded installed-package facts without exposing install summaries'
   const world = await getAvatarWorldSnapshot();
   const packages = world.objects.filter(object => object.kind === 'package');
   expect(packages).toHaveLength(50);
-  expect(packages[0]).toEqual({ id: 'package-0', name: 'package-0', kind: 'package', state: 'v1.2.3', href: '/packages' });
+  expect(packages[0]).toEqual({ id: 'package-0', name: 'package-0', kind: 'package', state: 'v1.2.3', href: '/flows?new=package' });
   expect(world.truncated).toContain('packages');
 });
 it('keeps other world entities available when the package ledger fails', async () => {

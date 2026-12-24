@@ -1,7 +1,10 @@
 import {
   BIG_TUTORIAL_STEPS,
   BIG_TUTORIAL_STEP_BY_ID,
+  atKnownStep,
+  resolveBigTutorialTarget,
   resolveBigTutorialText,
+  resolveBigTutorialWait,
 } from '@/frontend/components/Tour/bigTutorialSteps';
 import { translate } from '@/frontend/i18n/core';
 import {
@@ -27,24 +30,32 @@ describe('big tutorial — Stage 1', () => {
   it('contains both nested prerequisite tutorials and the return path', () => {
     expect(BIG_TUTORIAL_STEP_BY_ID.get('install-app-intro')?.nested).toBe('install-web-app');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('enable-app')?.nested).toBe('enable-web-app');
-    expect(BIG_TUTORIAL_STEP_BY_ID.get('return-to-app-picker')?.next).toBe('return-select-process');
-    expect(BIG_TUTORIAL_STEP_BY_ID.get('return-select-process')?.next).toBe('connect-app');
+    expect(BIG_TUTORIAL_STEP_BY_ID.get('install-app-search')?.action).toBe('check-apps');
+    expect(BIG_TUTORIAL_STEP_BY_ID.get('enable-app-check')?.action).toBe('check-apps');
   });
 
-  it('has pause-safe action boundaries around runs, app connection, and save', () => {
+  it('waits for the answer and for the app itself, so it goes on wherever it was left', () => {
     expect(BIG_TUTORIAL_STEP_BY_ID.get('send-first-question')?.next).toBe('wait-for-first-answer');
-    expect(BIG_TUTORIAL_STEP_BY_ID.get('connect-app')?.next).toBe('wait-for-app-connection');
-    expect(BIG_TUTORIAL_STEP_BY_ID.get('save-agent')?.next).toBe('wait-for-save');
+    const connect = BIG_TUTORIAL_STEP_BY_ID.get('connect-app')!;
+    const progress = { status: 'active' as const, stepId: 'connect-app', recommendedServerName: 'Say "hi"' };
+    expect(resolveBigTutorialWait(connect, progress)).toBe('[data-tutorial-app-added="Say \\"hi\\""]');
+    expect(resolveBigTutorialTarget(connect, progress)).toContain('[data-tutorial-app-to-add="Say \\"hi\\""]');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('complete')?.action).toBe('finish');
   });
 
   it('can restore modal steps and keeps the same tutorial conversation', () => {
     const progress = { status: 'active' as const, stepId: 'choose-chat', conversationId: 'conversation-1' };
     expect(BIG_TUTORIAL_STEP_BY_ID.get('choose-chat')?.onEnter).toBe('open-chat-flow-picker');
-    expect(BIG_TUTORIAL_STEP_BY_ID.get('connect-app')?.onEnter).toBe('prepare-app-picker');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('install-app-search')?.onEnter).toBe('open-app-marketplace');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('flow-picker-explain')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('agents-navigation')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
+  });
+
+  it('goes on at the page of the agent when it was left at a step of the earlier editor', () => {
+    const progress = { status: 'paused' as const, stepId: 'finish-node', flowId: 'agent-1' };
+    expect(atKnownStep(progress)).toEqual({ ...progress, stepId: 'agents-overview' });
+    expect(BIG_TUTORIAL_STEP_BY_ID.get('agents-overview')?.route?.(progress)).toBe('/flows?flow=agent-1');
+    expect(atKnownStep({ ...progress, stepId: 'connect-app' }).stepId).toBe('connect-app');
   });
 
   it('shows steps in the chosen language with the saved progress filled in', () => {

@@ -41,6 +41,7 @@ export default function InstructionsField({ step, label, help, value, onChange, 
         placeholder={placeholder}
         minRows={minRows}
         ariaLabel={label}
+        dataTour="agent-instructions"
       />
       <FormHelperText>{help ?? t('agentEdit.instructions.help')}</FormHelperText>
     </Box>
