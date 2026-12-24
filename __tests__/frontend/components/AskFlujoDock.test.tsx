@@ -9,7 +9,7 @@ const mockChat = {
 const mockAskFlujo = {
   open: true,
   closeDock: jest.fn(),
-  getPageContext: () => ({ scopeId: 'flows', pageType: 'flows', title: 'My agents' }),
+  getPageContext: () => ({ scopeId: 'flows', pageType: 'flows', title: 'Agents' }),
   applyPageAction: jest.fn(),
 };
 jest.mock('@/frontend/services/chat', () => ({ get chatService() { return mockChat; } }));

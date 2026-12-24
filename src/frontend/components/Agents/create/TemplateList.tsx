@@ -28,10 +28,13 @@ export default function TemplateList({ all, onOpen, onNew, onChanged, onRecently
     <Stack spacing={2}>
       <Typography color="textSecondary">{t('agents.templates.about')}</Typography>
       <Field type="search" label={t('agents.templates.search')} value={search} onChange={event => setSearch(event.target.value)} />
-      {found.length === 0 && <Typography color="textSecondary">{t(wanted ? 'ui.list.nothingFound' : 'agents.templates.none')}</Typography>}
-      <LongList items={found} itemKey={({ id }) => id} label={t('agents.templates')}>
-        {({ id, name, prompt }) => <ItemRow onSelect={() => onOpen(id)} primary={name} secondary={<CutText lines={2} variant="body2">{prompt}</CutText>} />}
-      </LongList>
+      {found.length === 0 ? (
+        <Typography color="textSecondary">{t(wanted ? 'ui.list.nothingFound' : 'agents.templates.none')}</Typography>
+      ) : (
+        <LongList items={found} itemKey={({ id }) => id} label={t('agents.templates')}>
+          {({ id, name, prompt }) => <ItemRow onSelect={() => onOpen(id)} primary={name} secondary={<CutText lines={2} variant="body2">{prompt}</CutText>} />}
+        </LongList>
+      )}
       <Stack direction="row" spacing={1}>
         <QuietButton onClick={onNew}>{t('agents.templates.new')}</QuietButton>
         <QuietButton onClick={onRecentlyDeleted}>{t('trash.recentlyDeleted')}</QuietButton>

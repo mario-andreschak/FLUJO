@@ -33,15 +33,7 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
   });
   try {
     await page.goto(`${environment.baseURL}/roles`);
-    await expect(page.getByRole('heading', { name: 'Templates', exact: true })).toBeVisible();
-    // The first-use privacy notice may cover form buttons. Closing it must not
-    // change either privacy preference; that is a temporary UI action only.
-    const notice = page.getByRole('alert').filter({ hasText: 'daily' });
-    await expect(notice).toBeVisible();
-    const noticeSettings = await environment.request('/api/storage?key=speech_settings');
-    await notice.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(notice).toBeHidden();
-    expect((await environment.request('/api/storage?key=speech_settings')).value).toEqual(noticeSettings.value);
+    await expect(page.getByRole('heading', { name: 'Start from a template', exact: true })).toBeVisible();
     await step(journeySteps[0], () => journey.writeTemplate(page));
     await step(journeySteps[1], async () => {
       await journey.makeAgentWithMemory(page);

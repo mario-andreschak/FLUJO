@@ -6,7 +6,7 @@ A template says what an agent does and how it works: a name, a text and the apps
 
 ## Sub-features
 
-- `roles-list`: "Templates" with "Search templates" and one row for each: its name and how it begins. "Recently deleted" stands below.
+- `roles-list`: "Start from a template" with "Search templates" and one row for each: its name and how it begins. "Recently deleted" stands below.
 - `roles-create`: "New template" has the fields "Name" and "What it does and how it works", "Apps it should have" and "Save".
 - `roles-choose-apps`: "Apps it should have" is a choice of the connected apps; an agent made from the template gets the chosen ones.
 - `roles-detail`: a click on a template shows its whole text, the apps it brings, how many agents with memory use it and its "Abilities", with "Back" to the list.
@@ -24,7 +24,7 @@ A template says what an agent does and how it works: a name, a text and the apps
 
 Preconditions: a throwaway instance from the verify-flujo skill. No model is needed to write a template. "Apps it should have" is missing while no app is connected.
 
-- **Open the list**: `node scripts/flujo-drive.mjs open "/flows?new=template"` → "Templates" with "New template".
+- **Open the list**: `node scripts/flujo-drive.mjs open "/flows?new=template"` → "Start from a template" with "New template".
 - **Write one, use it, delete it and bring it back**: `node scripts/flujo-drive.mjs steps /roles --file docs/feature-map/steps/roles-template.json` starts at the old address, writes the template "Reader", makes an agent from it whose step says what the template says, then deletes the template and takes that back with "Undo".
 - **Proof**: a screenshot of the template and of the agent made from it.
 

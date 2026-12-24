@@ -5,8 +5,6 @@ export const names = Object.freeze({
   prompt: 'Carry out the requested local acceptance task, using only the granted receipt App and specialist Behavior.',
 });
 
-const sheet = page => page.getByRole('dialog', { name: /^(New agent|Neuer Agent)$/ });
-
 export async function writeTemplate(page) {
   await page.getByRole('button', { name: /^(New template|Neue Vorlage)$/ }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill(names.role);
@@ -16,7 +14,7 @@ export async function writeTemplate(page) {
   await page.getByRole('option', { name: 'Journey alternate App', exact: true }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^(Save|Speichern)$/ }).click();
-  await sheet(page).getByText(names.prompt, { exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('dialog', { name: names.role }).getByText(names.prompt, { exact: true }).waitFor({ state: 'visible' });
 }
 
 export async function makeAgentWithMemory(page) {
@@ -76,7 +74,7 @@ export async function addAndCorrectMemory(page) {
   await page.getByRole('link', { name: /^The journey meeting is on Wednesday\./ }).click();
   await page.getByRole('button', { name: /^(Earlier texts \(1\)|Frühere Texte \(1\))$/ }).click();
   await page.getByRole('dialog').getByText('The journey meeting is on Tuesday.', { exact: true }).waitFor({ state: 'visible' });
-  await page.getByRole('dialog').getByRole('button', { name: /^(Close|Schließen)$/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^(Close|Schließen)$/ }).first().click();
   await dialogClosed(page);
   await fromMore(page, /^(More for|Mehr zu) The journey meeting/, /^(No longer always in mind|Nicht mehr immer im Kopf)$/);
   await page.getByRole('region', { name: /^(Remembered|Gemerkt)/ }).waitFor({ state: 'visible' });
@@ -107,7 +105,7 @@ export async function saveTask(page) {
   await next.fill('Call the receipt App with JOURNEY_TASK.');
   await next.blur();
   await page.getByText(/^(Saved|Gespeichert)$/).waitFor({ state: 'visible' });
-  await page.getByRole('dialog').getByRole('button', { name: /^(Close|Schließen)$/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^(Close|Schließen)$/ }).first().click();
   await dialogClosed(page);
 }
 
