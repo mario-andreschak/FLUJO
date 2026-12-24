@@ -24,9 +24,6 @@ export interface MemoryRankingWeights {
 
 export interface MemoryDedupSettings {
   readonly enabled: boolean;
-  readonly shingleSize: number;
-  readonly nearDuplicateThreshold: number;
-  readonly comparisonWindow: number;
   readonly confidenceReinforcementStep: number;
   readonly importanceReinforcementStep: number;
   readonly maxSourceRefsPerItem: number;
@@ -155,7 +152,6 @@ export interface MemoryExperimentDuplicateOutcome {
   readonly expectedSurvivorId: string | null;
   readonly predictedDuplicate: boolean;
   readonly actualSurvivorId: string | null;
-  readonly similarity: number | null;
   readonly correct: boolean;
   readonly mayWait: boolean;
 }

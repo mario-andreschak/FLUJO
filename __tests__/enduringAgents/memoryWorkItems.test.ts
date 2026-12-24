@@ -19,6 +19,8 @@ import {
   promoteRunTodoToWorkItem,
   queryPersonaWorkItems,
   rememberMemory,
+  aggregateMemoryMaintenanceResults,
+  renderMemoryMaintenanceConversationMessage,
   renderMemoryMaintenancePrompt,
   routePersonaMailboxItem,
   searchPersonaMemory,
@@ -513,6 +515,24 @@ describe('issue #415 phase 4 MemoryKernel', () => {
         expect.objectContaining({ status: 'candidate', trust: 'model_inference' }),
       ]));
       expect(await getPersona(persona.id)).toMatchObject({ coreMemoryItemIds: [] });
+
+      const again = await persistMemoryMaintenanceOutput({
+        personaId: persona.id,
+        plan: { ...plan, sourceDispatchId: 'dispatch_later' } as MemoryMaintenancePlan,
+        outputText: output,
+        executionAuthority: authorityFor(fence),
+      });
+      expect(again).toMatchObject({
+        status: 'saved',
+        proposedCount: 3,
+        createdCount: 0,
+        rejectedCount: 0,
+        created: [],
+        known: result.created,
+      });
+      expect(renderMemoryMaintenanceConversationMessage(aggregateMemoryMaintenanceResults([again])))
+        .toBe('Memory maintenance stored 0 candidate memories. 3 proposals were already known.');
+      expect(await listMemoryItems(persona.id)).toHaveLength(3);
       await completePersonaActivity({ ...fence, status: 'completed' });
     });
   });

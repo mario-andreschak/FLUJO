@@ -14,12 +14,12 @@ import type {
   MemoryExperimentVariantInput,
   MemoryRankingWeights,
 } from './memoryExperimentTypes';
+import { findConfirmedSameNote } from './memoryDeduplication';
 import {
   CURRENT_MEMORY_VARIANT,
   MEMORY_SEMANTIC_FLOOR,
   scoreMemoryCandidate,
   semanticCandidateEligible,
-  selectNearDuplicateCandidate,
 } from './memoryRanking';
 
 const RANKING_KEYS = [
@@ -40,9 +40,6 @@ const RANKING_KEYS = [
 ] as const;
 const DEDUP_KEYS = [
   'enabled',
-  'shingleSize',
-  'nearDuplicateThreshold',
-  'comparisonWindow',
   'confidenceReinforcementStep',
   'importanceReinforcementStep',
   'maxSourceRefsPerItem',
@@ -165,12 +162,6 @@ function cloneDedup(overrides: Record<string, unknown> = {}): MemoryDedupSetting
 
   return Object.freeze({
     enabled: requireBoolean(pick('enabled'), 'dedup.enabled'),
-    shingleSize: positiveInteger(pick('shingleSize'), 'dedup.shingleSize'),
-    nearDuplicateThreshold: unitInterval(
-      pick('nearDuplicateThreshold'),
-      'dedup.nearDuplicateThreshold',
-    ),
-    comparisonWindow: positiveInteger(pick('comparisonWindow'), 'dedup.comparisonWindow'),
     confidenceReinforcementStep: nonnegative(
       pick('confidenceReinforcementStep'),
       'dedup.confidenceReinforcementStep',
@@ -383,22 +374,22 @@ function runDuplicateCases(
     const candidates = (duplicate.candidateIds ?? dataset.items.map((item) => item.id))
       .map((id) => itemById.get(id))
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
-    const match = selectNearDuplicateCandidate(candidates, duplicate.incoming, variant.dedup);
-    const actualSurvivorId = match?.candidate.id ?? null;
+    const actualSurvivorId = variant.dedup.enabled
+      ? findConfirmedSameNote(candidates, duplicate.incoming)?.id ?? null
+      : null;
     const survivorCorrect = (
       duplicate.expectedSurvivorId === undefined
       || actualSurvivorId === duplicate.expectedSurvivorId
     );
     const correct = duplicate.expectedDuplicate
-      ? match !== null && survivorCorrect
-      : match === null;
+      ? actualSurvivorId !== null && survivorCorrect
+      : actualSurvivorId === null;
     return {
       caseId: duplicate.id,
       expectedDuplicate: duplicate.expectedDuplicate,
       expectedSurvivorId: duplicate.expectedSurvivorId ?? null,
-      predictedDuplicate: match !== null,
+      predictedDuplicate: actualSurvivorId !== null,
       actualSurvivorId,
-      similarity: match?.similarity ?? null,
       correct,
       mayWait: duplicate.mayWait ?? false,
     };

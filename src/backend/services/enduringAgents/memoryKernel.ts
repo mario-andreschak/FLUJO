@@ -31,7 +31,11 @@ import {
   withPersonaDomainMutation,
 } from './domainMutation';
 import { randomEnduringAgentId } from './ids';
-import { buildReinforcedMemoryItem, memoryStatementKey } from './memoryDeduplication';
+import {
+  buildReinforcedMemoryItem,
+  findConfirmedSameNote,
+  memoryStatementKey,
+} from './memoryDeduplication';
 import {
   buildSemanticMemoryScores,
   listPersonaEmbeddings,
@@ -51,7 +55,6 @@ import {
   lowercaseMemoryContent,
   scoreMemoryCandidate,
   semanticCandidateEligible,
-  selectNearDuplicateCandidate,
 } from './memoryRanking';
 import { lexicalRelationScorer } from './memorySimilarity';
 import {
@@ -95,7 +98,7 @@ const CorrectMemoryInputSchema = z.object({
 export interface MemoryMutationOptions extends PersonaDomainMutationOptions {
   /** Explicit local review gate for activating model-inferred candidates. */
   reviewed?: boolean;
-  /** Skip near-duplicate merge check (used by correctMemory which has explicit supersede semantics). */
+  /** Keep the note apart from one that says the same (used by correctMemory which has explicit supersede semantics). */
   skipNearDuplicateMerge?: boolean;
 }
 
@@ -171,24 +174,19 @@ function stableSourceRefValue(memory: MemoryItem): string {
   return JSON.stringify(memory.sourceRefs.map(({ observedAt: _observedAt, ...sourceRef }) => sourceRef));
 }
 
-/**
- * Storage adapter for the pure selector used by production and experiments.
- */
-async function findNearDuplicateCandidate(
-  record: MemoryItem,
-): Promise<{ candidate: MemoryItem; similarity: number } | null> {
+/** The stored note a new one is added to, because both say the same. */
+async function findSameNote(record: MemoryItem): Promise<MemoryItem | undefined> {
   const notes = await listMemoryItems(record.personaId);
-  const active = selectNearDuplicateCandidate(notes, record, MEMORY_DEDUP_SETTINGS);
-  if (active || record.status !== 'candidate') return active;
+  const confirmed = findConfirmedSameNote(notes, record);
+  if (confirmed || record.status !== 'candidate') return confirmed;
   // Seen again before anybody confirmed it: the same waiting note, with one more source.
   const statement = memoryStatementKey(record);
-  const again = notes.find(note => (
+  return notes.find(note => (
     note.status === 'candidate'
     && note.trust === record.trust
     && !note.supersedes?.length
     && memoryStatementKey(note) === statement
   ));
-  return again ? { candidate: again, similarity: 1 } : null;
 }
 
 function requireOwnedMemory(item: MemoryItem | null, personaId: string, requestedId: string): MemoryItem {
@@ -323,18 +321,15 @@ async function createMemoryWithinMutation(
     if (conflictIds.length === 0) return existing;
   }
 
-  // Relation classification precedes issue #450 dedup so a supported
-  // contradiction can never be collapsed into its opposite.
   if (
     !existing
-    && conflictIds.length === 0
+    && explicitIds.length === 0
     && MEMORY_DEDUP_SETTINGS.enabled
     && !options.skipNearDuplicateMerge
     && !record.supersedes?.length
   ) {
-    const nearDup = await findNearDuplicateCandidate(record);
-    if (nearDup) {
-      const { candidate: survivor, similarity } = nearDup;
+    const survivor = await findSameNote(record);
+    if (survivor) {
       const reinforced = await saveMemoryItem({
         ...buildReinforcedMemoryItem(survivor, {
           now,
@@ -356,9 +351,8 @@ async function createMemoryWithinMutation(
         }),
         ...(survivor.status === 'candidate' ? { expiresAt: record.expiresAt } : {}),
       });
-      log.debug('Dedup merged near-duplicate', {
+      log.debug('Added a repeated note to the one that says the same', {
         survivorId: survivor.id,
-        similarity: similarity.toFixed(3),
         kind: record.kind,
         scope: record.scope,
       });

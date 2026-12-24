@@ -104,19 +104,62 @@ export function buildReinforcedMemoryItem(
   };
 }
 
+/** One spelling for what can be typed in several ways without saying anything else. */
+function oneSpelling(content: string): string {
+  return content
+    .normalize('NFC')
+    .replace(/[\uFF01-\uFF5E]/g, (wide) => wide.normalize('NFKC'))
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”„«»]/g, '"')
+    .replace(/[‐‑–—−]/g, '-')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/ (?=[%:;!?\p{scx=Han}])|(?<=\p{scx=Han}) /gu, '')
+    .replace(/[.。]$/, '')
+    .replace(/^\p{Lu}(?=[\p{Ll} ])/u, (first) => first.toLowerCase());
+}
+
+type MemoryStatement = Pick<MemoryItem, 'kind' | 'scope' | 'content' | 'validFrom' | 'validUntil'>;
+
 /**
  * Equal only for notes that say the same with the same words in the same order,
- * for the same time. One other word can be another customer, place or number, so
- * a note is never given up for one that is merely similar.
+ * for the same time. One other word, digit, sign, accent, comma or capital letter
+ * can be another customer, amount or the opposite, in any language, so a note is
+ * never given up for one that is merely similar.
  */
-export function memoryStatementKey(note: MemoryItem): string {
-  const words = note.content
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[.,;:!?。]+(?=\s|$)/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
-  return JSON.stringify([note.personaId, note.kind, note.scope, note.validFrom, note.validUntil, words]);
+export function memoryStatementKey(note: MemoryStatement): string {
+  return JSON.stringify([note.kind, note.scope, note.validFrom, note.validUntil, oneSpelling(note.content)]);
+}
+
+/** The confirmed note that already says what a new one says, the newest if there are several. */
+export function findConfirmedSameNote<
+  T extends MemoryStatement & Pick<MemoryItem, 'id' | 'status' | 'updatedAt'>,
+>(notes: readonly T[], incoming: MemoryStatement): T | undefined {
+  const statement = memoryStatementKey(incoming);
+  return notes
+    .filter((note) => note.status === 'active' && memoryStatementKey(note) === statement)
+    .sort((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id))[0];
+}
+
+/** What an agent is told about a note it proposed. */
+export function describeProposedMemory(
+  note: { readonly status: string },
+  isNew: boolean,
+): { proposed: boolean; outcome: string; message: string } {
+  if (isNew) {
+    return {
+      proposed: true,
+      outcome: 'waits_for_review',
+      message: 'Saved as a new note. It waits for review and is not used before it is confirmed.',
+    };
+  }
+  return {
+    proposed: false,
+    outcome: note.status === 'active' ? 'already_confirmed' : 'already_waiting',
+    message: note.status === 'active'
+      ? 'No new note was saved: a confirmed note already says exactly this. It now counts as seen again.'
+      : 'No new note was saved: a note that says exactly this already waits for review. It now counts as seen again.',
+  };
 }
 
 /** Groups of active notes that say the same; notes stored as contradicting each other never share one. */

@@ -1,6 +1,6 @@
-# Memory ranking and near-duplicate defaults
+# Memory ranking and notes that say the same
 
-Status: **Accepted provisionally**
+Status: **Accepted**; the rule for notes that say the same was changed on 2026-12-24 (issue [#2032](https://github.com/mario-andreschak/FLUJO/issues/2032))
 
 Approval date: **2026-08-21**
 
@@ -10,30 +10,67 @@ Decision owner: issue [#467](https://github.com/mario-andreschak/FLUJO/issues/46
 
 The production memory kernel retains these code-level defaults:
 
-- Generic near-duplicates use **reinforce-in-place**. The existing item keeps its stable ID, receives normalized and deduplicated provenance, and increments confidence and importance within their caps.
+- A new note that says the same as a confirmed one is **added to it in place**. The existing item keeps its stable ID, receives normalized and deduplicated provenance, and increments confidence and importance within their caps.
+- Two notes say the same only when they have **the same words in the same order**, the same kind and scope, and hold for the same time (`memoryStatementKey` in `memoryDeduplication.ts`). Every confirmed note is compared, however many there are. In doubt the new note is stored as its own and waits for review.
 - `MEMORY_RANKING_WEIGHTS.recencyHalfLifeDays` remains **90 days**. Non-core memory recency decays exponentially and respects the configured floor; core memories remain exempt.
-- `MEMORY_DEDUP_SETTINGS.nearDuplicateThreshold` remains **0.82** using trigram Jaccard similarity.
-- `MEMORY_DEDUP_SETTINGS.comparisonWindow` remains **200** newest eligible active items, and `MEMORY_DEDUP_SETTINGS.maxSourceRefsPerItem` remains **64**.
+- `MEMORY_DEDUP_SETTINGS.maxSourceRefsPerItem` remains **64**.
 
 The defaults live in `src/backend/services/enduringAgents/memoryRanking.ts`. Experiments fork the complete settings explicitly; they do not create persisted workspace settings.
 
+## What counts as the same words
+
+These differences are typing and do not matter: spaces and line breaks (also around Chinese characters and before `%`, `:`, `;`, `!`, `?`), the kind of quotation mark, apostrophe or dash, full-width letters and digits, the two ways to store an accented letter, one full stop at the end, and a capital letter at the very beginning.
+
+Everything else matters, because in some language it changes what is said: `Müller` and `Muller`, `Maßen` and `Massen`, German `Sie` and `sie`, `us` and `US`, `10²` and `102`, `-5` and `5`, `C++` and `C#`, and the comma in "No, quiere facturas" and "No quiere facturas".
+
+There is no list of words for any language and no call to an AI. A note in other words waits for review, also when a person would see that it says the same: "10 kg" and "10kg" are such a pair, because the same space makes "3 A machines" out of "3A machines".
+
+## Measured
+
+`__tests__/fixtures/memory-ranking/note-pairs-v1.json` holds 245 invented pairs, 35 for each of the seven languages of FLUJO. The table says how many the rule joined.
+
+| How the new note relates to the confirmed one | Pairs | Should join | Before: 82 % of the letters alike | Now: same words |
+|---|---|---|---|---|
+| The same, typed differently | 42 | yes | 39 | 42 |
+| The same in other words | 28 | may wait | 11 | 0 |
+| Another person, place or thing | 42 | no | 37 | 0 |
+| Another number, date, amount or unit | 42 | no | 42 | 0 |
+| The opposite | 35 | no | 27 | 0 |
+| More precise | 28 | no | 26 | 0 |
+| Outdated | 28 | no | 22 | 0 |
+
+So 154 of 175 pairs that must stay apart were joined, now none. The search for contradictions ran before the old rule and caught 21 of them; 133 were still lost, among them all names, because it knows English words only.
+
+The price is 11 pairs in other words that are no longer joined. Each costs one more note in the review list. A joined one costs a fact that is stored nowhere.
+
+```sh
+npm run test:memory-experiment -- --fixture=__tests__/fixtures/memory-ranking/note-pairs-v1.json
+```
+
+The old numbers come from the same command on the commit that added the pairs, before the rule changed.
+
 ## Rationale
 
-Reinforcing the existing memory preserves stable IDs, prevents generic sibling proliferation, and combines provenance without weakening the activation policy. The selector is restricted to active memories owned by the same Persona with the same kind and scope, then chooses the highest qualifying similarity deterministically.
+Adding to the existing memory preserves stable IDs, prevents generic sibling proliferation, and combines provenance without weakening the activation policy. The search is restricted to active memories owned by the same Persona with the same kind and scope, and takes the newest, then the first ID.
 
-When no active memory matches, an incoming candidate reinforces a waiting candidate of the same trust in the same way, but only when both say the same with the same words: one waiting note gains a source and its time to expire starts anew. The number of different conversations among its sources is what the memory upkeep counts before it confirms a note by itself. Similar wording is not enough there: "The customer Meyer wants invoices as PDF" and the same sentence about Huber are far above 0.82, and a suggestion folded into the other one would never reach the person who reviews it.
+When no active memory matches, an incoming candidate is added to a waiting candidate of the same trust by the same rule: one waiting note gains a source and its time to expire starts anew. The number of different conversations among its sources is what the memory upkeep counts before it confirms a note by itself.
 
-The memory upkeep merges stored active memories by the same strict rule and never by similarity. These notes were confirmed and the app cannot bring a retired one back. Similarity is also not transitive: "after 7 days" and "after 8 days" can both resemble a note that says "after some days", and merging through it would settle an open contradiction without asking.
+The memory upkeep merges stored active memories by the same rule. These notes were confirmed and the app cannot bring a retired one back.
 
-Explicit `supersedes` and `conflictsWith` relationships represent corrections or known disagreement, not generic duplication. Those writes, and internal writes using `skipNearDuplicateMerge`, bypass reinforcement so the intentional relationship remains visible.
+The agent that proposed the note is told what happened to it: saved as a new note that waits for review, or not saved because a confirmed or waiting note already says exactly this (`describeProposedMemory`). The result of a memory upkeep run counts the already known notes apart from the new ones.
 
-A 90-day half-life balances freshness with continuity. The conservative 0.82 threshold favors avoiding false merges until labeled evaluation demonstrates that a different precision/recall tradeoff is safer.
+Explicit `supersedes` and `conflictsWith` relationships represent corrections or known disagreement, not repetition. Those writes, and internal writes using `skipNearDuplicateMerge`, bypass the rule so the intentional relationship remains visible. A contradiction that FLUJO finds by itself does not: a repeated note is added to the one that says the same, which keeps its contradiction.
+
+Notes that the old rule swallowed were never stored. They cannot be brought back.
+
+A 90-day half-life balances freshness with continuity.
 
 ## Alternatives considered
 
-- **Implicit supersession for every near-duplicate:** rejected because it changes record IDs, retrieval multiplicity, provenance, and compatibility expectations without evidence that the incoming wording is a correction.
-- **Lower similarity threshold:** may recover more duplicates but increases false-merge risk.
-- **Higher similarity threshold:** reduces false merges but permits more duplicate siblings.
+- **Implicit supersession for every similar note:** rejected because it changes record IDs, retrieval multiplicity, provenance, and compatibility expectations without evidence that the incoming wording is a correction.
+- **A threshold for similarity, higher or lower:** rejected. In a long sentence one other name changes fewer letters than another way to say the same, so no number separates the two groups.
+- **Lists of names, negations, units or opposites:** rejected because they are needed for every language and never complete.
+- **An AI or embeddings for every note:** rejected because of cost and because two customers are neighbours for embeddings too.
 - **Runtime or workspace settings:** deferred because validation, persistence, API/UI exposure, versioning, and compatibility behavior need a separate design.
 
 ## Safety and compatibility
@@ -44,11 +81,11 @@ Ranking changes can reorder recall results even when storage is unchanged. Any f
 
 ## Rollback and tuning
 
-`MEMORY_DEDUP_SETTINGS.enabled = false` is the rollback switch for write-time near-duplicate merging. It is a **code-level kill switch**, not a runtime operator control; changing it requires a build and deployment. Disabling it saves new siblings and does not split memories already reinforced.
+`MEMORY_DEDUP_SETTINGS.enabled = false` is the rollback switch for adding a new note to a stored one. It is a **code-level kill switch**, not a runtime operator control; changing it requires a build and deployment. Disabling it saves every note as its own and does not split memories already reinforced.
 
-Before changing the merge strategy, 90-day half-life, or 0.82 threshold, require:
+Before changing the merge strategy, the 90-day half-life or what counts as the same words, require:
 
-1. labeled samples or privacy-safe aggregate evidence;
+1. labeled samples or privacy-safe aggregate evidence, for example more pairs in `note-pairs-v1.json`;
 2. explicit precision, recall, and ranking success criteria;
 3. deterministic persistence and ranking regression tests; and
 4. a compatibility review for IDs, provenance, retrieval, and existing callers.

@@ -308,7 +308,7 @@
         ["O cliente tem duas encomendas abertas que esperam peças.", "O cliente tinha duas encomendas abertas que esperam peças."]
       ]
     },
-    "zh": {
+    "zh-CN": {
       "same": [
         ["客户王伟希望所有发票都以PDF格式发送到办公室。", "客户王伟希望所有发票都以PDF格式发送到办公室"],
         ["客户王伟希望所有发票都以 PDF 格式发送。", "客户王伟希望所有发票都以PDF格式发送。"],
