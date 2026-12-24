@@ -241,7 +241,7 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
             * instead of announcing a changed time in isolation. */}
           <Typography
             variant="body2"
-            noWrap
+            noWrap={!retryMessage}
             role="status"
             aria-live="polite"
             aria-atomic="true"
@@ -340,11 +340,12 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
           * the #400 retry countdown. Queries for the announced text should
           * target role="status" (or data-testid run-status / retry-wait), never
           * "the first [aria-live] node". One line: a long tool status must not
-          * cover the conversation (#1321); the full text is in the tooltip. */}
+          * cover the conversation (#1321); the full text is in the tooltip. The
+          * sentence about a wait is short and shows whole. */}
         <Tooltip title={statusText} placement="top">
           <Typography
             variant="body2"
-            noWrap
+            noWrap={!retryMessage}
             color={retryMessage ? 'warning.main' : 'textSecondary'}
             data-testid={retryMessage ? 'retry-wait' : 'run-status'}
             role="status"

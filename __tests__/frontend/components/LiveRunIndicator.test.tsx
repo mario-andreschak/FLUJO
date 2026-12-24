@@ -134,10 +134,12 @@ describe('working chat messages', () => {
         liveStats={{ totalTokens: 0, activeNode: 'Reply', startedAt: now, lastEventAt: now }}
         onStop={() => undefined}
         retryWait={{ attempt: 1, waitingSince: now, retryAt, busy: true }}
+        compact
       />,
     );
     const status = screen.getByTestId('retry-wait');
     expect(status).toHaveTextContent(/The AI has taken no more requests since/);
+    expect(status).not.toHaveClass('MuiTypography-noWrap');
     expect(status).toHaveTextContent(new Date(retryAt).toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' }));
   });
 
