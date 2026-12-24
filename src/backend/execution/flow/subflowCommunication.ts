@@ -1,3 +1,4 @@
+import { resultForAgent } from '@/backend/services/runResources/boundToolResult';
 import { createHash, randomUUID } from 'crypto';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
@@ -166,14 +167,18 @@ export async function publishSubflowCompletion(task: SubflowTaskRecord): Promise
   const parent = FlowExecutor.conversationStates.get(task.originConversationId);
   if (!parent || !ACTIVE.has(parent.status ?? '') || parent.isCancelled) return;
   if (task.originLogicalRunId && task.originLogicalRunId !== parent.logicalRunId) return;
+  const messageId = `subflow-result-${task.taskId}`;
+  const isDelivered = () => parent.messages.some(message => message.id === messageId);
+  if (isDelivered()) return;
+  const result = await resultForAgent(task.originConversationId, messageId, task.error ?? task.outputText ?? '');
   await commitFlowDurableMutation(parent, async () => {
-    if (parent.messages.some(message => message.id === `subflow-result-${task.taskId}`)) return;
+    if (isDelivered()) return;
     const child = FlowExecutor.conversationStates.get(task.childConversationId);
     // Items of a handed-down checklist the child left open come back with its result (#1706).
     const unfinished = unfinishedItemsText(task.childConversationId, child?.todos);
     settleHandedDownTodo(task.originConversationId, task.childConversationId, child?.todos);
-    const content = `Task ${task.taskId} ${task.status}.\n${task.error ?? task.outputText ?? ''}`.slice(0, 12000) + (unfinished ? `\n${unfinished}` : '');
-    enqueueSteeringMessage(task.originConversationId, makeMessage(task.childConversationId, task.originConversationId, child, content, 'completion', `subflow-result-${task.taskId}`));
+    const content = `Task ${task.taskId} ${task.status}.\n${result}` + (unfinished ? `\n${unfinished}` : '');
+    enqueueSteeringMessage(task.originConversationId, makeMessage(task.childConversationId, task.originConversationId, child, content, 'completion', messageId));
   });
 }
 
@@ -234,7 +239,7 @@ export async function executeSubflowCommunicationTool(
     if (name === 'subflow_send_message') {
       const target = typeof args.target === 'string' ? args.target.trim() : '';
       const content = typeof args.message === 'string' ? args.message.trim() : '';
-      if (!target || !content || content.length > 32000) return { success: false, error: 'Provide target and a non-empty message of at most 32000 characters.' };
+      if (!target || !content) return { success: false, error: 'Provide target and a non-empty message.' };
       const family = await familyOf(conversationId, state);
       const mentioned = mentionsIn(content, family);
       const baseId = ctx.toolCallId

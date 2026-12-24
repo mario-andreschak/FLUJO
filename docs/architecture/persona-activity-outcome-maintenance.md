@@ -95,8 +95,6 @@ whether admission produced a run, and `startPersonaFlowDispatcher()` performs an
 ungated sweep at process start. Whichever happens first terminalizes the
 in-flight runs. There is no periodic sweep beyond these two triggers.
 
-**Retention is compaction, not deletion.** After
-`BEHAVIOR_MAINTENANCE_RETENTION_MS` (30 days), or beyond the newest
-`BEHAVIOR_MAINTENANCE_DETAILED_RUN_LIMIT` (100) detailed runs, private evidence
-pointers are dropped. Audit identity, hashes, decisions, proposal links, and
-counters remain durable, so record count still grows over time.
+**Nothing is dropped.** A maintenance run keeps the activities it was drawn from
+as long as its Persona exists. Runs that an older FLUJO compacted (`compactedAt`)
+stay readable without them.

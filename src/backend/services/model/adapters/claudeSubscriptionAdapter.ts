@@ -8,6 +8,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { SDKMessage, SDKPartialAssistantMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createLogger } from '@/utils/logger';
+import { isSpawningInCircles } from './runawaySpawning';
 import { isFlowExecutionAuthorityError, rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { assertNativeToolPort } from '@/backend/execution/flow/handlers/nativeToolBroker';
@@ -578,9 +579,6 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // the run when the model produces a turn WITHOUT another handoff call (or
     // the SDK loop ends), so a model can keep queueing spawn lanes.
     const handoffCalls: Array<{ id?: string; name: string; args: Record<string, unknown> }> = [];
-    // Local mirror of MAX_DYNAMIC_FANOUT_LANES (SubflowNode) — prep re-caps the
-    // briefs anyway; this only stops a runaway spawn loop from burning turns.
-    const MAX_SPAWN_CALLS = 32;
     // Set when a PLAIN (non-spawnable) handoff tool fires: the run ends right
     // after the turn that called it, with no extra model turn. Spawnable
     // targets instead end when the model stops calling.
@@ -1727,12 +1725,12 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         // nothing after that turn is recorded or streamed. SPAWN handoffs
         // instead let the model keep calling the spawn tool (one call per
         // turn, or several tool_uses in one turn) and end the run when the
-        // model produces a turn WITHOUT another handoff call — or at the
-        // runaway cap. A plain handoff whose own turn is still unread reads
+        // model produces a turn WITHOUT another handoff call — or repeats the
+        // same call over and over. A plain handoff whose own turn is still unread reads
         // that turn first (#1412, see handoffTurnUnread); nothing is streamed
         // live meanwhile.
         let readingHandoffTurn = false;
-        if (handoffCalls.length > 0 && (endSpawning || handoffCalls.length >= MAX_SPAWN_CALLS)) {
+        if (handoffCalls.length > 0 && (endSpawning || isSpawningInCircles(handoffCalls))) {
           readingHandoffTurn = handoffTurnUnread(message);
           if (!readingHandoffTurn) {
             if (awaitingHandoffStop(message)) continue;

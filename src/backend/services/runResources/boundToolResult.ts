@@ -1,7 +1,7 @@
 import { createLogger } from '@/utils/logger';
 import type { RunResourceSettings } from '@/shared/types/runResources';
 import { resolveToolResultBound, type StepToolResultLimit, type ToolResultBound } from '@/shared/toolResultLimit';
-import { writeRunResource } from './index';
+import { getRunResourceSettings, writeRunResource } from './index';
 import { measureText, measureToolResult } from './toolResultBound';
 
 /**
@@ -122,6 +122,17 @@ function buildPreview(
       `the full result could not be stored]\n…\n`;
 
   return `${head}${marker}${tail}`;
+}
+
+/**
+ * What an AI gets of a helper's or workflow's result: the whole text, or when it
+ * is over the tool result size limit a part of it with the address of the whole.
+ * Without an address nothing is left out.
+ */
+export async function resultForAgent(conversationId: string, resultId: string, text: string): Promise<string> {
+  const settings = await getRunResourceSettings();
+  const bounded = await boundToolResult({ conversationId, toolCallId: resultId, content: text, verbatim: true, settings });
+  return bounded.spilled && !bounded.uri ? text : bounded.content;
 }
 
 export async function boundToolResult(input: BoundToolResultInput): Promise<BoundToolResultOutcome> {

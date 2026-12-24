@@ -433,7 +433,7 @@ export interface SubflowNodeProperties {
      *  model/process node decide WHICH (and how many) flows fan out at RUNTIME.
      *  The value is split with the same itemSplit semantics as map-over-list (a
      *  JSON array of ids — default — or a newline list), trimmed, de-duplicated,
-     *  capped at MAX_DYNAMIC_FANOUT_LANES, and each id is validated against the
+     *  and each id is validated against the
      *  flows store (unknown ids and a self-reference are dropped with a warning).
      *  When it resolves to a NON-EMPTY set it OVERRIDES the static
      *  parallelSubflowIds; an empty/absent resolution falls back to the static

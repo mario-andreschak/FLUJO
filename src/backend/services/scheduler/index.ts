@@ -132,8 +132,6 @@ import {
 
 const log = createLogger('backend/services/scheduler/index');
 
-/** Final assistant output is truncated to this many chars in run history. */
-const MAX_STORED_OUTPUT_CHARS = 4096;
 /** Events per poll; a larger backlog arrives in the next polls at once. */
 const MCP_EVENT_POLL_BATCH = 50;
 
@@ -3532,7 +3530,7 @@ export class SchedulerService {
         status: 'needs_approval',
         triggerSummary: payload.summary,
         ...(result.problemReports?.length ? { problemReports: problemReportsForHistory(result.problemReports) } : {}),
-        outputText: this.truncateOutput(result.outputText),
+        outputText: result.outputText || undefined,
         usage: result.usage,
         error: isFailFast
           ? result.error?.message ?? 'Tool approval required'
@@ -3563,7 +3561,7 @@ export class SchedulerService {
       ...(result.problemReports?.length ? { problemReports: problemReportsForHistory(result.problemReports) } : {}),
       ...(result.sharedState?.stalled ? { stalled: true as const } : {}),
       triggerSummary: payload.summary,
-      outputText: this.truncateOutput(result.outputText),
+      outputText: result.outputText || undefined,
       usage: result.usage,
       error:
         result.status === 'completed' || result.status === 'capped'
@@ -3607,7 +3605,7 @@ export class SchedulerService {
             ? 'capped'
             : 'error',
       triggerSummary: meta.payload.summary,
-      outputText: this.truncateOutput(outcome?.outputText ?? ''),
+      outputText: outcome?.outputText || undefined,
       error: yielded
         ? pausedDebug
           ? 'Paused in debugger'
@@ -3827,15 +3825,6 @@ export class SchedulerService {
   ): string {
     // Every run gets the timing metadata; the `data` field is untrusted input.
     return composeTriggerPrompt(base, payload, runInfo);
-  }
-
-  private truncateOutput(text: string): string | undefined {
-    if (!text) {
-      return undefined;
-    }
-    return text.length > MAX_STORED_OUTPUT_CHARS
-      ? `${text.slice(0, MAX_STORED_OUTPUT_CHARS)}…`
-      : text;
   }
 }
 

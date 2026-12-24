@@ -23,7 +23,6 @@ import {
   startPersonaGoalRuntime,
   stopPersonaGoalRuntime,
   sweepMemoryCandidates,
-  sweepPersonaRuntimeEventSegments,
 } from '@/backend/services/enduringAgents';
 import { migrateShippedMcpServers } from '@/backend/services/mcp/shippedServerMigration';
 import {
@@ -362,21 +361,6 @@ function armRetentionSweep(): void {
       },
     );
     log.info('Armed Persona runtime retention sweep (hourly)');
-  }
-  // Runtime-event segment retention (#482) is armed unconditionally and removes
-  // old segments only while the workspace's measured Persona cleanup is active.
-  if (!global.__flujo_persona_runtime_event_retention_cron) {
-    global.__flujo_persona_runtime_event_retention_cron = new Cron(
-      '53 * * * *',
-      { unref: true },
-      () => {
-        void sweepEveryWorkspace(
-          'Persona runtime event segment',
-          () => sweepPersonaRuntimeEventSegments(),
-        );
-      },
-    );
-    log.info('Armed Persona runtime event segment retention sweep (hourly)');
   }
 }
 
