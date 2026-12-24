@@ -47,6 +47,9 @@ jest.mock('@/utils/storage/backend', () => ({
     }
   },
   listCollectionItems: jest.fn(async (collection: string) => Array.from(mockItems(collection).values())),
+  readCollectionItems: jest.fn(async function* (collection: string, ids?: string[]) {
+    for (const id of ids ?? mockItems(collection).keys()) yield { id, item: mockItems(collection).get(id) };
+  }),
   loadCollectionItem: jest.fn(async (collection: string, id: string, fallback: unknown) =>
     mockItems(collection).has(id) ? mockItems(collection).get(id) : fallback),
   loadItem: jest.fn(async (key: string, fallback: unknown) => {
@@ -56,9 +59,11 @@ jest.mock('@/utils/storage/backend', () => ({
   saveCollectionItem: jest.fn(async (collection: string, id: string, value: unknown) => {
     await mockBeforeSave?.(id, value);
     mockItems(collection).set(id, value);
+    tellStoredChange(collection, id, value);
   }),
   deleteCollectionItem: jest.fn(async (collection: string, id: string) => {
     mockItems(collection).delete(id);
+    tellStoredChange(collection, id);
   }),
   runInWriteChain: (_key: string, task: () => Promise<unknown>) => task(),
 }));
@@ -77,7 +82,10 @@ jest.mock('@/backend/execution/flow/conversationStateRegistry', () => ({
 
 import { ticketService } from '@/backend/services/ticket';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
-import { deleteCollectionItem } from '@/utils/storage/backend';
+import { deleteCollectionItem, readCollectionItems, saveCollectionItem } from '@/utils/storage/backend';
+import { tellStoredChange } from '@/utils/storage/storedChanges';
+import { DEFAULT_WORKSPACE } from '@/utils/workspace';
+import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, unknown>;
@@ -98,6 +106,7 @@ const seed = (ticket: Partial<Ticket> & { id: string }) => {
 beforeEach(() => {
   store.clear();
   trash.clear();
+  forgetCachedWorkspace(DEFAULT_WORKSPACE);
   conversationStates.clear();
   mockDeletionTombstones.clear();
   mockLockTails.clear();
@@ -284,6 +293,20 @@ describe('ticketService.listTickets', () => {
     const rest = await ticketService.listTickets({ limit: 2, offset: 2 });
     expect(rest.items.map((t) => t.id)).toEqual(['a']);
     expect(rest.hasMore).toBe(false);
+  });
+
+  it('opens only the tickets it shows, and follows every save and delete', async () => {
+    for (let number = 1; number <= 50; number++) seed({ id: `ticket${number}`, createdAt: number });
+    await ticketService.listTickets({ limit: 1 });
+    jest.mocked(readCollectionItems).mockClear();
+
+    const page = await ticketService.listTickets({ status: 'open', limit: 4 });
+    expect(page).toMatchObject({ total: 50, hasMore: true });
+    expect(jest.mocked(readCollectionItems).mock.calls).toEqual([['tickets', ['ticket50', 'ticket49', 'ticket48', 'ticket47']]]);
+
+    await saveCollectionItem('tickets', 'ticket50', { ...page.items[0], status: 'done' });
+    await deleteCollectionItem('tickets', 'ticket49');
+    expect((await ticketService.listTickets({ status: 'open', limit: 1 }))).toMatchObject({ total: 48, items: [{ id: 'ticket48' }] });
   });
 
   it('filters by status, label and free-text search', async () => {
