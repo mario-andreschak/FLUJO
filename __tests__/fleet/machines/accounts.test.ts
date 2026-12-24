@@ -114,7 +114,7 @@ test('missing fields are refused before the provider is asked', async () => {
   expect(mockCheck).not.toHaveBeenCalled();
 });
 
-test('an account that still runs machines cannot be removed, and the machines are named', async () => {
+test('an account that machines were made with can be removed, and linking it again gives them back', async () => {
   mockCheck.mockResolvedValue({ identity: 'Mario (personal)' });
   const view = await saveAccount({ provider: 'fly', secret: { token: 'fo1_x' } });
   mockLinks.push({
@@ -122,10 +122,16 @@ test('an account that still runs machines cannot be removed, and the machines ar
     scopesGranted: [], scopesHeld: [], pairedAt: 'x',
     managed: { provider: 'fly', accountId: view.accountId, providerMachineId: 'f1', resources: {}, size: { cpus: 1, memoryGb: 2, diskGb: 10 }, power: 'always-on', idleMinutes: 30, image: 'i', createdAt: 'x' },
   });
-  await expect(deleteAccount(view.accountId)).rejects.toMatchObject({ problem: { code: 'ACCOUNT_IN_USE', message: expect.stringContaining('Night shift') } });
-  mockLinks.length = 0;
   await deleteAccount(view.accountId);
   expect(await listAccountViews()).toEqual([]);
+  await expect(openAccount(view.accountId)).rejects.toMatchObject({ problem: { code: 'ACCOUNT_NOT_LINKED' } });
+  expect(await fs.readFile(accountsFile(), 'utf8')).not.toContain('sealedSecret');
+
+  mockCheck.mockResolvedValue({ identity: 'Somebody else' });
+  expect((await saveAccount({ provider: 'fly', secret: { token: 'fo1_other' } })).accountId).not.toBe(view.accountId);
+  mockCheck.mockResolvedValue({ identity: 'Mario (personal)' });
+  expect((await saveAccount({ provider: 'fly', secret: { token: 'fo1_y' } })).accountId).toBe(view.accountId);
+  expect((await openAccount(view.accountId)).secret).toEqual({ token: 'fo1_y' });
 });
 
 test('a damaged accounts file is never read as empty: the last good copy is used', async () => {

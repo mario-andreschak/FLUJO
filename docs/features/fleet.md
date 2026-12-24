@@ -906,7 +906,8 @@ whether Docker is running.
 
 Routes (#1886): `GET`/`POST /api/fleet/accounts` (`FleetAccountsInfo`;
 `FleetAccountRequest` → `{account}`), `DELETE /api/fleet/accounts/[accountId]`
-(refused with `ACCOUNT_IN_USE` (409) while machines made with it exist, naming them),
+(machines made with it stay; FLUJO can change them again once the same account
+is linked again),
 `POST /api/fleet/accounts/[accountId]/check`, and
 `GET`/`POST /api/fleet/accounts/modal-profile` (`FleetModalProfileOffer`;
 `POST` imports). A refused key is not saved; when the provider cannot be

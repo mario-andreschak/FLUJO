@@ -49,7 +49,7 @@ export default function AccountRow({ account, page, onChanged }: { account: Flee
   };
   const remove = () => unlessUndone.add({
     id: `account:${accountId}`,
-    message: t('fleet.account.removed', { label }),
+    message: madeWithIt.length > 0 ? t('machines.accounts.removed', { machines: formatList(madeWithIt) }) : t('fleet.account.removed', { label }),
     run: async () => {
       const result = await actions.run(`remove:${accountId}`, FLEET_API.account(accountId), { method: 'DELETE', body: {}, keepalive: true });
       await onChanged();
@@ -68,7 +68,7 @@ export default function AccountRow({ account, page, onChanged }: { account: Flee
             label={t('machines.more', { name: label })}
             items={[
               { key: 'check', label: t('fleet.account.check'), onSelect: () => { void check(); } },
-              ...(madeWithIt.length === 0 ? [{ key: 'remove', label: t('fleet.account.remove'), onSelect: remove }] : []),
+              { key: 'remove', label: t('fleet.account.remove'), onSelect: remove },
             ]}
           />
         )}

@@ -61,9 +61,13 @@ interface StoredAccount {
   createdAt: string;
 }
 
+type KnownAccount = Pick<StoredAccount, 'accountId' | 'provider' | 'identity'>;
+
 interface AccountsFile {
   version: 1;
   accounts: StoredAccount[];
+  /** Removed while machines made with them exist. Linking the same account again gives FLUJO those machines back. */
+  removed?: KnownAccount[];
 }
 
 function isProvider(value: unknown): value is FleetProvider {
@@ -175,7 +179,7 @@ async function openStored(accountId: string): Promise<{ account: ProviderAccount
   const file = await readFleetFile(FILE, checkFile, emptyFile);
   const stored = file.accounts.find((candidate) => candidate.accountId === accountId);
   if (!stored) {
-    throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here any more.', { action: 'Link the account again under Fleet → Accounts.' });
+    throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here any more.', { action: 'Connect the account again: Machines, “…”, Cloud accounts.' });
   }
   const secret = JSON.parse(await openFleetSecret(stored.sealedSecret)) as Record<string, string>;
   return { account: { accountId: stored.accountId, provider: stored.provider, secret }, sealedSecret: stored.sealedSecret };
@@ -254,10 +258,11 @@ export async function saveAccount(request: FleetAccountRequest): Promise<FleetPr
   const sealedSecret = await sealFleetSecret(JSON.stringify(clean.secret));
   const now = new Date().toISOString();
   const view = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
-    const sameIdentity = file.accounts.find((account) => account.provider === clean.provider
-      && (clean.provider === 'docker' || (outcome.result?.identity && account.identity === outcome.result.identity)));
+    const isSame = (account: KnownAccount) => account.provider === clean.provider
+      && (clean.provider === 'docker' || (outcome.result?.identity !== undefined && account.identity === outcome.result.identity));
+    const sameIdentity = file.accounts.find(isSame);
     const stored: StoredAccount = {
-      accountId: sameIdentity?.accountId ?? accountId,
+      accountId: sameIdentity?.accountId ?? file.removed?.find(isSame)?.accountId ?? accountId,
       provider: clean.provider,
       label: clean.label ?? sameIdentity?.label ?? defaultLabel(clean.provider, outcome.result?.identity),
       sealedSecret,
@@ -271,7 +276,7 @@ export async function saveAccount(request: FleetAccountRequest): Promise<FleetPr
     const accounts = sameIdentity
       ? file.accounts.map((account) => (account.accountId === sameIdentity.accountId ? stored : account))
       : [...file.accounts, stored];
-    return { value: { ...file, accounts }, result: viewOf(stored) };
+    return { value: { ...file, accounts, removed: file.removed?.filter((account) => !isSame(account)) }, result: viewOf(stored) };
   });
   return view;
 }
@@ -325,27 +330,30 @@ async function readAndStore(accountId: string): Promise<FleetProviderAccountView
   });
 }
 
-async function machinesUsing(accountId: string): Promise<string[]> {
+async function hasMachines(accountId: string): Promise<boolean> {
   const links = await listLinks();
-  const linked = links.filter((link) => !link.revokedAt && link.managed?.accountId === accountId).map((link) => link.card.name);
+  if (links.some((link) => !link.revokedAt && link.managed?.accountId === accountId)) return true;
   const { creationsUsingAccount } = await import('./machines');
-  const inProgress = await creationsUsingAccount(accountId);
-  return [...new Set([...linked, ...inProgress])];
+  return (await creationsUsingAccount(accountId)).length > 0;
 }
 
-/** Forgets an account. Refused while machines made with it still exist, naming them. */
+/** Forgets an account and its key. Machines made with it stay. */
 export async function deleteAccount(accountId: string): Promise<void> {
-  const users = await machinesUsing(accountId);
-  if (users.length > 0) {
-    throw FleetError.of('ACCOUNT_IN_USE', `This account still runs ${users.length === 1 ? 'a machine' : `${users.length} machines`}: ${users.join(', ')}.`, {
-      action: 'Delete those machines first (Fleet → the machine → Delete), then remove the account.',
-    });
-  }
-  const removed = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
-    const accounts = file.accounts.filter((account) => account.accountId !== accountId);
-    return accounts.length === file.accounts.length ? { value: file, result: false } : { value: { ...file, accounts }, result: true };
+  const isNeeded = await hasMachines(accountId);
+  const isRemoved = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
+    const account = file.accounts.find((candidate) => candidate.accountId === accountId);
+    if (!account) return { value: file, result: false };
+    const { provider, identity } = account;
+    return {
+      value: {
+        ...file,
+        accounts: file.accounts.filter((candidate) => candidate !== account),
+        removed: [...(file.removed ?? []), ...(isNeeded ? [{ accountId, provider, identity }] : [])],
+      },
+      result: true,
+    };
   });
-  if (!removed) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here.');
+  if (!isRemoved) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here.');
 }
 
 // ---------- The local Modal login (offered for import, never sent to the browser) ----------

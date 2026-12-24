@@ -125,7 +125,16 @@ export const machinesMessageRows = {
   'machines.copy.signIn': ['Needs a sign-in there', 'Hay que iniciar sesión allí', 'Braucht dort eine Anmeldung', 'Il faut s’y connecter', 'Serve l’accesso lì', 'Precisa entrar lá', '需要在那里登录'],
   'machines.copy.notCopied': ['Not copied', 'No copiado', 'Nicht kopiert', 'Non copié', 'Non copiato', 'Não copiado', '未复制'],
   'machines.accounts.checking': ['Checking…', 'Comprobando…', 'Wird geprüft …', 'Vérification…', 'Verifica…', 'Verificando…', '正在检查…'],
-  'machines.accounts.inUse': ['Stays while these machines exist: {machines}', 'Se queda mientras existan estas máquinas: {machines}', 'Bleibt, solange es diese Rechner gibt: {machines}', 'Reste tant que ces machines existent : {machines}', 'Resta finché esistono queste macchine: {machines}', 'Fica enquanto estas máquinas existirem: {machines}', '这些机器存在期间会保留：{machines}'],
+  'machines.accounts.inUse': ['For {machines}', 'Para {machines}', 'Für {machines}', 'Pour {machines}', 'Per {machines}', 'Para {machines}', '用于 {machines}'],
+  'machines.accounts.removed': [
+    'Removed. FLUJO can no longer wake, put to sleep or delete {machines}.',
+    'Quitada. FLUJO ya no puede despertar, dormir ni eliminar {machines}.',
+    'Entfernt. FLUJO kann {machines} nicht mehr wecken, schlafen legen oder löschen.',
+    'Retiré. FLUJO ne peut plus réveiller, mettre en veille ni supprimer {machines}.',
+    'Rimosso. FLUJO non può più svegliare, sospendere o eliminare {machines}.',
+    'Removida. O FLUJO não pode mais acordar, pôr para dormir nem excluir {machines}.',
+    '已移除。FLUJO 无法再唤醒、休眠或删除 {machines}。',
+  ],
 
   'machines.outside.what': ['Agent of another program', 'Agente de otro programa', 'Agent eines anderen Programms', 'Agent d’un autre programme', 'Agente di un altro programma', 'Agente de outro programa', '其他程序的智能体'],
   'machines.outside.how': ['It can answer in your chats and take part in meetings.', 'Puede responder en tus chats y participar en reuniones.', 'Er kann in deinen Chats antworten und an Besprechungen teilnehmen.', 'Il peut répondre dans vos discussions et participer aux réunions.', 'Può rispondere nelle tue chat e partecipare alle riunioni.', 'Ele pode responder nos seus chats e participar de reuniões.', '它可以在你的对话中回答，也可以参加会议。'],
