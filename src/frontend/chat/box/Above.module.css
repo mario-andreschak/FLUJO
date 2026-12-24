@@ -6,7 +6,11 @@
 }
 
 .above:not(:empty) {
-  min-height: 28px;
+  min-height: var(--least-height, 28px);
+}
+
+.above:has(.waiting, .note) {
+  min-height: var(--least-height, 44px);
 }
 
 .list {

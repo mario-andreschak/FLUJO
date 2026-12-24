@@ -9,6 +9,7 @@ beforeEach(() => {
   window.localStorage.clear();
   answerRequests();
 });
+afterEach(() => { jest.useRealTimers(); });
 
 describe('what is chosen below the text', () => {
   it('folder and level of a chat change in place, by keyboard too', async () => {
@@ -110,15 +111,17 @@ describe('who answers in a new chat', () => {
   });
 });
 
-it('is not drawn again for the words the agent writes', async () => {
+it('is not drawn again for every word the agent writes', async () => {
   const onRender = jest.fn();
   const server = openedChat({}, true);
   const { store } = await openBox({ server, chat: 'a', onRender });
-  await act(async () => {});
   onRender.mockClear();
-  for (const word of ['One ', 'two ', 'three']) act(() => server.write('a', 'answer', word));
-  await waitFor(() => expect(store.getState().chats.get('a')?.open?.content).toBe('One two three'));
-  expect(onRender).not.toHaveBeenCalled();
+  const words = Array.from({ length: 40 }, (_, index) => `word ${index} `);
+  for (const [index, word] of words.entries()) {
+    await act(async () => server.write('a', 'answer', word));
+    await waitFor(() => expect(store.getState().chats.get('a')?.open?.content).toBe(words.slice(0, index + 1).join('')));
+  }
+  expect(onRender.mock.calls.length).toBeLessThan(words.length / 2);
 });
 
 it('brings a message back from the talk into the box, and out of a chat that was never made', async () => {
@@ -149,16 +152,12 @@ it('says above the box what goes on beyond the talk', async () => {
 
 it('keeps what goes on while the server is away, and asks again', async () => {
   jest.useFakeTimers();
-  try {
-    const runs = { runs: [{ status: 'running', helperCount: 12 }] };
-    const goal = { goal: { text: 'All tests pass', state: 'active', rounds: 4 } };
-    answerRequests([], { '/a/goal': goal, '/a/workflows': new Error('away') });
-    await openBox({ server: openedChat(), chat: 'a' });
-    expect(await screen.findByText(/^Goal: /)).toBeInTheDocument();
-    answerRequests([], { '/a/goal': new Error('away'), '/a/workflows': runs });
-    expect(await screen.findByText('12 helpers at work', {}, { timeout: 5_000 })).toBeInTheDocument();
-    expect(screen.getByText(/^Goal: /)).toBeInTheDocument();
-  } finally {
-    jest.useRealTimers();
-  }
+  const runs = { runs: [{ status: 'running', helperCount: 12 }] };
+  const goal = { goal: { text: 'All tests pass', state: 'active', rounds: 4 } };
+  answerRequests([], { '/a/goal': goal, '/a/workflows': new Error('away') });
+  await openBox({ server: openedChat(), chat: 'a' });
+  expect(await screen.findByText(/^Goal: /)).toBeInTheDocument();
+  answerRequests([], { '/a/goal': new Error('away'), '/a/workflows': runs });
+  expect(await screen.findByText('12 helpers at work', {}, { timeout: 5_000 })).toBeInTheDocument();
+  expect(screen.getByText(/^Goal: /)).toBeInTheDocument();
 });

@@ -6,8 +6,7 @@
 import type { ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery } from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-// The browser tests load this file too, and there only relative paths lead to code.
-import { isEmptyDraft, type ChatDraft, type DraftFile } from '../../../src/frontend/chat/store/state';
+import { isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/store/state';
 import {
   chatGroupOf,
   compareChats,
@@ -27,7 +26,7 @@ import {
   type SeenMessage,
   type SendMessage,
   type StopChat,
-} from '../../../src/shared/types/chatPage';
+} from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
 

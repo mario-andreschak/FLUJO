@@ -36,6 +36,7 @@ import above from './Above.module.css';
 import styles from './MessageBox.module.css';
 
 export interface MessageBoxHandle {
+  /** Puts the cursor into the text, unless that brings up a keyboard over the page. */
   focus(): void;
   /** Sends what stands in the box, as its button does. */
   send(): void;
@@ -120,7 +121,7 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
     focus();
   };
 
-  useImperativeHandle(ref, () => ({ focus, send, edit: messageId => void edit(messageId) }));
+  useImperativeHandle(ref, () => ({ focus: comeBack, send, edit: messageId => void edit(messageId) }));
 
   const { addFiles, paste, putIntoText, isDropping, announcement, nameOfPastedText } = useAddedFiles({
     box, boxText, onRemark: setRemark,

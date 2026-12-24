@@ -90,7 +90,14 @@ nothing goes out by itself. When one of them had arrived after all, the server's
 copy of it counts.
 
 A message stands either in the pages or in `outbox`, never in both.
-`messagesAtTheEnd` and `waitingMessages` say where an own message is shown.
+`standsInTalk` decides once where an own message is shown: at the end of the talk,
+or above the box when it was sent into a run that goes on. The server first answers
+`waiting` to every message, so its answer never moves a message to another place.
+
+A message that is not with the agent yet can be edited or taken back. Its text and
+files are in the box at once, also without a connection. When the server says that
+the agent already has it, they leave the box again, the message stays, and a
+sentence above the box says so.
 
 ## Messages
 
@@ -108,9 +115,15 @@ way has the file. Drafts, unsent messages and reading places belong to one
 workspace and, with sign-in for several people, to one person. A slow device
 does not hold up the page: after a second the chat opens at its end.
 
-Beside text, names and files a draft keeps the skills chosen for the next message
-and, for a new chat, what is chosen so far of who answers, folder and level. A
-new chat begins with the last choice of this device, which `box/` remembers.
+Beside text, names and files a draft keeps the skills chosen for the next message,
+with their names, and, for a new chat, what the person chose of who answers, folder
+and level. Only what was chosen is kept: a new chat begins with the last choice of
+this device, which `box/` remembers, and somebody who is not there any more is
+replaced by the first AI.
+
+The text of a command leaves the box while `tryCommand` tries it. The draft keeps it
+meanwhile, so it stands in the box again when the command did nothing or the page
+was closed.
 
 A name such as `@Invoice checker` is short in the box and exact in the message:
 the draft keeps what each name stands for, and the message gets a link instead,

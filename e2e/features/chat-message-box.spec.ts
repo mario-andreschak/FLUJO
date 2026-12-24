@@ -1,13 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { standInSetup } from '../../__tests__/frontend/chat/standInServer';
 import { startChatStandIn } from '../support/chatStandIn';
 
-let environment: Awaited<ReturnType<typeof createFeatureBrowserEnvironment>>;
+type Environment = typeof import('../../scripts/feature-surface-acceptance/browser-environment.mjs');
+let environment: Awaited<ReturnType<Environment['createFeatureBrowserEnvironment']>>;
 let chats: Awaited<ReturnType<typeof startChatStandIn>>;
 
 test.beforeAll(async () => {
+  const { createFeatureBrowserEnvironment } = await import('../../scripts/feature-surface-acceptance/browser-environment.mjs');
   environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
 });
 test.afterAll(async () => {
@@ -51,6 +52,14 @@ async function expectRoom(page: Page, { bottom, send = 'Send' }: { bottom?: numb
     return places.flatMap((place, index) => place && place.y >= 0 && place.y + place.height <= end + 1 && place.height > 23
       ? [] : [`${['box', 'text', 'button'][index]}: ${JSON.stringify(place)}`]);
   }).toEqual([]);
+}
+
+/** The open list stands in the window, high enough for two names and the scrolling to the others. */
+async function expectRoomForList(page: Page) {
+  await expect.poll(async () => {
+    const { y, height } = (await page.getByRole('listbox').locator('xpath=..').boundingBox())!;
+    return y >= 0 && height >= 96;
+  }).toBe(true);
 }
 
 /** Hands data to the page as the browser does after Ctrl+V or a drop. */
@@ -208,7 +217,8 @@ test('the keyboard of a phone does not cover the box', async ({ page }) => {
   await field(page).press('Control+End');
   await page.keyboard.type(' @s');
   await expect(page.getByRole('option').first()).toBeVisible();
-  expect((await page.getByRole('listbox').boundingBox())!.y).toBeGreaterThanOrEqual(0);
+  await expectRoomForList(page);
+  await expectRoom(page, { bottom: height - 300 });
   await page.keyboard.press('Escape');
   await page.evaluate(() => (window as unknown as { showKeyboard: (height: number) => void }).showKeyboard(0));
   await expect.poll(async () => {
@@ -301,6 +311,10 @@ test('nothing is cut, wraps or jumps with long names and German words, at 200 % 
   await give(page, 'drop', { files: Array.from({ length: 8 }, (_, index) => ({ name: `bild-${index + 1}.bin`, size: 400 })) });
   await expect(page.getByRole('list', { name: 'Dateien' }).getByRole('listitem')).toHaveCount(8);
   await expectRoom(page, { send: 'Senden' });
+  await field(page).press('Control+End');
+  await page.keyboard.type('@s');
+  await expectRoomForList(page);
+  await expectRoom(page, { send: 'Senden' });
 });
 
 test('a new chat has room for its text and its button too, whatever stands above them', async ({ page }) => {
@@ -315,6 +329,7 @@ test('a new chat has room for its text and its button too, whatever stands above
   await field(page).fill('');
   await page.keyboard.type('@s');
   await expect(page.getByRole('option').first()).toBeInViewport();
+  await expectRoomForList(page);
 });
 
 test('a message stays at its place from Enter until the agent has it', async ({ page }) => {

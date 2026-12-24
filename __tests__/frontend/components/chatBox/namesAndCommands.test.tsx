@@ -6,6 +6,7 @@ beforeEach(() => {
   window.localStorage.clear();
   answerRequests();
 });
+afterEach(() => { jest.useRealTimers(); });
 
 describe('names and commands', () => {
   it('a chosen name stands in the box, and the AI gets where it leads', async () => {
@@ -42,6 +43,7 @@ describe('names and commands', () => {
   });
 
   it('an "@" that is no name leaves the sentence and Enter alone', async () => {
+    jest.useFakeTimers();
     const server = openedChat({ folder: { path: 'C:/work/shop', name: 'shop' } });
     server.addChat({ id: 'other', title: 'Top 5 ideas' });
     const { network } = await openBox({ server, chat: 'a' });
@@ -58,7 +60,7 @@ describe('names and commands', () => {
       await user.type(letter);
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     }
-    await act(() => new Promise(resolve => { setTimeout(resolve, 200); }));
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
     expect(network.count('list')).toBe(asked);
     await user.press('Enter');
     await waitFor(() => expect(said(server)[1]).toBe('Use @media rules in the page'));

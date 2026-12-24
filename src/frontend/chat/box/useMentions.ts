@@ -96,9 +96,10 @@ const nothing: { items: Mentionable[]; isSearching: boolean } = { items: [], isS
  */
 export function useMentions(search: Search | undefined, folder: string | undefined) {
   const { findChats } = useChatActions();
-  const [noName, setNoName] = useState<Search>();
+  const [noName, setNoName] = useState<Search & { folder?: string }>();
   const [known, setKnown] = useState<Mentionable[]>();
-  const isNoName = search !== undefined && noName?.start === search.start && search.query.startsWith(noName.query);
+  const isNoName = search !== undefined && noName !== undefined && noName.folder === folder
+    && noName.start === search.start && search.query.startsWith(noName.query);
   const query = isNoName ? undefined : search?.query;
   const isOpen = query !== undefined;
   const asked = useDebouncedValue(query?.trim(), 120);
@@ -119,13 +120,13 @@ export function useMentions(search: Search | undefined, folder: string | undefin
   }, [findChats]);
   const found = [useFound(asked, lookForFiles), useFound(asked, lookForChats)];
 
-  if (!isOpen) return nothing;
+  if (!search || !isOpen) return nothing;
   const near = (known ?? []).filter(({ name, note }) => isFound(query, name, note));
   const ofKind = (kind: Mentionable['kind']) => near.filter(item => item.kind === kind).slice(0, shownPerKind);
   const isAsked = (one: Found | undefined) => one?.query === query.trim();
   const others = found.flatMap(one => one?.items.filter(({ name }) => isAsked(one) || isFound(query, name)) ?? []);
   const items = [...ofKind('agent'), ...ofKind('app'), ...others];
   const isSearching = known === undefined || !found.every(one => isAsked(one) && one?.isThrough);
-  if (query.trim() && !items.length && !isSearching) setNoName(search);
+  if (query.trim() && !items.length && !isSearching) setNoName({ ...search, folder });
   return { items, isSearching };
 }

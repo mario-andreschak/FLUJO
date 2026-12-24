@@ -8,6 +8,13 @@
   padding: 0 24px 16px;
 }
 
+/** An open list needs room above the box: files and what stands above give way as long as it is there. */
+.dock:has(.suggestions) {
+  --least-height: 0px;
+
+  max-height: max(55%, 136px);
+}
+
 .box {
   position: relative;
   display: flex;
