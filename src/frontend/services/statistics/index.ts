@@ -5,7 +5,9 @@ import {
   StatisticsContentCategory,
   StatisticsDetailKind,
   StatisticsDetailResponse,
+  StatisticsDimension,
   StatisticsFilters,
+  StatisticsRankingResponse,
   StatisticsRunSource,
   StatisticsSort,
   StatisticsStatusFilter,
@@ -47,35 +49,33 @@ const QUERY_KEYS: Array<{
   { field: 'cacheOutcomes', query: 'cacheOutcome' },
   { field: 'contentCategories', query: 'contentCategory' },
   { field: 'parentRunIds', query: 'parentRunId' },
+  { field: 'conversationIds', query: 'conversationId' },
+  { field: 'personIds', query: 'personId' },
+  { field: 'appIds', query: 'appId' },
+  { field: 'machineIds', query: 'machineId' },
 ];
 
-function utcDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
+/** The days of this page are the days of the person looking at it. */
+const ownTimeZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** Returns the API's inclusive default window: today and the preceding six UTC days. */
+/** Today and the six days before it. */
 export function createDefaultStatisticsFilters(
   now = new Date(),
+  timeZone = ownTimeZone(),
 ): StatisticsDashboardFilters {
-  const to = new Date(Date.UTC(
-    now.getUTCFullYear(),
-    now.getUTCMonth(),
-    now.getUTCDate(),
-  ));
-  const from = new Date(to);
+  const to = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(now);
+  const from = new Date(`${to}T00:00:00Z`);
   from.setUTCDate(from.getUTCDate() - 6);
-  return {
-    range: {
-      from: utcDate(from),
-      to: utcDate(to),
-    },
-  };
+  return { range: { from: from.toISOString().slice(0, 10), to } };
 }
 
 function baseQuery(filters: StatisticsDashboardFilters): URLSearchParams {
   const query = new URLSearchParams();
   query.set('from', filters.range.from);
   query.set('to', filters.range.to);
+  query.set('timeZone', ownTimeZone());
 
   for (const { field, query: queryKey } of QUERY_KEYS) {
     const values = filters[field] as readonly (
@@ -91,17 +91,33 @@ function baseQuery(filters: StatisticsDashboardFilters): URLSearchParams {
   return query;
 }
 
-/** Serializes the shared contract's repeated, singular query-string keys. */
-export function buildStatisticsUrl(filters: StatisticsDashboardFilters): string {
+function sortedQuery(filters: StatisticsDashboardFilters): URLSearchParams {
   const query = baseQuery(filters);
   if (filters.sort) {
     query.set('sort', filters.sort.field);
     query.set('direction', filters.sort.direction);
   }
+  return query;
+}
+
+/** Serializes the shared contract's repeated, singular query-string keys. */
+export function buildStatisticsUrl(filters: StatisticsDashboardFilters): string {
+  return `/api/statistics?${sortedQuery(filters).toString()}`;
+}
+
+/** The rows of one ranking that follow after a cursor. */
+export function buildStatisticsRankingUrl(
+  filters: StatisticsDashboardFilters,
+  options: { dimension: StatisticsDimension; cursor: string },
+): string {
+  const query = sortedQuery(filters);
+  query.set('view', 'ranking');
+  query.set('dimension', options.dimension);
+  query.set('cursor', options.cursor);
   return `/api/statistics?${query.toString()}`;
 }
 
-/** Bounded, metadata-only detail page for one dimension. */
+/** One metadata-only detail page for one dimension. */
 export function buildStatisticsDetailUrl(
   filters: StatisticsDashboardFilters,
   options: { kind: StatisticsDetailKind; cursor?: string; limit?: number },
@@ -166,6 +182,10 @@ function isStatisticsAggregateResponse(
   );
 }
 
+function isStatisticsRankingResponse(value: unknown): value is StatisticsRankingResponse {
+  return !!value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>).rows);
+}
+
 function isStatisticsDetailResponse(value: unknown): value is StatisticsDetailResponse {
   if (!value || typeof value !== 'object') return false;
   const response = value as Record<string, unknown>;
@@ -222,6 +242,13 @@ class StatisticsService {
     signal?: AbortSignal,
   ): Promise<StatisticsAggregateResponse> {
     return request(buildStatisticsUrl(filters), isStatisticsAggregateResponse, signal);
+  }
+
+  async getRanking(
+    filters: StatisticsDashboardFilters,
+    options: { dimension: StatisticsDimension; cursor: string },
+  ): Promise<StatisticsRankingResponse> {
+    return request(buildStatisticsRankingUrl(filters, options), isStatisticsRankingResponse);
   }
 
   /** Metadata-only rows; never prompts, arguments, or results. */
