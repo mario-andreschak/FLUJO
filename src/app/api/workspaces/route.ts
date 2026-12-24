@@ -30,6 +30,7 @@ import {
   hasHostAccess, listAccessibleWorkspaces, mayCreateWorkspaceFor, workspaceActions,
 } from '@/backend/services/accounts/access';
 import { recordWorkspaceCreated, recordWorkspaceRenamed } from '@/backend/services/accounts/admin';
+import { keptWorkspaceMoved } from '@/backend/services/fleet/keepInStep';
 import { AccountsDamagedError } from '@/backend/services/accounts/store';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
@@ -233,7 +234,10 @@ export async function PATCH(request: Request) {
         `Workspace ${JSON.stringify(currentName)} does not exist.`,
       );
     }
-    if (renamed.name !== currentName) await recordWorkspaceRenamed(currentName, renamed.name);
+    if (renamed.name !== currentName) {
+      await recordWorkspaceRenamed(currentName, renamed.name);
+      await keptWorkspaceMoved(currentName, renamed.name);
+    }
     const workspace = Object.prototype.hasOwnProperty.call(body, 'roots')
       ? await updateWorkspaceRoots(renamed.name, body.roots)
       : renamed;
@@ -261,6 +265,7 @@ export async function DELETE(request: Request) {
     const name = body.name as string;
     await deleteWorkspace(name);
     await recordWorkspaceRenamed(name, null);
+    await keptWorkspaceMoved(name, null);
     return NextResponse.json({ deleted: name, workspaces: await visibleWorkspaces(request, person) });
   } catch (error) {
     return mutationErrorResponse(error, 'delete');

@@ -25,6 +25,7 @@ import { FLEET_API } from './api';
 import ControlButton from './ControlButton';
 import CopyDialog from './CopyDialog';
 import FleetProblemAlert from './FleetProblemAlert';
+import KeepInStep from './KeepInStep';
 import KindLogo from './KindLogo';
 import MachineResources from './MachineResources';
 import { defaultOpenWindow, openMachine, reserveWindow, type OpenWindow } from './openMachine';
@@ -342,6 +343,8 @@ export default function MachinePanel({
           {machine.isThis && <IntroductionSetting />}
 
           {!machine.isThis && <ScopeEditor key={machine.scopesGranted.join(',')} machine={machine} actions={actions} onSaved={(text) => { onNotice(text); onChanged(); }} />}
+
+          {!machine.isThis && <KeepInStep key={machine.machineId} machine={machine} />}
 
           {!machine.isThis && (machine.homeNetworkNotEncrypted || (machine.routes && machine.routes.length > 0)) && (
             <MachineAddresses

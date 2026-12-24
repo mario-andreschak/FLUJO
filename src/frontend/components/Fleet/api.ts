@@ -19,6 +19,8 @@ export const FLEET_API = {
   machineResources: (machineId: string) => `/api/fleet/machines/${id(machineId)}/resources`,
   machineUse: (machineId: string) => `/api/fleet/machines/${id(machineId)}/use`,
   machineCopy: (machineId: string) => `/api/fleet/machines/${id(machineId)}/copy`,
+  /** What is kept in step on a machine: `GET` reads it, `PATCH FleetKeepInStepChange` changes it. */
+  machineInStep: (machineId: string) => `/api/fleet/machines/${id(machineId)}/in-step`,
   copyableSettings: '/api/fleet/copyable-settings',
   /** What linked machines' work changed here: `GET` lists it. */
   changes: '/api/fleet/changes',
