@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import Settings from '@/frontend/components/Settings';
 import { SECTIONS } from '@/frontend/components/Settings/sections';
-import { translate } from '@/frontend/i18n';
+import { LOCALE_STORAGE_KEY, translate } from '@/frontend/i18n';
 import { chooseOption } from '../../helpers/chooseOption';
 
 const mockStorage = { isLoading: false };
@@ -103,7 +103,7 @@ it('opens the first group for an address nobody knows', () => {
 
 it('finds a setting in every group by what stands in it, unfolded, and says how many', async () => {
   render(page());
-  await search('back');
+  await search('backup');
   expect(headings()).toEqual(expect.arrayContaining(['Make a backup', 'Bring back a backup']));
   expect(screen.getByText('backup unfolded')).toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent(`${headings().length} matches`);
@@ -126,7 +126,7 @@ it.each([
   ['de', 'Datenschutz', 'privacy'], ['de', 'Festplatte', 'storageUsage'], ['de', 'Datensicherung', 'backup'], ['de', 'Konten', 'users'],
   ['de', 'Umgebungsvariablen', 'runtimeEnv'], ['de', 'globale Variablen', 'globalEnv'], ['de', 'Kontext', 'limits'], ['de', 'dark mode', 'appearance'],
 ] as const)('finds in %s with "%s" the section %s', async (locale, query, id) => {
-  window.localStorage.setItem('flujo-locale', locale);
+  window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
   render(page());
   await search(query);
   expect(headings()).toContain(titleOf(id, locale));

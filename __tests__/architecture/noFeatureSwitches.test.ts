@@ -120,7 +120,7 @@ describe('no feature switches (#1449)', () => {
 
   it('never sends a person to an environment variable', () => {
     const texts = fs.readdirSync(path.join(SOURCE, 'frontend/i18n/catalogs')).flatMap((file) =>
-      fs.readFileSync(path.join(SOURCE, 'frontend/i18n/catalogs', file), 'utf8').split('\n')
+      fs.readFileSync(path.join(SOURCE, 'frontend/i18n/catalogs', file), 'utf8').split('\n').map((line) => line.replace(/^\s*'[^']*':/, ''))
         .filter((line) => /\bFLUJO_[A-Z]|\bOPENROUTER_[A-Z]/.test(line)).map((line) => `${file}: ${line.trim().slice(0, 80)}`));
     const fix = 'Offer the choice in the app, where it is needed; a variable an administrator set wins and the page says so.';
     expect({ texts, fix }).toEqual({ texts: [], fix });

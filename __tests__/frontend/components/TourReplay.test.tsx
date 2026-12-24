@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import HomePage from '@/app/page';
 import TourRows from '@/frontend/components/Help/TourRows';
@@ -48,7 +48,7 @@ function TourStatus() {
   </>;
 }
 
-/** Models StorageContext's real contract: publish settings only after the save. */
+/** Models StorageContext's real contract: one change after the other, on what is saved by then, shown only after the save. */
 function Workspace({ initialSettings, initialPath = '/docs', hydrationSettings }: {
   initialSettings: Settings; initialPath?: string; hydrationSettings?: Settings;
 }) {
@@ -56,12 +56,17 @@ function Workspace({ initialSettings, initialPath = '/docs', hydrationSettings }
   const [path, setPath] = useState(initialPath);
   const [settingsHydrated, setSettingsHydrated] = useState(!hydrationSettings);
   const [isLoading, setIsLoading] = useState(!!hydrationSettings);
-  const updateSettings = useCallback(async (change: (now: Settings) => Settings) => {
-    const nextSettings = change(mockLatestSettings);
-    if (nextSettings === mockLatestSettings) return;
-    await mockPersist(nextSettings);
-    mockLatestSettings = nextSettings;
-    setSettings(nextSettings);
+  const earlierSaves = useRef<Promise<unknown>>(Promise.resolve());
+  const updateSettings = useCallback((change: (now: Settings) => Settings) => {
+    const save = earlierSaves.current.then(async () => {
+      const nextSettings = change(mockLatestSettings);
+      if (nextSettings === mockLatestSettings) return;
+      await mockPersist(nextSettings);
+      mockLatestSettings = nextSettings;
+      setSettings(nextSettings);
+    });
+    earlierSaves.current = save;
+    return save;
   }, []);
   mockLatestSettings = settings;
   mockPathname = path;

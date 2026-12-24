@@ -5,7 +5,7 @@
  */
 import { act, render, screen, waitFor } from '@testing-library/react';
 
-const mockUpdateSettings = jest.fn(async () => undefined);
+const mockUpdateSettings = jest.fn(async (_settings: unknown) => undefined);
 const mockLoad = jest.fn();
 let mockStorage: { settings: Record<string, unknown>; settingsHydrated: boolean };
 

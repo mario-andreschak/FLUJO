@@ -26,15 +26,10 @@ export function useReading<Answer extends object>(
   const known = useContext(KnownAnswers);
   const [value, setValue] = useState(() => (address === null ? undefined : known?.get(address) as Answer | undefined));
   const [failure, setFailure] = useState<unknown>();
-  const readAgain = useCallback(async () => {
-    if (address === null) return;
-    try {
-      setValue(await read(address));
-      setFailure(undefined);
-    } catch (cause) {
-      setFailure(cause);
-    }
-  }, [address, read]);
+  const readAgain = useCallback(() => (address === null ? Promise.resolve() : read(address).then((answer) => {
+    setValue(answer);
+    setFailure(undefined);
+  }, (cause: unknown) => setFailure(cause))), [address, read]);
   const show = useCallback((next: Answer | ((now: Answer) => Answer)) => {
     setValue((now) => (typeof next !== 'function' ? next : now && next(now)));
   }, []);
