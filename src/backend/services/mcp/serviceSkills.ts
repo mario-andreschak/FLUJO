@@ -132,6 +132,7 @@ export async function listServerSkills(
   host: McpSkillsHost,
   serverName: string,
   cursor?: string,
+  signal?: AbortSignal,
 ): Promise<McpServerSkillsResult> {
   const config = await host.getServerConfig(serverName);
   if (!config || config.disabled || !mcpSkillsEnabled(config)) {
@@ -160,7 +161,7 @@ export async function listServerSkills(
     // A server that still answers a ping keeps its connection: restarting it
     // would make every tool call planned against it stale.
     const result = await withLiveConnection(host, serverName,
-      () => listMcpSkills(host.getClient(serverName), true, cursor));
+      () => listMcpSkills(host.getClient(serverName), true, cursor, signal));
     const capability = getMcpSkillsCapability(host.getClient(serverName), true);
     return {
       ...result,

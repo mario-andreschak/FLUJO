@@ -940,7 +940,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       || Boolean(handoffForThisNode?.parallelFlows?.length)
       || Boolean(handoffForThisNode?.tasks && handoffForThisNode.tasks.length > 1)
       || Boolean(callerSessionKeys?.length)
-      || node_params?.properties?.sessionScope !== undefined
+      || (node_params?.properties?.sessionScope ?? 'per-visit') !== 'per-visit'
       || node_params?.properties?.sessionKey !== undefined
       || node_params?.properties?.saveConversation === false
     )) {

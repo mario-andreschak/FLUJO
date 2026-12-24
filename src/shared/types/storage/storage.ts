@@ -20,7 +20,7 @@ export enum StorageKey {
   // compatibility with every existing theme preference.
   THEME_STYLE = 'theme_style',
   // The Modern theme's animated landscape is an independent, default-on
-  // appearance preference rather than an experimental feature flag.
+  // appearance preference rather than a feature switch.
   LIVING_WORLD_ENABLED = 'living_world_enabled',
   ENCRYPTION_KEY = 'encryption_key',
   MCP_SERVERS = 'mcp_servers',
@@ -77,9 +77,6 @@ export enum StorageKey {
   // entities each installed package created, so re-installs are idempotent and
   // the status endpoint can report the last outcome. Never stores secret values.
   PACKAGE_INSTALLS = 'package_installs',
-  // Experimental features toggle (issue #184): a single boolean gating
-  // in-progress/unstable UI (e.g. the Waves nav entry). UI-only flag.
-  EXPERIMENTAL_SETTINGS = 'experimental_settings',
   // Package-registry account (issue #197): encrypted JWT/refresh tokens plus
   // masked account metadata (publisher handle, email, confirmation state) for
   // publishing to the hosted package registry. Tokens are stored with the same
@@ -146,7 +143,6 @@ export const StorageKeys = {
   MCP_SHIPPED_FLUJO_REPAIR_MIGRATION_V7: StorageKey.MCP_SHIPPED_FLUJO_REPAIR_MIGRATION_V7,
   MCP_SHIPPED_BASH_REPAIR_MIGRATION_V8: StorageKey.MCP_SHIPPED_BASH_REPAIR_MIGRATION_V8,
   PACKAGE_INSTALLS: StorageKey.PACKAGE_INSTALLS,
-  EXPERIMENTAL_SETTINGS: StorageKey.EXPERIMENTAL_SETTINGS,
   REGISTRY_ACCOUNT: StorageKey.REGISTRY_ACCOUNT,
   A2A_AGENTS: StorageKey.A2A_AGENTS,
   REGISTRY_SETTINGS: StorageKey.REGISTRY_SETTINGS,
@@ -277,52 +273,32 @@ export interface NetworkSettings {
 }
 
 /**
- * Advanced settings (issue #184). Switches retired by #1449 are listed in
- * `src/shared/config/retiredSettings.ts`.
+ * How much of a chat and of its tools reaches the AI. FLUJO works all of this
+ * out from the AI's context window; a value is here only when somebody saved
+ * one, and it then wins. Settings > Running and limits shows it and can hand
+ * the decision back to FLUJO.
  */
-export interface ExperimentalSettings {
+export interface ContextSettings {
   /**
-   * When true, an MCP App that has already passed the per-server
-   * `enableMcpApps` permission still waits for an explicit launch click in chat
-   * and the tool tester. Missing/false keeps the user-friendly default: allowed
-   * apps reveal themselves immediately.
-   */
-  requireMcpAppLaunchClick?: boolean;
-  /**
-   * Cap, in characters, on each tool DESCRIPTION sent to the model. 0 / undefined
-   * disables capping.
-   *
-   * The tool block is the largest fixed cost of a tool-using step (~20k tokens for
-   * a few bound MCP servers) and stateless Chat Completions re-sends it every turn.
-   * Lossless trimming — schema bookkeeping keywords, redundant titles, template
-   * literal indentation — is always applied and needs no setting. This value
-   * enables the LOSSY tier: verbose servers are where the real tokens are, but
-   * shortening a description removes information the model might have used, so it
-   * stays opt-in. Truncation lands on a sentence boundary, and per-property
-   * descriptions get a quarter of this budget. ~600–1000 is a reasonable starting
-   * point; a missing value keeps every description intact.
+   * Longest tool description, in characters. Missing or 0 sends every
+   * description whole. A cut lands on the end of a sentence, and descriptions
+   * of single inputs get a quarter of this.
    */
   toolDescriptionMaxChars?: number;
   /**
    * About how many tokens of the newest history stay word for word after a
    * fold into the turn checkpoint (#1877). It can only lower the checkpoint's
    * own share (a quarter of the budget, a third of the fold point at most).
-   * A step's own `compactionKeepTokens` wins. Missing ⇒ that share.
+   * A step's own `compactionKeepTokens` wins. Missing uses that share.
    */
   compactionKeepTokens?: number;
-  /** Optional 1–100 percent context threshold; per-model settings take precedence. */
+  /** Fold the history when it fills this many percent (1-100) of the context window; an AI model's own value wins. */
   compactionThresholdPercent?: number;
   /**
-   * How many of the most-recent wire messages `compactForWire` keeps VERBATIM
-   * (everything older is eligible for lossless wire-only shrinking of oversized
-   * old tool results / old assistant prose).
-   * Missing -> off: the history sent to the provider is append-only, so the
-   * provider's prompt cache keeps hitting, and tool results are bounded once
-   * when produced (see toolResultTruncationEnabled). Setting a value turns
-   * routine shortening on; because every turn moves the recent/old boundary,
-   * each turn then rewrites the cached prefix at the cache-write price.
-   * Wire-only and lossless: the persisted transcript is untouched. Values below
-   * 2 are clamped to 2. Context overflow handling does not depend on it.
+   * How many of the newest messages `compactForWire` keeps word for word in
+   * every request (at least 2). Missing keeps the history append-only, so the
+   * provider's prompt cache keeps hitting; with a value each turn rewrites the
+   * cached start of the request. The saved chat is never changed.
    */
   historyKeepRecentMessages?: number;
 }
@@ -353,6 +329,11 @@ export interface McpSettings {
    * `src/shared/config/mcpFolderAccess.ts`.
    */
   folderAccess?: McpFolderAccess;
+  /**
+   * Views of connected apps wait for a click in the chat and the tool tester.
+   * Missing shows views of allowed apps at once.
+   */
+  requireAppLaunchClick?: boolean;
 }
 
 export interface Settings {
@@ -362,10 +343,7 @@ export interface Settings {
   telemetry?: TelemetrySettings;
   /** Missing on existing installs; the secure default is localhost-only. */
   network?: NetworkSettings;
-  /**
-   * Advanced settings; missing values use their defaults.
-   */
-  experimental?: ExperimentalSettings;
+  context?: ContextSettings;
   modelAccess?: ModelAccessSettings;
   mcp?: McpSettings;
   /** Size limits for files added to a chat (#1224). Missing values use defaults. */

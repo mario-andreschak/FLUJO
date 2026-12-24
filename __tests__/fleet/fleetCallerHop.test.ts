@@ -7,8 +7,8 @@
  */
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
-jest.mock('@/backend/services/mcp/betaClient', () => ({
-  ...jest.requireActual('@/backend/services/mcp/betaClient'),
+jest.mock('@/backend/services/mcp/negotiatingClient', () => ({
+  ...jest.requireActual('@/backend/services/mcp/negotiatingClient'),
   usesNegotiatingClient: jest.fn(() => false),
 }));
 jest.mock('@/backend/utils/resolveGlobalVars', () => ({ resolveGlobalVars: jest.fn(async (value: unknown) => value) }));

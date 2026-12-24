@@ -87,7 +87,7 @@ describe('persisted shipped server configs', () => {
         command: 'node',
         disabled: true,
         exposeAsMcpServer: true,
-        enableMcpApps: descriptor.enableMcpApps ?? false,
+        ...(descriptor.enableMcpApps ? { enableMcpApps: true } : {}),
       });
       expect(config).not.toHaveProperty('builtIn');
       expect(config).not.toHaveProperty('internalPackage');
@@ -247,7 +247,7 @@ describe('normal stdio delivery', () => {
       expect(config.source).toEqual({ type: 'marketplace', id: descriptor.packageId });
       expect(config.icons).toEqual(descriptor.icons);
       expect(config.roots).toEqual([]);
-      expect(config.enableMcpApps).toBe(descriptor.enableMcpApps ?? false);
+      expect(config.enableMcpApps).toBe(descriptor.enableMcpApps);
     }
   });
 
