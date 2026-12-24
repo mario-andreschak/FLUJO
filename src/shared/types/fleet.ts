@@ -124,6 +124,11 @@ export interface FleetMachineCard {
   platform: string;
   /** https (or loopback http) origins where this FLUJO answers fleet requests. */
   addresses: string[];
+  /**
+   * Home-network addresses where this FLUJO also answers encrypted, with its own key as the certificate. Kept apart from
+   * `addresses` because a FLUJO that does not know them cannot use them. Absent on the card of an older FLUJO.
+   */
+  encryptedAddresses?: string[];
   issuedAt: string;
   /**
    * A cloud machine that sleeps when idle, as the machine that manages it set it up. Absent for machines that stay
@@ -159,7 +164,8 @@ export interface FleetChallengedCard extends SignedFleetMachineCard {
 /**
  * What kind of address a machine has, which decides who can use it: `public` from anywhere (cloud FLUJOs,
  * Cloudflare tunnels), `tailnet` from the person's Tailscale network, `network` from the same home network
- * (plain http, so keys and logins never travel over it), `loopback` from the same computer.
+ * (encrypted with the machine's own key; an older FLUJO there only takes plain http, and keys and logins never
+ * travel that way), `loopback` from the same computer.
  */
 export type FleetAddressKind = 'public' | 'tailnet' | 'network' | 'loopback';
 
@@ -434,6 +440,12 @@ export interface FleetMachineView {
   problem?: FleetProblem;
   /** Four words both sides show while pairing and afterwards, to compare. */
   fingerprint: string;
+  /**
+   * Why calls between the two on the home network are not encrypted, when they are not: the machine runs an older
+   * FLUJO, only answers there at an address without encryption, or only reaches this FLUJO at such an address. Keys,
+   * logins and screens then take another route or none.
+   */
+  homeNetworkNotEncrypted?: 'older-version' | 'its-address' | 'our-address';
   /** Each address this FLUJO knows for the machine, best first (left out by older FLUJOs). */
   routes?: FleetRouteView[];
   /** The FLUJO that linked this machine with this one by introducing them, named as this FLUJO names it. */

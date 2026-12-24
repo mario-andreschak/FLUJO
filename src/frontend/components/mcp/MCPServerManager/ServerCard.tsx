@@ -583,8 +583,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
     }
   };
 
-  const { getThemeColor, visualStyle } = useThemeUtils();
-  const modern = visualStyle === "modern";
+  const { getThemeColor } = useThemeUtils();
   const statusLabel = () => {
     switch (status) {
       case "connected":
@@ -721,49 +720,13 @@ const ServerCard: React.FC<ServerCardProps> = ({
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.58 : 1,
         position: "relative",
-        display: modern ? "flex" : undefined,
-        flexDirection: modern ? "column" : undefined,
-        height: pickerMode || modern ? "100%" : undefined,
+        display: "flex",
+        flexDirection: "column",
+        height: "100%",
         overflow: "hidden",
-        transition:
-          modern
-            ? "transform 220ms cubic-bezier(0.2, 0.75, 0.2, 1), box-shadow 220ms ease, border-color 180ms ease"
-            : "transform 200ms ease, box-shadow 200ms ease, border-color 180ms ease",
-        border: (theme) =>
-          `1px solid ${pickerMode && selected
-            ? theme.palette.primary.main
-            : modern
-              ? alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.2 : 0.14)
-              : theme.palette.divider}`,
-        background: modern
-          ? `linear-gradient(145deg, ${alpha(muiTheme.palette.background.paper, muiTheme.palette.mode === "dark" ? 0.78 : 0.82)}, ${alpha(muiTheme.palette.background.paper, muiTheme.palette.mode === "dark" ? 0.62 : 0.68)} 62%, ${alpha(muiTheme.palette.primary.main, 0.055)})`
-          : undefined,
-        backdropFilter: modern ? "blur(18px) saturate(135%)" : undefined,
-        WebkitBackdropFilter: modern ? "blur(18px) saturate(135%)" : undefined,
-        boxShadow:
-          pickerMode && selected
-            ? `0 0 0 3px ${alpha(muiTheme.palette.primary.main, 0.13)}`
-            : modern
-              ? `0 16px 45px ${alpha(muiTheme.palette.common.black, muiTheme.palette.mode === "dark" ? 0.2 : 0.07)}`
-              : undefined,
-        "&::before": modern
-          ? {
-              content: '""',
-              position: "absolute",
-              inset: "0 0 auto 0",
-              height: 2,
-              zIndex: 1,
-              background: `linear-gradient(90deg, ${muiTheme.palette.primary.main}, ${muiTheme.palette.secondary.main}, transparent 82%)`,
-              opacity: pickerMode && selected ? 1 : 0.68,
-            }
-          : undefined,
-        "&:hover": {
-          borderColor: alpha(muiTheme.palette.primary.main, 0.38),
-          boxShadow: modern
-            ? `0 24px 64px ${alpha(muiTheme.palette.primary.main, muiTheme.palette.mode === "dark" ? 0.18 : 0.13)}`
-            : `0 22px 60px ${alpha(muiTheme.palette.primary.main, 0.12)}`,
-          transform: "translateY(-4px)",
-        },
+        borderColor: pickerMode && selected ? "primary.main" : "divider",
+        bgcolor: pickerMode && selected ? "action.selected" : "background.paper",
+        "&:hover": { borderColor: "action.active" },
       }}
       onClick={() => {
         if (disabled) return;
@@ -799,21 +762,12 @@ const ServerCard: React.FC<ServerCardProps> = ({
             }}
             sx={{
               position: "absolute",
-              top: modern ? 10 : 4,
-              left: modern ? undefined : 4,
-              right: modern ? 10 : undefined,
+              top: 10,
+              right: 10,
               zIndex: 2,
               color: favorite
                 ? muiTheme.palette.warning.main
                 : muiTheme.palette.text.secondary,
-              backgroundColor: alpha(
-                muiTheme.palette.background.paper,
-                modern ? 0.72 : 0.6,
-              ),
-              backdropFilter: modern ? "blur(10px)" : undefined,
-              "&:hover": {
-                backgroundColor: alpha(muiTheme.palette.background.paper, 0.9),
-              },
             }}
           >
             {favorite ? (
@@ -825,187 +779,101 @@ const ServerCard: React.FC<ServerCardProps> = ({
         </Tooltip>
       )}
       <CardContent
-        sx={
-          modern
-            ? { p: 2, pb: 1.5, flexGrow: 1, "&:last-child": { pb: 1.5 } }
-            : { pb: 1 }
-        }
+        sx={{ p: 2, pb: 1.5, flexGrow: 1, "&:last-child": { pb: 1.5 } }}
       >
-        {modern ? (
-          <Box
-            sx={{
-              display: "flex",
-              alignItems: "center",
-              gap: 1.4,
-              minWidth: 0,
-              mb: pickerMode ? 0 : 1.5,
-              pr: onToggleFavorite ? 4.5 : 0,
-            }}
-          >
-            {selectionMode && onSelect && (
-              <Checkbox
-                checked={selected}
-                onClick={(e) => e.stopPropagation()}
-                onChange={(e) => onSelect(e.target.checked)}
-                size="small"
-                sx={{ p: 0.5 }}
-              />
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 1.4,
+            minWidth: 0,
+            mb: pickerMode ? 0 : 1.5,
+            pr: onToggleFavorite ? 4.5 : 0,
+          }}
+        >
+          {selectionMode && onSelect && (
+            <Checkbox
+              checked={selected}
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => onSelect(e.target.checked)}
+              size="small"
+              sx={{ p: 0.5 }}
+            />
+          )}
+          <ServerLogo name={name} config={serverConfig} size={50} />
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            {showName && (
+              <Typography
+                variant="h6"
+                component="h3"
+                sx={{
+                  overflowWrap: "anywhere",
+                  ...(pickerMode
+                    ? {
+                        color: "text.primary",
+                        fontWeight: 700,
+                        fontSize: "1.02rem",
+                        lineHeight: 1.35,
+                      }
+                    : {}),
+                }}
+              >
+                {nameContent}
+              </Typography>
             )}
-            <ServerLogo name={name} config={serverConfig} size={50} />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              {showName && (
-                <Typography
-                  variant="h6"
-                  component="h3"
-                  sx={{
-                    overflowWrap: "anywhere",
-                    ...(pickerMode
-                      ? {
-                          color: "text.primary",
-                          fontWeight: 700,
-                          fontSize: "1.02rem",
-                          lineHeight: 1.35,
-                        }
-                      : {}),
-                  }}
-                >
-                  {nameContent}
-                </Typography>
-              )}
-              {path && path !== "." && (
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  noWrap
-                  component="div"
-                  title={path}
-                  sx={{ mt: 0.15 }}
-                >
-                  {path}
-                </Typography>
-              )}
-              {!pickerMode && (
-                <Box
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 0.55,
-                    mt: path && path !== "." ? 0.45 : 0.3,
-                    color: statusColor,
-                  }}
-                >
-                  <Box sx={{ display: "flex", fontSize: 17, "& svg": { fontSize: 17 } }}>
-                    {statusIcon()}
-                  </Box>
-                  <Typography variant="caption" sx={{ color: "inherit", fontWeight: 650 }}>
-                    {statusLabel()}
-                  </Typography>
-                </Box>
-              )}
-            </Box>
-            <Box
-              sx={{
-                display: "flex",
-                flexDirection: pickerMode ? "row" : "column",
-                alignItems: pickerMode ? "center" : "flex-end",
-                alignSelf: pickerMode ? "center" : "stretch",
-                justifyContent: pickerMode ? "flex-end" : "space-between",
-                flexShrink: 0,
-                gap: pickerMode ? 0.75 : 0.5,
-              }}
-            >
-              {updateBadge}
-              {pickerMode && compactStatusIndicator}
-              <TransportBadge transport={transport} size="small" compact={pickerMode} />
-            </Box>
-          </Box>
-        ) : (
-          <>
-            <Box
-              sx={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-                mb: 1,
-              }}
-            >
-              <Box sx={{ display: "flex", alignItems: "center", flex: 1, minWidth: 0 }}>
-                {selectionMode && onSelect && (
-                  <Checkbox
-                    checked={selected}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => onSelect(e.target.checked)}
-                    size="small"
-                    sx={{ mr: 1, p: 0.5 }}
-                  />
-                )}
-                {showName && (
-                  <Typography
-                    variant="h6"
-                    component="h3"
-                    sx={{
-                      flex: 1,
-                      minWidth: 0,
-                      overflowWrap: "anywhere",
-                      ...(pickerMode
-                        ? {
-                            color: "text.primary",
-                            fontWeight: 700,
-                            fontSize: "1.02rem",
-                            lineHeight: 1.35,
-                          }
-                        : {}),
-                    }}
-                  >
-                    {nameContent}
-                  </Typography>
-                )}
-              </Box>
+            {path && path !== "." && (
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                noWrap
+                component="div"
+                title={path}
+                sx={{ mt: 0.15 }}
+              >
+                {path}
+              </Typography>
+            )}
+            {!pickerMode && (
               <Box
                 sx={{
                   display: "flex",
-                  flexDirection: pickerMode ? "row" : "column",
-                  alignItems: pickerMode ? "center" : "flex-end",
-                  flexShrink: 0,
-                  gap: pickerMode ? 0.75 : 0.5,
+                  alignItems: "center",
+                  gap: 0.55,
+                  mt: path && path !== "." ? 0.45 : 0.3,
+                  color: statusColor,
                 }}
               >
-                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                  {updateBadge}
-                  <TransportBadge transport={transport} size="small" compact={pickerMode} />
+                <Box sx={{ display: "flex", fontSize: 17, "& svg": { fontSize: 17 } }}>
+                  {statusIcon()}
                 </Box>
-                <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                  {pickerMode ? (
-                    compactStatusIndicator
-                  ) : (
-                    <>
-                      {statusIcon()}
-                      <Typography variant="body2" color={statusColor}>
-                        {statusLabel()}
-                      </Typography>
-                    </>
-                  )}
-                </Box>
+                <Typography variant="caption" sx={{ color: "inherit", fontWeight: 650 }}>
+                  {statusLabel()}
+                </Typography>
               </Box>
-            </Box>
-
-            <Typography
-              variant="body2"
-              color="text.secondary"
-              sx={{ mb: 1, fontSize: "0.875rem" }}
-              noWrap
-              title={path}
-            >
-              {path}
-            </Typography>
-          </>
-        )}
+            )}
+          </Box>
+          <Box
+            sx={{
+              display: "flex",
+              flexDirection: pickerMode ? "row" : "column",
+              alignItems: pickerMode ? "center" : "flex-end",
+              alignSelf: pickerMode ? "center" : "stretch",
+              justifyContent: pickerMode ? "flex-end" : "space-between",
+              flexShrink: 0,
+              gap: pickerMode ? 0.75 : 0.5,
+            }}
+          >
+            {updateBadge}
+            {pickerMode && compactStatusIndicator}
+            <TransportBadge transport={transport} size="small" compact={pickerMode} />
+          </Box>
+        </Box>
 
         {!pickerMode && (
           <Box sx={{ mb: 1, "&:empty": { display: "none" } }}><MachineChangeMark kind="app" itemId={name} /></Box>
         )}
 
-        {!pickerMode && (modern ? (
+        {!pickerMode && (
           <Box onClick={(e) => e.stopPropagation()}>
             <AdvancedSection id={`mcp-server-card:${name}`}>
               <Box
@@ -1050,8 +918,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                     </Box>
                     <Typography
                       variant="caption"
-                      noWrap
-                      sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: exposed ? "text.primary" : "text.secondary" }}
+                      sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", color: exposed ? "text.primary" : "text.secondary" }}
                     >
                       {t("mcp.card.expose")}
                     </Typography>
@@ -1091,8 +958,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                     </Box>
                     <Typography
                       variant="caption"
-                      noWrap
-                      sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: appsEnabled ? "text.primary" : "text.secondary" }}
+                      sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", color: appsEnabled ? "text.primary" : "text.secondary" }}
                     >
                       {t("mcp.card.apps")}
                     </Typography>
@@ -1133,8 +999,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                     </Box>
                     <Typography
                       variant="caption"
-                      noWrap
-                      sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: skillsEnabled ? "text.primary" : "text.secondary" }}
+                      sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", color: skillsEnabled ? "text.primary" : "text.secondary" }}
                     >
                       {t("mcp.card.skills")}
                     </Typography>
@@ -1193,140 +1058,19 @@ const ServerCard: React.FC<ServerCardProps> = ({
               </Box>
             )}
           </Box>
-        ) : (
-          <>
-            {/* Legacy theme keeps the original stacked controls. */}
-            <Box
-              sx={{
-                mt: 1,
-                mb: 1,
-                p: 1.1,
-                borderRadius: 2.5,
-                border: "1px solid",
-                borderColor: "divider",
-                bgcolor: alpha(muiTheme.palette.background.default, 0.42),
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Box sx={{ display: "flex", alignItems: "center" }}>
-                <PublicIcon
-                  fontSize="small"
-                  sx={{ mr: 0.5, color: exposed ? "primary.main" : "text.disabled" }}
-                />
-                <Switch
-                  checked={exposed}
-                  onChange={(e) => handleToggleExpose(e.target.checked)}
-                  size="small"
-                />
-                <Tooltip title={t("mcp.card.exposeHelp")}>
-                  <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                    {t("mcp.card.expose")}
-                  </Typography>
-                </Tooltip>
-              </Box>
-              {exposed && (
-                <Box sx={{ display: "flex", alignItems: "center", mt: 0.5 }}>
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      flex: 1,
-                      fontFamily: "monospace",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                    title={proxyUrl}
-                  >
-                    {proxyUrl}
-                  </Typography>
-                  <Tooltip title={t("mcp.card.copyEndpoint")}>
-                    <IconButton size="small" onClick={handleCopyProxyUrl}>
-                      <ActionIcon.Copy fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
-                  <Tooltip title={t("mcp.card.copyJson")}>
-                    <IconButton size="small" onClick={handleCopyServerJson}>
-                      <DataObjectIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
-                  <CopyLinkButton target={{ kind: "mcp-server", id: name }} />
-                </Box>
-              )}
-            </Box>
-
-            <Box
-              sx={{
-                mt: 1,
-                mb: 1,
-                p: 1.1,
-                borderRadius: 2.5,
-                border: "1px solid",
-                borderColor: "divider",
-                bgcolor: alpha(muiTheme.palette.background.default, 0.42),
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Box sx={{ display: "flex", alignItems: "center" }}>
-                <WidgetsIcon
-                  fontSize="small"
-                  sx={{ mr: 0.5, color: appsEnabled ? "primary.main" : "text.disabled" }}
-                />
-                <Switch
-                  checked={appsEnabled}
-                  onChange={(e) => handleToggleApps(e.target.checked)}
-                  size="small"
-                />
-                <Tooltip title={t("mcp.card.appsHelp")}>
-                  <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                    {t("mcp.card.apps")}
-                  </Typography>
-                </Tooltip>
-              </Box>
-            </Box>
-
-            <Box
-              sx={{
-                mt: 1,
-                mb: 1,
-                p: 1.1,
-                borderRadius: 2.5,
-                border: "1px solid",
-                borderColor: "divider",
-                bgcolor: alpha(muiTheme.palette.background.default, 0.42),
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Box sx={{ display: "flex", alignItems: "center" }}>
-                <AutoAwesomeIcon
-                  fontSize="small"
-                  sx={{ mr: 0.5, color: skillsEnabled ? "warning.main" : "text.disabled" }}
-                />
-                <Switch
-                  checked={skillsEnabled}
-                  onChange={(e) => handleToggleSkills(e.target.checked)}
-                  size="small"
-                  color="warning"
-                />
-                <Tooltip title={t("mcp.card.skillsHelp")}>
-                  <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                    {t("mcp.card.skills")}
-                  </Typography>
-                </Tooltip>
-              </Box>
-            </Box>
-          </>
-        ))}
+        )}
 
         {status === "requires_approval" && (
           <Alert severity="warning" sx={{ mt: 1, overflowWrap: "anywhere" }}>
             {error || t("mcp.status.requiresApproval")}
           </Alert>
         )}
-        {status === "error" && modern && (
+        {status === "error" && (
           <Box
             sx={{
               mt: 1,
               display: "flex",
+              flexWrap: "wrap",
               alignItems: "center",
               gap: 0.8,
               minWidth: 0,
@@ -1339,7 +1083,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
             }}
           >
             <ErrorIcon sx={{ fontSize: 18, flexShrink: 0 }} />
-            <Typography variant="caption" noWrap sx={{ flex: 1, minWidth: 0, fontWeight: 650 }}>
+            <Typography variant="caption" sx={{ flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere" }}>
               {error || t("mcp.card.errorLabel")}
             </Typography>
             <Button
@@ -1349,55 +1093,10 @@ const ServerCard: React.FC<ServerCardProps> = ({
                 e.stopPropagation();
                 setShowErrorModal(true);
               }}
-              sx={{ flexShrink: 0, minWidth: 0, px: 0.8 }}
+              sx={{ flexShrink: 0, minWidth: 0, ml: "auto", px: 0.8 }}
             >
               {t("mcp.card.viewError")}
             </Button>
-          </Box>
-        )}
-
-        {status === "error" && !modern && (
-          <Box sx={{ mt: 1, mb: 1 }}>
-            <Box
-              sx={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                mb: 0.5,
-              }}
-            >
-              <Typography variant="body2" sx={{ fontWeight: "medium" }} color="error">
-                {t("mcp.card.errorLabel")}
-              </Typography>
-              <Button
-                size="small"
-                color="primary"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  log.debug(`View full error clicked for server: ${name}`);
-                  setShowErrorModal(true);
-                }}
-              >
-                {t("mcp.card.viewError")}
-              </Button>
-            </Box>
-            <Box
-              sx={{
-                maxHeight: "80px",
-                overflow: "auto",
-                p: 1,
-                borderRadius: 1,
-                bgcolor: (theme) => getThemeColor("error.background"),
-                color: (theme) => getThemeColor("error.text"),
-                border: "1px solid",
-                borderColor: (theme) => getThemeColor("error.border"),
-                fontSize: "0.75rem",
-                fontWeight: 500,
-                whiteSpace: "pre-wrap",
-              }}
-            >
-              {error || t("mcp.card.unknownError")}
-            </Box>
           </Box>
         )}
 
@@ -1457,10 +1156,10 @@ const ServerCard: React.FC<ServerCardProps> = ({
         <CardActions
           sx={{
             justifyContent: "space-between",
-            px: modern ? 1.5 : 2,
-            py: modern ? 0.75 : 1,
-            borderTop: modern ? `1px solid ${alpha(muiTheme.palette.divider, 0.72)}` : undefined,
-            bgcolor: modern ? alpha(muiTheme.palette.background.paper, 0.28) : undefined,
+            px: 1.5,
+            py: 0.75,
+            borderTop: `1px solid ${alpha(muiTheme.palette.divider, 0.72)}`,
+            bgcolor: alpha(muiTheme.palette.background.paper, 0.28),
           }}
         >
           <Box sx={{ display: "flex", alignItems: "center" }}>
@@ -1481,34 +1180,18 @@ const ServerCard: React.FC<ServerCardProps> = ({
             <Typography
               variant="body2"
               sx={{
-                ml: modern ? 0.2 : 0.5,
-                fontWeight: modern ? 650 : 500,
-                fontSize: modern ? "0.76rem" : undefined,
+                ml: 0.2,
+                fontWeight: 650,
+                fontSize: "0.76rem",
                 color: enabled ? "primary.main" : "text.secondary",
               }}
             >
               {enabled ? t("mcp.card.enabled") : t("mcp.card.disabled")}
             </Typography>
-
-            {enabled && !modern && (
-              <Tooltip title={t("mcp.card.restart")}>
-                <IconButton
-                  size="small"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    log.debug(`Restart button clicked for server: ${name}`);
-                    handleServerRestart();
-                  }}
-                  sx={{ ml: 1 }}
-                >
-                  <ActionIcon.Restart fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
           </Box>
 
-          <Box sx={{ display: "flex", alignItems: "center", gap: modern ? 0.15 : 0 }}>
-            {modern && enabled && status === "connected" && (
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.15 }}>
+            {enabled && status === "connected" && (
               <Tooltip title={t("mcp.card.restart")}>
                 <IconButton
                   size="small"
@@ -1524,14 +1207,13 @@ const ServerCard: React.FC<ServerCardProps> = ({
               </Tooltip>
             )}
 
-            {(!modern || status !== "connected") && (
+            {status !== "connected" && (
               <Tooltip title={t("mcp.card.retry")}>
                 <IconButton
-                  color={modern ? "default" : "primary"}
                   onClick={handleRetryClick}
                   disabled={isPolling}
                   size="small"
-                  sx={modern ? { color: "text.secondary", "&:hover": { color: "primary.main" } } : undefined}
+                  sx={{ color: "text.secondary", "&:hover": { color: "primary.main" } }}
                 >
                   {isPolling ? (
                     <Spinner size="small" color="primary" />
@@ -1546,11 +1228,10 @@ const ServerCard: React.FC<ServerCardProps> = ({
             {transport === "streamable" && hasOAuthTokens && (
               <Tooltip title={t("mcp.card.resetTokens")}>
                 <IconButton
-                  color={modern ? "default" : "warning"}
                   onClick={handleResetOAuthTokens}
                   disabled={isResettingTokens}
                   size="small"
-                  sx={modern ? { color: "text.secondary", "&:hover": { color: "warning.main" } } : undefined}
+                  sx={{ color: "text.secondary", "&:hover": { color: "warning.main" } }}
                 >
                   {isResettingTokens ? (
                     <Spinner size="small" color="primary" />
@@ -1570,13 +1251,12 @@ const ServerCard: React.FC<ServerCardProps> = ({
                 }
               >
                 <IconButton
-                  color={modern ? "default" : folder ? "primary" : "default"}
                   onClick={(e) => {
                     e.stopPropagation();
                     setFolderAnchorEl(e.currentTarget);
                   }}
                   size="small"
-                  sx={modern ? { color: folder ? "primary.main" : "text.secondary", "&:hover": { color: "primary.main" } } : undefined}
+                  sx={{ color: folder ? "primary.main" : "text.secondary", "&:hover": { color: "primary.main" } }}
                 >
                   <DriveFileMoveOutlinedIcon />
                 </IconButton>
@@ -1585,17 +1265,17 @@ const ServerCard: React.FC<ServerCardProps> = ({
 
             {/* Multi-user mode only (#575): renders nothing otherwise. */}
             <CopyToTeamButton kind="mcp-server" itemId={name} itemName={name}
-              sx={modern ? { color: "text.secondary", "&:hover": { color: "primary.main" } } : undefined} />
+              sx={{ color: "text.secondary", "&:hover": { color: "primary.main" } }} />
 
             <Tooltip title={t("mcp.card.edit")}>
               <IconButton
-                color={modern ? "default" : "primary"}
+                color={"default"}
                 onClick={(e) => {
                   e.stopPropagation();
                   onEdit();
                 }}
                 size="small"
-                sx={modern ? { color: "text.secondary", "&:hover": { color: "primary.main" } } : undefined}
+                sx={{ color: "text.secondary", "&:hover": { color: "primary.main" } }}
               >
                 <ActionIcon.Edit />
               </IconButton>
@@ -1603,13 +1283,13 @@ const ServerCard: React.FC<ServerCardProps> = ({
 
             <Tooltip title={t("mcp.card.delete")}>
               <IconButton
-                color={modern ? "default" : "error"}
+                color={"default"}
                 onClick={(e) => {
                   e.stopPropagation();
                   onDelete();
                 }}
                 size="small"
-                sx={modern ? { color: "text.secondary", "&:hover": { color: "error.main", bgcolor: alpha(muiTheme.palette.error.main, 0.08) } } : undefined}
+                sx={{ color: "text.secondary", "&:hover": { color: "error.main", bgcolor: alpha(muiTheme.palette.error.main, 0.08) } }}
               >
                 <ActionIcon.Delete />
               </IconButton>

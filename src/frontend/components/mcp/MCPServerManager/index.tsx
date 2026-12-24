@@ -85,11 +85,9 @@ import {
 import { ServerSortOption, deriveServerSortGroup, sortServersFavoritesFirst } from '@/utils/shared/serverGrouping';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
-import ScrollNavCluster from '@/frontend/components/shared/ScrollNavCluster';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
-import { useListScrollNav } from '@/frontend/hooks/useListScrollNav';
+import { useScrollRestoration } from '@/frontend/hooks/useScrollRestoration';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useTheme as useAppTheme } from '@/frontend/contexts/ThemeContext';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
@@ -384,8 +382,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   const [bulkActionDialog, setBulkActionDialog] = useState<{open: boolean; action: 'enable' | 'disable' | null}>({open: false, action: null});
   
   const theme = useTheme();
-  const { visualStyle } = useAppTheme();
-  const modern = visualStyle === 'modern';
 
   const openServerSetup = (tab: ServerSetupTab = 'spotlight') => {
     setConnectionWizardOpen(false);
@@ -410,11 +406,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
 
   const handleConnectApp = () => {
     setEditingServer(null);
-    if (modern) {
-      setConnectionWizardOpen(true);
-      return;
-    }
-    openServerSetup();
+    setConnectionWizardOpen(true);
   };
 
   const handleServerToggle = async (serverName: string, enabled: boolean) => {
@@ -725,9 +717,9 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   }, [servers, searchTerm, sortOption, filterOption]);
 
   // Persist scroll position + back-to-top (#185); re-restore once the list loads.
-  const { ref: scrollRef, clusterProps: scrollNavProps } = useListScrollNav<HTMLDivElement>(
+  const { ref: scrollRef } = useScrollRestoration<HTMLDivElement>(
     'flujo-ui:scroll:mcp',
-    { deps: [isLoading, filteredAndSortedServers.length], groupsEnabled: groupMode !== 'none' },
+    { deps: [isLoading, filteredAndSortedServers.length] },
   );
 
   // Distinct folders currently in use, for the "Move to folder" picker (#71).
@@ -912,7 +904,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   return (
     <Box sx={{ color: 'text.primary' }} {...bundleInstaller.dropZoneProps}>
       <PageHeader
-        eyebrowKey="mcp.server.eyebrow"
         titleKey="mcp.server.title"
         descriptionKey="mcp.server.description"
         icon={HubRoundedIcon}
@@ -989,7 +980,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
               boxShadow: 1,
             }}
           >
-            {modern ? t('mcp.server.connectApp') : t('mcp.server.add')}
+            {t('mcp.server.connectApp')}
           </Button>
           </>
         )}
@@ -1162,7 +1153,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
           serverGroups.map((group) => (
             <CollapsibleCardSection
               key={group.key}
-              groupKey={group.key}
               label={group.label}
               count={group.items.length}
               expanded={!collapsedKeys.has(group.key)}
@@ -1368,7 +1358,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         onConfirm={(plan) => { if (pendingDelete) void runServerDelete(pendingDelete.usage.serverName, plan); }}
       />
 
-      {modern ? (
         <McpConnectionWizard
           open={showConnectionWizard}
           onClose={() => setConnectionWizardOpen(false)}
@@ -1378,7 +1367,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
           onConfigureExisting={handleAiConfigureExisting}
           onAuthenticate={handleAiAuthenticate}
         />
-      ) : null}
 
       <ServerDetailsModal
         server={detailsServer ? { name: detailsServer.name, shownName: detailsServer.shownName, status: detailsServer.status, env: detailsServer.env } : null}
@@ -1401,8 +1389,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
           setDetailsServerName(serverName);
         }}
       />
-
-      <ScrollNavCluster {...scrollNavProps} />
     </Box>
   );
 };

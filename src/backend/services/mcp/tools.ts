@@ -46,10 +46,12 @@ import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { notingFileChanges } from '@/backend/services/snapshot/toolCallFiles';
+import { workerToolPlaces } from './workerToolPlaces';
 import {
   assertExecutionToolDispatch,
   assertExecutionExtensionCurrent,
   executionToolRequestMeta,
+  executionExtensionSignal,
   normalizeExecutionToolArguments,
   validateExecutionToolResult,
   isProtectedExecutionServer,
@@ -172,6 +174,7 @@ export async function callTool(
   const isolated = Boolean(getManagedMcpIsolation(client.transport));
   const trustedHost = Boolean(getManagedTrustedHost(client.transport));
   let modernTaskCall = false;
+  let giveBackPlace: (() => void) | undefined;
   const serverGone = new AbortController();
   let life: ReturnType<typeof watchServerLife> | undefined;
 
@@ -265,6 +268,10 @@ export async function callTool(
       );
     }
     modernTaskCall = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28';
+
+    if (privateExecution) {
+      giveBackPlace = await workerToolPlaces().take(combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)));
+    }
 
     // The ONE v1/v2 signature difference FLUJO hits (see betaClient.ts): v1 is
     // callTool(params, resultSchema?, options?), the v2-beta SDK dropped the
@@ -550,5 +557,7 @@ export async function callTool(
       statusCode,
       ...(protocolError ? { protocolError } : {}),
     };
+  } finally {
+    giveBackPlace?.();
   }
 }

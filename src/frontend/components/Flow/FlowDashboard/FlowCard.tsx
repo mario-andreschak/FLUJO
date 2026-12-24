@@ -417,6 +417,7 @@ const FlowCard = ({
           px: 1.5,
           py: 1.25,
           pl: onToggleFavorite || selectionMode ? 5.5 : 1.5,
+          '@media (pointer: coarse)': { pl: onToggleFavorite || selectionMode ? 6.5 : 1.5 },
           pr: badgeSeverity ? 7 : 1.5,
           borderBottom: `1px solid ${theme.palette.divider}`,
         }}
@@ -515,14 +516,14 @@ const FlowCard = ({
           {subflowUsedBy && subflowUsedBy.length > 0 && (
             <Box sx={{ px: 1.25, pb: 0.75 }}><UsedByChip refs={subflowUsedBy} label="subflow" /></Box>
           )}
-          <CardActions sx={{ gap: 0.75, px: 1.25, pb: 1, pt: 0 }}>
+          <CardActions disableSpacing sx={{ flexWrap: 'wrap', gap: 0.75, px: 1.25, pb: 1, pt: 0 }}>
             {onOpenInChat && (
               <Button
                 size="small"
                 variant="contained"
                 startIcon={<ChatIcon fontSize="small" />}
                 onClick={handleOpenInChatClick}
-                sx={{ flex: 1, minWidth: 0 }}
+                sx={{ flex: '1 0 auto' }}
               >
                 {t('flows.card.use')}
               </Button>
@@ -534,7 +535,7 @@ const FlowCard = ({
               variant="outlined"
               startIcon={<ActionIcon.Edit fontSize="small" />}
               onClick={handleEditClick}
-              sx={{ flex: 1, minWidth: 0 }}
+              sx={{ flex: '1 0 auto' }}
             >
               {t('flows.card.edit')}
             </Button>
