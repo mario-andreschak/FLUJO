@@ -36,7 +36,8 @@ A **checkpoint** records, per conversation and process node:
 | Field | Meaning |
 |---|---|
 | `boundaryId` | Last canonical message the checkpoint covers. |
-| `summary` | Running summary of everything up to the boundary, bounded. |
+| `summary` | Running summary of the folded messages, bounded. |
+| `summarizedThroughId` | Last folded message the summary covers. Behind the boundary only after a failed summary; the next fold summarizes everything from there. |
 | `rules` | The user's standing instructions, distilled, bounded. |
 | `turns` | One short entry per recent folded turn: what was asked, what was answered, how many tool calls, where to find them. Bounded; the oldest entries fold into the summary. |
 | `open` | When the boundary falls inside a turn: that turn's request id and one exact receipt per step it already took. |
@@ -127,11 +128,17 @@ request is sent:
    (`archivedThroughId`) and says so in the request, and the next roll adds
    every message from there, so a failure only delays the archive.
 3. Each folded turn gets a deterministic entry, with no AI involved.
-4. One AI summary request merges the previous summary with the new turn entries
-   and step receipts (never raw tool output), its input bounded to 40 % of the
-   budget. If no AI summary is available (offline model, refusal, five-minute
-   timeout), the deterministic entries stand in. **A summary failure never
-   blocks a request.**
+4. An AI summary request merges the previous summary with the turn entries and
+   step receipts it does not cover yet (never raw tool output), its input
+   bounded to 40 % of the budget. Usually it was written before the roll, see
+   "The next summary is written ahead". If no AI summary is available (offline
+   model, refusal, five minutes over), the deterministic entries stand in. **A
+   summary failure never blocks a request.** The checkpoint then keeps the old
+   summary, records how far it reaches (`summarizedThroughId`) and says so in
+   the request, and the next roll summarizes every turn from there, oldest
+   first, in as many requests as the 40 % asks for. Should the model refuse the
+   turns it owes, the roll goes on with the newly folded ones, so one turn it
+   cannot summarize never stops all later summaries.
 5. Rules are taken from the folded user messages that set one, never from
    the AI summary. The same rule said again counts once, where it was last
    said. Within the rules share, the earliest rules that forbid or allow
@@ -142,6 +149,27 @@ request is sent:
 A roll frees at least half the budget, so the next roll is far away and the
 request prefix (system, tools, checkpoint block) stays byte-identical between
 rolls: the provider's prompt cache keeps working.
+
+### The next summary is written ahead
+
+The AI summary is the only slow part of a roll. So after a reply that brings
+the request to 80 % of the roll point, FLUJO writes the summary of the next
+roll in the background (`prepareNextFold`), for the boundary that roll will
+have, and keeps it beside the checkpoint (`preparedFolds`). Nothing in the
+request changes until the roll, so the provider's prompt cache keeps working.
+
+- The roll uses it when it goes on from the same checkpoint and every message
+  it covers still reads the same (a fingerprint, `source`). After an edit, a
+  restore or a `/compact` it no longer fits and is not used.
+- It is saved with the chat, so it is still there after a restart.
+- A request that has to roll while it is being written waits for it instead of
+  writing the same summary again, at most five minutes, and Stop ends both.
+- When it is missing or failed, the roll writes the summary itself. It is
+  tried once per roll.
+- It gives way to a change of its AI model. A server that answers one request
+  at a time (Ollama) finishes it before the next message.
+- Subflow helpers and Persona chats prepare one only while their run goes on:
+  nothing may be saved for them after it.
 
 ### Settings that move the fold points
 
@@ -195,9 +223,10 @@ path. The follow-up removed the code no request reached any more: the
 projection summarizer (`compactWireProjection`) with its observation-masking
 epochs, multi-level summary ranges, exact-digest artifact reuse and the saved
 summary cache (`compactionState`, dropped when an old chat loads), the
-protected-user-turn rules and Anthropic's native summary request. Whether to
-bring Anthropic's summary back as the summary writer for the Anthropic route is
-open. The `/compact` preview now runs the same fold plan as the request
+protected-user-turn rules and Anthropic's native summary request. That one does
+not come back: FLUJO writes one kind of summary for every provider, so a chat
+can change its AI at any time, while Anthropic's own summary can only be read
+by Anthropic. The `/compact` preview now runs the same fold plan as the request
 (`planForcedFold`), so it shows what will really be folded.
 
 These stay as safety nets: `compactForWire` aging, the Codex and Antigravity
@@ -216,4 +245,6 @@ growing to that size in 100 steps fits every time; the cost per request does
 not grow with the history; the prefix is unchanged between rolls; the newest
 message is always sent; no tool call is ever separated from its result.
 `__tests__/model/turnContext.test.ts` covers long single turns, oversized
-messages, summary failures, `/compact`, standing rules and the archive.
+messages, summary failures, summaries written ahead, `/compact`, standing rules
+and the archive. `__tests__/model/wireContext.test.ts` covers when a summary is
+written ahead, waited for, called off and saved.
