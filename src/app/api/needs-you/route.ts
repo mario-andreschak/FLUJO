@@ -1,5 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { listOpenMatters } from '@/backend/services/pendingInputs/openMatters';
+import { listOpenMatters } from '@/backend/services/pendingInputs/matterNews';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';

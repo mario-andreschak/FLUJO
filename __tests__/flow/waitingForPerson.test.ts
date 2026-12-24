@@ -148,6 +148,7 @@ function loadFlujo() {
     ...require('@/backend/services/mcp/elicitation') as typeof import('@/backend/services/mcp/elicitation'),
     ...require('@/backend/services/mcp/toolCallsInFlight') as typeof import('@/backend/services/mcp/toolCallsInFlight'),
     ...require('@/backend/services/pendingInputs/answerPendingInput') as typeof import('@/backend/services/pendingInputs/answerPendingInput'),
+    ...require('@/backend/services/pendingInputs/matterNews') as typeof import('@/backend/services/pendingInputs/matterNews'),
     ...require('@/backend/services/pendingInputs/openMatters') as typeof import('@/backend/services/pendingInputs/openMatters'),
     ...require('@/backend/services/workspace/layoutReadiness') as typeof import('@/backend/services/workspace/layoutReadiness'),
     ...require('@/utils/storage/backend') as typeof import('@/utils/storage/backend'),

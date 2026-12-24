@@ -1,10 +1,12 @@
 import { EventEmitter } from 'events';
 import { randomUUID } from 'node:crypto';
 import { ExecutionEvent, RawExecutionEvent, EmitFn } from '@/shared/types/execution/events';
-import { appendFromBus, allocateSeq, releaseConversationSequence, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
+import { appendFromBus, allocateSeq, allocateSeqWithoutLine, releaseConversationSequence, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { readLogLines, tellChatReaders, type ChatChange, type FollowedEvent } from '../chatNews';
+import { noteChatWork } from '../chatWork';
 import { withRecordOfAnswer } from '../chatSetup/recordOnMessage';
 import { tellConversationIndex } from '../conversationNews';
 import { boundedEventSnapshot, type EventSnapshot } from './boundedEventSnapshot';
@@ -38,7 +40,7 @@ export const CONVERSATION_REPLAY_LIMITS = Object.freeze({
   maxConversationUtf8Bytes: 4 * 1024 * 1024,
   maxChannels: 1024, maxWorkspaces: 64,
 });
-interface BufferedConversationEvent extends EventSnapshot { seq: number }
+interface BufferedConversationEvent extends EventSnapshot { seq: number; onlyForFollowers: boolean }
 export interface ReplayWindow { firstSeq: number; nextSeq: number; epoch?: string }
 
 interface ConversationChannel {
@@ -212,14 +214,14 @@ export class ExecutionEventBus {
     channel.releaseSequence();
   }
 
-  private retainConversationReplay(channel: ConversationChannel, event: ExecutionEvent): void {
+  private retainConversationReplay(channel: ConversationChannel, event: FollowedEvent, onlyForFollowers = false): void {
     const snapshot = boundedEventSnapshot(event, CONVERSATION_REPLAY_LIMITS.maxConversationUtf8Bytes);
     if (!snapshot) {
       // Keep an available suffix; canonical persistence/live publication still get the original.
       while (channel.buffer.length) this.evictConversationReplayPrefix(channel);
       return;
     }
-    const entry = { ...snapshot, seq: event.seq };
+    const entry = { ...snapshot, seq: event.seq, onlyForFollowers };
     this.chargeReplay(entry, { workspace: getCurrentWorkspace(), kind: 'conversation', channel });
     channel.buffer.push(entry);
     channel.utf8Bytes += entry.utf8Bytes;
@@ -288,13 +290,12 @@ export class ExecutionEventBus {
     // not a refusal of this event and must never cause its automatic replay.
     onAdmitted?.();
 
+    noteChatWork(event);
     const channel = this.getChannel(conversationId);
     const key = workspaceCacheKey(conversationId);
-    // A chat nobody answers in can be set up anew, and then still nobody answers in it.
-    const staysAtRest = raw.type === 'setup:changed' && (channel.seq === 0 || channel.terminalSeq === channel.seq);
     channel.seq = seq + 1; // durable high-water mirror; never grants execution authority
     this.cancelCleanup(key);
-    channel.terminalSeq = raw.type === 'run:done' || staysAtRest ? channel.seq : undefined;
+    channel.terminalSeq = raw.type === 'run:done' ? channel.seq : undefined;
     this.retainConversationReplay(channel, event);
     channel.emitter.emit('event', event);
     // Fan the same event onto the global firehose. The per-conversation channel
@@ -310,6 +311,7 @@ export class ExecutionEventBus {
       // must not schedule cleanup for that newer channel revision.
       this.scheduleCleanup(key, channel, seq + 1);
     }
+    tellChatReaders(event);
     return event;
   }
 
@@ -334,6 +336,40 @@ export class ExecutionEventBus {
     }
   }
 
+  /** Something beside the talk changed. Only those who follow the whole chat hear of it. */
+  change(conversationId: string, change: { [T in ChatChange['type']]: Omit<Extract<ChatChange, { type: T }>, 'conversationId' | 'seq'> }[ChatChange['type']]): void {
+    this.tellFollowers({ ...change, conversationId, seq: allocateSeqWithoutLine(conversationId) });
+  }
+
+  /** What `subscribe` does not say: lines somebody wrote straight into the log, and changes beside the talk. */
+  tellFollowers(event: FollowedEvent): void {
+    noteChatWork(event);
+    const channel = this.channels.get(workspaceCacheKey(event.conversationId));
+    if (channel) {
+      this.retainConversationReplay(channel, event, true);
+      channel.emitter.emit('beside', event);
+    }
+    tellChatReaders(event);
+  }
+
+  /** Everything that changes this chat, in the order of its numbers. */
+  follow(conversationId: string, listener: (event: FollowedEvent) => void): () => void {
+    const stop = this.subscribe(conversationId, listener);
+    const { emitter } = this.channels.get(workspaceCacheKey(conversationId))!;
+    emitter.on('beside', listener);
+    return () => {
+      emitter.off('beside', listener);
+      stop();
+    };
+  }
+
+  /** Everything after this number, or undefined when some of it is not held any more. */
+  followedSince(conversationId: string, last: number): FollowedEvent[] | undefined {
+    const buffer = this.channels.get(workspaceCacheKey(conversationId))?.buffer ?? [];
+    if (!buffer.length || buffer[0].seq > last + 1) return undefined;
+    return buffer.filter(entry => entry.seq > last).map(entry => JSON.parse(entry.json) as FollowedEvent);
+  }
+
   /** An emit function bound to a conversation, suitable to hand to the engine. */
   emitterFor(conversationId: string, onAdmitted?: (event: RawExecutionEvent) => void): EmitFn {
     return bindToCurrentWorkspace((raw: RawExecutionEvent) => {
@@ -350,7 +386,7 @@ export class ExecutionEventBus {
   getBufferedSince(conversationId: string, fromSeq: number): ExecutionEvent[] {
     const channel = this.channels.get(workspaceCacheKey(conversationId));
     if (!channel) return [];
-    return channel.buffer.filter((e) => e.seq >= fromSeq).map(e => JSON.parse(e.json) as ExecutionEvent);
+    return channel.buffer.filter((e) => e.seq >= fromSeq && !e.onlyForFollowers).map(e => JSON.parse(e.json) as ExecutionEvent);
   }
 
   replayWindow(conversationId: string): ReplayWindow {
@@ -488,3 +524,4 @@ export class ExecutionEventBus {
 const globalForBus = globalThis as typeof globalThis & { __flujoExecutionEventBus?: ExecutionEventBus };
 export const executionEventBus =
   globalForBus.__flujoExecutionEventBus ?? (globalForBus.__flujoExecutionEventBus = new ExecutionEventBus());
+readLogLines(event => executionEventBus.tellFollowers(event));

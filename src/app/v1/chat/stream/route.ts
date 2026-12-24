@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { followChatList } from '@/backend/execution/flow/chatListWindow';
+import { followChatPage } from '@/backend/execution/flow/chatPageWindow';
 import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
-import { areConversationIds } from '@/backend/execution/flow/conversationList';
+import { areConversationIds, openChats } from '@/backend/execution/flow/conversationList';
 import {
   createExecutionStream, executionStreamAdmission, executionStreamCapacityResponse, EXECUTION_SSE_HEADERS,
 } from '@/backend/execution/flow/engine/executionStream';
@@ -18,16 +18,23 @@ async function GET_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true });
   if (locked) return locked;
   const personas = assertLocalRequest(request, { strictLoopback: true }) === null;
-  const list = request.nextUrl.searchParams.get('list');
-  const chat = request.nextUrl.searchParams.get('chat') ?? undefined;
-  if ((list !== null && !/^\d{1,16}$/.test(list)) || (chat !== undefined && !areConversationIds([chat]))) {
+  const { searchParams } = request.nextUrl;
+  const numbers = Object.fromEntries(['list', 'matters', 'from'].flatMap(name => {
+    const value = searchParams.get(name);
+    return value === null ? [] : [[name, /^(?:-1|\d{1,16})$/.test(value) ? Number(value) : NaN]];
+  }));
+  const chat = searchParams.get('chat') ?? undefined;
+  if (Object.values(numbers).some(Number.isNaN) || (chat !== undefined && !areConversationIds([chat]))) {
     return NextResponse.json({ error: 'The stream does not know this list or chat.' }, { status: 400 });
+  }
+  if (chat !== undefined && (await openChats(personas)).isHidden(chat)) {
+    return NextResponse.json({ error: 'There is no such chat.' }, { status: 404 });
   }
   const release = executionStreamAdmission.reserve();
   if (!release) return executionStreamCapacityResponse();
   const stream = createExecutionStream(request.signal, release,
     () => ({ nextSeq: touchConversationsInIndex([]) }),
-    session => followChatList({ personas, chat, ...(list === null ? {} : { list: Number(list) }) }, session));
+    session => followChatPage({ personas, chat, ...numbers }, session));
   return new Response(stream, { headers: EXECUTION_SSE_HEADERS });
 }
 

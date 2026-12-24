@@ -10,6 +10,8 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { getConversationStates } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
+import { createChatBeside } from '../chatSetup/createChat';
+import { isPersonaOwnedConversationState } from '../personaConversationOwnership';
 import { runToolScript, type ScriptCallReply } from '../codeMode/sandbox';
 import { allowedStepToolNames, scriptBindingsFor } from '../toolLoading/toolLoadingExecutors';
 import { invokeStepTool } from '../toolLoading/stepToolInvoker';
@@ -274,7 +276,7 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
     const helper: LiveHelper = { controller: new AbortController(), restart: false };
     run.helpers.set(position, helper);
     const request: HelperRequest = {
-      parentConversationId: run.record.conversationId,
+      parentConversationId: run.record.helpersChat ?? run.record.conversationId,
       prompt,
       ...(options.label ? { label: options.label } : {}),
       ...(options.model ? { model: options.model } : {}),
@@ -466,10 +468,9 @@ async function execute(run: LiveRun): Promise<void> {
   }
   if ((record.status === 'completed' || record.status === 'failed') && record.deliver !== false) {
     try {
-      if (await deliverWorkflowResult(record)) {
-        record.deliveredExecution = record.executions;
-        await persist(run);
-      }
+      await deliverWorkflowResult(record);
+      record.deliveredExecution = record.executions;
+      await persist(run);
     } catch (error) {
       log.warn('Could not hand the workflow result to the chat', { runId: record.runId, error });
     }
@@ -540,11 +541,13 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
   const parent = getConversationStates().get(input.conversationId)
     ?? await loadConversationState(input.conversationId).catch(() => undefined);
   if (!parent?.conversationId) return { ok: false, error: 'The conversation that starts the workflow was not found.' };
-  if (parent.executionExtensionContext || isExecutionProtectedState(parent) || parent.personaAttribution) {
-    return { ok: false, error: 'Workflows cannot run from a Persona or extension conversation.' };
+  if (parent.executionExtensionContext || isExecutionProtectedState(parent)) {
+    return { ok: false, error: 'Workflows cannot run from an extension conversation.' };
   }
   const now = Date.now();
   const runId = randomUUID();
+  const helpersChat = isPersonaOwnedConversationState(parent) ? randomUUID() : undefined;
+  if (helpersChat) await createChatBeside(parent, helpersChat, `Workflow: ${parsed.meta.name}`);
   const task = await createTask({
     status: 'working',
     originConversationId: parent.conversationId,
@@ -569,6 +572,7 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
     logs: [],
     helpersStarted: 0,
     usage: { inputTokens: 0, outputTokens: 0 },
+    ...(helpersChat ? { helpersChat } : {}),
     ...(task ? { taskId: task.taskId } : {}),
     ownerId: await currentOwner(),
     executions: 0,

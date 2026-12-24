@@ -7,6 +7,7 @@ import {
   conversationStateFiles,
   loadConversationFile,
   loadConversationFileMetadata,
+  pageConversationMessages,
   portableConversation,
   readConversationMessagePage,
   restoreConversationFile,
@@ -224,6 +225,28 @@ describe('what a chat shows and what its AI is given', () => {
     const again = await opened('shown');
     expect(ids(again.messages)).toEqual(['prompt', 'answer']);
     expect(shownMessages(again)).toMatchObject(expected);
+  });
+
+  it('says of the turns a page cuts the same as the whole chat does, and reads nothing else of a long turn', async () => {
+    const works = (id: string, index: number) => ({
+      ...says(id, 'ok', 'assistant'),
+      tool_calls: [{ id: `call-${id}`, type: 'function', function: { name: 'edit', arguments: '{}' } }],
+      ...(index % 7 ? {} : { changedFiles: [{ path: `file-${index % 21}`, status: 'modified' }] }),
+    }) as FlujoChatMessage;
+    const talk = range(0, 1_500).map((id, index) => index === 30 || index === 1_100 ? says(id) : works(id, index));
+    talk[1_098] = { ...says('m-1098'), injected: true };
+    await addAndSave(newChat('turns'), talk);
+    await restartFlujo('turns');
+    for (const query of [{ limit: 5 }, { limit: 1_500 }, ...[1, 20, 31, 199, 200, 201, 700, 1_000, 1_099, 1_100, 1_101, 1_499]
+      .flatMap(index => [{ limit: 5, before: `m-${index}` }, { limit: 5, after: `m-${index - 1}` }])]) {
+      const page = (await readConversationPage('turns', query))!;
+      expect(page.source).toBe('durable-log');
+      expect(page).toMatchObject(pageConversationMessages(talk, query));
+    }
+    const work = await diskWork('turns', async () => {
+      expect((await readConversationPage('turns', { limit: 5, before: 'm-1000' }))!.begin).toMatchObject({ id: 'm-30', steps: 964 });
+    });
+    expect(inMessageFolder(work.opened, 'turns').length).toBeLessThanOrEqual(3);
   });
 
   it('names the newest message that tells how full the memory of the AI is, on the last page only', async () => {

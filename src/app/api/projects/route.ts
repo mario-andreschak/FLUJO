@@ -27,6 +27,7 @@ import {
 import { assertAgentsCanWorkIn, chatFolderUse, type ChatFolderUse } from '@/backend/services/projects/projectAccess';
 import { projectOwning } from '@/backend/services/projects/chatFolder';
 import { forgetNextFolder } from '@/backend/execution/flow/chatSetup/changeSetup';
+import { tellSetup } from '@/backend/execution/flow/chatSetup/tellSetup';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/projects/route');
@@ -176,6 +177,7 @@ async function POST_handler(request: NextRequest) {
         if (folder) await assertAgentsCanWorkIn(path.resolve(folder));
         await bindChatProject(conversationId, project, folder);
         await forgetNextFolder(conversationId);
+        await tellSetup(conversationId);
         break;
       }
       case 'switchBranch':
@@ -192,6 +194,7 @@ async function POST_handler(request: NextRequest) {
         if (conversationId) {
           await bindChatProject(conversationId, project, worktree);
           await forgetNextFolder(conversationId);
+          await tellSetup(conversationId);
         }
         rootsChanged = true;
         break;

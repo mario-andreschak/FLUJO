@@ -23,6 +23,19 @@ const RequestedSetup = z.object({
   options: RequestedOptions.nullable(),
 }).partial();
 
+/** The setup a new chat begins with: who answers, the apps and the level at least. */
+export function requestedSetup(body: unknown): ChatSetup | undefined {
+  const read = RequestedSetup.required({ answerer: true, apps: true, level: true }).safeParse(body);
+  if (!read.success) return undefined;
+  const { instructions, folder, options, ...rest } = read.data;
+  return {
+    ...rest,
+    ...(instructions?.trim() ? { instructions } : {}),
+    ...(folder ? { folder } : {}),
+    ...(options ? { options } : {}),
+  };
+}
+
 /**
  * What a request wants to change. It names the parts that change, and `null` takes one away; a whole setup (who
  * answers, apps and level) also takes away what it does not name. `undefined` when it says nothing that can be read.

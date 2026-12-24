@@ -34,14 +34,14 @@ it('reads a chat also when hardly any memory is left', async () => {
   await expect(loadItem('conversations/snapshot' as StorageKey, undefined)).resolves.toEqual({ kept: true });
   await expect(loadCollectionItem('conversations', 'snapshot', undefined)).resolves.toEqual({ kept: true });
 });
-it.each(['growth', 'replacement'] as const)('rejects %s between metadata and open before allocating/reading the larger file', async change => {
+it.each(['growth', 'replacement'] as const)('after %s between metadata and open reads the larger file, and not with the place of the old one', async change => {
   await fs.writeFile(file(), '{}'); const open = fs.open.bind(fs); const reads = jest.fn();
   jest.spyOn(fs, 'open').mockImplementationOnce(async (...args) => {
     if (change === 'replacement') { await fs.rename(file(), `${file()}.old`); }
     await fs.writeFile(file(), JSON.stringify({ large: 'x'.repeat(200000) }));
     const handle = await open(...args); jest.spyOn(handle, 'read').mockImplementation(reads); return handle;
   });
-  await expect(withConversationSnapshot('snapshot', async state => state)).rejects.toMatchObject({ code: 'UNSAFE_FILE' });
+  await expect(withConversationSnapshot('snapshot', async state => state)).resolves.toEqual({ large: 'x'.repeat(200000) });
   expect(reads).not.toHaveBeenCalled();
   expect(JSON.parse(await fs.readFile(file(), 'utf8')).large).toHaveLength(200000);
 });

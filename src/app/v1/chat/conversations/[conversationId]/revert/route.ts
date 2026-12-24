@@ -16,6 +16,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
@@ -349,6 +350,7 @@ async function restore(conversationId: string, state: SharedState, body: Restore
 
     if (restoresChat(mode)) {
       const { messages, selectedIndex } = context;
+      await rememberTakenOut(conversationId, messages.slice(selectedIndex));
       await appendAsOne(state, removeFromChat(state, messages.slice(0, selectedIndex), messages.slice(selectedIndex)));
     }
 

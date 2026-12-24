@@ -1,5 +1,5 @@
 import { chatService } from '@/frontend/services/chat';
-import type { Attachment, ChatMessage } from '@/frontend/components/Chat/chatApiContent';
+import type { Attachment, ChatMessage } from '@/shared/chatAttachments/apiContent';
 
 const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body }) as Response;
 const file = (stored: Attachment['stored']): Attachment => ({ id: 'a', type: 'document', content: '', originalName: 'plan.blend', mimeType: 'application/x-blender', stored });

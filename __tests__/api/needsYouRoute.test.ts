@@ -51,7 +51,7 @@ const read = async () => {
   return await response.json() as MattersAnswer;
 };
 const matters = async () => (await read()).matters;
-const reply = (answer: Record<string, unknown>) => ({ status: 200, body: { at: { matters: expect.any(Number) }, answer } });
+const reply = (answer: Record<string, unknown>) => ({ status: 200, body: { at: { list: expect.any(Number), matters: expect.any(Number) }, answer } });
 const post = async (id: string, body: unknown) => {
   const response = await POST(new Request(`http://localhost/api/needs-you/${encodeURIComponent(id)}`, {
     method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),

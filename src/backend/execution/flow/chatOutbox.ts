@@ -1,0 +1,137 @@
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { OutboxEntry } from '@/shared/types/chatPage';
+import { createLogger } from '@/utils/logger';
+import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { readChatNews, type FollowedEvent } from './chatNews';
+import { inOutboxLane, readOutbox, saveOutbox, type SavedOutbox, type WaitingMessage } from './chatOutboxStore';
+import { flushConversationLog, warmConversationSequence } from './conversationLog';
+import { executionEventBus } from './engine/ExecutionEventBus';
+import { loadConversationState } from './loadConversationState';
+import { shownMessage } from './shownMessages';
+import { markSteeringDelivered } from './steeringInbox';
+
+const log = createLogger('backend/execution/flow/chatOutbox');
+
+export interface Outbox extends SavedOutbox {
+  /**
+   * Messages that are with the agent already: in the inbox of its run, or the start of one. They stay here until they
+   * stand in the talk, so none is lost when the run ends before it took them.
+   */
+  given: Map<string, 'inbox' | 'run'>;
+}
+
+declare global {
+  var __flujoChatOutboxes: Map<string, Outbox> | undefined;
+}
+
+const outboxes = globalThis.__flujoChatOutboxes ??= new Map();
+const keyOf = (chat: string) => workspaceCacheKey('chat-outbox', chat);
+
+/** What is known of a chat's waiting messages without reading. */
+export function outboxOf(chat: string): Outbox | undefined {
+  return outboxes.get(keyOf(chat));
+}
+
+/** Call it in the lane of the outbox. A message that reached the talk before a crash does not wait any more. */
+export async function openOutbox(chat: string): Promise<Outbox> {
+  const known = outboxOf(chat);
+  if (known) return known;
+  const saved = await readOutbox(chat);
+  const state = saved.messages.length ? await loadConversationState(chat, { throwOnReadError: true }) : undefined;
+  const messages = saved.messages.filter(({ clientId }) => !state || !shownMessage(state, clientId));
+  await warmConversationSequence(chat);
+  const outbox: Outbox = { ...saved, messages, given: new Map() };
+  outboxes.set(keyOf(chat), outbox);
+  return outbox;
+}
+
+export function forgetOutbox(chat: string): void {
+  outboxes.delete(keyOf(chat));
+}
+
+export function entryOf({ clientId, text, files, when, state, reason, acceptedAt }: WaitingMessage): OutboxEntry {
+  return { clientId, text, ...(files ? { files } : {}), when, state, ...(reason ? { reason } : {}), acceptedAt };
+}
+
+export function outboxEntries(chat: string): OutboxEntry[] {
+  return outboxOf(chat)?.messages.map(entryOf) ?? [];
+}
+
+function tell(chat: string): void {
+  executionEventBus.change(chat, { type: 'outbox', entries: outboxEntries(chat) });
+}
+
+export interface OutboxChange {
+  messages?: (now: WaitingMessage[]) => WaitingMessage[];
+  takenBack?: readonly string[];
+}
+
+/** Saves the change and tells it. When it cannot be saved, everything stays as it was. Call it in the lane. */
+export async function changeOutbox(chat: string, outbox: Outbox, { messages = now => now, takenBack = [] }: OutboxChange): Promise<void> {
+  const taken = [...outbox.takenBack, ...takenBack];
+  await saveOutbox(chat, { ...outbox, messages: messages(outbox.messages), takenBack: taken });
+  outbox.messages = messages(outbox.messages);
+  outbox.takenBack = taken;
+  tell(chat);
+}
+
+/** The person took these messages out of the talk. When one is sent again late, it does not come back. */
+export function rememberTakenOut(chat: string, removed: readonly FlujoChatMessage[]): Promise<void> {
+  const takenBack = removed.flatMap(({ role, id }) => role === 'user' ? [id] : []);
+  return inOutboxLane(chat, async () => changeOutbox(chat, await openOutbox(chat), { takenBack }));
+}
+
+/** After Stop everything that waits stays until the person says something. A full disk does not keep Stop from working. */
+export function holdMessages(chat: string): Promise<void> {
+  return inOutboxLane(chat, async () => {
+    const outbox = await openOutbox(chat);
+    if (!outbox.messages.length) return;
+    outbox.given.clear();
+    outbox.held = true;
+    outbox.messages = outbox.messages.map(message => ({ ...message, when: 'after' }));
+    tell(chat);
+    await saveOutbox(chat, outbox).catch(error => log.warn(`Could not save that the messages of chat ${chat} wait.`, error));
+  });
+}
+
+export function failMessage(chat: string, message: WaitingMessage, reason: string): Promise<void> {
+  return inOutboxLane(chat, async () => {
+    const outbox = await openOutbox(chat);
+    outbox.given.delete(message.clientId);
+    if (!outbox.messages.includes(message)) return;
+    outbox.messages = outbox.messages.map(other => other === message ? { ...message, state: 'failed', reason } : other);
+    tell(chat);
+    await saveOutbox(chat, outbox).catch(error => log.warn(`Could not save that a message of chat ${chat} failed.`, error));
+  });
+}
+
+async function saveDelivery(chat: string, outbox: Outbox): Promise<void> {
+  if (outboxOf(chat) !== outbox) return;
+  try {
+    await flushConversationLog(chat);
+    await saveOutbox(chat, outbox);
+  } catch (error) {
+    log.warn(`Could not save that a message of chat ${chat} was delivered. What its file holds counts again.`, error);
+    forgetOutbox(chat);
+    await openOutbox(chat);
+    tell(chat);
+  }
+}
+
+/** The message stands in the talk now. It leaves the file only when its line in the log is safe. */
+function leaveWhenInTalk(chat: string, { id, role }: FlujoChatMessage): void {
+  const outbox = outboxOf(chat);
+  if (role !== 'user' || !outbox?.messages.some(message => message.clientId === id)) return;
+  outbox.messages = outbox.messages.filter(message => message.clientId !== id);
+  outbox.given.delete(id);
+  markSteeringDelivered(chat, [id]);
+  queueMicrotask(bindToCurrentWorkspace(() => {
+    tell(chat);
+    void inOutboxLane(chat, () => saveDelivery(chat, outbox))
+      .catch(error => log.warn(`The waiting messages of chat ${chat} are read again when it is opened.`, error));
+  }));
+}
+
+readChatNews('outbox', (event: FollowedEvent) => {
+  if (event.type === 'message' && !event.depth) leaveWhenInTalk(event.conversationId, event.message);
+});

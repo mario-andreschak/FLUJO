@@ -4,7 +4,7 @@ import { changeSetupOfChat } from '@/backend/execution/flow/chatSetup/changeSetu
 import { requestedSetupChange } from '@/backend/execution/flow/chatSetup/requestedSetup';
 import { setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { refusedSetup } from '@/backend/execution/flow/chatSetup/refusedSetup';
-import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { currentSequence } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SetupAnswer } from '@/shared/types/chatPage';
@@ -33,7 +33,7 @@ async function PATCH_handler(request: NextRequest, { params }: { params: Promise
     }
     const changed = await changeSetupOfChat(conversationId, change);
     const answer: SetupAnswer = {
-      at: { chat: executionEventBus.currentSeq(conversationId) },
+      at: { chat: currentSequence(conversationId) },
       setup: await setupOfChat(conversationId, changed),
     };
     return NextResponse.json(answer);

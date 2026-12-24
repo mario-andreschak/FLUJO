@@ -41,6 +41,9 @@ jest.mock('@/utils/storage/backend', () => ({
   },
 }));
 
+const holdMessagesMock = jest.fn(async (_chat: string) => undefined);
+jest.mock('@/backend/execution/flow/chatOutbox', () => ({ holdMessages: (chat: string) => holdMessagesMock(chat) }));
+
 const emitMock = jest.fn();
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
   executionEventBus: {

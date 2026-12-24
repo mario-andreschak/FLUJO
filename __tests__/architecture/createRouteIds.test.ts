@@ -29,6 +29,8 @@ const CREATE_ROUTES: Record<string, IdSource> = {
   'api/fleet/accounts': { reason: 'saveAccount always makes the account id (acct_<uuid>, or "docker" for the one local Docker).' },
   'api/fleet/machines': { reason: 'createCloudMachine always makes the creation id; the machine id comes from the new machine\'s own card.' },
   'v1/chat/conversations': { reason: 'The caller must send a safe id; a missing one is refused with 400.' },
+  'v1/chat/conversations/[conversationId]/messages': { reason: 'The caller must send the id; it is also the retry key, so a missing one is refused.' },
+  'api/chat/attachments': { reason: 'Stores no record: it reads a file for one message. A file that is kept has the id the caller puts it under.' },
   'v1/responses': { reason: 'createResponseContext always makes the response id (resp_<uuid>); the caller sends none.' },
   'api/fleet/machines/[machineId]/v1/responses': { reason: 'Stores nothing here; the other machine\'s /v1/responses makes the response id.' },
   'v1/chat/conversations/[conversationId]/workflows': { reason: 'startWorkflowRun makes the run id; the caller only names a saved command.' },

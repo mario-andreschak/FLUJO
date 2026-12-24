@@ -29,6 +29,8 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 - [The setup of a chat](./chat-setup.md): who and what answers, how a change waits
   for the next answer, and the record every answer keeps.
+- [Sending a message](./chat-sending.md): how a message is taken once, waits and
+  reaches the agent; opening a chat and the one stream of a window.
 - [Workspace trash](./workspace-trash.md): how deleting works at once, what stays
   usable, and how everything but chats comes back for 30 days.
 - [New chat page state contract](./chat-page-state.md): shared page and server
