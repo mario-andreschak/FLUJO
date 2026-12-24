@@ -1,3 +1,5 @@
+import { occupyEveryPlace } from '../helpers/occupyEveryPlace';
+import { waitUntil } from '../helpers/waitFor';
 import { promises as fs } from 'fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { FileHandle } from 'fs/promises';
@@ -157,24 +159,16 @@ describe('model-turn archive inspection bounds', () => {
     expect(getModelTurnArchiveReadDiagnostics().activeReads).toBe(0);
   });
 
-  it('rejects the fifth read before invoking its task and admits new work after release', async () => {
-    let release!: () => void;
-    const hold = new Promise<void>(resolve => { release = resolve; });
-    const admitted = Array.from({ length: 4 }, () => withModelTurnArchiveRead(() => hold));
-    const fifth = jest.fn().mockResolvedValue(undefined);
+  it('lets 200 reads wait for their turn instead of refusing one', async () => {
+    const { file } = await writeSnapshot(snapshot());
+    const active = await occupyEveryPlace(held => withModelTurnArchiveRead(() => held), () => getModelTurnArchiveReadDiagnostics().waitingReads);
     const open = jest.spyOn(fs, 'open');
-    const rejectedBefore = getModelTurnArchiveReadDiagnostics().rejectedReads;
-    try {
-      await expect(withModelTurnArchiveRead(fifth)).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_READ_BUSY', status: 429 });
-      await expect(readModelTurnSnapshot('conversation', 'dispatch')).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_READ_BUSY' });
-      expect(fifth).not.toHaveBeenCalled();
-      expect(open).not.toHaveBeenCalled();
-      expect(getModelTurnArchiveReadDiagnostics()).toMatchObject({ activeReads: 4, rejectedReads: rejectedBefore + 2 });
-    } finally {
-      release();
-      await Promise.all(admitted);
-    }
-    await expect(withModelTurnArchiveRead(async () => 'admitted')).resolves.toBe('admitted');
+    const reads = Array.from({ length: 200 }, () => readModelTurnSnapshot('conversation', 'dispatch'));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(open.mock.calls.filter(([name]) => name === file)).toEqual([]);
+    await active.release();
+    expect((await Promise.all(reads)).every(read => read?.entry.id === 'dispatch')).toBe(true);
+    expect(getModelTurnArchiveReadDiagnostics()).toEqual({ activeReads: 0, waitingReads: 0, reservedJsonAllocationBytes: 0 });
   });
 
   it.each([['ASCII', 'x', 4], ['non-ASCII', '\u00e9', 6]] as const)('charges %s string bytes by their decoded representation', async (_label, unit, perByte) => {
@@ -199,7 +193,7 @@ describe('model-turn archive inspection bounds', () => {
 
   it('refuses dense JSON object inflation before parsing and leaves the original archive unchanged', async () => {
     const file = path.join(root, 'dense.gz');
-    const compressed = gzipSync(`[${'{"a":0},'.repeat(400_000)}{}]`);
+    const compressed = gzipSync(`[${'{"a":0},'.repeat(Math.ceil(MODEL_TURN_ARCHIVE_READ_LIMITS.jsonAllocationBytes / 500))}{}]`);
     await fs.writeFile(file, compressed);
     const parse = jest.spyOn(JSON, 'parse');
     await expect(withModelTurnArchiveRead(() => readBoundedModelTurnJson(file)))
@@ -228,29 +222,24 @@ describe('model-turn archive inspection bounds', () => {
     expect(getModelTurnArchiveReadDiagnostics().reservedJsonAllocationBytes).toBe(0);
   });
 
-  it('reports aggregate allocation pressure as retryable and admits the same valid input after release', async () => {
-    const heldFile = path.join(root, 'held-large.gz');
-    const nextFile = path.join(root, 'next.gz');
-    // 30 MiB of ASCII reserves 120 MiB; the next 4 MiB read (16 MiB) exceeds 128 MiB.
-    await fs.writeFile(heldFile, gzipSync(JSON.stringify({ content: 'a'.repeat(30 * 1024 * 1024) })));
-    await fs.writeFile(nextFile, gzipSync(JSON.stringify({ content: 'b'.repeat(4 * 1024 * 1024) })));
+  it('reads histories that need much memory a few at a time, while streams go ahead', async () => {
+    const { file } = await writeSnapshot(snapshot());
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
-    let ready!: () => void;
-    const parsed = new Promise<void>(resolve => { ready = resolve; });
-    const reading = withModelTurnArchiveRead(async () => {
-      const result = await readBoundedModelTurnJson(heldFile);
-      ready(); await held;
-      return result;
-    });
+    let parsed = 0;
+    const reads = Array.from({ length: 4 }, () => withModelTurnArchiveRead(async () => {
+      await readBoundedModelTurnJson(file);
+      parsed++;
+      await held;
+    }, undefined, 'whole history'));
     try {
-      await parsed;
-      await expect(withModelTurnArchiveRead(() => readBoundedModelTurnJson(nextFile)))
-        .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_READ_BUSY', status: 429 });
-    } finally { release(); await reading; }
-    const accepted = await withModelTurnArchiveRead(() => readBoundedModelTurnJson<{ content: string }>(nextFile));
-    expect(accepted.content.length).toBe(4 * 1024 * 1024);
-    expect(accepted.content[0]).toBe('b');
+      await waitUntil(() => parsed === 2, { waitingFor: 'two histories to be read' });
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(parsed).toBe(2);
+      expect(getModelTurnArchiveReadDiagnostics()).toMatchObject({ activeReads: 2, waitingReads: 2 });
+    } finally { release(); }
+    await Promise.all(reads);
+    expect(parsed).toBe(4);
   });
 
   it('propagates pre-admission cancellation without opening a file or retaining a permit', async () => {
@@ -341,28 +330,21 @@ describe('model-turn archive inspection bounds', () => {
     expect(await fs.readdir(path.dirname(file))).toEqual(['dispatch.v2.json.gz']);
   });
 
-  it('shares one slot between snapshot and media and refuses sparse oversized media', async () => {
+  it('returns archived media of any size', async () => {
     const hash = 'a'.repeat(64);
-    const value: ModelTurnSnapshot = {
+    const { file, bytes } = await writeSnapshot({
       ...snapshot(), media: [{
-        id: 'media', sha256: hash, mimeType: 'image/png', byteLength: 3,
-        parameterPath: 'image', kind: 'image', encoding: 'file',
+        id: 'media', sha256: hash, mimeType: 'video/mp4', byteLength: 3,
+        parameterPath: 'video', kind: 'file', encoding: 'file',
       }],
-    };
-    const { file, bytes } = await writeSnapshot(value);
+    } as ModelTurnSnapshot);
     const mediaDir = path.join(root, 'conversation', 'media');
     await fs.mkdir(mediaDir);
-    const mediaFile = path.join(mediaDir, hash);
-    await fs.writeFile(mediaFile, 'png');
-    let release!: () => void;
-    const hold = new Promise<void>(resolve => { release = resolve; });
-    const held = Array.from({ length: 3 }, () => withModelTurnArchiveRead(() => hold));
-    try {
-      expect((await readModelTurnMedia('conversation', 'dispatch', 'media'))?.bytes).toEqual(Buffer.from('png'));
-    } finally { release(); await Promise.all(held); }
-    await fs.truncate(mediaFile, MODEL_TURN_ARCHIVE_READ_LIMITS.mediaBytes + 1);
-    await expect(readModelTurnMedia('conversation', 'dispatch', 'media')).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_READ_LIMIT', status: 413 });
+    await fs.writeFile(path.join(mediaDir, hash), 'mp4');
+    await fs.truncate(path.join(mediaDir, hash), 80 * 1024 * 1024);
+    const media = await readModelTurnMedia('conversation', 'dispatch', 'media');
+    expect(media?.bytes.length).toBe(80 * 1024 * 1024);
+    expect(media?.bytes.subarray(0, 3).toString()).toBe('mp4');
     expect(await fs.readFile(file)).toEqual(bytes);
-    expect((await fs.stat(mediaFile)).size).toBe(MODEL_TURN_ARCHIVE_READ_LIMITS.mediaBytes + 1);
   });
 });

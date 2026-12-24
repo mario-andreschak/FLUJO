@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { readModelTurnMedia, readModelTurnSnapshotResponse } from '@/backend/execution/flow/modelTurnArchive';
-import { MODEL_TURN_ARCHIVE_READ_LIMITS, ModelTurnArchiveReadError } from '@/backend/execution/flow/modelTurnArchiveReadBudget';
+import { ModelTurnArchiveReadError } from '@/backend/execution/flow/modelTurnArchiveReadBudget';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { GET as timelineGet } from '@/app/v1/chat/conversations/[conversationId]/model-turns/route';
@@ -35,20 +35,14 @@ describe('model-turn archive read limit responses', () => {
   const reader = (route: 'snapshot' | 'media') => route === 'snapshot'
     ? jest.mocked(readModelTurnSnapshotResponse) : jest.mocked(readModelTurnMedia);
 
-  it.each([
-    ['snapshot', 'MODEL_TURN_ARCHIVE_READ_LIMIT', 413],
-    ['media', 'MODEL_TURN_ARCHIVE_READ_LIMIT', 413],
-    ['snapshot', 'MODEL_TURN_ARCHIVE_READ_BUSY', 429],
-    ['media', 'MODEL_TURN_ARCHIVE_READ_BUSY', 429],
-  ] as const)('returns actionable %s/%s without exposing payloads', async (route, code, status) => {
-    reader(route).mockRejectedValueOnce(new ModelTurnArchiveReadError(code, 'Inspection limit reached; persisted history is unchanged.'));
+  it.each(['snapshot', 'media'] as const)('says that a %s is too large to show without exposing payloads', async route => {
+    reader(route).mockRejectedValueOnce(new ModelTurnArchiveReadError('Inspection limit reached; persisted history is unchanged.'));
     const response = await invoke(route);
-    expect(response.status).toBe(status);
+    expect(response.status).toBe(413);
     expect(await response.json()).toEqual({
-      error: 'Inspection limit reached; persisted history is unchanged.', code, limits: MODEL_TURN_ARCHIVE_READ_LIMITS,
+      error: 'Inspection limit reached; persisted history is unchanged.', code: 'MODEL_TURN_ARCHIVE_READ_LIMIT',
     });
     expect(response.headers.get('Cache-Control')).toBe('no-store');
-    expect(response.headers.get('Retry-After')).toBe(status === 429 ? '1' : null);
   });
 
   it.each(['snapshot', 'media'] as const)('keeps original storage failures distinct on %s', async route => {

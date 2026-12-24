@@ -150,7 +150,7 @@ it('writes and reads exact owned archive bytes without invoking the actual Zod p
       () => { if (priorData === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = priorData; },
       () => { if (priorParent === undefined) delete process.env.FLUJO_PARENT_DATA_DIR; else process.env.FLUJO_PARENT_DATA_DIR = priorParent; },
       async () => {
-        if (failed || errors.length || pressure.bytes || pressure.writers || pressure.quarantined) {
+        if (failed || errors.length || pressure.bytes || pressure.writers) {
           await fs.writeFile(path.join(fixture.root, 'failed-owned-schema-control.json'), JSON.stringify({ failed, pressure }));
           throw new Error(`Preserving failed/uncertain fixture ${fixture.root}`);
         }

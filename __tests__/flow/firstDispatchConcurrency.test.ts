@@ -146,7 +146,7 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
     const deadline = setTimeout(() => controller.abort(new Error('Local batch deadline exceeded')), 120_000);
     const sampleMemory = setInterval(() => {
       mockArchivePeakBytes = Math.max(mockArchivePeakBytes, getArchiveWritePressure().bytes);
-      mockArchivePeakWaiters = Math.max(mockArchivePeakWaiters, (globalThis as typeof globalThis & { __flujoArchiveWriteQueue?: unknown[] }).__flujoArchiveWriteQueue?.length ?? 0);
+      mockArchivePeakWaiters = Math.max(mockArchivePeakWaiters, getArchiveWritePressure().waiting);
     }, 5);
     const submissions = await Promise.allSettled(ids.map(conversationId => {
       return runFlow({ conversationId, flowId: flow.id, prompt: conversationId, source: 'api', mode: 'conversation',
@@ -184,18 +184,9 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
         continue;
       }
       const result = submission.value;
-      if (count <= 16) expect(result.status).toBe('completed');
-      if (result.status === 'completed') {
-        expect(result.outputText).toBe(`answer ${id}`);
-        expect(requests.get(id)).toHaveLength(1);
-      } else {
-        // Both local admission boundaries may refuse this oversubscribed batch.
-        // Neither refusal may be accepted after a logical or physical dispatch.
-        expect(result).toMatchObject({ status: 'error', error: { statusCode: 429 } });
-        expect(result.error?.details?.code).toBe('MODEL_TURN_ARCHIVE_MEMORY_BUSY');
-        expect(requests.get(id) ?? []).toHaveLength(0);
-        expect(logicalDispatches.get(id) ?? 0).toBe(0);
-      }
+      expect(result.status).toBe('completed');
+      expect(result.outputText).toBe(`answer ${id}`);
+      expect(requests.get(id)).toHaveLength(1);
       await flushConversationLog(id);
       const state = await loadItem<SharedState | undefined>(`conversations/${id}` as StorageKey, undefined);
       expect(state).toMatchObject({ status: result.status });
@@ -213,7 +204,7 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
     expect(results.filter(result => result.status === 'completed').length).toBeGreaterThan(0);
     expect(refused).toHaveLength(Math.max(0, count - getFlowRunAdmissionDiagnostics().maxWorkspaceRuns));
     expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 0, reservedBytes: 0, workspaceActiveRuns: 0 });
-    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0 });
     expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: 0, writers: 0, allocationBytes: 0,
       retainedBytes: 0, queuedWriters: 0, openBatches: 0, chains: 0, fences: 0, receipts: 0, quarantinedWriterSlots: 0 });
     expect(globalThis.__flujo_workspace_writer_admission_chains?.size ?? 0).toBe(0);
