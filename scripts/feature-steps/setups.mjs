@@ -91,14 +91,16 @@ async function addHelloApp(baseUrl, root, name) {
   });
 }
 
-/** A Persona of its own for one check, gone again afterwards so the next one finds a single "Open desk". */
+/** The checks share a FLUJO: a Persona goes away after its own check, so the next one finds a single "Open desk". */
+const deletePersona = (baseUrl, id) => api(baseUrl, `/v1/personas/${id}`, undefined, 'DELETE');
+
 async function withMia({ baseUrl, stub }) {
   await connectStubModel({ baseUrl, stub });
   const role = await api(baseUrl, '/v1/roles', { name: 'Reader', prompt: 'You read books aloud.' });
   const { persona } = await api(baseUrl, '/v1/personas', {
     name: 'Mia', mission: 'Reads books aloud.', roleVersionId: role.currentVersionId, idempotencyKey: `feature-steps-mia-${Date.now()}`,
   });
-  return { personaId: persona.id, cleanup: () => api(baseUrl, `/v1/personas/${persona.id}`, undefined, 'DELETE') };
+  return { personaId: persona.id, cleanup: () => deletePersona(baseUrl, persona.id) };
 }
 
 export const SETUPS = {
@@ -182,7 +184,7 @@ export const SETUPS = {
       });
       const role = await api(baseUrl, '/v1/roles', { name: 'Researcher', prompt: 'You research topics carefully and report back.' });
       const { persona } = await api(baseUrl, '/v1/personas', { name: 'Jim', roleVersionId: role.currentVersionId, idempotencyKey: 'feature-steps-jim' });
-      return { executionId: execution.id, personaId: persona.id };
+      return { executionId: execution.id, personaId: persona.id, cleanup: () => deletePersona(baseUrl, persona.id) };
     },
     async after({ baseUrl, prepared }) {
       for (const id of ['research', 'research-v2']) expect(!(await flowById(baseUrl, id)), `The agent "${id}" still exists after "Delete agent".`);
