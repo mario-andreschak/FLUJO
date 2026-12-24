@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react';
 import { Alert, Box, Stack, Typography } from '@mui/material';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
-import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
@@ -74,7 +73,7 @@ export default function ListPage({ navigation, list, memory, models, actions }: 
   const view = navigation.isOnlyMemory ? 'memory' : AGENT_VIEWS.includes(savedView) ? savedView : 'all';
   const [chosen, setChosen] = useState<ReadonlySet<string>>();
   const [isTrashOpen, setTrashOpen] = useState(false);
-  useAfterMachineChangeUndone('agent', () => void list.readAgain());
+  const [nobodyChose, setNobodyChose] = useState<string>();
 
   const { agents, at } = list;
   const items = useMemo(() => {
@@ -92,7 +91,10 @@ export default function ListPage({ navigation, list, memory, models, actions }: 
 
   const isPartOf = agents?.find(({ id }) => id === navigation.agent)?.personaId;
   const wanted = items?.find(({ id }) => id === (isPartOf ?? navigation.agent));
-  const first = sections[0]?.items[0];
+  const inView = sections.flatMap(section => section.items);
+  // The details stay with the agent they began with, also when another one was used in the meantime and stands first now.
+  const first = inView.find(({ id }) => id === nobodyChose) ?? inView[0];
+  if (first?.id !== nobodyChose) setNobodyChose(first?.id);
   const open = wanted ?? first;
   const openRow = open && agents?.find(({ id }) => id === open.id);
   useAskFlujoAgents({ agents, search, open: wanted && openRow });

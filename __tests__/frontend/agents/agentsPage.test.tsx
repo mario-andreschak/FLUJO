@@ -8,6 +8,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { rolesService } from '@/frontend/services/roles';
 import { trashService } from '@/frontend/services/trash';
 import type { PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
+import { installChangeStream } from '../../helpers/changeStream';
 import { startAfresh, type navigationOfTheWindow } from '../models/aiModelsPage';
 import { ai, answered, app, notFound, renderAgents, template } from './agentsPage';
 import { agentOf, simpleAgent, step } from './testAgent';
@@ -36,8 +37,47 @@ beforeAll(() => {
   global.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
   Element.prototype.scrollIntoView = () => {};
 });
-beforeEach(startAfresh);
+let stream: ReturnType<typeof installChangeStream>;
+beforeEach(() => {
+  startAfresh();
+  stream = installChangeStream();
+});
 afterEach(() => jest.restoreAllMocks());
+
+describe('what another window does', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+  const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+  it('shows a new agent and one nobody finished as soon as FLUJO says so, and asks for nothing before', async () => {
+    const { flujo } = renderAgents({ agents: [report()] });
+    await passTime(1_000);
+    const reads = jest.mocked(flowService.listAgents).mock.calls.length;
+    await stream.quiet(60_000, passTime);
+    expect(flowService.listAgents).toHaveBeenCalledTimes(reads);
+
+    flujo.agents = [...flujo.agents, report('mail', 'Read my mail')];
+    flujo.unfinished = [{ id: 'draft_1', revision: 1, updatedAt: '2030-01-01T00:00:00.000Z', payload: { name: 'Half a gardener' } } as unknown as typeof flujo.unfinished[number]];
+    stream.changed('agents', 'personas');
+    await passTime(100);
+    expect(screen.getByRole('link', { name: /^Read my mail/ })).toBeInTheDocument();
+    expect(screen.getByText('Half a gardener')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Weekly report' })).toBeInTheDocument();
+  });
+
+  it('shows what somebody else changed in the open agent, and that it was deleted', async () => {
+    const { flujo } = renderAgents({ agents: [report()], address: '/flows?flow=report&mode=edit' });
+    await passTime(1_000);
+    flujo.agents = [{ ...flujo.agents[0], name: 'Monthly report' }];
+    stream.changed('agents');
+    await passTime(2_000);
+    expect(screen.getByRole('heading', { level: 1, name: 'Monthly report' })).toBeInTheDocument();
+    flujo.agents = [];
+    stream.changed('agents');
+    await passTime(3_000);
+    expect(screen.getByText(/deleted/)).toBeInTheDocument();
+  });
+});
 
 describe('the list', () => {
   it('says in one sentence what an agent is while there is none', async () => {

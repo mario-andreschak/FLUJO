@@ -1,11 +1,8 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { AnswerError, flowService } from '@/frontend/services/flow';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { AgentDocument, AgentGone, AgentRefused, type SaveEdit } from './agentDocument';
-
-/** What others change appears after this time at the latest. */
-const REFRESH_MS = 5_000;
 
 /** Agents with something that is not saved yet stay here, also when their page is left. */
 const documents = new Map<string, AgentDocument>();
@@ -28,6 +25,7 @@ async function openDocument(workspace: string, id: string): Promise<AgentDocumen
   const known = documents.get(key);
   if (known) {
     if (agent) known.learn(agent);
+    else known.wasDeleted();
     return known;
   }
   if (!agent) return null;
@@ -45,11 +43,14 @@ export function useOpenedAgent(id: string): [OpenedAgent, () => void] {
 
   const open = useCallback(() => openDocument(workspace, id).then(
     document => setOpened(document ?? 'missing'),
-    () => setOpened(current => current instanceof AgentDocument ? current : 'failed'),
+    () => {
+      setOpened(current => current instanceof AgentDocument ? current : 'failed');
+      return false;
+    },
   ), [workspace, id]);
+  useUpToDate(['agents'], open, { of: open });
 
   useEffect(() => {
-    void open();
     const key = keyOf(workspace, id);
     return () => {
       const document = documents.get(key);
@@ -57,20 +58,8 @@ export function useOpenedAgent(id: string): [OpenedAgent, () => void] {
         if (document.getState().saving === 'saved') documents.delete(key);
       });
     };
-  }, [open, workspace, id]);
+  }, [workspace, id]);
 
-  const refresh = () => {
-    if (window.document.hidden) return;
-    if (!(opened instanceof AgentDocument)) {
-      if (opened === 'failed') void open();
-      return;
-    }
-    void flowService.readFlow(id, workspace).then(agent => {
-      if (agent) opened.learn(agent);
-      else opened.wasDeleted();
-    }).catch(() => undefined);
-  };
-  useInterval(refresh, REFRESH_MS);
   return [opened, () => void open()];
 }
 
