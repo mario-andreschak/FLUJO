@@ -6,8 +6,9 @@ import type { ContextCompactionEvent } from '@/shared/types/contextCompaction';
 import type { ModelAdapter, ModelProvider } from '@/shared/types/model/provider';
 import type { StorageKey } from '@/shared/types/storage/storage';
 import { createLogger } from '@/utils/logger';
+import { workspaceCacheKey } from '@/utils/workspace';
 import { listRunResources, writeRunResource } from '@/backend/services/runResources';
-import type { ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
+import { admissionModelIds, isModelCatalogEditWaiting, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import {
   assertFlowExecutionCurrent,
   commitFlowDurableMutation,
@@ -15,6 +16,8 @@ import {
   type FlowDurableMutationContext,
 } from '@/backend/execution/flow/executionAuthority';
 import applicationPackage from '../../../../../package.json';
+import { isConversationDeleted } from '../cancellation';
+import { outsideConversationExecutionLock, withConversationExecutionLock } from '../conversationExecutionLock';
 import { getConversationStates } from '../conversationStateRegistry';
 import { toApiMessages } from '../buildNodeContext';
 import { isManualCompactionPending, markManualCompactionAttempted } from '../compaction/manualRequest';
@@ -22,18 +25,22 @@ import { resolveEffectiveCompaction, type EffectiveCompaction } from '../handler
 import { getCompactionGlobalSettings } from '../handlers/modelHandlerSettings';
 import type { GenerateCompletion } from '../handlers/modelCompletionContract';
 import type { WireCompactionResult } from '../handlers/wireCompaction';
+import type { SharedState } from '../types';
 import { appendToArchive, writeArchiveTree, type PersistArchiveNode } from './archive';
 import { resolveContextBudget, type ContextBudget } from './budget';
 import { reportedWindow } from './calibration';
-import { checkpointScope, type ContextCheckpoint } from './checkpoint';
-import { buildTurnContext, KEEP_FILL, ROLL_AT_FILL, type TurnContextDeps } from './turnContext';
-import { isTurnStart } from './turns';
+import { checkpointScope, isPreparedFold, type ContextCheckpoint, type PreparedFold, type SummaryCost } from './checkpoint';
+import { buildTurnContext, KEEP_FILL, prepareFold, ROLL_AT_FILL, type TurnContextDeps } from './turnContext';
+import { isTurnStart, toolCalls } from './turns';
 
 const log = createLogger('backend/flow/context/wireContext');
 
 export const TURN_CONTEXT_POLICY = 'turn-context-v1';
 
-/** A summary that takes longer than this is skipped for this fold; the turn lines and archive still hold everything. */
+/**
+ * A fold goes on without what its summary has not covered after this long: the
+ * turn lines and the archive hold it, and the next summary makes up for it.
+ */
 const SUMMARY_DEADLINE_MS = 5 * 60_000;
 
 const SUMMARY_SYSTEM = [
@@ -64,6 +71,21 @@ export type WireContextModel = {
   compactionThresholdPercent?: number;
 };
 
+/** The model step a request is built for. */
+export type WireContextStep = {
+  conversationId: string | undefined;
+  nodeId: string | undefined;
+  /** What the step sees of the chat; each view has a checkpoint of its own. */
+  view: 'node-projected' | 'full-history';
+  model: WireContextModel;
+  maxTokens?: number;
+  nodeCompaction?: { compactionMode?: 'auto' | 'off'; compactionKeepTokens?: number };
+  tools?: OpenAI.ChatCompletionFunctionTool[];
+  modelCatalogAdmission?: ModelCatalogAdmission;
+  durableContext?: FlowDurableMutationContext;
+  shouldAbort?: () => boolean;
+};
+
 export type WireContextResult = WireCompactionResult & {
   /** History was folded into a new checkpoint, so a CLI session must start fresh. */
   rolled: boolean;
@@ -84,6 +106,163 @@ function foldPoints(
   return { rollAtFill, keepFill };
 }
 
+/** How this step's requests are measured and folded; undefined when the step never folds. */
+async function foldSettings({ nodeId, model, maxTokens, nodeCompaction, tools }: WireContextStep, source: FlujoChatMessage[]) {
+  const settings = resolveEffectiveCompaction(nodeCompaction, model, await getCompactionGlobalSettings());
+  if (!settings.enabled) return undefined;
+  const budget = resolveContextBudget({ ...model, contextWindow: reportedWindow(model.contextWindow, source, nodeId) }, tools, maxTokens);
+  return { budget, reportedBy: nodeId, ...foldPoints(budget, model, settings) };
+}
+
+/** Does one part of a fold; a failure is logged and leaves that part undone. */
+function quietly<A extends unknown[], R>({ conversationId, nodeId }: WireContextStep, what: string, act: (...args: A) => Promise<R | undefined>) {
+  return async (...args: A): Promise<R | undefined> => {
+    try {
+      return await act(...args);
+    } catch (error) {
+      rethrowFlowExecutionAuthorityError(error);
+      log.warn(`Could not ${what}; carrying on without it`, { conversationId, nodeId, error });
+      return undefined;
+    }
+  };
+}
+
+function addCost(total: SummaryCost, { calls, latencyMs, usage }: SummaryCost): void {
+  total.calls += calls;
+  total.latencyMs += latencyMs;
+  if (!usage) return;
+  total.usage ??= { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
+  total.usage.inputTokens += usage.inputTokens;
+  total.usage.outputTokens += usage.outputTokens;
+  total.usage.cachedInputTokens += usage.cachedInputTokens;
+}
+
+/** Asks the step's own model for the summary, until `endsAt`, and adds what it took to `cost`. */
+function summaryWriter(
+  deps: WireContextDeps,
+  step: WireContextStep,
+  cost: SummaryCost,
+  cancelled: () => boolean,
+  endsAt: () => number,
+): TurnContextDeps['summarize'] {
+  const { conversationId, nodeId, model, modelCatalogAdmission, durableContext = {} } = step;
+  return quietly(step, 'write the conversation summary', async ({ previousSummary, folded, maxCharacters }) => {
+    if (cancelled()) return undefined;
+    const deadline = endsAt();
+    const startedAt = Date.now();
+    if (startedAt >= deadline) return undefined;
+    const response = await deps.generateCompletion(model.id, '', [
+      { id: 'flujo-context-summary-system', role: 'system', content: SUMMARY_SYSTEM, timestamp: startedAt },
+      { id: 'flujo-context-summary-request', role: 'user', timestamp: startedAt, content: [
+        previousSummary.trim() ? `<previous-summary>\n${previousSummary}\n</previous-summary>` : '<previous-summary>(none yet)</previous-summary>',
+        `<folded-turns>\n${folded}\n</folded-turns>`,
+        `Write the updated summary now, at most ${maxCharacters.toLocaleString('en-US')} characters.`,
+      ].join('\n\n') },
+    ], undefined, {
+      modelCatalogAdmission,
+      shouldAbort: () => cancelled() || Date.now() >= deadline,
+      answerTokens: Math.min(32_000, Math.max(1_024, Math.ceil(maxCharacters / 3))),
+      beforeModelDispatch: durableContext.executionAuthority?.assertCurrent,
+      durableContext,
+    });
+    const reported = response.success ? response.value.fullResponse?.usage : undefined;
+    addCost(cost, {
+      calls: 1,
+      latencyMs: Date.now() - startedAt,
+      ...(reported ? { usage: {
+        inputTokens: reported.prompt_tokens ?? 0,
+        outputTokens: reported.completion_tokens ?? 0,
+        cachedInputTokens: reported.prompt_tokens_details?.cached_tokens ?? 0,
+      } } : {}),
+    });
+    await assertFlowExecutionCurrent(durableContext);
+    if (!response.success) {
+      log.warn('The summary request failed; folding without a new summary', { conversationId, nodeId, error: response.error.message });
+      return undefined;
+    }
+    return response.value.content ?? undefined;
+  });
+}
+
+/** A prepared fold still being written; a request that waits for it can call it off. */
+interface FoldInPreparation {
+  done: Promise<void>;
+  abandoned?: () => boolean;
+}
+
+const host = globalThis as typeof globalThis & { __flujoFoldsInPreparation?: Map<string, FoldInPreparation> };
+const foldsInPreparation = host.__flujoFoldsInPreparation ??= new Map<string, FoldInPreparation>();
+
+function withoutPreparedFold(folds: SharedState['preparedFolds'], scope: string): SharedState['preparedFolds'] {
+  const kept = Object.entries(folds ?? {}).filter(([key]) => key !== scope);
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/**
+ * Writes the summary of this step's next fold in the background once the
+ * request is close to its rolling point (`source` is what the step just sent
+ * and its reply), so the request that has to fold need not wait for one.
+ * Without it, that request writes the summary itself.
+ */
+export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, source: FlujoChatMessage[]): void {
+  const { conversationId, nodeId, view, model, modelCatalogAdmission, durableContext = {} } = step;
+  const state = conversationId ? getConversationStates().get(conversationId) : undefined;
+  if (!conversationId || !state || isManualCompactionPending(state.compactionRequest)) return;
+  const last = source.at(-1);
+  const runGoesOn = Boolean(last && toolCalls(last).length);
+  const savedByItsRunOnly = Boolean(state.ephemeral || durableContext.executionAuthority || durableContext.personaAttribution);
+  if (savedByItsRunOnly && !runGoesOn) return;
+  const scope = checkpointScope(nodeId, view);
+  const key = workspaceCacheKey('fold-in-preparation', conversationId, scope);
+  if (foldsInPreparation.has(key)) return;
+
+  const prepare = async () => {
+    const settings = await foldSettings(step, source);
+    if (!settings) return;
+    const modelIds = modelCatalogAdmission ? admissionModelIds(modelCatalogAdmission) : [model.id];
+    const cancelled = () => (preparation.abandoned?.() ?? isModelCatalogEditWaiting(modelIds))
+      || deps.isConversationCancelled(conversationId) || isConversationDeleted(conversationId)
+      || Boolean(state.ephemeral && getConversationStates().get(conversationId) !== state);
+    const endsAt = Date.now() + SUMMARY_DEADLINE_MS;
+    const cost: SummaryCost = { calls: 0, latencyMs: 0 };
+    const existing = state.preparedFolds?.[scope];
+    const prepared = await prepareFold({ messages: source, previous: state.contextCheckpoints?.[scope], ...settings },
+      isPreparedFold(existing) ? existing : undefined,
+      { summarize: summaryWriter(deps, step, cost, cancelled, () => endsAt) });
+    if (!prepared || (!prepared.summary && cancelled())) return;
+    log.info('Wrote the summary of the next fold ahead', { conversationId, nodeId, summarized: Boolean(prepared.summary), ms: cost.latencyMs });
+    await keepPreparedFold(conversationId, scope, { ...prepared, cost }, !savedByItsRunOnly);
+  };
+  const preparation: FoldInPreparation = {
+    done: outsideConversationExecutionLock(prepare)
+      .catch(error => log.warn('Could not prepare the next fold; the request that needs it writes its own summary', { conversationId, nodeId, error }))
+      .finally(() => foldsInPreparation.delete(key)),
+  };
+  foldsInPreparation.set(key, preparation);
+}
+
+/** Puts a prepared fold into the chat unless its checkpoint moved on meanwhile, and saves it once no run is using the chat. */
+async function keepPreparedFold(conversationId: string, scope: string, prepared: PreparedFold, save: boolean): Promise<void> {
+  const keepIn = (state: SharedState | undefined): state is SharedState => {
+    if (!state || state.contextCheckpoints?.[scope]?.boundaryId !== prepared.after) return false;
+    state.preparedFolds = { ...state.preparedFolds, [scope]: prepared };
+    return true;
+  };
+  keepIn(getConversationStates().get(conversationId));
+  if (!save) return;
+  await withConversationExecutionLock(conversationId, async () => {
+    const [{ loadConversationState }, { persistConversationState }, { markTerminal }] = await Promise.all([
+      import('@/backend/execution/flow/loadConversationState'),
+      import('@/backend/execution/flow/persistConversationState'),
+      import('@/backend/execution/flow/conversationStateCache'),
+    ]);
+    const state = await loadConversationState(conversationId);
+    if (!keepIn(state)) return;
+    await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+    await markTerminal(conversationId, state, async () => undefined);
+  });
+}
+
 /**
  * The request for one model step, built from the conversation's persisted
  * turn checkpoint: unchanged history when it fits, else the checkpoint plus
@@ -92,30 +271,19 @@ function foldPoints(
  */
 export async function buildWireContext(
   deps: WireContextDeps,
+  step: WireContextStep,
   source: FlujoChatMessage[],
-  conversationId: string | undefined,
-  nodeId: string | undefined,
-  view: 'node-projected' | 'full-history',
-  model: WireContextModel,
-  effectiveMaxTokens: number | undefined,
-  nodeCompaction: { compactionMode?: 'auto' | 'off'; compactionKeepTokens?: number } | undefined,
-  durableContext: FlowDurableMutationContext = {},
-  tools?: OpenAI.ChatCompletionFunctionTool[],
-  modelCatalogAdmission?: ModelCatalogAdmission,
-  shouldAbort?: () => boolean,
   onCompacting?: (active: boolean) => void,
 ): Promise<WireContextResult | null> {
+  const { conversationId, nodeId, view, durableContext = {}, shouldAbort } = step;
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   const request = state?.compactionRequest;
   const forced = isManualCompactionPending(request);
   if (forced && state) state.compactionRequest = markManualCompactionAttempted(request, Date.now());
 
-  const global = await getCompactionGlobalSettings();
-  const settings = resolveEffectiveCompaction(nodeCompaction, model, global);
-  if (!settings.enabled) return null;
-
-  const budget = resolveContextBudget({ ...model, contextWindow: reportedWindow(model.contextWindow, source, nodeId) }, tools, effectiveMaxTokens);
-  const { rollAtFill, keepFill } = foldPoints(budget, model, settings);
+  const settings = await foldSettings(step, source);
+  if (!settings) return null;
+  const { budget } = settings;
   const scope = checkpointScope(nodeId, view);
   const previous = state?.contextCheckpoints?.[scope];
 
@@ -125,7 +293,12 @@ export async function buildWireContext(
     announced = true;
     onCompacting?.(true);
   };
-  const usage = { calls: 0, input: 0, output: 0, cached: 0, reported: false };
+  const cost: SummaryCost = { calls: 0, latencyMs: 0 };
+  let endsAt: number | undefined;
+  const waitForSummary = () => {
+    announce();
+    return endsAt ??= Date.now() + SUMMARY_DEADLINE_MS;
+  };
   const cancelled = () => Boolean(shouldAbort?.() || (conversationId && deps.isConversationCancelled(conversationId)));
 
   const persist: PersistArchiveNode = async (payload, sourceMessageCount) => {
@@ -139,23 +312,22 @@ export async function buildWireContext(
     return { resourceUri: written.uri, sourceMessageCount };
   };
 
-  const quietly = <A extends unknown[], R>(what: string, act: (...args: A) => Promise<R | undefined>) =>
-    async (...args: A): Promise<R | undefined> => {
-      try {
-        return await act(...args);
-      } catch (error) {
-        rethrowFlowExecutionAuthorityError(error);
-        log.warn(`Could not ${what}; carrying on without it`, { conversationId, nodeId, error });
-        return undefined;
-      }
-    };
-
   const foldDeps: TurnContextDeps = conversationId ? {
-    archive: quietly('add folded messages to the conversation archive', async (messages, ranges) => {
+    prepared: async () => {
+      const preparation = foldsInPreparation.get(workspaceCacheKey('fold-in-preparation', conversationId, scope));
+      if (preparation) {
+        waitForSummary();
+        preparation.abandoned = cancelled;
+        await preparation.done;
+      }
+      const prepared = state?.preparedFolds?.[scope];
+      return isPreparedFold(prepared) ? prepared : undefined;
+    },
+    archive: quietly(step, 'add folded messages to the conversation archive', async (messages, ranges) => {
       const stored = await appendToArchive(ranges, messages, persist);
       return stored.root ? { uri: stored.root.resourceUri, ranges: stored.ranges } : undefined;
     }),
-    storeWhole: quietly('store an oversized message', async (message: FlujoChatMessage) => {
+    storeWhole: quietly(step, 'store an oversized message', async (message: FlujoChatMessage) => {
       if (message.role !== 'tool' || typeof message.content !== 'string') {
         const root = await writeArchiveTree([message], persist);
         return root && `${root.resourceUri} (search it with read_resource and search_text)`;
@@ -171,49 +343,17 @@ export async function buildWireContext(
       if ('skipped' in written) return undefined;
       return `${written.uri} (read_resource with this uri and start_char reads on from the cut)`;
     }),
-    summarize: quietly('write the conversation summary', async ({ previousSummary, folded, maxCharacters }) => {
-      if (cancelled()) return undefined;
-      announce();
-      const deadline = Date.now() + SUMMARY_DEADLINE_MS;
-      const response = await deps.generateCompletion(model.id, '', [
-        { id: 'flujo-context-summary-system', role: 'system', content: SUMMARY_SYSTEM, timestamp: Date.now() },
-        { id: 'flujo-context-summary-request', role: 'user', timestamp: Date.now(), content: [
-          previousSummary.trim() ? `<previous-summary>\n${previousSummary}\n</previous-summary>` : '<previous-summary>(none yet)</previous-summary>',
-          `<folded-turns>\n${folded}\n</folded-turns>`,
-          `Write the updated summary now, at most ${maxCharacters.toLocaleString('en-US')} characters.`,
-        ].join('\n\n') },
-      ], undefined, {
-        modelCatalogAdmission,
-        shouldAbort: () => cancelled() || Date.now() >= deadline,
-        answerTokens: Math.min(32_000, Math.max(1_024, Math.ceil(maxCharacters / 3))),
-        beforeModelDispatch: durableContext.executionAuthority?.assertCurrent,
-        durableContext,
-      });
-      usage.calls++;
-      const reported = response.success ? response.value.fullResponse?.usage : undefined;
-      if (reported) {
-        usage.reported = true;
-        usage.input += reported.prompt_tokens ?? 0;
-        usage.output += reported.completion_tokens ?? 0;
-        usage.cached += reported.prompt_tokens_details?.cached_tokens ?? 0;
-      }
-      await assertFlowExecutionCurrent(durableContext);
-      if (!response.success) {
-        log.warn('The summary request failed; folding without a new summary', { conversationId, nodeId, error: response.error.message });
-        return undefined;
-      }
-      return response.value.content ?? undefined;
-    }),
+    summarize: summaryWriter(deps, step, cost, cancelled, waitForSummary),
   } : {};
 
   const startedAt = Date.now();
   try {
-    const result = await buildTurnContext({
-      messages: source, previous, budget, force: forced, rollAtFill, keepFill, reportedBy: nodeId,
-    }, foldDeps);
+    const result = await buildTurnContext({ messages: source, previous, force: forced, ...settings }, foldDeps);
+    if (result.adopted) addCost(cost, result.adopted.cost);
 
     if (result.checkpointChanged && state && result.checkpoint) {
       state.contextCheckpoints = { ...state.contextCheckpoints, [scope]: result.checkpoint };
+      if (result.rolled) state.preparedFolds = withoutPreparedFold(state.preparedFolds, scope);
       try {
         const { persistConversationState } = await import('@/backend/execution/flow/persistConversationState');
         await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
@@ -241,9 +381,9 @@ export async function buildWireContext(
       ...(result.rolled ? { measurement: {
         engine: 'flujo' as const,
         reused: false,
-        latencyMs: Date.now() - startedAt,
-        summarizerCalls: usage.calls,
-        ...(usage.reported ? { usage: { inputTokens: usage.input, outputTokens: usage.output, cachedInputTokens: usage.cached } } : {}),
+        latencyMs: Date.now() - startedAt + (result.adopted?.cost.latencyMs ?? 0),
+        summarizerCalls: cost.calls,
+        ...(cost.usage ? { usage: cost.usage } : {}),
         estimatedTokensBefore: tokensOf(source),
         estimatedTokensAfter: tokensOf(result.wire),
         retainedUserTurns: source.slice(boundary + 1).filter(isTurnStart).length,
@@ -262,7 +402,7 @@ export async function buildWireContext(
     };
     if (result.rolled) {
       log.info('Folded history into the context checkpoint', {
-        conversationId, nodeId, folded: result.foldedIds.length, summarized: result.summarized,
+        conversationId, nodeId, folded: result.foldedIds.length, summarized: result.summarized, prepared: Boolean(result.adopted),
         fillBefore: result.fillBefore, fillAfter: result.fillAfter, ms: Date.now() - startedAt,
       });
     }

@@ -66,6 +66,34 @@ export interface ContextCheckpoint {
 
 export type ContextCheckpoints = Record<string, ContextCheckpoint>;
 
+/** What the summary requests of one fold took. */
+export interface SummaryCost {
+  calls: number;
+  latencyMs: number;
+  /** Tokens the provider counted; absent when it reported none. */
+  usage?: { inputTokens: number; outputTokens: number; cachedInputTokens: number };
+}
+
+/**
+ * The summary of the next fold, written while nobody waits for it. Used only
+ * when the checkpoint it goes on from is still in use and the messages it
+ * covers still read the same.
+ */
+export interface PreparedFold {
+  /** Boundary of the checkpoint it goes on from; absent before the first fold. */
+  after?: string;
+  /** Last message the fold covers. */
+  boundaryId: string;
+  /** Fingerprint of that checkpoint's summary and of the messages the fold covers. */
+  source: string;
+  /** Empty when no summary could be written, so it is tried once per fold. */
+  summary: string;
+  summarizedThroughId?: string;
+  cost: SummaryCost;
+}
+
+export type PreparedFolds = Record<string, PreparedFold>;
+
 export function checkpointScope(nodeId: string | undefined, view: string): string {
   return `${nodeId ?? 'conversation'}:${view}`;
 }
@@ -104,6 +132,16 @@ function isCheckpoint(value: unknown): value is ContextCheckpoint {
       && checkpoint!.archiveRanges.length <= 1_024 && checkpoint!.archiveRanges.every(isArchiveRange)))
     && (checkpoint!.layerChars === undefined || isLayerCharacters(checkpoint!.layerChars))
     && Number.isSafeInteger(checkpoint!.createdAt);
+}
+
+/** A saved prepared fold that can still be read; anything else counts as missing. */
+export function isPreparedFold(value: unknown): value is PreparedFold {
+  const prepared = value as Partial<PreparedFold> | null | undefined;
+  return Boolean(prepared) && typeof prepared === 'object'
+    && (prepared!.after === undefined || isText(prepared!.after, 512))
+    && isText(prepared!.boundaryId, 512) && isText(prepared!.source, 512) && isText(prepared!.summary)
+    && (prepared!.summarizedThroughId === undefined || isText(prepared!.summarizedThroughId, 512))
+    && Number.isSafeInteger(prepared!.cost?.calls) && Number.isSafeInteger(prepared!.cost?.latencyMs);
 }
 
 function isArchiveRange(value: unknown): value is ArchiveRange {

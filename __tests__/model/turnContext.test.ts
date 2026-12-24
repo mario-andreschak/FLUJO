@@ -2,8 +2,8 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
 import { requestFill, type ContextBudget } from '@/backend/execution/flow/context/budget';
 import { appendToArchive, MAX_CHILDREN, MAX_LEAF_BYTES, writeArchiveTree, type ArchiveEntry, type ArchiveNode, type PersistArchiveNode } from '@/backend/execution/flow/context/archive';
-import { validateContextCheckpoints, type ContextCheckpoint } from '@/backend/execution/flow/context/checkpoint';
-import { buildTurnContext, CONTEXT_CHECKPOINT_ID, type TurnContextDeps } from '@/backend/execution/flow/context/turnContext';
+import { validateContextCheckpoints, type ContextCheckpoint, type PreparedFold } from '@/backend/execution/flow/context/checkpoint';
+import { buildTurnContext, CONTEXT_CHECKPOINT_ID, prepareFold, type TurnContextDeps } from '@/backend/execution/flow/context/turnContext';
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 
 let sequence = 0;
@@ -278,6 +278,132 @@ describe('turn-based context', () => {
 
       expect(await firstOffered(saved)).toBe(asked(messages)[0]);
       expect(await firstOffered({ ...saved, summary: 'What an older version wrote.' })).toBe(asked(messages)[saved.foldedTurns]);
+    });
+  });
+
+  describe('a summary written ahead', () => {
+    const budget = characterBudget(60_000);
+    const cost = { calls: 1, latencyMs: 10 };
+    const ahead = { summarize: async () => 'Written ahead.' };
+    const refuse = jest.fn(async () => 'Written while the person waited.');
+    /** Adds turns until the request is at `fill` of the budget. */
+    const growTo = async (messages: FlujoChatMessage[], fill: number, previous?: ContextCheckpoint) => {
+      while ((await buildTurnContext({ messages, budget, previous, rollAtFill: 1 })).fillBefore < fill) {
+        messages.push(...turn(`Task ${messages.length}`, 2, 300));
+      }
+    };
+    const prepare = async (messages: FlujoChatMessage[], previous?: ContextCheckpoint, existing?: PreparedFold) => {
+      const prepared = await prepareFold({ messages, budget, previous }, existing, ahead);
+      return prepared && { ...prepared, cost };
+    };
+
+    beforeEach(() => refuse.mockClear());
+
+    it('is used by the request that folds, which then asks for none', async () => {
+      const messages = [system()];
+      let previous: ContextCheckpoint | undefined;
+      for (let round = 0; round < 3; round++) {
+        await growTo(messages, 0.55, previous);
+        expect(await prepare(messages, previous)).toBeUndefined();
+        await growTo(messages, 0.62, previous);
+        const prepared = await prepare(messages, previous);
+        expect(prepared).toBeDefined();
+        expect(await prepare(messages, previous, prepared)).toBeUndefined();
+
+        const between = await buildTurnContext({ messages, budget, previous }, { summarize: refuse, prepared: async () => prepared });
+        expect(between.rolled).toBe(false);
+        await growTo(messages, 0.76, previous);
+        const result = await buildTurnContext({ messages, budget, previous }, { summarize: refuse, prepared: async () => prepared });
+
+        expect(result.adopted).toBe(prepared);
+        expect(result.checkpoint).toMatchObject({ boundaryId: prepared!.boundaryId, summary: 'Written ahead.', summarizedThroughId: prepared!.boundaryId });
+        expect(result.fillAfter).toBeLessThan(0.62);
+        expect(wireFill(budget, result.wire)).toBeLessThanOrEqual(1);
+        expectWellFormed(result.wire);
+        previous = result.checkpoint;
+      }
+      expect(refuse).not.toHaveBeenCalled();
+    });
+
+    it('is written inside a long turn too, and folds at a finished step', async () => {
+      const messages = [system(), user('Keep going until every file is migrated.')];
+      const grow = async (fill: number) => {
+        while (wireFill(budget, messages) < fill) messages.push(...step(`step ${messages.length} `.padEnd(300, '.')));
+      };
+      await grow(0.65);
+      const prepared = await prepare([...messages, step('')[0]]);
+      await grow(0.8);
+      const result = await buildTurnContext({ messages, budget }, { summarize: refuse, prepared: async () => prepared });
+      expect(result.adopted).toBe(prepared);
+      expect(result.checkpoint!.open!.id).toBe(messages[1].id);
+      expect(result.wire.filter(message => message.role === 'user')).toEqual([messages[1]]);
+      expectWellFormed(result.wire);
+      expect(refuse).not.toHaveBeenCalled();
+    });
+
+    it('is dropped when a message it covers changed, or the checkpoint it goes on from did', async () => {
+      const messages = [system()];
+      await growTo(messages, 0.62);
+      const prepared = await prepare(messages);
+      await growTo(messages, 0.76);
+      const adopts = async (history: FlujoChatMessage[], previous?: ContextCheckpoint) =>
+        (await buildTurnContext({ messages: history, budget, previous }, { summarize: refuse, prepared: async () => prepared })).adopted;
+
+      expect(await adopts(messages)).toBe(prepared);
+      expect(refuse).not.toHaveBeenCalled();
+
+      const edited = messages.map((message, index) => (index === 1 ? { ...message, content: 'Something else' } as FlujoChatMessage : message));
+      expect(await adopts(edited)).toBeUndefined();
+      expect(refuse).toHaveBeenCalled();
+      expect(await prepare(edited, undefined, prepared)).toBeDefined();
+
+      const { checkpoint } = await buildTurnContext({ messages, budget }, ahead);
+      await growTo(messages, 0.76, checkpoint);
+      expect(await adopts(messages, checkpoint)).toBeUndefined();
+      expect(await adopts(messages.slice(0, messages.findIndex(message => message.id === prepared!.boundaryId) + 1).concat(turn('Went back', 60, 600)))).toBe(prepared);
+      expect(await adopts(messages.slice(0, 3).concat(turn('Went back further', 60, 600)))).toBeUndefined();
+    });
+
+    it('holds what it covers when only part of it could be written, and the next one goes on from there', async () => {
+      const messages = [system()];
+      let previous: ContextCheckpoint | undefined;
+      for (let round = 0; round < 8; round++) {
+        for (let index = 0; index < 40; index++) messages.push(...turn(`Round ${round} task ${index}: ${'detail '.repeat(60)}`, 1, 100));
+        previous = (await buildTurnContext({ messages, budget, previous }, { summarize: async () => undefined })).checkpoint;
+      }
+      await growTo(messages, 0.65, previous);
+      let calls = 0;
+      const partly = await prepareFold({ messages, budget, previous }, undefined, { summarize: async () => (++calls === 1 ? 'The oldest turns.' : undefined) });
+      expect(partly!.summary).toBe('The oldest turns.');
+      expect(partly!.summarizedThroughId).not.toBe(partly!.boundaryId);
+
+      await growTo(messages, 0.76, previous);
+      const result = await buildTurnContext({ messages, budget, previous }, { summarize: refuse, prepared: async () => ({ ...partly!, cost }) });
+      expect(refuse).not.toHaveBeenCalled();
+      expect(result.checkpoint!.summarizedThroughId).toBe(partly!.summarizedThroughId);
+      expect(String(result.wire[2].content)).toContain(`(It ends at [${partly!.summarizedThroughId}]`);
+    });
+
+    it('is tried once per fold when it fails, and the request that folds writes its own', async () => {
+      const messages = [system()];
+      await growTo(messages, 0.62);
+      const failed = await prepareFold({ messages, budget }, undefined, { summarize: async () => undefined });
+      expect(failed!.summary).toBe('');
+      await growTo(messages, 0.7);
+      expect(await prepare(messages, undefined, { ...failed!, cost })).toBeUndefined();
+      await growTo(messages, 0.76);
+      const result = await buildTurnContext({ messages, budget }, { summarize: refuse, prepared: async () => ({ ...failed!, cost }) });
+      expect(result.adopted).toBeUndefined();
+      expect(result.checkpoint!.summary).toBe('Written while the person waited.');
+    });
+
+    it('is not used when the person asks to fold everything now', async () => {
+      const messages = [system()];
+      await growTo(messages, 0.62);
+      const prepared = await prepare(messages);
+      const result = await buildTurnContext({ messages, budget, force: true }, { summarize: refuse, prepared: async () => prepared });
+      expect(result.adopted).toBeUndefined();
+      expect(result.checkpoint!.boundaryId).not.toBe(prepared!.boundaryId);
     });
   });
 
