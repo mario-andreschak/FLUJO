@@ -8,9 +8,7 @@ import {
   RegistryServerResult,
   RegistryServer,
   InstallOption,
-  ManualLaunchOption,
   getInstallOptions,
-  isAutoInstallable,
   displayName,
   registryTypeLabel,
   verificationStatusOf,
@@ -70,6 +68,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import Trans from '@/frontend/components/shared/Trans';
 import { getSelectedWorkspace, onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { useMoreOnScroll } from '@/frontend/hooks/useMoreOnScroll';
 
 const PAGE_SIZE = 30;
 type DiscoveryCoverage = { bounded: boolean; partial: boolean; truncated: boolean };
@@ -165,11 +164,15 @@ const MarketplaceTab: React.FC<TabProps & { active?: boolean }> = ({
     setMessage(null);
 
     try {
-      const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
-      if (search) params.set('search', search);
-      if (cursor) params.set('cursor', cursor);
-
-      const response = await fetch(`/api/mcp-registry?${params.toString()}`, { signal: controller.signal });
+      const read = (from?: string) => {
+        const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
+        if (search) params.set('search', search);
+        if (from) params.set('cursor', from);
+        return fetch(`/api/mcp-registry?${params.toString()}`, { signal: controller.signal });
+      };
+      let response = await read(cursor);
+      // The place in the list is only kept for a while; then the search starts anew and adds what is not shown yet.
+      if (response.status === 410) response = await read();
       const data: { success?: boolean; error?: string; metadata?: RegistryListResponse['metadata'] & {
         discovery?: { bounded?: unknown; partial?: unknown; truncated?: unknown };
       } } & RegistryListResponse =
@@ -193,7 +196,8 @@ const MarketplaceTab: React.FC<TabProps & { active?: boolean }> = ({
         partial: Boolean(previous?.partial || parsedCoverage.partial),
         truncated: Boolean(previous?.truncated || parsedCoverage.truncated),
       } : previous);
-      setResults(prev => (isFirstPage ? servers : [...prev, ...servers]));
+      setResults(prev => (isFirstPage ? servers
+        : [...new Map([...prev, ...servers].map(entry => [entry.server.name, entry])).values()]));
       // The registry returns a nextCursor even on the last page when the page
       // is exactly full; an empty page just ends pagination gracefully.
       setNextCursor(servers.length > 0 ? data.metadata?.nextCursor ?? null : null);
@@ -212,6 +216,9 @@ const MarketplaceTab: React.FC<TabProps & { active?: boolean }> = ({
       if (fetchRequest.current === controller) fetchRequest.current = null;
     }
   }, [cancelFetch, t]);
+
+  const canLoadMore = nextCursor && !isLoading && !isLoadingMore && message?.type !== 'error' && message?.type !== 'info';
+  const moreRef = useMoreOnScroll(canLoadMore ? () => void fetchServers(activeSearch, nextCursor) : null);
 
   const handleClearSearch = () => {
     if (!activeRef.current) return;
@@ -256,14 +263,6 @@ const MarketplaceTab: React.FC<TabProps & { active?: boolean }> = ({
           ? t('mcp.marketplace.preparedMissing', { values: formatList(missing) })
           : t('mcp.marketplace.prepared')
     });
-  };
-
-  // Launch-and-connect (#392): save it as an HTTP server carrying its launch
-  // spec. No test run — nothing answers until the user starts the process.
-  const handleConfigureAsRemote = (server: RegistryServer, option: ManualLaunchOption) => {
-    if (!activeRef.current || registryInstall.installBlocked) return;
-    registryInstall.configureAsRemote(server, option);
-    setMessage({ type: 'success', text: t('mcp.marketplace.prepared') });
   };
 
   // Repository URL if it points at github.com — the GitHub tab supports nothing else
@@ -497,9 +496,7 @@ const MarketplaceTab: React.FC<TabProps & { active?: boolean }> = ({
             <Grid container spacing={2}>
               {visibleResults.map(result => {
                 const server = result.server;
-                // Launch-and-connect entries are visible but not one-click
-                // installable, so they still read as "manual setup".
-                const installable = getInstallOptions(server).some(isAutoInstallable);
+                const installable = getInstallOptions(server).length > 0;
                 const verified = isVerifiedStatus(verificationStatusOf(result));
                 return (
                   <Grid size={{ xs: 12, sm: 6, md: 4 }} key={server.name}>
@@ -618,6 +615,7 @@ const MarketplaceTab: React.FC<TabProps & { active?: boolean }> = ({
             {nextCursor && results.length > 0 && (
               <Box sx={{ display: 'flex', justifyContent: 'center' }}>
                 <Button
+                  ref={moreRef}
                   variant="outlined"
                   onClick={() => fetchServers(activeSearch, nextCursor)}
                   disabled={isLoadingMore}
@@ -723,7 +721,6 @@ const MarketplaceTab: React.FC<TabProps & { active?: boolean }> = ({
                     options={selectedOptions}
                     disabled={registryInstall.installBlocked}
                     onSelect={option => handleInstall(selectedServer, option)}
-                    onConfigureAsRemote={option => handleConfigureAsRemote(selectedServer, option)}
                   />
                 </>
               ) : (

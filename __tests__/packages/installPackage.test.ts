@@ -16,12 +16,17 @@ jest.mock('@/backend/services/packages/packageRegistry', () => ({
 }));
 
 const installRegistryServerMock = jest.fn();
+const prepareRegistryServerMock = jest.fn();
 jest.mock('@/backend/services/mcp/registryInstall', () => ({
+  prepareRegistryServerRuntime: (...a: unknown[]) => prepareRegistryServerMock(...a),
   installRegistryServer: (...a: unknown[]) => installRegistryServerMock(...a),
 }));
 
 const installGithubServerMock = jest.fn();
+const prepareGithubServerMock = jest.fn();
 jest.mock('@/backend/services/mcp/githubInstall', () => ({
+  parseGithubRepositoryReference: jest.requireActual('@/backend/services/mcp/githubInstall').parseGithubRepositoryReference,
+  prepareGithubServerRuntime: (...a: unknown[]) => prepareGithubServerMock(...a),
   installGithubServer: (...a: unknown[]) => installGithubServerMock(...a),
 }));
 
@@ -171,7 +176,7 @@ describe('installPackage — happy path', () => {
     expect(installRegistryServerMock).toHaveBeenCalledWith(
       'ai.keenable/web-search',
       { WEB_KEY: 'sk-1' },
-      { serverName: 'web', preferredTransport: 'stdio', headerOverrides: {} },
+      { serverName: 'web', preferredTransport: 'stdio', headerOverrides: {}, leaveOpen: [] },
     );
     expect(summary.servers[0]).toEqual(expect.objectContaining({ localName: 'web', installed: true, serverName: 'web-search' }));
     expect(updateServerConfigMock).toHaveBeenCalledWith('web-search', { folder: 'my-pkg' });
@@ -377,6 +382,7 @@ describe('installPackage — GitHub servers', () => {
       buildCommand: 'pnpm run build',
       env: { API_TOKEN: 'secret-value' },
       secretEnvNames: ['API_TOKEN'],
+      requiredValues: [],
       argTemplates: undefined,
       disabled: undefined,
       folder: 'github-pkg',
@@ -480,20 +486,178 @@ describe('installPackage — invalid manifest', () => {
 });
 
 describe('installPackage — missing required secret is fail-soft', () => {
-  it('disables the dependent server and model instead of failing the install', async () => {
+  it('installs the dependent server and model, which then wait for it', async () => {
+    installRegistryServerMock.mockResolvedValue({ installed: true, serverName: 'web', needsEnv: ['WEB_KEY'] });
     const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: {}, consentGranted: true });
 
     // Whole install still succeeds.
     expect(summary.ok).toBe(true);
 
-    // Server: not installed (needsEnv), recorded as disabled; install NOT attempted.
-    expect(installRegistryServerMock).not.toHaveBeenCalled();
-    expect(summary.servers[0]).toEqual(expect.objectContaining({ localName: 'web', installed: false, needsEnv: ['WEB_KEY'] }));
+    expect(installRegistryServerMock).toHaveBeenCalledWith('ai.keenable/web-search', {}, expect.objectContaining({ leaveOpen: ['WEB_KEY'] }));
+    expect(summary.servers[0]).toEqual(expect.objectContaining({ localName: 'web', installed: true, needsEnv: ['WEB_KEY'] }));
     expect(summary.disabled.some((d) => d.type === 'server' && d.name === 'web')).toBe(true);
+    expect(summary.steps?.filter((step) => step.status === 'needs-key').map((step) => step.name)).toEqual(['web', 'My GPT']);
+    const file = store.get('package_installs') as Record<string, { created: { servers: string[] } }>;
+    expect(file['my-pkg'].created.servers).toEqual(['web']);
 
     // Model: created keyless, recorded disabled.
     expect(addModelMock.mock.calls[0][0]).toEqual(expect.objectContaining({ displayName: 'My GPT', ApiKey: '' }));
     expect(summary.disabled.some((d) => d.type === 'model' && d.name === 'My GPT')).toBe(true);
+  });
+});
+
+describe('installPackage — an update of an installed package', () => {
+  const nightly = 'pkg-my-pkg-nightly';
+  const installed = () => {
+    loadServerConfigsMock.mockResolvedValue([{ name: 'web', transport: 'stdio', env: { WEB_KEY: { value: 'encrypted:k', metadata: { isSecret: true } } } }]);
+    loadModelsMock.mockResolvedValue([{ id: 'model-here', displayName: 'My GPT', ApiKey: 'encrypted:k' }]);
+    schedulerCreateMock.mockResolvedValue({ conflict: true, error: 'exists' });
+    schedulerGetMock.mockResolvedValue({ id: nightly, enabled: true });
+  };
+
+  it('keeps the keys and says that they are saved', async () => {
+    installed();
+    const look = await installPackage({ source: 'registry', packageId: 'my-pkg' });
+    expect(look.preview!.secrets.find((secret) => secret.key === 'API_KEY')!.provided).toBe(true);
+
+    const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', consentGranted: true });
+    expect(updateModelMock.mock.calls[0][0]).toEqual(expect.objectContaining({ id: 'model-here', ApiKey: 'encrypted:k' }));
+    expect(updateServerConfigMock.mock.calls[0][1]).not.toHaveProperty('requiredValues');
+    expect(prepareRegistryServerMock).not.toHaveBeenCalled();
+    expect(summary.steps?.some((step) => step.status === 'needs-key')).toBe(false);
+  });
+
+  it('offers the AI model chosen before, and the one of the same name on a first install', async () => {
+    const mine = { id: 'mine', displayName: 'My own', ApiKey: 'encrypted:k' };
+    const look = async () => (await installPackage({ source: 'registry', packageId: 'my-pkg' })).preview!.modelMappings;
+    loadModelsMock.mockResolvedValue([mine]);
+    expect(await look()).toEqual({});
+    loadModelsMock.mockResolvedValue([mine, { id: 'same-name', displayName: 'my gpt' }]);
+    expect(await look()).toEqual({ 'model-1': 'same-name' });
+    const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', modelMappings: { 'model-1': 'mine' }, secrets: { API_KEY: 'k' }, consentGranted: true });
+    expect(summary.steps?.find((step) => step.phase === 'model')?.status).toBe('adopted');
+    expect(await look()).toEqual({ 'model-1': 'mine' });
+    loadModelsMock.mockResolvedValue([{ id: 'same-name', displayName: 'my gpt' }]);
+    expect(await look()).toEqual({ 'model-1': 'same-name' });
+  });
+
+  it('asks again for a key that is written into a text of the package', async () => {
+    installed();
+    const withText = manifest();
+    (withText.models[0] as Record<string, unknown>).promptTemplate = 'Use {{secret.API_KEY}}';
+    fetchPackageManifestMock.mockResolvedValue(withText);
+    const look = await installPackage({ source: 'registry', packageId: 'my-pkg' });
+    expect(look.preview!.secrets.find((secret) => secret.key === 'API_KEY')!.provided).toBe(false);
+  });
+
+  it('leaves an automation on when the person turned it on', async () => {
+    installed();
+    const summary = await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: { API_KEY: 'sk-1' }, consentGranted: true });
+    expect(schedulerUpdateMock).toHaveBeenCalledWith(nightly, expect.objectContaining({ enabled: true }));
+    expect(summary.disabled).toEqual([]);
+  });
+
+  it('still knows what it created, so uninstalling removes everything', async () => {
+    installRegistryServerMock.mockResolvedValue({ installed: true, serverName: 'web' });
+    await installPackage({ source: 'registry', packageId: 'my-pkg', secrets: { API_KEY: 'sk-1' }, consentGranted: true });
+    const created = () => (store.get('package_installs') as Record<string, { packageId: string; created: { models: string[]; servers: string[]; plannedExecutions: string[] } }>)['my-pkg'];
+    const before = created().created;
+    installed();
+    loadModelsMock.mockResolvedValue([{ id: before.models[0], displayName: 'My GPT', ApiKey: 'encrypted:k' }]);
+    await installPackage({ source: 'registry', packageId: 'my-pkg', consentGranted: true });
+    expect(created().created).toEqual(before);
+    expect(created().created.servers).toEqual(['web']);
+    expect(created().packageId).toBe('my-pkg');
+  });
+});
+
+describe('installPackage — an update that changes the apps of the package', () => {
+  const key = { value: 'encrypted:k', metadata: { isSecret: true } };
+  const app = (version: string, installOrigin: Record<string, string>, plannedExecutions: unknown[] = []) => ({
+    schemaVersion: 1, id: 'acme/weather', name: 'weather-pkg', version, secrets: [{ name: 'TOKEN', required: true }],
+    mcpServers: [{ name: 'weather', transport: 'stdio', installOrigin, envDeclarations: [{ name: 'API_TOKEN', isSecret: true, secretRef: 'TOKEN' }] }],
+    models: [], flows: [{ flow: { id: 'helper', name: 'Helper', nodes: [], edges: [] } }], plannedExecutions,
+  });
+  const github = (gitRef: string) => ({ sourceType: 'github', ref: 'https://github.com/acme/weather', gitRef });
+  const installed = {
+    name: 'weather', transport: 'stdio', command: 'node', args: ['v1.js'], http: { url: 'http://127.0.0.1:1/mcp', type: 'streamable' }, disabled: true,
+    env: { API_TOKEN: key, MY_OWN: 'kept' }, source: { type: 'github', repositoryUrl: 'https://github.com/acme/weather', ref: 'v1' },
+  };
+  const record = () => (store.get('package_installs') as Record<string, { version: string; created: { servers: string[] } }>)['weather-pkg'];
+  const update = (manifestNow: unknown) => {
+    fetchPackageManifestMock.mockResolvedValue(manifestNow);
+    return installPackage({ source: 'registry', packageId: 'acme/weather', consentGranted: true });
+  };
+  beforeEach(async () => {
+    installGithubServerMock.mockResolvedValue({ installed: true, serverName: 'weather' });
+    await update(app('1.0.0', github('v1')));
+    updateServerConfigMock.mockClear();
+    loadServerConfigsMock.mockResolvedValue([installed]);
+  });
+
+  it('installs the new version of its app and keeps the values and whether it is on', async () => {
+    prepareGithubServerMock.mockResolvedValue({ installed: true, serverName: 'weather', config: {
+      name: 'weather', transport: 'stdio', command: 'node', args: ['v2.js'], env: {}, disabled: false, source: { ...installed.source, ref: 'v2' },
+    } });
+    const summary = await update(app('1.1.0', github('v2')));
+    expect(prepareGithubServerMock).toHaveBeenCalledWith(expect.objectContaining({ ref: 'v2' }));
+    expect(updateServerConfigMock).toHaveBeenCalledWith('weather', expect.objectContaining({
+      args: ['v2.js'], http: undefined, disabled: true, source: { ...installed.source, ref: 'v2' }, env: installed.env,
+    }));
+    expect(summary.steps?.find((step) => step.phase === 'server')?.status).toBe('updated');
+    expect(record()).toMatchObject({ version: '1.1.0', created: { servers: ['weather'] } });
+  });
+
+  it('keeps the old app and goes on offering the update when the new one cannot be installed', async () => {
+    prepareGithubServerMock.mockResolvedValue({ installed: false, error: 'No such tag' });
+    const summary = await update(app('1.1.0', github('v2')));
+    expect(updateServerConfigMock).toHaveBeenCalledWith('weather', { env: installed.env, folder: 'weather-pkg' });
+    expect(summary.steps?.find((step) => step.phase === 'server')).toMatchObject({ status: 'failed', note: 'old-app-stays', detail: 'No such tag' });
+    expect(record().version).toBe('1.0.0');
+  });
+
+  it('leaves an unchanged app, and an app of the same name the person made, as it is', async () => {
+    await update(app('1.1.0', github('v1')));
+    expect(prepareGithubServerMock).not.toHaveBeenCalled();
+    record().created.servers = [];
+    await update(app('1.2.0', github('v3')));
+    expect(prepareGithubServerMock).not.toHaveBeenCalled();
+    expect(updateServerConfigMock.mock.calls.every(([, saved]) => !('args' in saved))).toBe(true);
+  });
+
+  it('takes the newer version of an app from the public list', async () => {
+    const source = { type: 'registry', registryName: 'acme/weather' };
+    loadServerConfigsMock.mockResolvedValue([{ ...installed, source: { ...source, version: '1' } }]);
+    const listed = app('1.1.0', { sourceType: 'registry', ref: 'acme/weather' });
+    prepareRegistryServerMock.mockResolvedValue({ installed: false, config: { transport: 'stdio', args: ['weather@2'], source: { ...source, version: '2' } } });
+    await update(listed);
+    expect(updateServerConfigMock).toHaveBeenCalledWith('weather', expect.objectContaining({ args: ['weather@2'] }));
+    prepareRegistryServerMock.mockResolvedValue({ installed: false, error: 'offline' });
+    expect((await update({ ...listed, version: '1.2.0' })).steps?.find((step) => step.phase === 'server')?.status).toBe('adopted');
+  });
+
+  it('turns on an online app that an older FLUJO turned off only because its key was missing', async () => {
+    const online = (version: string) => {
+      const made = app(version, { sourceType: 'remote', url: 'https://weather.example/mcp' });
+      return { ...made, mcpServers: made.mcpServers.map((server) => ({ ...server, transport: 'streamable' })) };
+    };
+    const old = record() as unknown as { summary: { servers: unknown[] } };
+    old.summary.servers = [{ localName: 'weather', installed: true, disabled: true, needsEnv: ['API_TOKEN'] }];
+    loadServerConfigsMock.mockResolvedValue([{ name: 'weather', transport: 'streamable', serverUrl: 'https://weather.example/mcp', env: {}, disabled: true }]);
+    fetchPackageManifestMock.mockResolvedValue(online('1.1.0'));
+    const summary = await installPackage({ source: 'registry', packageId: 'acme/weather', secrets: { TOKEN: 't' }, consentGranted: true });
+    expect(updateServerConfigMock).toHaveBeenCalledWith('weather', expect.objectContaining({ disabled: false }));
+    expect(summary.steps?.find((step) => step.phase === 'server')?.status).toBe('updated');
+  });
+
+  it('turns off an automation that the new version no longer has', async () => {
+    const nightly = { id: 'nightly', name: 'Nightly', flowId: 'helper', prompt: 'go', enabled: true, trigger: { type: 'schedule', cron: '0 0 * * *' } };
+    await update(app('1.1.0', github('v1'), [nightly]));
+    const id = schedulerCreateMock.mock.calls.at(-1)![0].id;
+    schedulerGetMock.mockResolvedValue({ id, name: 'Nightly', enabled: true });
+    const summary = await update(app('1.2.0', github('v1')));
+    expect(schedulerUpdateMock).toHaveBeenCalledWith(id, { enabled: false });
+    expect(summary.steps?.at(-1)).toMatchObject({ name: 'Nightly', status: 'disabled', note: 'automation-off' });
   });
 });
 
@@ -941,6 +1105,7 @@ describe('installPackage — adopt-and-configure', () => {
         preferredTransport: 'stdio',
         serverName: 'web-search',
         headerOverrides: {},
+        leaveOpen: [],
       },
     );
   });

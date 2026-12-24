@@ -16,6 +16,7 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import PackageInstallWizard from './PackageInstallWizard';
 import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
 import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import type { DeletedSummary } from '@/shared/types/trash';
@@ -25,7 +26,9 @@ const log = createLogger('frontend/components/Packages/InstalledPackagesList');
 
 interface InstalledPackage {
   packageName: string;
+  packageId?: string;
   version: string;
+  newVersion?: string;
   installedAt: string;
   entityCounts: { flows: number; models: number; servers: number; plannedExecutions: number };
 }
@@ -52,8 +55,8 @@ interface UninstallSummary {
  * Uninstall action that reverses a package install,
  * deleting only entities the install created and preserving adopted ones.
  */
-async function readInstalledPackages(failedMessage: (status: number) => string): Promise<{ packages: InstalledPackage[] }> {
-  const res = await fetch('/api/packages/installed');
+async function readInstalledPackages(failedMessage: (status: number) => string, query = ''): Promise<{ packages: InstalledPackage[] }> {
+  const res = await fetch(`/api/packages/installed${query}`);
   if (!res.ok) throw new Error(failedMessage(res.status));
   return (await res.json()) as { packages: InstalledPackage[] };
 }
@@ -66,11 +69,18 @@ export default function InstalledPackagesList() {
   const [busy, setBusy] = useState(false);
   const [lastResult, setLastResult] = useState<UninstallSummary | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [updates, setUpdates] = useState<Record<string, InstalledPackage>>({});
+  const [updating, setUpdating] = useState<InstalledPackage | null>(null);
   const { notices, showDeleted, hideDeleted } = useDeletedNotices();
 
   /** Fetches the installed packages; the list starts loading, and load shows it again. */
   const fetchInstalled = useCallback(() => readInstalledPackages((status) => t('packages.installed.loadFailed', { status }))
-    .then((data) => setPackages(data.packages ?? []))
+    .then((data) => {
+      setPackages(data.packages ?? []);
+      void readInstalledPackages(String, '?updates=1')
+        .then((checked) => setUpdates(Object.fromEntries((checked.packages ?? []).filter((pkg) => pkg.newVersion).map((pkg) => [pkg.packageName, pkg]))))
+        .catch((err) => log.warn('Could not look for newer package versions', err));
+    })
     .catch((err) => {
       log.warn('Failed to load installed packages', err);
       setError(err instanceof Error ? err.message : String(err));
@@ -134,7 +144,7 @@ export default function InstalledPackagesList() {
           placeholder={t('packages.installed.search')}
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
-          slotProps={{ input: {
+          slotProps={{ htmlInput: { 'aria-label': t('packages.installed.search') }, input: {
             startAdornment: (
               <InputAdornment position="start">
                 <SearchIcon fontSize="small" />
@@ -193,6 +203,11 @@ export default function InstalledPackagesList() {
                   {t('packages.installed.installedAt', { date: formatDate(pkg.installedAt, { dateStyle: 'medium', timeStyle: 'short' }) })}
                 </Typography>
               </Box>
+              {updates[pkg.packageName] && (
+                <Button size="small" sx={{ ml: 'auto' }} onClick={() => setUpdating(updates[pkg.packageName])} disabled={busy}>
+                  {t('packages.installed.update', { version: updates[pkg.packageName].newVersion ?? '' })}
+                </Button>
+              )}
               <Button
                 color="error"
                 size="small"
@@ -205,6 +220,18 @@ export default function InstalledPackagesList() {
             </Paper>
           ))}
         </Stack>
+      )}
+
+      {updating?.packageId && (
+        <PackageInstallWizard
+          open
+          update
+          packageId={updating.packageId}
+          packageName={updating.packageName}
+          version={updating.newVersion}
+          onClose={() => setUpdating(null)}
+          onInstalled={() => void load()}
+        />
       )}
 
       <TrashUndoToast notices={notices} onClose={hideDeleted} onRestored={load} />
