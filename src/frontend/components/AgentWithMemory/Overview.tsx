@@ -5,26 +5,43 @@ import { Stack, Typography } from '@mui/material';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import { CutText, ItemRow, LongList, QuietButton, Section, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
 import { useAgentPage } from './AgentContext';
-import { isGoalOpen, notesToLookAt, tasksThatNeedYou } from './agentStatus';
+import { isGoalOpen, notesToLookAt, OUTCOME_STATUS, taskStatus, tasksThatNeedYou } from './agentStatus';
 import CanDo from './CanDo';
 import RecordLinks from './RecordLinks';
 import StuckNote from './StuckNote';
 import GoalItem from './tasks/GoalItem';
 import GoalSheet from './tasks/GoalSheet';
+import InterruptedActions from './tasks/InterruptedActions';
 import { useTaskActions } from './tasks/useTaskActions';
 
 const LATEST = 3;
 
+function useWorkTitle() {
+  const { t } = useI18n();
+  return ({ summaryKind, summary }: PersonaHistoryEntry) => (summaryKind ? t(`agentPage.kind.${summaryKind}`) : summary);
+}
+
 function NeedsYou() {
   const { t, tp } = useI18n();
+  const titleOf = useWorkTitle();
   const { detail, hrefTo } = useAgentPage();
   const { control, openHref } = useTaskActions();
   const tasks = tasksThatNeedYou(detail);
   const notes = notesToLookAt(detail);
-  if (tasks.length === 0 && notes === 0) return null;
+  const { current } = detail.presentation;
+  const asks = current?.outcome === 'waiting' ? current : null;
+  if (!asks && tasks.length === 0 && notes === 0) return null;
   return (
     <Section title={t('agentPage.state.needsYou')}>
+      {asks ? (
+        <ItemRow
+          primary={titleOf(asks)}
+          secondary={<StatusLabel state="needs-you" label={t('agentPage.waitsForAnswer')} />}
+          trailing={<RecordLinks links={asks.recordLinks} />}
+        />
+      ) : null}
       <LongList items={tasks} itemKey={(task) => task.id} step={LATEST}>
         {(task) => (
           <ItemRow
@@ -33,14 +50,14 @@ function NeedsYou() {
             secondary={(
               <StatusLabel
                 state="needs-you"
-                label={t(task.state === 'overdue' ? 'personas.taskState.overdue' : 'agentPage.task.stuck')}
-                detail={task.nextAction}
+                label={t(task.state === 'overdue' || task.interrupted ? taskStatus(task)!.key : 'agentPage.task.stuck')}
+                detail={task.interrupted ? t('agentPage.interruptedHelp') : task.nextAction}
               />
             )}
             trailing={(
               <>
                 <RecordLinks links={task.recordLinks} />
-                {task.state === 'blocked' ? (
+                {task.interrupted ? <InterruptedActions task={task} /> : task.state === 'blocked' ? (
                   <QuietButton size="small" onClick={() => void control(task, 'retry')}>{t('agentPage.goOn')}</QuietButton>
                 ) : null}
               </>
@@ -63,9 +80,11 @@ function Now() {
   const { t, tp, formatDate } = useI18n();
   const { detail } = useAgentPage();
   const { control, openHref } = useTaskActions();
+  const titleOf = useWorkTitle();
   const { current, tasks, queuedInputCount } = detail.presentation;
   const goals = new Set(detail.workItems.filter((item) => item.goal).map((item) => item.id));
-  const working = tasks.find((task) => task.state === 'in_progress');
+  const working = current?.summaryKind ? undefined : tasks.find((task) => task.state === 'in_progress');
+  const status = OUTCOME_STATUS[current?.outcome ?? 'working'];
   const next = tasks.filter((task) => task.state === 'waiting');
   const started = current ? t('agentPage.since', { time: formatDate(current.occurredAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : undefined;
   return (
@@ -74,18 +93,23 @@ function Now() {
         <ItemRow
           href={openHref(working.id)}
           primary={working.title}
-          secondary={<StatusLabel state="working" label={t('agentPage.state.working')} detail={working.nextAction ?? started} />}
-          trailing={goals.has(working.id) ? undefined : (
+          secondary={<StatusLabel state={status.state} label={t(status.key)} detail={working.nextAction ?? started} />}
+          trailing={(
             <>
-              <QuietButton size="small" onClick={() => void control(working, 'pause')}>{t('agentPage.pause')}</QuietButton>
-              <QuietButton size="small" onClick={() => void control(working, 'stop')}>{t('agentPage.stop')}</QuietButton>
+              <RecordLinks links={current?.recordLinks} />
+              {goals.has(working.id) ? null : (
+                <>
+                  <QuietButton size="small" onClick={() => void control(working, 'pause')}>{t('agentPage.pause')}</QuietButton>
+                  <QuietButton size="small" onClick={() => void control(working, 'stop')}>{t('agentPage.stop')}</QuietButton>
+                </>
+              )}
             </>
           )}
         />
       ) : current ? (
         <ItemRow
-          primary={current.summaryKind ? t(`agentPage.kind.${current.summaryKind}`) : current.summary}
-          secondary={<StatusLabel state="working" label={t('agentPage.state.working')} detail={started} />}
+          primary={titleOf(current)}
+          secondary={<StatusLabel state={status.state} label={t(status.key)} detail={started} />}
           trailing={<RecordLinks links={current.recordLinks} />}
         />
       ) : <Typography color="textSecondary">{t('agentPage.nothingNow')}</Typography>}
@@ -162,6 +186,7 @@ function Lately() {
           <LongList items={learned} itemKey={(note) => note.id}>
             {(note) => (
               <ItemRow
+                href={hrefTo({ tab: 'memory', section: note.id })}
                 primary={<CutText lines={2}>{note.content}</CutText>}
                 secondary={note.status === 'candidate' ? t('agentPage.memory.waitsForLook') : undefined}
               />

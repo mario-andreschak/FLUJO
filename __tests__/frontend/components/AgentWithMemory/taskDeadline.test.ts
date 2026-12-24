@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
-const source = readFileSync(path.join(process.cwd(), 'src/frontend/components/AgentWithMemory/tasks/taskDeadline.ts'), 'utf8');
+const source = ['utils/dayInput.ts', 'components/AgentWithMemory/tasks/taskDeadline.ts']
+  .map((file) => readFileSync(path.join(process.cwd(), 'src/frontend', file), 'utf8')).join('\n');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 
 it.each(['America/Bogota', 'America/New_York', 'America/Los_Angeles', 'UTC', 'Europe/Berlin', 'Asia/Tokyo', 'Pacific/Kiritimati'])('round-trips saved local Task dates in %s, including DST and month boundaries', (timeZone) => {
@@ -14,8 +15,8 @@ it.each(['America/Bogota', 'America/New_York', 'America/Los_Angeles', 'UTC', 'Eu
     console.log(JSON.stringify({
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       dates: dates.map(input => {
-        const saved = new Date(input + 'T23:59:59').getTime();
-        return { input, reopened: exports.taskDeadlineInputValue(saved), savedISO: new Date(saved).toISOString() };
+        const saved = exports.taskDeadlineFromInput(input);
+        return { input, reopened: exports.dayInputValue(saved), savedISO: new Date(saved).toISOString() };
       })
     }));
   `;

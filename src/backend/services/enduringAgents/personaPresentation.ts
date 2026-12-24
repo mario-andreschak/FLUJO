@@ -261,6 +261,7 @@ export function projectPersonaPresentation(
         .filter((id) => byWorkItemId.get(id)?.status !== 'completed')
         .map((id) => byWorkItemId.get(id)?.title ?? 'Unavailable task'),
       ...(options.interruptedTaskIds?.has(item.id) ? { interrupted: true as const } : {}),
+      ...(item.status === 'blocked' && item.goalControlState === 'paused' ? { paused: true as const } : {}),
       ...(item.completedAt !== undefined ? { completedAt: item.completedAt } : {}),
       ...(item.status === 'completed' && resultSummary ? { resultSummary } : {}),
       ...(links.length > 0 ? { recordLinks: links } : {}),

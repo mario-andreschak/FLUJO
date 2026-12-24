@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
@@ -9,10 +9,11 @@ import { MainButton, MoreMenu, PageHead, StatusLabel, type MoreMenuItem } from '
 import { personaMeetingPath } from '@/frontend/components/Meetings/meetingLaunchIntent';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
+import { unsavedValues } from '@/frontend/services/personas/unsavedValues';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { useAgentPage } from './AgentContext';
-import { agentStatus } from './agentStatus';
+import { agentStatus, isTurnedOff } from './agentStatus';
 import SaveCopySheet from './SaveCopySheet';
 import StatusUpdates from './StatusUpdates';
 import type { SaveState } from './useAgent';
@@ -31,7 +32,8 @@ export default function AgentHead({ saveState }: { saveState: SaveState }) {
   const [copying, setCopying] = useState(false);
   const [starting, setStarting] = useState(false);
   const status = agentStatus(detail);
-  const off = persona.lifecycleState === 'disabled' || persona.lifecycleState === 'error';
+  const off = isTurnedOff(detail);
+  const unsaved = useSyncExternalStore(unsavedValues.watch, () => unsavedValues.hasFailed(`${persona.id}/`), () => false);
 
   const chat = async () => {
     setStarting(true);
@@ -85,7 +87,7 @@ export default function AgentHead({ saveState }: { saveState: SaveState }) {
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, minWidth: 0 }}>
             {status ? <StatusLabel state={status.state} label={t(status.key)} /> : null}
             <Typography role="status" variant="body2" color="textSecondary">
-              {saveState === 'none' ? null : t(SAVE_TEXT[saveState])}
+              {unsaved ? t('agentPage.notAllSaved') : saveState === 'none' ? null : t(SAVE_TEXT[saveState])}
             </Typography>
           </Box>
         )}

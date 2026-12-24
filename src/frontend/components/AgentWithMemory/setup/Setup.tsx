@@ -20,8 +20,8 @@ export default function Setup({ section }: { section?: string }) {
     <Stack spacing={4}>
       <Typography color="textSecondary">{t('agentPage.setup.appliesNext')}</Typography>
       <About options={options} />
-      <HowItWorks onShown={setAbilitiesShown} />
-      <Apps />
+      <HowItWorks opened={section} onShown={setAbilitiesShown} />
+      <Apps opened={section} />
       <OnItsOwn options={options} />
       <Suggestions />
     </Stack>

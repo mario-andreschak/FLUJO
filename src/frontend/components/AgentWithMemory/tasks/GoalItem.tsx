@@ -7,11 +7,12 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReachedAt } from '@/frontend/hooks/timing';
 import type { PersonaGoalState, PersonaTaskSummary, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
-import { GOAL_STATUS } from '../agentStatus';
+import { GOAL_STATUS, interruptedWork } from '../agentStatus';
 import RecordLinks from '../RecordLinks';
 import SavedChoice from '../SavedChoice';
 import SavedField from '../SavedField';
-import { dailyLimitProblem, pauseProblem, sessionLimitProblem } from './goalLimits';
+import { dailyLimitProblem, pauseFromInput, pauseInputValue, pauseProblem, sessionLimitProblem } from './goalLimits';
+import InterruptedActions from './InterruptedActions';
 import { useTaskActions } from './useTaskActions';
 
 function GoalLimits({ item, goal }: { item: PersonaWorkItem; goal: PersonaGoalState }) {
@@ -21,6 +22,7 @@ function GoalLimits({ item, goal }: { item: PersonaWorkItem; goal: PersonaGoalSt
   return (
     <Stack useFlexGap spacing={2}>
       <SavedChoice
+        field={`task/${item.id}/ends`}
         label={t('agentPage.goal.ends')}
         stored={goal.completionPolicy ?? 'success_criteria'}
         options={[
@@ -30,6 +32,7 @@ function GoalLimits({ item, goal }: { item: PersonaWorkItem; goal: PersonaGoalSt
         save={(completionPolicy) => set({ completionPolicy })}
       />
       <SavedField
+        field={`task/${item.id}/reached`}
         label={t('agentPage.goal.reachedWhen')}
         multiline
         minRows={2}
@@ -38,13 +41,15 @@ function GoalLimits({ item, goal }: { item: PersonaWorkItem; goal: PersonaGoalSt
         save={(value) => set({ successCriteria: value.trim() })}
       />
       <SavedField
+        field={`task/${item.id}/pause`}
         label={t('agentPage.goal.pause')}
         type="number"
-        stored={String(goal.continuationIntervalMs / 1_000)}
+        stored={pauseInputValue(goal.continuationIntervalMs)}
         problem={(value) => pauseProblem(value, t)}
-        save={(value) => set({ continuationIntervalMs: Number(value) * 1_000 })}
+        save={(value) => set({ continuationIntervalMs: pauseFromInput(value) })}
       />
       <SavedField
+        field={`task/${item.id}/per-day`}
         label={t('agentPage.goal.perDay')}
         help={t('agentPage.goal.perDayHelp')}
         type="number"
@@ -53,6 +58,7 @@ function GoalLimits({ item, goal }: { item: PersonaWorkItem; goal: PersonaGoalSt
         save={(value) => set({ maxRoundsPerDay: Number(value) })}
       />
       <SavedField
+        field={`task/${item.id}/at-most`}
         label={t('agentPage.goal.atMost')}
         help={t('agentPage.goal.atMostHelp')}
         type="number"
@@ -74,6 +80,9 @@ export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?:
   const summary = task ?? detail.presentation.tasks.find(({ id }) => id === item.id);
   const status = GOAL_STATUS[goal.state];
   const ended = goal.state === 'completed' || goal.state === 'stopped';
+  const interrupted = interruptedWork(detail).filter(({ id }) => (
+    id === item.id || detail.workItems.find((other) => other.id === id)?.parentGoalId === item.id
+  ));
   const at = (time: number) => formatDate(time, { dateStyle: 'medium', timeStyle: 'short' });
   const inSession = Boolean(goal.pendingTaskId) && (goal.nextRunAt === undefined || sessionDue);
   const next = goal.state !== 'active' ? undefined
@@ -108,10 +117,17 @@ export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?:
           {goal.state === 'active' ? t('agentPage.goal.waitsButGoesOn', { reason: goal.interventionReason }) : goal.interventionReason}
         </Typography>
       ) : null}
+      {interrupted.map((work) => (
+        <Box key={work.id} sx={{ borderTop: 1, borderColor: 'divider', pt: 1 }}>
+          {work.id === item.id ? null : <Typography>{work.title}</Typography>}
+          <StatusLabel state="needs-you" label={t('agentPage.interrupted')} detail={t('agentPage.interruptedHelp')} />
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, ml: -1.25 }}><InterruptedActions task={work} /></Box>
+        </Box>
+      ))}
       <Typography variant="body2" color="textSecondary">{facts.join(' · ')}</Typography>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, ml: -1.25 }}>
         {goal.state === 'active' ? <QuietButton size="small" onClick={() => void control(item, 'pause')}>{t('agentPage.pause')}</QuietButton> : null}
-        {goal.state !== 'active' && goal.state !== 'completed'
+        {goal.state !== 'active' && goal.state !== 'completed' && !interrupted.some(({ id }) => id === item.id)
           ? <QuietButton size="small" onClick={() => void control(item, 'retry')}>{t('agentPage.goOn')}</QuietButton> : null}
         <RecordLinks links={summary?.recordLinks} />
       </Box>

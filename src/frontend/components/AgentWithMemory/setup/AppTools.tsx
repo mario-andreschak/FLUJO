@@ -11,18 +11,20 @@ import { useServerTools } from '@/frontend/hooks/useServerTools';
 import type { PersonaAppChoice } from '@/frontend/services/personas';
 import type { PersonaAppGrant } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
+import { useSaveProblem } from '../useSaveProblem';
 
 type SaveApp = (grantId: string, app: PersonaAppChoice) => Promise<unknown>;
 
 function Tools({ grant, server, save }: { grant: PersonaAppGrant; server: McpServerDiscovery; save: SaveApp }) {
   const { t } = useI18n();
-  const { change: changeAgent } = useAgentPage();
+  const { id, change: changeAgent } = useAgentPage();
+  const saveProblem = useSaveProblem();
   const { tools, toolsServerName, isLoading, error, retryLoadTools } = useServerTools(grant.mcpServerName);
   const stored = useMemo(() => ({
     enabledTools: grant.enabledTools,
     toolParameterPresets: grant.toolParameterPresets ?? {},
   }), [grant]);
-  const { value, change, failure } = useSavedValue(stored, (next) => (
+  const { value, change, failure } = useSavedValue(`${id}/app/${grant.id}`, stored, (next) => (
     changeAgent(() => save(grant.id, { mcpServerName: grant.mcpServerName, ...next }))
   ));
 
@@ -43,7 +45,7 @@ function Tools({ grant, server, save }: { grant: PersonaAppGrant; server: McpSer
   return (
     <Stack spacing={2}>
       <Typography color="textSecondary">{t('agentPage.apps.toolsHelp')}</Typography>
-      {failure ? <Typography role="alert" color="error">{t('agentPage.notSavedYet')}</Typography> : null}
+      {failure ? <Typography role="alert" color="error">{saveProblem(failure)}</Typography> : null}
       <MCPNodeToolList
         tools={tools}
         enabledTools={enabled}

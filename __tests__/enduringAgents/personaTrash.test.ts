@@ -1,10 +1,15 @@
+import { NextRequest } from 'next/server';
+
+import { POST as assignRoute } from '@/app/v1/personas/[personaId]/work-items/[workItemId]/assign/route';
 import {
   claimNextPersonaActivity,
   createPersonaWorkItem,
+  deletePersonaWorkItem,
   enqueuePersonaMailboxItem,
   getPersonaDeletionTombstone,
   movePersonaToTrash,
   storeMemoryCandidate,
+  updatePersonaSettings,
 } from '@/backend/services/enduringAgents';
 import { getPersona, listMemoryItems, listPersonaWorkItems } from '@/backend/services/enduringAgents/store';
 import { listTrash, TRASH_RETENTION_MS } from '@/backend/services/trash';
@@ -12,6 +17,8 @@ import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { runWithWorkspace } from '@/utils/workspace';
 
 import { createPersonaFromRole } from './fixtures/personaFactory';
+
+jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 
 let sequence = 0;
 
@@ -48,11 +55,29 @@ describe('deleting an agent with memory', () => {
   }));
 
   it('erases everything it owns once the trash lets go of it', () => withWorkingPersona(async (personaId) => {
+    const task = await createPersonaWorkItem({ personaId, title: 'Deleted before' });
+    await deletePersonaWorkItem(personaId, task.id);
+    expect(await listTrash({ kind: 'persona-task', parentId: personaId })).toHaveLength(1);
     await movePersonaToTrash(personaId);
 
     expect(await listTrash({ kind: 'persona', now: Date.now() + TRASH_RETENTION_MS + 1 })).toEqual([]);
     expect(await getPersonaDeletionTombstone(personaId)).toMatchObject({ status: 'completed' });
     expect(await listMemoryItems(personaId)).toEqual([]);
-    expect(await listTrash({ kind: 'persona' })).toEqual([]);
+    expect(await listTrash()).toEqual([]);
+  }));
+
+  it('says that a turned-off agent is turned off when it is given work', () => withWorkingPersona(async (personaId) => {
+    const task = await createPersonaWorkItem({ personaId, title: 'Later' });
+    await updatePersonaSettings(personaId, { lifecycleState: 'disabled' });
+    const response = await assignRoute(
+      new NextRequest(`http://localhost:4200/v1/personas/${personaId}/work-items/${task.id}/assign`, {
+        method: 'POST',
+        headers: { host: 'localhost:4200', 'content-type': 'application/json' },
+        body: JSON.stringify({ expectedUpdatedAt: task.updatedAt, idempotencyKey: 'start' }),
+      }),
+      { params: Promise.resolve({ personaId, workItemId: task.id }) },
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'PERSONA_RUNTIME_UNAVAILABLE' });
   }));
 });

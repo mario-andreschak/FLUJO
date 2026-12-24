@@ -63,7 +63,7 @@ export default function AgentWithMemory({ agentId }: { agentId: string }) {
           onSelect={(tab) => window.history.pushState(null, '', agentHref(agentId, { tab }))}
         >
           <Stack spacing={3} sx={{ pt: 1.5, minWidth: 0 }}>
-            {problem ? <ProblemNote problem={problem} retry={() => void act(problem.action, problem.undo)} onClose={forgetProblem} /> : null}
+            {problem ? <ProblemNote problem={problem} onClose={forgetProblem} /> : null}
             <Content key={place.tab} section={place.section} />
           </Stack>
         </TabbedContent>

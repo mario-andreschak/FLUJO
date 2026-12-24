@@ -61,6 +61,7 @@ function Details({ shown: { card, ability, binding }, changes }: { shown: Shown;
     <Stack useFlexGap spacing={2.5}>
       {ability ? (
         <SavedField
+          field={`ability/${ability.ref}`}
           label={t('agentPage.setup.name')}
           stored={ability.name}
           problem={(value) => (value.trim() ? undefined : t('agentPage.setup.needsName'))}

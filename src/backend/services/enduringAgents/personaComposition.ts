@@ -506,7 +506,7 @@ export async function addPersonaCompositionBehavior(
   try {
     await withPersonaDomainMutation(personaId, {}, async ({ persona, updatePersona }) => {
       if (input.expectedUpdatedAt !== persona.updatedAt) {
-        throw new PersonaDomainConflictError('Persona composition changed since it was inspected.');
+        throw new PersonaDomainConflictError('Persona composition changed since it was inspected.', 'PERSONA_CHANGED');
       }
       if (persona.provisioningState === 'pending') {
         throw new PersonaDomainConflictError('Persona composition cannot change while provisioning is pending.');
@@ -610,6 +610,7 @@ export async function copyPersonaCompositionFlow(
       if (input.expectedUpdatedAt !== persona.updatedAt) {
         throw new PersonaDomainConflictError(
           'Persona composition changed since it was inspected.',
+          'PERSONA_CHANGED',
         );
       }
       if (persona.provisioningState === 'pending') {
@@ -699,6 +700,7 @@ export async function updatePersonaComposition(
     if (input.expectedUpdatedAt !== persona.updatedAt) {
       throw new PersonaDomainConflictError(
         'Persona composition changed since it was inspected.',
+        'PERSONA_CHANGED',
       );
     }
     if (persona.provisioningState === 'pending') {

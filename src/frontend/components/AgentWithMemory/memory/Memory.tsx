@@ -11,7 +11,7 @@ import ChosenNotes from './ChosenNotes';
 import ConfirmsByItself from './ConfirmsByItself';
 import DecideSheet from './DecideSheet';
 import NoteRow from './NoteRow';
-import { contradictions, noteGroups, searchNotes } from './notes';
+import { contradictions, newestVersion, noteGroups, searchNotes } from './notes';
 import NoteSheet from './NoteSheet';
 import { useNoteActions } from './useNoteActions';
 
@@ -46,7 +46,7 @@ export default function Memory({ section }: { section?: string }) {
   const nothing = Object.values(all).every((notes) => notes.length === 0);
   const noMatch = !nothing && Object.values(shown).every((notes) => notes.length === 0);
   const add = <QuietButton onClick={() => setAdding(true)}>{t('agentPage.memory.add')}</QuietButton>;
-  const opened = section ? byId.get(section) : undefined;
+  const opened = section ? newestVersion(section, detail.memoryItems) : undefined;
 
   return (
     <Stack spacing={3}>
@@ -88,7 +88,12 @@ export default function Memory({ section }: { section?: string }) {
           ) : null}
           {shown.remembered.length > 0 ? (
             <Section title={counted(t('agentPage.memory.remembered'), shown.remembered)}>
-              <LongList items={shown.remembered} itemKey={({ id }) => id}>{(note) => row(note)}</LongList>
+              <ChosenNotes
+                notes={shown.remembered}
+                actions={[{ key: 'forget', label: t('agentPage.memory.forget'), run: actions.forget }]}
+              >
+                {row}
+              </ChosenNotes>
             </Section>
           ) : null}
           {shown.forgotten.length > 0 ? (

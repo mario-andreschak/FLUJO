@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Stack, Typography } from '@mui/material';
+import { RecentlyDeletedMenu } from '@/frontend/components/trash/TrashActions';
 import { EmptyState, Fold, LongList, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PersonaTaskSummary } from '@/shared/types/enduringAgent';
@@ -18,7 +19,7 @@ const hasEnded = (task: PersonaTaskSummary) => task.state === 'completed' || tas
 
 export default function Tasks({ section }: { section?: string }) {
   const { t } = useI18n();
-  const { detail, hrefTo } = useAgentPage();
+  const { id: agentId, detail, reload, hrefTo } = useAgentPage();
   const { openHref } = useTaskActions();
   const [adding, setAdding] = useState<'task' | 'goal' | null>(null);
   const items = new Map(detail.workItems.map((item) => [item.id, item]));
@@ -28,6 +29,7 @@ export default function Tasks({ section }: { section?: string }) {
   const selected = section ? items.get(section) : undefined;
   const newTask = <QuietButton onClick={() => setAdding('task')}>{t('agentPage.task.new')}</QuietButton>;
   const newGoal = <QuietButton onClick={() => setAdding('goal')}>{t(goals.length > 0 ? 'agentPage.goal.another' : 'agentPage.goal.give')}</QuietButton>;
+  const deleted = <RecentlyDeletedMenu kind="persona-task" parentId={agentId} onRestored={reload} />;
   const row = (task: PersonaTaskSummary) => {
     const item = items.get(task.id);
     return item?.goal ? <GoalItem item={item} task={task} /> : <TaskRow task={task} />;
@@ -40,11 +42,11 @@ export default function Tasks({ section }: { section?: string }) {
           title={t('agentPage.task.none')}
           description={t('agentPage.task.noneHelp')}
           example={t('agentPage.goal.example')}
-          action={<Stack direction="row" sx={{ flexWrap: 'wrap', justifyContent: 'center' }}>{newTask}{newGoal}</Stack>}
+          action={<Stack direction="row" sx={{ flexWrap: 'wrap', justifyContent: 'center' }}>{newTask}{newGoal}{deleted}</Stack>}
         />
       ) : (
         <>
-          <Section title={t('agentPage.tab.tasks')} description={t('agentPage.task.noneHelp')} action={newTask}>
+          <Section title={t('agentPage.tab.tasks')} description={t('agentPage.task.noneHelp')} action={<>{newTask}{deleted}</>}>
             {tasks.length > 0
               ? <LongList items={tasks} itemKey={(task) => task.id}>{row}</LongList>
               : <Typography color="textSecondary">{t('agentPage.task.noOpen')}</Typography>}

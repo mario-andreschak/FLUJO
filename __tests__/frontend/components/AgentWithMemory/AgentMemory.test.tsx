@@ -63,7 +63,7 @@ it('brings back one forgotten note, or all of them at once, and keeps the ones t
   expect(await section(/^Remembered \(1\)/)).toBeInTheDocument();
 
   jest.mocked(personasService.restoreMemory).mockRejectedValueOnce(new PersonasApiError(500, 'disk'));
-  fireEvent.click(screen.getByRole('button', { name: 'Choose all' }));
+  fireEvent.click(screen.getAllByRole('button', { name: 'Choose all' }).at(-1)!);
   fireEvent.click(screen.getByRole('button', { name: 'Bring back (2)' }));
   expect(await section(/^Remembered \(2\)/)).toBeInTheDocument();
   expect(screen.getByRole('alert')).toHaveTextContent('That did not work.');
@@ -133,19 +133,62 @@ it('corrects the newest text when the note changed in the meantime, and brings a
   expect(correct.mock.calls[1][2]).toBe('Due after 30 days');
 });
 
+it('shows an earlier text that was brought back as the text of the note, and undoes it', async () => {
+  const server = serveNotes([
+    note({ id: 'first', content: 'Due after 10 days', status: 'superseded' }),
+    note({ id: 'second', content: 'Due after 14 days', supersedes: ['first'] }),
+  ]);
+  const restore = jest.mocked(personasService.restoreMemory).mockImplementationOnce(async () => {
+    const back = note({ id: 'third', content: 'Due after 10 days', supersedes: ['second'] });
+    setNote(server, 'second', { status: 'superseded' });
+    server.detail = { ...server.detail, memoryItems: [...server.detail.memoryItems, back] };
+    return back;
+  });
+  await openAgent('?area=memory&section=second');
+  const sheet = await screen.findByRole('dialog', { name: 'Note' });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Earlier texts (1)' }));
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Bring back' }));
+  await waitFor(() => expect(within(sheet).getByRole('textbox', { name: /What should it know/ })).toHaveValue('Due after 10 days'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo', hidden: true }));
+  await waitFor(() => expect(restore).toHaveBeenLastCalledWith('ada', 'second'));
+});
+
+it('forgets several remembered notes; a second try goes on with the rest, and each part has its Undo', async () => {
+  serveNotes(['a', 'b', 'c'].map((id) => note({ id })));
+  const forget = jest.mocked(personasService.forgetMemory);
+  forget.mockRejectedValueOnce(new PersonasApiError(500, 'disk'));
+  await openAgent('?area=memory');
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose all' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Forget (3)' }));
+  expect(await screen.findByText('2 notes forgotten')).toBeInTheDocument();
+  fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: /^Remembered/ })).not.toBeInTheDocument());
+  expect(forget).toHaveBeenCalledTimes(4);
+});
+
+it('says when the setting could not be read and reads it again', async () => {
+  serveNotes([]);
+  jest.mocked(personasService.confirmsByItself).mockRejectedValueOnce(new TypeError('offline'));
+  await openAgent('?area=memory');
+  const line = await screen.findByText(/could not be read right now/);
+  fireEvent.click(within(line).getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('switch')).toBeInTheDocument();
+});
+
 it('lets the person decide between two notes that contradict each other, and undo it', async () => {
   serveNotes([
     note({ id: 'a', content: 'Open on Monday', conflictsWith: ['b'] }),
     note({ id: 'b', content: 'Closed on Monday', conflictsWith: ['a'] }),
   ]);
   const resolve = jest.spyOn(personasService, 'resolveMemoryConflict').mockResolvedValue(undefined as never);
+  const reopen = jest.spyOn(personasService, 'reopenMemoryConflict').mockResolvedValue(undefined as never);
   await openAgent('?area=memory');
   fireEvent.click((await screen.findAllByRole('button', { name: 'Decide' }))[0]);
   const sheet = await screen.findByRole('dialog', { name: 'Which note is right?' });
   fireEvent.click(within(sheet).getAllByRole('button', { name: 'Keep this one' })[0]);
-  await waitFor(() => expect(resolve).toHaveBeenCalledWith('ada', 'a', { counterpartId: 'b', action: 'keep_left', reason: 'Keep this one' }));
+  await waitFor(() => expect(resolve).toHaveBeenCalledWith('ada', 'a', { counterpartId: 'b', action: 'keep_left', reason: 'Keep this one', resolutionId: expect.any(String) }));
   fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-  await waitFor(() => expect(personasService.restoreMemory).toHaveBeenCalledWith('ada', 'b', false));
+  await waitFor(() => expect(reopen).toHaveBeenCalledWith('ada', 'a', resolve.mock.calls[0][2].resolutionId));
 });
 
 it('stays quick with 2,000 notes: shows a part, and searches all of them', async () => {

@@ -418,7 +418,10 @@ class PersonasService {
     ), 'DELETE');
   }
 
-  /** With `toReview` it waits for a look again, instead of being remembered from now on. */
+  /**
+   * Answers with the note that says the text from now on: an earlier text takes the place of the one that replaced it.
+   * With `toReview` a forgotten note waits for a look again, instead of being remembered from now on.
+   */
   restoreMemory(personaId: string, memoryId: string, toReview = false): Promise<MemoryItem> {
     return jsonRequest(personaPath(
       personaId,
@@ -445,6 +448,14 @@ class PersonasService {
       personaId,
       `/memories/${encodeURIComponent(memoryId)}/resolve-conflict`,
     ), 'POST', input);
+  }
+
+  /** Undo for a decision between two notes: the question is open again. */
+  reopenMemoryConflict(personaId: string, memoryId: string, resolutionId: string): Promise<MemoryItem> {
+    return jsonRequest(personaPath(
+      personaId,
+      `/memories/${encodeURIComponent(memoryId)}/resolve-conflict`,
+    ), 'DELETE', { resolutionId });
   }
 
   pinMemory(personaId: string, memoryId: string, pin: boolean): Promise<MemoryItem[]> {
@@ -541,6 +552,14 @@ class PersonasService {
       personaId,
       `/improvements/${encodeURIComponent(proposalId)}/reject`,
     ), 'POST');
+  }
+
+  /** Undo for `rejectImprovement`. */
+  reopenImprovement(personaId: string, proposalId: string): Promise<BehaviorProposal> {
+    return jsonRequest(personaPath(
+      personaId,
+      `/improvements/${encodeURIComponent(proposalId)}/reject`,
+    ), 'DELETE');
   }
 
   undoImprovement(personaId: string, proposalId: string): Promise<BehaviorProposal> {

@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState } from 'react';
+import { v4 as uuidv4 } from 'uuid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
-import { useAgentPage } from '../AgentContext';
+import { useAgentPage, type UndoOffer } from '../AgentContext';
 
 export interface NoteProgress {
   done: number;
@@ -20,15 +21,22 @@ export function useNoteActions() {
 
   const actions = useMemo(() => {
     const important = new Set(importantIds);
-    const forEach = async (notes: readonly MemoryItem[], change: (note: MemoryItem) => Promise<unknown>) => {
+    /** A second try goes on with the notes that are left. */
+    const forEach = async (
+      notes: readonly MemoryItem[],
+      change: (note: MemoryItem) => Promise<unknown>,
+      undoFor?: (changed: readonly MemoryItem[]) => UndoOffer,
+    ) => {
       const changed: MemoryItem[] = [];
-      let failure: unknown;
       await act(async () => {
-        for (const note of notes) {
+        const before = changed.length;
+        let failure: unknown;
+        for (const note of notes.filter((one) => !changed.includes(one))) {
           if (notes.length > 1) setProgress({ done: changed.length, total: notes.length });
           await change(note).then(() => changed.push(note), (cause) => { failure = cause; });
         }
         setProgress(null);
+        if (undoFor && changed.length > before) offerUndo(undoFor(changed.slice(before)));
         if (failure) throw failure;
       });
       return changed;
@@ -40,27 +48,29 @@ export function useNoteActions() {
     return {
       keep: (notes: readonly MemoryItem[]) => forEach(notes, ({ id }) => personasService.activateMemory(agentId, id)),
       bringBack: (notes: readonly MemoryItem[]) => forEach(notes, ({ id }) => personasService.restoreMemory(agentId, id)),
-      forget: async (notes: readonly MemoryItem[]) => {
-        const forgotten = await forEach(notes, ({ id }) => personasService.forgetMemory(agentId, id));
-        if (forgotten.length > 0) {
-          offerUndo({ message: tp('agentPage.memory.forgottenNote', forgotten.length), run: () => forEach(forgotten, undoForget) });
-        }
-        return forgotten;
-      },
+      forget: (notes: readonly MemoryItem[]) => forEach(
+        notes,
+        ({ id }) => personasService.forgetMemory(agentId, id),
+        (forgotten) => ({
+          message: tp('agentPage.memory.forgottenNote', forgotten.length),
+          run: () => forEach(forgotten, undoForget),
+        }),
+      ),
       setImportant: (note: MemoryItem, on: boolean) => act(() => personasService.pinMemory(agentId, note.id, on)),
       decide: (note: MemoryItem, other: MemoryItem, keep: 'this' | 'other' | 'both', reason: string) => {
-        const dropped = keep === 'this' ? other : keep === 'other' ? note : undefined;
+        const resolutionId = `resolution_${uuidv4().replaceAll('-', '')}`;
         return act(() => personasService.resolveMemoryConflict(agentId, note.id, {
           counterpartId: other.id,
           action: keep === 'both' ? 'keep_both' : keep === 'this' ? 'keep_left' : 'keep_right',
           reason,
-        }), dropped ? {
-          message: tp('agentPage.memory.forgottenNote', 1),
-          run: () => personasService.restoreMemory(agentId, dropped.id, dropped.status === 'candidate'),
-        } : undefined);
+          resolutionId,
+        }), {
+          message: t('agentPage.memory.decidedNote'),
+          run: () => personasService.reopenMemoryConflict(agentId, note.id, resolutionId),
+        });
       },
     };
-  }, [act, agentId, importantIds, offerUndo, tp]);
+  }, [act, agentId, importantIds, offerUndo, t, tp]);
 
   return { ...actions, progress: progress ? t('agentPage.memory.progress', { done: progress.done, total: progress.total }) : null };
 }

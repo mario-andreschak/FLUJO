@@ -50,6 +50,7 @@ export default function SuggestionItem({ suggestion, onUse, onReject, onStop, on
     ref === suggestion.behaviorId || slotKey === suggestion.slotKey
   ));
   const checked = evalResults.length > 0 && evalResults.every(({ passed }) => passed) && validation.errorCount === 0;
+  const isOver = status === 'rejected' || status === 'rolled_back';
   const waits = status === 'awaiting_approval' || status === 'approved';
   const sources = [...new Set(evidenceRefs.map(({ kind }) => (
     t(kind in SOURCE ? SOURCE[kind as keyof typeof SOURCE] : 'agentPage.suggestions.fromNotes')
@@ -65,7 +66,7 @@ export default function SuggestionItem({ suggestion, onUse, onReject, onStop, on
       {suggestion.changeSummary ? <Typography color="textSecondary">{suggestion.rationale}</Typography> : null}
       {outcome ? <Results outcome={outcome} /> : null}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, ml: -1.5 }}>
-        {waits ? <QuietButton onClick={onUse}>{t('agentPage.suggestions.use')}</QuietButton> : null}
+        {waits || (isOver && checked) ? <QuietButton onClick={onUse}>{t('agentPage.suggestions.use')}</QuietButton> : null}
         {waits || status === 'validation_failed' ? <QuietButton onClick={onReject}>{t('agentPage.suggestions.reject')}</QuietButton> : null}
         {status === 'activated' ? <QuietButton onClick={onStop}>{t('agentPage.suggestions.stop')}</QuietButton> : null}
         {status === 'activated' && !promotedRoleVersionId ? <QuietButton onClick={onShare}>{t('agentPage.suggestions.share')}</QuietButton> : null}

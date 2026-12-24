@@ -5,22 +5,31 @@ import { Autocomplete, FormLabel, Stack, TextField, Typography } from '@mui/mate
 import { Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
+import { dayInputValue } from '@/frontend/utils/dayInput';
 import { PERSONA_PRIORITIES, type PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
-import { taskStatus } from '../agentStatus';
+import { goalOf, taskStatus } from '../agentStatus';
 import RecordLinks from '../RecordLinks';
 import SavedChoice from '../SavedChoice';
 import SavedField from '../SavedField';
+import { useSaveProblem } from '../useSaveProblem';
 import GoalItem from './GoalItem';
-import { taskDeadlineFromInput, taskDeadlineInputValue } from './taskDeadline';
+import { taskDeadlineFromInput } from './taskDeadline';
+import { tasksThatWaitFor } from './tasksThatWaitFor';
 import { useTaskActions } from './useTaskActions';
 
 function WaitsFor({ item }: { item: PersonaWorkItem }) {
   const { t } = useI18n();
-  const { detail } = useAgentPage();
+  const { id: agentId, detail } = useAgentPage();
   const { save } = useTaskActions();
-  const { value, change, flush, failure } = useSavedValue(item.dependencyIds, (dependencyIds) => save(item.id, { dependencyIds }));
-  const others = detail.workItems.filter(({ id }) => id !== item.id);
+  const saveProblem = useSaveProblem();
+  const { value, change, flush, failure } = useSavedValue(
+    `${agentId}/task/${item.id}/first`,
+    item.dependencyIds,
+    (dependencyIds) => save(item.id, { dependencyIds }),
+  );
+  const waiting = tasksThatWaitFor(item, detail.workItems);
+  const others = detail.workItems.filter(({ id }) => id !== item.id && (value.includes(id) || !waiting.has(id)));
   const inputId = `waits-for-${item.id}`;
   return (
     <div>
@@ -42,7 +51,7 @@ function WaitsFor({ item }: { item: PersonaWorkItem }) {
           <TextField
             {...params}
             error={Boolean(failure)}
-            helperText={failure ? t('agentPage.notSavedYet') : t('agentPage.task.firstHelp')}
+            helperText={saveProblem(failure) ?? t('agentPage.task.firstHelp')}
           />
         )}
       />
@@ -55,19 +64,21 @@ function TaskFields({ item }: { item: PersonaWorkItem }) {
   const { detail } = useAgentPage();
   const { save } = useTaskActions();
   const task = detail.presentation.tasks.find(({ id }) => id === item.id);
-  const status = task ? taskStatus(task) : null;
+  const status = task ? taskStatus(task, goalOf(item, detail)) : null;
   return (
     <Stack spacing={2.5}>
       {status ? <StatusLabel state={status.state} label={t(status.key)} /> : null}
       {task?.resultSummary ? <Typography sx={{ overflowWrap: 'anywhere' }}>{task.resultSummary}</Typography> : null}
       {task?.recordLinks?.length ? <Stack direction="row" sx={{ flexWrap: 'wrap' }}><RecordLinks links={task.recordLinks} /></Stack> : null}
       <SavedField
+        field={`task/${item.id}/title`}
         label={t('agentPage.task.what')}
         stored={item.title}
         problem={(value) => (value.trim() ? undefined : t('agentPage.task.needsName'))}
         save={(value) => save(item.id, { title: value.trim() })}
       />
       <SavedField
+        field={`task/${item.id}/about`}
         label={t('agentPage.task.about')}
         multiline
         minRows={3}
@@ -75,17 +86,20 @@ function TaskFields({ item }: { item: PersonaWorkItem }) {
         save={(value) => save(item.id, { description: value.trim() || null })}
       />
       <SavedField
+        field={`task/${item.id}/next`}
         label={t('agentPage.task.next')}
         stored={item.nextAction ?? ''}
         save={(value) => save(item.id, { nextAction: value.trim() || null })}
       />
       <SavedField
+        field={`task/${item.id}/due`}
         label={t('agentPage.task.deadline')}
         type="date"
-        stored={item.deadline ? taskDeadlineInputValue(item.deadline) : ''}
+        stored={dayInputValue(item.deadline)}
         save={(value) => save(item.id, { deadline: taskDeadlineFromInput(value) })}
       />
       <SavedChoice
+        field={`task/${item.id}/priority`}
         label={t('agentPage.priority')}
         stored={item.priority}
         options={PERSONA_PRIORITIES.map((value) => ({ value, label: t(`personas.priority.${value}`) }))}

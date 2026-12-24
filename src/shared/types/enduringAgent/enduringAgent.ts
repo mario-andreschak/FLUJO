@@ -1033,6 +1033,8 @@ export interface PersonaTaskSummary {
   blockerTitles: string[];
   /** Its last run was stopped or lost, and it waits for a person to say how it goes on. */
   interrupted?: true;
+  /** The person paused it; nothing is wrong with it. */
+  paused?: true;
   completedAt?: number;
   /** Bounded, user-facing result from the Task's latest Activity. */
   resultSummary?: string;
@@ -1120,6 +1122,8 @@ export interface ConflictResolutionAudit {
   authority: 'manual_api';
   reason: string;
   resolvedAt: number;
+  /** What a decision that drops one note takes back: how the dropped one counted, and which of the two were always in mind. */
+  before?: { status: 'candidate' | 'active'; core: string[] };
 }
 
 export const MEMORY_SOURCE_KINDS = [

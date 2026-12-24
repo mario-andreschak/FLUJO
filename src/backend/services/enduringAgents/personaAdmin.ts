@@ -62,7 +62,7 @@ export async function updatePersonaSettings(
       patch.expectedUpdatedAt !== undefined
       && patch.expectedUpdatedAt !== persona.updatedAt
     ) {
-      throw new PersonaDomainConflictError('Persona settings changed since they were inspected.');
+      throw new PersonaDomainConflictError('Persona settings changed since they were inspected.', 'PERSONA_CHANGED');
     }
     if (persona.provisioningState === 'pending') {
       throw new PersonaDomainConflictError('Persona settings cannot change while provisioning is pending.');

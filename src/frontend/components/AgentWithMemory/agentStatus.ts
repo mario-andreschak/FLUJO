@@ -12,13 +12,32 @@ export const isGoalOpen = (item: PersonaWorkItem) => (
   Boolean(item.goal) && item.goal!.state !== 'completed' && item.goal!.state !== 'stopped'
 );
 
-/** Tasks nobody but the person can move on. One that only waits for another task is not among them. */
+export const isTurnedOff = ({ persona }: PersonaDetail) => (
+  persona.lifecycleState === 'disabled' || persona.lifecycleState === 'error'
+);
+
+/** The goal a task belongs to. */
+export const goalOf = (item: PersonaWorkItem | undefined, detail: PersonaDetail) => (
+  item?.parentGoalId ? detail.workItems.find(({ id }) => id === item.parentGoalId) : undefined
+);
+
+const hasEnded = (goal: PersonaWorkItem | undefined) => Boolean(goal?.goal) && !isGoalOpen(goal!);
+
+/** What only the person can say how to go on with; nothing of a goal that has ended. */
+export const interruptedWork = (detail: PersonaDetail): PersonaTaskSummary[] => detail.presentation.tasks.filter((task) => (
+  task.interrupted && !hasEnded(goalOf(detail.workItems.find(({ id }) => id === task.id), detail))
+));
+
+/**
+ * Tasks nobody but the person can move on. One that only waits for another task, or that the person paused, is not
+ * among them.
+ */
 export function tasksThatNeedYou(detail: PersonaDetail): PersonaTaskSummary[] {
   const items = new Map(detail.workItems.map((item) => [item.id, item]));
   return detail.presentation.tasks.filter((task) => {
     const item = items.get(task.id);
     if (item?.goal || item?.parentGoalId) return false;
-    return task.state === 'overdue' || (task.state === 'blocked' && task.blockerTitles.length === 0);
+    return task.state === 'overdue' || (task.state === 'blocked' && !task.paused && task.blockerTitles.length === 0);
   });
 }
 
@@ -36,12 +55,18 @@ export function agentStatus(detail: PersonaDetail): AgentStatus | null {
     case 'disabled': return { state: 'paused', key: 'agentPage.state.off' };
     default:
   }
-  return tasksThatNeedYou(detail).length > 0 || detail.workItems.some((item) => item.goal?.state === 'needs_input')
+  return tasksThatNeedYou(detail).length > 0 || interruptedWork(detail).length > 0 || detail.workItems.some((item) => item.goal?.state === 'needs_input')
     ? { state: 'needs-you', key: 'agentPage.state.needsYou' }
     : null;
 }
 
-export function taskStatus(task: PersonaTaskSummary): AgentStatus | null {
+/** With the goal the task belongs to, when there is one. */
+export function taskStatus(task: PersonaTaskSummary, goal?: PersonaWorkItem): AgentStatus | null {
+  if (task.interrupted && !hasEnded(goal)) return { state: 'needs-you', key: 'agentPage.interrupted' };
+  if (task.paused) return { state: 'paused', key: 'agentPage.state.paused' };
+  if (goal?.goal && goal.goal.state !== 'active' && (task.state === 'ready' || task.state === 'overdue')) {
+    return hasEnded(goal) ? null : { state: 'paused', key: 'agentPage.task.waitsForGoal' };
+  }
   switch (task.state) {
     case 'in_progress': return { state: 'working', key: 'agentPage.state.working' };
     case 'waiting': return { state: 'paused', key: 'agentPage.task.queued' };

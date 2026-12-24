@@ -162,6 +162,10 @@ export const SETUPS = {
     provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
     before: withMia,
   },
+  'personas-task-bring-back.json': {
+    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    before: withMia,
+  },
   'personas-delete-bring-back.json': {
     provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
     before: withMia,

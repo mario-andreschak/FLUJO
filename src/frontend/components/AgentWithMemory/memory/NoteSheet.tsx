@@ -6,9 +6,10 @@ import { Box, Stack, Typography } from '@mui/material';
 import { Field, Fold, LongList, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { PersonasApiError, personasService } from '@/frontend/services/personas';
+import { dayInputValue } from '@/frontend/utils/dayInput';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
-import { dayInputValue, dayTime, earlierVersions, newestVersion, noteSource } from './notes';
+import { dayTime, earlierTexts, newestVersion, noteSource } from './notes';
 
 function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void }) {
   const { t } = useI18n();
@@ -94,8 +95,14 @@ function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void })
 
 function WhereFrom({ note }: { note: MemoryItem }) {
   const { t, formatDate } = useI18n();
-  const { id, detail, act } = useAgentPage();
-  const earlier = earlierVersions(note, new Map(detail.memoryItems.map((item) => [item.id, item])));
+  const { id, detail, act, offerUndo } = useAgentPage();
+  const bringBack = (version: MemoryItem) => act(async () => {
+    const back = await personasService.restoreMemory(id, version.id);
+    if (back.id !== version.id) {
+      offerUndo({ message: t('agentPage.memory.earlierBackNote'), run: () => personasService.restoreMemory(id, note.id) });
+    }
+  });
+  const earlier = earlierTexts(note, new Map(detail.memoryItems.map((item) => [item.id, item])));
   const at = (time: number) => formatDate(time, { dateStyle: 'medium', timeStyle: 'short' });
   return (
     <Stack useFlexGap spacing={1}>
@@ -110,7 +117,7 @@ function WhereFrom({ note }: { note: MemoryItem }) {
                 <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{version.content}</Typography>
                 <Typography variant="body2" color="textSecondary">{at(version.updatedAt)}</Typography>
                 {version.status === 'superseded' || version.status === 'forgotten' ? (
-                  <QuietButton size="small" sx={{ ml: -1.25 }} onClick={() => void act(() => personasService.restoreMemory(id, version.id))}>
+                  <QuietButton size="small" sx={{ ml: -1.25 }} onClick={() => void bringBack(version)}>
                     {t('ui.bringBack')}
                   </QuietButton>
                 ) : null}

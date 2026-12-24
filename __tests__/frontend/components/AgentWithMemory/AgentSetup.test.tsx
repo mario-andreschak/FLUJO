@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useMcpAppsDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
@@ -192,6 +192,40 @@ it('adds, swaps and removes apps, and an app comes back with the tools it had', 
   const removed = (await screen.findByText('“Mail” was removed')).closest('[class*="MuiSnackbar"], li, div')!;
   fireEvent.click(within(removed.parentElement as HTMLElement).getByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(add).toHaveBeenLastCalledWith('ada', { mcpServerName: 'mail', enabledTools: ['read'], toolParameterPresets: undefined }));
+});
+
+it('keeps a refused suggestion usable, and the refusal can be undone', async () => {
+  const suggestion = {
+    id: 's1', behaviorId: 'write', slotKey: 'write', rationale: 'Shorter letters', evidenceRefs: [], validation: { errorCount: 0, issues: [] },
+    evalResults: [{ passed: true }], status: 'awaiting_approval', updatedAt: 1,
+  } as unknown as BehaviorProposalWithOutcome;
+  serveSetup();
+  jest.mocked(personasService.improvements).mockResolvedValue([suggestion]);
+  jest.spyOn(personasService, 'rejectImprovement').mockImplementation(async () => {
+    jest.mocked(personasService.improvements).mockResolvedValue([{ ...suggestion, status: 'rejected' }]);
+    return suggestion;
+  });
+  const reopen = jest.spyOn(personasService, 'reopenImprovement').mockResolvedValue(suggestion);
+  const use = jest.spyOn(personasService, 'applyImprovement').mockResolvedValue(suggestion);
+  await openAgent('?area=improvements');
+  fireEvent.click(await screen.findByRole('button', { name: 'No, thanks' }));
+  await undo();
+  await waitFor(() => expect(reopen).toHaveBeenCalledWith('ada', 's1'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Use it' }));
+  await waitFor(() => expect(use).toHaveBeenCalledWith('ada', 's1'));
+});
+
+it('has an address for what is open, so Back closes it, and says why there is no more room for abilities', async () => {
+  const many = composition();
+  serveSetup({}, { ...many, behaviors: Array.from({ length: 64 }, () => many.behaviors[0]) });
+  await openAgent('?area=setup');
+  fireEvent.click(await screen.findByRole('button', { name: /^Check numbers/ }));
+  await screen.findByRole('dialog', { name: 'Check numbers' });
+  expect(window.location.search).toContain('section=check');
+  act(() => window.history.pushState(null, '', '/personas/ada?area=setup'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(screen.queryByRole('button', { name: 'Add ability' })).not.toBeInTheDocument();
+  expect(screen.getByText('An agent can have 64 abilities. Remove one to add another.')).toBeInTheDocument();
 });
 
 it('uses a suggestion, goes back again, and puts one into the template', async () => {

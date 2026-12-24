@@ -18,12 +18,12 @@ import { useComposition, type Target } from './useComposition';
 
 const MOST_ABILITIES = 64;
 
-export default function HowItWorks({ onShown }: { onShown: (shown: boolean) => void }) {
+export default function HowItWorks({ opened, onShown }: { opened?: string; onShown: (shown: boolean) => void }) {
   const { t } = useI18n();
-  const { id, detail } = useAgentPage();
+  const { id, detail, hrefTo } = useAgentPage();
   const { parts, failed, load, ...changes } = useComposition();
   const [picking, setPicking] = useState<Target | null>(null);
-  const [opened, setOpened] = useState<string | null>(null);
+  const open = (part: string) => window.history.pushState(null, '', hrefTo({ tab: 'setup', section: part }));
   const loaded = parts !== null || failed;
   useEffect(() => onShown(loaded), [loaded, onShown]);
 
@@ -84,7 +84,7 @@ export default function HowItWorks({ onShown }: { onShown: (shown: boolean) => v
     );
     return (
       <ItemRow
-        onSelect={() => setOpened(card.ref)}
+        onSelect={() => open(card.ref)}
         primary={name}
         secondary={secondary(card, card.slotKey === 'maintain_memory')}
         trailing={(
@@ -120,7 +120,7 @@ export default function HowItWorks({ onShown }: { onShown: (shown: boolean) => v
           </Alert>
         ))}
         <ItemRow
-          {...(core ? { onSelect: () => setOpened('steps') } : {})}
+          {...(core ? { onSelect: () => open('steps') } : {})}
           primary={t('agentPage.setup.steps')}
           secondary={core ? secondary(core) : t('agentPage.setup.agentMissing')}
           trailing={(
@@ -140,7 +140,7 @@ export default function HowItWorks({ onShown }: { onShown: (shown: boolean) => v
         anchor="abilities"
         action={composition.behaviors.length < MOST_ABILITIES
           ? <QuietButton onClick={() => setPicking({ kind: 'new' })}>{t('agentPage.setup.addAbility')}</QuietButton>
-          : undefined}
+          : <Typography variant="body2" color="textSecondary">{t('agentPage.setup.mostAbilities', { count: MOST_ABILITIES })}</Typography>}
       >
         {abilities.length > 0
           ? <LongList items={abilities} itemKey={({ ref }) => ref}>{abilityRow}</LongList>
@@ -154,7 +154,7 @@ export default function HowItWorks({ onShown }: { onShown: (shown: boolean) => v
         onUse={(target, flow) => { setPicking(null); void changes.use(target, flow.id, composition); }}
         onCopy={(target, flow) => { setPicking(null); void changes.useOwnCopy(target, flow.id, composition); }}
       />
-      <AbilitySheet shown={shown} changes={changes} onClose={() => setOpened(null)} />
+      <AbilitySheet shown={shown} changes={changes} onClose={() => window.history.replaceState(null, '', hrefTo({ tab: 'setup' }))} />
     </>
   );
 }

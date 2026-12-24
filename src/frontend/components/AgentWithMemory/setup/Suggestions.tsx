@@ -55,8 +55,20 @@ export default function Suggestions() {
                   await load();
                 },
               })}
-              onReject={() => void decide(() => personasService.rejectImprovement(id, suggestion.id))}
-              onStop={() => void decide(() => personasService.undoImprovement(id, suggestion.id))}
+              onReject={() => void decide(() => personasService.rejectImprovement(id, suggestion.id), {
+                message: t('agentPage.suggestions.refusedNote'),
+                run: async () => {
+                  await personasService.reopenImprovement(id, suggestion.id);
+                  await load();
+                },
+              })}
+              onStop={() => void decide(() => personasService.undoImprovement(id, suggestion.id), {
+                message: t('agentPage.suggestions.stoppedNote'),
+                run: async () => {
+                  await personasService.applyImprovement(id, suggestion.id);
+                  await load();
+                },
+              })}
               onShare={() => setSharing(suggestion)}
             />
           )}

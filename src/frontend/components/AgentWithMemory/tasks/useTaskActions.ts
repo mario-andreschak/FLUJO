@@ -28,13 +28,13 @@ export function useTaskActions() {
       control,
       save,
       openHref: (taskId: string) => hrefTo({ tab: 'tasks', section: taskId }),
-      start: (task: PersonaTaskSummary) => act(async () => {
+      start: (task: Named) => act(async () => {
         const { updatedAt } = await personasService.getWorkItem(agentId, task.id);
         return personasService.assignWorkItem(agentId, task.id, { expectedUpdatedAt: updatedAt, idempotencyKey: uuidv4() });
       }),
-      complete: (task: Named) => act(() => personasService.updateWorkItem(agentId, task.id, { status: 'completed' }), {
+      complete: (task: Named & Pick<PersonaTaskSummary, 'paused'>) => act(() => personasService.updateWorkItem(agentId, task.id, { status: 'completed' }), {
         message: t('agentPage.task.doneNote', { title: task.title }),
-        run: () => personasService.updateWorkItem(agentId, task.id, { status: 'open' }),
+        run: () => personasService.updateWorkItem(agentId, task.id, { status: task.paused ? 'blocked' : 'open' }),
       }),
       remove: (task: Named) => act(async () => {
         const entry = await personasService.deleteWorkItem(agentId, task.id);

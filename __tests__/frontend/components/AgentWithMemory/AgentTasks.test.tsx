@@ -64,8 +64,8 @@ it('saves the fields of a task by themselves and says at the field when that did
   const update = jest.spyOn(personasService, 'updateWorkItem').mockResolvedValue(undefined as never);
   await openAgent('?area=tasks&section=one');
   const sheet = await screen.findByRole('dialog', { name: 'Task one' });
-  fireEvent.change(within(sheet).getByLabelText('Done until'), { target: { value: '2030-07-19' } });
-  fireEvent.blur(within(sheet).getByLabelText('Done until'));
+  fireEvent.change(within(sheet).getByLabelText('Due'), { target: { value: '2030-07-19' } });
+  fireEvent.blur(within(sheet).getByLabelText('Due'));
   await waitFor(() => expect(update).toHaveBeenCalledWith('ada', 'one', { deadline: new Date('2030-07-19T23:59:59').getTime() }));
 
   update.mockRejectedValue(new PersonasApiError(400, 'no'));
@@ -74,8 +74,137 @@ it('saves the fields of a task by themselves and says at the field when that did
   expect(within(sheet).getByText('A task needs a name.')).toBeInTheDocument();
   fireEvent.change(name, { target: { value: 'Call Ms Berg' } });
   fireEvent.blur(name);
-  expect(await within(sheet).findByText('Not saved yet. FLUJO tries again by itself.')).toBeInTheDocument();
+  expect(await within(sheet).findByText('This cannot be saved: no')).toBeInTheDocument();
   expect(name).toHaveValue('Call Ms Berg');
+  update.mockResolvedValue(undefined as never);
+  fireEvent.blur(name);
+  await waitFor(() => expect(within(sheet).queryByText('This cannot be saved: no')).not.toBeInTheDocument());
+});
+
+it('keeps a text FLUJO did not store while another part of the page is open', async () => {
+  serve({ tasks: [task({ id: 'one' })] });
+  const update = jest.spyOn(personasService, 'updateWorkItem').mockRejectedValue(new TypeError('offline'));
+  await openAgent('?area=tasks&section=one');
+  const next = () => screen.findByRole('textbox', { name: 'Next step' });
+  fireEvent.change(await next(), { target: { value: 'Call her' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(await screen.findByText('Not everything is saved yet')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('tab', { name: 'Memory', hidden: true }));
+  await screen.findByText('It remembers nothing yet');
+
+  update.mockResolvedValue(undefined as never);
+  act(() => window.history.pushState(null, '', '/personas/ada?area=tasks&section=one'));
+  expect(await next()).toHaveValue('Call her');
+  fireEvent.blur(await next());
+  await waitFor(() => expect(screen.queryByText('Not everything is saved yet')).not.toBeInTheDocument());
+  expect(update).toHaveBeenLastCalledWith('ada', 'one', { nextAction: 'Call her' });
+});
+
+it('does not offer tasks to wait for that already wait for this one', async () => {
+  const items = [workItem({ id: 'one' }), workItem({ id: 'two', dependencyIds: ['one'] }), workItem({ id: 'three', dependencyIds: ['two'] }), workItem({ id: 'free' })];
+  serve({ tasks: items.map(({ id }) => task({ id })), detail: { workItems: items } });
+  await openAgent('?area=tasks&section=one');
+  const field = within(await screen.findByRole('dialog', { name: 'Task one' })).getByRole('combobox', { name: 'These tasks come first' });
+  fireEvent.mouseDown(field);
+  expect((await screen.findAllByRole('option')).map(({ textContent }) => textContent)).toEqual(['Task free']);
+});
+
+it('shows a task the person paused as paused, beside one that does not get any further', async () => {
+  serve({ tasks: [task({ id: 'paused', state: 'blocked', paused: true }), task({ id: 'stuck', state: 'blocked' })] });
+  const update = jest.spyOn(personasService, 'updateWorkItem').mockResolvedValue(undefined as never);
+  const view = await openAgent('?area=tasks');
+  const rows = within(await screen.findByRole('region', { name: 'Tasks' })).getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent(/^Task paused\S*PausedGo on$/);
+  expect(within(rows[0]).getByRole('button', { name: 'Go on' })).toBeInTheDocument();
+  expect(rows[1]).toHaveTextContent('Needs you');
+  await more('Task paused', 'Mark as done');
+  await undo();
+  await waitFor(() => expect(update).toHaveBeenLastCalledWith('ada', 'paused', { status: 'blocked' }));
+  view.unmount();
+
+  await openAgent();
+  const needs = screen.getByRole('region', { name: 'Needs you' });
+  expect(needs).toHaveTextContent('Task stuck');
+  expect(needs).not.toHaveTextContent('Task paused');
+});
+
+it('lists the deleted tasks of this agent and restores one', async () => {
+  serve();
+  const list = jest.mocked(trashService.list).mockResolvedValue([trashEntry({ id: 'trash-task', kind: 'persona-task', label: 'Call Ms Berg' })]);
+  const restore = jest.spyOn(trashService, 'restore').mockResolvedValue(undefined);
+  await openAgent('?area=tasks');
+  fireEvent.click(await screen.findByRole('button', { name: 'More options' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Recently deleted' }));
+  expect(await screen.findByText('Call Ms Berg')).toBeInTheDocument();
+  expect(list).toHaveBeenLastCalledWith('persona-task', 'ada');
+  fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
+  await waitFor(() => expect(restore).toHaveBeenCalledWith('trash-task'));
+});
+
+it('asks the person how interrupted work goes on, for a task and for a goal with its tasks', async () => {
+  const items = [workItem({ id: 'mail' }), goal('g'), workItem({ id: 'child', parentGoalId: 'g' }), goal('over', 'stopped'), workItem({ id: 'late', parentGoalId: 'over' })];
+  serve({
+    tasks: [
+      task({ id: 'mail', state: 'blocked', interrupted: true }), task({ id: 'g', title: 'Goal g', state: 'in_progress', interrupted: true }),
+      task({ id: 'child', state: 'blocked', interrupted: true }), task({ id: 'late', state: 'blocked', interrupted: true }),
+    ],
+    detail: { workItems: items },
+  });
+  const control = jest.spyOn(personasService, 'controlWorkItem').mockResolvedValue(undefined as never);
+  await openAgent('?area=tasks');
+  const rows = within(await screen.findByRole('region', { name: 'Tasks' })).getAllByRole('listitem');
+  expect(rows[0]).toHaveTextContent('This work was interrupted.');
+  fireEvent.click(within(rows[0]).getByRole('button', { name: 'Start again' }));
+  await waitFor(() => expect(control).toHaveBeenCalledWith('ada', 'mail', 'restart'));
+  const late = rows.find((row) => row.textContent?.includes('Task late'))!;
+  expect(within(late).queryByRole('button', { name: /Go on|Start/ })).not.toBeInTheDocument();
+
+  const goals = screen.getByRole('region', { name: 'Goals' });
+  expect(goals).toHaveTextContent('Task child');
+  const [own, child] = within(goals).getAllByRole('button', { name: 'Go on' });
+  fireEvent.click(own);
+  await waitFor(() => expect(control).toHaveBeenCalledWith('ada', 'g', 'retry'));
+  fireEvent.click(child);
+  await waitFor(() => expect(control).toHaveBeenCalledWith('ada', 'child', 'retry'));
+});
+
+it('says that a task of a paused goal goes on with the goal', async () => {
+  serve({ tasks: [task({ id: 'child' })], detail: { workItems: [goal('g', 'paused'), workItem({ id: 'child', parentGoalId: 'g' })] } });
+  await openAgent('?area=tasks');
+  const row = within(await screen.findByRole('region', { name: 'Tasks' })).getByRole('listitem');
+  expect(row).toHaveTextContent('Goes on when you continue the goal');
+  expect(within(row).queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
+});
+
+it('turns the agent on when it is given work, and leaves the form usable when that fails', async () => {
+  serve({ persona: { lifecycleState: 'disabled' } });
+  const turnOn = jest.spyOn(personasService, 'update').mockResolvedValue(undefined as never);
+  const create = jest.spyOn(personasService, 'createWorkItem').mockRejectedValueOnce(new PersonasApiError(500, 'disk')).mockResolvedValue(goal('g'));
+  jest.spyOn(personasService, 'getWorkItem').mockRejectedValue(new PersonasApiError(404, 'gone'));
+  const sheet = await fillGoal(true);
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Turn on and start' }));
+  expect(await within(sheet).findByRole('alert')).toHaveTextContent('That did not work. Your text is still here.');
+  expect(turnOn).toHaveBeenCalledWith('ada', { lifecycleState: 'idle' });
+  expect(within(sheet).getByRole('textbox', { name: /What should it do/ })).toBeEnabled();
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+});
+
+it('says that the agent is turned off, and turns it on and starts the task', async () => {
+  serve({ persona: { lifecycleState: 'disabled' }, tasks: [task({ id: 'one' })] });
+  jest.spyOn(personasService, 'getWorkItem').mockResolvedValue(workItem({ id: 'one' }));
+  const assign = jest.spyOn(personasService, 'assignWorkItem')
+    .mockRejectedValueOnce(new PersonasApiError(409, 'off', 'PERSONA_RUNTIME_UNAVAILABLE')).mockResolvedValue(undefined as never);
+  const turnOn = jest.spyOn(personasService, 'update').mockResolvedValue(undefined as never);
+  await openAgent('?area=tasks');
+  fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('This agent is turned off.');
+  fireEvent.click(within(alert).getByRole('button', { name: 'Turn on and try again' }));
+  await waitFor(() => expect(assign).toHaveBeenCalledTimes(2));
+  expect(turnOn).toHaveBeenCalledWith('ada', { lifecycleState: 'idle' });
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
 });
 
 it('makes a new task from its name and opens it', async () => {
@@ -138,7 +267,7 @@ it('shows a goal with its work and changes its limits in place', async () => {
   const control = jest.spyOn(personasService, 'controlWorkItem').mockResolvedValue(undefined as never);
   await openAgent('?area=tasks');
   const goals = await screen.findByRole('region', { name: 'Goals' });
-  expect(goals).toHaveTextContent('2 times worked on · 1 of at most 48 today');
+  expect(goals).toHaveTextContent('Worked on it 2 times · 1 of at most 48 today');
   fireEvent.click(within(goals).getByRole('button', { name: 'Pause' }));
   await waitFor(() => expect(control).toHaveBeenCalledWith('ada', 'mails', 'pause'));
 

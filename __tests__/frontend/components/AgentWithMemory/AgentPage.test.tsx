@@ -143,6 +143,26 @@ it('shows on the overview what needs the person, the goals, the work and what it
   expect(await screen.findByText('Remembers things and looks them up')).toBeInTheDocument();
 });
 
+it.each(['chat', 'task'])('shows that a %s waits for an answer, and the way there', async (kind) => {
+  const current = {
+    key: 'now', kind: 'assignment', origin: 'assignment', outcome: 'waiting', occurredAt: 1, summary: 'Task runs',
+    recordLinks: [{ kind: 'conversation', id: 'c1' }], advanced: { activityKind: 'assignment', sourceKind: 'user', status: 'waiting' },
+    ...(kind === 'chat' ? { summaryKind: 'interactive_chat' } : {}),
+  } as unknown as PersonaHistoryEntry;
+  serve({ tasks: [task({ id: 'runs', state: 'in_progress' })], presentation: { current } });
+  await openAgent();
+  const title = kind === 'chat' ? 'Chat' : 'Task runs';
+  const needs = screen.getByRole('region', { name: 'Needs you' });
+  expect(needs).toHaveTextContent(title);
+  expect(within(needs).getByText('Waits for your answer')).toBeInTheDocument();
+  expect(within(needs).getByRole('link', { name: 'Open chat' })).toHaveAttribute('href', expect.stringContaining('c1'));
+  const now = screen.getByRole('region', { name: 'Now' });
+  expect(now).toHaveTextContent(title);
+  expect(within(now).getByText('Needs you')).toBeInTheDocument();
+  expect(now).not.toHaveTextContent('Working');
+  expect(within(now).getByRole('link', { name: 'Open chat' })).toBeInTheDocument();
+});
+
 it('gets a stuck agent going again', async () => {
   const detail = agentDetail();
   serve({
@@ -169,8 +189,12 @@ it('says at the top what failed and does it again on request', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('That did not work.');
-  fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
-  await waitFor(() => expect(control).toHaveBeenCalledTimes(2));
+  fireEvent.click(within(alert).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  control.mockRejectedValueOnce(new PersonasApiError(400, 'The words of the server'));
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  fireEvent.click(within(await screen.findByRole('alert')).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(control).toHaveBeenCalledTimes(3));
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
 });
 

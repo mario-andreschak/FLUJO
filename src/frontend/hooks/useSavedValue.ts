@@ -1,16 +1,8 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { useDebouncedCallback, useTimeout } from './timing';
+import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
+import { unsavedValues, type UnsavedValue } from '@/frontend/services/personas/unsavedValues';
 import { useLatest } from './useLatest';
-
-const TYPING_PAUSE_MS = 600;
-const TRY_AGAIN_MS = 5_000;
-
-const mayWorkLater = (cause: unknown) => {
-  const status = cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined;
-  return typeof status !== 'number' || status >= 500 || status === 408 || status === 429;
-};
 
 export interface SavedValue<T> {
   value: T;
@@ -21,42 +13,26 @@ export interface SavedValue<T> {
   failure: unknown;
 }
 
+const nothing = () => undefined;
+
 /**
  * A value that saves itself: shown at once, stored after a pause in typing, on leaving the field and on leaving
- * the page. Later values wait for earlier ones, so the newest is stored last.
+ * the page. Until that has worked it is kept under its key, also while the field is not on the page.
  */
 export function useSavedValue<T>(
+  key: string,
   stored: T,
   save: (value: T) => Promise<unknown>,
   ready: (value: T) => boolean = () => true,
 ): SavedValue<T> {
-  const [draft, setDraft] = useState<{ value: T } | null>(null);
-  const [failure, setFailure] = useState<{ cause: unknown } | null>(null);
+  const draft = useSyncExternalStore(unsavedValues.watch, () => unsavedValues.get(key), nothing) as UnsavedValue<T> | undefined;
   const latest = useLatest({ save, ready });
-  const earlier = useRef<Promise<unknown>>(Promise.resolve());
-
-  const store = useCallback((next: { value: T }) => {
-    if (!latest.current.ready(next.value)) return;
-    earlier.current = earlier.current
-      .then(() => latest.current.save(next.value))
-      .then(() => {
-        setFailure(null);
-        setDraft((current) => (current === next ? null : current));
-      }, (cause) => setFailure({ cause }));
-  }, [latest]);
-  const later = useDebouncedCallback(store, TYPING_PAUSE_MS);
-
-  useLayoutEffect(() => later.flush, [later]);
-  useTimeout(() => {
-    if (draft) store(draft);
-  }, draft && failure && mayWorkLater(failure.cause) ? TRY_AGAIN_MS : null, failure);
-
-  const change = useCallback((value: T) => {
-    const next = { value };
-    setDraft(next);
-    setFailure(null);
-    later(next);
-  }, [later]);
-
-  return { value: draft ? draft.value : stored, change, flush: later.flush, failure: failure?.cause ?? null };
+  const way = useMemo(() => ({
+    save: (value: T) => latest.current.save(value),
+    ready: (value: T) => latest.current.ready(value),
+  }), [latest]);
+  useLayoutEffect(() => unsavedValues.show(key, way), [key, way]);
+  const change = useCallback((value: T) => unsavedValues.change(key, value, way), [key, way]);
+  const flush = useCallback(() => unsavedValues.flush(key), [key]);
+  return { value: draft ? draft.value : stored, change, flush, failure: draft?.failure ?? null };
 }

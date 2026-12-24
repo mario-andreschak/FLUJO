@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 347.
+Route files: 349.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -329,14 +329,14 @@ Route files: 347.
 | `/v1/personas/{personaId}/improvements` | GET | [source](../../src/app/v1/personas/[personaId]/improvements/route.ts) |
 | `/v1/personas/{personaId}/improvements/{proposalId}/apply` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/apply/route.ts) |
 | `/v1/personas/{personaId}/improvements/{proposalId}/promote` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/promote/route.ts) |
-| `/v1/personas/{personaId}/improvements/{proposalId}/reject` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/reject/route.ts) |
+| `/v1/personas/{personaId}/improvements/{proposalId}/reject` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/reject/route.ts) |
 | `/v1/personas/{personaId}/improvements/{proposalId}/undo` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/undo/route.ts) |
 | `/v1/personas/{personaId}/memories` | GET, POST | [source](../../src/app/v1/personas/[personaId]/memories/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}` | DELETE, GET | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}/activate` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/activate/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}/correct` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/correct/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}/pin` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/pin/route.ts) |
-| `/v1/personas/{personaId}/memories/{memoryId}/resolve-conflict` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route.ts) |
+| `/v1/personas/{personaId}/memories/{memoryId}/resolve-conflict` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}/restore` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/restore/route.ts) |
 | `/v1/personas/{personaId}/runtime-recovery` | POST | [source](../../src/app/v1/personas/[personaId]/runtime-recovery/route.ts) |
 | `/v1/personas/{personaId}/storage-stats` | GET | [source](../../src/app/v1/personas/[personaId]/storage-stats/route.ts) |

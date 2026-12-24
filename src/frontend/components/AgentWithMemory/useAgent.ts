@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useInterval } from '@/frontend/hooks/timing';
 import { invalidatePersonaSummaryCache } from '@/frontend/components/Personas/personaQueries';
 import { PersonasApiError, personasService, type PersonaDetail } from '@/frontend/services/personas';
+import { warnBeforeLeaving } from '@/frontend/services/personas/unsavedValues';
 import { whenFree } from '@/frontend/services/personas/whenFree';
 import { trashService } from '@/frontend/services/trash';
 import type { TrashEntry } from '@/shared/types/trash';
@@ -79,6 +80,7 @@ export function useAgent(agentId: string): LoadedAgent {
     let waits = false;
     setSaves((current) => ({ ...current, open: current.open + 1 }));
     let done = false;
+    const allowLeaving = warnBeforeLeaving();
     try {
       const result = await whenFree(action, () => {
         if (waits) return;
@@ -88,6 +90,7 @@ export function useAgent(agentId: string): LoadedAgent {
       done = true;
       return result;
     } finally {
+      allowLeaving();
       invalidatePersonaSummaryCache();
       await reload();
       setSaves((current) => ({
@@ -97,13 +100,6 @@ export function useAgent(agentId: string): LoadedAgent {
       }));
     }
   }, [reload]);
-
-  useEffect(() => {
-    if (saves.open === 0) return undefined;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [saves.open]);
 
   const saveState = saves.waiting > 0 ? 'waiting' : saves.open > 0 ? 'saving' : saves.done ? 'saved' : 'none';
   return { load, reload, change, saveState };

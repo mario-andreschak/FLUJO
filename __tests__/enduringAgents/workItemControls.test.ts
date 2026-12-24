@@ -28,7 +28,9 @@ import {
   updatePersonaWorkItem,
 } from '@/backend/services/enduringAgents/workItems';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
-import { getPersonaWorkItem } from '@/backend/services/enduringAgents/store';
+import { listTrash } from '@/backend/services/trash';
+import { projectPersonaPresentation } from '@/backend/services/enduringAgents/personaPresentation';
+import { listPersonaBundle, getPersonaWorkItem } from '@/backend/services/enduringAgents/store';
 import type { PersonaActivity, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
@@ -238,6 +240,44 @@ describe('Persona Task work controls', () => {
     });
   });
 
+  it('keeps apart what a person paused and what does not get any further', async () => {
+    await inFreshWorkspace(async () => {
+      const { personaId, task } = await createTask('paused');
+      const stuck = await createPersonaWorkItem({ personaId, title: 'Needs a word' });
+      await synchronizeAssignedWorkItemFromActivity(terminalAssignment(personaId, stuck.id, 'error'));
+      listPersonaFlowDispatchesMock.mockResolvedValueOnce([activeDispatch(personaId, task.id)]);
+      await controlPersonaWorkItem(personaId, task.id, 'pause');
+
+      const summary = async () => new Map(projectPersonaPresentation((await listPersonaBundle(personaId))!).tasks.map(({ id, state, paused }) => [id, { state, paused }]));
+      expect(await summary()).toEqual(new Map([
+        [task.id, { state: 'blocked', paused: true }],
+        [stuck.id, { state: 'blocked', paused: undefined }],
+      ]));
+
+      await controlPersonaWorkItem(personaId, task.id, 'retry');
+      expect((await summary()).get(task.id)?.paused).toBeUndefined();
+      await updatePersonaWorkItem(personaId, task.id, { status: 'blocked' });
+      expect((await summary()).get(task.id)?.paused).toBe(true);
+    });
+  });
+
+  it('lets a person mark a task as done while another one it waits for is open', async () => {
+    await inFreshWorkspace(async () => {
+      const { personaId, task: blocker } = await createTask('open');
+      const dependent = await createPersonaWorkItem({ personaId, title: 'Done by hand', dependencyIds: [blocker.id] });
+      expect(await updatePersonaWorkItem(personaId, dependent.id, { status: 'completed' })).toMatchObject({ status: 'completed' });
+    });
+  });
+
+  it('says it when two tasks would wait for each other', async () => {
+    await inFreshWorkspace(async () => {
+      const { personaId, task } = await createTask('circle');
+      const next = await createPersonaWorkItem({ personaId, title: 'After it', dependencyIds: [task.id] });
+      await expect(updatePersonaWorkItem(personaId, task.id, { dependencyIds: [next.id] }))
+        .rejects.toMatchObject({ code: 'PERSONA_WORK_ITEM_CIRCLE' });
+    });
+  });
+
   it('does not restart blocked work while one of its blockers is unfinished', async () => {
     await inFreshWorkspace(async () => {
       const { personaId, task: blocker } = await createTask('blocker');
@@ -322,6 +362,7 @@ describe('Persona Task work controls', () => {
       });
 
       const entry = await deletePersonaWorkItem(personaId, task.id);
+      expect(await listTrash({ kind: 'persona-task', parentId: personaId })).toEqual([entry]);
       expect(cancelPersonaFlowDispatchByIdMock).toHaveBeenCalledTimes(1);
       expect(await getPersonaWorkItem(personaId, task.id)).toBeNull();
       expect(await getPersonaWorkItem(personaId, next.id)).toMatchObject({ dependencyIds: [] });

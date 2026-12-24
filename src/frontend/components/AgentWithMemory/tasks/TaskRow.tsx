@@ -5,8 +5,9 @@ import { ItemRow, MoreMenu, QuietButton, StatusLabel, type MoreMenuItem } from '
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PersonaTaskSummary } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
-import { taskStatus } from '../agentStatus';
+import { goalOf, taskStatus } from '../agentStatus';
 import RecordLinks from '../RecordLinks';
+import InterruptedActions from './InterruptedActions';
 import { useTaskActions } from './useTaskActions';
 
 export function useTaskDetail() {
@@ -15,8 +16,9 @@ export function useTaskDetail() {
   return (task: PersonaTaskSummary): string => {
     const item = detail.workItems.find(({ id }) => id === task.id);
     const others = formatList(task.blockerTitles);
-    const goal = item?.parentGoalId ? detail.workItems.find(({ id }) => id === item.parentGoalId) : undefined;
+    const goal = goalOf(item, detail);
     return [
+      task.interrupted ? t('agentPage.interruptedHelp') : '',
       others && task.state !== 'blocked' ? t('agentPage.task.waitsFor', { tasks: others }) : others,
       task.priority === 'normal' ? '' : t('agentPage.task.priority', { priority: t(`personas.priority.${task.priority}`) }),
       task.deadline ? t('agentPage.task.due', { date: formatDate(task.deadline, { dateStyle: 'medium' }) }) : '',
@@ -31,7 +33,10 @@ export default function TaskRow({ task }: { task: PersonaTaskSummary }) {
   const { detail } = useAgentPage();
   const { control, start, complete, remove, openHref } = useTaskActions();
   const describe = useTaskDetail();
-  const status = taskStatus(task);
+  const goal = goalOf(detail.workItems.find(({ id }) => id === task.id), detail);
+  const goalState = goal?.goal?.state;
+  const goalEnded = goalState === 'completed' || goalState === 'stopped';
+  const status = taskStatus(task, goal);
   const about = describe(task);
   const queued = detail.presentation.tasks.filter(({ state, priority }) => state === 'waiting' && priority === task.priority);
   const place = queued.findIndex(({ id }) => id === task.id);
@@ -40,6 +45,7 @@ export default function TaskRow({ task }: { task: PersonaTaskSummary }) {
   const item = (key: string, label: string, run: () => Promise<unknown>): MoreMenuItem => ({ key, label, onSelect: () => void run() });
 
   const main = active ? { label: t('agentPage.pause'), run: () => control(task, 'pause') }
+    : goalEnded || task.interrupted || ((task.state === 'ready' || task.state === 'overdue') && goalState && goalState !== 'active') ? null
     : task.state === 'ready' || task.state === 'overdue' ? { label: t('agentPage.task.start'), run: () => start(task) }
       : task.state === 'cancelled' || (task.state === 'blocked' && task.blockerTitles.length === 0)
         ? { label: t('agentPage.goOn'), run: () => control(task, 'retry') }
@@ -65,6 +71,7 @@ export default function TaskRow({ task }: { task: PersonaTaskSummary }) {
       trailing={(
         <>
           {ended ? <RecordLinks links={task.recordLinks} /> : null}
+          {task.interrupted && !goalEnded ? <InterruptedActions task={task} /> : null}
           {main ? <QuietButton size="small" onClick={() => void main.run()}>{main.label}</QuietButton> : null}
           <MoreMenu label={t('agentPage.more', { name: task.title })} items={menu} />
         </>

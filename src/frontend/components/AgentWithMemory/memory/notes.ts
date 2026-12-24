@@ -1,4 +1,6 @@
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { dayInputValue } from '@/frontend/utils/dayInput';
+import { wordSearch } from '@/frontend/utils/wordSearch';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 
 const DAY_MS = 86_400_000;
@@ -29,11 +31,8 @@ export function noteGroups(notes: readonly MemoryItem[], importantIds: readonly 
 }
 
 export function searchNotes(notes: readonly MemoryItem[], query: string): MemoryItem[] {
-  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  return notes.filter(({ content }) => {
-    const text = content.toLocaleLowerCase();
-    return words.every((word) => text.includes(word));
-  });
+  const matches = wordSearch(query);
+  return notes.filter(({ content }) => matches(content));
 }
 
 const isInUse = ({ status }: MemoryItem) => status === 'candidate' || status === 'active';
@@ -58,6 +57,17 @@ export function earlierVersions(note: MemoryItem, notes: ReadonlyMap<string, Mem
   return [...found.values()];
 }
 
+/** What the note said before, each text once and the latest first. */
+export function earlierTexts(note: MemoryItem, notes: ReadonlyMap<string, MemoryItem>): MemoryItem[] {
+  const said = new Set([note.content.trim()]);
+  return earlierVersions(note, notes).filter(({ content }) => {
+    const text = content.trim();
+    const isNew = !said.has(text);
+    said.add(text);
+    return isNew;
+  });
+}
+
 /** The note itself, or the one that took its place in the meantime. */
 export function newestVersion(noteId: string, notes: readonly MemoryItem[]): MemoryItem | undefined {
   const byId = new Map(notes.map((note) => [note.id, note]));
@@ -80,16 +90,6 @@ export function daysLeft({ status, expiresAt }: MemoryItem, now: number): number
 export const mayBeImportant = ({ status, trust }: MemoryItem) => (
   status === 'active' && (trust === 'explicit_user' || trust === 'verified_tool')
 );
-
-export function dayInputValue(timestamp: number | undefined): string {
-  if (timestamp === undefined) return '';
-  const date = new Date(timestamp);
-  return [
-    String(date.getFullYear()).padStart(4, '0'),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-');
-}
 
 /** The start or the end of a chosen day; the exact time stays when the day was not changed. */
 export function dayTime(value: string, edge: 'start' | 'end', before?: number): number | undefined {

@@ -5,40 +5,38 @@ import { v4 as uuidv4 } from 'uuid';
 import { MenuItem, Stack, Switch, Typography } from '@mui/material';
 import { Field, Fold, MainButton, SettingRow, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { personasService } from '@/frontend/services/personas';
+import { PersonasApiError, personasService } from '@/frontend/services/personas';
 import {
   PERSONA_PRIORITIES,
   type CreatePersonaWorkItemInput,
   type PersonaPriority,
-  type PersonaWorkItem,
 } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
-import { dailyLimitProblem, pauseProblem, sessionLimitProblem } from './goalLimits';
+import { isTurnedOff } from '../agentStatus';
+import { dailyLimitProblem, pauseFromInput, pauseProblem, sessionLimitProblem } from './goalLimits';
+import { useTaskActions } from './useTaskActions';
 
 const EMPTY = {
   title: '', context: '', priority: 'normal' as PersonaPriority, ongoing: true,
-  criteria: '', pause: '900', perDay: '48', atMost: '',
+  criteria: '', pause: '15', perDay: '48', atMost: '',
 };
 
-/** What was sent, under an id of its own: a lost answer is asked for again instead of giving the goal twice. */
-interface Attempt {
-  input: Omit<CreatePersonaWorkItemInput, 'personaId'> & { id: string };
-  startKey: string;
-  created?: PersonaWorkItem;
-}
+type Request = Omit<CreatePersonaWorkItemInput, 'personaId'> & { id: string };
 
-const wasRefused = (cause: unknown) => {
-  const status = cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined;
-  return typeof status === 'number' && [400, 401, 403, 404, 422].includes(status);
-};
+const answered = (cause: unknown, from: number, to: number) => (
+  cause instanceof PersonasApiError && cause.status >= from && cause.status <= to
+);
 
 function GoalForm({ onDone }: { onDone: () => void }) {
   const { t } = useI18n();
-  const { id: agentId, change } = useAgentPage();
+  const { id: agentId, detail, change } = useAgentPage();
+  const { start } = useTaskActions();
+  const off = isTurnedOff(detail);
   const [form, setForm] = useState(EMPTY);
   const [sending, setSending] = useState(false);
-  const [failure, setFailure] = useState<'refused' | 'unsure' | null>(null);
-  const attempt = useRef<Attempt | null>(null);
+  const [failure, setFailure] = useState<'failed' | 'unsure' | null>(null);
+  /** What may have arrived already. It is sent again under the same id, so the goal is not given twice. */
+  const unanswered = useRef<Request | null>(null);
   const set = (part: Partial<typeof EMPTY>) => setForm((current) => ({ ...current, ...part }));
   const text = (key: 'title' | 'context' | 'criteria' | 'pause' | 'perDay' | 'atMost') => ({
     value: form[key],
@@ -54,46 +52,45 @@ function GoalForm({ onDone }: { onDone: () => void }) {
 
   const give = async () => {
     const criteria = form.criteria.trim();
-    const request = attempt.current ??= {
-      startKey: uuidv4(),
-      input: {
-        id: `work_${uuidv4().replaceAll('-', '')}`,
-        title: form.title.trim(),
-        ...(form.context.trim() ? { description: form.context.trim() } : {}),
-        priority: form.priority,
-        dependencyIds: [],
-        ...(form.ongoing ? {
-          goal: {
-            successCriteria: criteria || t('personas.goal.ongoingCriteria'),
-            completionPolicy: criteria ? 'success_criteria' as const : 'until_stopped' as const,
-            continuationIntervalMs: Number(form.pause) * 1_000,
-            ...(form.atMost ? { maxRounds: Number(form.atMost) } : {}),
-            ...(form.perDay ? { maxRoundsPerDay: Number(form.perDay) } : {}),
-          },
-        } : {}),
-      },
+    const request: Request = unanswered.current ?? {
+      id: `work_${uuidv4().replaceAll('-', '')}`,
+      title: form.title.trim(),
+      ...(form.context.trim() ? { description: form.context.trim() } : {}),
+      priority: form.priority,
+      dependencyIds: [],
+      ...(form.ongoing ? {
+        goal: {
+          successCriteria: criteria || t('personas.goal.ongoingCriteria'),
+          completionPolicy: criteria ? 'success_criteria' as const : 'until_stopped' as const,
+          continuationIntervalMs: pauseFromInput(form.pause),
+          ...(form.atMost ? { maxRounds: Number(form.atMost) } : {}),
+          ...(form.perDay ? { maxRoundsPerDay: Number(form.perDay) } : {}),
+        },
+      } : {}),
     };
     setSending(true);
     try {
       await change(async () => {
-        request.created ??= await personasService.createWorkItem(agentId, request.input).catch(async (cause) => {
-          if (wasRefused(cause)) throw cause;
-          return personasService.getWorkItem(agentId, request.input.id).catch(() => { throw cause; });
-        });
-        if (!request.input.goal) {
-          await personasService.assignWorkItem(agentId, request.created.id, {
-            expectedUpdatedAt: request.created.updatedAt,
-            idempotencyKey: request.startKey,
+        if (off) await personasService.update(agentId, { lifecycleState: 'idle' });
+        await personasService.createWorkItem(agentId, request).catch(async (cause) => {
+          if (answered(cause, 400, 499) && !answered(cause, 409, 409)) {
+            unanswered.current = null;
+            throw cause;
+          }
+          unanswered.current = request;
+          await personasService.getWorkItem(agentId, request.id).catch((lookup) => {
+            if (answered(lookup, 404, 404)) unanswered.current = null;
+            throw cause;
           });
-        }
+        });
       });
-      onDone();
-    } catch (cause) {
-      const refused = !request.created && wasRefused(cause);
-      if (refused) attempt.current = null;
-      setFailure(refused ? 'refused' : 'unsure');
+    } catch {
+      setFailure(unanswered.current ? 'unsure' : 'failed');
       setSending(false);
+      return;
     }
+    onDone();
+    if (!request.goal) void start(request);
   };
 
   return (
@@ -141,10 +138,11 @@ function GoalForm({ onDone }: { onDone: () => void }) {
         </Stack>
       </Fold>
       {failure ? (
-        <Typography role="alert" color="error">{t(failure === 'refused' ? 'agentPage.failed' : 'agentPage.goal.unsure')}</Typography>
+        <Typography role="alert" color="error">{t(failure === 'failed' ? 'agentPage.failedKept' : 'agentPage.goal.unsure')}</Typography>
       ) : null}
+      {off ? <Typography color="textSecondary">{t('agentPage.isOff')}</Typography> : null}
       <MainButton type="submit" loading={sending} disabled={!ready} sx={{ alignSelf: 'flex-start' }}>
-        {t(failure ? 'ui.tryAgain' : 'agentPage.goal.start')}
+        {t(failure ? 'ui.tryAgain' : off ? 'agentPage.turnOnAndStart' : 'agentPage.goal.start')}
       </MainButton>
     </Stack>
   );

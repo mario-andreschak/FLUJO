@@ -30,6 +30,7 @@ export default function About({ options }: { options: PersonaSettingsOptions | n
     <Section title={t('agentPage.setup.about')}>
       <Stack spacing={2.5} sx={{ pt: 1 }}>
         <SavedField
+          field="name"
           label={t('agentPage.setup.name')}
           stored={persona.name}
           problem={(value) => (value.trim() ? undefined : t('agentPage.setup.needsName'))}
@@ -37,6 +38,7 @@ export default function About({ options }: { options: PersonaSettingsOptions | n
           slotProps={{ htmlInput: { maxLength: 160 } }}
         />
         <SavedField
+          field="mission"
           label={t('agentPage.setup.mission')}
           help={t('agentPage.setup.missionHelp')}
           multiline
@@ -48,6 +50,7 @@ export default function About({ options }: { options: PersonaSettingsOptions | n
         <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 1.5, flexWrap: 'wrap' }}>
           <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
             <SavedField
+              field="picture"
               label={t('agentPage.setup.picture')}
               help={t('agentPage.setup.pictureHelp')}
               type="url"
@@ -73,6 +76,7 @@ export default function About({ options }: { options: PersonaSettingsOptions | n
         </Box>
         <Box>
           <SavedChoice
+            field="language"
             label={t('agentPage.setup.language')}
             description={t('agentPage.setup.languageHelp')}
             stored={language}
@@ -80,6 +84,7 @@ export default function About({ options }: { options: PersonaSettingsOptions | n
             save={(value) => save({ presentation: { language: value || null } })}
           />
           <SavedChoice
+            field="template"
             label={t('agentPage.setup.template')}
             description={t('agentPage.setup.templateHelp')}
             stored={persona.roleVersionId}

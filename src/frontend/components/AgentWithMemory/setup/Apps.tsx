@@ -7,6 +7,7 @@ import { Field, ItemRow, LongList, MoreMenu, QuietButton, Section, Sheet, Status
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService, type PersonaAppChoice } from '@/frontend/services/personas';
 import { emitLaunchGlobalMcpApp } from '@/frontend/utils/quickActions';
+import { wordSearch } from '@/frontend/utils/wordSearch';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { PersonaAppGrant } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
@@ -25,11 +26,8 @@ function AppChoices({ servers, checking, onChoose }: {
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
-  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const found = servers.filter((server) => {
-    const text = `${shownName(server)} ${server.name}`.toLocaleLowerCase();
-    return words.every((word) => text.includes(word));
-  });
+  const matches = wordSearch(query);
+  const found = servers.filter((server) => matches(`${shownName(server)} ${server.name}`));
   return (
     <Stack spacing={2}>
       <Field autoFocus type="search" label={t('agentPage.apps.search')} value={query} onChange={({ target }) => setQuery(target.value)} />
@@ -51,24 +49,22 @@ function AppChoices({ servers, checking, onChoose }: {
   );
 }
 
-export default function Apps() {
+export default function Apps({ opened }: { opened?: string }) {
   const { t, tp } = useI18n();
-  const { id, detail, act } = useAgentPage();
+  const { id, detail, act, hrefTo } = useAgentPage();
   const { servers, loading, refreshing, refresh } = useMcpAppsDiscovery({ active: true, includeAllServers: true });
   /** 'new', or the id of the app another one takes the place of. */
   const [choosing, setChoosing] = useState<string | null>(null);
-  const [toolsOf, setToolsOf] = useState<string | null>(null);
+  const openTools = (grantId: string) => window.history.pushState(null, '', hrefTo({ tab: 'setup', section: grantId }));
   const grants = detail.appGrants;
   const checking = loading || refreshing;
   const free = servers.filter(({ name }) => !grants.some(({ mcpServerName }) => mcpServerName === name));
-  const configured = grants.find((grant) => grant.id === toolsOf);
+  const configured = grants.find((grant) => grant.id === opened);
 
   const setApp = async (grantId: string, app: PersonaAppChoice) => {
     const { appGrants } = await personasService.get(id);
-    const now = appGrants.find((grant) => grant.id === grantId);
-    return now
-      ? personasService.changeApp(id, grantId, { ...app, expectedUpdatedAt: now.updatedAt })
-      : personasService.grantApp(id, app);
+    const updatedAt = appGrants.find((grant) => grant.id === grantId)?.updatedAt ?? 0;
+    return personasService.changeApp(id, grantId, { ...app, expectedUpdatedAt: updatedAt });
   };
   const choose = (server: McpServerDiscovery) => {
     const replaced = grants.find((grant) => grant.id === choosing);
@@ -105,7 +101,7 @@ export default function Apps() {
             const tools = grant.enabledTools ? tp('agentPage.apps.someTools', grant.enabledTools.length) : t('agentPage.apps.allTools');
             return (
               <ItemRow
-                {...(works ? { onSelect: () => setToolsOf(grant.id) } : {})}
+                {...(works ? { onSelect: () => openTools(grant.id) } : {})}
                 primary={name}
                 secondary={works ? tools : !server && checking ? t('agentPage.apps.checking') : (
                   <StatusLabel
@@ -123,7 +119,7 @@ export default function Apps() {
                         ...(server?.apps ?? []).map((app) => ({
                           key: app.uri, label: t('agentPage.apps.open', { name: app.name }), onSelect: () => void open(grant, app.uri),
                         })),
-                        ...(works ? [{ key: 'tools', label: t('agentPage.apps.tools'), onSelect: () => setToolsOf(grant.id) }] : []),
+                        ...(works ? [{ key: 'tools', label: t('agentPage.apps.tools'), onSelect: () => openTools(grant.id) }] : []),
                         { key: 'switch', label: t('agentPage.apps.switch'), onSelect: () => setChoosing(grant.id) },
                         { key: 'settings', label: t('agentPage.apps.manage'), href: withWorkspaceUrl('/mcp') },
                         { key: 'remove', label: t('agentPage.remove'), onSelect: () => void remove(grant, name) },
@@ -143,7 +139,7 @@ export default function Apps() {
         grant={configured}
         server={servers.find(({ name }) => name === configured?.mcpServerName)}
         save={setApp}
-        onClose={() => setToolsOf(null)}
+        onClose={() => window.history.replaceState(null, '', hrefTo({ tab: 'setup' }))}
       />
     </Section>
   );

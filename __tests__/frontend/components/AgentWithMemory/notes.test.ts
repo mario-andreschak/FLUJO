@@ -1,6 +1,7 @@
 import {
-  contradictions, dayInputValue, daysLeft, dayTime, earlierVersions, mayBeImportant, newestVersion, noteGroups, searchNotes,
+  contradictions, daysLeft, dayTime, earlierTexts, earlierVersions, mayBeImportant, newestVersion, noteGroups, searchNotes,
 } from '@/frontend/components/AgentWithMemory/memory/notes';
+import { dayInputValue } from '@/frontend/utils/dayInput';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 
 const DAY = 86_400_000;
@@ -61,6 +62,16 @@ it('counts whole days until an unconfirmed note is forgotten', () => {
   expect(daysLeft(candidate(5), 10)).toBe(0);
   expect(daysLeft(candidate(), 0)).toBeUndefined();
   expect(daysLeft(note({ id: 'y', expiresAt: DAY }), 0)).toBeUndefined();
+});
+
+it('lists what a note said before, each text once', () => {
+  const notes = [
+    note({ id: '1', content: 'eight', status: 'superseded' }),
+    note({ id: '2', content: 'nine', status: 'superseded', supersedes: ['1'] }),
+    note({ id: '3', content: 'eight', status: 'superseded', supersedes: ['2'] }),
+    note({ id: '4', content: 'nine', supersedes: ['3'] }),
+  ];
+  expect(ids(earlierTexts(notes[3], byId(notes)))).toEqual(['3']);
 });
 
 it('offers "always in mind" only for facts a person or an app stands for', () => {

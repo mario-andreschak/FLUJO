@@ -22,6 +22,7 @@ export default function OnItsOwn({ options }: { options: PersonaSettingsOptions 
   return (
     <Section title={t('agentPage.setup.onItsOwn')}>
       <SavedChoice
+        field="learning"
         label={t('agentPage.setup.learning')}
         description={t('agentPage.setup.learningHelp')}
         stored={autonomyLevel}
@@ -29,12 +30,14 @@ export default function OnItsOwn({ options }: { options: PersonaSettingsOptions 
         save={(value) => change(() => personasService.update(id, { autonomyLevel: value }))}
       />
       <SavedChoice
+        field="new-work"
         label={t('agentPage.setup.newWork')}
         stored={interruptionPolicy}
         options={(options?.interruptionPolicies ?? PERSONA_INTERRUPTION_POLICIES).map((value) => ({ value, label: t(`agentPage.setup.newWork.${value}`) }))}
         save={(value) => change(() => personasService.update(id, { interruptionPolicy: value }))}
       />
       <SavedChoice
+        field="available"
         label={t('agentPage.setup.available')}
         stored={availability}
         options={(options?.lifecycleStates ?? AVAILABILITY).map((value) => ({ value, label: t(`agentPage.setup.available.${value}`) }))}

@@ -6,6 +6,7 @@ import { CutText, Field, ItemRow, LongList, QuietButton, Sheet } from '@/fronten
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
 import { localizePersonaFlow } from '@/frontend/utils/personaFlowLabels';
+import { wordSearch } from '@/frontend/utils/wordSearch';
 import { useAgentPage } from '../AgentContext';
 import type { Target } from './useComposition';
 
@@ -22,16 +23,13 @@ function Choices({ target, flows, coreFlowRef, onUse, onCopy }: Omit<AgentPicker
   const { t } = useI18n();
   const { id, detail } = useAgentPage();
   const [query, setQuery] = useState('');
-  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const matches = wordSearch(query);
   const choices = flows
     .filter(({ id: flowId, personaOwnership }) => !personaOwnership || (
       target.kind === 'new' && personaOwnership.personaId === id && flowId !== coreFlowRef
     ))
     .map((flow) => localizePersonaFlow(flow, detail.persona, t))
-    .filter(({ name, description }) => {
-      const text = `${name} ${description ?? ''}`.toLocaleLowerCase();
-      return words.every((word) => text.includes(word));
-    });
+    .filter(({ name, description }) => matches(`${name} ${description ?? ''}`));
   return (
     <Stack spacing={2}>
       <Typography color="textSecondary">{t('agentPage.setup.pickHelp')}</Typography>
