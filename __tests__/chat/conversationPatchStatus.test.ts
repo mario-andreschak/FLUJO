@@ -55,17 +55,8 @@ const mockRecoverConversationTranscript = jest.fn<Promise<RecoveredTranscriptMoc
   source: 'snapshot' as const,
 }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
-  flushConversationLog: jest.fn(),
+  deleteConversationLog: jest.fn(),
   recoverConversationTranscript: (...args: [SharedState]) => mockRecoverConversationTranscript(...args),
-}));
-const mockTrashConversationFiles = jest.fn(async (id: string) => {
-  const storage = jest.requireMock('@/utils/storage/backend') as {
-    deleteCollectionItem: (collection: string, itemId: string) => Promise<void>;
-  };
-  await storage.deleteCollectionItem('conversations', id);
-});
-jest.mock('@/backend/execution/flow/conversationTrash', () => ({
-  trashConversationFiles: (id: string) => mockTrashConversationFiles(id),
 }));
 jest.mock('@/backend/services/runResources', () => ({
   deleteRunResources: jest.fn(),
@@ -74,10 +65,8 @@ jest.mock('@/backend/services/runResources', () => ({
 jest.mock('@/backend/execution/flow/modelTurnArchive', () => ({
   deleteModelTurnArchive: jest.fn(),
 }));
-const mockListConversationSummaries = jest.fn(async (): Promise<Array<Record<string, unknown>>> => []);
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({
   deleteConversationSummary: jest.fn(),
-  listConversationSummaries: () => mockListConversationSummaries(),
   persistConversationSummary: jest.fn(),
   persistConversationSummaryStrict: jest.fn(),
 }));
@@ -102,7 +91,6 @@ import {
   PATCH,
 } from '@/app/v1/chat/conversations/[conversationId]/route';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { registerPendingQuestion, clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { registerPendingElicitation, clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { waitForLiveToolDecision } from '@/backend/execution/flow/toolApprovalGate';
@@ -241,9 +229,6 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     mockGetPersonaDeletionTombstone.mockClear();
     mockListPersonaActivities.mockReset().mockResolvedValue([]);
     mockRecoverConversationTranscript.mockClear();
-    mockTrashConversationFiles.mockClear();
-    mockListConversationSummaries.mockReset().mockResolvedValue([]);
-    FlowExecutor.conversationStates.clear();
     mockRecoverConversationTranscript.mockImplementation(async (state: SharedState) => ({
       messages: (state.messages ?? []).filter(message => message.role !== 'system') as SharedState['messages'],
       source: 'snapshot' as const,
@@ -540,68 +525,6 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     expect(response.status).toBe(409);
     expect(stored[`conversations/${id}`]).toMatchObject({ flowId: 'flow-1' });
     expect(stored[`conversations/${id}`]).not.toHaveProperty('personaTargetId');
-  });
-
-  it('stops a running chat, waits for its owner, and then moves it to trash', async () => {
-    const id = 'conv-delete-running-to-trash';
-    seedConversation(id, 'running');
-    const live = stored[`conversations/${id}`];
-    FlowExecutor.conversationStates.set(id, live);
-    let entered!: () => void;
-    let release!: () => void;
-    const started = new Promise<void>(resolve => { entered = resolve; });
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const run = withConversationExecutionLock(id, async () => {
-      entered();
-      await gate;
-      live.status = 'completed';
-    });
-    await started;
-
-    const deletion = DELETE(makeLocalRequest(), {
-      params: Promise.resolve({ conversationId: id }),
-    });
-    await waitUntil(() => live.isCancelled === true, {
-      timeoutMs: 2_000,
-      waitingFor: 'the running chat to observe deletion',
-    });
-    expect(live.isCancelled).toBe(true);
-    expect(mockTrashConversationFiles).not.toHaveBeenCalledWith(id);
-
-    release();
-    await run;
-    expect((await deletion).status).toBe(204);
-    expect(mockTrashConversationFiles).toHaveBeenCalledWith(id);
-    expect(stored[`conversations/${id}`]).toBeUndefined();
-    FlowExecutor.conversationStates.delete(id);
-  });
-
-  it('deletes a chat and every helper below it together', async () => {
-    const rootId = 'conv-delete-family';
-    const childId = 'conv-delete-family-child';
-    const grandchildId = 'conv-delete-family-grandchild';
-    seedConversation(rootId, 'completed');
-    seedConversation(childId, 'completed');
-    seedConversation(grandchildId, 'completed');
-    mockListConversationSummaries.mockResolvedValueOnce([
-      { id: rootId },
-      { id: childId, parentConversationId: rootId, rootConversationId: rootId },
-      { id: grandchildId, parentConversationId: childId, rootConversationId: rootId },
-    ]);
-
-    const response = await DELETE(makeLocalRequest(), {
-      params: Promise.resolve({ conversationId: rootId }),
-    });
-
-    expect(response.status).toBe(204);
-    expect(mockTrashConversationFiles.mock.calls.map(([id]) => id)).toEqual([
-      childId,
-      grandchildId,
-      rootId,
-    ]);
-    expect(stored[`conversations/${rootId}`]).toBeUndefined();
-    expect(stored[`conversations/${childId}`]).toBeUndefined();
-    expect(stored[`conversations/${grandchildId}`]).toBeUndefined();
   });
 
   it('re-reads ownership after a paused Persona-target PATCH before deleting the resulting draft', async () => {

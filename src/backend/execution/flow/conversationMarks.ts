@@ -2,143 +2,138 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
-import type { ConversationMarks, ConversationMarksPatch } from '@/shared/types/conversationSummary';
+import type { ChatMarks } from '@/shared/types/chatPage';
+import { createLogger } from '@/utils/logger';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
+import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
-import { touchConversationIndex } from './conversationIndex';
+import { touchConversationsInIndex } from './conversationIndex';
 
-interface MarksFile {
-  version: 1;
+const log = createLogger('backend/execution/flow/conversationMarks');
+
+type Marks = Record<string, { pinned?: true; archivedAt?: number; seenAt?: number }>;
+
+/** What one person set for the chats. `since`: what finished before the marks began counts as seen. */
+export interface PersonMarks {
   person: string;
-  legacyPinsImported: boolean;
-  marks: Record<string, ConversationMarks>;
+  since: number;
+  oldPinsTaken?: true;
+  marks: Marks;
 }
 
-const runtime = globalThis as typeof globalThis & {
-  __flujoConversationMarks?: Map<string, Promise<MarksFile>>;
-};
+const host = globalThis as typeof globalThis & { __flujoConversationMarks?: Map<string, PersonMarks> };
+const known = host.__flujoConversationMarks ??= new Map();
 
-function marksCache(): Map<string, Promise<MarksFile>> {
-  return runtime.__flujoConversationMarks ??= new Map();
+const marksDir = () => path.join(getWorkspaceDataDir(), 'db', 'conversation-marks');
+const fileOf = (person: string) => path.join(marksDir(), `${crypto.createHash('sha256').update(person).digest('hex')}.json`);
+const keyOf = (person: string) => workspaceCacheKey('conversation-marks', person);
+const currentPerson = () => currentAccountPrincipal()?.userId ?? 'workspace-owner';
+
+function readable(value: unknown, person: string): value is PersonMarks {
+  const file = value as Partial<PersonMarks> | null;
+  return file?.person === person && Number.isFinite(file.since) && Boolean(file.marks) && typeof file.marks === 'object';
 }
 
-function personKey(person?: string): string {
-  return person ?? currentAccountPrincipal()?.userId ?? 'workspace-owner';
-}
-
-function personFile(person: string): string {
-  const name = crypto.createHash('sha256').update(person).digest('hex');
-  return path.join(getWorkspaceDataDir(), 'db', 'conversation-marks', `${name}.json`);
-}
-
-function cacheKey(person: string): string {
-  return workspaceCacheKey('conversation-marks', person);
-}
-
-async function loadMarksFile(person: string): Promise<MarksFile> {
-  const key = cacheKey(person);
-  let pending = marksCache().get(key);
-  if (!pending) {
-    pending = (async () => {
-      try {
-        const parsed = JSON.parse(await fs.readFile(personFile(person), 'utf8')) as Partial<MarksFile>;
-        if (
-          parsed.version === 1
-          && parsed.person === person
-          && parsed.marks
-          && typeof parsed.marks === 'object'
-        ) {
-          return {
-            version: 1,
-            person,
-            legacyPinsImported: parsed.legacyPinsImported === true,
-            marks: parsed.marks,
-          };
-        }
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
-      return { version: 1, person, legacyPinsImported: false, marks: {} };
-    })();
-    marksCache().set(key, pending);
+async function readFileOf(person: string): Promise<PersonMarks | undefined> {
+  const file = fileOf(person);
+  let text: string;
+  try {
+    text = await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'chat-marks-read' });
+  } catch (error) {
+    if (fileErrorCode(error) === 'ENOENT') return undefined;
+    throw error;
   }
-  return pending;
+  try {
+    const stored = JSON.parse(text) as unknown;
+    if (readable(stored, person)) return stored;
+  } catch { /* set aside below */ }
+  log.warn('The marks of the chats are damaged. They are set aside and start again.');
+  await fs.rename(file, `${file}.corrupted.${Date.now()}.bak`);
+  return undefined;
 }
 
-async function saveMarksFile(file: MarksFile): Promise<void> {
-  await runInWriteChain(cacheKey(file.person), () =>
-    writeFileAtomic(personFile(file.person), JSON.stringify(file)));
+/** Runs in the queue of this person's marks, so that a change never starts from an older copy. */
+async function ownMarks(person: string): Promise<PersonMarks> {
+  const key = keyOf(person);
+  const have = known.get(key);
+  if (have) return have;
+  const stored = await readFileOf(person);
+  const marks = stored ?? { person, since: Date.now(), marks: {} };
+  if (!stored) await writeFileAtomic(fileOf(person), JSON.stringify(marks));
+  known.set(key, marks);
+  return marks;
 }
 
-export function isConversationMarksPatch(value: unknown): value is ConversationMarksPatch {
-  if (!value || typeof value !== 'object') return false;
-  return Object.entries(value).every(([key, item]) => {
-    if (key === 'pinned') return typeof item === 'boolean' || item === null;
-    if (!['archivedAt', 'snoozedUntil', 'seenAt'].includes(key)) return false;
-    return item === null || (typeof item === 'number' && Number.isFinite(item) && item >= 0);
+/** Marks that cannot be read right now never keep the list from showing. */
+export async function loadConversationMarks(): Promise<PersonMarks> {
+  const person = currentPerson();
+  try {
+    return known.get(keyOf(person)) ?? await runInWriteChain(keyOf(person), () => ownMarks(person));
+  } catch (error) {
+    log.warn('The marks of the chats cannot be read right now; the list is shown without them.', error);
+    return { person, since: Date.now(), marks: {} };
+  }
+}
+
+/** The newest marks, for a row that has to fit to the version read in the same moment. */
+export function newestMarks(loaded: PersonMarks): PersonMarks {
+  return known.get(keyOf(loaded.person)) ?? loaded;
+}
+
+async function change(person: string, edit: (marks: PersonMarks) => PersonMarks): Promise<void> {
+  await runInWriteChain(keyOf(person), async () => {
+    const next = edit(await ownMarks(person));
+    await writeFileAtomic(fileOf(person), JSON.stringify(next));
+    known.set(keyOf(person), next);
   });
 }
 
-function applyPatch(current: ConversationMarks, patch: ConversationMarksPatch): ConversationMarks {
-  const next = { ...current };
-  for (const key of ['pinned', 'archivedAt', 'snoozedUntil', 'seenAt'] as const) {
-    const value = patch[key];
-    if (value === null || value === undefined || (key === 'pinned' && value === false)) {
-      delete next[key];
-    } else {
-      Object.assign(next, { [key]: value });
+function patch(marks: Marks, id: string, wanted: ChatMarks): void {
+  const mark = { ...marks[id] };
+  if (wanted.pinned) mark.pinned = true;
+  else if (wanted.pinned !== undefined) delete mark.pinned;
+  if (wanted.archivedAt === null) delete mark.archivedAt;
+  else if (wanted.archivedAt !== undefined) mark.archivedAt = wanted.archivedAt;
+  if (wanted.seenAt !== undefined) mark.seenAt = wanted.seenAt ?? 0;
+  if (Object.keys(mark).length) marks[id] = mark;
+  else delete marks[id];
+}
+
+export function isChatMarks(value: unknown): value is ChatMarks {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(([key, item]) => item === null
+    ? ['pinned', 'archivedAt', 'seenAt'].includes(key)
+    : key === 'pinned' ? typeof item === 'boolean'
+      : ['archivedAt', 'seenAt'].includes(key) && typeof item === 'number' && Number.isFinite(item) && item >= 0);
+}
+
+/** Returns the number of the list the change is in. `oldPins`: what this browser had pinned before; taken once. */
+export async function changeConversationMarks(
+  updates: Array<{ id: string; marks: ChatMarks }>,
+  oldPins: string[] = [],
+): Promise<number> {
+  await change(currentPerson(), before => {
+    const takesOldPins = oldPins.length > 0 && !before.oldPinsTaken;
+    const marks = { ...before.marks };
+    if (takesOldPins) for (const id of oldPins) patch(marks, id, { pinned: true });
+    for (const update of updates) patch(marks, update.id, update.marks);
+    return { ...before, ...(takesOldPins ? { oldPinsTaken: true as const } : {}), marks };
+  });
+  return touchConversationsInIndex(new Set([...oldPins, ...updates.map(update => update.id)]));
+}
+
+/** Nobody needs marks of chats that are gone for good. */
+export async function forgetConversationMarks(ids: ReadonlySet<string>): Promise<void> {
+  const files = await fs.readdir(marksDir()).catch(() => []);
+  for (const file of files.filter(name => name.endsWith('.json'))) {
+    try {
+      const { person, marks } = JSON.parse(await fs.readFile(path.join(marksDir(), file), 'utf8')) as PersonMarks;
+      if (!Object.keys(marks).some(id => ids.has(id))) continue;
+      await change(person, before => ({
+        ...before, marks: Object.fromEntries(Object.entries(before.marks).filter(([id]) => !ids.has(id))),
+      }));
+    } catch (error) {
+      log.warn('Could not take the marks of deleted chats out.', error);
     }
   }
-  return next;
-}
-
-export async function loadConversationMarks(
-  person?: string,
-): Promise<Record<string, ConversationMarks>> {
-  return (await loadMarksFile(personKey(person))).marks;
-}
-
-export async function patchConversationMarks(
-  id: string,
-  patch: ConversationMarksPatch,
-  person?: string,
-): Promise<ConversationMarks> {
-  const key = personKey(person);
-  const file = await loadMarksFile(key);
-  const next = applyPatch(file.marks[id] ?? {}, patch);
-  if (Object.keys(next).length === 0) delete file.marks[id];
-  else file.marks[id] = next;
-  await saveMarksFile(file);
-  await touchConversationIndex(id);
-  return next;
-}
-
-export async function patchConversationMarksBatch(
-  updates: Array<{ id: string; marks: ConversationMarksPatch }>,
-  legacyPinnedIds: string[] | undefined,
-  person?: string,
-): Promise<Record<string, ConversationMarks>> {
-  const key = personKey(person);
-  const file = await loadMarksFile(key);
-  if (!file.legacyPinsImported && legacyPinnedIds) {
-    for (const id of legacyPinnedIds) {
-      file.marks[id] = { ...file.marks[id], pinned: true };
-    }
-    file.legacyPinsImported = true;
-  }
-  for (const update of updates) {
-    const next = applyPatch(file.marks[update.id] ?? {}, update.marks);
-    if (Object.keys(next).length === 0) delete file.marks[update.id];
-    else file.marks[update.id] = next;
-  }
-  await saveMarksFile(file);
-  await Promise.all([...new Set([
-    ...updates.map(update => update.id),
-    ...(legacyPinnedIds ?? []),
-  ])].map(id => touchConversationIndex(id)));
-  return file.marks;
-}
-
-export function resetConversationMarksForTests(): void {
-  marksCache().clear();
 }

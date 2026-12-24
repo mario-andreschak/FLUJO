@@ -1,4 +1,3 @@
-import os from 'node:os';
 import { makeLocalRequest } from '../utils/localRequest';
 import { waitUntil } from '../helpers/waitFor';
 import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
@@ -15,11 +14,10 @@ jest.mock('@/backend/execution/flow/persistConversationState', () => ({ persistC
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({ executionEventBus: { emit: jest.fn(), emitterFor: jest.fn() } }));
 jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({ cancelPersonaFlowDispatch: jest.fn(), submitPersonaFlowDispatch: jest.fn() }));
 jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMessage: jest.fn(), clearSteeringInbox: jest.fn() }));
-jest.mock('@/backend/execution/flow/conversationLog', () => ({ flushConversationLog: jest.fn(), repairDanglingToolCalls: jest.fn(), appendRawForState: jest.fn() }));
-jest.mock('@/backend/execution/flow/conversationTrash', () => ({ trashConversationFiles: jest.fn() }));
-jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({
-  listConversationSummaries: jest.fn(async () => []),
-}));
+jest.mock('@/backend/execution/flow/conversationLog', () => ({ deleteConversationLog: jest.fn(), repairDanglingToolCalls: jest.fn(), appendRawForState: jest.fn() }));
+jest.mock('@/backend/services/runResources', () => ({ deleteRunResources: jest.fn() }));
+jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ deleteConversationSummary: jest.fn() }));
+jest.mock('@/backend/services/projects/chatProjectBindings', () => ({ deleteChatProject: jest.fn() }));
 jest.mock('@/backend/services/flow', () => ({ flowService: {} }));
 jest.mock('@/backend/services/enduringAgents', () => ({}));
 jest.mock('@/frontend/components/Chat', () => ({}));
@@ -33,8 +31,10 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { cancelPersonaFlowDispatch, submitPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
-import { flushConversationLog } from '@/backend/execution/flow/conversationLog';
-import { trashConversationFiles } from '@/backend/execution/flow/conversationTrash';
+import { deleteConversationLog } from '@/backend/execution/flow/conversationLog';
+import { deleteRunResources } from '@/backend/services/runResources';
+import { deleteConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
+import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import { isConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 
 const ids = Array.from({ length: 11 }, (_, i) => `pressure-delete-${i}`);
@@ -67,16 +67,15 @@ it.each([
     submitPersonaFlowDispatch, enqueueSteeringMessage, deleteCollectionItem]) expect(effect).not.toHaveBeenCalled();
 });
 
-it('bulk deletion scales its concurrent loads with the available processors', async () => {
-  const workers = Math.max(1, Math.ceil(os.availableParallelism() / 4));
+it('bulk deletion drains more than four cold records with at most four concurrent loads', async () => {
   let active = 0, maximum = 0, started = 0;
   (loadCollectionItem as jest.Mock).mockImplementation(async () => {
     maximum = Math.max(maximum, ++active);
     started++;
-    await waitUntil(() => active >= workers || started === ids.length, {
-      timeoutMs: 1_000,
-      waitingFor: 'the processor-scaled deletion workers',
-    })
+    // Each load stays busy until four run at once (or no more are left to start),
+    // so a fifth concurrent load would show in `maximum`. Fewer than four at once
+    // never get there: they give up and the count below shows it.
+    await waitUntil(() => active >= 4 || started === ids.length, { timeoutMs: 1_000, waitingFor: 'four loads at once' })
       .catch(() => undefined);
     active--;
     return undefined;
@@ -84,12 +83,15 @@ it('bulk deletion scales its concurrent loads with the available processors', as
   const response = await bulkDelete(makeLocalRequest({ body: { ids } }));
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ deleted: ids.length, errors: 0 });
-  expect(maximum).toBe(Math.min(workers, ids.length));
+  expect(maximum).toBe(4);
   expect(active).toBe(0);
   expect(loadCollectionItem).toHaveBeenCalledTimes(ids.length);
   for (const id of ids) {
-    expect(flushConversationLog).toHaveBeenCalledWith(id);
-    expect(trashConversationFiles).toHaveBeenCalledWith(id);
+    expect(deleteCollectionItem).toHaveBeenCalledWith('conversations', id);
+    expect(deleteConversationLog).toHaveBeenCalledWith(id);
+    expect(deleteRunResources).toHaveBeenCalledWith(id);
+    expect(deleteConversationSummary).toHaveBeenCalledWith(id);
+    expect(deleteChatProject).toHaveBeenCalledWith(id);
     expect(isConversationDeleted(id)).toBe(true);
   }
 });
@@ -109,8 +111,9 @@ it('bulk pressure preserves successful deletions and reports only pressure ids a
   expect(response.headers.get('Cache-Control')).toBe('private, no-store');
   for (const id of retryable) {
     expect(isConversationDeleted(id)).toBe(false);
-    expect(flushConversationLog).not.toHaveBeenCalledWith(id);
-    expect(trashConversationFiles).not.toHaveBeenCalledWith(id);
+    expect(deleteCollectionItem).not.toHaveBeenCalledWith('conversations', id);
+    expect(deleteConversationLog).not.toHaveBeenCalledWith(id);
+    expect(deleteChatProject).not.toHaveBeenCalledWith(id);
   }
-  expect(trashConversationFiles).toHaveBeenCalledTimes(9);
+  expect(deleteCollectionItem).toHaveBeenCalledTimes(9);
 });

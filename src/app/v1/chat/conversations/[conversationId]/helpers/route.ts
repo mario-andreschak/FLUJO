@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { buildConversationHelpers } from '@/backend/execution/flow/conversationList';
-import { getConversationIndexSnapshot } from '@/backend/execution/flow/conversationIndex';
+import { readChatHelpers } from '@/backend/execution/flow/conversationList';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
@@ -12,15 +11,8 @@ async function GET_handler(request: NextRequest, { params }: Params) {
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
-  const { conversationId } = await params;
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(conversationId)) {
-    return NextResponse.json({ error: 'Invalid chat.' }, { status: 400 });
-  }
-  const { summaries } = await getConversationIndexSnapshot();
-  return NextResponse.json(buildConversationHelpers(
-    conversationId,
-    summaries.filter(summary => !summary.executionExtensionOwned && !summary.personaOwned),
-  ));
+  const personas = assertLocalRequest(request, { strictLoopback: true }) === null;
+  return NextResponse.json({ children: await readChatHelpers((await params).conversationId, personas) });
 }
 
 export const GET = withWorkspaceRoute(GET_handler);

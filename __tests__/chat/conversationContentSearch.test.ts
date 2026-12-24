@@ -58,13 +58,10 @@ beforeEach(async () => {
   delete (global as any).__flujo_flowsCache;
   jest.resetModules();
   ({ DELETE, GET } = await import('@/app/v1/chat/conversations/route'));
-  await (await import('@/backend/execution/flow/conversationIndex')).resetConversationIndexesForTests();
-  (await import('@/backend/execution/flow/conversationTrash')).resetConversationTrashForTests();
   ({ withConversationExecutionLock } = await import('@/backend/execution/flow/conversationExecutionLock'));
 });
 
 afterEach(async () => {
-  await (await import('@/backend/execution/flow/conversationIndex')).resetConversationIndexesForTests();
   await ownerFixture?.restore();
   ownerFixture = undefined;
   delete process.env.FLUJO_DATA_DIR;

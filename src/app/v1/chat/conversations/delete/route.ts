@@ -1,53 +1,65 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { DELETE as deleteConversations } from '@/app/v1/chat/conversations/route';
 import {
-  buildConversationList,
-  expandConversationIdsWithHelpers,
+  areConversationIds,
+  ChatListQueryError,
+  chatListQueryOf,
+  chatsInList,
+  helpersBelow,
+  openChats,
 } from '@/backend/execution/flow/conversationList';
-import { getConversationIndexSnapshot } from '@/backend/execution/flow/conversationIndex';
-import { loadConversationMarks } from '@/backend/execution/flow/conversationMarks';
-import type { ConversationListQuery } from '@/shared/types/conversationSummary';
+import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
+import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
+/** Deletes chats by their ids, or all chats of a list. The list of deleted chats is emptied for good. */
 async function POST_handler(request: NextRequest) {
   const locked = await assertUnlocked({ openai: true });
   if (locked) return locked;
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
+  const personas = assertLocalRequest(request, { strictLoopback: true }) === null;
   const json = await readJsonBody(request);
   if (!json.ok) return json.response;
-  const body = json.value as { ids?: unknown; filter?: ConversationListQuery };
-  let ids: string[];
-  if (Array.isArray(body.ids) && body.ids.every(id => typeof id === 'string')) {
-    ids = body.ids;
-  } else if (body.filter && typeof body.filter === 'object') {
-    const [{ summaries }, marks] = await Promise.all([
-      getConversationIndexSnapshot(),
-      loadConversationMarks(),
-    ]);
-    const filter = { ...body.filter };
-    delete filter.cursor;
-    delete filter.limit;
-    const page = buildConversationList(summaries, marks, filter);
-    const roots = [
-      ...page.groups.needsYou,
-      ...page.groups.working,
-      ...page.rows,
-    ].map(row => row.id);
-    ids = expandConversationIdsWithHelpers(roots, summaries);
+  const { ids, filter } = json.value as { ids?: unknown; filter?: unknown };
+
+  let chosen: string[];
+  if (areConversationIds(ids) && ids.length > 0 && filter === undefined) {
+    chosen = ids;
   } else {
-    return NextResponse.json({ error: 'Choose chats or a list filter to delete.' }, { status: 400 });
+    try {
+      if (ids !== undefined) throw new ChatListQueryError('Give either the ids of chats or a filter.');
+      const query = chatListQueryOf(filter);
+      if (!query.view) throw new ChatListQueryError('Say which list the filter is meant for.');
+      const { chats, rows } = await chatsInList(query, personas);
+      chosen = rows.map(row => row.id);
+      if (query.view === 'deleted') {
+        const gone = new Set([...chosen, ...helpersBelow(chats, chosen)]);
+        await emptyConversationTrash(summary => gone.has(summary.id));
+        return NextResponse.json({ deleted: [...gone], kept: [], at: { list: (await openChats(personas)).version } });
+      }
+    } catch (error) {
+      if (error instanceof ChatListQueryError) return NextResponse.json({ error: error.message }, { status: 400 });
+      throw error;
+    }
   }
-  if (ids.length === 0) return NextResponse.json({ deleted: 0, errors: 0 });
-  const delegated = new NextRequest(request.url, {
-    method: 'DELETE',
-    headers: request.headers,
-    body: JSON.stringify({ ids }),
-  });
-  return deleteConversations(delegated);
+
+  const chats = await openChats(personas);
+  const hidden = chosen.filter(id => chats.isHidden(id));
+  const result = await deleteConversations(chosen.filter(id => !chats.isHidden(id)), personas ? 'with-owner-rules' : 'never');
+  const busy = [...result.kept.values()].find(({ error }) => error instanceof ConversationLogReadPressureError);
+  if (busy) throw busy.error;
+  const kept = [
+    ...hidden.map(id => ({ id, reason: 'This chat cannot be deleted from here.' })),
+    ...[...result.kept].map(([id, { reason }]) => ({ id, reason })),
+  ];
+  if (result.deleted.size === 0 && kept.length > 0) {
+    return NextResponse.json({ error: kept[0].reason, kept }, { status: 409 });
+  }
+  return NextResponse.json({ deleted: [...result.deleted], kept, at: { list: chats.version } });
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

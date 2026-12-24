@@ -268,8 +268,6 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/events': 'workspace',
   '/v1/chat/conversations/[conversationId]/goal': 'workspace',
   '/v1/chat/conversations/[conversationId]/helpers': 'workspace',
-  '/v1/chat/conversations/[conversationId]/marks': 'workspace',
-  '/v1/chat/conversations/[conversationId]/restore': 'workspace',
   '/v1/chat/conversations/[conversationId]/ultracode': 'workspace', // keeps workflows on for one chat (#1706)
   '/v1/chat/conversations/[conversationId]/workflows': 'workspace', // the chat's workflow runs; runs a saved workflow command (#1706)
   '/v1/chat/conversations/[conversationId]/workflows/[runId]': 'workspace', // a run's card: pause, continue, stop, helpers, save (#1706)
@@ -284,6 +282,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/revert': 'workspace',
   '/v1/chat/conversations/[conversationId]/wire-preview': 'workspace',
   '/v1/chat/events': 'workspace',
+  '/v1/chat/stream': 'workspace',
   '/v1/flows/[flowRef]/readiness': 'workspace',
   '/v1/meetings': 'workspace',
   '/v1/meetings/[meetingId]': 'workspace',

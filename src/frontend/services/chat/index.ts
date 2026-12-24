@@ -15,14 +15,6 @@ import type { WirePreviewResponse } from '@/shared/types/execution/modelInput';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
 import type { ChatGoal, ChatGoalAction, ChatGoalResponse, ChatGoalUpdate } from '@/shared/types/chatGoal';
 import type { ModelTurnSnapshot, ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
-import type {
-  ConversationHelpersResponse,
-  ConversationListEvent,
-  ConversationListQuery,
-  ConversationListResponse,
-  ConversationMarks,
-  ConversationMarksPatch,
-} from '@/shared/types/conversationSummary';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { readModelTurnInspection, type ModelTurnInspection } from './modelTurnInspection';
@@ -96,12 +88,6 @@ export interface EventStreamHandlers {
   /** The browser gave up and will not reconnect (for example a refused
    * reconnect). Recover from a snapshot like after a reset. */
   onClosed?: () => void;
-}
-
-export interface ConversationListStreamHandlers {
-  onEvent: (event: ConversationListEvent) => void;
-  onOpen?: () => void;
-  onError?: (event: Event) => void;
 }
 
 export interface EventReplayOptions {
@@ -508,15 +494,6 @@ class ChatService {
     await parse<void>(response);
   }
 
-  async restoreConversation(id: string): Promise<{ id: string; restored: boolean }> {
-    const response = await fetch(`${BASE}/restore`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id }),
-    });
-    return parse<{ id: string; restored: boolean }>(response);
-  }
-
   /** DELETE /v1/chat/conversations — bulk delete by id list. */
   async deleteConversations(ids: string[]): Promise<{ deleted: number; errors: number }> {
     log.debug('deleteConversations: Entering method', { count: ids.length });
@@ -524,17 +501,6 @@ class ChatService {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ids }),
-    });
-    return parse<{ deleted: number; errors: number }>(response);
-  }
-
-  async deleteChats(
-    selection: { ids?: string[]; filter?: ConversationListQuery },
-  ): Promise<{ deleted: number; errors: number }> {
-    const response = await fetch(`${BASE}/delete`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(selection),
     });
     return parse<{ deleted: number; errors: number }>(response);
   }
@@ -684,56 +650,6 @@ class ChatService {
       method: 'POST',
     });
     await parse<void>(response);
-  }
-
-  async listChats(
-    query: ConversationListQuery & { signal?: AbortSignal } = {},
-  ): Promise<ConversationListResponse> {
-    const params = new URLSearchParams();
-    if (query.view) params.set('view', query.view);
-    query.state?.forEach(state => params.append('state', state));
-    if (query.agent) params.set('agent', query.agent);
-    if (query.ai) params.set('ai', query.ai);
-    if (query.folder) params.set('folder', query.folder);
-    if (query.machine) params.set('machine', query.machine);
-    if (query.from !== undefined) params.set('from', String(query.from));
-    if (query.to !== undefined) params.set('to', String(query.to));
-    if (query.q) params.set('q', query.q);
-    if (query.limit !== undefined) params.set('limit', String(query.limit));
-    if (query.cursor) params.set('cursor', query.cursor);
-    const suffix = params.size ? `?${params.toString()}` : '';
-    const response = await fetch(
-      `${BASE}/list${suffix}`,
-      query.signal ? { signal: query.signal } : undefined,
-    );
-    return parse<ConversationListResponse>(response);
-  }
-
-  async patchChatMarks(id: string, marks: ConversationMarksPatch): Promise<ConversationMarks> {
-    const response = await fetch(`${BASE}/${encodeURIComponent(id)}/marks`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(marks),
-    });
-    return (await parse<{ id: string; marks: ConversationMarks }>(response)).marks;
-  }
-
-  async patchChatMarksBatch(
-    updates: Array<{ id: string; marks: ConversationMarksPatch }>,
-    legacyPinnedIds?: string[],
-  ): Promise<Record<string, ConversationMarks>> {
-    const response = await fetch(`${BASE}/marks`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ updates, ...(legacyPinnedIds ? { legacyPinnedIds } : {}) }),
-    });
-    return (await parse<{ marks: Record<string, ConversationMarks> }>(response)).marks;
-  }
-
-  async getChatHelpers(id: string): Promise<ConversationHelpersResponse> {
-    return parse<ConversationHelpersResponse>(
-      await fetch(`${BASE}/${encodeURIComponent(id)}/helpers`),
-    );
   }
 
   /** Cursor-paged summaries for the chat sidebar. */
@@ -891,22 +807,6 @@ class ChatService {
       handlers.onError?.(err);
       if (es.readyState === es.CLOSED) handlers.onClosed?.();
     };
-    return es;
-  }
-
-  subscribeToConversationList(
-    { version, ...handlers }: ConversationListStreamHandlers & { version: number },
-  ): EventSource {
-    const es = new EventSource(`/v1/chat/events?scope=list&version=${version}`);
-    es.onopen = () => handlers.onOpen?.();
-    es.onmessage = event => {
-      try {
-        handlers.onEvent(JSON.parse(event.data) as ConversationListEvent);
-      } catch (error) {
-        log.warn('Failed to parse conversation list event', { error });
-      }
-    };
-    es.onerror = event => handlers.onError?.(event);
     return es;
   }
 

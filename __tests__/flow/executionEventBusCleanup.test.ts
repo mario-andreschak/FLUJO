@@ -27,10 +27,6 @@ jest.mock('@/backend/execution/flow/conversationLog', () => {
 jest.mock('@/utils/logger', () => ({
   createLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
 }));
-const mockProjectConversationIndexEvent = jest.fn();
-jest.mock('@/backend/execution/flow/conversationIndex', () => ({
-  projectConversationIndexEvent: (event: ExecutionEvent) => mockProjectConversationIndexEvent(event),
-}));
 
 type Bus = typeof import('@/backend/execution/flow/engine/ExecutionEventBus').executionEventBus;
 const ttl = 5 * 60 * 1000;
@@ -51,7 +47,6 @@ beforeEach(() => {
   ({ executionEventBus: bus } = jest.requireActual('@/backend/execution/flow/engine/ExecutionEventBus'));
   ({ setWorkspace } = jest.requireMock('@/utils/workspace'));
   ({ appendFromBus } = jest.requireMock('@/backend/execution/flow/conversationLog'));
-  mockProjectConversationIndexEvent.mockClear();
 });
 afterEach(() => {
   jest.clearAllTimers();
@@ -202,16 +197,4 @@ it('keeps the authoritative sequence allocation and append tap after channel evi
   expect(first.seq).toBe(0);
   expect(second.seq).toBe(1);
   expect(appendFromBus.mock.calls.map(args => args[0] as ExecutionEvent)).toEqual([first, second]);
-});
-
-it('keeps high-volume model deltas off the conversation list projector', async () => {
-  bus.emit('projection', { type: 'model:delta', messageId: 'message', delta: 'word' });
-  await import('@/backend/execution/flow/conversationIndex');
-  await Promise.resolve();
-  expect(mockProjectConversationIndexEvent).not.toHaveBeenCalled();
-
-  bus.emit('projection', { type: 'node:enter', node: { nodeId: 'node' } });
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(mockProjectConversationIndexEvent).toHaveBeenCalledTimes(1);
 });
