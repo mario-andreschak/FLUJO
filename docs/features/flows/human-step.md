@@ -49,16 +49,16 @@ In the settings you choose:
 - **Result name:** where the answer is saved (`review` unless you change it). Later
   steps read it with `${var:review.value}`, and `${var:review.outcome}` says what
   happened (`approved`, `rejected`, `submitted`, `declined` or `timed_out`).
-- **Wait up to:** how long the step waits. The default is 7 days; you can choose from
-  1 minute to 365 days.
+- **Wait up to:** leave it empty and the step waits until somebody answers. Or set a
+  limit from 1 minute to 365 days.
 
 **Save** stays off, with a short note, until the step can run, for example while the
 question is empty.
 
 ## Deadline, and what a no does
 
-When the wait time runs out, the step counts as **timed out**. A time-out never
-counts as a yes.
+A step has a deadline only if you set a wait time. When it runs out, the step counts
+as **timed out**. A time-out never counts as a yes.
 
 By default a no or a time-out **stops the run** with a message. You can write your
 own message for each, or keep the default ("Not approved." and "Nobody answered in
@@ -69,7 +69,8 @@ In the Expert builder a no or a time-out can lead somewhere else instead:
 - **Draw it.** The step has a red **No** handle on its left and an orange **Timed out**
   handle on its right. Connect one to the step that should come next, for example
   "rewrite the draft" after a no. That connection is taken for that answer, instead
-  of stopping. The handle at the bottom is the path after a yes.
+  of stopping. The handle at the bottom is the path after a yes. A drawn **Timed out**
+  path is taken after 7 days when you set no wait time.
 - **Or choose Go on** for a no or a time-out. The flow then continues on its plain
   connections, and you can add a condition on `${var:review.outcome}` to one of them.
 

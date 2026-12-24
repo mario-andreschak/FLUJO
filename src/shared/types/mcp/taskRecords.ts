@@ -102,8 +102,6 @@ export interface McpRemoteTaskSettings {
   fallbackTtlMs: number;
   /** Consecutive transient transport failures tolerated before failing closed. */
   maxTransientPollFailures: number;
-  /** How long a task may sit in `input_required` before FLUJO cancels it. */
-  inputRequiredTimeoutMs: number;
 }
 
 export const DEFAULT_MCP_REMOTE_TASK_SETTINGS: McpRemoteTaskSettings = {
@@ -113,7 +111,6 @@ export const DEFAULT_MCP_REMOTE_TASK_SETTINGS: McpRemoteTaskSettings = {
   requestedTtlMs: 60 * 60 * 1_000,
   fallbackTtlMs: 60 * 60 * 1_000,
   maxTransientPollFailures: 5,
-  inputRequiredTimeoutMs: 5 * 60 * 1_000,
 };
 
 const TERMINAL = new Set<McpTaskStatus>(['completed', 'failed', 'cancelled']);

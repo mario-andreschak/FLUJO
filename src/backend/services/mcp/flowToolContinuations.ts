@@ -58,7 +58,7 @@ export function waitingHandoffText(conversationId: string, state: SharedState | 
     ? `The flow is waiting for a person${named.length ? ` (${named.join(', ')})` : ''}. It goes on by itself once the step is `
       + `answered in FLUJO: in the chat of conversation ${conversationId}, in the list at GET /api/human-tasks, `
       + `or with POST /api/human-tasks/${steps[0].requestId}.`
-    : `The flow is waiting for an approval in FLUJO, in the chat of conversation ${conversationId}. It goes on by itself once it is answered.`;
+    : `The flow is waiting for a person in FLUJO, in the chat of conversation ${conversationId}. It goes on by itself once it has the answer.`;
   return { text, structured: { status: 'waiting_for_person', conversationId, steps } };
 }
 

@@ -1,6 +1,9 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
+import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { requestCodexSessionFork } from '@/backend/services/model/adapters/codexSessionStore';
+import { delegatedHumanTasks } from './humanTask';
+import { dropPendingInputs } from './pendingInputs';
 import type { SharedState } from './types';
 
 /**
@@ -22,6 +25,11 @@ export function removeFromChat(
   state.lastResponse = undefined;
   state.lastError = undefined;
   state.errorEventEmitted = undefined;
+  dropWaitingChildSteps(
+    [...delegatedHumanTasks(state), ...dropPendingInputs(state, 'The person took this part out of the chat.')],
+    'The part of the chat that waited for this step was taken out.',
+  );
+  state.pendingInputAnswers = undefined;
   state.pendingToolCalls = undefined;
   state.handoffRequested = undefined;
   state.pendingSubflowReturn = undefined;

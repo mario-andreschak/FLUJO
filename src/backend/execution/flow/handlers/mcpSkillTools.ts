@@ -12,13 +12,12 @@
  * Nothing here grants tools, files, network or other authority, and a skill's
  * `allowed-tools` field is never honored.
  */
-import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
 import { approveMcpSkill, getApprovedMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
 import { newSkillPages } from '@/backend/services/mcp/skillPages';
 import { formatMcpSkillModelContext } from '@/backend/services/mcp/skillModelContext';
-import { registerPendingQuestion } from '@/backend/services/questionRegistry';
+import { askQuestions } from './runQuestionTool';
 import { parseMcpSkillUri, type McpSkillEntry } from '@/shared/types/mcp';
 import { TOOL_RESULT_BYTES_PER_TOKEN, toolResultContextWindow } from '@/shared/toolResultLimit';
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
@@ -157,7 +156,10 @@ export interface McpSkillToolContext {
   unattended?: boolean;
   emit?: EmitFn;
   node?: NodeRef;
+  runId?: string;
   signal?: AbortSignal;
+  programSignal?: AbortSignal;
+  toolCallId?: string;
 }
 
 export interface McpSkillToolOutcome {
@@ -167,15 +169,12 @@ export interface McpSkillToolOutcome {
 }
 
 async function personAllows(ctx: McpSkillToolContext & { conversationId: string }, label: string, description: string): Promise<boolean> {
-  const questionId = randomUUID();
   const questions = [{
     prompt: `The agent wants to use the skill “${label}”${description ? ` (${description})` : ''}. Its text is treated as untrusted data and grants no new permissions.`,
     options: [ALLOW, DENY],
     skill: { name: label, description },
   }];
-  const pending = registerPendingQuestion(ctx.conversationId, questionId, questions, undefined, { node: ctx.node });
-  ctx.emit?.({ type: 'run:awaiting_question', node: ctx.node, questionId, questions });
-  const answer = await pending;
+  const answer = await askQuestions(questions, ctx);
   return answer.action === 'answer' && answer.answers[0]?.[0] === ALLOW;
 }
 

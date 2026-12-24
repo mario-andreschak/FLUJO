@@ -15,7 +15,7 @@ jest.mock('@/backend/services/mcp', () => ({
     loadVerifiedSkill: jest.fn(),
   },
 }));
-jest.mock('@/backend/services/questionRegistry', () => ({ registerPendingQuestion: jest.fn() }));
+jest.mock('@/backend/services/questionRegistry', () => ({ registerPendingQuestion: jest.fn(), hasPendingQuestion: () => true }));
 
 const DIGEST = `sha256:${'a'.repeat(64)}`;
 const SKILL_URI = 'skill://refunds/SKILL.md';
