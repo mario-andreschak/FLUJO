@@ -8,9 +8,6 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { chatState, exists, inDb, newChatFolder, putChatFile, removeChatFolder, saveChat, startServer, type ChatServer } from '../helpers/chatServer';
 import { waitUntil } from '../helpers/waitFor';
 
-// Several of these tests start the server again after every single step.
-jest.setTimeout(60_000);
-
 let server: ChatServer;
 const all = () => true;
 const aMomentLater = () => { const now = Date.now(); return waitUntil(() => Date.now() > now); };
@@ -104,7 +101,7 @@ it('answers the same request the same way again', async () => {
 });
 
 describe('when the process ends in the middle', () => {
-  const ALL_MOVES = 6;
+  const ALL_MOVES = 7;
   const afterEachMove = Array.from({ length: ALL_MOVES + 1 }, (_none, moves) => moves);
 
   it.each(afterEachMove)('a deletion leaves the chat either there or in the trash, and never loses a part (%i moves)', async (moves) => {
