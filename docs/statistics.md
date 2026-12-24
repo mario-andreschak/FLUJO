@@ -14,8 +14,9 @@ A finished UTC day is added up once:
 | `YYYY-MM-DD.jsonl.gz` | the same records, packed | until the disk is nearly full and removing leftovers of deleted chats was not enough; then the oldest go first, as many as it needs, and none when all together would not be enough |
 | `runs/YYYY-MM-DD.json.gz` | every run of the day with its calls added up per quarter of an hour | for good |
 | `totals/YYYY-MM-DD.jsonl` | the totals of the day, then one line of rows per dimension | for good |
+| `columns/YYYY-MM-DD` | the same runs and calls in lists of numbers, for questions with a filter | for good |
 
-The `runs` and `totals` files are made on the first question about a day or by the hourly clean-up. They name the format and the records they were made from, so a missing, damaged or outdated one is made again by itself, also when a late record joins a finished day. Packed records are deleted only after the `runs` file of the day was read back. From then on that file is the source of the day: its totals are made from it, and a record that still comes late is added to it. Only the list of single tool and helper calls ends there, and the answer says from which day on it is complete (`recordsFrom`).
+The `runs`, `totals` and `columns` files are made on the first question about a day or by the hourly clean-up. They name the format and the records they were made from, so a missing, damaged or outdated one is made again by itself, also when a late record joins a finished day. Packed records are deleted only after the `runs` file of the day was read back. From then on that file is the source of the day: its totals and columns are made from it, and a record that still comes late is added to it. Only the list of single tool and helper calls ends there, and the answer says from which day on it is complete (`recordsFrom`).
 
 Each record of a run also names what the run was for (`run`: source, flow, planned execution, chat, person, parent run, flow revision and when it started), and a tool call names the machine its app runs on when that is another one (`machineId`).
 
@@ -100,7 +101,7 @@ Cached and cache-write token totals remain available separately under `usage`.
 
 ## Aggregation
 
-A question about whole finished days without filters is answered from their `totals` files alone, so its cost grows with the number of days and not with the number of calls. Filters, and the two days a time zone cuts out of UTC days, are answered from the `runs` files. Today is read on from where the last question stopped. A run that worked past midnight is put together again from its days and counts once, with the outcome it had in the end.
+A question about whole finished days without filters is answered from their `totals` files alone, so its cost grows with the number of days and not with the number of calls. A question with filters is answered from the `columns` files: it runs through short lists of numbers and looks at no single run, so any number of filters works the same way. While the columns of a day are missing, damaged or outdated, its `runs` file answers instead, and the next clean-up makes the columns again, one day after another. The two days a time zone cuts out of UTC days are always answered from the `runs` files. Today is read on from where the last question stopped. A run that worked past midnight is put together again from its days and counts once, with the outcome it had in the end.
 
 Days are those of the person who asks: `timeZone` takes an IANA name such as `America/Bogota` and follows its clock changes, so a day may have 23 or 25 hours. Without it, or when this server does not know the name, days are UTC days; `timeZone` in the answer names the zone that was used.
 

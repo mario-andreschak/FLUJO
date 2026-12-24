@@ -266,7 +266,7 @@ async function readColumns(directory: string, files: DayFiles): Promise<DayColum
     return { head, body: content.subarray(START_BYTES, start.headAt) };
   } catch (error) {
     log.warn('The columns of a day of statistics are made again', { day: files.day, error });
-    await fs.rm(file, { force: true });
+    await fs.rm(file, { force: true }).catch(() => undefined);
     return undefined;
   }
 }
