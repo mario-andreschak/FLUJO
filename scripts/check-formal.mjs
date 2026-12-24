@@ -107,6 +107,16 @@ const summary = (output) => output.split(/\r?\n/)
   .join('\n  ');
 
 /**
+ * Brings the tag of a release here. Only a shallow checkout, as CI makes it, takes the one commit without its history:
+ * in a full clone the same request would cut the history off there, for every worktree of the clone.
+ */
+function fetchTag(git, tag) {
+  const shallow = git(['rev-parse', '--is-shallow-repository']).trim() === 'true';
+  if (!shallow && git(['tag', '--list', tag]).trim() === tag) return;
+  git(['fetch', '--quiet', '--no-tags', ...(shallow ? ['--depth=1'] : []), 'origin', `refs/tags/${tag}:refs/tags/${tag}`]);
+}
+
+/**
  * The release whose models are the ones here, or null when they changed since or that cannot be read. A release waits for
  * this check, so the same models were already checked for it. The version comes from the commit before this one,
  * because a version commit already names the release it is about to become.
@@ -114,7 +124,7 @@ const summary = (output) => output.split(/\r?\n/)
 export function releasedUnchanged({ git, log = console.log }) {
   try {
     const tag = `v${JSON.parse(git(['show', 'HEAD^1:package.json'])).version}`;
-    git(['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', `refs/tags/${tag}:refs/tags/${tag}`]);
+    fetchTag(git, tag);
     const changed = git(['diff', '--name-only', tag, 'HEAD', '--', ...FORMAL_INPUTS, NOT_AN_INPUT]).split(/\r?\n/).filter(Boolean);
     if (changed.length === 0) return tag;
     log(`Changed since ${tag}: ${changed.join(', ')}.`);

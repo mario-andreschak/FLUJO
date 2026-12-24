@@ -1,4 +1,5 @@
 import { attemptJobs, neverStarted, NO_MACHINE, onlyReports, ranOutOfTime, readGitHub, readJobLog, reasonAndOutlook, USUALLY_PASSES } from './github-run-watch.mjs';
+import { RESULT_MOVES } from './verification-contract.mjs';
 
 /** GitHub's own sentences for a machine that went away or never came. */
 const MACHINE_LOST = ['The runner has received a shutdown signal', 'lost communication with the server', 'The hosted runner encountered an error',
@@ -95,7 +96,8 @@ const tellingIn = (lines) => lines.map((text) => text.trim()).filter((text) => T
 /**
  * What one failed job says. The failed step's last words decide, and a test failure anywhere in that step wins. The job's
  * notes repeat errors of every step, so they count only for what no step can say: that GitHub lost the machine, and then
- * only while the step had not already failed by itself. `times` are the failed step's, from GitHub's jobs data.
+ * only while the step had not already failed by itself. A step that only moves test results between machines can fail for
+ * nothing else than GitHub's storage. `times` are the failed step's, from GitHub's jobs data.
  */
 export function classifyJob({ name, step = null, times = null, notes = [], log = '', unread = null }) {
   const lines = timedLines(log);
@@ -103,7 +105,8 @@ export function classifyJob({ name, step = null, times = null, notes = [], log =
   const real = REAL_FAILURE.test([...own, ...(unread ? notes : [])].join('\n'));
   const failedByItself = step !== null && own.some(isError) && !own.some((text) => STOPPED.test(text));
   const words = lastWords(own);
-  const glitch = real ? null : PASSING_GLITCH.exec(words) ?? (failedByItself ? null : MACHINE_GLITCH.exec(notes.join('\n')));
+  const moved = Object.values(RESULT_MOVES).includes(step) ? ['GitHub did not move the test results'] : null;
+  const glitch = real ? null : PASSING_GLITCH.exec(words) ?? moved ?? (failedByItself ? null : MACHINE_GLITCH.exec(notes.join('\n')));
   const newNotes = notes.map((note) => note.trim()).filter((note) => !lines.some(({ text }) => isError(text) && text.includes(note.split('\n')[0])));
   const telling = [...new Set([...redLines(lines, own, glitch ? '' : words), ...newNotes])]
     .filter((text) => !ONLY_EXIT_CODE.test(text)).slice(0, MAX_TELLING).map((text) => text.slice(0, TELLING_LENGTH));

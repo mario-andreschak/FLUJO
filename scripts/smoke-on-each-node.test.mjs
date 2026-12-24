@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { environmentWith, nodeFolder, smokeOnEachNode } from './smoke-on-each-node.mjs';
+import { environmentWith, nodeFolder, runCommand, smokeOnEachNode } from './smoke-on-each-node.mjs';
 
 const folderOf = (version) => path.join('/tools', version);
 const pathOf = (env) => env[Object.keys(env).find((name) => name.toUpperCase() === 'PATH')];
@@ -26,6 +28,22 @@ test('both Node versions run at the same time, each checked and used from its ow
       [`Node ${version}`, 'npm run smoke:mcp-artifacts', folderOf(version)],
     ]);
   }
+});
+
+test('a command that leaves a program running ends with its own exit code instead of waiting for that program', async (t) => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'flujo-smoke-each-'));
+  const script = path.join(directory, 'leaves-a-program.cjs');
+  writeFileSync(script, `const child = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: ['ignore', 'inherit', 'inherit'], detached: true });
+child.unref(); console.log('left ' + child.pid); process.exitCode = 3;`);
+  const said = [];
+  t.after(() => {
+    process.kill(Number(/left (\d+)/.exec(said.join('\n'))[1]));
+    rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const started = Date.now();
+  assert.equal(await runCommand(`"${process.execPath}" "${script}"`, { env: process.env, log: (line) => said.push(line), label: 'Node x', lastOutputMs: 200 }), 3);
+  assert.ok(Date.now() - started < 50_000, 'it did not wait for the program');
+  assert.match(said.join('\n'), /ended with exit code 3, but a program it started still runs/);
 });
 
 test('a version that fails is named, and the other one still finishes', async () => {

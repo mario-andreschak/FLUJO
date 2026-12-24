@@ -29,6 +29,7 @@ const path = require('node:path');
 const { joinParts, parsePart, partProblems, planPathFor, readParts } = require('./test-parts.cjs');
 
 const REPOSITORY_ROOT = path.resolve(__dirname, '..');
+const ON_PURPOSE = 'If you removed them on purpose, lower the recorded number in test-baseline.json in the same change.';
 const DEFAULT_BASELINE_PATH = path.join(REPOSITORY_ROOT, 'test-baseline.json');
 
 function parseArgs(argv) {
@@ -202,13 +203,13 @@ function compareToBaseline({ stage, baseline, summary, part }) {
   if (!part && typeof entry.minSuites === 'number' && executedSuites < entry.minSuites) {
     failures.push(
       `Executed suite count dropped: ${executedSuites} < ${entry.minSuites} recorded for stage "${stage}". `
-      + 'A test file stopped being collected or stopped existing.',
+      + `A test file stopped being collected or stopped existing. ${ON_PURPOSE}`,
     );
   }
   if (!part && typeof entry.minTests === 'number' && executedTests < entry.minTests) {
     failures.push(
       `Executed test count dropped: ${executedTests} < ${entry.minTests} recorded for stage "${stage}". `
-      + 'Tests were removed, skipped, or a suite failed to run.',
+      + `Tests were removed, skipped, or a suite failed to run. ${ON_PURPOSE}`,
     );
   }
 

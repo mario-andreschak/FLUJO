@@ -32,6 +32,7 @@ for (const [label, mutate] of [
   ['a joining job that GitHub skips when a part fails', value => { delete value.jobs.test.if; }],
   ['a joining job that never waits for its parts', value => { value.jobs.test.needs = 'lint'; }],
   ['a joining job that ignores a failed part', value => { drop(value, 'test', 'PARTS_RESULT'); }],
+  ['a step that moves results under a name release-failure.mjs does not know', value => { value.jobs.test.steps.find(item => item.uses?.startsWith('actions/download-artifact@')).name = 'Download'; }],
   ['a joining job that expects fewer parts', value => { step(value, 'test-isolated', '--parts=3').run = step(value, 'test-isolated', '--parts=3').run.replace('--parts=3', '--parts=2'); }],
   ['a joining job that tolerates a lost suite', value => { step(value, 'test', '--parts=4')['continue-on-error'] = true; }],
   ['a joining job that does not count the tests', value => { drop(value, 'test', '--parts=4'); }],
@@ -55,7 +56,7 @@ test('every critical suite exists, is named once and belongs to the stage that m
   assert.deepEqual(REQUIRED_SUITES.ci.filter(file => isolated.has(file)), []);
   assert.deepEqual(REQUIRED_SUITES.isolated.filter(file => !isolated.has(file)), []);
   for (const file of PERSONA_CLEANUP_TEST_FILES) assert.ok(REQUIRED_SUITES.isolated.includes(file), `a release waits for ${file}`);
-  assert.ok(REQUIRED_SUITES.ci.length >= 60 && REQUIRED_SUITES.isolated.length >= 6, 'the list of critical suites only grows; name a replacement instead of removing one');
+  assert.ok(REQUIRED_SUITES.ci.length >= 63 && REQUIRED_SUITES.isolated.length >= 6, 'the list of critical suites only grows; name a replacement instead of removing one, and raise these numbers when you add one');
 });
 
 const MAIN_CHECKS = /Main-check concurrency: /;

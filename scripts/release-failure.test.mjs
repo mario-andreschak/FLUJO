@@ -171,6 +171,18 @@ test('the job that only reports that another one failed does not turn its passin
   assert.deepEqual(lost.jobs.map(({ name }) => name), ['candidate', 'test']);
 });
 
+test('test results GitHub did not move are a passing glitch, whatever words it used; results that do not add up are real', async () => {
+  const attempt = (step) => readJob({ jobs: { jobs: [
+    { id: 4, name: 'test', conclusion: 'failure', runner_name: 'r', steps: [{ name: step, conclusion: 'failure' }] },
+    { id: 3, name: 'verification', conclusion: 'failure', runner_name: 'r', steps: [{ name: 'Refuse missing, skipped, cancelled or failed prerequisites', conclusion: 'failure' }] },
+  ] }, notes: [], log: `##[error]Unable to download artifact(s): Artifact download failed after 5 retries.\n` });
+  const collect = await attempt('Collect the results of every part');
+  assert.equal(collect.glitch, true);
+  assert.match(collect.summary, /^test › Collect the results of every part \(passing glitch: GitHub did not move the test results\): Unable to download artifact/);
+  assert.equal((await attempt('Upload the Jest results and the plan of this part')).glitch, true);
+  assert.equal((await attempt('Join the parts and verify the published test baseline')).glitch, false);
+});
+
 test('an outage the step already survived is not why it failed (#1823)', () => {
   const job = classifyJob({ name: 'finalize', log: 'GitHub was briefly unavailable while reading run 5 (HTTP 502); trying again in 2s.\n::error::Installer run 7 concluded failure after 1 attempt' });
   assert.equal(job.glitch, false);

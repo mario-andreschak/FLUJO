@@ -61,7 +61,7 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | No run, no tag, nothing on npm, and main has carried the version for 15 minutes | Start the release run at main's head (the PC stopped before it could). |
 | The newest run started at a commit other than the one in its title (#1616) | Start the run at main's head at once. |
 | The run is still going | Wait. |
-| The run failed on its first attempt, and every failed job shows a passing glitch: the runner went away, GitHub had no machine, or the network failed (`scripts/release-failure.mjs`) | Rerun its failed jobs once, at once. |
+| The run failed on its first attempt, and every failed job shows a passing glitch: the runner went away, GitHub had no machine, the network failed, or GitHub did not move the test results from one machine to the next (`scripts/release-failure.mjs`) | Rerun its failed jobs once, at once. |
 | The run failed for a real reason (a red test, a build error, anything not a passing glitch), or failed again after its one rerun | Do not rerun: the same step fails with the same error however often it runs (#1823). Open or update the release issue with what is red, by job, step and test. |
 | The log of a failed job cannot be read, and no other job failed for a real reason | Do not rerun on a guess. Open the release issue, which says that the log could not be read and why, and read it again on the next run. |
 | The run failed without being rerun, nothing of the version was ever published, and main has moved on to a commit that still contains it with the same version | Start the run at main's new head, which may carry a fix. Once any run started publishing, that run owns the version, even while npm still hides the upload. |

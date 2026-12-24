@@ -45,8 +45,11 @@ test('every model configuration states what TLC must find, and the model keeps b
   assert.ok(expectations.includes('ok') && expectations.includes('violation'));
 });
 
-/** A repository at GitHub with version 1.2.3 released, and the shallow checkout CI makes of the commit `change` adds. */
-function checkout(t, change, { tagged = true } = {}) {
+/**
+ * A repository at GitHub with version 1.2.3 released, and a clone of the commit `change` adds: the shallow checkout CI
+ * makes, or with other `clone` options a person's own clone.
+ */
+function checkout(t, change, { tagged = true, clone = ['--depth=2', '--no-tags'] } = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), 'flujo-formal-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const origin = path.join(directory, 'origin');
@@ -55,11 +58,12 @@ function checkout(t, change, { tagged = true } = {}) {
   const commit = (files, message) => { write(files); git(origin)(['add', '-A']); git(origin)(['commit', '-q', '-m', message]); };
   mkdirSync(origin);
   git(origin)(['init', '-q', '-b', 'main']);
+  commit({ 'package.json': '{"version":"1.2.2"}' }, 'before the release');
   commit({ 'package.json': '{"version":"1.2.3"}', 'docs/formal/Model.tla': 'one', 'scripts/check-formal.mjs': 'one', 'src/a.ts': 'one' }, 'Bump version to 1.2.3');
   if (tagged) git(origin)(['tag', 'v1.2.3']);
   commit({ 'src/a.ts': 'two' }, 'work since the release');
   commit(change, 'the commit under test');
-  git(directory)(['clone', '-q', '--depth=2', '--no-tags', `file://${origin.replaceAll('\\', '/')}`, 'ci']);
+  git(directory)(['clone', '-q', ...clone, `file://${origin.replaceAll('\\', '/')}`, 'ci']);
   return git(path.join(directory, 'ci'));
 }
 
@@ -67,6 +71,16 @@ test('models unchanged since the last release are not checked again, also on the
   assert.equal(releasedUnchanged({ git: checkout(t, { 'src/a.ts': 'three' }), log: () => {} }), 'v1.2.3');
   assert.equal(releasedUnchanged({ git: checkout(t, { 'docs/formal/README.md': 'explained better' }), log: () => {} }), 'v1.2.3', 'no model reads its documentation');
   assert.equal(releasedUnchanged({ git: checkout(t, { 'package.json': '{"version":"1.2.4"}' }), log: () => {} }), 'v1.2.3');
+});
+
+test("a person's full clone keeps its whole history, whether it has the tag or not", (t) => {
+  for (const clone of [[], ['--no-tags']]) {
+    const git = checkout(t, { 'src/a.ts': 'three' }, { clone });
+    const history = () => [git(['rev-list', '--count', 'HEAD']).trim(), git(['rev-parse', '--is-shallow-repository']).trim()];
+    assert.equal(releasedUnchanged({ git, log: () => {} }), 'v1.2.3');
+    assert.deepEqual(history(), ['4', 'false'], `cloned with [${clone}]`);
+    assert.equal(git(['rev-list', '--count', 'v1.2.3']).trim(), '2', 'the release still has its own history');
+  }
 });
 
 test('a changed model, a changed checker or a release that cannot be found means the check runs', (t) => {

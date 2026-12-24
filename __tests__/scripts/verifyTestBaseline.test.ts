@@ -323,7 +323,7 @@ describe('checked-in test-baseline.json', () => {
     expect(Object.keys(parsed.stages).sort()).toEqual(['ci', 'conversation-recovery-live', 'enduring-agents', 'isolated', 'live-codex']);
     expect(parsed.stages['live-codex']).toMatchObject({minSuites:3,minTests:3,intentionalSkips:[]});
     expect(parsed.stages['conversation-recovery-live']).toMatchObject({minSuites:1,minTests:2,intentionalSkips:[]});
-    expect(parsed.stages.isolated).toMatchObject({minSuites: 20, minTests: 240,intentionalSkips:[]});
+    expect(parsed.stages.isolated).toMatchObject({minSuites: 28, minTests: 430,intentionalSkips:[]});
     expect(parsed.stages.ci.minSuites).toBeGreaterThan(0);
     expect(parsed.stages.isolated.minSuites).toBeGreaterThan(0);
     expect(parsed.stages['enduring-agents'].minSuites).toBeGreaterThan(0);

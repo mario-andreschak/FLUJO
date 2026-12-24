@@ -1,4 +1,4 @@
-import { TEST_STAGES_IN_PARTS } from './verification-contract.mjs';
+import { RESULT_MOVES, TEST_STAGES_IN_PARTS } from './verification-contract.mjs';
 
 const PART = '${{ matrix.part }}';
 /** The joining job also runs when a part failed, to say so; a job GitHub skipped would look like a passed check. */
@@ -41,7 +41,7 @@ export function assertTestParts(workflow) {
     const steps = part?.steps ?? [];
     const at = (run) => steps.findIndex((step) => step.run === run);
     const [run, judge] = [at(wanted.run), at(wanted.judge)];
-    const keep = steps.findIndex((step) => usesAction(step, 'upload-artifact') && same(step.with, wanted.keep));
+    const keep = steps.findIndex((step) => step.name === RESULT_MOVES.keep && usesAction(step, 'upload-artifact') && same(step.with, wanted.keep));
     if (!part || part.if !== undefined || part['continue-on-error'] || part.needs !== undefined || part.strategy?.['fail-fast'] !== false
         || !same(part.strategy.matrix, { part: Array.from({ length: parts }, (_, index) => index + 1) }) || part.name !== `${id} part ${PART} of ${parts}`) {
       fail(`"${partId}" must run all ${parts} parts of ${id}, each to its end even when another part failed`);
@@ -54,7 +54,7 @@ export function assertTestParts(workflow) {
     const joining = workflow.jobs[id];
     const after = joining?.steps ?? [];
     const refuse = after.findIndex((step) => step.name === wanted.refuse.name);
-    const collect = after.findIndex((step) => usesAction(step, 'download-artifact') && same(step.with, wanted.collect));
+    const collect = after.findIndex((step) => step.name === RESULT_MOVES.collect && usesAction(step, 'download-artifact') && same(step.with, wanted.collect));
     const join = after.findIndex((step) => step.run === wanted.join);
     const joined = after.findIndex((step) => usesAction(step, 'upload-artifact') && same(step.with, wanted.joined));
     if (!joining || joining.name !== id || !isJoiningJob(id, joining) || joining['continue-on-error'] || [joining.needs].flat().join() !== partId || joining.strategy !== undefined) {

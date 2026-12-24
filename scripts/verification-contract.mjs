@@ -24,6 +24,11 @@ export const TEST_STAGES_IN_PARTS = Object.freeze({
  * Real jobs the `verification` gate needs besides the required checks above. No
  * ruleset names them; the gate does, so a green gate still means they passed.
  */
+/**
+ * The steps that only move the results of a part to the job that joins them. They run nothing of FLUJO, so when one
+ * fails GitHub's storage did, and the same step can pass when it runs again (scripts/release-failure.mjs).
+ */
+export const RESULT_MOVES = Object.freeze({ keep: 'Upload the Jest results and the plan of this part', collect: 'Collect the results of every part' });
 export const GATED_JOB_IDS = Object.freeze(['container-smoke', ...Object.values(TEST_STAGES_IN_PARTS).map(({ job }) => job)]);
 
 /** Every fixed prerequisite, and any further job the gate lists, must succeed. */

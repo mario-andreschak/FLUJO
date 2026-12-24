@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VERSION = /^\d+\.\d+\.\d+$/;
 const windows = process.platform === 'win32';
+/** How long a finished command's last output may still arrive; a program it left running keeps the output open for ever. */
+const LAST_OUTPUT_MS = 10_000;
 
 /** The folder with `node` and `npm` of one installed version. */
 export function nodeFolder(version, { toolCache = process.env.RUNNER_TOOL_CACHE, arch = process.arch, exists = existsSync } = {}) {
@@ -26,7 +28,8 @@ export function environmentWith(folder, env = process.env) {
   return { ...env, [key]: [folder, env[key]].filter(Boolean).join(path.delimiter) };
 }
 
-function runCommand(command, { env, log, label }) {
+/** Runs one command, prints its lines under `label` and returns its exit code. */
+export function runCommand(command, { env, log, label, lastOutputMs = LAST_OUTPUT_MS }) {
   return new Promise((resolve) => {
     const child = spawn(command, { cwd: ROOT, env, shell: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let rest = '';
@@ -38,7 +41,15 @@ function runCommand(command, { env, log, label }) {
     child.stdout.setEncoding('utf8').on('data', print);
     child.stderr.setEncoding('utf8').on('data', print);
     child.on('error', (error) => { print(`${error.message}\n`); resolve(1); });
-    child.on('close', (code) => { if (rest) print('\n'); resolve(code ?? 1); });
+    let leftRunning;
+    child.on('exit', (code) => {
+      leftRunning = setTimeout(() => {
+        log(`[${label}] The command ended with exit code ${code ?? 1}, but a program it started still runs.`);
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, lastOutputMs);
+    });
+    child.on('close', (code) => { clearTimeout(leftRunning); if (rest) print('\n'); resolve(code ?? 1); });
   });
 }
 
