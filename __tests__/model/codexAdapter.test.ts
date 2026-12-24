@@ -553,7 +553,7 @@ describe('CodexAdapter — thread setup', () => {
 
   it.each(['sequence', 'publication'])('does not call or retry the SDK after %s refuses its dispatch marker', async kind => {
     const refused = kind === 'sequence' ? new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_EXHAUSTED', 'fixture')
-      : new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'fixture');
+      : new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'fixture');
     await expect(new CodexAdapter().createCompletion(baseInput({
       onSdkRequest: async () => { throw refused; },
     }))).rejects.toBe(refused);

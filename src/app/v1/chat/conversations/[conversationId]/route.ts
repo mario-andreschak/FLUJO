@@ -7,11 +7,7 @@ import { deleteConversations } from '@/backend/execution/flow/deleteConversation
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import {
-  recoverConversationTranscript,
-} from '@/backend/execution/flow/conversationLog';
 import { SharedState } from '@/backend/execution/flow/types';
-import { loadItem as loadItemBackend, saveItem } from '@/utils/storage/backend'; // Import saveItem
 import { StorageKey } from '@/shared/types/storage';
 import { ConversationListItem } from '@/frontend/components/Chat'; // Import for response type
 import { buildContextInfo } from '@/backend/execution/flow/conversationContextInfo';
@@ -28,7 +24,8 @@ import {
   QUICK_CHAT_DISABLED_CODE,
   QUICK_CHAT_DISABLED_MESSAGE,
 } from '@/backend/services/workspace/modelAccess';
-import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
+import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { readConversationPage, type ConversationPage } from '@/backend/execution/flow/conversationPage';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
 import {
@@ -65,10 +62,9 @@ async function GET_handler(
   const awaitedParams = await params; // Await the params object
   const conversationId = awaitedParams.conversationId; // Access conversationId from awaited params
   const requestId = `conv-get-${Date.now()}`;
-  const rawMessageLimit = request.nextUrl.searchParams.get('messageLimit');
-  const parsedMessageLimit = rawMessageLimit === null ? undefined : Number.parseInt(rawMessageLimit, 10);
-  const messageLimit = parsedMessageLimit !== undefined && Number.isFinite(parsedMessageLimit)
-    ? Math.max(1, Math.min(500, parsedMessageLimit))
+  const parsedMessageLimit = Number.parseInt(request.nextUrl.searchParams.get('messageLimit') ?? '', 10);
+  const messageLimit = Number.isFinite(parsedMessageLimit)
+    ? Math.min(Math.max(1, parsedMessageLimit), Number.MAX_SAFE_INTEGER)
     : undefined;
   log.info('Handling GET request for conversation state', { requestId, conversationId });
 
@@ -78,78 +74,32 @@ async function GET_handler(
   }
 
   try {
-    let sharedState: SharedState | undefined = undefined;
-    let stateSource: 'memory' | 'storage' | 'not_found' = 'not_found';
-
-    // 1. Check in-memory state first (most up-to-date during execution)
-    // Use variable
-    if (FlowExecutor.conversationStates.has(conversationId)) {
-      sharedState = FlowExecutor.conversationStates.get(conversationId);
-      stateSource = 'memory';
-      log.debug(`Found conversation state in memory`, { requestId, conversationId });
-    } else {
-      // 2. If not in memory, try loading from storage
-      log.debug(`Conversation state not in memory, trying storage`, { requestId, conversationId });
-      // Use variable
-      const storageKey = `conversations/${conversationId}` as StorageKey;
-      try {
-        sharedState = await loadItemBackend<SharedState | undefined>(storageKey, undefined);
-        if (sharedState) {
-          stateSource = 'storage';
-          if (!isPersonaOwnedConversationState(sharedState)) {
-            await reconcileInterruptedRecovery(storageKey, sharedState);
-          }
-          log.debug(`Found conversation state in storage`, { requestId, conversationId });
-          // Optional: Add to in-memory map if loaded from storage?
-          // FlowExecutor.conversationStates.set(conversationId, sharedState);
-        } else {
-          log.info(`Conversation state not found in storage`, { requestId, conversationId });
-        }
-      } catch (storageError) {
-        log.warn(`Error loading conversation state from storage`, { requestId, conversationId, error: storageError });
-        // Continue, maybe it's just not created yet or error is transient
-      }
+    let chat: ConversationPage | undefined;
+    try {
+      chat = await readConversationPage(conversationId, messageLimit === undefined ? undefined : { limit: messageLimit });
+    } catch (storageError) {
+      log.warn(`Error loading conversation state from storage`, { requestId, conversationId, error: storageError });
+      // Continue, maybe it's just not created yet or error is transient
     }
 
-    // 3. Handle based on whether state was found
-    if (sharedState) {
+    if (chat) {
+      const { state: sharedState, messages: displayedMessages, totalCount, source: transcriptSource } = chat;
       if (isPersonaOwnedConversationState(sharedState)) {
         const notLoopback = assertLocalRequest(request, { strictLoopback: true });
         if (notLoopback) return notLoopback;
       }
-      // --- Resolve the displayed messages ---
-      // Preferred source: the append-only conversation log's projection
-      // (execution-core v2 Phase 3) — it carries attribution/depth (nested
-      // subflow steps) and never contains node system prompts. Conversations
-      // from before the log existed (or whose log is missing) fall back to the
-      // legacy SharedState messages. System-role messages are model plumbing
-      // and are excluded from the displayed transcript on BOTH paths.
-      // Always resolve the durable Chat projection, including for the bounded
-      // initial hydration request. SharedState is intentionally only the active
-      // model-context view; using it here caused context tombstones to hide
-      // recoverable JSONL history after a crash or pruned on-wire dispatch.
-      const recoveredTranscript = await recoverConversationTranscript(sharedState);
-      const canonicalMessages = recoveredTranscript.messages;
-      const displayedMessages: SharedState['messages'] = messageLimit === undefined
-        ? canonicalMessages
-        : canonicalMessages.slice(-messageLimit);
-      const transcriptWindow: {
-        truncated: boolean;
-        loadedCount: number;
-        totalCount: number;
-        source: 'snapshot' | 'durable-log';
-      } = {
-        truncated: canonicalMessages.length > displayedMessages.length,
+      const transcriptWindow = {
+        truncated: totalCount > displayedMessages.length,
         loadedCount: displayedMessages.length,
-        totalCount: canonicalMessages.length,
-        source: recoveredTranscript.source,
+        totalCount,
+        source: transcriptSource,
       };
       const messagesWithIds = request.nextUrl.searchParams.get('compactToolPayloads') === '1'
         ? await projectLazyToolPayloads(displayedMessages, conversationId)
         : displayedMessages;
 
       // Use variable for logging
-      log.info(`Returning conversation state`, { requestId, conversationId, stateSource, messageCount: messagesWithIds.length, status: sharedState.status });
+      log.info(`Returning conversation state`, { requestId, conversationId, live: chat.live, messageCount: messagesWithIds.length, status: sharedState.status });
 
       // Construct the response object matching the structure expected by the frontend's Conversation type
       // Note: We are not explicitly typing with the frontend 'Conversation' type here to avoid backend importing frontend types.
@@ -157,9 +107,10 @@ async function GET_handler(
         id: sharedState.conversationId || conversationId, // Prefer state ID, fallback to param
         title: sharedState.title || 'Untitled Conversation',
         messages: messagesWithIds, // Use messages with guaranteed IDs
+        ...(chat.live && sharedState.openMessage ? { openMessage: sharedState.openMessage } : {}),
         transcriptWindow,
         // Only the durable event projection supplies authoritative origins.
-        ...(recoveredTranscript.source === 'durable-log' ? { messageProvenanceVersion: 1 } : {}),
+        ...(transcriptSource === 'durable-log' ? { messageProvenanceVersion: 1 } : {}),
         flowId: sharedState.flowId || null, // Ensure flowId is included
         ...(isQuickChatFlowId(sharedState.flowId) && getQuickChatModelId(sharedState.flowSnapshot)
           ? { quickChatModelId: getQuickChatModelId(sharedState.flowSnapshot) }
@@ -201,7 +152,7 @@ async function GET_handler(
         // state) + the context snapshot of the latest model call — powers the
         // chat header's token counter and context meter.
         usage: sharedState.usage,
-        contextInfo: await buildContextInfo(sharedState),
+        contextInfo: await buildContextInfo({ ...sharedState, messages: chat.contextUsage ? [chat.contextUsage] : [] }),
         // MCP App context is host-managed conversation state. Returning the
         // latest per-View map lets the chat hydrate it when a conversation is
         // revisited instead of accidentally replacing persisted context with
@@ -383,7 +334,7 @@ async function PATCH_handler(
   return withConversationExecutionLock(conversationId, async () => {
     try {
     // 1. Load existing state from storage
-    const existingState = await loadItemBackend<SharedState | undefined>(storageKey, undefined);
+    const existingState = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
 
     if (!existingState) {
       log.warn(`Conversation state not found for PATCH`, { requestId, conversationId });
@@ -503,7 +454,7 @@ async function PATCH_handler(
     };
 
     // 3. Save updated state back to storage
-    await saveItem(storageKey, updatedState);
+    await saveConversationFile(conversationId, updatedState);
     await persistConversationSummary(conversationId, updatedState);
     let targetDeletedAfterSave = false;
     if (allowedUpdates.personaTargetId && !existingState.personaTargetId) {
@@ -516,7 +467,7 @@ async function PATCH_handler(
       }
     }
     if (targetDeletedAfterSave) {
-      await saveItem(storageKey, existingState);
+      await saveConversationFile(conversationId, existingState);
       await persistConversationSummaryStrict(conversationId, existingState);
       return NextResponse.json(
         { error: 'Persona is being deleted or has been deleted.' },

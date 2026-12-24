@@ -14,7 +14,7 @@ import type {
 } from '@/shared/types/execution/events';
 import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
 import type { SharedState } from './types';
-import { appendRawForState, flushConversationLog } from './conversationLog';
+import { appendRawForState, flushConversationLog, recoverMessagesFromLog } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { mayDeferConversationSave } from './lowLatencySaves';
 import { hasAllAnswers, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
@@ -351,20 +351,18 @@ export async function commitRecoveryTransition(
 }
 
 /** A storage-loaded running record owned by another process is a durable crash
- * signal: a run that waited for a person keeps waiting, any other was interrupted, also one that
- * had its answers and did not go on yet. Legacy records without owner metadata are left untouched. */
+ * signal, also one that had its answers and did not go on yet. Legacy records without owner metadata are left untouched. */
+export function isInterruptedRun(state: Omit<SharedState, 'messages'>): boolean {
+  return (state.status === 'running' || hasAllAnswers(state)) && !!state.recovery?.ownerId && state.recovery.ownerId !== RECOVERY_OWNER_ID;
+}
+
+/** A run that waited for a person keeps waiting; any other one was interrupted. */
 export async function reconcileInterruptedRecovery(
   storageKey: StorageKey,
   state: SharedState,
 ): Promise<boolean> {
-  const recovery = state.recovery;
-  if (
-    (state.status !== 'running' && !hasAllAnswers(state)) ||
-    !recovery?.ownerId ||
-    recovery.ownerId === RECOVERY_OWNER_ID
-  ) {
-    return false;
-  }
+  if (!isInterruptedRun(state)) return false;
+  await recoverMessagesFromLog(state);
   if (isWaitingForPerson(state)) {
     parkWaitingChat(state);
     await commitRecoveryTransition(storageKey, state, 'paused');

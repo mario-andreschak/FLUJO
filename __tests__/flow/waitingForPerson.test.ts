@@ -138,6 +138,7 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/runAdmission') as typeof import('@/backend/execution/flow/runAdmission'),
     ...require('@/backend/execution/flow/conversationExecutionLock') as typeof import('@/backend/execution/flow/conversationExecutionLock'),
     ...require('@/backend/execution/flow/loadConversationState') as typeof import('@/backend/execution/flow/loadConversationState'),
+    ...require('@/backend/execution/flow/conversationFiles') as typeof import('@/backend/execution/flow/conversationFiles'),
     ...require('@/backend/execution/flow/conversationPublication') as typeof import('@/backend/execution/flow/conversationPublication'),
     ...require('@/backend/execution/flow/conversationStateRegistry') as typeof import('@/backend/execution/flow/conversationStateRegistry'),
     ...names,
@@ -291,7 +292,7 @@ function requestFor(conversationId: string, method: string, path = '') {
 async function savedChat(conversationId: string): Promise<SharedState | undefined> {
   for (;;) {
     try {
-      return await flujo.loadItem<SharedState | undefined>(`conversations/${conversationId}` as StorageKey, undefined);
+      return await flujo.loadConversationFile<SharedState | undefined>(conversationId, undefined);
     } catch (error) {
       if (!['UNSAFE_FILE', 'FILE_CHANGED'].includes((error as { code: string }).code)) throw error;
     }

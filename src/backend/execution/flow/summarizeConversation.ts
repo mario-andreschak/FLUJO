@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
@@ -6,8 +7,10 @@ import { isQuickChatFlowId } from '@/utils/shared/quickChat';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { knownBranch } from '@/backend/services/projects/projectBranches';
 import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
+import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
 
 /** One line that fits under a chat in the list. */
@@ -33,12 +36,7 @@ export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'wait
 }
 
 function machineOf(state: SharedState): string | undefined {
-  const messages = state.messages ?? [];
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const machine = messages[index].fleetRun?.machineName;
-    if (machine) return machine;
-  }
-  return undefined;
+  return state.messages?.findLast(tellsMachine)?.fleetRun?.machineName;
 }
 
 export function chatFolderOf(binding: ChatProjectBinding): NonNullable<ConversationSummary['folder']> {
@@ -46,14 +44,24 @@ export function chatFolderOf(binding: ChatProjectBinding): NonNullable<Conversat
   return { path: binding.path, name: path.basename(binding.project), ...(branch ? { branch } : {}) };
 }
 
-function latestAssistantText(state: SharedState): string | undefined {
-  for (let index = state.messages.length - 1; index >= 0; index -= 1) {
-    const message = state.messages[index];
-    if (message.role === 'assistant' && typeof message.content === 'string' && message.content.trim()) {
-      return message.content;
-    }
-  }
-  return undefined;
+const isAnswer = (message: FlujoChatMessage): boolean =>
+  message.role === 'assistant' && typeof message.content === 'string' && message.content.trim() !== '';
+
+function isAutomation(state: SharedState): boolean {
+  return state.source === 'schedule'
+    || (!state.source && Boolean(state.plannedExecutionId) && !state.parentConversationId);
+}
+
+function isTitledByAnswer(state: SharedState): boolean {
+  return isAutomation(state) && (state.status === 'completed' || state.status === 'capped')
+    && !(typeof state.lastResponse === 'string' && state.lastResponse.trim());
+}
+
+/** A saved chat with only the messages its summary is made from. */
+export async function withSummaryMessages(conversationId: string, saved: SharedState): Promise<SharedState> {
+  const machine = await findLastSavedMessage(conversationId, saved, tellsMachine, segment => segment.tellsMachine);
+  const answer = isTitledByAnswer(saved) ? await findLastSavedMessage(conversationId, saved, isAnswer) : undefined;
+  return { ...saved, messages: [machine, answer].filter(message => message !== undefined) };
 }
 
 /**
@@ -70,14 +78,10 @@ export function conversationSidebarTitle(
   state: SharedState,
   fallbackTitle = 'Untitled Conversation',
 ): string {
-  const isAutomation = state.source === 'schedule'
-    || (!state.source && Boolean(state.plannedExecutionId) && !state.parentConversationId);
-  if (!isAutomation) return state.title || fallbackTitle;
+  if (!isAutomation(state)) return state.title || fallbackTitle;
 
   if (state.status === 'completed' || state.status === 'capped') {
-    const outputText = typeof state.lastResponse === 'string' && state.lastResponse.trim()
-      ? state.lastResponse
-      : latestAssistantText(state);
+    const outputText = isTitledByAnswer(state) ? state.messages.findLast(isAnswer)?.content as string | undefined : state.lastResponse as string;
     if (outputText) return buildConversationTitle(outputText);
   }
 

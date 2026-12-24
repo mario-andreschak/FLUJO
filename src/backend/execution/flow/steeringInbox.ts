@@ -66,11 +66,11 @@ export function enqueueSteeringMessage(conversationId: string, message: FlujoCha
   const key = workspaceCacheKey(conversationId);
   const existing = inbox.get(key);
   if (message.id && existing?.some(candidate => candidate.id === message.id)) return;
-  stampArrival(message);
+  const stamped = stampArrival(message);
   if (existing) {
-    existing.push(message);
+    existing.push(stamped);
   } else {
-    inbox.set(key, [message]);
+    inbox.set(key, [stamped]);
   }
   notify(key);
 }

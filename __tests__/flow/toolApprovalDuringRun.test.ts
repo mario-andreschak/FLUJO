@@ -59,7 +59,8 @@ import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterAppro
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
-import { loadItem, saveItem } from '@/utils/storage/backend';
+import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { saveItem } from '@/utils/storage/backend';
 import { PATCH as patchConversation } from '@/app/v1/chat/conversations/[conversationId]/route';
 import { GET as listApprovals } from '@/app/api/approvals/route';
 import { POST as decideApproval } from '@/app/api/approvals/[id]/route';
@@ -96,7 +97,7 @@ async function patchApproval(conversationId: string, requireApproval: boolean): 
 }
 
 async function savedState(conversationId: string): Promise<SharedState | undefined> {
-  return loadItem<SharedState | undefined>(`conversations/${conversationId}` as StorageKey, undefined);
+  return loadConversationFile<SharedState | undefined>(conversationId, undefined);
 }
 
 describe('real runs', () => {
@@ -260,7 +261,7 @@ describe('real runs', () => {
       // The conversation on screen: its run holds the conversation while the sub-flow works.
       const parent = { conversationId: viewed, flowId: 'parent', title: 'Parent', status: 'running', requireApproval: true,
         messages: [], createdAt: 1, updatedAt: 1 } as unknown as SharedState;
-      await saveItem(`conversations/${viewed}` as StorageKey, parent);
+      await saveConversationFile(viewed, parent);
       FlowExecutor.conversationStates.set(viewed, parent);
       let releaseParent!: () => void;
       const registration = await registerCancellableRun({ conversationId: viewed });

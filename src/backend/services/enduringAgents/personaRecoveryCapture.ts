@@ -2,6 +2,12 @@ import { PersonaRecoveryError } from './personaRecoveryError';
 import { randomUUID } from 'node:crypto';
 import applicationPackage from '../../../../package.json';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
+import {
+  CONVERSATION_FILE_FOLDERS,
+  conversationIdFromPortableStateFile,
+  portableConversation,
+  portableConversationStateFiles,
+} from '@/backend/execution/flow/conversationFiles';
 import { PERSONA_SHARDED_COLLECTIONS } from '@/utils/storage/backend';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { withWorkspaceRecoveryCapture } from '@/backend/services/workspace/workspaceMutationGate';
@@ -90,9 +96,10 @@ export async function capturePersonaRecovery(options: { signal?: AbortSignal; ti
 
     const conversationInputs = new Map<string, { value: Record<string, unknown>; bytes: Buffer }>();
     const selected = new Set(graph.conversationRefs);
-    for (const relative of await reader.scan('db/conversations')) {
-      if (!/^db\/conversations\/[^/]+\.json$/.test(relative)) throw new PersonaRecoveryError('Unsupported conversation storage layout.');
-      const conversationId = id(relative.slice('db/conversations/'.length, -5));
+    for (const relative of await reader.scan(portableConversationStateFiles())) {
+      const storedConversationId = conversationIdFromPortableStateFile(relative);
+      if (!storedConversationId) throw new PersonaRecoveryError('Unsupported conversation storage layout.');
+      const conversationId = id(storedConversationId);
       const bytes = (await reader.read(relative, true))!;
       const value = parsePersonaRecoveryJson(bytes, relative);
       conversationInputs.set(conversationId, { value, bytes });
@@ -122,8 +129,10 @@ export async function capturePersonaRecovery(options: { signal?: AbortSignal; ti
     for (const conversationId of [...selected].sort()) {
       const input = conversationInputs.get(conversationId);
       if (!input) throw new PersonaRecoveryError(`Persona recovery is missing conversation ${conversationId}.`);
-      add(`conversations/${conversationId}.json`, input.bytes);
-      for (const [kind, extension] of [['conversation-logs', 'jsonl'], ['conversation-summaries', 'json']] as const) {
+      add(`conversations/${conversationId}.json`, input.value.messageSegments
+        ? Buffer.from(JSON.stringify(await portableConversation(conversationId, input.value, relative => reader.read(relative))))
+        : input.bytes);
+      for (const [kind, extension] of [[CONVERSATION_FILE_FOLDERS.logs, 'jsonl'], [CONVERSATION_FILE_FOLDERS.summaries, 'json']] as const) {
         const bytes = await reader.read(`db/${kind}/${conversationId}.${extension}`);
         if (bytes) add(`${kind}/${conversationId}.${extension}`, bytes);
       }

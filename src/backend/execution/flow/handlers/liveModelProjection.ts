@@ -3,8 +3,8 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import type { CompletionInput, ModelStreamDelta, ModelToolProgress } from '@/backend/services/model/adapters/types';
 import { commitFlowDurableMutation, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 import { isParkAbortSignal } from '../cancellation';
+import { appendOpenMessageDelta, clearOpenMessage, persistStreamedMessage } from './streamedAssistantMessages';
 import { createReplyToolCallIds } from '../toolCallIds';
-import { persistStreamedMessage } from './streamedAssistantMessages';
 import type { EmitFn } from '@/shared/types/execution/events';
 import type { FlowExecutionAuthority } from '../types';
 
@@ -53,6 +53,7 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
     // then invokes a late callback cannot append to a newer generation.
     acceptLiveProjection = false;
     await liveProjectionChain;
+    for (const messageId of liveMessageIds) clearOpenMessage(conversationId, messageId);
     // A parked chat keeps the open call it asked with: what the ending program still says is not its answer.
     if (isParkAbortSignal(signal)) throw signal!.reason;
     if (liveProjectionFailure) throw liveProjectionFailure;
@@ -65,6 +66,7 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
     ? (message: FlujoChatMessage) => {
         if (!acceptLiveProjection || executionAuthority?.signal.aborted || isParkAbortSignal(signal)) return;
         const withNode: FlujoChatMessage = nodeId ? { ...message, processNodeId: nodeId } : message;
+        clearOpenMessage(conversationId, message.id);
         enqueueLiveProjection(() => commitFlowDurableMutation(durableContext, async () => {
           // A native partial draft with this id is now durable and must survive
           // a later failure in the same self-orchestrating run.
@@ -83,6 +85,7 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
     ? (delta: ModelStreamDelta) => {
         if (!acceptLiveProjection || executionAuthority?.signal.aborted) return;
         liveMessageIds.add(delta.messageId);
+        appendOpenMessageDelta(conversationId, delta, nodeId);
         emit({
           type: 'model:delta',
           messageId: delta.messageId,

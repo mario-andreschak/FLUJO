@@ -42,7 +42,7 @@ it('detaches both producer and reader mutations while live delivery and persiste
   message.content = 'x'.repeat(5 * 1024 * 1024);
   const first = bus.getBufferedSince('c', 0)[0];
   expect(first).toMatchObject({ message: { content: 'small' } });
-  if (first.type === 'message') first.message.content = 'reader mutation';
+  if (first.type === 'message') (first.message as { content: string }).content = 'reader mutation';
   expect(bus.getBufferedSince('c', 0)[0]).toMatchObject({ message: { content: 'small' } });
   expect(listener).toHaveBeenCalledWith(event);
   expect(listener.mock.calls[0][0]).toBe(event);
