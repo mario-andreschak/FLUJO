@@ -259,7 +259,7 @@ describe('the tools this chat offers', () => {
     const { result } = await run(fleetModel(), {
       tools: [{ type: 'function', function: { name: 'files__read', parameters: {} } }],
       toolNameMap: { files__read: { server: 'files', tool: 'read', presetArgs: { root: '/data' } } },
-      requestToolApproval: async call => { asked.push(call.name); return true; },
+      requestToolApproval: async call => { asked.push(call.name); return { approved: true }; },
     });
     expect(asked).toEqual(['files__read']);
     expect(jest.mocked(mcpService.callTool).mock.calls[0].slice(0, 3)).toEqual(['files', 'read', { path: 'a', root: '/data' }]);
@@ -275,7 +275,7 @@ describe('the tools this chat offers', () => {
     const { result } = await run(fleetModel(), {
       tools: [{ type: 'function', function: { name: 'files__read', parameters: {} } }],
       toolNameMap: { files__read: { server: 'files', tool: 'read' } },
-      requestToolApproval: async () => false,
+      requestToolApproval: async () => ({ approved: false }),
     });
     expect(result.transcript![1]).toMatchObject({ role: 'tool', toolFailed: true });
     expect(mcpService.callTool).not.toHaveBeenCalled();
@@ -315,18 +315,23 @@ describe('the tools this chat offers', () => {
 });
 
 describe('approvals and Stop', () => {
-  it('asks the other machine to wait for each tool approval while this chat requires approvals, and not otherwise', async () => {
+  it('tells the other machine the level of this chat, and an older one to ask before everything instead of too little', async () => {
     const finished: There = { chunks: [delta('Done'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } };
-    const asks = { conversationId: 'chat-here', requestToolApproval: async () => true };
+    const asks = { conversationId: 'chat-here', requestToolApproval: async () => ({ approved: true }) };
     try {
-      machineAnswers(finished, finished, finished);
+      machineAnswers(finished, finished, finished, finished);
       getConversationStates().set('chat-here', { requireApproval: true } as never);
+      await run(fleetModel(), asks);
+      getConversationStates().set('chat-here', { requireApproval: true, chosen: { level: 'matters' } } as never);
       await run(fleetModel(), asks);
       getConversationStates().set('chat-here', { requireApproval: false } as never);
       await run(fleetModel(), asks);
       await run(fleetModel());
     } finally { getConversationStates().delete('chat-here'); }
-    expect([0, 1, 2].map(call => (sent(call).metadata as Record<string, string>).requireApproval)).toEqual(['true', 'false', 'false']);
+    expect([0, 1, 2, 3].map(call => {
+      const { requireApproval, approvalLevel } = sent(call).metadata as Record<string, string>;
+      return [requireApproval, approvalLevel];
+    })).toEqual([['true', undefined], ['true', 'matters'], ['false', undefined], ['false', undefined]]);
   });
 
   it('asks the person here for an approval the other machine waits for, and sends the answer back', async () => {
@@ -339,9 +344,9 @@ describe('approvals and Stop', () => {
       { chunks: [{ flujo_step: { type: 'tool_result', toolCallId: 'r1', content: 'written' } }, delta('Wrote it.'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-2' }, continues: true },
     );
     const asked: Array<{ id: string; name: string; args: unknown }> = [];
-    const { result } = await run(fleetModel(), { requestToolApproval: async call => { asked.push(call); return true; } });
+    const { result } = await run(fleetModel(), { requestToolApproval: async call => { asked.push(call); return { approved: true }; } });
     const step = result.transcript![0];
-    expect(asked).toEqual([{ id: step.tool_calls![0].id, name: 'write · Fly.io 1', args: { x: 1 }, needsPerson: true }]);
+    expect(asked).toEqual([{ id: step.tool_calls![0].id, name: 'write · Fly.io 1', offeredAs: 'write · Fly.io 1', args: { x: 1 }, asks: { tool: 'write', reason: 'machine', about: 'Fly.io 1' } }]);
     expect(sent(1)).toMatchObject({ previous_response_id: answered[0], input: [{ type: 'mcp_approval_response', approval_request_id: 'mcpr_r1', approve: true }] });
     expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
     expect(result.transcript![1]).toMatchObject({ tool_call_id: step.tool_calls![0].id, content: 'written' });
@@ -359,12 +364,12 @@ describe('approvals and Stop', () => {
     machineAnswers(waitsForApproval('r2'), { chunks: [delta('Wrote it.'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-2' }, continues: true });
     getConversationStates().set('chat-off', { requireApproval: false } as never);
     try {
-      const gate = createLiveToolApproval({ conversationId: 'chat-off', requireApproval: false, followSetting: true })!;
+      const gate = createLiveToolApproval({ conversationId: 'chat-off', level: 'never', followSetting: true });
       const running = run(fleetModel(), { conversationId: 'chat-off', requestToolApproval: gate });
       await waitUntil(() => listPendingToolCalls('chat-off').length > 0, { waitingFor: 'the approval card here' });
       expect(listPendingToolCalls('chat-off')).toEqual([expect.objectContaining({ function: expect.objectContaining({ name: 'write · Fly.io 1' }) })]);
       expect(jest.mocked(patientFetch)).toHaveBeenCalledTimes(1);
-      expect(resolvePendingApproval('chat-off', listPendingToolCalls('chat-off')[0].id, false)).toBe(true);
+      expect(resolvePendingApproval('chat-off', listPendingToolCalls('chat-off')[0].id, { approved: false })).toBe(true);
       await running;
     } finally { getConversationStates().delete('chat-off'); }
     expect(sent(1).input).toEqual([{ type: 'mcp_approval_response', approval_request_id: 'mcpr_r2', approve: false }]);
@@ -372,7 +377,7 @@ describe('approvals and Stop', () => {
 
   it('leaves the other machine waiting for its own chat when nobody here can be asked, instead of answering for the person', async () => {
     machineAnswers(waitsForApproval('r3'));
-    const gate = createLiveToolApproval({ conversationId: 'headless', requireApproval: true, onApprovalRequired: 'fail' })!;
+    const gate = createLiveToolApproval({ conversationId: 'headless', level: 'ask', onApprovalRequired: 'fail' });
     const { result } = await run(fleetModel(), { requestToolApproval: gate });
     expect(patientFetch).toHaveBeenCalledTimes(1);
     expect(result.transcript!.at(-1)!.fleetRun).toMatchObject({ notice: 'awaiting-approval', conversationId: 'b-2' });

@@ -1,12 +1,14 @@
+import { stricterLevel } from '@/backend/services/approvals/needsApproval';
+import type { ApprovalLevel, RequestedApproval } from '@/shared/types/approval';
 import type { SharedState } from './types';
 import { getConversationStates } from './conversationStateRegistry';
 import { saveDuringRun } from './conversationChange';
 import { workspaceCacheKey } from '@/utils/workspace';
 
 /**
- * A conversation's Require tool approvals setting while a run is going (#1284, R8).
+ * When a chat asks before a tool runs (docs/architecture/approval-levels.md).
  *
- * A run reads the setting each time it accepts a batch of tool calls, and an
+ * A run reads the level each time it accepts a batch of tool calls, and an
  * agent SDK each time it is about to run a tool, so a change the person saves
  * mid-run applies from the next batch. Calls already on the approval card keep
  * waiting for their decision either way. While a change is being saved, the
@@ -17,29 +19,50 @@ const globalForSaves = globalThis as typeof globalThis & { __flujoApprovalSettin
 const savesInFlight: Map<string, number> = globalForSaves.__flujoApprovalSettingSaves
   ?? (globalForSaves.__flujoApprovalSettingSaves = new Map());
 
-/** The value the next batch of this conversation uses. `fallback` when no run of it is in memory. */
-export function approvalSettingNow(conversationId: string | undefined, fallback: boolean): boolean {
+type SavedLevel = Pick<SharedState, 'requireApproval' | 'chosen'>;
+
+/** The level of a chat. `requireApproval` alone means "asks before everything"; a chat without it never asks. */
+export const approvalLevelOf = ({ requireApproval, chosen }: SavedLevel): ApprovalLevel =>
+  requireApproval === true ? chosen?.level ?? 'ask' : 'never';
+
+/** How a chat keeps its level: outside programs go on reading and writing `requireApproval`. */
+export function savedLevel(level: ApprovalLevel, { chosen }: Pick<SharedState, 'chosen'>): Required<Pick<SharedState, 'requireApproval'>> & Pick<SharedState, 'chosen'> {
+  const { level: _before, ...others } = chosen ?? {};
+  const kept = level === 'matters' ? { ...others, level } : others;
+  return { requireApproval: level !== 'never', chosen: Object.keys(kept).length > 0 ? kept : undefined };
+}
+
+/** What a request or a caller asks for. Yes keeps "asks when it matters" where a person chose it. */
+export function requestedLevel(requested: RequestedApproval, now: ApprovalLevel = 'never'): ApprovalLevel {
+  if (typeof requested === 'string') return requested;
+  return !requested ? 'never' : now === 'matters' ? now : 'ask';
+}
+
+/** The level the next batch of this conversation uses. `fallback` when no run of it is in memory. */
+export function approvalLevelNow(conversationId: string | undefined, fallback: ApprovalLevel): ApprovalLevel {
   if (!conversationId) return fallback;
-  if (savesInFlight.has(workspaceCacheKey(conversationId))) return true;
+  if (savesInFlight.has(workspaceCacheKey(conversationId))) return 'ask';
   const live = getConversationStates().get(conversationId);
-  return live ? live.requireApproval === true : fallback;
+  return live ? approvalLevelOf(live) : fallback;
 }
 
 /**
- * The value for the batch a run accepts now: the latest save of the
+ * The level for the batch a run accepts now: the latest save of the
  * conversation on screen, which for a sub-flow is the one it asks in.
  */
-export function approvalForBatch(sharedState: Pick<SharedState, 'approvalConversationId' | 'conversationId' | 'requireApproval'>): boolean {
-  return approvalSettingNow(sharedState.approvalConversationId ?? sharedState.conversationId, sharedState.requireApproval === true);
+export function levelForBatch(sharedState: SavedLevel & Pick<SharedState, 'approvalConversationId' | 'conversationId'>): ApprovalLevel {
+  return approvalLevelNow(sharedState.approvalConversationId ?? sharedState.conversationId, approvalLevelOf(sharedState));
 }
 
 /**
- * The setting a run starts with. A request that says nothing keeps the
- * conversation's saved value (missing is off); a request that says on or off
- * saves that value for this run and the ones after it.
+ * The level a run starts with. A request that says nothing keeps the chat's; one that says something
+ * saves it for this run and the ones after it. A program from outside never makes a chat ask less than
+ * it does.
  */
-export function approvalSettingForRun(requested: boolean | undefined, saved: boolean | null | undefined): boolean {
-  return requested === undefined ? saved === true : requested;
+export function levelForRun(requested: RequestedApproval | undefined, saved: ApprovalLevel, isFromOutside: boolean): ApprovalLevel {
+  if (requested === undefined) return saved;
+  const wanted = requestedLevel(requested, saved);
+  return isFromOutside ? stricterLevel(wanted, saved) : wanted;
 }
 
 /** `saveDuringRun` for this setting: while it is being saved, the next batch asks. */

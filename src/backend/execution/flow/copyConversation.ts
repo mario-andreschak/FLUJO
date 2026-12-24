@@ -6,6 +6,7 @@ import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { appendAsOne, deleteConversationLog } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { eventsOfShownMessages, isInModelContext, shownMessages } from './shownMessages';
+import { approvalLevelOf, savedLevel } from './approvalSetting';
 import type { SharedState } from './types';
 
 /** So many messages go into the log at a time. Other chats go on in between. */
@@ -20,7 +21,7 @@ export async function copyConversation(source: Readonly<SharedState>, part: read
     title: title ?? source.title ?? DEFAULT_CONVERSATION_TITLE,
     flowId: source.flowId,
     ...await copyQuickChatSetup(source.flowId, conversationId),
-    requireApproval: source.requireApproval,
+    ...savedLevel(approvalLevelOf(source), {}),
     trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
     messages: [],
     status: 'completed',

@@ -19,13 +19,14 @@ import { emitErrorOnce } from '@/backend/execution/flow/normalizeError';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow } from '@/backend/execution/flow/runFlow';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { reconcileScheduledRun } from '@/backend/services/humanTasks/continueHumanTask';
 import { formResult } from '@/backend/services/mcp/elicitation';
+import type { ToolDecision } from '@/shared/types/approval';
 import {
   hasPendingElicitation, InvalidElicitationResponseError, resolveConversationElicitation, validateElicitationResponse,
 } from '@/backend/services/mcp/elicitationRegistry';
@@ -41,7 +42,7 @@ const log = createLogger('backend/services/pendingInputs/answerPendingInput');
 export type PersonAnswer =
   | { kind: 'question'; resolution: QuestionResolution }
   | { kind: 'form'; result: ElicitResult }
-  | { kind: 'approval'; approved: boolean };
+  | { kind: 'approval' } & ToolDecision;
 
 export type AnswerOutcome =
   /** `answer` is the one that counts: this one, or with `repeat` the one given before. It is missing for a run that saves no chat. */
@@ -82,7 +83,7 @@ function resolutionOf({ conversationId = '' }: SharedState, input: PendingInput,
       : { conversationId, message: input.text, mode: 'form', requestedSchema: input.requestedSchema ?? {} }, answer.result);
     return formResult(checked, programIsGone);
   }
-  if (input.kind === 'approval' && answer.kind === 'approval') return approvalResult(answer.approved, input, programIsGone);
+  if (input.kind === 'approval' && answer.kind === 'approval') return approvalResult(answer, input, programIsGone);
   throw new InvalidQuestionAnswerError();
 }
 
@@ -93,7 +94,7 @@ function isLive(chats: string[], inputId: string): boolean {
 
 /** Hands the answer to the run that waits for it in this process. */
 function answerLive(chats: string[], inputId: string, answer: PersonAnswer): boolean {
-  if (answer.kind === 'approval') return chats.some((chat) => resolvePendingApproval(chat, inputId, answer.approved));
+  if (answer.kind === 'approval') return chats.some((chat) => resolvePendingApproval(chat, inputId, answer));
   if (answer.kind === 'form') return chats.some((chat) => resolveConversationElicitation(chat, inputId, answer.result));
   const { resolution } = answer;
   return chats.some((chat) => resolution.action === 'answer'
@@ -131,7 +132,7 @@ async function answerParkedChat(
   if (call) {
     state.pendingToolCalls = held.map((waiting) => waiting.id === call.id ? call : waiting);
     try {
-      await applyApprovalDecision(state, call.id, approved ? 'approve' : 'reject', undefined, () => onToolStart(receipt));
+      await applyApprovalDecision(state, call.id, approved ? 'approve' : 'reject', undefined, () => onToolStart(receipt), answer.kind === 'approval' ? answer.said : undefined);
     } catch (error) {
       if (state.pendingToolCalls?.includes(call)) {
         takeBack();
@@ -205,7 +206,7 @@ async function runWhenPlaceIsFree(conversationId: string, onStart: () => void): 
       onStart();
       if (!hasAllAnswers(state)) return;
       await continueLinkedWork(state, () => runFlow({
-        conversationId, mode: 'conversation', flujo: state.modelCaller !== 'outside-app', requireApproval: requireApprovalOf(state.requireApproval), userTurn: false, source: 'chat',
+        conversationId, mode: 'conversation', flujo: state.modelCaller !== 'outside-app', requireApproval: approvalLevelOf(state), userTurn: false, source: 'chat',
       }));
     }));
   }
@@ -231,7 +232,7 @@ async function continueThroughPersona(root: SharedState, give?: (install: (state
   await resumePersonaFlowDispatch({
     personaId, activityId, behaviorRevisionId, conversationId: root.conversationId!, reason: 'approval',
     flowInputPatch: {
-      messages: root.messages, requireApproval: requireApprovalOf(root.requireApproval), debug: root.debugMode ?? false, continueDebug: false, userTurn: false,
+      messages: root.messages, requireApproval: approvalLevelOf(root), debug: root.debugMode ?? false, continueDebug: false, userTurn: false,
     },
     prepare: async ({ installExecutionAuthority }) => {
       installExecutionAuthority(root);

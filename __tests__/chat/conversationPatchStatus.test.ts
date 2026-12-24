@@ -111,7 +111,7 @@ import { registerPendingElicitation, clearPendingElicitations } from '@/backend/
 import { waitForLiveToolDecision } from '@/backend/execution/flow/toolApprovalGate';
 import { clearPendingApprovals, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
-import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
+import { approvalLevelNow } from '@/backend/execution/flow/approvalSetting';
 import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { saveItem as mockedSaveItem } from '@/utils/storage/backend';
 
@@ -205,13 +205,13 @@ describe('PATCH of "Require tool approvals" while a run goes on (#1284, R8)', ()
       // A PATCH that answers without saving ends the wait too, and fails below.
       await Promise.race([waitUntil(() => Boolean(finishSave), { waitingFor: 'the save to start' }), patching]);
       // Not saved yet: the next batch still asks.
-      expect(approvalSettingNow(conversationId, false)).toBe(true);
+      expect(approvalLevelNow(conversationId, 'never')).toBe('ask');
       finishSave(new Error('disk full'));
       const res = await patching;
 
       expect(res.status).toBe(500);
       expect(state.requireApproval).toBe(true);
-      expect(approvalSettingNow(conversationId, false)).toBe(true);
+      expect(approvalLevelNow(conversationId, 'never')).toBe('ask');
     } finally {
       run.release();
       await run.held;
@@ -330,8 +330,8 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       expect((await read()).pendingInputs.toolCalls).toEqual([
         { id: 'sdk-1', type: 'function', function: { name: 'send_email', arguments: '{"to":"a@b.c"}' } },
       ]);
-      resolvePendingApproval(conversationId, 'sdk-1', true);
-      await expect(decision).resolves.toBe(true);
+      resolvePendingApproval(conversationId, 'sdk-1', { approved: true });
+      await expect(decision).resolves.toEqual({ approved: true });
       expect((await read()).pendingInputs.toolCalls).toBeUndefined();
     } finally {
       clearPendingApprovals(conversationId);

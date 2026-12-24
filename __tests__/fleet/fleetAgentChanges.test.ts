@@ -120,7 +120,7 @@ async function copyWithKeysUpToTheCard() {
   const [card] = cards();
   return {
     card: { name: card.function.name, args: JSON.parse(card.function.arguments) },
-    answer: (yes: boolean) => { onLaptop(() => resolvePendingApproval('chat-1', card.id, yes)); return done; },
+    answer: (yes: boolean) => { onLaptop(() => resolvePendingApproval('chat-1', card.id, { approved: yes })); return done; },
   };
 }
 

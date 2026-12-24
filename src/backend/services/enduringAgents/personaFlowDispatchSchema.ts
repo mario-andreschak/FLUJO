@@ -1,3 +1,4 @@
+import { APPROVAL_LEVELS } from '@/shared/types/approval';
 import { z } from 'zod';
 
 import { FLOW_INVOCATION_SOURCES } from '@/backend/execution/flow/types';
@@ -105,7 +106,7 @@ export const SerializableFlowRunInputSchema = z.object({
   runId: EnduringAgentIdSchema.optional(),
   title: z.string().optional(),
   flujo: z.boolean().optional(),
-  requireApproval: z.boolean().optional(),
+  requireApproval: z.union([z.boolean(), z.enum(APPROVAL_LEVELS)]).optional(),
   debug: z.boolean().optional(),
   continueDebug: z.boolean().optional(),
   resumeAsNewTurn: z.boolean().optional(),

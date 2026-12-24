@@ -19,7 +19,7 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { getConversationStates, workStartedAt } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
-import { requireApprovalOf } from '../toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { agentCapacityNow } from '../agentCapacityNow';
 import { providerPlaceKey } from '../backgroundPlaces';
 import { waitForRetryWindow } from '../retryAfter';
@@ -297,7 +297,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
       conversationId: childConversationId,
       title: prepared.label || buildConversationTitle(prompt),
       flujo: true,
-      requireApproval: requireApprovalOf(parent.requireApproval),
+      requireApproval: approvalLevelOf(parent),
       ...(approvalConversationId ? { approvalConversationId } : {}),
       onApprovalRequired: parent.onApprovalRequired,
       debug: false,

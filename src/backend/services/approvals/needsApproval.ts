@@ -21,6 +21,8 @@ export interface ToolAction {
 export interface ChatPlace {
   /** The folders the chat may change without a question, as the disk spells them. None: a chat without a folder. */
   folders: string[];
+  /** Where FLUJO keeps its settings, these permissions and its own apps. */
+  keptByFlujo: string[];
   /** Where relative paths begin. */
   start: string;
   home: string;
@@ -52,7 +54,7 @@ export const stricterLevel = (a: ApprovalLevel, b: ApprovalLevel): ApprovalLevel
 
 /** Asking the person, reading what FLUJO keeps of this chat, and waiting for a tool. */
 const NEVER_ASKED = new Set([
-  'question', 'todo', 'report_problem', 'read_resource', 'list_mcp_resources', 'search_tools', 'wait_tool_call',
+  'question', 'todo', 'report_problem', 'read_resource', 'search_tools', 'wait_tool_call',
   'subflow_list', 'subflow_wait', 'subflow_task_get', 'team_status',
 ]);
 const SHELL_WAITS = new Set(['status', 'wait', 'sleep']);
@@ -170,6 +172,8 @@ class EffectReader {
     // Some shells find the folder above with `.*`.
     const real = word === '-' || /^\.{1,2}[*?[]/.test((word ?? '').split(/[\\/]/).at(-1)!) ? undefined : await this.really(word, folder);
     if (!real) return this.ask('unclear', word, undefined);
+    if (this.place.keptByFlujo.some((kept) => holds(this.path, kept, real))) return this.ask('flujo', real, undefined);
+    if (kind !== 'runs' && this.place.keptByFlujo.some((kept) => holds(this.path, real, kept))) return this.ask(kind, real, undefined);
     const isFolder = this.place.folders.some((own) => this.path.relative(own, real) === '');
     if (this.place.folders.some((own) => holds(this.path, own, real)) && !(isFolder && kind === 'delete')) return;
     if (kind === 'runs') this.ask('unclear', real, undefined);
@@ -179,7 +183,9 @@ class EffectReader {
   async reads(word: Word, folder: string | undefined): Promise<void> {
     if (word === undefined) return;
     const real = isSecret(word) ? undefined : await this.really(word, folder);
-    if (isSecret(word) || (real && isSecret(real))) this.ask('secret', word, undefined);
+    if (isSecret(word) || (real && isSecret(real))) return this.ask('secret', word, undefined);
+    const otherComputer = this.place.isWindows && /^[\\/]{2}(?![?.][\\/])([^\\/]+)/.exec(real ?? '')?.[1];
+    if (otherComputer && !this.place.folders.some((own) => holds(this.path, own, real!))) this.ask('send', otherComputer, this.lasting);
   }
 
   private async runsPackage(name: string, folder: string | undefined): Promise<void> {
@@ -211,6 +217,7 @@ async function shellQuestions(action: ToolAction, place: ChatPlace): Promise<Que
   const { tool, args } = action;
   if (SHELL_TYPES.has(tool)) return [{ reason: 'typing', about: textOf(args.data) ?? textOf(args.input) ?? textOf(args.text) }];
   if (!SHELL_RUNS.has(tool)) return [];
+  if (args.command !== undefined && textOf(args.command) === undefined) return [{ reason: 'unclear', about: 'command' }];
   const command = textOf(args.command) ?? '';
   const grammars = grammarsOf(args.shell, command, place.isWindows);
   const reader = new EffectReader(place, lastingCommand(action, place.isWindows));

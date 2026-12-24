@@ -1,4 +1,7 @@
 // Opens the state object a run works on and installs this invocation's inputs on it.
+import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
+import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
+import type { RequestedApproval } from '@/shared/types/approval';
 import { recordVariableSource } from '@/utils/shared/edgeConditions';
 import { seedTodoItems } from './handlers/todoTool';
 import { installUltracodeTurn } from './ultracode/ultracodeTurn';
@@ -17,7 +20,7 @@ import type { FlowRunInput } from './runFlowContract';
 import { installPersonaActivitySnapshot } from './personaActivityState';
 import type { RunStateSource } from './runStateLoading';
 import type { PersonaInstructionContext } from '@/shared/types/enduringAgent';
-import { approvalSettingForRun } from './approvalSetting';
+import { approvalLevelOf, levelForRun, savedLevel } from './approvalSetting';
 import { clearFrozenSystemPrompts } from './systemPromptFreeze';
 
 const log = createLogger('backend/execution/flow/runStateSetup');
@@ -137,7 +140,7 @@ export type RunInputInstallation = {
   userTurn: boolean;
   ephemeral: boolean;
   /** What this run's request asked for; undefined keeps the conversation's saved setting. */
-  requireApproval: boolean | undefined;
+  requireApproval: RequestedApproval | undefined;
   resumingPausedLogicalRun: boolean;
   resetPersonaPromptPrefix: boolean;
   personaInstructionContext: PersonaInstructionContext | undefined;
@@ -303,9 +306,12 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
     sharedState.meetingTurn = undefined;
   }
 
-  // The conversation's approval setting (single source of truth, #1284 R2): a
-  // request that says nothing keeps the saved value, one that says on or off saves it.
-  sharedState.requireApproval = approvalSettingForRun(requireApproval, sharedState.requireApproval);
+  // The level of the conversation (single source of truth, #1284 R2): a request that says
+  // nothing keeps the saved one, one that names a level saves it. A linked machine works at
+  // the level of the chat it works for; what this computer demands at least counts on top.
+  Object.assign(sharedState, savedLevel(
+    levelForRun(requireApproval, approvalLevelOf(sharedState), calledFromOutside() && !linkedMachineCaller()), sharedState,
+  ));
 
   // Tag the invocation origin and derive the run-local unattended flag from it
   // (issue #339).

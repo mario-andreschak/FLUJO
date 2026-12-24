@@ -1,0 +1,77 @@
+// What a person allowed for good with "Always allow here", and how often this computer asks at least.
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
+import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { APPROVAL_LEVELS, type ApprovalLevel, type Permission, type PermissionsAnswer, type PermissionScope, type PermissionView } from '@/shared/types/approval';
+import { StorageKey } from '@/shared/types/storage';
+import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
+
+interface Stored {
+  permissions: Permission[];
+  atLeast: ApprovalLevel;
+}
+
+/** Whose work goes on right now. An automation works for the person who set it up. */
+const person = () => currentAccountPrincipal()?.userId ?? currentAutomationStarter() ?? 'workspace-owner';
+
+async function read(): Promise<Stored> {
+  const stored = await loadItem<Partial<Stored> | null>(StorageKey.TOOL_PERMISSIONS, null);
+  return {
+    permissions: Array.isArray(stored?.permissions) ? stored.permissions : [],
+    atLeast: APPROVAL_LEVELS.find((level) => level === stored?.atLeast) ?? 'never',
+  };
+}
+
+const change = (next: (now: Stored) => Stored) =>
+  runInWriteChain('tool-permissions', async () => saveItem(StorageKey.TOOL_PERMISSIONS, next(await read())));
+
+/** What counts for one tool in one place: the permissions of the person, and what this computer demands. */
+export async function permissionsFor({ app, tool, place }: Pick<PermissionScope, 'app' | 'tool' | 'place'>): Promise<Stored> {
+  const { permissions, atLeast } = await read();
+  const mine = person();
+  return {
+    atLeast,
+    permissions: permissions.filter((given) => given.person === mine && given.app === app && given.tool === tool && isDeepStrictEqual(given.place, place)),
+  };
+}
+
+/** The same kind of action allowed again replaces what was allowed before: the tool may be another one now. */
+export async function allowForGood(scope: PermissionScope): Promise<void> {
+  const mine = person();
+  const kind = ({ app, tool, reason, only, place }: PermissionScope) => ({ app, tool, reason, only, place });
+  const allowed: Permission = { ...scope, id: randomUUID(), person: mine, allowedAt: Date.now() };
+  await change((now) => ({
+    ...now,
+    permissions: [...now.permissions.filter((given) => given.person !== mine || !isDeepStrictEqual(kind(given), kind(scope))), allowed],
+  }));
+}
+
+/** Takes a permission of this person back. A chat asks again from its next call on. */
+export async function takePermissionBack(id: string): Promise<void> {
+  const mine = person();
+  await change((now) => ({ ...now, permissions: now.permissions.filter((given) => given.id !== id || given.person !== mine) }));
+}
+
+/** How often this computer asks at least, whatever a chat says. */
+export const asksAtLeast = async (): Promise<ApprovalLevel> => (await read()).atLeast;
+
+export async function setAtLeast(atLeast: ApprovalLevel): Promise<void> {
+  await change((now) => ({ ...now, atLeast }));
+}
+
+/** The permissions of this person, newest first. One for a chat ends with the chat. */
+export async function permissionsView(): Promise<PermissionsAnswer> {
+  const [{ permissions, atLeast }, chats, mayChangeAtLeast] = await Promise.all([read(), openConversationIndex(), mayStartHostProgram()]);
+  const mine = person();
+  return {
+    atLeast,
+    mayChangeAtLeast,
+    permissions: permissions.filter((given) => given.person === mine).sort((a, b) => b.allowedAt - a.allowedAt).flatMap(({ id, app, tool, reason, only, allowedAt, place }): PermissionView[] => {
+      if ('folder' in place) return [{ id, app, tool, reason, only, allowedAt, place }];
+      const chat = chats.get(place.chat);
+      return chat ? [{ id, app, tool, reason, only, allowedAt, place: { ...place, title: chat.title } }] : [];
+    }),
+  };
+}

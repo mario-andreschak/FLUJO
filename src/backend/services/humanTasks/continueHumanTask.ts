@@ -19,7 +19,7 @@ import { getPendingApproval, putPendingApproval, removePendingApproval } from '@
 import { updateRunRecord } from '@/backend/services/scheduler/runHistory';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { isPastDeadline, type HumanAnswer } from '@/utils/shared/humanStep';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
 
@@ -213,7 +213,7 @@ export async function continueWaitingParent(
         reason: 'approval',
         flowInputPatch: {
           messages: parent.messages,
-          requireApproval: requireApprovalOf(parent.requireApproval),
+          requireApproval: approvalLevelOf(parent),
           debug: parent.debugMode ?? false,
           continueDebug: false,
           userTurn: false,
@@ -243,7 +243,7 @@ export async function continueWaitingParent(
         conversationId: rootId,
         mode: 'conversation',
         flujo: true,
-        requireApproval: requireApprovalOf(parent.requireApproval),
+        requireApproval: approvalLevelOf(parent),
         superExclusive: parent.superExclusive,
         userTurn: false,
         source: options.source ?? 'chat',
@@ -340,7 +340,7 @@ export async function continueHumanTask(
         reason: 'approval',
         flowInputPatch: {
           messages: state.messages,
-          requireApproval: requireApprovalOf(state.requireApproval),
+          requireApproval: approvalLevelOf(state),
           debug: state.debugMode ?? false,
           continueDebug: false,
           userTurn: false,
@@ -371,7 +371,7 @@ export async function continueHumanTask(
         conversationId,
         mode: 'conversation',
         flujo: true,
-        requireApproval: requireApprovalOf(state.requireApproval),
+        requireApproval: approvalLevelOf(state),
         superExclusive: state.superExclusive,
         userTurn: false,
         source,

@@ -1,3 +1,4 @@
+import type { ApprovalLevel, AskedCall, ToolDecision } from '@/shared/types/approval';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import OpenAI from 'openai';
@@ -273,21 +274,25 @@ export interface CompletionInput {
   maxTurns?: number;
   /**
    * Optional human-in-the-loop gate for self-orchestrating adapters. When
-   * provided, the adapter calls it before each tool runs and awaits the verdict
-   * (true = allow, false = reject). Built by the execution layer to bridge to
+   * provided, the adapter calls it before each tool runs and awaits what the
+   * person decided. Built by the execution layer to bridge to
    * FLUJO's tool-approval UI; omitted means auto-approve.
    */
+  /** The level the run started with; what `requestToolApproval` goes by. */
+  approvalLevel?: ApprovalLevel;
   requestToolApproval?: (call: {
     id: string;
     name: string;
+    /** The name FLUJO offered the tool under: it says which app the tool belongs to. */
+    offeredAs: string;
     args: Record<string, unknown>;
     /** SDK explanation for why this call requires a decision; never an authorization. */
     decisionReason?: string;
-    /** Another machine waits for this approval: only a person answers it, whatever this chat's setting (#1954). */
-    needsPerson?: boolean;
+    /** What another machine asks: only a person answers it, whatever the level of this chat (#1954). */
+    asks?: AskedCall;
     /** Aborts when the AI program lets go of this call: the chat is then parked with what it asked. */
     programSignal?: AbortSignal;
-  }) => Promise<boolean>;
+  }) => Promise<ToolDecision>;
   /**
    * Cancellation signal for the in-flight provider call. Wired by ModelHandler
    * to the conversation's isCancelled flag (own or ancestor), so pressing Stop

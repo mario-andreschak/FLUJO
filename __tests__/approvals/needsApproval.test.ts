@@ -8,6 +8,7 @@ const LINKS: Record<string, string> = {
 
 const linux: ChatPlace = {
   folders: ['/home/anna/shop'],
+  keptByFlujo: ['/home/anna/.flujo/db', '/home/anna/.flujo/mcp-servers'],
   start: '/home/anna/shop',
   home: '/home/anna',
   isWindows: false,
@@ -21,6 +22,7 @@ const linux: ChatPlace = {
 
 const windows: ChatPlace = {
   folders: ['C:\\Users\\Anna\\shop'],
+  keptByFlujo: ['C:\\Users\\Anna\\.flujo\\db'],
   start: 'C:\\Users\\Anna\\shop',
   home: 'C:\\Users\\Anna',
   isWindows: true,

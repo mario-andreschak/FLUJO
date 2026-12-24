@@ -13,7 +13,7 @@ import { loadConversationState, loadConversationStateReadOnly } from '@/backend/
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow, type FlowRunMessageInput } from '@/backend/execution/flow/runFlow';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
@@ -160,7 +160,7 @@ async function startGoalTurn(conversationId: string, state: SharedState, message
       flujo: true,
       messages: [message],
       resumeAsNewTurn: true,
-      requireApproval: requireApprovalOf(state.requireApproval),
+      requireApproval: approvalLevelOf(state),
       userTurn: false,
       source: isWorkerMode() ? 'internal' : 'chat',
     }));

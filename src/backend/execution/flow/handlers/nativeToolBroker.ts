@@ -1,10 +1,11 @@
+import { refusalText } from '@/backend/services/approvals/refusalText';
 import { nativeDigest } from './nativeDigest';
 export { nativeDigest } from './nativeDigest';
 import type OpenAI from 'openai';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { DecodedTool, ToolIdentityService } from './toolNamespace';
 import { assertToolIdentityFresh } from './toolNamespace';
-import type { LocalToolExecutors, NativeToolPort, NativeToolPortResult } from '@/backend/services/model/adapters/types';
+import type { CompletionInput, LocalToolExecutors, NativeToolPort, NativeToolPortResult } from '@/backend/services/model/adapters/types';
 import type { NativeInvocationReceipt } from './nativeToolJournal';
 import { beginNativeTool, finishNativeTool, markNativeToolEffectMayHaveStarted, nativeToolFingerprint } from './nativeToolJournal';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
@@ -112,7 +113,7 @@ export interface NativeBrokerInput {
   toolNameMap?: Record<string, DecodedTool>;
   localToolExecutors?: LocalToolExecutors;
   service: BrokerService;
-  requestToolApproval?: (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean>;
+  requestToolApproval?: CompletionInput['requestToolApproval'];
   beforeToolDispatch?: () => Promise<void>;
   afterToolDispatch?: () => Promise<void>;
   authorizePersonaCoreMcp?: (serverName: string, nodeId?: string) => Promise<void>;
@@ -238,10 +239,10 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
         await assertCurrent();
         return terminal;
       }
-      const approved = await input.requestToolApproval?.({ id: toolInvocationId, name, args: callArgs });
+      const decision = await input.requestToolApproval?.({ id: toolInvocationId, name, offeredAs: name, args: callArgs });
       let result: CallToolResult;
-      if (approved === false) {
-        result = { content: [{ type: 'text', text: 'tool denied' }], isError: true };
+      if (decision && !decision.approved) {
+        result = { content: [{ type: 'text', text: refusalText(decision.said) }], isError: true };
       } else if (kind === 'handoff') {
         assertNativeOriginalProcessHost(input.originalProcessHost);
         if (!isNativeHandoffProtocol(input.terminationProtocol) || pendingHandoffs.size >= 32) {
@@ -354,7 +355,7 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
       }
       await input.authority.assertCurrent();
       const terminal = { result, transcriptText, kind };
-      if (kind === 'handoff' && approved !== false) pendingHandoffs.set(toolInvocationId, { entry, terminal });
+      if (kind === 'handoff' && decision?.approved !== false) pendingHandoffs.set(toolInvocationId, { entry, terminal });
       else await finishNativeTool(entry, terminal);
       combined.throwIfAborted();
       await input.authority.assertCurrent();

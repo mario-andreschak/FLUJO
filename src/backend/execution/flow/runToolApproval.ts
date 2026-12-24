@@ -1,28 +1,44 @@
 // Which tool calls a step requires a person for, and the live decision a sub-flow asks for instead of pausing.
-import { getHarnessExecution } from '@/backend/services/harness/executionScope';
-import OpenAI from 'openai';
-import { SharedState } from '@/backend/execution/flow/types';
-import { FlujoChatMessage } from '@/shared/types/chat';
+import type OpenAI from 'openai';
+import { askedAbout } from '@/backend/services/approvals/askedCall';
+import { refusalText } from '@/backend/services/approvals/refusalText';
+import type { SharedState } from '@/backend/execution/flow/types';
+import type { HeldToolCall, ToolDecision } from '@/shared/types/approval';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { waitForLiveToolDecision } from './toolApprovalGate';
-import { decodeToolName, isToolOfferedInStep } from '@/backend/execution/flow/handlers/toolNamespace';
-import { approvalForBatch } from './approvalSetting';
+import { isToolOfferedInStep } from '@/backend/execution/flow/handlers/toolNamespace';
+import { levelForBatch } from './approvalSetting';
 import { isCallerToolOffered } from './callerToolOffers';
 import { isParkAbortSignal } from './cancellation';
 import { isQuestionToolName } from './handlers/runQuestionTool';
 import { parkedToolCallIds } from './toolCallIds';
+import { CALL_TOOL_TOOL_NAME } from './toolLoading/deferredTools';
 
-/** The current step requires a person for this call, whatever the run's setting.
- *  A call the step did not offer is left out: dispatch refuses it, so asking a
- *  person first would only offer a choice with no effect. */
-export const stepRequiresApproval = (sharedState: SharedState, call: OpenAI.ChatCompletionMessageFunctionToolCall): boolean =>
-  !getHarnessExecution()
-  && isToolOfferedInStep(call.function.name, sharedState.offeredToolNames, sharedState.toolNameMap)
-  && decodeToolName(call.function.name, sharedState.toolNameMap)?.requiresApproval === true;
+function argumentsOf(call: OpenAI.ChatCompletionMessageFunctionToolCall): Record<string, unknown> | undefined {
+  try {
+    return JSON.parse(call.function.arguments || '{}');
+  } catch {
+    return undefined;
+  }
+}
 
-/** The calls of a batch a person must decide first. A tool of the app that started the run is that app's to approve (#1975). */
-export const heldForApproval = (sharedState: SharedState, calls: OpenAI.ChatCompletionMessageFunctionToolCall[]): OpenAI.ChatCompletionMessageFunctionToolCall[] =>
-  (approvalForBatch(sharedState) ? calls : calls.filter((call) => stepRequiresApproval(sharedState, call)))
-    .filter((call) => !isCallerToolOffered(call.function.name, sharedState.conversationId));
+/**
+ * The calls of a batch a person must decide first, each with what it asks. Left out: a call that dispatch refuses
+ * anyway, because the step does not offer it or nobody can read its arguments; `call_tool`, whose inner call asks with
+ * the real tool; and a tool of the app that started the run, which is that app's to approve (#1975).
+ */
+export async function heldForApproval(sharedState: SharedState, calls: OpenAI.ChatCompletionMessageFunctionToolCall[]): Promise<HeldToolCall[]> {
+  const level = levelForBatch(sharedState);
+  const held = await Promise.all(calls.map(async (call): Promise<HeldToolCall[]> => {
+    const { name } = call.function;
+    const args = argumentsOf(call);
+    if (!args || name === CALL_TOOL_TOOL_NAME || isCallerToolOffered(name, sharedState.conversationId)
+      || !isToolOfferedInStep(name, sharedState.offeredToolNames, sharedState.toolNameMap)) return [];
+    const asks = await askedAbout({ name, args }, level, sharedState);
+    return asks ? [{ ...call, asks }] : [];
+  }));
+  return held.flat();
+}
 
 /** Runs a batch so that the other calls have their results before one of its questions waits for a person. */
 export async function questionsLast<Outcome extends { success: boolean }>(
@@ -47,12 +63,12 @@ export function withoutWaitingCalls(
 /**
  * A sub-flow cannot pause on its own, so it asks the person live, in the
  * conversation they are viewing (#1284), on the same approval card as any
- * other call. Returns the ids of rejected calls, which get the fixed
- * `tool denied` result; the other calls may run. Undefined when this run
+ * other call. Returns the ids of rejected calls, which have the person's no
+ * as their result; the other calls may run. Undefined when this run
  * pauses or fails instead (it is not a sub-flow, or policy `fail`).
  */
 export const decideHeldCallsLive = async (sharedState: SharedState, runtimeAbortSignal: AbortSignal | undefined, emitNewMessages: () => void,
-  heldCalls: OpenAI.ChatCompletionMessageFunctionToolCall[],
+  heldCalls: HeldToolCall[],
 ): Promise<Set<string> | undefined> => {
   const approvalConversationId = sharedState.approvalConversationId;
   if (!approvalConversationId || sharedState.onApprovalRequired === 'fail') return undefined;
@@ -62,21 +78,21 @@ export const decideHeldCallsLive = async (sharedState: SharedState, runtimeAbort
     })));
   const failed = decisions.find((decision): decision is PromiseRejectedResult => decision.status === 'rejected');
   if (failed) throw failed.reason;
-  const rejected = new Set(heldCalls
-    .filter((_call, index) => (decisions[index] as PromiseFulfilledResult<boolean>).value !== true)
-    .map((call) => call.id));
-  for (const call of heldCalls) {
-    if (!rejected.has(call.id)) continue;
+  const rejected = new Set<string>();
+  heldCalls.forEach((call, index) => {
+    const { approved, said } = (decisions[index] as PromiseFulfilledResult<ToolDecision>).value;
+    if (approved) return;
+    rejected.add(call.id);
     sharedState.messages.push({
       id: crypto.randomUUID(),
       role: 'tool',
       tool_call_id: call.id,
-      content: 'tool denied',
+      content: refusalText(said),
       toolFailed: true,
       timestamp: Date.now(),
       processNodeId: sharedState.currentNodeId,
-    } as FlujoChatMessage);
-  }
+    });
+  });
   emitNewMessages();
   return rejected;
 };

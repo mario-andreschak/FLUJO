@@ -41,9 +41,9 @@ import {
 } from '@/backend/services/enduringAgents';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
-import { saveApprovalSettingDuringRun } from '@/backend/execution/flow/approvalSetting';
-import { saveDuringRun } from '@/backend/execution/flow/conversationChange';
+import { approvalLevelOf, requestedLevel, saveApprovalSettingDuringRun, savedLevel } from '@/backend/execution/flow/approvalSetting';
+import { runningConversation, saveDuringRun } from '@/backend/execution/flow/conversationChange';
+import { isRequestedApproval, type RequestedApproval } from '@/shared/types/approval';
 import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { approvalsOf, openCardsOf } from '@/backend/services/pendingInputs/openMatters';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
@@ -131,7 +131,8 @@ async function GET_handler(
           ? { behaviorRevisionId: sharedState.personaAttribution.behaviorRevisionId }
           : {}),
         ...(sharedState.personaArchived ? { personaArchived: true as const } : {}),
-        requireApproval: requireApprovalOf(sharedState.requireApproval), // Per-conversation tool-approval setting
+        requireApproval: sharedState.requireApproval === true,
+        approvalLevel: approvalLevelOf(sharedState),
         createdAt: sharedState.createdAt || 0,
         updatedAt: sharedState.updatedAt || Date.now(), // Use current time if missing
         status: shownStatus(sharedState),
@@ -241,6 +242,7 @@ async function PATCH_handler(
   // Build the set of allowed updates from whichever recognized fields are present
   // (flowId and/or requireApproval). Other fields are ignored.
   const allowedUpdates: Partial<SharedState> = {};
+  let approval: RequestedApproval | undefined;
   let requestedQuickChatModelId: string | undefined;
   let hasModelOverridesUpdate = false;
   let parsedModelOverrides: ConversationModelOverrides | undefined;
@@ -263,12 +265,13 @@ async function PATCH_handler(
     allowedUpdates.personaTargetId = updateData.personaTargetId;
   }
   if ('requireApproval' in updateData) {
-    if (typeof updateData.requireApproval !== 'boolean') {
+    if (!isRequestedApproval(updateData.requireApproval)) {
       log.warn('Invalid requireApproval in PATCH request body', { requestId, conversationId });
-      return NextResponse.json({ error: 'requireApproval must be a boolean' }, { status: 400 });
+      return NextResponse.json({ error: 'requireApproval must be true, false, "ask", "matters" or "never"' }, { status: 400 });
     }
-    allowedUpdates.requireApproval = updateData.requireApproval;
+    approval = updateData.requireApproval;
   }
+  const levelIn = (state: SharedState) => approval === undefined ? {} : savedLevel(requestedLevel(approval, approvalLevelOf(state)), state);
   // Manual rename (issue #134, item 2). An empty title
   // after trimming is rejected so a conversation can't be renamed to blank.
   if ('title' in updateData) {
@@ -300,7 +303,7 @@ async function PATCH_handler(
     parsedModelOverrides = validated.value;
   }
   const hasQuickChatConfigUpdate = requestedQuickChatModelId !== undefined || hasModelOverridesUpdate;
-  if (Object.keys(allowedUpdates).length === 0 && !hasQuickChatConfigUpdate) {
+  if (Object.keys(allowedUpdates).length === 0 && approval === undefined && !hasQuickChatConfigUpdate) {
     log.warn('No updatable fields in PATCH request body', { requestId, conversationId, updateData: JSON.stringify(updateData) });
     return NextResponse.json({ error: 'No updatable fields provided (flowId, personaTargetId, requireApproval, title, quickChatModelId, modelOverrides)' }, { status: 400 });
   }
@@ -315,13 +318,13 @@ async function PATCH_handler(
   const storageKey = `conversations/${conversationId}` as StorageKey;
   const nowTheirOwnName = 'title' in allowedUpdates ? { firstWordsTitle: undefined } : {};
 
-  // The name and "Require tool approvals" are saved into a run that is going,
+  // The name and when the chat asks are saved into a run that is going,
   // not after it ends, so its next batch uses the setting (#1284, R8).
-  if (!hasQuickChatConfigUpdate && Object.keys(allowedUpdates).every(key => key === 'title' || key === 'requireApproval')
-    && hasRegisteredRun(conversationId)) {
+  const live = runningConversation(conversationId);
+  if (!hasQuickChatConfigUpdate && Object.keys(allowedUpdates).every(key => key === 'title') && live && hasRegisteredRun(conversationId)) {
     try {
-      const saveNow = 'requireApproval' in allowedUpdates ? saveApprovalSettingDuringRun : saveDuringRun;
-      const saved = await saveNow(conversationId, { ...allowedUpdates, ...nowTheirOwnName }, (state) => persistConversationState(storageKey, state));
+      const saveNow = approval === undefined ? saveDuringRun : saveApprovalSettingDuringRun;
+      const saved = await saveNow(conversationId, { ...allowedUpdates, ...levelIn(live), ...nowTheirOwnName }, (state) => persistConversationState(storageKey, state));
       if (saved) {
         log.info('Saved the change into the running conversation', { requestId, conversationId });
         return NextResponse.json(conversationSummaryOf(conversationId, saved), { status: 200 });
@@ -346,6 +349,7 @@ async function PATCH_handler(
       const personaNotLocal = assertLocalRequest(request, { strictLoopback: true });
       if (personaNotLocal) return personaNotLocal;
     }
+    Object.assign(allowedUpdates, levelIn(existingState));
     if (existingState.personaArchived) {
       if (hasQuickChatConfigUpdate || Object.keys(allowedUpdates).some((key) => key !== 'title')) {
         return NextResponse.json(
@@ -444,7 +448,7 @@ async function PATCH_handler(
     // renaming — issue #134, or adjusting Quick Chat model/overrides) must NOT
     // bump updatedAt — otherwise flipping a checkbox or editing the title or
     // effort would re-sort the conversation to the top.
-    const SETTINGS_ONLY_FIELDS = new Set(['requireApproval', 'title', 'modelOverrides', 'flowSnapshot']);
+    const SETTINGS_ONLY_FIELDS = new Set(['requireApproval', 'chosen', 'title', 'modelOverrides', 'flowSnapshot']);
     const isSettingsOnly = Object.keys(allowedUpdates).every(k => SETTINGS_ONLY_FIELDS.has(k));
     const nextUpdatedAt = isSettingsOnly ? existingState.updatedAt : Date.now();
 

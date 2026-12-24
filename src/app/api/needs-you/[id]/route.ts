@@ -14,7 +14,7 @@ const isObject = (value: unknown): value is Record<string, unknown> => Boolean(v
 
 function answerOf(body: unknown): MatterAnswer | undefined {
   if (!isObject(body) || typeof body.action !== 'string') return undefined;
-  const { action, answers, content, digest, value } = body;
+  const { action, answers, content, digest, reason, value } = body;
   if (answers !== undefined && !(Array.isArray(answers) && answers.every((picked) => Array.isArray(picked) && picked.every((label) => typeof label === 'string')))) return undefined;
   if (content !== undefined && !isObject(content)) return undefined;
   return {
@@ -22,6 +22,7 @@ function answerOf(body: unknown): MatterAnswer | undefined {
     answers: answers as MatterAnswer['answers'],
     content,
     ...(typeof digest === 'string' ? { digest } : {}),
+    ...(typeof reason === 'string' ? { reason } : {}),
     value,
   };
 }
@@ -40,7 +41,8 @@ const answered = (answer: MatterAnswer) => Response.json({ at: { matters: touchC
  * Answers one open matter with one of its `actions`:
  *   question: { "action": "answer", "answers": [["A"]] } or "decline"
  *   form:     { "action": "submit", "content": {...} }, "done" (a link), "decline" or "cancel"
- *   approval: "approve" or "reject"
+ *   approval: "approve", "always" (allow it here from now on, where it is one of the `actions`),
+ *             or "reject" with an optional { "reason" }: a word to the AI
  *   task:     "approve" | "submit" with { "digest", "value"? }, or "reject" | "decline"
  * The answer is saved before this replies; the chat goes on by itself. The first answer
  * counts and is the one in the reply. `at` says from which version of the list it is in.

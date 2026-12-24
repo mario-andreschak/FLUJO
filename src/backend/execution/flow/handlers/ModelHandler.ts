@@ -73,7 +73,7 @@ import {
   rethrowFlowExecutionAuthorityError,
   type FlowDurableMutationContext,
 } from '@/backend/execution/flow/executionAuthority';
-import { createLiveToolApproval, requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGate';
 import { keepMessage, upsertMessageById } from '@/backend/execution/flow/conversationMessages';
 import { normaliseOllamaRoot, withOllamaLock, getLoadedModel, setLoadedModel } from '@/backend/services/ollama/modelRegistry';
 import { unloadModel } from '@/backend/services/ollama';
@@ -222,7 +222,7 @@ export class ModelHandler {
   }
 
   private static async callModelCore(input: ModelCallInput): Promise<Result<ModelCallResult>> {
-    const { modelId, prompt, messages, wireMessages, ephemeralWireMessages, tools, nodeName, nodeId, toolNameMap, maxTurns, maxTokens, compactionMode, compactionKeepTokens, onFinalWire, conversationId, runId, codexSession, onCodexSessionChange, requireToolApproval, mcpNodes } = input; // Added nodeId
+    const { modelId, prompt, messages, wireMessages, ephemeralWireMessages, tools, nodeName, nodeId, toolNameMap, maxTurns, maxTokens, compactionMode, compactionKeepTokens, onFinalWire, conversationId, runId, codexSession, onCodexSessionChange, approvalLevel = 'never', mcpNodes } = input; // Added nodeId
     const durableContext: FlowDurableMutationContext = {
       executionAuthority: input.executionAuthority,
       executionExtensionContext: input.executionExtensionContext,
@@ -290,23 +290,13 @@ export class ModelHandler {
     // One emit function bound to this conversation, for the live transcript sink below.
     const emit = conversationId ? executionEventBus.emitterFor(conversationId) : undefined;
 
-    const stepApprovalTools = Object.values(toolNameMap ?? {}).filter((tool) => tool.requiresApproval);
-    // Adapters that run their own tool loop may name a tool differently, for example
-    // `server__tool`. A name that cannot be matched exactly falls back to a substring
-    // test, which can only ask a person too often, never too rarely.
-    const stepRequiresApproval = (name: string): boolean => {
-      const exact = toolNameMap && Object.hasOwn(toolNameMap, name) ? toolNameMap[name] : undefined;
-      if (exact) return exact.requiresApproval === true;
-      return stepApprovalTools.some((tool) => name.includes(tool.tool));
-    };
-
     // Self-orchestrating adapters (agent SDKs) own the tool loop, so they ask
     // through FLUJO's one gate and wait for the answer on the conversation's
     // approval card. A sub-flow asks in the conversation the person is viewing.
-    const requestToolApproval = createLiveToolApproval({
-      conversationId: input.approvalConversationId ?? conversationId, requireApproval: requireApprovalOf(requireToolApproval),
+    // The program that runs a protected execution decides about its tools itself.
+    const requestToolApproval = input.executionExtensionContext && approvalLevel === 'never' ? undefined : createLiveToolApproval({
+      conversationId: input.approvalConversationId ?? conversationId, level: approvalLevel, toolNameMap,
       followSetting: !(input.executionExtensionContext || input.nativeOriginalHost || input.personaAttribution || input.unattended),
-      stepRequiresApproval: stepApprovalTools.length > 0 ? stepRequiresApproval : undefined,
       onApprovalRequired: input.onApprovalRequired,
       signal: input.signal ?? input.executionAuthority?.signal, askedBy: { conversationId, runId },
     });
@@ -380,6 +370,7 @@ export class ModelHandler {
       ...(outputCapIsDefault ? { outputCapIsDefault } : {}),
       temperatureOverride: input.temperatureOverride,
       modelOverrides: input.modelOverrides,
+      approvalLevel,
       requestToolApproval,
       onTranscriptMessage,
       steering,
@@ -1038,6 +1029,7 @@ export class ModelHandler {
               nativeOriginalProcessHost: opts?.nativeOriginalProcessHost,
               shouldEndAgenticTurn: opts?.shouldEndAgenticTurn,
               maxTurns: opts?.maxTurns,
+              approvalLevel: opts?.approvalLevel,
               requestToolApproval: nativeToolPort ? undefined : opts?.requestToolApproval,
               onTranscriptMessage,
               consumeSteeringMessages: nativeToolPort ? undefined : opts?.consumeSteeringMessages,

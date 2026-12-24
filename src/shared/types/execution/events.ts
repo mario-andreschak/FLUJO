@@ -1,3 +1,4 @@
+import type { HeldToolCall } from '@/shared/types/approval';
 import OpenAI from 'openai';
 import type { AgentCapability } from '@/shared/agentPermissions';
 import { FlujoChatMessage } from '@/shared/types/chat';
@@ -226,7 +227,7 @@ export interface RunPausedEvent extends ExecutionEventBase {
 }
 export interface RunAwaitingApprovalEvent extends ExecutionEventBase {
   type: 'run:awaiting_approval';
-  pendingToolCalls: OpenAI.ChatCompletionMessageFunctionToolCall[];
+  pendingToolCalls: HeldToolCall[];
 }
 /** The run waits for the results of tools of the app that started it (#1975): these calls went to that app. */
 export interface RunAwaitingCallerToolsEvent extends ExecutionEventBase {

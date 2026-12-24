@@ -9,7 +9,7 @@ import { loadConversationState } from '../loadConversationState';
 import { resultForChat } from '../stepToolResults';
 import { enqueueSteeringMessage, peekSteeringMessages, withdrawSteeringMessage } from '../steeringInbox';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '../runAdmission';
-import { requireApprovalOf } from '../toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import type { SharedState } from '../types';
 import { summarizeWorkflowResult, type WorkflowRunRecord } from './workflowRunLog';
 
@@ -66,7 +66,7 @@ async function wake(conversationId: string, message: FlujoChatMessage): Promise<
       flujo: true,
       messages: [message],
       resumeAsNewTurn: true,
-      requireApproval: requireApprovalOf(state.requireApproval),
+      requireApproval: approvalLevelOf(state),
       userTurn: false,
       source: isWorkerMode() ? 'internal' : 'chat',
     }));

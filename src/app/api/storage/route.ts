@@ -41,6 +41,7 @@ const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
   StorageKey.SUBSCRIPTION_AUTO_SETUP,
   // Their own routes check who may allow the screen, what the administrator set and the shape of the value.
   StorageKey.AGENT_PERMISSIONS,
+  StorageKey.TOOL_PERMISSIONS,
   StorageKey.AVATAR_VOICE,
 ]);
 

@@ -16,7 +16,6 @@ jest.mock('@/backend/execution/flow/runAdmission', () => ({
   isFlowRunPressureError: () => false,
 }));
 jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMessage: jest.fn() }));
-jest.mock('@/backend/execution/flow/toolApprovalGate', () => ({ requireApprovalOf: () => false }));
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({ mutateUltrateam: jest.fn(async () => null) }));
 
 import { deliverTeamMessageToChat } from '@/backend/services/ultrateam/chatDelivery';

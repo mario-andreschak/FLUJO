@@ -1,11 +1,18 @@
+import type OpenAI from 'openai';
+
 /** When a chat asks before a tool runs, from the strictest to the freest. */
 export const APPROVAL_LEVELS = ['ask', 'matters', 'never'] as const;
 export type ApprovalLevel = typeof APPROVAL_LEVELS[number];
+/** A level, or what outside programs say with `requireApproval`: yes is "asks before everything", no is "never asks". */
+export type RequestedApproval = boolean | ApprovalLevel;
+
+export const isRequestedApproval = (value: unknown): value is RequestedApproval =>
+  typeof value === 'boolean' || APPROVAL_LEVELS.some((level) => level === value);
 
 /** Why a call needs a person. Each one has a sentence in the catalog `approvals.ts`. */
 export const ASK_REASONS = [
   'every', 'step', 'changed', 'delete', 'change', 'system', 'publish', 'send', 'download', 'secret', 'signIn', 'unclear', 'typing',
-  'page', 'flujo', 'agent', 'appDelete', 'appSend', 'appPay', 'appInvite', 'appChange', 'appUnknown',
+  'page', 'flujo', 'agent', 'machine', 'test', 'appDelete', 'appSend', 'appPay', 'appInvite', 'appChange', 'appUnknown',
 ] as const;
 export type AskReason = typeof ASK_REASONS[number];
 
@@ -30,6 +37,15 @@ export interface AskedCall {
   /** The path, address, program or name the reason is about. */
   about?: string;
   always?: PermissionScope;
+}
+
+/** A call that waits for a person, with what it asks. */
+export type HeldToolCall = OpenAI.ChatCompletionMessageFunctionToolCall & { asks?: AskedCall };
+
+/** What a person decided. `said` is what they wrote to the AI with a no. */
+export interface ToolDecision {
+  approved: boolean;
+  said?: string;
 }
 
 export interface Permission extends PermissionScope {

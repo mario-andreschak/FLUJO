@@ -34,7 +34,7 @@ import {
 } from '@/backend/services/enduringAgents/personaDispatcher';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getSchedulerService } from '@/backend/services/scheduler';
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { answerPendingInput } from '@/backend/services/pendingInputs/answerPendingInput';
 import { findLiveApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -374,7 +374,7 @@ async function POST_handler(
         reason: 'approval',
         flowInputPatch: {
           messages: state.messages,
-          requireApproval: requireApprovalOf(state.requireApproval),
+          requireApproval: approvalLevelOf(state),
           debug: state.debugMode ?? false,
           continueDebug: false,
           userTurn: false,
@@ -538,7 +538,7 @@ async function POST_handler(
     await continueLinkedWork(state, () => processChatCompletion(
       simulatedRequestData,
       true, // flujo
-      requireApprovalOf(state.requireApproval),
+      approvalLevelOf(state),
       false, // flujodebug
       entry.conversationId
     ));

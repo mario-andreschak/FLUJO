@@ -57,7 +57,7 @@ import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace'
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
+import { approvalLevelNow } from '@/backend/execution/flow/approvalSetting';
 import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { saveItem } from '@/utils/storage/backend';
@@ -275,7 +275,7 @@ describe('real runs', () => {
         const unticked = await patchApproval(viewed, false);
         expect(unticked.status).toBe(200);
         expect((await savedState(viewed))?.requireApproval).toBe(false);
-        expect(approvalSettingNow(viewed, true)).toBe(false);
+        expect(approvalLevelNow(viewed, 'ask')).toBe('never');
         // The call already on the card still waits for its decision.
         expect(listPendingToolCalls(viewed).map((call) => call.function.name)).toEqual([READ_TOOL]);
         expect(calledTools()).toEqual([]);

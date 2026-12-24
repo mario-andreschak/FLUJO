@@ -1,3 +1,4 @@
+import type { HeldToolCall } from '@/shared/types/approval';
 import {
   applyExecutionRunInput,
   applyOriginalOwnerRunInput,
@@ -42,7 +43,7 @@ import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { ensureMessageId } from './conversationMessages';
-import { approvalForBatch } from './approvalSetting';
+import { levelForBatch } from './approvalSetting';
 import { stepToolLoadingHooks } from './toolLoading/learnedTools';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
@@ -95,7 +96,7 @@ import {
 } from './runDebugPause';
 import { accumulateUsage } from './runUsage';
 import { drainSteering } from './runSteeringDrain';
-import { decideHeldCallsLive, heldForApproval, questionsLast, stepRequiresApproval, withoutWaitingCalls } from './runToolApproval';
+import { decideHeldCallsLive, heldForApproval, questionsLast, withoutWaitingCalls } from './runToolApproval';
 import { nodeBreakpoints } from '@/utils/shared/debugBreakpoints';
 import {
   applyToolRepeatGuard,
@@ -170,7 +171,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const startTime = Date.now();
 
   const flujo = input.flujo ?? true;
-  const requireApproval = input.requireApproval === undefined ? undefined : input.requireApproval === true; // missing: the saved setting
+  const { requireApproval } = input;
   const flujodebug = input.debug ?? false;
   const continueDebug = input.continueDebug ?? false;
   const userTurn = input.userTurn ?? false;
@@ -484,7 +485,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         personaAttribution: sharedState.personaAttribution,
         // #1448: deferred tool descriptions, code mode, and dynamic tool learning.
         ...stepToolLoadingHooks(sharedState),
-        requireToolApproval: approvalForBatch(sharedState),
+        approvalLevel: levelForBatch(sharedState),
         onApprovalRequired: sharedState.onApprovalRequired,
         approvalConversationId: sharedState.approvalConversationId,
       });
@@ -526,9 +527,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // batch run first: a batch has no order guarantee (#252), and this is what
   // lets a read-only call go ahead without a click while a change waits.
   const holdForApproval = async (
-    heldCalls: OpenAI.ChatCompletionMessageFunctionToolCall[],
+    heldCalls: HeldToolCall[],
     batch: OpenAI.ChatCompletionMessageFunctionToolCall[],
-    authoredByFlow = !approvalForBatch(sharedState),
+    authoredByFlow = heldCalls.every(({ asks }) => asks?.reason === 'step'),
   ): Promise<void> => {
     // A saved run can wait for a person. A transient one has nothing to come
     // back to, so what a flow requires fails there rather than being skipped.
@@ -553,7 +554,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       return;
     }
 
-    const freeCalls = batch.filter((call) => !heldCalls.includes(call));
+    const held = new Set(heldCalls.map(({ id }) => id));
+    const freeCalls = batch.filter((call) => !held.has(call.id));
     if (freeCalls.length > 0) {
       const freeResult = await processToolCallsRecoverably({
         toolCalls: freeCalls, toolNameMap: sharedState.toolNameMap, offeredToolNames: sharedState.offeredToolNames, emit,
@@ -933,7 +935,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           // the action instead so resuming still passes through the approval
           // approval gate rather than accidentally bypassing it.
           if ((singleStep || attached || !!toolBreakpointName) && !transparentControlHandoff) {
-            if (pendingCalls?.length && !approvalForBatch(sharedState) && !pendingCalls.some((call) => stepRequiresApproval(sharedState, call))) {
+            if (pendingCalls?.length && (await heldForApproval(sharedState, pendingCalls)).length === 0) {
               sharedState.debugPendingToolCalls = pendingCalls;
             } else {
               sharedState.debugPendingAction = {
@@ -1138,10 +1140,10 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 }
               }
               // --- Flujo=true: Handle optional approval ---
-              const approvalOn = approvalForBatch(sharedState), heldCalls = approvalOn ? ordinaryToolCalls : ordinaryToolCalls.filter((call) => stepRequiresApproval(sharedState, call));
+              const heldCalls = await heldForApproval(sharedState, ordinaryToolCalls);
               const rejectedLive = heldCalls.length > 0 ? await decideHeldCallsLive(sharedState, runtimeAbortSignal, emitNewMessages, heldCalls) : undefined;
-              if ((approvalOn || heldCalls.length > 0) && !rejectedLive) {
-                await holdForApproval(heldCalls, ordinaryToolCalls, !approvalOn);
+              if (heldCalls.length > 0 && !rejectedLive) {
+                await holdForApproval(heldCalls, ordinaryToolCalls);
                 break;
               } else {
                 const runnableCalls = rejectedLive
@@ -1195,7 +1197,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               log.info(`[flujo=false] Tool call action received for conv ${effectiveConvId}. Checking tool types.`);
               const { internal: internalTools, external: externalTools } = splitCallerToolCalls(ordinaryToolCalls, sharedState);
 
-              const heldInternalCalls = heldForApproval(sharedState, internalTools);
+              const heldInternalCalls = await heldForApproval(sharedState, internalTools);
               if (heldInternalCalls.length > 0) {
                 await holdForApproval(heldInternalCalls, internalTools);
                 break;

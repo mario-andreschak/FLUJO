@@ -1,4 +1,4 @@
-import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { approvalLevelOf } from '@/backend/execution/flow/approvalSetting';
 import { recordVariableSource } from '@/utils/shared/edgeConditions';
 import { BaseNode } from '../pocketflow';
 import { createHash } from 'node:crypto';
@@ -985,7 +985,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       // One approval gate (#1284): a child follows the parent's setting and,
       // since it cannot pause on its own, asks live in the conversation the
       // person is viewing instead of running tools unasked.
-      requireApproval: requireApprovalOf(sharedState.requireApproval),
+      requireApproval: approvalLevelOf(sharedState),
       approvalConversationId: sharedState.approvalConversationId
         ?? (sharedState.ephemeral ? undefined : sharedState.conversationId),
       onApprovalRequired: sharedState.onApprovalRequired,
@@ -1362,7 +1362,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
       // persistConversationState call-site bypass). Default stays ephemeral.
       mode: prepResult.persistConversation ? 'conversation' : 'ephemeral',
       flujo: true,
-      requireApproval: requireApprovalOf(prepResult.requireApproval),
+      requireApproval: prepResult.requireApproval,
       approvalConversationId: prepResult.approvalConversationId,
       onApprovalRequired: prepResult.onApprovalRequired,
       debug: false,
@@ -2200,7 +2200,7 @@ async function runSubflowLanesAdmitted(
           ...(resumedVisit && !continueWaitingChild ? { resumeAsNewTurn: true } : {}),
           ...(childSaved && laneTitle ? { title: laneTitle } : {}),
           flujo: true,
-          requireApproval: requireApprovalOf(prepResult.requireApproval),
+          requireApproval: prepResult.requireApproval,
           approvalConversationId: prepResult.approvalConversationId,
           onApprovalRequired: prepResult.onApprovalRequired,
           debug: false,

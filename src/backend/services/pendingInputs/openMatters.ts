@@ -10,6 +10,7 @@ import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flo
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { allowForGood } from '@/backend/services/approvals/permissions';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
@@ -75,13 +76,17 @@ function sourceOf(state: WaitingChat): Matter['source'] {
   return state.unattended || state.plannedExecutionId ? 'automation' : 'chat';
 }
 
-function detailsOf(input: PendingInput, state: WaitingChat | undefined): Pick<Matter, 'text' | 'actions' | 'options' | 'schema'> {
+function detailsOf(input: PendingInput, state: WaitingChat | undefined): Pick<Matter, 'text' | 'actions' | 'options' | 'schema' | 'takesReason'> {
   const { text } = input;
   if (input.kind === 'question') return { text, options: input.questions satisfies MatterOptions['question'], actions: ['answer', 'decline'] };
   if (input.kind === 'approval') {
-    const { name, arguments: args } = input.toolCall.function;
-    const { server: app, tool = name } = state?.toolNameMap?.[name] ?? {};
-    return { text: tool, options: { tool, app, arguments: args } satisfies MatterOptions['approval'], actions: ['approve', 'reject'] };
+    const { function: { name, arguments: args }, asks } = input.toolCall;
+    const known = state?.toolNameMap?.[name];
+    const { tool, app } = asks ?? { tool: known?.tool ?? name, app: known?.server };
+    return {
+      text: tool, options: { tool, app, arguments: args, asks } satisfies MatterOptions['approval'],
+      actions: ['approve', ...(asks?.always ? ['always'] : []), 'reject'], takesReason: true,
+    };
   }
   const options = { app: input.serverName, url: input.url } satisfies MatterOptions['form'];
   return input.mode === 'url'
@@ -174,14 +179,15 @@ export async function endWaitsForNewMessage(conversationId: string): Promise<voi
 }
 
 const ACCEPTS = new Set(['approve', 'submit', 'accept']);
+const DECISIONS = new Set(['approve', 'always', 'reject']);
 
-function personAnswerFor(input: PendingInput | undefined, { action, answers, content }: MatterAnswer): PersonAnswer | undefined {
-  const kind = input?.kind ?? (action === 'answer' ? 'question' : action === 'approve' || action === 'reject' ? 'approval' : 'form');
+function personAnswerFor(input: PendingInput | undefined, { action, answers, content, reason }: MatterAnswer): PersonAnswer | undefined {
+  const kind = input?.kind ?? (action === 'answer' ? 'question' : DECISIONS.has(action) ? 'approval' : 'form');
   if (kind === 'question') {
     if (action === 'decline') return { kind, resolution: { action } };
     return action === 'answer' && answers ? { kind, resolution: { action, answers } } : undefined;
   }
-  if (kind === 'approval') return action === 'approve' || action === 'reject' ? { kind, approved: action === 'approve' } : undefined;
+  if (kind === 'approval') return DECISIONS.has(action) ? { kind, approved: action !== 'reject', ...(action === 'reject' && reason?.trim() ? { said: reason.trim() } : {}) } : undefined;
   if (action === 'submit') return content ? { kind, result: { action: 'accept', content: content as ElicitResult['content'] } } : undefined;
   if (action === 'done') return { kind, result: { action: 'accept' } };
   return action === 'decline' || action === 'cancel' ? { kind, result: { action } } : undefined;
@@ -210,6 +216,13 @@ export async function answerMatter(
     const held = heldApprovals(state);
     if (held.some((input) => input.id === inputId)) state.pendingInputs = [...(state.pendingInputs ?? []), ...held];
   }
-  const given = personAnswerFor(state?.pendingInputs?.find((input) => input.id === inputId), answer);
-  return given && { input: await answerPendingInput(conversationId, inputId, given) };
+  const input = state?.pendingInputs?.find(({ id: asked }) => asked === inputId) ?? liveInputs(conversationId).find(({ id: asked }) => asked === inputId);
+  const always = answer.action === 'always' && input?.kind === 'approval' ? input.toolCall.asks?.always : undefined;
+  if (answer.action === 'always' && input && !always) return undefined;
+  const given = personAnswerFor(input, answer);
+  const taken = given && await answerPendingInput(conversationId, inputId, given);
+  if (always && taken?.outcome === 'answered' && !taken.repeat) {
+    await allowForGood(always).catch((error) => log.warn('A permission could not be kept; its next call asks again', { conversationId, error }));
+  }
+  return taken && { input: taken };
 }

@@ -1101,7 +1101,7 @@ describe('ClaudeSubscriptionAdapter — MCP App transcript lifecycle', () => {
             uiResourceUri: 'ui://advertised-dashboard',
           },
         },
-        requestToolApproval: jest.fn(async () => false),
+        requestToolApproval: jest.fn(async () => ({ approved: false })),
       }),
     );
 
@@ -1145,7 +1145,7 @@ it('rejects a stale MCP client after SDK permission approval', async () => {
   let sdkResult: unknown;
   const approve = jest.fn(async () => {
     getClientGenerationMock.mockReturnValue(2);
-    return true;
+    return { approved: true };
   });
   queryMock.mockImplementation(({ options }: { options: {
     canUseTool: (name: string, args: Record<string, unknown>, opts: { toolUseID: string }) => Promise<unknown>;

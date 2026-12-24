@@ -3,7 +3,7 @@ import { getConversationStates } from './conversationStateRegistry';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from './conversationExecutionLock';
 import type { SharedState } from './types';
 
-type SettingsOfAChat = Partial<Pick<SharedState, 'requireApproval' | 'title' | 'firstWordsTitle'>>;
+type SettingsOfAChat = Partial<Pick<SharedState, 'requireApproval' | 'chosen' | 'title' | 'firstWordsTitle'>>;
 
 /** The state a run works with right now, when others may change its settings. */
 export function runningConversation(conversationId: string): SharedState | undefined {

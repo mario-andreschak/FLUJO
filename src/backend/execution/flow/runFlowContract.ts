@@ -1,5 +1,6 @@
 // What runFlow accepts and returns. Callers may import these types from here
 // or from runFlow.ts, which re-exports them.
+import type { RequestedApproval } from '@/shared/types/approval';
 import type { FlowDecision } from '@/utils/shared/decisionRules';
 import type { FlowReplayInputs } from '@/shared/types/execution/flowInputs';
 import type { EmitFn, RecoveryLaneIdentity, UsageTotals } from '@/shared/types/execution/events';
@@ -70,7 +71,7 @@ export interface FlowRunInput extends FlowReplayInputs {
 
   /** Engine flags (defaults preserve the legacy completions behavior). */
   flujo?: boolean;               // default true; false: another app's /v1 request, whose models serve that app
-  requireApproval?: boolean;     // default: the conversation's saved setting (missing is off)
+  requireApproval?: RequestedApproval; // default: the level the conversation has (a new one never asks)
   debug?: boolean;               // maps to the legacy flujodebug flag; default false
   continueDebug?: boolean;       // default false
   userTurn?: boolean;            // default false
