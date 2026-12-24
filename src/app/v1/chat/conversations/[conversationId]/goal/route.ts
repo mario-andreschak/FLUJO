@@ -10,7 +10,7 @@ import {
   setChatGoal,
   type ChatGoalChange,
 } from '@/backend/services/chatGoals/chatGoalRuntime';
-import { CHAT_GOAL_TEXT_LIMIT, type ChatGoalRefusal, type ChatGoalResponse, type ChatGoalUpdate } from '@/shared/types/chatGoal';
+import { type ChatGoalRefusal, type ChatGoalResponse, type ChatGoalUpdate } from '@/shared/types/chatGoal';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -63,9 +63,6 @@ async function POST_handler(request: NextRequest, context: Params) {
   const body: { text?: unknown } = jsonBody.value;
   const text = typeof body?.text === 'string' ? body.text.trim() : '';
   if (!text) return refuse('invalid_text', 'Say what the goal is.');
-  if (text.length > CHAT_GOAL_TEXT_LIMIT) {
-    return refuse('invalid_text', `A goal can be at most ${CHAT_GOAL_TEXT_LIMIT} characters long.`);
-  }
   return answer(await setChatGoal(admitted.conversationId, text), 201);
 }
 

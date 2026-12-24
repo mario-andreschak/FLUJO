@@ -39,7 +39,7 @@ async function flushMicrotasks(): Promise<void> {
   for (let count = 0; count < 16; count += 1) await Promise.resolve();
 }
 
-const captured = { files: 1, bytes: 7 } as CapturedWorkspaceSnapshot;
+const captured = { files: 1, bytes: 7, manifest: {} } as CapturedWorkspaceSnapshot;
 const archive = (name: string): WorkspaceArchiveResult => ({
   archivePath: `/snapshot-test/${name}/workspace.snapshot.zip`,
   stagingDir: `/snapshot-test/${name}`,
