@@ -134,9 +134,9 @@ test('rejects missing, excessive or uncontracted collection counts', () => {
 test('memory other suites left in the process before the run does not count', () => {
   const value = report();
   value.runIdentity.configuration.residentMemoryAtStartBytes = 900 * 1024 * 1024;
-  for (const metric of value.metrics) metric.residentMemoryBytes = 1200 * 1024 * 1024;
+  for (const metric of value.metrics) metric.residentMemoryBytes = 1100 * 1024 * 1024;
   assert.deepEqual(validatePersonaSoakNumericEvidence(value, 'acceptance'), []);
-  value.metrics[10].residentMemoryBytes = 1412 * 1024 * 1024 + 1;
+  value.metrics[10].residentMemoryBytes = 1156 * 1024 * 1024 + 1;
   assert.match(validatePersonaSoakNumericEvidence(value, 'acceptance').join(), /resident-memory-bound/);
 });
 

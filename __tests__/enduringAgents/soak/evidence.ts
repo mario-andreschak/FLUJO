@@ -81,7 +81,7 @@ export const SOAK_ACCEPTANCE_NUMERIC_CONTRACTS = {
   residentMemory: {
     maxFinalGrowthBytes: 256 * 1024 * 1024,
     /** Above what the process held when the run began, so suites that ran in it before do not count. */
-    maxPeakAboveStartBytes: 512 * 1024 * 1024,
+    maxPeakAboveStartBytes: 256 * 1024 * 1024,
   },
   /** A nearest-rank p95 of fewer samples is just their largest value. */
   dailyLatencySamples: {

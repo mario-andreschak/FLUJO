@@ -154,7 +154,7 @@ describe('Persona soak evidence schema', () => {
       },
       residentMemory: {
         maxFinalGrowthBytes: 256 * 1024 * 1024,
-        maxPeakAboveStartBytes: 512 * 1024 * 1024,
+        maxPeakAboveStartBytes: 256 * 1024 * 1024,
       },
       dailyLatencySamples: {
         minimumPerDay: 20,

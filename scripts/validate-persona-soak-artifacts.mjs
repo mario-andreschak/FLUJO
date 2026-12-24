@@ -75,10 +75,10 @@ export function validatePersonaSoakNumericEvidence(report, mode) {
   if (mode === 'smoke') return errors;
 
   const growth = last.residentMemoryBytes - first.residentMemoryBytes;
-  // Reports without it come from a process that ran the soak alone and starts at about 256 MiB.
-  const start = configuration.residentMemoryAtStartBytes ?? 256 * 1024 * 1024;
+  // Reports without it are judged as they were: at most 768 MiB in all.
+  const start = configuration.residentMemoryAtStartBytes ?? 512 * 1024 * 1024;
   const peak = Math.max(...metrics.map(metric => metric.residentMemoryBytes)) - start;
-  if (growth > 256 * 1024 * 1024 || peak > 512 * 1024 * 1024) {
+  if (growth > 256 * 1024 * 1024 || peak > 256 * 1024 * 1024) {
     errors.push(`resident-memory-bound contradicts daily measurements: growth=${growth}, peak above the start=${peak}`);
   }
   const median = values => [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.5) - 1];

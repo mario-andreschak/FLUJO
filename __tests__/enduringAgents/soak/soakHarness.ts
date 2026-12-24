@@ -2062,7 +2062,7 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
             maxFinalGrowthBytes: numericContracts.residentMemory.maxFinalGrowthBytes,
             maxPeakAboveStartBytes: numericContracts.residentMemory.maxPeakAboveStartBytes,
           },
-          threshold: 'Final RSS growth is at most 256 MiB from day 1 and peak RSS is at most 512 MiB above the start of the run.',
+          threshold: 'Final RSS growth is at most 256 MiB from day 1 and peak RSS is at most 256 MiB above the start of the run.',
           thresholdSource: 'Issue #489 acceptance repair numeric contract (2026-09-06)',
           provenance: ['process.memoryUsage().rss at the start and at daily checkpoints, right after a full garbage collection'],
         }),
