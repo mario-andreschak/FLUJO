@@ -46,7 +46,7 @@ export function watchPage() {
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
 }
 
-/** Texts that end where a box around them ends, and texts that stick out of the window. A text that ends in "…" or has its full wording in a label counts as shortened, not as cut. */
+/** Texts that end where a box around them ends, and texts that stick out of the window. A text that ends in "…" or has its full wording in a tooltip counts as shortened, not as cut. */
 export function measureLayout() {
   const visible = (element) => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
   const words = (element) => element.textContent.replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -60,7 +60,7 @@ export function measureLayout() {
     const text = range.getBoundingClientRect();
     if (text.width <= 1 || text.height <= 1 || element.clientWidth === 1) continue;
     let hidden = false;
-    let signed = Boolean(element.closest('[title],[aria-label]'));
+    let signed = Boolean(element.closest('[title]')) || element.hasAttribute('aria-label');
     let scrolls = false;
     for (let box = element; box && !hidden; box = box.parentElement) {
       const style = getComputedStyle(box);

@@ -60,7 +60,7 @@ function reportOf({ size, seed, today, pages, chat }) {
     .map((cell) => String(cell ?? '–').replaceAll('|', '\\|').replace(/\s+/g, ' ')).join(' | ')} |`);
   return `# FLUJO with ${size} data\n\nNumber ${seed}, data up to ${today}. All times in milliseconds.\n\n## Pages\n\n${tableOf(pages)}\n\n`
     + '"Quiet after": nothing in the page changed for a second; "+" means it was still changing. "Shift" is the sum of all jumps. '
-    + `"Cut" texts end without a sign, "Shortened" ones with "…" or with their full wording in a label.\n\n## The chat page\n\n`
+    + `"Cut" texts end without a sign, "Shortened" ones with "…" or with their full wording in a tooltip.\n\n## The chat page\n\n`
     + `| What | Width | Took | Got there | Browser blocked | Server blocked | Shift | Longest pause | Note |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${steps.join('\n')}\n`;
 }
 
@@ -183,7 +183,7 @@ function chatSteps(route, seeded, baseUrl) {
       await field.fill(seeded.words.once);
       const asked = Date.now();
       await page.waitForFunction(() => {
-        const shown = document.querySelector('main')?.innerText ?? '';
+        const shown = document.body.innerText;
         return /A chat with \d+ messages/.test(shown) && !shown.includes('one enormous answer');
       }, null, { timeout: PATIENCE_MS });
       return { reached: true, note: `found ${Date.now() - asked} ms after the word was typed` };
