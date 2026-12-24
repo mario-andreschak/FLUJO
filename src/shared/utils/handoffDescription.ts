@@ -60,7 +60,7 @@ export interface HandoffNodeSummary {
   subflowMissing?: boolean;
   /** Process/Subflow nodes inside the referenced flow (recursive). */
   children?: HandoffNodeSummary[];
-  /** True when recursion stopped here because the depth cap was reached. */
+  /** True when this flow already runs further above, so its nodes are not listed again. */
   goesInACircle?: boolean;
   /**
    * Set by callers that cannot resolve a subflow's contents (the FlowBuilder

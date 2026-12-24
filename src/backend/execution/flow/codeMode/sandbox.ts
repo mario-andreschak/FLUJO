@@ -3,8 +3,8 @@ import path from 'node:path';
 import * as nodeModule from 'node:module';
 import { Worker } from 'node:worker_threads';
 import { SANDBOX_WORKER_SOURCE } from './sandboxWorkerSource';
-import { waitingLine } from '@/utils/waitingLine';
 import type { ScriptBinding } from './codeModeTool';
+import { WorkPlaces } from '@/utils/workPlaces';
 
 /**
  * Runs one code-mode program in a QuickJS sandbox on a worker thread (#1448).
@@ -91,18 +91,12 @@ export interface ScriptRunOutcome {
 }
 
 /**
- * A program holds a place only while it computes: while it just waits for its
- * calls the place is free for others, so a program whose call starts another
- * program (an agent, a workflow helper, an approval in another chat) never
- * blocks it. Resolves with the function that gives the place back.
+ * Program slots. A program holds one only while it computes: while it just
+ * waits for its calls the slot is free for others, so a program whose call
+ * starts another program (an agent, a workflow helper, an approval in another
+ * chat) never blocks it.
  */
-function placeToCompute(signal?: AbortSignal): Promise<() => void> {
-  return new Promise((resolve, reject) => {
-    void waitingLine('code mode: programs', { places: scriptSlotCount })
-      .run(() => new Promise<void>((giveBack) => resolve(giveBack)), { signal })
-      .catch(reject);
-  });
-}
+const slots = new WorkPlaces(() => scriptSlotCount());
 
 interface SandboxModulePaths {
   corePath: string;
@@ -147,11 +141,10 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
   const failed = (error: string): ScriptRunOutcome => ({
     ok: false, error, logs: '', logsTrimmed: false, calls, durationMs: Date.now() - started,
   });
-  if (input.signal?.aborted) return failed('The run stopped before the program started.');
 
   let release: (() => void) | undefined;
   try {
-    release = await placeToCompute(input.signal);
+    release = await slots.take(input.signal);
   } catch {
     return failed('The run stopped before the program started.');
   }
@@ -198,7 +191,7 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
     const onAbort = () => finish({ ok: false, error: 'The run stopped, so the program was stopped.', logs: '', logsTrimmed: false });
     input.signal?.addEventListener('abort', onAbort, { once: true });
 
-    const claimSlot = (): Promise<void> => claiming ??= placeToCompute(input.signal).then((granted) => {
+    const claimSlot = (): Promise<void> => claiming ??= slots.take(input.signal).then((granted) => {
       if (settled) granted();
       else release = granted;
     }).catch(() => undefined).finally(() => { claiming = undefined; });

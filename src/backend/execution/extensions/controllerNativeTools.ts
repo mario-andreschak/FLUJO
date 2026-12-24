@@ -69,7 +69,6 @@ export function createControllerNativeToolGateway(transport: ControllerNativeToo
     async requestMeta(context,server,tool,args) {
       await current(context);if(server!==config.name)throw refused();
       const captured=normalize(tool,args), map=pending.get(context)??new Map<string,{tool:string;argsDigest:string}>();
-      if(map.size>=100)throw refused();
       pending.set(context,map);
       const result=await transport.issueTool(context,tool,captured);
       if(!result||Object.keys(result).join()!=='ticket'||!/^[A-Za-z0-9_-]{43}$/.test(result.ticket)||map.has(result.ticket))throw refused();

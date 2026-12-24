@@ -132,7 +132,7 @@ export default function HarnessLab() {
   const callLimit = harnessCallLimit({ name, domain, modelId, basePrompt, rounds, reuseLessons, cases });
 
   return <Box sx={{ minHeight: '100%' }}>
-    <PageHeader titleKey="harness.title" descriptionKey="harness.description" icon={ScienceRounded}
+    <PageHeader titleKey="harness.title" descriptionKey="harness.description" maxWidth={1250} icon={ScienceRounded}
       badge={<Chip size="small" color="warning" label={t('harness.experimental')} />} />
     <Stack spacing={3} sx={{ p: { xs: 2, md: 3 }, maxWidth: 1250, mx: 'auto' }}>
       <Alert severity="info">{t('harness.scope')}</Alert>

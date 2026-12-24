@@ -10,80 +10,9 @@ import { useTour } from '@/frontend/contexts/TourContext';
 import { TOUR_STEPS, TourStep } from '@/frontend/components/Tour/tourSteps';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
+import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
 
-const SPOTLIGHT_PADDING = 8;
 const CARD_WIDTH = 360;
-const CARD_GAP = 16;
-
-interface Rect {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-}
-
-/** Compute where the card should sit relative to the spotlit target. */
-function computeCardPosition(rect: Rect | null, placement: TourStep['placement']): React.CSSProperties {
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-
-  if (!rect || placement === 'center') {
-    return {
-      top: '50%',
-      left: '50%',
-      transform: 'translate(-50%, -50%)',
-    };
-  }
-
-  let top: number;
-  let left: number;
-
-  switch (placement) {
-    case 'top':
-      top = rect.top - CARD_GAP;
-      left = rect.left + rect.width / 2;
-      return clamp({ top, left, vw, vh, transform: 'translate(-50%, -100%)' });
-    case 'left':
-      top = rect.top + rect.height / 2;
-      left = rect.left - CARD_GAP;
-      return clamp({ top, left, vw, vh, transform: 'translate(-100%, -50%)' });
-    case 'right':
-      top = rect.top + rect.height / 2;
-      left = rect.left + rect.width + CARD_GAP;
-      return clamp({ top, left, vw, vh, transform: 'translate(0, -50%)' });
-    case 'bottom':
-    default:
-      top = rect.top + rect.height + CARD_GAP;
-      left = rect.left + rect.width / 2;
-      return clamp({ top, left, vw, vh, transform: 'translate(-50%, 0)' });
-  }
-}
-
-/** Keep the card horizontally on-screen; vertical clamping is best-effort. */
-function clamp({
-  top,
-  left,
-  vw,
-  transform,
-}: {
-  top: number;
-  left: number;
-  vw: number;
-  vh: number;
-  transform: string;
-}): React.CSSProperties {
-  const half = CARD_WIDTH / 2;
-  let clampedLeft = left;
-  // For center-anchored transforms, keep the whole card within the viewport.
-  if (transform.includes('-50%, -100%') || transform.includes('-50%, 0')) {
-    clampedLeft = Math.min(Math.max(left, half + 8), vw - half - 8);
-  } else if (transform.includes('-100%')) {
-    clampedLeft = Math.min(Math.max(left, CARD_WIDTH + 8), vw - 8);
-  } else if (transform.startsWith('translate(0')) {
-    clampedLeft = Math.min(Math.max(left, 8), vw - CARD_WIDTH - 8);
-  }
-  return { top, left: clampedLeft, transform };
-}
 
 export default function TourOverlay() {
   const { isActive, stepIndex, next, back, endTour } = useTour();
@@ -126,7 +55,7 @@ export default function TourOverlay() {
   // Track the target element's position. Polls while the step is active so the
   // spotlight follows layout shifts, scrolling, and post-navigation mounts.
   // Off the step's page no spotlight is drawn, so a rect measured earlier is ignored.
-  // The target is measured at once and then every 200 ms.
+  // The target is measured at once, on every scroll and resize, and every 200 ms.
   const remeasure = useRef<(() => void) | undefined>(undefined);
   useInterval(() => remeasure.current?.(), step && pathname === step.path ? 200 : null);
   useLayoutEffect(() => {
@@ -137,21 +66,10 @@ export default function TourOverlay() {
 
     const measure = () => {
       if (step.target) {
-        const el = Array.from(document.querySelectorAll<HTMLElement>(step.target)).find((candidate) => {
-          const candidateRect = candidate.getBoundingClientRect();
-          const style = window.getComputedStyle(candidate);
-          return candidateRect.width > 0
-            && candidateRect.height > 0
-            && candidateRect.right > 0
-            && candidateRect.bottom > 0
-            && candidateRect.left < window.innerWidth
-            && candidateRect.top < window.innerHeight
-            && style.display !== 'none'
-            && style.visibility !== 'hidden';
-        }) ?? null;
+        const el = visibleTargets(step.target)[0];
         if (el) {
           if (!scrolledIntoView) {
-            el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            el.scrollIntoView({ block: 'center' });
             scrolledIntoView = true;
           }
           const r = el.getBoundingClientRect();
@@ -164,18 +82,21 @@ export default function TourOverlay() {
       }
     };
 
-    measure();
     remeasure.current = measure;
-    return () => { remeasure.current = undefined; };
+    const stopFollowing = followLayout(measure);
+    return () => {
+      stopFollowing();
+      remeasure.current = undefined;
+    };
   }, [step, pathname, stepIndex]);
+
+  const showSpotlight = pathname === step?.path && rect !== null;
+  const { cardRef, cardStyle } = useCardPlacement(step?.target, showSpotlight ? rect : null, step?.placement);
 
   if (!isActive || !step) {
     return null;
   }
 
-  const onRightPage = pathname === step.path;
-  const showSpotlight = onRightPage && rect !== null;
-  const cardPosition = computeCardPosition(showSpotlight ? rect : null, step.placement);
   const isFirst = stepIndex === 0;
   const isLast = stepIndex === TOUR_STEPS.length - 1;
 
@@ -221,14 +142,17 @@ export default function TourOverlay() {
 
       {/* Step card */}
       <Paper
+        ref={cardRef}
         elevation={8}
+        style={cardStyle}
         sx={{
           position: 'absolute',
           width: CARD_WIDTH,
-          maxWidth: 'calc(100vw - 32px)',
+          maxWidth: 'calc(100vw - 16px)',
+          maxHeight: 'calc(100dvh - 16px)',
+          overflowY: 'auto',
           p: 2.5,
           pointerEvents: 'auto',
-          ...cardPosition,
         }}
       >
         <IconButton
