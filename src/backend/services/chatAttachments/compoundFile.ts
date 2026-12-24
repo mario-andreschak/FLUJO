@@ -179,7 +179,7 @@ export class CompoundFile {
   }
 
   /** A top-level stream's bytes, or undefined when there is none. */
-  stream(name: string, maxBytes: number): Uint8Array | undefined {
+  stream(name: string, maxBytes = this.bytes.length): Uint8Array | undefined {
     const entry = this.topLevelStreams().get(name.toLowerCase());
     if (!entry) return undefined;
     if (entry.size > maxBytes) throw new CompoundFileError(`The ${entry.name} stream is larger than FLUJO reads`);

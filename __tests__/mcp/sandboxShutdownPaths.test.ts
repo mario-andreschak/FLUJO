@@ -45,7 +45,8 @@ import { getManagedMcpIsolation } from '@/backend/services/mcp/isolation';
 import { _resetLifecycleForTests, markConnected } from '@/backend/services/mcp/lifecycleCoordinator';
 import { isolatedMcpPolicyDigest } from '@/backend/services/security/isolatedMcp';
 import { ensureBackendInitialized, shutdownBackendServices } from '@/backend/init';
-import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
+import { mcpService } from '@/backend/services/mcp';
+import { getCurrentWorkspace, getWorkspaceDataDir, getWorkspacesDir } from '@/utils/workspace';
 import { waitUntil } from '../helpers/waitFor';
 
 // The stand-in Docker program must be an executable named `docker`. Windows
@@ -271,6 +272,38 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     armed[0]('SIGINT');
     expect(await atExit).toEqual({ code: 0, containers: [], controlFolder: false });
     await expectCleanedUp(sandbox);
+  }, 30_000);
+
+  test('a tool server that still runs when the time for a clean end is over is ended before FLUJO exits', async () => {
+    const on = jest.spyOn(process, 'on');
+    await expect(ensureBackendInitialized()).rejects.toThrow('Startup stops after arming shutdown hooks.');
+    const [, stop] = on.mock.calls.find(([signal]) => String(signal) === 'SIGINT') as unknown as [string, (signal: string) => void];
+    const sandbox = await connect(false);
+    global.__flujo_shutdown_promise = new Promise(() => {});
+    const atExit = new Promise(resolve => { jest.spyOn(process, 'exit').mockImplementation(code => resolve(code) as never); });
+    const setTimer = global.setTimeout;
+    const timers = jest.spyOn(global, 'setTimeout').mockImplementation(((run: () => void) => setTimer(run, 0)) as typeof setTimeout);
+    stop('SIGINT');
+    timers.mockRestore();
+    expect(await atExit).toBe(0);
+    await eventually(() => sandbox.pids.every(pid => !alive(pid)), 'the tool server and its worker to end');
+  }, 30_000);
+
+  test('the tool servers of all workspaces are closed at the same time', async () => {
+    const other = path.join(getWorkspacesDir(), 'other-workspace');
+    fs.mkdirSync(other, { recursive: true });
+    const closing: string[] = [];
+    jest.spyOn(mcpService, 'disconnectAll').mockImplementation(async () => {
+      closing.push(getCurrentWorkspace());
+      await eventually(() => closing.length === 2, 'the other workspace to be closed as well');
+      return { closed: [], failed: [], shutdownReceipts: [] };
+    });
+    try {
+      await shutdownBackendServices('exit with two workspaces');
+      expect(closing).toHaveLength(2);
+    } finally {
+      fs.rmSync(other, { recursive: true, force: true });
+    }
   }, 30_000);
 
   test('the desktop stop request stops the tool servers while Fleet activity is still being saved, and exits after both', async () => {

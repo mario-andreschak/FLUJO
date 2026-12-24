@@ -1,13 +1,11 @@
 import { classifyAttachment, fenceFor, looksLikeText } from '@/shared/chatAttachments/formats';
 import {
-  defaultMaxFileBytes,
   inlineBytesForRunInputLimit,
   normalizeChatAttachmentSettings,
   resolveChatAttachmentLimits,
 } from '@/shared/chatAttachments/limits';
 
 const MiB = 1024 * 1024;
-const GiB = 1024 * MiB;
 
 describe('chat attachment formats (#1224)', () => {
   it.each([
@@ -47,28 +45,16 @@ describe('chat attachment formats (#1224)', () => {
 });
 
 describe('chat attachment limits (#1224)', () => {
-  it('scales the default file limit with the computer memory, within bounds', () => {
-    expect(defaultMaxFileBytes(4 * GiB)).toBe(16 * MiB);
-    expect(defaultMaxFileBytes(16 * GiB)).toBe(32 * MiB);
-    expect(defaultMaxFileBytes(64 * GiB)).toBe(64 * MiB);
-    expect(defaultMaxFileBytes(Number.NaN)).toBe(16 * MiB);
-  });
-
   it('derives the inline limit from the run input limit', () => {
     expect(inlineBytesForRunInputLimit(64 * MiB)).toBe(Math.floor(64 * MiB / 6));
     expect(inlineBytesForRunInputLimit(1)).toBe(MiB);
   });
 
-  it('uses saved settings over defaults and clamps them into range', () => {
-    const machine = { defaultMaxFileBytes: 64 * MiB, maxInlineBytes: 10 * MiB };
-    expect(resolveChatAttachmentLimits(undefined, machine)).toEqual({
-      maxFileBytes: 64 * MiB, maxInlineBytes: 10 * MiB, maxPages: 200, maxTextCharacters: 400_000,
-    });
-    expect(resolveChatAttachmentLimits({ maxFileMegabytes: 4, maxPages: 10, maxTextCharacters: 5000 }, machine)).toEqual({
-      maxFileBytes: 4 * MiB, maxInlineBytes: 4 * MiB, maxPages: 10, maxTextCharacters: 5000,
-    });
-    expect(normalizeChatAttachmentSettings({ maxFileMegabytes: 5000, maxPages: 0, maxTextCharacters: Number.NaN })).toEqual({
-      maxFileMegabytes: 96, maxPages: 1,
-    });
+  it('uses the chosen length of text over the default, however large', () => {
+    const machine = { maxInlineBytes: 10 * MiB };
+    expect(resolveChatAttachmentLimits(undefined, machine)).toEqual({ maxInlineBytes: 10 * MiB, maxTextCharacters: 400_000 });
+    expect(resolveChatAttachmentLimits({ maxTextCharacters: 90_000_000 }, machine).maxTextCharacters).toBe(90_000_000);
+    expect(normalizeChatAttachmentSettings({ maxTextCharacters: 5 })).toEqual({ maxTextCharacters: 1000 });
+    expect(normalizeChatAttachmentSettings({ maxTextCharacters: Number.NaN })).toEqual({});
   });
 });

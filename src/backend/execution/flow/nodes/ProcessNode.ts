@@ -75,6 +75,7 @@ import { ExecutionExtensionError, assertExecutionExtensionCurrent, assertExecuti
 import { combineAbortSignals } from '../combineAbortSignals';
 import { upsertMessageById } from '../conversationMessages';
 import type { DecodedTool } from '../handlers/toolNamespace';
+import { MODEL_FAILURE_PREFIX } from '@/shared/types/execution/errors';
 import { addLoadedDeferredTools, attachRuntimeOnly, planStepTools } from '../toolLoading/planStepTools';
 import {
   addLearnedTools,
@@ -697,6 +698,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         await assertModelCatalogLeaseOwned();
         const mcpResult = await traceSpan('prep.mcpTools', () => ToolHandler.processMCPNodes({
           mcpNodes,
+          signal: sharedState.abortSignal,
           executionExtensionContext,
         }));
 
@@ -1693,7 +1695,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
         // CHANGE: Instead of returning an error result, throw a custom error
       const modelError = Object.assign(
-        new Error(`Model execution failed: ${modelResult.error.message}`),
+        new Error(`${MODEL_FAILURE_PREFIX}${modelResult.error.message}`),
         { isModelError: true, details: {
         message: modelResult.error.message,
         type: modelResult.error.type,

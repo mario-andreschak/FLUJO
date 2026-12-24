@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import { WORKSPACE_NAME_PATTERN } from '@/utils/workspace';
 import type { ModelReasoningEffort } from '@/shared/types/model/provider';
-import type { FleetErrorCode, FleetProblem } from '@/shared/types/fleet';
+import type { FleetProblem } from '@/shared/types/fleet';
 import { startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
 import { registerToolSet, type ToolSetOutcome } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { fleetFetch } from '@/backend/services/fleet/client';
-import { FleetError, problemFrom } from '@/backend/services/fleet/errors';
+import { FleetError, PASSING_PROBLEMS, problemFrom } from '@/backend/services/fleet/errors';
 import { getLink } from '@/backend/services/fleet/links';
 import { ensureAwake } from '@/backend/services/fleet/machines';
 import { MEMBER_NAME, ULTRATEAM_EFFORTS } from './teamSpec';
@@ -49,7 +49,6 @@ const SILENCE_MS = 90_000;
 const BOARD_CALL_MS = 120_000;
 const TEAM_ID = /^team-[a-z0-9]+-[a-f0-9]{8}$/;
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const PROMPT_LIMIT = 400_000;
 
 export interface RemoteTurnRequest {
   teamId: string;
@@ -73,10 +72,6 @@ export interface RemoteTurnRequest {
  */
 export type RemoteTurnResult = HelperResult & { unreachable?: true };
 
-const PASSING_PROBLEMS: ReadonlySet<FleetErrorCode> = new Set<FleetErrorCode>([
-  'PEER_UNREACHABLE', 'PEER_TIMEOUT', 'MACHINE_BUSY', 'MACHINE_BOOT_FAILED', 'PROVIDER_NO_CAPACITY', 'PROVIDER_UNAVAILABLE',
-  'DOCKER_NOT_RUNNING', 'CLOCK_SKEW', 'REPLAYED', 'ROUTE_MISMATCH',
-]);
 const PASSING_STATUSES = new Set([408, 423, 425, 429]);
 
 /** Whether a refused or failed call to the member's machine may work by itself later. */
@@ -254,14 +249,14 @@ async function openBoardRelay(homeMachineId: string, request: RemoteTurnRequest)
 /** Checks a turn request from a linked machine; every problem is named. */
 export function checkRemoteTurnRequest(input: unknown): { ok: true; request: RemoteTurnRequest } | { ok: false; error: string } {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
-  const text = (value: unknown, limit: number) => typeof value === 'string' && value.trim() && value.length <= limit ? value : undefined;
+  const text = (value: unknown, limit = Infinity) => typeof value === 'string' && value.trim() && value.length <= limit ? value : undefined;
   const problems: string[] = [];
   if (typeof raw.teamId !== 'string' || !TEAM_ID.test(raw.teamId)) problems.push('teamId');
   if (typeof raw.member !== 'string' || !MEMBER_NAME.test(raw.member)) problems.push('member');
   if (typeof raw.homeWorkspace !== 'string' || !WORKSPACE_NAME_PATTERN.test(raw.homeWorkspace)) problems.push('homeWorkspace');
   if (typeof raw.childConversationId !== 'string' || !CONVERSATION_ID.test(raw.childConversationId)) problems.push('childConversationId');
-  if (!text(raw.prompt, PROMPT_LIMIT)) problems.push('prompt');
-  if (!text(raw.goal, 20_000)) problems.push('goal');
+  if (!text(raw.prompt)) problems.push('prompt');
+  if (!text(raw.goal)) problems.push('goal');
   if (!text(raw.label, 200)) problems.push('label');
   if (typeof raw.continueConversation !== 'boolean') problems.push('continueConversation');
   if (raw.model !== undefined && !text(raw.model, 200)) problems.push('model');

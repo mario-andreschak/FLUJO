@@ -1,5 +1,12 @@
 import { webcrypto } from 'node:crypto';
-import { extractPdfText, type PdfText } from './pdfText';
+import { extractPdfText, type PdfContents } from './pdfText';
+import { TextBudget } from './textBudget';
+
+interface PdfText extends PdfContents {
+  text: string;
+  /** The text goes on beyond the limit. */
+  cut: boolean;
+}
 
 /**
  * Text of recently seen PDFs. A conversation re-sends its PDF on every turn,
@@ -10,14 +17,20 @@ import { extractPdfText, type PdfText } from './pdfText';
 const MAX_ENTRIES = 24;
 const cache = new Map<string, Promise<PdfText>>();
 
-async function keyFor(bytes: Uint8Array, limits: { maxPages: number; maxTextCharacters: number }): Promise<string> {
+async function keyFor(bytes: Uint8Array, limits: { maxTextCharacters: number }): Promise<string> {
   const digest = await webcrypto.subtle.digest('SHA-256', bytes);
-  return `${Buffer.from(digest).toString('hex')}:${limits.maxPages}:${limits.maxTextCharacters}`;
+  return `${Buffer.from(digest).toString('hex')}:${limits.maxTextCharacters}`;
+}
+
+async function pdfText(bytes: Uint8Array, limits: { maxTextCharacters: number }): Promise<PdfText> {
+  const out = new TextBudget({ maxCharacters: limits.maxTextCharacters });
+  const pdf = await extractPdfText(bytes, out);
+  return { ...pdf, text: pdf.hasText ? out.toString() : '', cut: out.cut };
 }
 
 export async function cachedPdfText(
   bytes: Uint8Array,
-  limits: { maxPages: number; maxTextCharacters: number },
+  limits: { maxTextCharacters: number },
 ): Promise<PdfText> {
   const key = await keyFor(bytes, limits);
   const existing = cache.get(key);
@@ -26,7 +39,7 @@ export async function cachedPdfText(
     cache.set(key, existing);
     return existing;
   }
-  const pending = extractPdfText(bytes, limits);
+  const pending = pdfText(bytes, limits);
   cache.set(key, pending);
   pending.catch(() => cache.delete(key));
   while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
