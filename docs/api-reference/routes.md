@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 328.
+Route files: 329.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -114,6 +114,7 @@ Route files: 328.
 | `/api/local-models/capability` | GET | [source](../../src/app/api/local-models/capability/route.ts) |
 | `/api/local-models/pull` | POST | [source](../../src/app/api/local-models/pull/route.ts) |
 | `/api/local-models/suggest` | GET | [source](../../src/app/api/local-models/suggest/route.ts) |
+| `/api/local-models/whole-context` | POST | [source](../../src/app/api/local-models/whole-context/route.ts) |
 | `/api/mcp-registry` | GET | [source](../../src/app/api/mcp-registry/route.ts) |
 | `/api/mcp-registry/spotlight` | GET, POST | [source](../../src/app/api/mcp-registry/spotlight/route.ts) |
 | `/api/mcp/app-consent` | DELETE, GET, POST | [source](../../src/app/api/mcp/app-consent/route.ts) |
