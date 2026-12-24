@@ -29,7 +29,49 @@ requests were mocked; no live account/provider call or installed-release result
 is claimed. Full type/build and a fresh integrated scan remain required. No
 scanner policy change or alert dismissal is included.
 
-Related medium file-to-network findings 215/216 need separate review of the
-stored-model credential destination boundary. This hostname correction alone
-does not establish that an unsaved destination/profile change can safely reuse
-a stored model credential. That follow-up remains open.
+## Where a stored key may go
+
+The follow-up for findings 215/216, whether a stored key can reach an address
+or provider that is not saved yet, is closed. A stored key belongs to the origin
+(scheme, host and port) and the provider it was saved for. One function decides
+this for every request that pairs a stored key with an address:
+`keyForDestination` in `src/backend/services/model/storedKey.ts`, with the
+comparison in `src/shared/types/model/keyDestination.ts`, which the form uses too.
+
+- **What counts as stored:** a key encrypted in an AI model, the key of the
+  model a duplicate is made from, and a workspace variable
+  (`${global:NAME}`) that saved AI models use. A key the person types goes where
+  they say. A variable goes to a new place once the person chooses it there in
+  the form (`keyChosenHere`), or while no saved AI model uses it.
+- **What counts as the same place:** the same origin with any path. Upper and
+  lower case, a default port and one trailing dot make no difference. Another
+  port, `http` instead of `https`, a subdomain, or another provider at the same
+  address is another place. Local addresses follow the same rule.
+- **What happens otherwise:** everything else is saved, the key is left empty,
+  and the form asks for it. The model list is read without a key. The connection
+  test sends nothing and says which key is missing. Ollama takes any key, so
+  nobody is asked for one. This also covers a restored older version, a model
+  copied from another machine and a model from an installed package.
+- **Redirects:** the model list follows none. OpenAI-compatible, Azure, media,
+  embedding and connection-test requests leave the key behind when a server
+  sends them to another origin. The Anthropic SDK did not, so those requests
+  follow redirects only at the same origin and otherwise name the address to
+  enter.
+
+Chats, streams, embeddings, voice recordings, pictures and videos take a model
+id and never an address of their own. They use the key and the address from the
+same saved record, so they are covered when that record is saved.
+
+Tests:
+
+- `__tests__/model/keyDestination.test.ts`: the comparison and the decision
+- `__tests__/model/modelRestApi.test.ts`, "a stored key stays with the address
+  and provider it was saved for": create, update and the connection test
+- `__tests__/model/providerModelService.test.ts`: the model list
+- `__tests__/model/keyStaysAtItsOrigin.test.ts`: redirects, with real servers
+- `__tests__/frontend/components/ModelModalKeyStaysHome.test.tsx`: the form
+
+Not covered: the command-line tools (Codex, Claude Code, Antigravity) and
+Google's SDK make their own requests, to addresses their vendors choose or, for
+Codex, to the saved address. Secret headers of connected apps have their own
+rule in `src/utils/mcp/headerDestination.ts`.
