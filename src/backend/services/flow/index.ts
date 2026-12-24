@@ -796,7 +796,6 @@ export class FlowService { // Add export keyword here
 
       // A deleted flow's version history goes with it (best-effort).
       if (!keepVersions) await wipeFlowVersions(flowId);
-      await wipeFlowVersions(flowId);
       if (previous) await noteItemSave('agent', { itemId: flowId, name: previous.name, before: previous, after: null });
 
       log.info(`Flow ${flowId} deleted successfully`);
