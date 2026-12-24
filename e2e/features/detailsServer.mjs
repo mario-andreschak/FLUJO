@@ -82,15 +82,15 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     teamId: 'team', conversationId: chat, title: 'Faster start page', goal: 'Make the start page fast', status: 'working',
     createdAt: now - 12 * MINUTE, checklist: '3 of 5', members: [
       { name: 'lead', role: 'lead', state: 'working', childConversationId: 'lead', turns: 4, unread: 0 },
-      { name: 'reviewer', role: 'reviewer', state: 'idle', childConversationId: 'reviewer', turns: 2, unread: 0 },
+      { name: 'reviewer', role: 'reviewer', state: 'waiting', childConversationId: 'reviewer', turns: 2, unread: 0 },
     ], tasks: [], messages: [],
   };
   const workflow = {
     runId: 'workflow', conversationId: chat, name: 'Check every page', phases: [{ title: 'Measure' }, { title: 'Compare' }],
     enteredPhases: ['Measure', 'Compare'], status: 'running', helperCount: 3, usage: { inputTokens: 48_200, outputTokens: 5_100 },
     helpers: [
-      { position: 0, kind: 'agent', label: 'Start page', phase: 'Measure', state: 'done', childConversationId: 'pictures', startedAt: now - 9 * MINUTE, endedAt: now - 7 * MINUTE },
-      { position: 1, kind: 'agent', label: 'Cart', phase: 'Measure', state: 'done', childConversationId: 'scripts', startedAt: now - 9 * MINUTE, endedAt: now - 6 * MINUTE },
+      { position: 0, kind: 'agent', label: 'Start page', phase: 'Measure', state: 'completed', childConversationId: 'pictures', startedAt: now - 9 * MINUTE, endedAt: now - 7 * MINUTE },
+      { position: 1, kind: 'agent', label: 'Cart', phase: 'Measure', state: 'completed', childConversationId: 'scripts', startedAt: now - 9 * MINUTE, endedAt: now - 6 * MINUTE },
       { position: 2, kind: 'agent', label: 'Both together', phase: 'Compare', state: 'running', startedAt: now - 2 * MINUTE },
     ],
     logs: [], createdAt: now - 10 * MINUTE, updatedAt: now,
@@ -148,7 +148,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     }],
     totalChains: 1, truncated: false, activeStatuses: ['running'], generatedAt: now,
   })));
-  await page.route(url => url.pathname === '/api/flow', route => route.fulfill(json([agent])));
+  await page.route(url => url.pathname === `/api/flow/${agent.id}`, route => route.fulfill(json(agent)));
   await page.route(url => url.pathname.startsWith('/api/ultrateam'), route => {
     const { pathname } = new URL(route.request().url());
     if (pathname.endsWith('/events')) return route.fulfill(json({ events: [], cursor: '0', more: false }));

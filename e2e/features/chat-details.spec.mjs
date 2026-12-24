@@ -89,7 +89,11 @@ test('comes back after a reload with its part, its width and what was opened', a
     await page.keyboard.press('ArrowLeft');
   }
   await tab(page, 'Files').click();
-  await panel(page).getByRole('button', { name: /page\.tsx/ }).click();
+  const file = panel(page).getByRole('button', { name: /page\.tsx/ });
+  await file.click();
+  await panel(page).getByRole('button', { name: 'Back' }).click();
+  await expect(file).toBeFocused();
+  await file.click();
   await expect(panel(page).getByRole('group', { name: 'Differences' })).toBeVisible();
   await page.reload();
   await expect(panel(page).getByRole('heading', { name: 'page.tsx' })).toBeVisible();
@@ -97,7 +101,7 @@ test('comes back after a reload with its part, its width and what was opened', a
   expect((await panel(page).boundingBox()).width).toBe(width >= 600 ? 396 : width);
   await panel(page).getByRole('button', { name: 'Back' }).click();
   await expect(tab(page, 'Files')).toHaveAttribute('aria-selected', 'true');
-  await expect(panel(page).getByRole('button', { name: /page\.tsx/ })).toBeFocused();
+  await expect(panel(page)).toBeFocused();
 });
 
 test('goes with the work by itself, and asks for nothing while nothing changes', async ({ page }) => {
@@ -151,19 +155,22 @@ for (const { locale, zoom } of [{ locale: 'en', zoom: 1 }, { locale: 'de', zoom:
     await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
     await open(page, { locale });
     await button(page).click();
+    const reachesOut = () => panel(page).evaluate(element => {
+      const { left, right } = element.getBoundingClientRect();
+      return [...element.querySelectorAll('button, h2, h3, p, li, [role=tab], [role=combobox]')]
+        .filter(part => part.checkVisibility() && !part.closest('.react-flow'))
+        .filter(part => part.getBoundingClientRect().right > right + 1 || part.getBoundingClientRect().left < left - 1)
+        .map(part => part.textContent);
+    });
     const tabs = panel(page).getByRole('tab');
-    for (let index = 0; index < await tabs.count(); index += 1) {
+    for (let index = await tabs.count() - 1; index >= 0; index -= 1) {
       await tabs.nth(index).click();
       await expect(panel(page).getByRole('tabpanel').getByRole('heading').first()).toBeVisible();
-      const reachesOut = await panel(page).evaluate(element => {
-        const { left, right } = element.getBoundingClientRect();
-        return [...element.querySelectorAll('button, h2, h3, p, li, [role=tab]')]
-          .filter(part => part.checkVisibility() && !part.closest('.react-flow'))
-          .filter(part => part.getBoundingClientRect().right > right + 1 || part.getBoundingClientRect().left < left - 1)
-          .map(part => part.textContent);
-      });
-      expect(reachesOut).toEqual([]);
+      expect(await reachesOut()).toEqual([]);
     }
+    await panel(page).getByRole('button', { name: /Faster start page/ }).click();
+    await expect(panel(page).getByRole('combobox').first()).toBeVisible();
+    expect(await reachesOut()).toEqual([]);
   });
 }
 

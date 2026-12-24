@@ -180,7 +180,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   const working = view?.members.filter((member) => member.state === 'working').length ?? 0;
   return (
     <Box data-ultrateam-view={teamId}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+      <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
         {!host && <Typography variant="h6" component="h2" id={titleId(teamId)} sx={{ flex: 1, minWidth: 200 }}>
           {view ? (view.title ?? (view.goal.length > 120 ? `${view.goal.slice(0, 119)}…` : view.goal)) : t('ultrateam.card.label')}
         </Typography>}
@@ -203,7 +203,8 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
       {view && (
         <>
           {live && <LeadMessage act={act} busy={busy} />}
-          <Tabs value={tab} onChange={(_event, next: TabId) => setTab(next)} aria-label={t('ultrateam.card.label')} sx={{ borderBottom: 1, borderColor: 'divider', mb: 1.5 }}>
+          <Tabs variant="scrollable" value={tab} onChange={(_event, next: TabId) => setTab(next)} aria-label={t('ultrateam.card.label')}
+            sx={{ borderBottom: 1, borderColor: 'divider', mb: 1.5, ...(host && { '& .MuiTab-root': { minWidth: 0, px: 1.25 } }) }}>
             {TABS.map((entry) => <Tab key={entry.id} value={entry.id} label={t(entry.label)} id={`ultrateam-tab-${entry.id}`} aria-controls={`ultrateam-panel-${entry.id}`} />)}
           </Tabs>
           <Box role="tabpanel" id={`ultrateam-panel-${tab}`} aria-labelledby={`ultrateam-tab-${tab}`}>
