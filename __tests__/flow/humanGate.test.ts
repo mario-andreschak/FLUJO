@@ -33,11 +33,10 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import type { SharedState, StaticEntry } from '@/backend/execution/flow/types';
-import { StorageKey } from '@/shared/types/storage';
 import { flowRequiresStepApproval, HUMAN_GATE_TOOL_NAME } from '@/utils/shared/flowApproval';
 import { compileFlowSpec, flowToSpec } from '@/utils/shared/flowSpecCompiler';
 import { validateFlow } from '@/utils/shared/flowValidation';
-import { loadItem, saveItem } from '@/utils/storage/backend';
+import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 
 jest.setTimeout(30_000);
 
@@ -248,13 +247,13 @@ describe('waiting for a person', () => {
       // A new process finds only what was saved.
       FlowExecutor.conversationStates.clear();
       FlowExecutor.clearFlowCache();
-      const saved = await loadItem<SharedState | undefined>(`conversations/${conversationId}` as StorageKey, undefined);
+      const saved = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
       expect(saved?.status).toBe('awaiting_tool_approval');
       expect(saved?.pendingToolCalls).toHaveLength(1);
 
       const decision = await applyApprovalDecision(saved!, saved!.pendingToolCalls![0].id, 'approve');
       expect(decision.outcome).toBe('ready');
-      await saveItem(`conversations/${conversationId}` as StorageKey, saved);
+      await saveConversationFile(conversationId, saved);
 
       const done = await resume(conversationId);
       expect(done.status).toBe('completed');
@@ -266,7 +265,7 @@ describe('waiting for a person', () => {
       await start(conversationId, flowWith(conversationId, [gate()]));
       await decide(conversationId, 'approve');
       const decided = stateOf(conversationId);
-      await saveItem(`conversations/${conversationId}` as StorageKey, decided);
+      await saveConversationFile(conversationId, decided);
 
       FlowExecutor.conversationStates.clear();
       FlowExecutor.clearFlowCache();

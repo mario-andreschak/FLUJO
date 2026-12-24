@@ -47,9 +47,11 @@ const flowFiles = new Map<string, unknown>();
 const conversationFiles = new Map<string, unknown>();
 
 jest.mock('@/utils/storage/backend', () => ({
-  loadItem: (...args: unknown[]) => loadItemMock(...args),
+  loadItem: (key: string, ...args: unknown[]) => key.startsWith('conversations/')
+    ? loadCollectionItemMock('conversations', key.slice('conversations/'.length), ...args) : loadItemMock(key, ...args),
   loadItemForBackup: (...args: unknown[]) => loadItemMock(...args),
-  saveItem: (...args: unknown[]) => saveItemMock(...args),
+  saveItem: (key: string, ...args: unknown[]) => key.startsWith('conversations/')
+    ? saveCollectionItemMock('conversations', key.slice('conversations/'.length), ...args) : saveItemMock(key, ...args),
   saveCollectionItem: (...args: unknown[]) => saveCollectionItemMock(...args),
   loadCollectionItem: (...args: unknown[]) => loadCollectionItemMock(...args),
   listCollectionItemEntriesStrict: jest.fn(async (collection: string) =>
