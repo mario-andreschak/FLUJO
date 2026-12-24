@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ZipWriter } from '@/backend/utils/zip/zipWriter';
 import { conversationFileBytes, listConversationIds, readSavedConversation } from '@/backend/execution/flow/conversationFiles';
 import { wholeConversation } from '@/backend/execution/flow/conversationLog';
+import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import { flowService } from '@/backend/services/flow';
 import { runResourceFiles } from '@/backend/services/runResources';
@@ -11,7 +12,6 @@ import { WORKSPACE_LAYOUT_VERSION } from '@/backend/services/workspace/layoutVer
 import type { BackupContentResult, LeftOut } from '@/shared/types/backup';
 import { StorageKey } from '@/shared/types/storage';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
 import { createLogger } from '@/utils/logger';
 import { loadItemForBackup } from '@/utils/storage/backend';
 import { isNotThere } from '@/utils/transientFileRetry';
