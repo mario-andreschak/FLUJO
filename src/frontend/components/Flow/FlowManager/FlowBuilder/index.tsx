@@ -111,7 +111,7 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 import { clearEditBase, flowRevision, setEditBase } from '@/frontend/services/sharedItems';
 import EditingNotice from '@/frontend/components/shared/sharedEditing/EditingNotice';
 import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/ChangeHistoryDialog';
-import { FlowNamesContext } from './CustomNodes/flowNamesContext';
+import { FlowNamesContext, ShownServerNamesContext } from './CustomNodes/flowNamesContext';
 import {
   configureGuidedSubagentEdge,
   configureGuidedSubagentNode,
@@ -2214,6 +2214,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
         </Box>
       )}
       <FlowNamesContext.Provider value={flowNames}>
+        <ShownServerNamesContext.Provider value={shownServerNames}>
         <ReactFlowProvider>
         <MainContent>
           <ToolbarContainer elevation={1}>
@@ -2605,6 +2606,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
           )}
         </MainContent>
         </ReactFlowProvider>
+        </ShownServerNamesContext.Provider>
       </FlowNamesContext.Provider>
 
       {(authoringMode === 'advanced' || selectedNode) && (
@@ -2807,6 +2809,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
         open={!!technicalDetailsNode}
         node={technicalDetailsNode}
         flowNames={flowNames}
+        shownServerNames={shownServerNames}
         onClose={() => setTechnicalDetailsNodeId(null)}
       />
 

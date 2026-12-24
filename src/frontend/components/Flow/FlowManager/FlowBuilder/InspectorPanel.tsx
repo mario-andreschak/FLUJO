@@ -29,6 +29,7 @@ import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import CodeRoundedIcon from '@mui/icons-material/CodeRounded';
 import type { Flow, FlowNode } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types';
+import { shownNodeLabel } from '@/shared/utils/nodeLabel';
 import type { FlowAuthoringMode } from '@/utils/shared/flowAuthoringProfile';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
@@ -302,7 +303,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 : t('flows.inspector.inspector')}
             </Typography>
             <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: '0.88rem', lineHeight: 1.3 }} noWrap>
-              {selectedNode ? selectedNode.data.label : flowName}
+              {selectedNode ? shownNodeLabel(selectedNode.data.label, selectedNode.data.properties, shownServerNames) : flowName}
             </Typography>
           </Box>
           {selectedNode && (
