@@ -2,6 +2,7 @@ import React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
 import AgentWithMemory from '@/frontend/components/AgentWithMemory';
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { personasService, type PersonaDetail } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
@@ -145,7 +146,7 @@ export async function openAgent(address = '') {
   window.history.replaceState(null, '', `/personas/ada${address}`);
   const view = render(
     <ThemeProvider theme={createAppTheme('light')}>
-      <AgentWithMemory agentId="ada" />
+      <I18nProvider><AgentWithMemory agentId="ada" /></I18nProvider>
     </ThemeProvider>,
   );
   await act(async () => { await Promise.resolve(); });

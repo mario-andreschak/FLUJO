@@ -63,7 +63,7 @@ it('allows changing a goal budget with a revision check but rejects controller-s
   expect(response.status).toBe(200);
   expect(updateWorkItemMock).toHaveBeenCalledWith('persona_frederik', 'work_marketing', {
     expectedUpdatedAt: 42, goal: { maxRounds: null, continuationIntervalMs: 120_000 },
-  });
+  }, { whileWorking: true });
   updateWorkItemMock.mockClear();
   expect((await PATCH(request('PATCH', { goal: { rounds: 0, state: 'active' } }), context)).status).toBe(400);
   expect(updateWorkItemMock).not.toHaveBeenCalled();
