@@ -4,6 +4,7 @@ import type { MCPServiceResponse } from '@/shared/types/mcp';
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import type { ToolCallProgress } from '@/backend/services/mcp/tools';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
 import { assertToolIdentityFresh, type DecodedTool, type SessionToolIdentities, type ToolIdentityService } from '../handlers/toolNamespace';
@@ -40,6 +41,8 @@ export type StepToolService = ToolIdentityService & import('./learnedTools').Reg
 
 export interface StepToolInvokerOptions {
   toolNameMap: Readonly<Record<string, DecodedTool>>;
+  /** The model's call that runs these tools and waits for a person with them. Missing for work beside the chat. */
+  toolCallId?: string;
   /** Model-facing names of the MCP tools this step offers, deferred or loaded. */
   allowedNames: ReadonlySet<string>;
   /** The approval gate. Missing means no call in this run needs a person. */
@@ -127,7 +130,7 @@ export async function invokeStepTool(
   if (options.approve) {
     let approved: boolean;
     try {
-      approved = await options.approve({ id: callId, name, args });
+      approved = await options.approve({ id: callId, name, args, ...(options.toolCallId ? { forToolCallId: options.toolCallId } : {}) });
     } catch (error) {
       return { ok: false, name, error: error instanceof Error ? error.message : String(error) };
     }
@@ -147,7 +150,7 @@ export async function invokeStepTool(
   const perCall = cancelScope ? registerToolCall(cancelScope, callId) : undefined;
   let response: MCPServiceResponse;
   try {
-    response = await options.service.callTool(
+    const call = () => options.service.callTool(
       decoded.server,
       decoded.tool,
       effectiveArgs,
@@ -161,6 +164,10 @@ export async function invokeStepTool(
       ownerScopeForRun({ runId: options.runId, conversationId: options.conversationId }),
       options.conversationId ? { conversationId: options.conversationId } : undefined,
     );
+    response = await (options.toolCallId ? withToolCallOfRun({
+      toolCallId: options.toolCallId, conversationId: options.conversationId, runId: options.runId,
+      ...(options.nodeId ? { node: { nodeId: options.nodeId } } : {}),
+    }, call) : call());
   } finally {
     if (cancelScope) releaseToolCall(cancelScope, callId);
   }

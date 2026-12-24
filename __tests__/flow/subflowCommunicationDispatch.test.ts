@@ -48,10 +48,10 @@ it.each(['claude-cli', 'codex-cli'])('provides communication and background exec
   completion.mockImplementationOnce(async (input: CompletionInput) => {
     const executors = input.localToolExecutors!;
     expect(Object.keys(executors)).toEqual(expect.arrayContaining(['subflow_list', 'subflow_send_message', 'subflow_wait', 'start_subflow_worker', 'subflow_task_get', 'subflow_task_cancel']));
-    await executors.subflow_send_message({ target: 'child', message: 'Native correction' });
-    await executors.start_subflow_worker({ task: 'Research' });
-    await executors.subflow_task_get({ taskId: 'task' });
-    await executors.subflow_task_cancel({ taskId: 'task' });
+    await executors.subflow_send_message({ target: 'child', message: 'Native correction' }, { toolCallId: 'call' });
+    await executors.start_subflow_worker({ task: 'Research' }, { toolCallId: 'call' });
+    await executors.subflow_task_get({ taskId: 'task' }, { toolCallId: 'call' });
+    await executors.subflow_task_cancel({ taskId: 'task' }, { toolCallId: 'call' });
     expect(input.steering).toBeDefined();
     return { completion: { id: 'c', object: 'chat.completion', created: 1, model: 'test', choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: 'done' } }] } };
   });

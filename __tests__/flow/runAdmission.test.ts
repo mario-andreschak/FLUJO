@@ -6,10 +6,12 @@ import { getHeapStatistics } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import {
   acquireFlowRunAdmission,
+  acquireFlowRunAdmissionWhenAvailable,
   claimFlowRunAdmission,
   FlowRunPressureError,
   getFlowRunAdmissionDiagnostics,
   isFlowRunPressureError,
+  onRunSlotsFull,
   recheckFlowRunAdmission,
   withFlowRunAdmission,
   type FlowRunAdmissionInput,
@@ -97,6 +99,24 @@ it.each(['MAX_PROCESS_BYTES', 'MAX_WORKSPACE_BYTES'])('reserves queued bytes aga
   expect(getFlowRunAdmissionDiagnostics().reservedBytes).toBe(2 * MiB);
   first.release();
   acquire();
+});
+
+it('asks a waiting run owner to park when memory is needed', async () => {
+  process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_BYTES = String(MiB);
+  const held = acquire();
+  const free = jest.fn((pressure: { reason: string }) => {
+    if (pressure.reason !== 'memory') return false;
+    held.release();
+    return true;
+  });
+  const unsubscribe = onRunSlotsFull(free) as unknown as (() => void) | undefined;
+  try {
+    const admitted = await acquireFlowRunAdmissionWhenAvailable({}, { deadline: Date.now() + 1_000 });
+    owned.push(admitted);
+    expect(free).toHaveBeenCalledWith(expect.objectContaining({ reason: 'memory' }));
+  } finally {
+    unsubscribe?.();
+  }
 });
 
 it('accounts for base64 media, tool arguments and definitions without serializing or copying them', () => {

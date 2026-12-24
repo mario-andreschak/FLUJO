@@ -1,40 +1,20 @@
-import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import type { EmitFn, NodeRef, QuestionPrompt } from '@/shared/types/execution/events';
 
-const log = createLogger('backend/services/questionRegistry');
-
 /**
- * In-memory registry of model-initiated `question` tool calls awaiting a user
- * answer (issue #258).
- *
- * The `question` synthetic tool lets a model ask the user a structured
- * multiple-choice question mid-run and KEEP WORKING with the answer in the same
- * node visit. Rather than the heavier disk-serialized approval pause/resume,
- * this uses the in-request blocking-promise pattern (mirroring
- * `mcp/elicitationRegistry.ts` and `toolApprovalRegistry.ts`): the tool
- * executor suspends the live turn by registering a promise here, emits a
- * `run:awaiting_question` SSE event, and awaits. The interactive `/respond`
- * route (or the headless approvals API) resolves or declines it, unblocking the
- * still-open request so the tool result flows back into the same tool loop.
- *
- * Module-level singleton kept on globalThis so it survives Next.js dev
- * hot-reloads, exactly like the elicitation registry and the ExecutionEventBus.
+ * The runs that wait for an answer to a question right now. The question itself is
+ * saved with its chat (pendingInputs.ts); this only brings the answer to the live call.
  */
-
-const QUESTION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
-const MAX_PENDING_PER_CONVERSATION = 8;
-const MAX_PENDING_PROCESS = 128;
 
 export type QuestionSpec = QuestionPrompt;
 
 /** How a pending question was resolved. */
 export type QuestionResolution =
   | { action: 'answer'; answers: string[][] }
-  | { action: 'decline' }
-  | { action: 'timeout' };
+  /** `cancel`: the person wrote a new message instead. */
+  | { action: 'decline' | 'cancel' };
 
 interface PendingQuestion {
   workspace: string;
@@ -45,17 +25,15 @@ interface PendingQuestion {
   node?: NodeRef;
   emit?: EmitFn;
   resolve: (result: QuestionResolution) => void;
-  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 export class InvalidQuestionAnswerError extends Error {
   constructor() { super('Answers must match the pending questions and their selection rules.'); }
 }
 
-/** Only the captured mailbox may settle; an older timer cannot clear a replacement. */
+/** Only the call that still waits may be answered. */
 function settle(key: string, pending: PendingQuestion, result: QuestionResolution): boolean {
   if (registry.get(key) !== pending) return false;
-  clearTimeout(pending.timer);
   registry.delete(key);
   pending.emit?.({ type: 'run:question_resolved', questionId: pending.questionId, action: result.action });
   pending.resolve(result);
@@ -82,23 +60,16 @@ export function hasPendingQuestion(conversationId: string, questionId: string): 
   return registry.has(keyOf(conversationId, questionId));
 }
 
-/**
- * Register a pending question and return a promise that resolves when the user
- * answers, declines, or the request times out (default 5 minutes — prevents a
- * blocked turn from leaking forever if no one ever answers). With null there is
- * no time limit: the caller closes the question when nobody waits for it any more.
- */
+/** Wait until the person answers or declines, however long that takes. Rejects when the run ends first. */
 export function registerPendingQuestion(
   conversationId: string,
   questionId: string,
   questions: QuestionSpec[],
-  timeoutMs: number | null = QUESTION_TIMEOUT_MS,
-  metadata: { node?: NodeRef } = {},
+  metadata: { node?: NodeRef; signal?: AbortSignal } = {},
 ): Promise<QuestionResolution> {
   const key = keyOf(conversationId, questionId);
-  if (registry.has(key) || registry.size >= MAX_PENDING_PROCESS
-    || listPendingQuestions(conversationId).length >= MAX_PENDING_PER_CONVERSATION) {
-    throw new Error('Too many pending questions or duplicate question ID.');
+  if (registry.has(key)) {
+    throw new Error('Duplicate question ID.');
   }
   if (!Array.isArray(questions) || questions.length < 1
     || questions.some(question => typeof question.prompt !== 'string' || !question.prompt.trim()
@@ -108,13 +79,14 @@ export function registerPendingQuestion(
   }
   const workspace = getCurrentWorkspace();
   const emit = executionEventBus.emitterFor(conversationId);
-  return new Promise<QuestionResolution>((resolve) => {
-    const timer = timeoutMs === null ? undefined : setTimeout(() => {
-      if (registry.get(key) === pending) {
-        log.warn(`Question ${questionId} (conv ${conversationId}) timed out after ${timeoutMs}ms`);
-        settle(key, pending, { action: 'timeout' });
-      }
-    }, timeoutMs);
+  const { signal } = metadata;
+  signal?.throwIfAborted();
+  return new Promise<QuestionResolution>((resolve, reject) => {
+    const onAbort = () => {
+      if (registry.get(key) !== pending) return;
+      registry.delete(key);
+      reject(signal!.reason);
+    };
     const pending: PendingQuestion = {
       workspace,
       conversationId,
@@ -123,11 +95,26 @@ export function registerPendingQuestion(
       createdAt: Date.now(),
       ...(metadata.node ? { node: { ...metadata.node } } : {}),
       emit,
-      resolve,
-      timer,
+      resolve: (result) => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(result);
+      },
     };
     registry.set(key, pending);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
+}
+
+export function validateQuestionAnswers(questions: QuestionSpec[], answers: string[][]): void {
+  if (!Array.isArray(answers) || answers.length !== questions.length
+    || answers.some((selected, index) => !Array.isArray(selected) || selected.length < 1
+      || (!questions[index].multiple && selected.length > 1)
+      || new Set(selected).size !== selected.length
+      || selected.some(answer => typeof answer !== 'string' || !answer.trim()
+        || (questions[index].custom === false && !questions[index].options.includes(answer))))
+    || (calledFromOutside() && questions.some(question => question.permission === 'screen'))) {
+    throw new InvalidQuestionAnswerError();
+  }
 }
 
 /**
@@ -143,26 +130,16 @@ export function resolvePendingQuestion(
   const key = keyOf(conversationId, questionId);
   const pending = registry.get(key);
   if (!pending) return false;
-  if (!Array.isArray(answers) || answers.length !== pending.questions.length
-    || answers.some((selected, index) => !Array.isArray(selected) || selected.length < 1
-      || (!pending.questions[index].multiple && selected.length > 1)
-      || new Set(selected).size !== selected.length
-      || selected.some(answer => typeof answer !== 'string' || !answer.trim()
-        || (pending.questions[index].custom === false && !pending.questions[index].options.includes(answer))))) {
-    throw new InvalidQuestionAnswerError();
-  }
-  if (calledFromOutside() && pending.questions.some(question => question.permission === 'screen')) {
-    throw new InvalidQuestionAnswerError();
-  }
+  validateQuestionAnswers(pending.questions, answers);
   return settle(key, pending, { action: 'answer', answers: answers.map(selected => [...selected]) });
 }
 
-/** Decline a pending question (the user chose not to answer). */
-export function declinePendingQuestion(conversationId: string, questionId: string): boolean {
+/** End a pending question without an answer. */
+export function declinePendingQuestion(conversationId: string, questionId: string, action: 'decline' | 'cancel' = 'decline'): boolean {
   const key = keyOf(conversationId, questionId);
   const pending = registry.get(key);
   if (!pending) return false;
-  return settle(key, pending, { action: 'decline' });
+  return settle(key, pending, { action });
 }
 
 /** List the pending questions for one conversation (metadata + specs). */

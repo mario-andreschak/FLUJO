@@ -243,5 +243,7 @@ const callerToolSet = {
 registerToolSet(CALLER_TOOL_SET, callerToolSet);
 addStepToolSetResolver(({ state }) => (hasCallerTools(state.conversationId) ? [CALLER_TOOL_SET] : undefined));
 // A waiting run of the workspace that needs the slot goes first; another workspace's only when every slot of FLUJO is taken.
-onRunSlotsFull(full => releaseOldest('another run needed its place.', { workspace: full.workspace })
-  || (full.processFull && releaseOldest('another run needed its place.')));
+onRunSlotsFull(full => full.reason === 'slots' && (
+  releaseOldest('another run needed its place.', { workspace: full.workspace })
+  || (full.processFull && releaseOldest('another run needed its place.'))
+));

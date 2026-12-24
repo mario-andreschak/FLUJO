@@ -32,6 +32,11 @@ describe('HumanTaskCard', () => {
     expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled();
   });
 
+  it('names no deadline for a step that waits until somebody answers', () => {
+    renderCard({ expiresAt: undefined });
+    expect(screen.queryByText(/Answer by/)).not.toBeInTheDocument();
+  });
+
   it('approves with the digest of what was shown', async () => {
     const { onAnswer } = renderCard({});
 

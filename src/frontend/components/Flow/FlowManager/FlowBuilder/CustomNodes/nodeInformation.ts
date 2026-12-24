@@ -149,7 +149,7 @@ const PROPERTY_SPECS: Record<NodeType, readonly PropertySpec[]> = {
     { key: 'review', label: 'What to review' },
     { key: 'fields', label: 'Questions' },
     { key: 'outputVariable', label: 'Result name', defaultValue: 'review' },
-    { key: 'timeoutMinutes', label: 'Wait time in minutes', defaultValue: 10080 },
+    { key: 'timeoutMinutes', label: 'Wait time in minutes' },
     { key: 'onReject', label: 'After a no', defaultValue: 'stop' },
     { key: 'onTimeout', label: 'After a time-out', defaultValue: 'stop' },
   ],

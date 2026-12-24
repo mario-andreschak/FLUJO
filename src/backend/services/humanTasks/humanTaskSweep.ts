@@ -3,6 +3,7 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isHumanTaskOpen } from '@/backend/execution/flow/humanTask';
+import { isPastDeadline } from '@/utils/shared/humanStep';
 import { continueHumanTask } from './continueHumanTask';
 import {
   finishedLongAgo,
@@ -57,7 +58,7 @@ export async function sweepHumanTasks(
   if (running.has(workspace)) return report;
   const entries = await listRememberedHumanTaskEntries();
   const due = entries.filter((entry) => entry.status === 'decided'
-    || (entry.status === 'waiting' && (options.full === true || now.getTime() >= Date.parse(entry.expiresAt))));
+    || (entry.status === 'waiting' && (options.full === true || isPastDeadline(entry, now))));
   const outdated = entries.some((entry) => finishedLongAgo(entry, now.getTime()));
   if ((due.length === 0 && !outdated) || await isEncryptionLocked()) return report;
   running.add(workspace);
