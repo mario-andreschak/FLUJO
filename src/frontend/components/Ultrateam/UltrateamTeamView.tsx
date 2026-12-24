@@ -84,7 +84,7 @@ const LeadMessage: React.FC<{ act: (action: UltrateamAction) => Promise<boolean>
     <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', mt: 1 }}>
       <TextField size="small" fullWidth multiline maxRows={4} label={t('ultrateam.view.messageLead')} value={text}
         onChange={(event) => { setText(event.target.value); setSent(false); }} helperText={sent ? t('ultrateam.view.sent') : ' '} />
-      <Button variant="outlined" disabled={busy || !text.trim()} onClick={() => { void send(); }} sx={{ mt: 0.25 }}>{t('ultrateam.view.send')}</Button>
+      <Button variant="outlined" disabled={busy || !text.trim()} onClick={() => { void send(); }} sx={{ mt: 0.25, flexShrink: 0 }}>{t('ultrateam.view.send')}</Button>
     </Stack>
   );
 };
@@ -204,7 +204,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
         <>
           {live && <LeadMessage act={act} busy={busy} />}
           <Tabs variant="scrollable" value={tab} onChange={(_event, next: TabId) => setTab(next)} aria-label={t('ultrateam.card.label')}
-            sx={{ borderBottom: 1, borderColor: 'divider', mb: 1.5, ...(host && { '& .MuiTab-root': { minWidth: 0, px: 1.25 } }) }}>
+            sx={{ borderBottom: 1, borderColor: 'divider', mb: 1.5, ...(host && { '& .MuiTab-root': { minWidth: 0, px: 0.75 } }) }}>
             {TABS.map((entry) => <Tab key={entry.id} value={entry.id} label={t(entry.label)} id={`ultrateam-tab-${entry.id}`} aria-controls={`ultrateam-panel-${entry.id}`} />)}
           </Tabs>
           <Box role="tabpanel" id={`ultrateam-panel-${tab}`} aria-labelledby={`ultrateam-tab-${tab}`}>

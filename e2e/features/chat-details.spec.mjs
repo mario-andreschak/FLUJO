@@ -162,15 +162,30 @@ for (const { locale, zoom } of [{ locale: 'en', zoom: 1 }, { locale: 'de', zoom:
         .filter(part => part.getBoundingClientRect().right > right + 1 || part.getBoundingClientRect().left < left - 1)
         .map(part => part.textContent);
     });
+    const brokenWords = () => panel(page).evaluate(element => [...element.querySelectorAll('button')].flatMap(button => {
+      const texts = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+      const broken = [];
+      while (texts.nextNode()) {
+        for (const { 0: word, index } of texts.currentNode.data.matchAll(/\p{L}+/gu)) {
+          const place = document.createRange();
+          place.setStart(texts.currentNode, index);
+          place.setEnd(texts.currentNode, index + word.length);
+          if (new Set([...place.getClientRects()].map(({ top }) => Math.round(top))).size > 1) broken.push(word);
+        }
+      }
+      return broken;
+    }));
     const tabs = panel(page).getByRole('tab');
     for (let index = await tabs.count() - 1; index >= 0; index -= 1) {
       await tabs.nth(index).click();
       await expect(panel(page).getByRole('tabpanel').getByRole('heading').first()).toBeVisible();
       expect(await reachesOut()).toEqual([]);
+      expect(await brokenWords()).toEqual([]);
     }
     await panel(page).getByRole('button', { name: /Faster start page/ }).click();
     await expect(panel(page).getByRole('combobox').first()).toBeVisible();
     expect(await reachesOut()).toEqual([]);
+    expect(await brokenWords()).toEqual([]);
   });
 }
 
