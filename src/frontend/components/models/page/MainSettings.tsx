@@ -64,11 +64,10 @@ function Thinking({ model, capabilities, onChange }: {
 const NOBODY = 'nobody';
 
 /** The three things about an AI most people want to choose. */
-export default function MainSettings({ model, models, capabilities, nameProblem, onChange }: {
+export default function MainSettings({ model, models, capabilities, onChange }: {
   model: Model;
   models: readonly Model[];
   capabilities: ModelConfigurationCapabilities;
-  nameProblem?: string;
   onChange: (changes: ModelChanges) => void;
 }) {
   const { t } = useI18n();
@@ -81,7 +80,6 @@ export default function MainSettings({ model, models, capabilities, nameProblem,
         label={t('aiModels.name.label')}
         value={model.displayName ?? ''}
         placeholder={model.name}
-        error={nameProblem}
         onChange={event => onChange({ displayName: event.target.value || null })}
       />
       <Thinking model={model} capabilities={capabilities} onChange={onChange} />

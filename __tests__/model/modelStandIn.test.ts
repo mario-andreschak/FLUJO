@@ -12,7 +12,7 @@ jest.mock('@/backend/services/model/encryption', () => ({
 import { StorageKey } from '@/shared/types/storage';
 import type { Model } from '@/shared/types/model';
 import { modelNotAway, validateStandIn } from '@/shared/types/model/standIn';
-import { admitCatalogModel, withModelCatalogLease } from '@/backend/services/model/catalogAdmission';
+import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
 import { OpenAiAdapter } from '@/backend/services/model/adapters/openaiAdapter';
 import { ProcessNode } from '@/backend/execution/flow/nodes/ProcessNode';
 import type { ProcessNodeParams, SharedState } from '@/backend/execution/flow/types';

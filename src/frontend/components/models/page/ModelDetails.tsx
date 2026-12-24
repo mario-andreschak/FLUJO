@@ -81,7 +81,6 @@ export default function ModelDetails(props: ModelDetailsProps) {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const connection = connectionOf(model, models);
   const capabilities = getModelConfigurationCapabilities(model.provider, model.adapter, model.name, model.reasoningEffortOptions);
-  const nameProblem = problem?.refused && problem.fields.includes('displayName') ? problem.message : undefined;
   const isElsewhere = runsElsewhere(model);
   const isBroken = state?.kind === 'signedOut' || state?.kind === 'noKey' || state?.kind === 'fails';
   const { fallbackPolicy } = model;
@@ -105,7 +104,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
             {others.length > 0 && (
               <Typography variant="body2" color="textSecondary">{t('aiModels.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
             )}
-            {problem && !nameProblem && (
+            {problem && (
               <Typography variant="body2" color="error">
                 {t(problem.refused ? 'aiModels.notSaved' : 'aiModels.savesLater')}{problem.refused && problem.message ? ` ${problem.message}` : ''}
               </Typography>
@@ -119,7 +118,6 @@ export default function ModelDetails(props: ModelDetailsProps) {
           <OrderSettings
             model={{ ...model, fallbackPolicy }}
             models={models}
-            problem={nameProblem}
             isOpen={props.isTechnicalOpen}
             onOpen={props.onTechnical}
             onChange={onChange}
@@ -128,7 +126,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
         </>
       ) : (
         <>
-          <MainSettings model={model} models={models} capabilities={capabilities} nameProblem={nameProblem} onChange={onChange} />
+          <MainSettings model={model} models={models} capabilities={capabilities} onChange={onChange} />
           <Fold title={t('aiModels.details.signIn')} open={props.isTechnicalOpen || props.isEnteringKey} onToggle={props.onTechnical}>
             <Stack spacing={3} sx={{ pt: 1 }}>
               {isElsewhere && <Typography color="textSecondary">{t(isA2AModel(model) ? 'models.outside.modalInfo' : 'models.fleet.modalInfo')}</Typography>}

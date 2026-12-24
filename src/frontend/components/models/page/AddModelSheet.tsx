@@ -5,7 +5,6 @@ import { Stack, Typography } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { v4 as uuid } from 'uuid';
 import { ConnectMenu, ConnectPage, useConnectionTitle, type Connection } from '@/frontend/chat/setup/ConnectPages';
-import { freeName } from '@/frontend/chat/setup/connecting';
 import { FoundHere } from '@/frontend/chat/setup/FoundHere';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { SheetPages, useSheetPages } from '@/frontend/chat/setup/sheetPages';
@@ -39,13 +38,13 @@ const PLAN_OF = { 'claude-subscription': 'claude', codex: 'chatgpt', 'antigravit
 const blank = (): Model => ({ id: uuid(), name: '', ApiKey: '', provider: 'openai', adapter: 'openai-responses', baseUrl: 'https://api.openai.com/v1' });
 
 /** Any other service: its address, a key and the model. */
-function OtherWay({ models, onAdded }: { models: readonly Model[]; onAdded: (id: string) => void }) {
+function OtherWay({ onAdded }: { onAdded: (id: string) => void }) {
   const { t } = useI18n();
   const [model] = useState(blank);
   const [name, setName] = useState('');
   const connect = async (changes: ModelChanges) => {
     const wanted = changedModel(model, changes);
-    const answer = await modelService.addModel({ ...wanted, displayName: freeName(name.trim() || wanted.name, models) });
+    const answer = await modelService.addModel({ ...wanted, displayName: name.trim() || wanted.name });
     if (!answer.success || !answer.model) return answer.error ?? '';
     onAdded(answer.model.id);
     return undefined;
@@ -78,7 +77,7 @@ function Ways({ at, found, models, onAdded }: {
   return (
     <SheetPages of={pages} titleOf={titleOf}>
       {page => {
-        if (page === 'other') return <OtherWay models={models} onAdded={onAdded} />;
+        if (page === 'other') return <OtherWay onAdded={onAdded} />;
         if (page !== 'menu') return <ConnectPage connection={page} onConnected={({ id }) => onAdded(id)} />;
         return (
           <Stack data-tour="ai-setup-wizard" spacing={2.5}>

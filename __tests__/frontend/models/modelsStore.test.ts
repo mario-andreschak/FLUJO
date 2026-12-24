@@ -56,7 +56,7 @@ it('keeps a change while FLUJO is away and saves it when FLUJO answers again', a
   const { store } = await start(async () => isAway ? { success: false, error: 'away' } : { success: true });
   store.change('b', { displayName: 'New' });
   await store.flush();
-  expect(store.getView().problems.b).toEqual({ message: 'away', refused: false, fields: ['displayName'] });
+  expect(store.getView().problems.b).toEqual({ message: 'away', refused: false });
   expect(names(store)[1]).toBe('New');
   isAway = false;
   await store.flush();
@@ -65,12 +65,12 @@ it('keeps a change while FLUJO is away and saves it when FLUJO answers again', a
 
 it('says what was refused and does not send it again until the person changes it', async () => {
   const { store, changeModel } = await start(async (_id, { displayName }) => displayName === 'a'
-    ? { success: false, refused: true, error: 'That name is taken.' } : { success: true });
+    ? { success: false, refused: true, error: 'Not possible.' } : { success: true });
   store.change('b', { displayName: 'a' });
   await store.flush();
   await store.flush();
   expect(changeModel).toHaveBeenCalledTimes(1);
-  expect(store.getView().problems.b).toMatchObject({ message: 'That name is taken.', refused: true });
+  expect(store.getView().problems.b).toMatchObject({ message: 'Not possible.', refused: true });
   store.change('b', { displayName: 'other' });
   await store.flush();
   expect(store.getView().problems).toEqual({});

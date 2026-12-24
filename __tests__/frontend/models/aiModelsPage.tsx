@@ -39,8 +39,6 @@ export const model = (id: string, more: Partial<Model> = {}): Model => ({
 export function renderPage(saved: Model[], { address = '/models', setup = {} }: { address?: string; setup?: Partial<SetupServices> } = {}) {
   const flujo = { models: saved, trash: new Map<string, { model: Model; at: number }>() };
   const changeModel = jest.spyOn(getModelService(), 'changeModel').mockImplementation(async (id, changes) => {
-    const taken = changes.displayName !== undefined && flujo.models.some(item => item.id !== id && item.displayName === changes.displayName);
-    if (taken) return { success: false, refused: true, error: 'That name is taken.' };
     flujo.models = flujo.models.map(item => item.id === id ? changedModel(item, changes) : item);
     if (changes.before !== undefined) flujo.models = movedBefore(flujo.models, id, changes.before);
     return { success: true, model: flujo.models.find(item => item.id === id) };

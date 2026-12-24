@@ -60,15 +60,15 @@ it('opens the AI an old address names, and says so when it is gone', async () =>
   expect(await screen.findByRole('alert')).toBeInTheDocument();
 });
 
-it('saves a new name by itself, and says at the field when it is taken', async () => {
+it('saves a new name by itself, also one that another AI has', async () => {
   const { flujo } = renderPage(three());
   const name = await screen.findByRole('textbox', { name: 'Name' });
   fireEvent.change(name, { target: { value: 'Mine' } });
   expect(rowNames()[0]).toBe('Mine');
   await waitFor(() => expect(flujo.models[0].displayName).toBe('Mine'));
   fireEvent.change(name, { target: { value: 'GPT' } });
-  expect(await screen.findByText('That name is taken.')).toBeInTheDocument();
-  expect(name).toHaveAccessibleDescription(/That name is taken/);
+  await waitFor(() => expect(flujo.models[0].displayName).toBe('GPT'));
+  expect(rowNames().slice(0, 2)).toEqual(['GPT', 'GPT']);
   expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
 });
 

@@ -81,8 +81,8 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
     const result = await modelAdapter.updateModel(model);
     if (!result.success) {
-      const status = result.code === 'MODEL_CATALOG_BUSY' ? 409 : result.error === 'Model not found' ? 404 : 400;
-      return new Response(JSON.stringify({ error: result.error, ...(result.code ? { code: result.code } : {}) }), {
+      const status = result.error === 'Model not found' ? 404 : 400;
+      return new Response(JSON.stringify({ error: result.error }), {
         status,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -139,8 +139,8 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
     const topBefore = moves ? (await modelAdapter.loadModels()).models?.[0]?.id : undefined;
     const result = await modelAdapter.changeModel(id, changes);
     if (!result.success) {
-      const status = result.code === 'MODEL_CATALOG_BUSY' ? 409 : result.error === 'Model not found' ? 404 : 400;
-      return Response.json({ error: result.error, ...(result.code ? { code: result.code } : {}) }, { status });
+      const status = result.error === 'Model not found' ? 404 : 400;
+      return Response.json({ error: result.error }, { status });
     }
     if (moves) await followTop(topBefore, (await modelAdapter.loadModels()).models?.[0]);
     await recordChange(editor, { kind: 'model', itemId: id, action: 'saved', before, after: editor ? await loadSharedItem('model', id) : null });
@@ -167,8 +167,8 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     const before = editor ? await loadSharedItem('model', id) : null;
     const result = await modelAdapter.deleteModel(id);
     if (!result.success || !result.deleted) {
-      const status = result.code === 'MODEL_CATALOG_BUSY' ? 409 : result.error === 'Model not found' ? 404 : 400;
-      return new Response(JSON.stringify({ error: result.error, ...(result.code ? { code: result.code } : {}) }), {
+      const status = result.error === 'Model not found' ? 404 : 400;
+      return new Response(JSON.stringify({ error: result.error }), {
         status,
         headers: { 'Content-Type': 'application/json' },
       });

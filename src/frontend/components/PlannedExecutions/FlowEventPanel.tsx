@@ -1,5 +1,6 @@
 "use client";
 
+import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -73,11 +74,7 @@ const FlowEventPanel = ({ config, onChange, flows, currentExecutionId }: FlowEve
   // triggers already consume them — no new API calls.
   const topicIndex = useMemo(() => buildTopicEmitterIndex(flows), [flows]);
 
-  const flowNameById = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const f of flows) if (f?.id) m.set(f.id, f.name);
-    return m;
-  }, [flows]);
+  const flowNameById = useMemo(() => distinctFlowNames(flows.filter(flow => flow?.id)), [flows]);
 
   const subscribersByTopic = useMemo(() => {
     const m = new Map<string, TopicSubscriber[]>();
@@ -253,11 +250,7 @@ const FlowEventPanel = ({ config, onChange, flows, currentExecutionId }: FlowEve
                   {t('automations.tool.noFlows')}
                 </MenuItem>
               )}
-              {flows.map((f) => (
-                <MenuItem key={f.id} value={f.id}>
-                  {f.name}
-                </MenuItem>
-              ))}
+              {[...flowNameById].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
             </Select>
           </FormControl>
         ) : (

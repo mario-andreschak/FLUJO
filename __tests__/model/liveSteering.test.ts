@@ -1,4 +1,4 @@
-import { watchSteering } from '@/backend/services/model/adapters/liveSteering';
+import { steeringText, watchSteering } from '@/backend/services/model/adapters/liveSteering';
 import type { SteeringDelivery } from '@/backend/services/model/adapters/types';
 
 function delivery(): SteeringDelivery {
@@ -48,4 +48,10 @@ it('does not strand an input claim when the SDK finishes during its mailbox read
   await Promise.all([pending, stopped]);
   expect(deliver).not.toHaveBeenCalled();
   expect(batch.requeue).toHaveBeenCalledTimes(1);
+});
+
+it('sends a correction with the lines the history sends after it', () => {
+  const correction = delivery().messages[0];
+  expect(steeringText({ messages: [{ ...correction, workingFolder: '/work/a' }, { ...correction, content: 'And stop' }] }))
+    .toBe('Correct course\n\n[FLUJO] Working folder: /work/a\n\nAnd stop');
 });

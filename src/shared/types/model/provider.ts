@@ -92,6 +92,11 @@ export function supportsLocalModelAuth(adapter?: string): boolean {
   return adapter === 'codex-cli' || adapter === 'antigravity-cli' || adapter === 'claude-cli' || adapter === 'a2a';
 }
 
+/** Adapters whose model works with the tools and files of another computer: a linked machine or an outside agent. */
+export function worksOnAnotherComputer(adapter: ModelAdapter): boolean {
+  return adapter === 'fleet' || adapter === 'a2a';
+}
+
 /** Gateways use Responses, including connections saved before that became their default. */
 export function resolveModelAdapter(provider?: ModelProvider, adapter?: ModelAdapter): ModelAdapter {
   if (provider === 'antigravity-cli' && !adapter) return 'antigravity-cli';

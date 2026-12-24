@@ -35,10 +35,9 @@ function NameForPrograms({ name, onChange }: { name: string; onChange: (changes:
 }
 
 /** "First this, then that": the AIs in their order, and when the next one answers. */
-export default function OrderSettings({ model, models, problem, isOpen, onOpen, onChange }: {
+export default function OrderSettings({ model, models, isOpen, onOpen, onChange }: {
   model: Model & { fallbackPolicy: NonNullable<Model['fallbackPolicy']> };
   models: readonly Model[];
-  problem?: string;
   isOpen: boolean;
   onOpen: (open: boolean) => void;
   onChange: (changes: ModelChanges) => void;
@@ -64,7 +63,6 @@ export default function OrderSettings({ model, models, problem, isOpen, onOpen, 
         label={t('aiModels.name.label')}
         value={model.displayName ?? ''}
         placeholder={model.name}
-        error={problem}
         onChange={event => onChange({ displayName: event.target.value || null })}
       />
       <div>
