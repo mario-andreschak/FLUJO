@@ -1,4 +1,6 @@
-﻿export type BoundToolKind = 'function' | 'custom';
+﻿import type { ProviderToolKind } from './providerTools';
+
+export type BoundToolKind = 'function' | 'custom' | ProviderToolKind;
 
 export interface BoundTool {
   kind: BoundToolKind;
@@ -18,8 +20,10 @@ function joinNamespace(namespace: string | undefined, name: string): string {
   return namespace.endsWith('__') || namespace.endsWith('_') ? `${namespace}${name}` : `${namespace}__${name}`;
 }
 
-function keyOf(tool: { name: string; namespace?: string }): string {
-  return `${tool.namespace ?? ''}\u0000${tool.name}`;
+/** An app may name a tool of its own like one its provider defines, so those are kept apart by their kind. */
+function keyOf(tool: Partial<BoundTool> & { name: string }): string {
+  const kind = tool.kind === 'function' || tool.kind === 'custom' ? '' : tool.kind ?? '';
+  return `${kind}\u0000${tool.namespace ?? ''}\u0000${tool.name}`;
 }
 
 export class ToolBindings {
@@ -40,7 +44,7 @@ export class ToolBindings {
     return chatName;
   }
 
-  chatNameFor(tool: { name: string; namespace?: string }): string {
+  chatNameFor(tool: Partial<BoundTool> & { name: string }): string {
     return this.byKey.get(keyOf(tool)) ?? sanitize(joinNamespace(tool.namespace, tool.name));
   }
 
