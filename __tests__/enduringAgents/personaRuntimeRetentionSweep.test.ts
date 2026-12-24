@@ -355,6 +355,33 @@ describe('Persona history cleanup on real storage', () => {
     });
   }));
 
+  it('opens the records of a Persona again only after one was saved or became old enough', async () => fresh(async () => {
+    const { persona, later } = await setup();
+    const { persona: other } = await createPersonaFromRole({ name: 'Other Persona', idempotencyKey: 'other' });
+    const opened = async (now: number) => {
+      jest.mocked(personaStore.listPersonaActivities).mockClear();
+      const sweep = await runPersonaRuntimeRetentionSweep({ now });
+      return {
+        personas: jest.mocked(personaStore.listPersonaActivities).mock.calls.map(([id]) => id).sort(),
+        candidates: sweep.collections.activities.candidates,
+      };
+    };
+
+    expect(await opened(Date.now())).toEqual({ personas: [persona.id, other.id].sort(), candidates: 0 });
+    expect(await opened(later - 2 * DAY_MS)).toEqual({ personas: [], candidates: 0 });
+    expect(await opened(later)).toEqual({ personas: [persona.id], candidates: 3 });
+    expect(await opened(later + HOUR_MS)).toEqual({ personas: [], candidates: 3 });
+    expect(await storedState()).toMatchObject({ cleanSweeps: 4, candidateBaseline: 6 });
+
+    await seedOldActivities(other.id, 1);
+    expect(await opened(later + 2 * HOUR_MS)).toEqual({ personas: [other.id], candidates: 4 });
+
+    await storeRetentionState({ mode: 'active', candidateBaseline: 7 });
+    expect((await opened(later + 3 * HOUR_MS)).personas).toHaveLength(2);
+    expect(await opened(later + 4 * HOUR_MS)).toMatchObject({ candidates: 0 });
+    expect(await opened(later + 5 * HOUR_MS)).toEqual({ personas: [], candidates: 0 });
+  }));
+
   it('cleans up old records that hold little detail, so detailed records stay bounded', async () => fresh(async () => {
     const { persona } = await createPersonaFromRole({ name: 'Retention Persona', idempotencyKey: 'owner' });
     await finishWork(persona.id, 3, { short: true });

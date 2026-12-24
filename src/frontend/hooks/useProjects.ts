@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { useResetOnChange } from './useResetOnChange';
-import { useInterval } from './timing';
+import { useUpToDate } from './useUpToDate';
 
 /** Git state of a project folder, as reported by `/api/projects`. */
 export interface ProjectGitInfo {
@@ -57,8 +57,8 @@ export type ProjectAction =
   | 'addWorktree'
   | 'removeWorktree';
 
-/** Branch/dirty state changes outside FLUJO too (terminals, editors). */
-const REFRESH_INTERVAL_MS = 15_000;
+/** Reading a project asks git, so a chat that works does not start it with each step. */
+const READS_APART_MS = 15_000;
 const CHANGED_EVENT = 'flujo:projects-changed';
 
 function projectsUrl(conversationId?: string | null): string {
@@ -96,8 +96,8 @@ export function useProjectChanges(): number {
  * Projects of the selected workspace, plus the folder of one chat.
  *
  * Every instance refetches when any instance changes something, so the sidebar
- * and the chat input chip never disagree, and polls while the page is visible
- * because the branch can also change from a terminal.
+ * and the chat input chip never disagree, and reads again after an agent worked,
+ * and when the person comes back to the window: the branch can also change from a terminal.
  */
 async function readProjects(conversationId: string | null | undefined) {
   const response = await fetch(projectsUrl(conversationId));
@@ -109,7 +109,7 @@ export function useProjects(conversationId?: string | null): {
   state: ProjectsState | null;
   loading: boolean;
   error: string | null;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<unknown>;
   act: (action: ProjectAction, body?: Record<string, unknown>) => Promise<ProjectsState>;
 } {
   const [state, setState] = useState<ProjectsState | null>(null);
@@ -123,15 +123,16 @@ export function useProjects(conversationId?: string | null): {
     const requested = conversationRef.current;
     return readProjects(requested)
       .then(({ response, data }) => {
-        if (requested !== conversationRef.current) return;
+        if (requested !== conversationRef.current) return true;
         if (!response.ok) {
           setError(data.error || 'Projects are unavailable.');
-          return;
+          return response.status < 500;
         }
         setState({ projects: data.projects ?? [], activeProject: data.activeProject ?? null, chat: data.chat ?? null });
         setError(null);
+        return true;
       })
-      .catch(() => { /* transient: keep the last known state */ })
+      .catch(() => false)
       .finally(() => {
         if (requested === conversationRef.current) setLoading(false);
       });
@@ -139,13 +140,7 @@ export function useProjects(conversationId?: string | null): {
 
   // Another conversation shows the loading state until its projects arrive.
   useResetOnChange(conversationId, () => setLoading(true));
-  useEffect(() => {
-    void refresh();
-  }, [conversationId, refresh]);
-
-  useInterval(() => {
-    if (document.visibilityState === 'visible') void refresh();
-  }, REFRESH_INTERVAL_MS);
+  useUpToDate(['projects', 'work'], refresh, { of: conversationId, apartMs: READS_APART_MS });
 
   useEffect(() => {
     const onChanged = (event: Event) => {

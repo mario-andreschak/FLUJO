@@ -3,14 +3,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import { readChatTeams, UltrateamRequestError } from '@/frontend/components/Ultrateam/api';
 import { UltrateamTeamDialog, teamStatusColor, teamStatusText } from '@/frontend/components/Ultrateam/UltrateamTeamView';
-
-const WORKING_REFRESH_MS = 5_000;
-const RESTING_REFRESH_MS = 30_000;
 
 /**
  * Chat teams (#1706 step 5) in the Waves "FACTORY" view: every Ultrateam of
@@ -25,15 +22,15 @@ export default function ChatTeamsPanel() {
   const [problem, setProblem] = useState<string | null>(null);
   const [openTeam, setOpenTeam] = useState<string | null>(null);
   const load = useCallback(() => Promise.resolve().then(() => readChatTeams()).then(
-    (next) => { setLocalOnly(false); setProblem(null); setTeams(next); },
+    (next) => { setLocalOnly(false); setProblem(null); setTeams(next); return true; },
     (error) => {
-      if (error instanceof UltrateamRequestError && error.status === 403) { setLocalOnly(true); setProblem(null); return; }
+      if (error instanceof UltrateamRequestError && error.status === 403) { setLocalOnly(true); setProblem(null); return true; }
       setProblem(error instanceof Error ? error.message : String(error));
+      return false;
     },
   ), []);
-  useEffect(() => { void load(); }, [load]);
   const working = Boolean(teams?.some((team) => team.status === 'working'));
-  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, localOnly ? null : (working || problem ? WORKING_REFRESH_MS : RESTING_REFRESH_MS));
+  useUpToDate(working ? ['teams', 'work'] : ['teams'], load, { apartMs: 5_000, enabled: !localOnly });
 
   return (
     <Box data-testid="factory-chat-teams" sx={{ mb: 2 }}>

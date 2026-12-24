@@ -11,7 +11,7 @@ Chain Chat is an experimental, read-only map of a conversation family. One main 
 - `chain-chat-open`: "Open conversation: <title>" jumps to that conversation in Chats.
 - `chain-chat-switch`: the "Conversation chain" field picks another chain. It appears only when there is more than one.
 - `chain-chat-zoom`: "Map zoom" holds "Zoom in", "Zoom out" and "Reset zoom", plus "Full screen" / "Exit full screen".
-- `chain-chat-refresh`: the "Refresh" button. A running chain also updates itself every few seconds.
+- `chain-chat-refresh`: the "Refresh" button. The map also updates itself when a chat of the family changes.
 - `chain-chat-empty`: "No conversation chains yet" / "Start or resume a chat and its chain will appear here."
 - `chain-chat-error`: "Could not load the conversation chains" with "Try again".
 

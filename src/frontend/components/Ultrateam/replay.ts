@@ -88,18 +88,18 @@ export class ReplayEngine {
 
 export type MessageEvent = Extract<UltrateamEvent, { type: 'message_sent' }>;
 
-/** The team's messages in order, a team-wide message once (the board keeps one row per recipient). */
-export function messagesOf(events: UltrateamEvent[]): MessageEvent[] {
-  const seen = new Set<string>();
-  const messages: MessageEvent[] = [];
+const messageKey = (message: MessageEvent) => message.groupId ?? message.messageId;
+
+/** The team's messages in order after the `known` ones, a team-wide message once (the board keeps one row per recipient). */
+export function messagesOf(events: UltrateamEvent[], known: MessageEvent[] = []): MessageEvent[] {
+  const seen = new Set(known.map(messageKey));
+  const added: MessageEvent[] = [];
   for (const event of events) {
-    if (event.topic !== 'message' || event.type !== 'message_sent') continue;
-    const key = event.groupId ?? event.messageId;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    messages.push(event);
+    if (event.topic !== 'message' || event.type !== 'message_sent' || seen.has(messageKey(event))) continue;
+    seen.add(messageKey(event));
+    added.push(event);
   }
-  return messages;
+  return added.length ? [...known, ...added] : known;
 }
 
 /** "team" for a message to everyone, else its one recipient. */

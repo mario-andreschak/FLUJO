@@ -104,6 +104,7 @@ jest.mock('@/backend/services/mcp/shippedServerMigration', () => ({
 jest.mock('@/backend/services/spotlight', () => ({
   refreshSpotlightServers: (...a: unknown[]) => refreshSpotlightMock(...a),
 }));
+jest.mock('@/backend/services/harness/worker', () => ({ startHarnessWorker: jest.fn() }));
 jest.mock('@/backend/services/scheduler', () => ({
   getSchedulerService: () => ({
     start: (...a: unknown[]) => schedulerStartMock(...a),
@@ -128,7 +129,7 @@ jest.mock('@/backend/services/model/subscriptionAutoSetup', () => ({
 jest.mock('@/backend/services/harness/worker', () => ({ startHarnessWorker: jest.fn() }));
 jest.mock('@/backend/services/harness/driver', () => ({ resumeHarnessRuns: () => mockResumeHarnessRuns() }));
 jest.mock('@/backend/services/enduringAgents', () => ({
-  listPersonas: (...a: unknown[]) => listPersonasMock(...a),
+  listPersonasToReconcile: (...a: unknown[]) => listPersonasMock(...a),
   reconcilePersonaRoleBehaviors: (...a: unknown[]) => reconcilePersonaRoleBehaviorsMock(...a),
   inspectAndReconcilePersonaRuntime: (...a: unknown[]) => inspectPersonaRuntimeMock(...a),
   startPersonaFlowDispatcher: (...a: unknown[]) => startPersonaFlowDispatcherMock(...a),

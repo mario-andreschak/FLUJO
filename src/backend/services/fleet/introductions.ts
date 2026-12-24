@@ -3,6 +3,7 @@ import {
   type FleetIntroductionsView, type FleetLinkRecord, type FleetMachineState, type FleetProblem, type FleetScope, type FleetThisMachine,
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { fleetAddressKind, isEncryptedRoute } from './addressKinds';
 import { sendAddressNotices } from './addressNotices';
 import { noteDescriptionChanged } from './describeFreshness';
@@ -18,6 +19,7 @@ import {
 } from './introductionStore';
 import { parseInviteLink } from './invites';
 import { createInvite, getLink, linkName, linkWithInvite, listLinks, unlink, updateLink } from './links';
+import { lookRegularly, type Found } from './regularLook';
 import { installState } from './store';
 
 const log = createLogger('backend/services/fleet/introductions');
@@ -31,8 +33,8 @@ const log = createLogger('backend/services/fleet/introductions');
  * FLUJO may change are told to forget it; each drops it only when this FLUJO introduced it. The same sweep gives
  * machines the name the person gave them here (#1946).
  *
- * The sweep asks only machines this FLUJO heard from in the last minutes (the Fleet page reads every machine every
- * 30 seconds while it is open), so it never wakes a sleeping machine or fills the activity list with failed calls;
+ * The sweep asks only machines this FLUJO heard from in the last minutes (while a Fleet page is open, every machine
+ * is asked at least every 5 minutes), so it never wakes a sleeping machine or fills the activity list with failed calls;
  * a machine that is away is introduced, told or named once it is back.
  */
 
@@ -69,7 +71,7 @@ function addressesIn(value: unknown): string[] {
 
 interface IntroductionState {
   started: boolean;
-  running?: Promise<void>;
+  running?: Promise<Found>;
   again: boolean;
   soon?: ReturnType<typeof setTimeout>;
   timer?: ReturnType<typeof setInterval>;
@@ -359,6 +361,7 @@ async function giveNames(file: IntroductionsFile, links: FleetLinkRecord[], now:
  */
 export async function announceOwnName(name: string, by: FleetPrincipal | null): Promise<void> {
   noteDescriptionChanged();
+  tellChangeEverywhere('fleet');
   const link = by ? await getLink(by.peerId) : null;
   recordFleetEvent({
     kind: 'machine.named',
@@ -383,27 +386,33 @@ async function forgetUnlinked(file: IntroductionsFile, links: FleetLinkRecord[])
   });
 }
 
-async function sweep(now: number): Promise<void> {
+async function sweep(now: number): Promise<Found> {
   const links = await listLinks();
   const file = await readIntroductions();
   await forgetUnlinked(file, links);
   await tellForget(file, links, now);
   await giveNames(file, links, now);
   await introducePairs(file, links, now);
+  return links.length > 0 || Object.keys(file.forget).length > 0 ? 'something' : 'nothing';
 }
 
 /** One sweep at a time; a sweep asked for while one runs runs once more after it. */
-export function sweepIntroductions(now?: number): Promise<void> {
+export function sweepIntroductions(now?: number): Promise<Found> {
   const state = shared();
   if (state.running) {
     state.again = true;
     return state.running;
   }
   const run = (async () => {
+    let found: Found;
     do {
       state.again = false;
-      await sweep(now ?? Date.now()).catch(error => log.warn('Fleet: introducing and naming machines failed for now; the next sweep tries again', error));
+      found = await sweep(now ?? Date.now()).catch((error): Found => {
+        log.warn('Fleet: introducing and naming machines failed for now; the next sweep tries again', error);
+        return 'something';
+      });
     } while (state.again);
+    return found;
   })().finally(() => { state.running = undefined; });
   state.running = run;
   return run;
@@ -428,8 +437,7 @@ export function startIntroductions(): void {
   state.unsubscribe = subscribeFleetEvents(event => {
     if (event.kind === 'machine.linked') introductionsSoon();
   });
-  state.timer = setInterval(() => { void sweepIntroductions(); }, SWEEP_EVERY_MS);
-  state.timer.unref?.();
+  state.timer = lookRegularly(SWEEP_EVERY_MS, () => sweepIntroductions());
   introductionsSoon();
 }
 
@@ -454,6 +462,7 @@ export async function changeIntroductionSettings(value: Record<string, unknown>)
   if (typeof value.enabled !== 'boolean') throw FleetError.of('INVALID_REQUEST', 'Send "enabled": true or false.');
   const enabled = value.enabled;
   await changeIntroductions(file => { file.enabled = enabled; });
+  tellChangeEverywhere('fleet');
   if (enabled) introductionsSoon();
   return { enabled };
 }

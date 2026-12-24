@@ -40,6 +40,7 @@ import {
   deleteCollectionItem,
   listAllShardedCollectionItems,
   listCollectionItemEntriesStrict,
+  listCollectionItemIds,
   listCollectionItems,
   loadCollectionItem,
   loadShardedCollectionItem,
@@ -47,6 +48,7 @@ import {
   saveCollectionItem,
   type PersonaShardedCollection,
 } from '@/utils/storage/backend';
+import { collectionIndex } from '@/utils/storage/collectionIndex';
 
 import {
   behaviorRevisionId,
@@ -604,114 +606,62 @@ export function listPersonasStrict(): Promise<Persona[]> {
   });
 }
 
+const ownerOf = (record: { personaId?: unknown } | null) =>
+  typeof record?.personaId === 'string' ? record.personaId : undefined;
+const bindingOwners = collectionIndex(ENDURING_AGENT_COLLECTIONS.behaviorBindings, ownerOf);
+const grantOwners = collectionIndex(ENDURING_AGENT_COLLECTIONS.appGrants, ownerOf);
+
+/** One page of Personas, in the order of `listPersonas`; only the records of the page are opened. */
+export async function listPersonaPage(
+  after: string | null,
+  pageSize: number,
+): Promise<{ personas: Persona[]; next: string | null }> {
+  const ids = (await listCollectionItemIds(ENDURING_AGENT_COLLECTIONS.personas)).sort((left, right) => left.localeCompare(right));
+  const start = after === null ? 0 : ids.findIndex((id) => id.localeCompare(after) > 0);
+  const page = start < 0 ? [] : ids.slice(start, start + pageSize);
+  const personas = await Promise.all(page.map((id) => getPersona(id).catch((error) => {
+    if (error instanceof UnsupportedEnduringAgentSchemaError) throw error;
+    log.warn(`Skipping invalid Persona ${JSON.stringify(id)} while listing.`, error);
+    return null;
+  })));
+  return {
+    personas: personas.filter((persona) => persona !== null),
+    next: start >= 0 && start + pageSize < ids.length ? page[page.length - 1] : null,
+  };
+}
+
 export interface PersonaSummaryRecords {
-  roleVersions: RoleVersion[];
-  behaviorBindings: BehaviorBinding[];
-  appGrants: PersonaAppGrant[];
-  memoryItems: Pick<MemoryItem, 'id' | 'personaId' | 'status'>[];
-  workItems: PersonaWorkItem[];
-  activities: PersonaActivity[];
-  mailboxItems: PersonaMailboxItem[];
-}
-
-const SUMMARY_INDEX_PAGE_SIZE = 1_000;
-
-function isMemoryStatus(value: unknown): value is MemoryItem['status'] {
-  return value === 'candidate' || value === 'active'
-    || value === 'superseded' || value === 'forgotten';
-}
-
-async function listRequestedPersonaRecords<T extends IdentifiedRecord>(
-  personaIds: readonly string[],
-  list: (personaId: string, query: PersonaRecordQueryOptions) => Promise<T[]>,
-): Promise<T[]> {
-  const records = await Promise.all(personaIds.map(async (personaId) => {
-    const selected: T[] = [];
-    for (let offset = 0; ; offset += SUMMARY_INDEX_PAGE_SIZE) {
-      const page = await list(personaId, { offset, limit: SUMMARY_INDEX_PAGE_SIZE });
-      selected.push(...page);
-      if (page.length < SUMMARY_INDEX_PAGE_SIZE) return selected;
-    }
-  }));
-  return records.flat().sort((left, right) => left.id.localeCompare(right.id));
+  behaviorBindings: string[];
+  appGrants: string[];
+  memoryItems: BasePersonaIndexEntry[];
+  workItems: BasePersonaIndexEntry[];
+  activities: BasePersonaIndexEntry[];
+  mailboxItems: BasePersonaIndexEntry[];
 }
 
 /**
- * Read shared gallery collections once and use Persona indexes for collections
- * owned by the requested bounded page. This read-only projection boundary takes
- * no runtime lock and performs no reconciliation.
+ * What the gallery counts for each Persona of one page, taken from the indexes: no record of a
+ * Persona is opened, so a Persona with years of finished work costs the same as a new one.
  */
 export async function listPersonaSummaryRecords(
   personaIds: readonly string[],
-): Promise<PersonaSummaryRecords> {
-  const requested = new Set(personaIds);
-  requested.forEach((personaId) => assertSafeCollectionId(personaId));
-  if (requested.size === 0) {
-    return {
-      roleVersions: [],
-      behaviorBindings: [],
-      appGrants: [],
-      memoryItems: [],
-      workItems: [],
-      activities: [],
-      mailboxItems: [],
-    };
-  }
+): Promise<Map<string, PersonaSummaryRecords>> {
+  personaIds.forEach((personaId) => assertSafeCollectionId(personaId));
+  const byPersona = new Map(personaIds.map((personaId): [string, PersonaSummaryRecords] => [personaId, {
+    behaviorBindings: [], appGrants: [], memoryItems: [], workItems: [], activities: [], mailboxItems: [],
+  }]));
+  if (byPersona.size === 0) return byPersona;
 
-  const [
-    roleVersions,
-    behaviorBindings,
-    appGrants,
-    memoryItems,
-    workItems,
-    activities,
-    mailboxItems,
-  ] = await Promise.all([
-    listRecords({
-      collection: ENDURING_AGENT_COLLECTIONS.roleVersions,
-      recordKind: 'RoleVersion',
-      schema: RoleVersionSchema,
-    }),
-    listRecords({
-      collection: ENDURING_AGENT_COLLECTIONS.behaviorBindings,
-      recordKind: 'BehaviorBinding',
-      schema: BehaviorBindingSchema,
-      strict: true,
-    }),
-    listRecords({
-      collection: ENDURING_AGENT_COLLECTIONS.appGrants,
-      recordKind: 'PersonaAppGrant',
-      schema: PersonaAppGrantSchema,
-      strict: true,
-    }),
-    // Gallery cards only count Memories. Read their current index once instead
-    // of materializing every private Memory payload for every visible Persona.
-    getMemoryIndex().then(({ entries }) => entries.flatMap(({ id, personaId, status }) => (
-      requested.has(personaId) && isMemoryStatus(status) ? [{ id, personaId, status }] : []
-    ))),
-    listRequestedPersonaRecords(
-      [...requested],
-      (personaId, query) => listPersonaWorkItems(personaId, query),
-    ),
-    listRequestedPersonaRecords(
-      [...requested],
-      (personaId, query) => listPersonaActivities(personaId, query),
-    ),
-    listRequestedPersonaRecords(
-      [...requested],
-      (personaId, query) => listPersonaMailboxItems(personaId, query),
-    ),
+  const [bindings, grants, memories, workItems, activities, mailboxItems] = await Promise.all([
+    bindingOwners(), grantOwners(), getMemoryIndex(), getWorkItemIndex(), getActivityIndex(), getMailboxIndex(),
   ]);
-
-  return {
-    roleVersions,
-    behaviorBindings: behaviorBindings.filter((record) => requested.has(record.personaId)),
-    appGrants: appGrants.filter((record) => requested.has(record.personaId)),
-    memoryItems,
-    workItems,
-    activities,
-    mailboxItems,
-  };
+  for (const [id, personaId] of bindings) byPersona.get(personaId)?.behaviorBindings.push(id);
+  for (const [id, personaId] of grants) byPersona.get(personaId)?.appGrants.push(id);
+  for (const entry of memories.entries) byPersona.get(entry.personaId)?.memoryItems.push(entry);
+  for (const entry of workItems.entries) byPersona.get(entry.personaId)?.workItems.push(entry);
+  for (const entry of activities.entries) byPersona.get(entry.personaId)?.activities.push(entry);
+  for (const entry of mailboxItems.entries) byPersona.get(entry.personaId)?.mailboxItems.push(entry);
+  return byPersona;
 }
 
 export async function createPersona(value: Persona): Promise<Persona> {
@@ -2095,6 +2045,9 @@ export interface PersonaBundle {
   lease: PersonaLeaseInspection | null;
 }
 
+/** Who a Persona is and what it can do. */
+export type PersonaSetup = Pick<PersonaBundle, 'persona' | 'roleVersion' | 'behaviorBindings' | 'behaviorRevisions'>;
+
 export type PersonaLeaseInspection = Omit<PersonaLease, 'id' | 'holderId'>;
 
 function inspectPersonaLease(lease: PersonaLease | null): PersonaLeaseInspection | null {
@@ -2103,7 +2056,7 @@ function inspectPersonaLease(lease: PersonaLease | null): PersonaLeaseInspection
   return inspection;
 }
 
-export async function listPersonaBundle(personaId: string): Promise<PersonaBundle | null> {
+export async function getPersonaSetup(personaId: string): Promise<PersonaSetup | null> {
   assertSafeCollectionId(personaId);
   const persona = await getPersona(personaId);
   if (!persona) return null;
@@ -2112,22 +2065,10 @@ export async function listPersonaBundle(personaId: string): Promise<PersonaBundl
     roleVersion,
     behaviorBindings,
     behaviorRevisions,
-    appGrants,
-    memoryItems,
-    workItems,
-    activities,
-    mailboxItems,
-    lease,
   ] = await Promise.all([
     getRoleVersion(persona.roleVersionId),
     listBehaviorBindings(personaId),
     listBehaviorRevisions(personaId),
-    listPersonaAppGrants(personaId),
-    listMemoryItems(personaId),
-    listPersonaWorkItems(personaId),
-    listPersonaActivities(personaId),
-    listPersonaMailboxItems(personaId),
-    getPersonaLease(personaId),
   ]);
 
   if (!roleVersion) {
@@ -2157,6 +2098,22 @@ export async function listPersonaBundle(personaId: string): Promise<PersonaBundl
       || right.revision - left.revision
       || left.id.localeCompare(right.id)
     )),
+  };
+}
+
+export async function listPersonaBundle(personaId: string): Promise<PersonaBundle | null> {
+  const setup = await getPersonaSetup(personaId);
+  if (!setup) return null;
+  const [appGrants, memoryItems, workItems, activities, mailboxItems, lease] = await Promise.all([
+    listPersonaAppGrants(personaId),
+    listMemoryItems(personaId),
+    listPersonaWorkItems(personaId),
+    listPersonaActivities(personaId),
+    listPersonaMailboxItems(personaId),
+    getPersonaLease(personaId),
+  ]);
+  return {
+    ...setup,
     appGrants: appGrants.sort((left, right) => (
       left.mcpServerName.localeCompare(right.mcpServerName) || left.id.localeCompare(right.id)
     )),

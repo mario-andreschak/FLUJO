@@ -20,10 +20,11 @@ import { refreshSpotlightServers } from '@/backend/services/spotlight';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
+import { lookWhenSaved } from '@/utils/storage/lookWhenSaved';
 import { adoptSavedModelForDefaultAgent, ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import {
   inspectAndReconcilePersonaRuntime,
-  listPersonas,
+  listPersonasToReconcile,
   pruneWorkspacePersonaLeaseHistories,
   reconcilePersonaRoleBehaviors,
   runPersonaRuntimeRetentionSweep,
@@ -47,6 +48,7 @@ import {
   DEFAULT_WORKSPACE,
   ensureWorkspaceDirs,
   getCurrentWorkspace,
+  listKnownWorkspaceNames,
   listWorkspaces,
   runWithWorkspace,
 } from '@/utils/workspace';
@@ -315,27 +317,27 @@ function armRetentionSweep(): void {
       .catch(error => log.warn('Old Antigravity run folders are removed the next time Antigravity is used:', error));
     // A Persona recovery that was killed leaves its unfinished copy behind.
     const sweepRecoveries = () => import('@/backend/services/enduringAgents/personaRecoveryRestore')
-      .then(({ removeAbandonedPersonaRecoveries }) => removeAbandonedPersonaRecoveries())
+      .then(({ removeAbandonedPersonaRecoveries }) => lookWhenSaved('Persona recovery', removeAbandonedPersonaRecoveries))
       .catch(error => log.warn('Unfinished Persona recoveries are removed on the next hourly sweep:', error));
     void sweepRecoveries();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
       // Usage records make room only when removing leftovers was not enough.
       void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
-        .then(() => sweepEveryWorkspace('finished day of usage numbers', () => packStatistics()));
-      void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
-      void sweepEveryWorkspace('abandoned upload', () => sweepAbandonedUploads());
+        .then(() => sweepWhereSaved('finished day of usage numbers', () => packStatistics()));
+      void sweepWhereSaved('unsaved-run tool result', () => sweepUnsavedRunStores());
+      void sweepWhereSaved('abandoned upload', () => sweepAbandonedUploads());
     });
     log.info('Armed hourly upkeep of stored files');
   }
   if (!global.__flujo_subflow_task_retention_cron) {
     global.__flujo_subflow_task_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
-      void sweepEveryWorkspace('detached subflow task', () => packFinishedTasks());
+      void sweepWhereSaved('detached subflow task', () => packFinishedTasks());
     });
   }
   if (!global.__flujo_model_turn_packing_cron) {
     global.__flujo_model_turn_packing_cron = new Cron('23 * * * *', { unref: true, protect: true },
-      () => sweepEveryWorkspace('archived request', () => packModelTurns()));
+      () => sweepWhereSaved('archived request', () => packModelTurns()));
   }
   // Remote MCP task records (#404) are workspace-owned too. One the server no longer keeps is marked as expired.
   if (!global.__flujo_mcp_remote_task_retention_cron) {
@@ -348,7 +350,7 @@ function armRetentionSweep(): void {
   // workspaces that have stopped capturing but still retain snapshots.
   if (!global.__flujo_snapshot_cleanup_cron) {
     global.__flujo_snapshot_cleanup_cron = new Cron('0 * * * *', { unref: true }, () => {
-      void sweepEveryWorkspace('snapshot storage', () => snapshotStore.cleanup());
+      void sweepWhereSaved('snapshot storage', () => snapshotStore.cleanup());
     });
     log.info('Armed snapshot storage cleanup sweep (hourly)');
   }
@@ -369,7 +371,7 @@ function armRetentionSweep(): void {
       '31 * * * *',
       { unref: true },
       () => {
-        void sweepEveryWorkspace(
+        void sweepWhereSaved(
           'Persona lease-history pruning',
           () => pruneWorkspacePersonaLeaseHistories(),
         );
@@ -385,7 +387,7 @@ function armRetentionSweep(): void {
       '47 * * * *',
       { unref: true },
       () => {
-        void sweepEveryWorkspace(
+        void sweepWhereSaved(
           'Persona runtime retention',
           () => runPersonaRuntimeRetentionSweep(),
         );
@@ -405,7 +407,7 @@ function armRetentionSweep(): void {
 async function sweepEveryWorkspace(label: string, sweep: () => Promise<unknown>): Promise<void> {
   let workspaces: string[];
   try {
-    workspaces = (await listWorkspaces()).map(w => w.name);
+    workspaces = await listKnownWorkspaceNames();
   } catch (error) {
     log.warn(`Could not enumerate workspaces for the ${label} retention sweep:`, error);
     workspaces = [DEFAULT_WORKSPACE];
@@ -417,6 +419,11 @@ async function sweepEveryWorkspace(label: string, sweep: () => Promise<unknown>)
       log.warn(`${label} retention sweep failed for workspace ${workspace}:`, error);
     }
   }
+}
+
+/** The same for a job that has nothing to do where nothing was saved since it ran last. */
+function sweepWhereSaved(label: string, sweep: () => Promise<unknown>): Promise<void> {
+  return sweepEveryWorkspace(label, () => lookWhenSaved(label, sweep));
 }
 
 /**
@@ -630,7 +637,7 @@ function startSecretDependentServices(): Promise<void> {
       // through the runtime observation returned by GET /v1/personas/:id.
       try {
         await reconcilePersonaRoleBehaviors();
-        const personas = await listPersonas();
+        const personas = await listPersonasToReconcile();
         await Promise.all(personas.map((persona) =>
           inspectAndReconcilePersonaRuntime(persona.id).catch(error => {
             log.warn(`Persona runtime reconciliation failed for ${persona.id}:`, error);

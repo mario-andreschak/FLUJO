@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { installChangeStream } from '../../helpers/changeStream';
 import type { EventStreamHandlers } from '@/frontend/services/chat';
 import type { ExecutionStreamControl } from '@/shared/types/execution/streamControl';
 import { TextDecoder } from 'node:util';
@@ -59,7 +60,6 @@ jest.mock('@/frontend/services/chat', () => {
       getConversation: (...args: unknown[]) => mockGetConversation(...args),
       getModelTurns: jest.fn(async () => ({ turns: [] })),
       getModelTurnInspection: jest.fn(),
-      subscribeToSidebarEvents: jest.fn(() => ({ close: jest.fn() })),
       subscribeToEvents: (...args: unknown[]) => mockSubscribeToEvents(...args),
       updateConversationFlow: jest.fn(),
       updateConversationApproval: jest.fn(),
@@ -159,6 +159,7 @@ jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
 }));
 
 import Chat from '@/frontend/components/Chat';
+import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 
 const CONVERSATION_ID = 'conversation-current';
 const question = { id: 'message-user', role: 'user', content: 'Set up the subscriptions', timestamp: 1 };
@@ -219,12 +220,29 @@ describe('a run whose end this page never heard about', () => {
   afterEach(() => { jest.useRealTimers(); });
 
   it('stops showing the run once the server says it finished and the stream stays quiet', async () => {
+    const changes = installChangeStream();
     const view = await joinRunningChat();
     try {
       serverReports(finished);
+      changes.changed('chats');
       await waitSeconds(45);
 
       expect(chatStatus()).toBe('completed');
+    } finally { view.unmount(); }
+  });
+
+  it('shows the chats at once after the password, without the old error', async () => {
+    installChangeStream();
+    mockListConversations.mockRejectedValue(new Error('locked'));
+    const view = render(<Chat />);
+    try {
+      await waitSeconds(120);
+      expect(screen.getByText('Could not load conversation history.')).toBeInTheDocument();
+
+      serverReports(finished);
+      act(() => { window.dispatchEvent(new CustomEvent(ENCRYPTION_UNLOCKED_EVENT)); });
+      await waitSeconds(1);
+      expect(screen.queryByText('Could not load conversation history.')).toBeNull();
     } finally { view.unmount(); }
   });
 
@@ -284,12 +302,14 @@ describe('a run whose end this page never heard about', () => {
   });
 
   it('shows the name the AI gave the chat meanwhile, and leaving the open name field unchanged does not undo it', async () => {
+    const changes = installChangeStream();
     serverReports(finished);
     const view = render(<Chat />);
     try {
       fireEvent.click(await screen.findByRole('button', { name: 'Rename conversation' }));
       mockListConversations.mockResolvedValue([{ ...finished, title: 'Pull request texts' }]);
-      await waitSeconds(35);
+      changes.changed('chats');
+      await waitSeconds(5);
       fireEvent.blur(screen.getByRole('textbox', { name: 'Conversation title' }));
 
       expect(screen.getByText('Pull request texts')).toBeInTheDocument();
@@ -390,11 +410,13 @@ describe('a chat whose run ended while it waited for the person', () => {
 
   it('shows what became of the chat when somebody answered elsewhere and its run is over already', async () => {
     jest.useFakeTimers();
+    const changes = installChangeStream();
     serverReports({ ...running, status: 'awaiting_tool_approval', pendingToolCalls: [{ id: 'write-1' }] } as never);
     const view = render(<Chat />);
     try {
       expect(await screen.findByRole('button', { name: 'Approve write-1' })).toBeInTheDocument();
       serverReports(finished);
+      changes.changed('chats');
       await waitSeconds(40);
       expect(screen.getByText(answer.content)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();

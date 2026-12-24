@@ -3,7 +3,7 @@ import type { FleetKeptKind } from '@/shared/types/fleet';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { isLocked } from '@/utils/encryption/lockGate';
-import { onSaved } from '@/utils/storage/saveNotices';
+import { onStoredChange } from '@/utils/storage/storedChanges';
 import { listWorkspaces, runWithWorkspace } from '@/utils/workspace';
 import { onFleetActivity } from './activity';
 import { linkForCopy } from './copy';
@@ -214,7 +214,7 @@ export function startKeepingInStep(): void {
   if (state.unsubscribe.length > 0) return;
   state.outside = AsyncLocalStorage.snapshot();
   state.unsubscribe = [
-    onSaved((name, workspace) => quietly(somethingSaved(name, workspace))),
+    onStoredChange(({ collection, workspace }) => quietly(somethingSaved(collection, workspace))),
     subscribeFleetEvents(event => {
       if (!event.machineId) return;
       if (event.kind === 'machine.unlinked') quietly(forgetKept(event.machineId));
