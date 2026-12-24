@@ -15,7 +15,6 @@ import {
   type SnapshotCopy,
 } from './snapshotArchive';
 import {
-  withWorkspaceRecoveryCapture,
   workspaceMutationStatus,
 } from './workspaceMutationGate';
 import { WORKSPACE_LAYOUT_VERSION } from './layoutVersion';
@@ -23,8 +22,7 @@ import { getWorkerCompatibility, type WorkerCompatibility } from './workerCompat
 import { openSnapshotDownload } from './snapshotStreaming';
 import type { EnvelopeVersion } from './snapshotTransfer';
 import { waitingLine } from '@/utils/waitingLine';
-import { sleep } from '@/backend/utils/sleep';
-import { abortable } from '@/utils/abortable';
+import { whileWritersWait } from './whileWritersWait';
 import { fileErrorCode } from '@/utils/transientFileRetry';
 import { testSetting } from '@/shared/testSetting';
 
@@ -33,7 +31,6 @@ const MAX_SESSION_TTL_MS = 60 * 60 * 1000;
 /** How long new writes wait for running ones to end before they go ahead and the snapshot tries again. */
 const DEFAULT_DRAIN_MS = 30_000;
 const MAX_DRAIN_MS = 60_000;
-const DRAIN_PAUSE_MS = 5_000;
 const SESSION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -243,19 +240,6 @@ function requireSession(workspace: string, sessionId: string): SnapshotSessionRe
   return session;
 }
 
-/** Writers that do not come to an end are let go in between, so nobody waits for the snapshot and it still gets its moment. */
-async function whileWritersWait<T>(session: SnapshotSessionRecord, task: (generation: number) => Promise<T>): Promise<T> {
-  const { signal } = session.controller;
-  for (;;) {
-    try {
-      return await withWorkspaceRecoveryCapture(task, { workspace: session.workspace, timeoutMs: drainMs(), signal });
-    } catch (error) {
-      if (!(error instanceof Error) || !['WorkspaceSnapshotBusyError', 'WorkspaceSnapshotTimeoutError'].includes(error.name)) throw error;
-      await abortable(sleep(DRAIN_PAUSE_MS), signal);
-    }
-  }
-}
-
 async function prepareSession(session: SnapshotSessionRecord): Promise<void> {
   let captured: Awaited<ReturnType<typeof captureWorkspaceSnapshot>> | undefined;
   let ahead: SnapshotCopy | undefined;
@@ -266,13 +250,13 @@ async function prepareSession(session: SnapshotSessionRecord): Promise<void> {
       session.bytesStaged = copied;
       session.bytesTotal = total;
     } });
-    captured = await whileWritersWait(session, async generation => {
+    captured = await whileWritersWait(async generation => {
       session.generation = generation;
       signal.throwIfAborted();
       captured = await captureWorkspaceSnapshot(session.workspace, generation,
         { signal, flowIds: session.flowIds, recipientKey: session.recipientKey, envelopeVersion: session.envelopeVersion, ahead });
       return captured;
-    });
+    }, { workspace: session.workspace, timeoutMs: drainMs(), signal });
     signal.throwIfAborted();
     session.bytesStaged = captured.bytes;
     session.filesStaged = captured.files;

@@ -1,19 +1,18 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { discardUpload, UploadDiskFullError, uploadInParts } from '@/frontend/utils/uploadInParts';
-import { getSelectedWorkspace, withWorkspaceUrl, workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
-import type { BackupJob } from '@/shared/types/backup';
+import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl, workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
+import { isAtWork, isOfAgents, type BackupJob } from '@/shared/types/backup';
 
 const LOOK_EVERY_MS = 1_000;
 const TRY_AGAIN_AFTER_MS = 5_000;
-const AT_WORK: ReadonlySet<BackupJob['state']> = new Set(['waiting', 'running', 'disk-full']);
-
-export const isAtWork = ({ state }: BackupJob) => AT_WORK.has(state);
 
 /** A backup file on its way from this browser to FLUJO. It goes on while the person looks at another page. */
 export interface SendingFile {
   file: File;
   selections: string[];
+  /** The new workspace for agents that come back. */
+  destination?: string;
   workspace: string;
   sent: number;
   problem?: 'disk-full' | 'failed';
@@ -49,26 +48,34 @@ function uploadIdOf(file: File): { id: string; forget: () => void } {
   }
 }
 
+/** FLUJO did not start the backup or restore. */
+export class BackupNotStarted extends Error {
+  constructor(readonly status: number) {
+    super(`HTTP ${status}`);
+    this.name = 'BackupNotStarted';
+  }
+}
+
 async function start(workspace: string, body: object): Promise<BackupJob> {
   const response = await fetch(withWorkspaceUrl('/api/backups', workspace), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   if (response.status === 507) throw new UploadDiskFullError(0);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) throw new BackupNotStarted(response.status);
   return (await response.json() as { backup: BackupJob }).backup;
 }
 
-export async function restoreFile(file: File, selections: string[]): Promise<void> {
+export async function restoreFile(file: File, selections: string[], destination?: string): Promise<void> {
   if (sending && !sending.problem) return;
   const workspace = getSelectedWorkspace();
   const stopped = new AbortController();
   const { id, forget } = uploadIdOf(file);
-  let current: SendingFile = { file, selections, workspace, sent: 0, stop: () => { stopped.abort(); discardUpload(id); forget(); show(null); } };
+  let current: SendingFile = { file, selections, destination, workspace, sent: 0, stop: () => { stopped.abort(); discardUpload(id); forget(); show(null); } };
   const change = (next: Partial<SendingFile>) => { if (!stopped.signal.aborted) show(current = { ...current, ...next }); };
   change({});
   try {
     await uploadInParts(file, `&workspace=${encodeURIComponent(workspace)}`, { id, signal: stopped.signal, onProgress: sent => change({ sent }) });
-    await start(workspace, { selections, from: { uploadId: id, fileName: file.name } });
+    await start(workspace, { selections, destination, from: { uploadId: id, fileName: file.name } });
     forget();
     show(null);
   } catch (error) {
@@ -85,13 +92,14 @@ export function saveBackup({ id }: BackupJob): void {
   link.remove();
 }
 
-/** The backups and restores of this workspace. A backup made here is saved as a file as soon as it is ready. */
-export function useBackups() {
+/** The backups and restores of this workspace, either those of the agents with memory or all others. A backup made here is saved as a file as soon as it is ready. */
+export function useBackups(ofAgents = false) {
   const [backups, setBackups] = useState<BackupJob[]>([]);
   const [asked, setAsked] = useState(0);
   const toSave = useRef(new Set<string>());
   const file = useSyncExternalStore(subscribe, () => sending, () => null);
   const isSending = file !== null;
+  const workspace = useSyncExternalStore(onWorkspaceChanged, getSelectedWorkspace, getSelectedWorkspace);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,7 +109,7 @@ export function useBackups() {
       const next = response?.ok ? (await response.json() as { backups: BackupJob[] }).backups : undefined;
       if (cancelled) return;
       if (next) {
-        setBackups(next);
+        setBackups(next.filter(backup => isOfAgents(backup) === ofAgents));
         for (const backup of next.filter(({ id, state }) => state === 'finished' && toSave.current.delete(id))) saveBackup(backup);
       }
       if (next?.some(isAtWork)) timer = setTimeout(look, LOOK_EVERY_MS);
@@ -109,21 +117,23 @@ export function useBackups() {
     };
     void look();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [asked, isSending]);
+  }, [asked, isSending, ofAgents, workspace]);
 
   const look = useCallback(() => setAsked(count => count + 1), []);
   const create = useCallback(async (selections: string[]) => {
     toSave.current.add((await start(getSelectedWorkspace(), { selections })).id);
     look();
   }, [look]);
-  const restoreKept = useCallback(async ({ id }: BackupJob, selections: string[]) => {
-    await start(getSelectedWorkspace(), { selections, from: { backupId: id } });
+  const restoreKept = useCallback(async ({ id }: BackupJob, selections: string[], destination?: string) => {
+    await start(getSelectedWorkspace(), { selections, destination, from: { backupId: id } });
     look();
   }, [look]);
-  const ask = useCallback(async (method: 'POST' | 'DELETE', { id }: BackupJob) => {
-    await fetch(`/api/backups/${id}`, { method }).catch(() => undefined);
+  const ask = useCallback(async (method: 'POST' | 'DELETE', { id }: BackupJob, body?: { previewToken?: string; destination?: string }) => {
+    const sent = body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    await fetch(`/api/backups/${id}`, { method, ...sent }).catch(() => undefined);
     look();
   }, [look]);
 
-  return { backups, file: file?.workspace === getSelectedWorkspace() ? file : null, create, restoreKept, ask };
+  const isShown = file?.workspace === workspace && isOfAgents(file) === ofAgents;
+  return { backups, isSending: isSending && !file.problem, file: isShown ? file : null, create, restoreKept, ask };
 }

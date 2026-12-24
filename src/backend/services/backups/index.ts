@@ -4,23 +4,30 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout as pause } from 'node:timers/promises';
 import { v5 as uuidv5 } from 'uuid';
-import { openZipInput, openZipOutput } from '@/backend/utils/zip/zipFile';
-import type { ZipMember } from '@/backend/utils/zip/zipFormat';
-import { ZipWriter } from '@/backend/utils/zip/zipWriter';
+import { ZodError } from 'zod';
+import { openZipInput } from '@/backend/utils/zip/zipFile';
+import { ZipFormatError } from '@/backend/utils/zip/zipReader';
 import { currentAccountPrincipal, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
+import {
+  PersonaRecoveryBusyError, PersonaRecoveryDestinationError, PersonaRecoveryError, PersonaRecoveryNewerError,
+} from '@/backend/services/enduringAgents/personaRecoveryError';
+import { previewPersonaRecoveryRestore } from '@/backend/services/enduringAgents/personaRecoveryPlan';
+import { restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
 import { diskSpace } from '@/backend/services/storageCare/diskSpace';
 import { isUploadId, uploadPath } from '@/backend/services/uploads';
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
-import type { BackupJob } from '@/shared/types/backup';
+import { AGENTS_SELECTION, isAtWork, isOfAgents, type BackupJob } from '@/shared/types/backup';
 import { isLocked } from '@/utils/encryption/lockGate';
 import { copyChangingFile } from '@/utils/copyChangingFile';
 import { createLogger } from '@/utils/logger';
 import { fileErrorCode, isNotThere } from '@/utils/transientFileRetry';
 import { waitingLine } from '@/utils/waitingLine';
-import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { getWorkspaceDataDir, workspaceCacheKey, workspaceExists } from '@/utils/workspace';
 import { BackupFileError, isDiskFull } from './layout';
 import { readBackup, type RestoredEntry } from './readBackup';
+import { asLines, openResumableZip, readJournal, readText } from './resumableZip';
 import { writeBackup } from './writeBackup';
 
 /**
@@ -31,13 +38,15 @@ import { writeBackup } from './writeBackup';
  */
 const log = createLogger('backend/services/backups');
 const SAVE_EVERY_MS = 1_000;
-const LOOK_FOR_ROOM_MS = 5_000;
+const LOOK_AGAIN_MS = 5_000;
 
 export type BackupSource = { uploadId: string; fileName: string } | { backupId: string };
 interface StoredJob extends BackupJob {
   source?: BackupSource;
   /** The person who asked for it. It may do what this person may do, also after a restart. */
   startedBy?: string;
+  /** The preview the person agreed to. */
+  confirmed?: string;
 }
 interface Work { job: StoredJob; stop: AbortController; ended: Promise<void> }
 
@@ -57,10 +66,6 @@ function filesOf(id: string) {
 const save = (job: StoredJob) =>
   atomicWriteWithoutLinks(getWorkspaceDataDir(), filesOf(job.id).job, Buffer.from(JSON.stringify(job, null, 2)));
 
-async function readText(file: string): Promise<string | undefined> {
-  return fs.readFile(file, 'utf8').catch(error => { if (isNotThere(error)) return undefined; throw error; });
-}
-
 async function load(id: string): Promise<StoredJob | undefined> {
   if (!isBackupId(id)) return undefined;
   const working = atWork.get(workKey(id))?.job;
@@ -68,17 +73,6 @@ async function load(id: string): Promise<StoredJob | undefined> {
   const text = await readText(filesOf(id).job);
   return text === undefined ? undefined : JSON.parse(text) as StoredJob;
 }
-
-/** A line that a power cut broke off is not there. */
-async function readJournal<T>(file: string): Promise<T[]> {
-  const entries: T[] = [];
-  for (const text of (await readText(file) ?? '').split('\n').slice(0, -1)) {
-    try { entries.push(JSON.parse(text) as T); } catch { break; }
-  }
-  return entries;
-}
-
-const asLines = (entries: readonly unknown[]) => entries.map(entry => `${JSON.stringify(entry)}\n`).join('');
 
 /** Tells the disk is full before it is, when what is left to do cannot fit. */
 async function requireRoom(job: BackupJob): Promise<void> {
@@ -93,31 +87,40 @@ function noteProgress(job: StoredJob) {
   return (bytesDone: number, bytesTotal: number) => { Object.assign(job, { bytesDone, bytesTotal }); };
 }
 
+/** Saves how far a job is, once a second. `keep` first makes sure that what is done stays done. */
+function savesProgress(job: StoredJob) {
+  let saved = 0;
+  return async (keep: () => Promise<void>) => {
+    if (Date.now() - saved < SAVE_EVERY_MS) return;
+    await requireRoom(job);
+    await keep();
+    await save(job);
+    saved = Date.now();
+  };
+}
+
 async function makeBackup(job: StoredJob, signal: AbortSignal): Promise<void> {
   const { archive, journal } = filesOf(job.id);
-  const size = await fs.stat(archive).then(stats => stats.size, () => 0);
-  const members = (await readJournal<ZipMember>(journal)).filter(({ end }) => end <= size);
-  await fs.writeFile(journal, asLines(members), { mode: 0o600 });
-  const output = await openZipOutput(archive, members.at(-1)?.end ?? 0);
+  const progress = savesProgress(job);
+  job.backup = undefined;
+  if (isOfAgents(job)) {
+    const { manifest, leftOut, size } = await capturePersonaRecovery(archive, { journal, signal, onProgress: noteProgress(job), onFile: progress });
+    const selectionResults = { [AGENTS_SELECTION]: manifest.counts.personas > 0 ? 'completed' as const : 'empty' as const };
+    Object.assign(job, { state: 'finished', size, leftOut, backup: { status: leftOut.length > 0 ? 'partial' : 'complete', selectionResults } });
+    return save(job);
+  }
+  const target = await openResumableZip(archive, journal);
   try {
-    const zip = new ZipWriter(output, members);
-    let saved = 0;
-    job.backup = undefined;
     const { leftOut, ...result } = await writeBackup({
-      zip, selections: job.selections, leftOut: job.leftOut, signal, onProgress: noteProgress(job),
-      onEntry: async leftOutSoFar => {
-        if (Date.now() - saved < SAVE_EVERY_MS) return;
-        await requireRoom(job);
-        await output.save();
-        await fs.appendFile(journal, asLines(zip.takeFinished()));
+      zip: target.zip, selections: job.selections, leftOut: job.leftOut, signal, onProgress: noteProgress(job),
+      onEntry: leftOutSoFar => progress(async () => {
+        await target.keep();
         job.leftOut = [...leftOutSoFar];
-        await save(job);
-        saved = Date.now();
-      },
+      }),
     });
-    await output.save();
-    Object.assign(job, { state: 'finished', size: output.position, leftOut, backup: result });
-  } finally { await output.close(); }
+    await target.save();
+    Object.assign(job, { state: 'finished', size: target.size, leftOut, backup: result });
+  } finally { await target.close(); }
   await save(job);
   await fs.rm(journal, { force: true });
 }
@@ -138,24 +141,37 @@ async function fetchArchive({ id, source }: StoredJob): Promise<string> {
   return archive;
 }
 
+async function restoreAgents(job: StoredJob, archive: string, signal: AbortSignal): Promise<void> {
+  const { destination } = job.agents!;
+  const options = { signal, onProgress: noteProgress(job) };
+  if (!job.confirmed) {
+    if (await workspaceExists(destination)) throw new PersonaRecoveryDestinationError('This workspace is there already.');
+    job.agents = { destination, preview: await previewPersonaRecoveryRestore(archive, destination, options) };
+    job.state = 'review';
+    return save(job);
+  }
+  await restorePersonaRecovery(archive, destination, job.confirmed, { ...options, giveArchive: true });
+  await fs.rm(archive, { force: true, maxRetries: 5, retryDelay: 200 });
+  Object.assign(job, { state: 'finished', size: undefined, restore: { success: true, status: 'complete' } });
+  await save(job);
+}
+
 async function restore(job: StoredJob, signal: AbortSignal): Promise<void> {
   const { folder, journal } = filesOf(job.id);
   const archive = await fetchArchive(job);
   job.size = (await fs.stat(archive)).size;
+  if (isOfAgents(job)) return restoreAgents(job, archive, signal);
   const before = await readJournal<RestoredEntry>(journal);
   await fs.writeFile(journal, asLines(before), { mode: 0o600 });
   const input = await openZipInput(archive);
   try {
-    let saved = 0;
+    const progress = savesProgress(job);
     const { leftOut = [], ...result } = await readBackup({
       input, selections: job.selections, unpackTo: path.join(folder, 'unpacked.dat'), before, signal, onProgress: noteProgress(job),
       newId: conversationId => uuidv5(conversationId, job.id),
       onEntry: async entry => {
         if (entry) await fs.appendFile(journal, asLines([entry]));
-        if (Date.now() - saved < SAVE_EVERY_MS) return;
-        await requireRoom(job);
-        await save(job);
-        saved = Date.now();
+        await progress(async () => undefined);
       },
     });
     Object.assign(job, { state: 'finished', leftOut, restore: result });
@@ -165,6 +181,14 @@ async function restore(job: StoredJob, signal: AbortSignal): Promise<void> {
     job.size = undefined;
   }
   await save(job);
+}
+
+function reasonOf(error: unknown, { kind }: StoredJob): BackupJob['error'] {
+  if (error instanceof BackupFileError) return error.reason;
+  if (error instanceof PersonaRecoveryNewerError) return 'newer';
+  if (error instanceof PersonaRecoveryDestinationError) return 'destination';
+  const isAboutTheFile = error instanceof PersonaRecoveryError || error instanceof ZodError || error instanceof ZipFormatError;
+  return kind === 'restore' && isAboutTheFile ? 'invalid' : 'failed';
 }
 
 async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
@@ -177,16 +201,22 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
       }, { signal });
     } catch (error) {
       if (signal.aborted) return;
+      if (error instanceof PersonaRecoveryBusyError) {
+        job.state = 'agents-at-work';
+        await save(job);
+        await pause(LOOK_AGAIN_MS, undefined, { signal });
+        continue;
+      }
       if (!isDiskFull(error)) {
         log.error('A backup or restore ended with an error', { id: job.id, kind: job.kind, error });
-        Object.assign(job, { state: 'failed', error: error instanceof BackupFileError ? error.reason : 'failed' });
+        Object.assign(job, { state: 'failed', error: reasonOf(error, job) });
         if (job.error === 'invalid') await fs.rm(filesOf(job.id).archive, { force: true });
         return save(job);
       }
       job.state = 'disk-full';
       do {
         job.missingBytes = await missingRoom(job);
-        await pause(LOOK_FOR_ROOM_MS, undefined, { signal });
+        await pause(LOOK_AGAIN_MS, undefined, { signal });
       } while (await missingRoom(job) > 0);
     }
   }
@@ -202,30 +232,38 @@ function start(job: StoredJob): void {
   atWork.set(key, { job, stop, ended });
 }
 
-async function shown({ source: _source, startedBy: _startedBy, ...job }: StoredJob): Promise<BackupJob> {
+async function shown({ source: _source, startedBy: _startedBy, confirmed: _confirmed, ...job }: StoredJob): Promise<BackupJob> {
   const hasFile = job.kind === 'backup' && job.state === 'finished' && await mayStartHostProgram();
   return hasFile ? { ...job, path: filesOf(job.id).archive } : job;
 }
 
-export async function startBackup(selections: string[], source?: BackupSource): Promise<BackupJob> {
+/** `destination` is the new workspace for agents that come back. */
+export async function startBackup(selections: string[], source?: BackupSource, destination = ''): Promise<BackupJob> {
   const now = new Date();
   const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', '-').replace(':', '');
   const job: StoredJob = {
     id: randomUUID(), kind: source ? 'restore' : 'backup', state: 'waiting', createdAt: now.getTime(), selections,
-    fileName: source && 'uploadId' in source ? source.fileName : source ? (await load(source.backupId))?.fileName ?? '' : `flujo-backup-${stamp}.zip`,
+    fileName: source && 'uploadId' in source ? source.fileName : source ? (await load(source.backupId))?.fileName ?? '' : `flujo-${isOfAgents({ selections }) ? 'agents-' : ''}backup-${stamp}.zip`,
     bytesDone: 0, bytesTotal: 0, leftOut: [], source, startedBy: currentAccountPrincipal()?.userId,
+    agents: source && isOfAgents({ selections }) ? { destination } : undefined,
   };
   await save(job);
   start(job);
   return shown(job);
 }
 
-/** Tries what did not work once more. What came back already stays as it is now. */
-export async function retryBackup(id: string): Promise<BackupJob | undefined> {
+/**
+ * Tries what did not work once more. What came back already stays as it is now. For agents that come back,
+ * `confirmed` is the preview a person agrees to, and `destination` another name for their workspace.
+ */
+export async function retryBackup(id: string, { confirmed, destination }: { confirmed?: string; destination?: string } = {}): Promise<BackupJob | undefined> {
   const job = await load(id);
   if (!job) return undefined;
-  if (!atWork.has(workKey(id)) && (job.state === 'failed' || job.kind === 'restore')) {
-    Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId });
+  const mayStart = job.state === 'review' ? confirmed === job.agents?.preview?.previewToken : job.state === 'failed' || job.kind === 'restore';
+  if (!isAtWork(job) && mayStart) {
+    await atWork.get(workKey(id))?.ended;
+    Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed });
+    if (destination && job.agents) job.agents = { destination };
     start(job);
   }
   return shown(job);
@@ -257,6 +295,11 @@ export async function deleteBackup(id: string): Promise<void> {
   await fs.rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
+export async function isBackupOfAgents(id: string): Promise<boolean> {
+  const job = await load(id);
+  return job !== undefined && isOfAgents(job);
+}
+
 export async function openBackupFile(id: string) {
   const job = await load(id);
   if (job?.kind !== 'backup' || job.state !== 'finished') return undefined;
@@ -272,7 +315,7 @@ export async function openBackupFile(id: string) {
 /** Backups and restores that FLUJO was at when it stopped go on. */
 export async function resumeInterruptedBackups(): Promise<{ resumed: number }> {
   if (await isLocked()) return { resumed: 0 };
-  const interrupted = (await loadAll()).filter(({ id, state }) => ['waiting', 'running', 'disk-full'].includes(state) && !atWork.has(workKey(id)));
+  const interrupted = (await loadAll()).filter(job => isAtWork(job) && !atWork.has(workKey(job.id)));
   interrupted.forEach(start);
   return { resumed: interrupted.length };
 }

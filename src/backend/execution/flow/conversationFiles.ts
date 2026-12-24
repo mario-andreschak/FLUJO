@@ -109,6 +109,11 @@ export const conversationSearchFiles = () => ({
 });
 export const portableConversationStateFiles = () => path.posix.join('db', COLLECTION);
 
+export function portableConversationMessageFiles(conversationId: string): string {
+  assertSafeCollectionId(conversationId);
+  return path.posix.join('db', MESSAGE_FOLDER, conversationId);
+}
+
 export function portableConversationStateFile(conversationId: string): string {
   assertSafeCollectionId(conversationId);
   return path.posix.join(portableConversationStateFiles(), `${conversationId}.json`);

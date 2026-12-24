@@ -128,6 +128,8 @@ export class ZipWriter {
 
   get size(): number { return this.members.size; }
   has(name: string): boolean { return this.members.has(name); }
+  member(name: string): ZipMember | undefined { return this.members.get(name); }
+  names(): string[] { return [...this.members.keys()]; }
 
   /** The entries finished since the last call. */
   takeFinished(): ZipMember[] {

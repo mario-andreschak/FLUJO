@@ -58,7 +58,7 @@ const optionNames = Object.fromEntries(backupOptions.map(({ key, labelKey }) => 
 
 export default function BackupSettings() {
   const { t } = useI18n();
-  const { backups, file, create, restoreKept, ask } = useBackups();
+  const { backups, file, isSending, create, restoreKept, ask } = useBackups();
   const jobsRef = useRef<HTMLHeadingElement>(null);
   const restoreRef = useRef<HTMLHeadingElement>(null);
   const restoreButtonRef = useRef<HTMLButtonElement>(null);
@@ -408,7 +408,7 @@ export default function BackupSettings() {
           ref={restoreButtonRef}
           onClick={handleRestore}
           sx={{ minHeight: 44 }}
-          disabled={isLoading || !source || (file !== null && !file.problem) || Object.values(restoreSelections).every(v => !v)}
+          disabled={isLoading || !source || isSending || Object.values(restoreSelections).every(v => !v)}
           startIcon={isLoading ? <CircularProgress size={20} /> : null}
         >
           {isLoading ? t('settings.backup.restoring') : t('settings.backup.restore')}

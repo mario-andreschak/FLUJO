@@ -13,32 +13,33 @@ export function* chatFileLines(chat: Record<string, unknown>, messages: Iterable
   yield Buffer.from(`\n${CLOSING}`);
 }
 
-async function* linesOf(chunks: AsyncIterable<Buffer>): AsyncGenerator<string> {
+export async function* linesOf(chunks: AsyncIterable<Buffer>): AsyncGenerator<Buffer> {
   let begun: Buffer[] = [];
   for await (const chunk of chunks) {
     let from = 0;
     for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, from)) {
-      yield Buffer.concat([...begun, chunk.subarray(from, end)]).toString('utf8');
+      yield Buffer.concat([...begun, chunk.subarray(from, end)]);
       begun = [];
       from = end + 1;
     }
     if (from < chunk.length) begun.push(chunk.subarray(from));
   }
-  if (begun.length) yield Buffer.concat(begun).toString('utf8');
+  if (begun.length) yield Buffer.concat(begun);
 }
 
 /** Reads such a file, and any other JSON as a whole. `change` may correct each line before it is read. */
 export async function readChatFile(chunks: AsyncIterable<Buffer>, change = (line: string) => line): Promise<unknown> {
   const lines = linesOf(chunks);
-  const first = (await lines.next()).value as string | undefined ?? '';
+  const first = String((await lines.next()).value ?? '');
   if (!first.endsWith(OPENING)) {
     const rest = [first];
-    for await (const line of lines) rest.push(line);
+    for await (const line of lines) rest.push(line.toString());
     return JSON.parse(change(rest.join('\n')));
   }
   const chat = JSON.parse(change(`${first.slice(0, -OPENING.length)}}`)) as Record<string, unknown>;
   const messages: unknown[] = [];
-  for await (const line of lines) {
+  for await (const bytes of lines) {
+    const line = bytes.toString();
     if (line === CLOSING) return { ...chat, messages };
     if (line) messages.push(JSON.parse(change(line.replace(/,$/, ''))));
   }

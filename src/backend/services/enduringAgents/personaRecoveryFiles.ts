@@ -1,14 +1,22 @@
-import { PersonaRecoveryError } from './personaRecoveryError';
 import { constants, promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
-import { getPersonaFilesystemClock } from './runtimeClock';
-import { PERSONA_RECOVERY_ZIP_LIMITS, personaRecoveryFileByteLimit } from './personaRecoveryZip';
-import { canonicalRealpath } from '../../../utils/realpath';
+import { canonicalRealpath } from '@/utils/realpath';
+import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { PersonaRecoveryChangedError, PersonaRecoveryError } from './personaRecoveryError';
+import { personaRecoveryBytes, type PersonaRecoveryFile } from './personaRecoveryZip';
 
-type Fingerprint = Pick<Stats, 'dev' | 'ino' | 'size' | 'mtimeMs' | 'ctimeMs' | 'nlink'>;
-const same = (a: Fingerprint, b: Fingerprint) => a.dev === b.dev && a.ino === b.ino
-  && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.nlink === b.nlink;
-const clock = getPersonaFilesystemClock();
+const BLOCK = 1024 * 1024;
+const FINGERPRINT = ['dev', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'nlink'] as const;
+const stampOf = (stats: Stats) => FINGERPRINT.map(field => stats[field]).join(':');
+const same = (a: Stats, b: Stats) => stampOf(a) === stampOf(b);
+
+/** A file of this workspace, as it was when it was looked at. Reading it ends with an error when it is another one by then. */
+export interface PersonaRecoverySource extends PersonaRecoveryFile {
+  /** Another one when the content may have changed. */
+  stamp: string;
+  /** About how many bytes will be read. */
+  weight: number;
+}
 
 /**
  * Strict, read-only input collector. Registered writers are stopped by the
@@ -16,34 +24,13 @@ const clock = getPersonaFilesystemClock();
  * observed during capture; they do not claim to lock arbitrary external writers.
  */
 export class PersonaRecoveryFileReader {
-  private readonly files = new Map<string, { stats: Stats; bytes: Buffer }>();
-  private readonly directories = new Map<string, { stats: Stats; names?: string[] }>();
+  private readonly files = new Map<string, Stats>();
+  private readonly directories = new Map<string, { stats: Stats; names?: string }>();
   private readonly absent = new Set<string>();
-  private bytes = 0;
-  private readonly deadline: number;
   readonly root: string;
 
-  constructor(root: string, private readonly options: {
-    signal?: AbortSignal; timeoutMs?: number; fileBytes?: number; totalBytes?: number; entries?: number;
-  } = {}) {
+  constructor(root: string, private readonly options: { signal?: AbortSignal } = {}) {
     this.root = path.resolve(root);
-    for (const [key, value, maximum] of [
-      ['timeoutMs', options.timeoutMs ?? 30_000, 120_000],
-      ['fileBytes', options.fileBytes ?? PERSONA_RECOVERY_ZIP_LIMITS.fileBytes, PERSONA_RECOVERY_ZIP_LIMITS.fileBytes],
-      ['totalBytes', options.totalBytes ?? PERSONA_RECOVERY_ZIP_LIMITS.totalBytes, PERSONA_RECOVERY_ZIP_LIMITS.totalBytes],
-      ['entries', options.entries ?? PERSONA_RECOVERY_ZIP_LIMITS.members, PERSONA_RECOVERY_ZIP_LIMITS.members],
-    ] as const) {
-      if (!Number.isSafeInteger(value) || value <= 0 || value > maximum) throw new PersonaRecoveryError(`Invalid recovery ${key} limit.`);
-    }
-    this.deadline = clock.monotonicNow() + (options.timeoutMs ?? 30_000);
-  }
-
-  private check(): void {
-    this.options.signal?.throwIfAborted();
-    if (clock.monotonicNow() > this.deadline) throw new PersonaRecoveryError('Persona recovery capture timed out; retry while the workspace is idle.');
-    if (this.files.size + this.directories.size + this.absent.size > (this.options.entries ?? PERSONA_RECOVERY_ZIP_LIMITS.members)) {
-      throw new PersonaRecoveryError('Persona recovery capture exceeds the entry limit.');
-    }
   }
 
   private resolve(relative: string): string {
@@ -55,6 +42,7 @@ export class PersonaRecoveryFileReader {
   }
 
   private async statOptional(target: string): Promise<Stats | undefined> {
+    this.options.signal?.throwIfAborted();
     try { return await fs.lstat(target); } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') { this.absent.add(target); return undefined; }
       throw error;
@@ -62,7 +50,6 @@ export class PersonaRecoveryFileReader {
   }
 
   private async directory(target: string): Promise<boolean> {
-    this.check();
     const relative = path.relative(this.root, target);
     if (relative.startsWith('..') || path.isAbsolute(relative)) throw new PersonaRecoveryError('Recovery directory escaped its workspace.');
     let current = this.root;
@@ -73,7 +60,7 @@ export class PersonaRecoveryFileReader {
       if (stats.isSymbolicLink() || !stats.isDirectory()) throw new PersonaRecoveryError('Recovery input contains a linked or non-directory path.');
       const prior = this.directories.get(current);
       if (prior && (prior.stats.dev !== stats.dev || prior.stats.ino !== stats.ino)) {
-        throw new PersonaRecoveryError('Recovery directory changed during capture.');
+        throw new PersonaRecoveryChangedError('Recovery directory changed during capture.');
       }
       if (!prior) this.directories.set(current, { stats });
     }
@@ -84,72 +71,82 @@ export class PersonaRecoveryFileReader {
     return true;
   }
 
-  async read(relative: string, required = false): Promise<Buffer | undefined> {
-    this.check();
+  /** The file under the name it has in the archive, or nothing when it is not there. */
+  async file(relative: string, name = relative): Promise<PersonaRecoverySource | undefined> {
     const target = this.resolve(relative);
-    const cached = this.files.get(target);
-    if (cached) return cached.bytes;
-    const parentExists = await this.directory(path.dirname(target));
-    const stats = parentExists ? await this.statOptional(target) : undefined;
+    let stats = this.files.get(target);
     if (!stats) {
-      if (required) throw new PersonaRecoveryError(`Persona recovery is missing ${relative}.`);
-      return undefined;
+      stats = await this.directory(path.dirname(target)) ? await this.statOptional(target) : undefined;
+      if (!stats) return undefined;
+      if (stats.isSymbolicLink() || !stats.isFile() || stats.nlink !== 1) throw new PersonaRecoveryError(`Recovery input is not an unlinked regular file: ${relative}`);
+      this.files.set(target, stats);
     }
-    if (stats.isSymbolicLink() || !stats.isFile() || stats.nlink !== 1) throw new PersonaRecoveryError(`Recovery input is not an unlinked regular file: ${relative}`);
-    const fileLimit = this.options.fileBytes ?? personaRecoveryFileByteLimit(
-      relative === 'db/persona-recovery/source.zip' ? 'evidence/recovery-source.zip' : relative.replace(/^db\//, ''));
-    if (stats.size > fileLimit
-      || this.bytes + stats.size > (this.options.totalBytes ?? PERSONA_RECOVERY_ZIP_LIMITS.totalBytes)) {
-      throw new PersonaRecoveryError('Persona recovery capture exceeds the byte limit.');
-    }
-    const handle = await fs.open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const found = stats;
+    return { path: name, size: found.size, weight: found.size, stamp: stampOf(found), chunks: () => this.chunks(target, found) };
+  }
+
+  async required(relative: string, name = relative): Promise<PersonaRecoverySource> {
+    const file = await this.file(relative, name);
+    if (!file) throw new PersonaRecoveryError(`Persona recovery is missing ${relative}.`);
+    return file;
+  }
+
+  async read(relative: string): Promise<Buffer | undefined> {
+    const file = await this.file(relative);
+    return file && personaRecoveryBytes(file);
+  }
+
+  private async *chunks(target: string, found: Stats): AsyncGenerator<Buffer> {
+    const changed = (error?: unknown) => {
+      if (error && !isNotThere(error)) throw error;
+      return new PersonaRecoveryChangedError('Recovery file changed while being read.');
+    };
+    const handle = await retryTransientFileOperation(
+      () => fs.open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)),
+      { label: 'persona-recovery-open', signal: this.options.signal },
+    ).catch(error => { throw changed(error); });
     try {
       const opened = await handle.stat();
-      if (!opened.isFile() || !same(stats, opened)) throw new PersonaRecoveryError('Recovery file changed before it could be read.');
-      const bytes = Buffer.alloc(stats.size);
+      if (!opened.isFile() || !same(found, opened)) throw changed();
       let offset = 0;
-      while (offset < bytes.length) {
-        this.check();
-        const { bytesRead } = await handle.read(bytes, offset, Math.min(bytes.length - offset, 1024 * 1024), offset);
+      while (offset < found.size) {
+        this.options.signal?.throwIfAborted();
+        const bytes = Buffer.allocUnsafe(Math.min(found.size - offset, BLOCK));
+        const { bytesRead } = await handle.read(bytes, 0, bytes.length, offset);
         if (!bytesRead) break;
         offset += bytesRead;
+        yield bytes.subarray(0, bytesRead);
       }
-      if (offset !== bytes.length || !same(opened, await handle.stat()) || !same(opened, await fs.lstat(target))) {
-        throw new PersonaRecoveryError('Recovery file changed while being read.');
-      }
-      this.bytes += bytes.length;
-      this.files.set(target, { stats: opened, bytes });
-      this.check();
-      return bytes;
+      const now = await fs.lstat(target).catch(error => { throw changed(error); });
+      if (offset !== found.size || !same(opened, await handle.stat()) || !same(opened, now)) throw changed();
     } finally { await handle.close(); }
   }
 
-  /** Return files only, while remembering even empty directory inventories. */
-  async scan(relative: string): Promise<string[]> {
+  /**
+   * Return files only, while remembering even empty directory inventories. Whatever is no ordinary file ends the
+   * search, unless the caller takes note of it and goes on without it; that caller also takes files with several names.
+   */
+  async scan(relative: string, leaveOut?: (relative: string) => void): Promise<string[]> {
     const target = this.resolve(relative);
     if (!await this.directory(target)) return [];
     const result: string[] = [];
-    const pending = [{ target, relative, depth: 0 }];
+    const pending = [{ target, relative }];
     while (pending.length) {
-      this.check();
       const current = pending.pop()!;
-      if (current.depth > 32) throw new PersonaRecoveryError('Recovery directory nesting exceeds the limit.');
-      if (!await this.directory(current.target)) throw new PersonaRecoveryError('Recovery directory disappeared during capture.');
+      if (!await this.directory(current.target)) throw new PersonaRecoveryChangedError('Recovery directory disappeared during capture.');
       const names = (await fs.readdir(current.target)).sort();
       const state = this.directories.get(current.target)!;
-      if (state.names && JSON.stringify(state.names) !== JSON.stringify(names)) throw new PersonaRecoveryError('Recovery directory changed during capture.');
-      state.names = names;
+      if (state.names !== undefined && state.names !== JSON.stringify(names)) throw new PersonaRecoveryChangedError('Recovery directory changed during capture.');
+      state.names = JSON.stringify(names);
       for (const name of names) {
+        this.options.signal?.throwIfAborted();
         const childRelative = `${current.relative}/${name}`;
-        const child = this.resolve(childRelative);
+        const child = path.join(current.target, name);
         const stats = await fs.lstat(child);
-        if (stats.isSymbolicLink()) throw new PersonaRecoveryError('Recovery input contains a symbolic link or junction.');
-        if (stats.isDirectory()) pending.push({ target: child, relative: childRelative, depth: current.depth + 1 });
-        else if (stats.isFile() && stats.nlink === 1) result.push(childRelative);
-        else throw new PersonaRecoveryError('Recovery input contains a hard link or non-regular file.');
-        if (result.length + pending.length > (this.options.entries ?? PERSONA_RECOVERY_ZIP_LIMITS.members)) {
-          throw new PersonaRecoveryError('Persona recovery capture exceeds the entry limit.');
-        }
+        if (stats.isDirectory()) pending.push({ target: child, relative: childRelative });
+        else if (stats.isFile() && (stats.nlink === 1 || leaveOut)) { this.files.set(child, stats); result.push(childRelative); }
+        else if (leaveOut) leaveOut(childRelative);
+        else throw new PersonaRecoveryError(`Recovery input contains a ${stats.isSymbolicLink() ? 'symbolic link or junction' : 'hard link or non-regular file'}.`);
       }
     }
     return result.sort();
@@ -157,23 +154,20 @@ export class PersonaRecoveryFileReader {
 
   async verifyUnchanged(): Promise<void> {
     for (const [target, original] of this.files) {
-      this.check();
-      const current = await fs.lstat(target);
-      if (!current.isFile() || current.isSymbolicLink() || !same(original.stats, current)) throw new PersonaRecoveryError('Recovery file changed during capture.');
+      const current = await this.statOptional(target);
+      if (!current?.isFile() || !same(original, current)) throw new PersonaRecoveryChangedError('Recovery file changed during capture.');
     }
     for (const [target, original] of this.directories) {
-      this.check();
-      const current = await fs.lstat(target);
-      if (!current.isDirectory() || current.isSymbolicLink() || current.dev !== original.stats.dev || current.ino !== original.stats.ino) {
-        throw new PersonaRecoveryError('Recovery directory changed during capture.');
+      const current = await this.statOptional(target);
+      if (!current?.isDirectory() || current.dev !== original.stats.dev || current.ino !== original.stats.ino) {
+        throw new PersonaRecoveryChangedError('Recovery directory changed during capture.');
       }
-      if (original.names && JSON.stringify((await fs.readdir(target)).sort()) !== JSON.stringify(original.names)) {
-        throw new PersonaRecoveryError('Recovery directory inventory changed during capture.');
+      if (original.names !== undefined && JSON.stringify((await fs.readdir(target)).sort()) !== original.names) {
+        throw new PersonaRecoveryChangedError('Recovery directory inventory changed during capture.');
       }
     }
-    for (const target of this.absent) {
-      this.check();
-      if (await this.statOptional(target)) throw new PersonaRecoveryError('Recovery input appeared during capture.');
+    for (const target of [...this.absent]) {
+      if (await this.statOptional(target)) throw new PersonaRecoveryChangedError('Recovery input appeared during capture.');
     }
   }
 }

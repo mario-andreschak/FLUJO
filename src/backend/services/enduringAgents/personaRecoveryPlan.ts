@@ -1,4 +1,4 @@
-import { PersonaRecoveryError } from './personaRecoveryError';
+import { PersonaRecoveryDestinationError } from './personaRecoveryError';
 import { createHash } from 'node:crypto';
 import {
   PersonaActivitySchema, PersonaSchema, PersonaWorkItemSchema, BehaviorMaintenanceRunSchema,
@@ -12,34 +12,81 @@ import {
 import { PERSONA_SHARDED_COLLECTIONS } from '@/utils/storage/backend';
 import { canonicalJson } from './behaviorRevisions';
 import { ENDURING_AGENT_COLLECTIONS as c } from './collections';
-import { validatePersonaRecoveryArchive } from './personaRecoveryArchive';
-import { decodePersonaRecoveryZip, type PersonaRecoveryZipFile } from './personaRecoveryZip';
+import { chatFileLines } from '@/backend/services/backups/chatFile';
+import { openZipInput } from '@/backend/utils/zip/zipFile';
+import type { ZipInput } from '@/backend/utils/zip/zipReader';
+import { readPersonaRecoveryChat, validatePersonaRecoveryArchive } from './personaRecoveryArchive';
+import { openPersonaRecoveryZip, personaRecoveryDigest, personaRecoveryFile, type PersonaRecoveryFile } from './personaRecoveryZip';
 import { mergePersonaRecoveryOrigins } from './personaRecoveryOrigins';
 import type { PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';
 
 export type { PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';
 export interface PersonaRecoveryRestorePlan {
   preview: PersonaRecoveryRestorePreview;
-  /** Fixed, validated destinations relative to a private staging workspace. */
-  files: PersonaRecoveryZipFile[];
+  /** Fixed, validated destinations relative to a private staging workspace. They are read from the archive until `close`. */
+  files: PersonaRecoveryFile[];
+  /** How much there is to write. */
+  bytes: number;
+  close(): Promise<void>;
 }
+export interface PersonaRecoveryPlanOptions {
+  signal?: AbortSignal;
+  onProgress?: (bytesDone: number, bytesTotal: number) => void;
+}
+/** The archive itself stays in the restored workspace. */
+export const PERSONA_RECOVERY_SOURCE = 'db/persona-recovery/source.zip';
 const json = (value: unknown) => Buffer.from(JSON.stringify(value));
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const sharded = new Set<string>(PERSONA_SHARDED_COLLECTIONS);
 
-/** Pure, deterministic preflight. No destination file is touched until this succeeds. */
-export function planPersonaRecoveryRestore(archive: Buffer, destinationWorkspace: string): PersonaRecoveryRestorePlan {
+/** Old conversation evidence remains readable, and is never gone on with. */
+async function* readOnlyChat(file: PersonaRecoveryFile): AsyncGenerator<Buffer> {
+  const { messages, ...state } = await readPersonaRecoveryChat(file);
+  // The archive bit is enforced by the ordinary conversation API, including follow-ups and debug resume.
+  state.personaArchived = true;
+  for (const key of ['executionAuthority', 'personaCoreAppRefs', 'codexSessions', 'recovery',
+    'activeSubflowInvocationByNode', 'subflowSessions', 'meetingTurn', 'mcpSkillSelections']) delete state[key];
+  if (!['completed', 'error', 'capped'].includes(String(state.status))) state.status = 'error';
+  yield* chatFileLines(state, messages as unknown[]);
+}
+
+/** Deterministic preflight of the archive in a file. No destination file is touched until this succeeds. */
+export async function planPersonaRecoveryRestore(archive: string, destinationWorkspace: string, options: PersonaRecoveryPlanOptions = {}): Promise<PersonaRecoveryRestorePlan> {
   assertValidWorkspaceName(destinationWorkspace);
-  // Detach from caller-owned memory before parsing or retaining the evidence.
-  const original = Buffer.from(archive);
-  const recovery = validatePersonaRecoveryArchive(decodePersonaRecoveryZip(original));
-  if (destinationWorkspace.toLowerCase() === recovery.manifest.sourceWorkspace.toLowerCase()) {
-    throw new PersonaRecoveryError('Persona recovery requires a new workspace name; it never overwrites the source.');
+  const input = await openZipInput(archive);
+  try {
+    return { ...await planFrom(input, destinationWorkspace, options), close: input.close };
+  } catch (error) {
+    await input.close();
+    throw error;
   }
-  const files: PersonaRecoveryZipFile[] = [];
+}
+
+export async function previewPersonaRecoveryRestore(...request: Parameters<typeof planPersonaRecoveryRestore>): Promise<PersonaRecoveryRestorePreview> {
+  const plan = await planPersonaRecoveryRestore(...request);
+  await plan.close();
+  return plan.preview;
+}
+
+async function planFrom(input: ZipInput, destinationWorkspace: string, { signal, onProgress }: PersonaRecoveryPlanOptions) {
+  const members = await openPersonaRecoveryZip(input);
+  const bytesOf = (all: readonly PersonaRecoveryFile[]) => all.reduce((sum, { size = 0 }) => sum + size, 0);
+  const total = bytesOf(members) + input.size;
+  let done = 0;
+  const passed = (bytes: number) => { signal?.throwIfAborted(); onProgress?.(done += bytes, total); };
+  passed(0);
+  const recovery = await validatePersonaRecoveryArchive(members, passed);
+  if (destinationWorkspace.toLowerCase() === recovery.manifest.sourceWorkspace.toLowerCase()) {
+    throw new PersonaRecoveryDestinationError('Persona recovery requires a new workspace name; it never overwrites the source.');
+  }
+  const files: PersonaRecoveryFile[] = [];
+  const digests = new Map(recovery.manifest.files.map(({ path, sha256 }) => [path, sha256]));
+  /** What is copied or made from a file of the archive is known by that file. */
+  const contents: Array<{ path: string; sha256: string }> = [];
+  const add = (file: PersonaRecoveryFile, sha256: string) => { files.push(file); contents.push({ path: file.path, sha256 }); };
   const changes: Record<string, number> = {};
   const restoredCounts: Record<string, number> = {};
-  const sourceFiles = new Map(recovery.files.map((file) => [file.path, file.bytes]));
+  const sourceFiles = new Map(recovery.files.map((file) => [file.path, file]));
   const changed = (reason: string) => { changes[reason] = (changes[reason] ?? 0) + 1; };
   for (const record of recovery.graph.records) {
     if (record.evidenceOnly || record.collection === c.deletionTombstones) {
@@ -50,7 +97,8 @@ export function planPersonaRecoveryRestore(archive: Buffer, destinationWorkspace
     const sourcePath = sharded.has(record.collection)
       ? `records/${record.collection}/${value.personaId}/${record.id}.json`
       : `records/${record.collection}/${record.id}.json`;
-    let bytes = Buffer.from(sourceFiles.get(sourcePath) ?? sourceFiles.get(`records/${record.collection}/${record.id}.json`)!);
+    const source = sourceFiles.get(sourcePath) ?? sourceFiles.get(`records/${record.collection}/${record.id}.json`)!;
+    let bytes: Buffer | undefined;
     const at = Math.max(recovery.manifest.capturedAt, Number(value.updatedAt ?? value.createdAt ?? 0)) + 1;
     if (record.collection === c.personas) {
       value = PersonaSchema.parse({
@@ -90,26 +138,21 @@ export function planPersonaRecoveryRestore(archive: Buffer, destinationWorkspace
     const relative = sharded.has(record.collection)
       ? `db/${record.collection}/${value.personaId}/${record.id}.json`
       : `db/${record.collection}/${record.id}.json`;
-    files.push({ path: relative, bytes });
+    if (bytes) add(personaRecoveryFile(relative, bytes), digest(bytes));
+    else add({ ...source, path: relative }, digests.get(source.path)!);
     restoredCounts[record.collection] = (restoredCounts[record.collection] ?? 0) + 1;
   }
   for (const file of recovery.files) {
     const kind = file.path.split('/')[0];
     if (kind === 'flows' || kind === 'flow-versions' || kind === 'model-turns' || kind === CONVERSATION_FILE_FOLDERS.logs) {
-      files.push({ path: `db/${file.path}`, bytes: Buffer.from(file.bytes) });
+      add({ ...file, path: `db/${file.path}` }, digests.get(file.path)!);
     } else if (kind === 'home') {
-      files.push({ path: file.path.replace('home/', 'userdata/personas/'), bytes: Buffer.from(file.bytes) });
+      add({ ...file, path: file.path.replace('home/', 'userdata/personas/') }, digests.get(file.path)!);
     }
   }
-  for (const [conversationId, originalState] of recovery.conversations) {
-    const state = structuredClone(originalState);
-    // Old conversation evidence remains readable. The archive bit is enforced
-    // by the ordinary conversation API, including follow-ups and debug resume.
-    state.personaArchived = true;
-    for (const key of ['executionAuthority', 'personaCoreAppRefs', 'codexSessions', 'recovery',
-      'activeSubflowInvocationByNode', 'subflowSessions', 'meetingTurn', 'mcpSkillSelections']) delete state[key];
-    if (!['completed', 'error', 'capped'].includes(String(state.status))) state.status = 'error';
-    files.push({ path: portableConversationStateFile(conversationId), bytes: json(state) });
+  for (const conversationId of recovery.conversations.keys()) {
+    const file = sourceFiles.get(`conversations/${conversationId}.json`)!;
+    add({ path: portableConversationStateFile(conversationId), size: file.size, chunks: () => readOnlyChat(file) }, digests.get(file.path)!);
     changed('conversations_made_read_only');
   }
   const origins = mergePersonaRecoveryOrigins([
@@ -117,19 +160,25 @@ export function planPersonaRecoveryRestore(archive: Buffer, destinationWorkspace
     ...recovery.graph.records.filter((record) => record.collection === c.deletionTombstones)
       .map((record) => PersonaDeletionTombstoneSchema.parse(record.parsed)),
   ]);
-  files.push({ path: 'db/persona-recovery/origin.json', bytes: json(origins) });
+  add(personaRecoveryFile('db/persona-recovery/origin.json', json(origins)), digest(json(origins)));
   // Retain the exact source archive, including the unmodified private records
   // and all excluded live queues/grants/leases. It is never extracted as work.
-  files.push({ path: 'db/persona-recovery/source.zip', bytes: original });
+  const original: PersonaRecoveryFile = {
+    path: PERSONA_RECOVERY_SOURCE, size: input.size,
+    async *chunks() { for await (const chunk of input.range(0, input.size)) { signal?.throwIfAborted(); yield chunk; } },
+  };
+  const { bytes: archiveBytes, sha256: archiveSha256 } = await personaRecoveryDigest(original);
+  passed(archiveBytes);
+  add(original, archiveSha256);
   const details = {
     sourceWorkspace: recovery.manifest.sourceWorkspace, destinationWorkspace,
     captureId: recovery.manifest.captureId, capturedAt: recovery.manifest.capturedAt,
-    archiveSha256: digest(original), archiveBytes: original.length,
+    archiveSha256, archiveBytes,
     sourceCounts: recovery.counts, restoredCounts, changes,
     requiredModelIds: recovery.requiredModelIds, requiredAppNames: recovery.requiredAppNames,
   };
-  const previewToken = digest(json({ ...details, files: files.map((file) => ({ path: file.path, sha256: digest(file.bytes) })) }));
+  const previewToken = digest(json({ ...details, files: contents }));
   const preview: PersonaRecoveryRestorePreview = { ...details, previewToken };
-  files.push({ path: 'db/persona-recovery/restore.json', bytes: Buffer.from(canonicalJson({ version: 1, ...preview })) });
-  return { preview, files };
+  files.push(personaRecoveryFile('db/persona-recovery/restore.json', Buffer.from(canonicalJson({ version: 1, ...preview }))));
+  return { preview, files, bytes: bytesOf(files) };
 }

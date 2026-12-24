@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
-import { openBackupFile } from '@/backend/services/backups';
+import { isBackupOfAgents, openBackupFile } from '@/backend/services/backups';
+import { agentsBackupRefused } from '@/backend/services/backups/agentsAccess';
 import { contentDisposition } from '@/shared/contentDisposition';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { resumableResponse, resumeAt } from '@/utils/http/fileRange';
@@ -13,7 +14,10 @@ type Params = { params: Promise<{ backupId: string }> };
 async function GET_handler(request: NextRequest, { params }: Params) {
   const refused = await assertUnlocked() ?? assertLocalRequest(request) ?? await workspaceAdminStepRefused();
   if (refused) return refused;
-  const file = await openBackupFile((await params).backupId);
+  const { backupId } = await params;
+  const refusedForAgents = await isBackupOfAgents(backupId) && agentsBackupRefused(request);
+  if (refusedForAgents) return refusedForAgents;
+  const file = await openBackupFile(backupId);
   if (!file) return NextResponse.json({ error: 'This backup is not there any more.' }, { status: 404 });
   const start = resumeAt(request, file);
   return resumableResponse(file.from(start), { ...file, start }, {

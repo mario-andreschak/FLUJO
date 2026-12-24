@@ -8,6 +8,9 @@ import { ORDINARY_BACKUP_SELECTIONS } from '@/backend/services/workspace/backupE
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { isValidWorkspaceName } from '@/utils/workspace';
+import { AGENTS_SELECTION } from '@/shared/types/backup';
+import { agentsBackupRefused } from '@/backend/services/backups/agentsAccess';
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
@@ -28,6 +31,8 @@ async function sourceOf(from: unknown): Promise<BackupSource | undefined> {
 /**
  * POST /api/backups
  * Body: { selections } makes a backup. { selections, from: { uploadId, fileName } | { backupId } } restores one.
+ * The selection "agents", the agents with memory, stands alone. To restore them, `destination` names a new workspace;
+ * the job then waits in the state "review" for POST /api/backups/{backupId}.
  * Answers at once with 202; the work goes on by itself, also after a restart.
  */
 async function POST_handler(request: NextRequest) {
@@ -35,14 +40,20 @@ async function POST_handler(request: NextRequest) {
   if (refused) return refused;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
-  const { selections: wanted, from } = body.value;
-  const known: readonly string[] = from ? RESTORE_SELECTIONS : ORDINARY_BACKUP_SELECTIONS;
+  const { selections: wanted, from, destination } = body.value;
+  const isOfAgents = Array.isArray(wanted) && wanted.includes(AGENTS_SELECTION);
+  if (isOfAgents) {
+    const refusedForAgents = agentsBackupRefused(request);
+    if (refusedForAgents) return refusedForAgents;
+    if (from && !isValidWorkspaceName(destination)) return NextResponse.json({ error: 'Give the new workspace a name.' }, { status: 400, headers: NO_STORE });
+  }
+  const known: readonly string[] = isOfAgents ? [AGENTS_SELECTION] : from ? RESTORE_SELECTIONS : ORDINARY_BACKUP_SELECTIONS;
   const selections = Array.isArray(wanted) ? known.filter(selection => wanted.includes(selection)) : [];
   if (selections.length === 0) return NextResponse.json({ error: 'Choose at least one thing.' }, { status: 400, headers: NO_STORE });
   const source = from ? await sourceOf(from) : undefined;
   if (from && !source) return NextResponse.json({ error: 'This backup is not there any more.' }, { status: 404, headers: NO_STORE });
   try {
-    return NextResponse.json({ backup: await startBackup(selections, source) }, { status: 202, headers: NO_STORE });
+    return NextResponse.json({ backup: await startBackup(selections, source, destination) }, { status: 202, headers: NO_STORE });
   } catch (error) {
     if (!isDiskFull(error)) throw error;
     return NextResponse.json({ error: 'There is not enough free space on the disk.' }, { status: 507, headers: NO_STORE });

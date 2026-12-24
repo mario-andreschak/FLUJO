@@ -1,4 +1,4 @@
-import { PersonaRecoveryError } from './personaRecoveryError';
+import { PersonaRecoveryDestinationError, PersonaRecoveryError } from './personaRecoveryError';
 import { constants, promises as fs, type Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +13,9 @@ import { parsePersonaRecoveryJson } from './personaRecoveryArchive';
 import {
   getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity,
 } from './runtimeLock';
-import { planPersonaRecoveryRestore, type PersonaRecoveryRestorePreview } from './personaRecoveryPlan';
+import {
+  PERSONA_RECOVERY_SOURCE, planPersonaRecoveryRestore, type PersonaRecoveryPlanOptions, type PersonaRecoveryRestorePlan, type PersonaRecoveryRestorePreview,
+} from './personaRecoveryPlan';
 
 const log = createLogger('backend/services/enduringAgents/personaRecoveryRestore');
 
@@ -65,6 +67,14 @@ export interface PersonaRecoveryRestoreResult {
   preview: PersonaRecoveryRestorePreview;
 }
 
+async function* noted(chunks: AsyncIterable<Buffer>, note: (bytes: number) => void): AsyncGenerator<Buffer> {
+  let bytes = 0;
+  for await (const chunk of chunks) {
+    yield chunk;
+    note(bytes += chunk.length);
+  }
+}
+
 async function requireDirectory(directory: string): Promise<Stats> {
   const stats = await fs.lstat(directory);
   if (!stats.isDirectory() || stats.isSymbolicLink()) throw new PersonaRecoveryError('Persona recovery publication requires real directories.');
@@ -73,19 +83,39 @@ async function requireDirectory(directory: string): Promise<Stats> {
 
 /** Publish a validated, frozen workspace once. Never merge with an existing tree. */
 export async function restorePersonaRecovery(
-  archive: Buffer,
+  archive: string,
   destinationWorkspace: string,
   previewToken: string,
-  options: {
-    signal?: AbortSignal;
-    /** Internal fault-injection seam; routes never accept this from a caller. */
-    onCheckpoint?: (checkpoint: PersonaRecoveryRestoreCheckpoint, fileIndex?: number) => Promise<void>;
-  } = {},
+  options: PersonaRecoveryRestoreOptions = {},
 ): Promise<PersonaRecoveryRestoreResult> {
   if (isWorkerMode()) throw new PersonaRecoveryError('Persona recovery is unavailable on execution workers.');
   options.signal?.throwIfAborted();
-  const plan = planPersonaRecoveryRestore(archive, destinationWorkspace);
-  if (plan.preview.previewToken !== previewToken) throw new PersonaRecoveryError('Recovery preview changed; inspect the archive and destination again.');
+  const { onProgress } = options;
+  let checked = 0;
+  const plan = await planPersonaRecoveryRestore(archive, destinationWorkspace, {
+    ...options, onProgress: (done, total) => { checked = total; onProgress?.(done, 2 * total); },
+  });
+  try {
+    if (plan.preview.previewToken !== previewToken) throw new PersonaRecoveryError('Recovery preview changed; inspect the archive and destination again.');
+    return await publish(plan, archive, destinationWorkspace, {
+      ...options, onProgress: (done, total) => onProgress?.(checked + done, checked + total),
+    });
+  } finally { await plan.close(); }
+}
+
+export interface PersonaRecoveryRestoreOptions extends PersonaRecoveryPlanOptions {
+  /** The archive belongs to the restored workspace afterwards. The caller only removes its own name of it. */
+  giveArchive?: boolean;
+  /** Internal fault-injection seam; routes never accept this from a caller. */
+  onCheckpoint?: (checkpoint: PersonaRecoveryRestoreCheckpoint, fileIndex?: number) => Promise<void>;
+}
+
+async function publish(
+  plan: PersonaRecoveryRestorePlan,
+  archive: string,
+  destinationWorkspace: string,
+  options: PersonaRecoveryRestoreOptions,
+): Promise<PersonaRecoveryRestoreResult> {
   await options.onCheckpoint?.('validated');
   const root = path.resolve(getWorkspacesDir());
   await fs.mkdir(root, { recursive: true });
@@ -95,15 +125,15 @@ export async function restorePersonaRecovery(
   const existingResult = async (): Promise<PersonaRecoveryRestoreResult | undefined> => {
     const aliases = (await fs.readdir(root)).filter((name) => name.toLowerCase() === destinationWorkspace.toLowerCase());
     if (!aliases.length) return undefined;
-    if (aliases.length !== 1 || aliases[0] !== destinationWorkspace) throw new PersonaRecoveryError('A case-equivalent recovery workspace already exists.');
+    if (aliases.length !== 1 || aliases[0] !== destinationWorkspace) throw new PersonaRecoveryDestinationError('A case-equivalent recovery workspace already exists.');
     await requireDirectory(destination);
     const reader = new PersonaRecoveryFileReader(root, { signal: options.signal });
     const receipt = await reader.read(`${destinationWorkspace}/db/persona-recovery/restore.json`);
-    if (!receipt) throw new PersonaRecoveryError('The recovery destination already exists; choose a new workspace name.');
+    if (!receipt) throw new PersonaRecoveryDestinationError('The recovery destination already exists; choose a new workspace name.');
     const value = parsePersonaRecoveryJson(receipt, 'restore receipt');
     if (value.version !== 1 || value.previewToken !== plan.preview.previewToken
       || value.archiveSha256 !== plan.preview.archiveSha256 || value.destinationWorkspace !== destinationWorkspace) {
-      throw new PersonaRecoveryError('The destination contains a different recovery or existing workspace.');
+      throw new PersonaRecoveryDestinationError('The destination contains a different recovery or existing workspace.');
     }
     await reader.verifyUnchanged();
     return { status: 'already_restored', workspace: destinationWorkspace, preview: plan.preview };
@@ -120,12 +150,15 @@ export async function restorePersonaRecovery(
     await fs.writeFile(path.join(staging, STAGING_OWNER_FILE), JSON.stringify(await getRuntimeProcessIdentity()));
     for (const subtree of WORKSPACE_SUBTREES) await fs.mkdir(path.join(staging, subtree));
     await atomicWriteWithoutLinks(staging, path.join(staging, '.workspace.json'), Buffer.from('{"roots":[]}'));
+    let written = 0;
     for (let index = 0; index < plan.files.length; index++) {
       options.signal?.throwIfAborted();
       const file = plan.files[index];
       const target = path.resolve(staging, ...file.path.split('/'));
       if (!target.startsWith(`${staging}${path.sep}`)) throw new PersonaRecoveryError('Recovery plan escaped its private staging directory.');
-      await atomicWriteWithoutLinks(staging, target, file.bytes);
+      const isGiven = options.giveArchive && file.path === PERSONA_RECOVERY_SOURCE && await fs.link(archive, target).then(() => true, () => false);
+      if (!isGiven) await atomicWriteWithoutLinks(staging, target, noted(file.chunks(), bytes => options.onProgress?.(written + bytes, plan.bytes)));
+      options.onProgress?.(written += file.size ?? 0, plan.bytes);
       await options.onCheckpoint?.('file_written', index);
     }
     await options.onCheckpoint?.('staged');

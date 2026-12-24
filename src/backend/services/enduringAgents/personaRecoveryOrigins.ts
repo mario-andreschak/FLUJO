@@ -10,7 +10,7 @@ import { personaDeletionTombstoneId } from './ids';
 export const PERSONA_RECOVERY_ORIGIN_PATH = 'evidence/recovery-origin.json';
 export const PersonaRecoveryOriginsSchema = z.object({
   id: z.literal('origin'), version: z.literal(1),
-  tombstones: z.array(PersonaDeletionTombstoneSchema).max(60_000),
+  tombstones: z.array(PersonaDeletionTombstoneSchema),
 }).strict().superRefine((value, context) => {
   const identities = new Set<string>();
   for (const record of value.tombstones) {

@@ -1009,11 +1009,6 @@
       "count": 2
     }
   },
-  "src/frontend/components/Settings/PersonaRecoverySettings.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Settings/index.tsx": {
     "flujo/no-blur-or-slow-motion": {
       "count": 2

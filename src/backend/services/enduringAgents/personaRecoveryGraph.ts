@@ -1,4 +1,4 @@
-import { PersonaRecoveryError } from './personaRecoveryError';
+import { PersonaRecoveryBusyError, PersonaRecoveryError } from './personaRecoveryError';
 import { createHash } from 'crypto';
 import type { Flow } from '@/shared/types/flow';
 import type { PersonaInstructionContext } from '@/shared/types/enduringAgent';
@@ -79,6 +79,7 @@ export function validatePersonaRecoveryGraph(
     const owner = record.collection === c.personas ? record.id
       : typeof value.personaId === 'string' ? value.personaId : undefined;
     const fail = (reason: string): never => { throw new PersonaRecoveryGraphError(record.collection, record.id, reason); };
+    const busy = (reason: string): never => { throw new PersonaRecoveryBusyError(`Cannot recover ${record.collection}/${record.id}: ${reason}`); };
     const ref = (collection: PersonaRecoveryCollection, id: unknown, owned = false): RecordValue | undefined => {
       if (id === undefined) return undefined;
       const target = typeof id === 'string' ? tables.get(collection)!.get(recordKey(collection, id, owner)) : undefined;
@@ -260,12 +261,12 @@ export function validatePersonaRecoveryGraph(
         ref(c.mailboxItems, value.mailboxItemId, true);
         revision(value.behaviorRevisionId);
         context(value.instructionContext, value.activityId);
-        if (value.state === 'running') fail('running dispatch must settle or pause before capture');
+        if (value.state === 'running') busy('running dispatch must settle or pause before capture');
         break;
       case c.leases:
       case c.leaseHistory:
         ref(c.activities, value.activityId, true);
-        if (value.status === 'active') fail('active execution lease must be released before capture');
+        if (value.status === 'active') busy('active execution lease must be released before capture');
         break;
       case c.runtimeRecoveryReceipts: {
         const result = value.result as RecordValue;
