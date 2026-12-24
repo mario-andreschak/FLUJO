@@ -33,6 +33,10 @@ test('a seeded folder holds every state, reads like any other in FLUJO, and come
   const changed = Object.keys(saved).filter((file) => savedAgain[file] !== saved[file]);
   assert.deepEqual(changed, [], changed.length ? `${savedAgain[changed[0]].slice(0, 2000)}\n--- the first time ---\n${saved[changed[0]].slice(0, 2000)}` : undefined);
 
+  const listed = JSON.parse(readFileSync(path.join(one.dir, 'workspaces', 'default-workspace', 'db', 'conversation-index.json'), 'utf8')).chats;
+  const chatFiles = Object.keys(saved).filter((file) => file.startsWith('conversations/')).map((file) => path.basename(file, '.json'));
+  assert.deepEqual(Object.keys(listed).sort(), chatFiles.sort(), 'the saved list names a chat that is not there, or misses one');
+
   process.env.FLUJO_DATA_DIR = one.dir;
   const { openChats, rowMaker } = appCode.load('@/backend/execution/flow/conversationList');
   const { loadConversationMarks } = appCode.load('@/backend/execution/flow/conversationMarks');

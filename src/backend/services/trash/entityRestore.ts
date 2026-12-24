@@ -9,11 +9,13 @@ import type { SharedItemKind } from '@/backend/services/sharedItems/kinds';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { ticketService } from '@/backend/services/ticket';
 import {
+  restorePersonaCreationDraft,
   restorePersonaFromTrash,
   restorePersonaWorkItems,
+  restoreRoleFromTrash,
   type DeletedPersonaTasks,
 } from '@/backend/services/enduringAgents';
-import type { Persona } from '@/shared/types/enduringAgent';
+import type { Persona, PersonaCreationDraft, RoleDefinition } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
@@ -41,6 +43,8 @@ export function restoreDeletedEntity(id: string): Promise<TrashEntry | null> {
     if (kind === 'automation') return getSchedulerService().restore(payload as PlannedExecution);
     if (kind === 'ticket') return ticketService.restoreTickets(payload as Ticket[]);
     if (kind === 'persona') return restorePersonaFromTrash(payload as Persona);
+    if (kind === 'persona-draft') return restorePersonaCreationDraft(payload as PersonaCreationDraft);
+    if (kind === 'persona-role') return restoreRoleFromTrash(payload as RoleDefinition);
     if (kind === 'persona-task') return restorePersonaWorkItems(payload as DeletedPersonaTasks);
     if (kind === 'flow') return shared(kind, flowService.restoreFlow(payload as Flow));
     if (kind === 'mcp-server') return shared(kind, mcpService.restoreServerConfig(payload as MCPServerConfig));

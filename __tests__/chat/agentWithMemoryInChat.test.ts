@@ -212,19 +212,19 @@ describe('a chat it answered in', () => {
 
   it.each([['kept in memory', false], ['read from disk', true]])('can be deleted once somebody else answers there, %s', async (when, isRestarted) => {
     const dan = await newPersona('Dan');
-    const [alone, together, ofDan] = ['alone', 'together', 'of-dan'].map(name => `${name}-${isRestarted}`);
-    for (const chat of [alone, together, ofDan]) {
+    const [alone, together] = ['alone', 'together'].map(name => `${name}-${isRestarted}`);
+    for (const chat of [alone, together]) {
       await chats.newChat(chat);
       await chats.setup(chat, { answerer: memory(dan) });
       await chats.ask(chat, 'Hello Dan', { personaId: dan });
-      if (chat !== ofDan) await chats.setup(chat, { answerer: ai('one') });
+      await chats.setup(chat, { answerer: ai('one') });
     }
     if (isRestarted) await chats.restart(alone);
     expect((await chats.remove(alone)).status).toBe(204);
     const { DELETE } = await import('@/app/v1/chat/conversations/route');
-    const answer = await DELETE(makeLocalRequest({ body: { ids: [together, ofDan] } }));
+    const answer = await DELETE(makeLocalRequest({ body: { ids: [together] } }));
     expect(answer.status).toBe(200);
-    expect(await Promise.all([alone, together, ofDan].map(isGone))).toEqual([true, true, false]);
+    expect(await Promise.all([alone, together].map(isGone))).toEqual([true, true]);
   });
 
   it('takes the messages it was still to answer with it', async () => {

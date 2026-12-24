@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { supportsEmbeddings } from '@/shared/types/model/embeddings';
+import { mergeChanges } from '@/shared/utils/mergeChanges';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import {
@@ -932,6 +933,18 @@ async function replaceMemoryWithinMutation(
   return correction;
 }
 
+/** The note the request names is what the person saw, so what somebody else changed on it since then stays. */
+function mergedCorrection(seen: MemoryItem, text: CorrectMemoryInput, newest: MemoryItem): CorrectMemoryInput {
+  const { confidence = seen.confidence, importance = seen.importance, content, validFrom, validUntil } = text;
+  const part = (note: MemoryItem) => ({
+    content: note.content, confidence: note.confidence, importance: note.importance,
+    validFrom: note.validFrom, validUntil: note.validUntil,
+  });
+  const merged = mergeChanges(part(seen), { content, confidence, importance, validFrom, validUntil }, part(newest));
+  const fits = merged.validFrom === undefined || merged.validUntil === undefined || merged.validFrom <= merged.validUntil;
+  return { sourceRefs: text.sourceRefs, ...merged, ...(fits ? {} : { validFrom, validUntil }) };
+}
+
 export async function correctMemory(
   personaId: string,
   memoryId: string,
@@ -943,25 +956,22 @@ export async function correctMemory(
   const parsed = CorrectMemoryInputSchema.parse(input) as CorrectMemoryInput;
   return withPersonaDomainMutation(personaId, options, async (context) => {
     assertPersonaMayChangeMemory(context.persona, options);
-    const original = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
-    if (original.status === 'forgotten') {
+    const known = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
+    if (!options.executionAuthority) {
+      const newest = currentVersion(known.id, await listMemoryItems(personaId)) ?? known;
+      return replaceMemoryWithinMutation(context, newest, mergedCorrection(known, parsed, newest), options);
+    }
+    if (known.status === 'forgotten') {
       throw new PersonaDomainConflictError('Forgotten memory cannot be corrected in place.');
     }
-    if (original.status === 'superseded') {
+    if (known.status === 'superseded' || (parsed.expectedUpdatedAt !== undefined && parsed.expectedUpdatedAt !== known.updatedAt)) {
       throw new PersonaDomainConflictError(
-        'Memory has already been replaced. Review its current version before correcting it.',
+        'Memory has already been replaced or changed. Review its current version before correcting it.',
         'memory_changed',
-        { currentUpdatedAt: original.updatedAt },
+        { currentUpdatedAt: known.updatedAt },
       );
     }
-    if (parsed.expectedUpdatedAt !== undefined && parsed.expectedUpdatedAt !== original.updatedAt) {
-      throw new PersonaDomainConflictError(
-        'Memory changed since it was inspected.',
-        'memory_changed',
-        { currentUpdatedAt: original.updatedAt },
-      );
-    }
-    return replaceMemoryWithinMutation(context, original, parsed, options);
+    return replaceMemoryWithinMutation(context, known, parsed, options);
   });
 }
 

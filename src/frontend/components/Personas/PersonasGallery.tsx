@@ -75,10 +75,13 @@ export default function PersonasGallery({
   busy,
   onCreate,
   onTalk,
+  onRestored,
 }: {
   busy: boolean;
   onCreate: () => void;
   onTalk: (persona: Pick<PersonaSummary, 'id' | 'name'>) => Promise<void>;
+  /** An agent or an unfinished one came back from the trash. */
+  onRestored: () => void;
 }) {
   const { t } = useI18n();
   const theme = useTheme();
@@ -199,7 +202,7 @@ export default function PersonasGallery({
           >
             {t('personas.refresh')}
           </Button>
-          <RecentlyDeletedMenu kind="persona" onRestored={refresh} />
+          <RecentlyDeletedMenu kind={['persona', 'persona-draft']} onRestored={() => { onRestored(); return refresh(); }} />
           <Button variant="contained" startIcon={<PersonAddRounded />} onClick={onCreate}>
             {t('personas.create')}
           </Button>

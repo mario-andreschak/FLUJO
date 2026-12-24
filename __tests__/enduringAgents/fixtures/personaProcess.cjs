@@ -127,14 +127,10 @@ async function execute(command) {
         const result = await capturePersonaRecovery();
         return { archive: result.bytes.toString('base64'), manifest: result.manifest };
       }
-      case 'previewRecovery': {
-        const { planPersonaRecoveryRestore } = require(path.join(repositoryRoot, 'src/backend/services/enduringAgents/personaRecoveryPlan.ts'));
-        return planPersonaRecoveryRestore(Buffer.from(command.archive, 'base64'), command.destination).preview;
-      }
       case 'restoreRecovery': {
         const { restorePersonaRecovery } = require(path.join(repositoryRoot, 'src/backend/services/enduringAgents/personaRecoveryRestore.ts'));
         recoveryCheckpoint = undefined;
-        return restorePersonaRecovery(Buffer.from(command.archive, 'base64'), command.destination, command.previewToken, {
+        return restorePersonaRecovery(Buffer.from(command.archive, 'base64'), command.destination, {
           onCheckpoint: async (point) => {
             recoveryCheckpoint = point;
             if (point === command.holdAt) await new Promise(() => {});

@@ -33,7 +33,7 @@ export function personaCompositionToolDefinitions(): Tool[] {
     {
       name: 'update_persona_composition',
       description:
-        'Atomically update the Persona name, Core Flow, Behaviors, or core Memories after validating them in the active workspace. Apps are changed through Persona App grants. Requires the expected_updated_at concurrency token.',
+        'Atomically update the Persona name, Core Flow, Behaviors, or core Memories after validating them in the active workspace. Apps are changed through Persona App grants. Pass expected_updated_at from the last read, so Behaviors that others changed meanwhile stay.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -44,12 +44,10 @@ export function personaCompositionToolDefinitions(): Tool[] {
           core_flow_ref: { type: ['string', 'null'], minLength: 1, maxLength: 256 },
           memory_refs: {
             type: 'array',
-            maxItems: 256,
             items: { type: 'string', minLength: 1, maxLength: 64 },
           },
           behaviors: {
             type: 'array',
-            maxItems: 64,
             items: {
               type: 'object',
               additionalProperties: false,
@@ -67,7 +65,7 @@ export function personaCompositionToolDefinitions(): Tool[] {
             },
           },
         },
-        required: ['persona_id', 'expected_updated_at'],
+        required: ['persona_id'],
       },
     },
   ];
@@ -112,7 +110,7 @@ export async function callPersonaCompositionTool(
 
   if (name === 'update_persona_composition') {
     return text(await updatePersonaComposition(personaId, {
-      expectedUpdatedAt: args.expected_updated_at,
+      ...(args.expected_updated_at !== undefined ? { expectedUpdatedAt: args.expected_updated_at } : {}),
       ...(Object.prototype.hasOwnProperty.call(args, 'name') ? { name: args.name } : {}),
       ...(Object.prototype.hasOwnProperty.call(args, 'core_flow_ref')
         ? { coreFlowRef: args.core_flow_ref }

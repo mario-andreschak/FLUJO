@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { Alert, Box, Button, Chip, CircularProgress, Divider, Stack, Typography } from '@mui/material';
 import type { PublicRole, RoleImpactPreview } from '@/shared/types/enduringAgent';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { rolesService } from '@/frontend/services/roles';
+import { trashService } from '@/frontend/services/trash';
+import type { TrashEntry } from '@/shared/types/trash';
 import { localizeRoleBehavior } from '@/frontend/utils/roleBehaviorLabels';
 import RoleActionMenu from './RoleActionMenu';
 import RoleVersionHistory from './RoleVersionHistory';
@@ -15,7 +16,7 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 export default function RoleDetail({ roleId }: { roleId: string }) {
   const { t } = useI18n();
-  const router = useRouter();
+  const [deleted, setDeleted] = useState<TrashEntry | null>(null);
   const [role, setRole] = useState<PublicRole | null>(null);
   const [impact, setImpact] = useState<RoleImpactPreview | null>(null);
   const [loadProblem, setLoadProblem] = useState<RoleLoadProblemKind | null>(null);
@@ -30,6 +31,23 @@ export default function RoleDetail({ roleId }: { roleId: string }) {
 
   useEffect(() => { void load(); }, [load]);
 
+  const bringBack = async (entry: TrashEntry) => {
+    await trashService.restore(entry.id).then(() => setDeleted(null), () => setLoadProblem('failed'));
+    await load();
+  };
+
+  if (deleted) {
+    return (
+      <Stack spacing={2} sx={{ p: { xs: 2, md: 4 }, maxWidth: 900, mx: 'auto', alignItems: 'flex-start' }}>
+        <Typography variant="h4" component="h1">{deleted.label}</Typography>
+        <Typography role="status">{t('trash.deleted')}</Typography>
+        <Stack direction="row" spacing={1}>
+          <Button component={Link} href="/roles">{t('roles.back')}</Button>
+          <Button onClick={() => void bringBack(deleted)}>{t('trash.restore')}</Button>
+        </Stack>
+      </Stack>
+    );
+  }
   if (loadProblem) return <RoleLoadProblem kind={loadProblem} onRetry={() => { setLoadProblem(null); void load(); }} />;
   if (!role || !impact) return <Stack sx={{ alignItems: "center",  p: 6 }}><CircularProgress /></Stack>;
 
@@ -45,16 +63,13 @@ export default function RoleDetail({ roleId }: { roleId: string }) {
           <Typography sx={{ mt: 2, whiteSpace: 'pre-wrap' }}>{role.prompt}</Typography>
         </Box>
         <Stack direction="row">
-          {!role.archived && (
-            <Button component={Link} href={`/roles/${encodeURIComponent(role.id)}/edit`} startIcon={<ActionIcon.Edit />}>
-              {t('roles.edit')}
-            </Button>
-          )}
+          <Button component={Link} href={`/roles/${encodeURIComponent(role.id)}/edit`} startIcon={<ActionIcon.Edit />}>
+            {t('roles.edit')}
+          </Button>
           <RoleActionMenu
             role={role}
-            impact={impact}
             onChanged={(next) => setRole(next)}
-            onDeleted={() => router.push('/roles')}
+            onDeleted={setDeleted}
           />
         </Stack>
       </Stack>

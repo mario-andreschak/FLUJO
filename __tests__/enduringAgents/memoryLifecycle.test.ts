@@ -344,7 +344,7 @@ describe('memory candidate lifecycle', () => {
       });
     });
 
-    it('leaves a working Persona alone and catches up once it is done', async () => {
+    it('expires the notes of a Persona that works as well', async () => {
       await inFreshWorkspace(async (personaId) => {
         const otherId = await secondPersona();
         const busyNote = await storeMemoryCandidate(userCandidate(personaId));
@@ -359,21 +359,10 @@ describe('memory candidate lifecycle', () => {
         const claim = (await claimNextPersonaActivity({ personaId, ttlMs: 60_000 }))!;
         const later = otherNote.expiresAt! + 1;
 
-        expect((await sweepMemoryCandidates(later)).expired).toBe(1);
-        expect((await getPersonaMemory(personaId, busyNote.id)).status).toBe('candidate');
-        expect((await getPersonaMemory(otherId, otherNote.id)).status).toBe('forgotten');
-
-        await completePersonaActivity({
-          workspaceId: claim.lease.workspaceId,
-          personaId,
-          activityId: claim.activity.id,
-          leaseId: claim.lease.id,
-          holderId: claim.lease.holderId,
-          fencingToken: claim.lease.fencingToken,
-          status: 'completed',
-        });
-        expect((await sweepMemoryCandidates(later)).expired).toBe(1);
+        expect((await sweepMemoryCandidates(later)).expired).toBe(2);
         expect((await getPersonaMemory(personaId, busyNote.id)).status).toBe('forgotten');
+        expect((await getPersonaMemory(otherId, otherNote.id)).status).toBe('forgotten');
+        expect(claim.activity.personaId).toBe(personaId);
       });
     });
 

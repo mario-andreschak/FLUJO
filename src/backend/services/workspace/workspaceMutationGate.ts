@@ -4,6 +4,8 @@ import { getCurrentWorkspace, normalizeWorkspaceName, runWithWorkspace } from '@
 interface WorkspaceGateState {
   activeMutations: number;
   blocked: boolean;
+  /** The last time writes had to wait for a snapshot; without `until` they still do. */
+  hold?: { from: number; until?: number };
   generation: number;
   admissionWaiters: Set<() => void>;
   drainWaiters: Set<() => void>;
@@ -121,6 +123,7 @@ function notifyDrain(state: WorkspaceGateState): void {
 function unblock(state: WorkspaceGateState): void {
   if (!state.blocked) return;
   state.blocked = false;
+  if (state.hold) state.hold.until = Date.now();
   const waiters = [...state.admissionWaiters];
   state.admissionWaiters.clear();
   for (const resolve of waiters) resolve();
@@ -287,6 +290,7 @@ export async function beginWorkspaceSnapshotBoundary(
   }
 
   state.blocked = true;
+  state.hold = { from: Date.now() };
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let drainWaiter: (() => void) | undefined;
   let rejectAbort: ((reason: unknown) => void) | undefined;
@@ -337,6 +341,17 @@ export async function beginWorkspaceSnapshotBoundary(
     generation: state.generation,
     release,
   };
+}
+
+/** Whether writes are waiting for a snapshot at this moment. */
+export function areWorkspaceWritesHeld(workspace = getCurrentWorkspace()): boolean {
+  return stateFor(normalizeWorkspaceName(workspace)).blocked;
+}
+
+/** For how long since `since` nothing could be written because of a snapshot. */
+export function workspaceWritesHeldMs(since: number, workspace = getCurrentWorkspace()): number {
+  const { hold } = stateFor(normalizeWorkspaceName(workspace));
+  return hold ? Math.max(0, (hold.until ?? Date.now()) - Math.max(hold.from, since)) : 0;
 }
 
 /** Visible for status reporting and focused tests. */
