@@ -11,8 +11,8 @@ export function useDoing(): {
   isBusy: boolean;
   /** The words of the program that failed. They belong behind "Details". */
   failed?: string;
-  /** `use` gets the result only while this part is still there and nothing else was chosen. */
-  run<Result>(work: () => Promise<Result>, use?: (result: Result) => void): Promise<void>;
+  /** `onDone` gets the result only while this part is still there and nothing else was chosen. */
+  run<Result>(work: () => Promise<Result>, onDone?: (result: Result) => void): Promise<void>;
 } {
   const [state, setState] = useState<{ isBusy: boolean; failed?: string }>({ isBusy: false });
   const situation = useLatest(useContext(Situation));
@@ -22,13 +22,13 @@ export function useDoing(): {
     return () => { isThere.current = false; };
   }, []);
 
-  const run = useCallback(async <Result>(work: () => Promise<Result>, use?: (result: Result) => void) => {
+  const run = useCallback(async <Result>(work: () => Promise<Result>, onDone?: (result: Result) => void) => {
     const before = situation.current;
     setState({ isBusy: true });
     try {
       const result = await work();
       setState({ isBusy: false });
-      if (isThere.current && situation.current === before) use?.(result);
+      if (isThere.current && situation.current === before) onDone?.(result);
     } catch (error) {
       setState({ isBusy: false, failed: error instanceof Error ? error.message : String(error) });
     }
