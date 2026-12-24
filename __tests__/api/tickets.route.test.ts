@@ -152,31 +152,36 @@ describe('POST /api/tickets', () => {
   });
 
   it('surfaces a service-level failure as 400', async () => {
-    createTicket.mockResolvedValue({ success: false, error: 'Open ticket limit reached.' });
+    createTicket.mockResolvedValue({ success: false, error: 'Ticket could not be saved.' });
 
     const response = await POST(request('http://localhost:4200/api/tickets', { message: 'hi' }));
 
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({ error: 'Open ticket limit reached.' });
+    await expect(response.json()).resolves.toEqual({ error: 'Ticket could not be saved.' });
   });
 });
 
 describe('DELETE /api/tickets (bulk)', () => {
-  it('returns the deleted/errors summary', async () => {
-    deleteTickets.mockResolvedValue({ deleted: 2, errors: 1 });
+  it('returns the trash receipt and summary', async () => {
+    deleteTickets.mockResolvedValue({ deleted: 2, errors: 1, undoId: 'undo-1' });
 
     const response = await DELETE_LIST(request('http://localhost:4200/api/tickets', { ids: ['a', 'b', 'c'] }));
 
     expect(deleteTickets).toHaveBeenCalledWith(['a', 'b', 'c']);
-    await expect(response.json()).resolves.toEqual({ deleted: 2, errors: 1 });
+    await expect(response.json()).resolves.toEqual({ deleted: 2, errors: 1, undoId: 'undo-1' });
   });
 
-  it('rejects a malformed or oversized id list', async () => {
-    for (const body of [{}, { ids: 'a' }, { ids: [1, 2] }, { ids: Array.from({ length: 501 }, (_, i) => `id${i}`) }]) {
+  it('rejects malformed ids and accepts a list past the former route limit', async () => {
+    for (const body of [{}, { ids: 'a' }, { ids: [1, 2] }]) {
       const response = await DELETE_LIST(request('http://localhost:4200/api/tickets', body));
       expect(response.status).toBe(400);
     }
     expect(deleteTickets).not.toHaveBeenCalled();
+
+    const ids = Array.from({ length: 501 }, (_, i) => `id${i}`);
+    deleteTickets.mockResolvedValue({ deleted: ids.length, errors: 0, undoId: 'undo-many' });
+    expect((await DELETE_LIST(request('http://localhost:4200/api/tickets', { ids }))).status).toBe(200);
+    expect(deleteTickets).toHaveBeenCalledWith(ids);
   });
 });
 
@@ -207,9 +212,11 @@ describe('/api/tickets/[id]', () => {
     expect(updateTicket).not.toHaveBeenCalled();
   });
 
-  it('deletes with 204 and 404s for an unknown id', async () => {
-    deleteTicket.mockResolvedValueOnce({ success: true });
-    expect((await DELETE_ONE(request(), context('ticket-1'))).status).toBe(204);
+  it('moves a ticket to trash with an Undo id and 404s for an unknown id', async () => {
+    deleteTicket.mockResolvedValueOnce({ success: true, undoId: 'undo-1' });
+    const deleted = await DELETE_ONE(request(), context('ticket-1'));
+    expect(deleted.status).toBe(200);
+    await expect(deleted.json()).resolves.toEqual({ undoId: 'undo-1' });
 
     deleteTicket.mockResolvedValueOnce({ success: false, error: 'Ticket not found.' });
     expect((await DELETE_ONE(request(), context('missing'))).status).toBe(404);

@@ -12,6 +12,9 @@ running chat and the work of a Persona it hands over to. An automation without a
 recorded person goes on as before, and the page asks for somebody to take it
 over.
 
+A start can wait in line, also through a restart. The person is read from the
+automation when its turn comes; "Run now" writes down who pressed it.
+
 Enforced by:
 - `withAutomationStarter` in `src/backend/services/accounts/automationStarter.ts`
 - `runForAutomationStarter` in `src/backend/services/accounts/context.ts`

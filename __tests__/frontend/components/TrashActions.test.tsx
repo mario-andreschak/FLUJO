@@ -1,0 +1,77 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const mockFetch = jest.fn();
+jest.mock('@/frontend/contexts/I18nContext', () => ({
+  useI18n: () => ({
+    t: (key: string, values?: Record<string, unknown>) => values ? `${key} ${JSON.stringify(values)}` : key,
+    formatDate: (value: number) => String(value),
+  }),
+}));
+
+import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
+
+const item = (id: string, more = 0) => ({ id, kind: 'ticket', itemId: id, label: id, deletedAt: 1, expiresAt: 2, counts: { more } });
+const answer = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
+const realFetch = global.fetch;
+beforeEach(() => {
+  mockFetch.mockReset();
+  global.fetch = mockFetch;
+});
+afterEach(() => { global.fetch = realFetch; });
+
+const openList = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'trash.more' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'trash.recentlyDeleted' }));
+};
+
+it('keeps Undo while the person clicks elsewhere, and restores with it', async () => {
+  mockFetch.mockResolvedValue(answer({ restored: true }));
+  const onClose = jest.fn();
+  const onRestored = jest.fn();
+  render(<TrashUndoToast notice={{ trashId: 'trash-1', message: 'Deleted' }} onClose={onClose} onRestored={onRestored} />);
+  // The click-away listener of the toast starts one turn after it opened.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  fireEvent.click(document.body);
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'trash.undo' }));
+  await waitFor(() => expect(onRestored).toHaveBeenCalled());
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash/trash-1/restore', { method: 'POST' });
+});
+
+it('says when Undo did not work and still offers it', async () => {
+  mockFetch.mockResolvedValue(answer({}, false));
+  render(<TrashUndoToast notice={{ trashId: 'trash-1', message: 'Deleted' }} onClose={jest.fn()} onRestored={jest.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'trash.undo' }));
+  expect(await screen.findByText('trash.restoreFailed')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'trash.undo' })).toBeEnabled();
+});
+
+it('lists what was deleted, restores one thing and deletes another for good', async () => {
+  let items = [item('one', 2), item('two')];
+  mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (!init) return answer(items);
+    items = items.filter(({ id }) => !url.includes(id));
+    return answer({});
+  });
+  const onRestored = jest.fn();
+  render(<RecentlyDeletedMenu kind="ticket" onRestored={onRestored} />);
+  await openList();
+  expect(await screen.findByText('trash.labelAndMore {"name":"one","count":2}')).toBeInTheDocument();
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash?kind=ticket', undefined);
+
+  fireEvent.click(screen.getAllByRole('button', { name: 'trash.restore' })[0]);
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'trash.restore' })).toHaveLength(1));
+  expect(onRestored).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'trash.deleteForGood' }));
+  expect(await screen.findByText('trash.none')).toBeInTheDocument();
+  expect(mockFetch).toHaveBeenCalledWith('/api/trash/two', { method: 'DELETE' });
+});
+
+it('says when the list could not be loaded instead of calling it empty', async () => {
+  mockFetch.mockResolvedValue(answer({}, false));
+  render(<RecentlyDeletedMenu kind="ticket" onRestored={jest.fn()} />);
+  await openList();
+  expect(await screen.findByText('trash.loadFailed')).toBeInTheDocument();
+  expect(screen.queryByText('trash.none')).not.toBeInTheDocument();
+});

@@ -15,7 +15,7 @@ const reasons = ['worker-not-ready', 'recovery-not-configured', 'no-local-proven
   'paused', 'disabled', 'retired', 'unresolved-admission', 'already-accounted', 'eligible'];
 const hints = ['timeout', 'rate-limit', 'bad-request', 'authentication', 'other'];
 const alertCodes = ['enabled-plan-unarmed', 'unresolved-worker-admission', 'approval-index-needs-census',
-  'shutdown-exit-unobserved', 'queue-pressure', 'rss-budget-reached', 'scheduler-not-started',
+  'shutdown-exit-unobserved', 'rss-budget-reached', 'scheduler-not-started',
   'diagnostic-row-budget-reached', 'diagnostic-source-unavailable', ...hints.map(hint => `run-error-hint:${hint}`)];
 const components = ['planned-executions', 'planned-execution-schema', 'run-history', 'run-history-schema',
   'pending-approval-index', 'approval-index-schema', 'rss-observation-budget'];
@@ -85,7 +85,7 @@ export function projectSnapshot(input) {
       pausedInStoredConfig: scheduler.pausedInStoredConfig === null ? null : boolean(scheduler.pausedInStoredConfig),
       armedTriggers: count(scheduler.armedTriggers), runningRuns: count(scheduler.runningRuns),
       queue: { overlap: count(queue.overlap), exclusiveWaiting: count(queue.exclusiveWaiting), maxOverlapDepth: count(queue.maxOverlapDepth),
-        blockedByExclusive: count(queue.blockedByExclusive), capPerQueue: count(queue.capPerQueue) } },
+        blockedByExclusive: count(queue.blockedByExclusive) } },
     schedules: rows(source.schedules).map(raw => {
       const plan = object(raw);
       const result = { id: id(plan.id), generationId: optionalId(plan.generationId), enabled: boolean(plan.enabled), armed: boolean(plan.armed),

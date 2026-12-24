@@ -6,10 +6,6 @@ import {
   Box,
   Button,
   CircularProgress,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
   FormControl,
   FormControlLabel,
   IconButton,
@@ -44,6 +40,7 @@ import {
   plannedExecutionsService,
   PlannedExecutionListEntry,
 } from '@/frontend/services/plannedExecutions';
+import { RecentlyDeletedMenu, TrashUndoToast, type DeletedNotice } from '@/frontend/components/trash/TrashActions';
 import { createLogger } from '@/utils/logger';
 import {
   CardGroup,
@@ -95,17 +92,13 @@ const PlannedExecutionsManager = () => {
   const [refreshing, setRefreshing] = useState(true);
   const [changingPause, setChangingPause] = useState(false);
   const [pauseRetry, setPauseRetry] = useState<boolean | null>(null);
-  const [deletePending, setDeletePending] = useState(false);
-  const [deleteError, setDeleteError] = useState(false);
+  const [deleted, setDeleted] = useState<DeletedNotice | null>(null);
   const requestId = useRef(0);
   const refreshingRef = useRef(false);
   const pausePendingRef = useRef(false);
   const failedPauseTarget = useRef<boolean | null>(null);
-  const deletePendingRef = useRef(false);
-  const failedDeleteId = useRef<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PlannedExecution | null>(null);
-  const [deleting, setDeleting] = useState<PlannedExecution | null>(null);
   // Surfaces a failed enable/disable toggle instead of silently reverting on
   // the next poll (issue #118).
   const [toggleError, setToggleError] = useState<string | null>(null);
@@ -151,12 +144,6 @@ const PlannedExecutionsManager = () => {
         failedPauseTarget.current = null;
         setPauseRetry(null);
       }
-      // The delete may have committed even when its response was lost.
-      if (failedDeleteId.current && !response.executions.some(entry => entry.execution.id === failedDeleteId.current)) {
-        failedDeleteId.current = null;
-        setDeleting(null);
-        setDeleteError(false);
-      }
     }).catch((error) => {
       if (currentRequest !== requestId.current) return;
       log.warn('Failed to refresh schedules', error);
@@ -170,7 +157,7 @@ const PlannedExecutionsManager = () => {
   }, []);
 
   const refresh = useCallback(() => {
-    if (pausePendingRef.current || deletePendingRef.current) return Promise.resolve();
+    if (pausePendingRef.current) return Promise.resolve();
     setRefreshing(true);
     return fetchEntries();
   }, [fetchEntries]);
@@ -193,7 +180,7 @@ const PlannedExecutionsManager = () => {
   }, anyRunning ? 3_000 : 10_000);
 
   const handleTogglePaused = async (nextPaused: boolean) => {
-    if (!loaded || pausePendingRef.current || deletePendingRef.current) return;
+    if (!loaded || pausePendingRef.current) return;
     pausePendingRef.current = true;
     // A read begun before this write must not overwrite its confirmed result.
     requestId.current += 1;
@@ -243,36 +230,18 @@ const PlannedExecutionsManager = () => {
     void refresh();
   };
 
-  const handleDelete = async () => {
-    if (!deleting || deletePendingRef.current || pausePendingRef.current) return;
-    deletePendingRef.current = true;
-    requestId.current += 1;
-    refreshingRef.current = false;
-    setRefreshing(false);
-    setDeletePending(true);
-    setDeleteError(false);
-    failedDeleteId.current = null;
+  const handleDelete = async (execution: PlannedExecution) => {
     try {
-      const result = await plannedExecutionsService.delete(deleting.id);
+      const result = await plannedExecutionsService.delete(execution.id);
       if (!result.success) throw new Error(result.error || 'Delete failed');
-      setEntries(current => current.filter(entry => entry.execution.id !== deleting.id));
-      setDeleting(null);
+      setEntries((current) => current.filter((entry) => entry.execution.id !== execution.id));
+      if (result.undoId) setDeleted({ trashId: result.undoId, message: t('trash.deleted') });
     } catch (error) {
-      log.warn('Failed to delete schedule', error);
-      failedDeleteId.current = deleting.id;
-      setDeleteError(true);
+      log.warn('Failed to delete automation', error);
+      setToggleError(t('automations.list.deleteFailed'));
     } finally {
-      deletePendingRef.current = false;
-      setDeletePending(false);
       void refresh();
     }
-  };
-
-  const closeDelete = () => {
-    if (deletePendingRef.current) return;
-    setDeleting(null);
-    setDeleteError(false);
-    failedDeleteId.current = null;
   };
 
   const folders = useMemo(
@@ -368,7 +337,7 @@ const PlannedExecutionsManager = () => {
             setEditing(entry.execution);
             setModalOpen(true);
           }}
-          onDelete={() => { failedDeleteId.current = null; setDeleteError(false); setDeleting(entry.execution); }}
+          onDelete={() => void handleDelete(entry.execution)}
           onToggleEnabled={handleToggleEnabled}
           onTakeOver={(execution) => void handleToggleEnabled(execution, execution.enabled)}
           onRanNow={() => void refresh()}
@@ -393,7 +362,7 @@ const PlannedExecutionsManager = () => {
             <IconButton
               onClick={() => void refresh()}
               aria-label={t('automations.list.refreshAria')}
-              disabled={refreshing || changingPause || deletePending}
+              disabled={refreshing || changingPause}
               sx={{ width: 44, height: 44 }}
             >
               <ActionIcon.Refresh />
@@ -404,7 +373,7 @@ const PlannedExecutionsManager = () => {
             control={
               <Switch
                 checked={loaded && !paused}
-                disabled={!loaded || changingPause || deletePending}
+                disabled={!loaded || changingPause}
                 onChange={(e) => handleTogglePaused(!e.target.checked)}
                 slotProps={{ input: { 'aria-label': t('automations.list.runSchedules') } }}
                 sx={{ height: 44, '& .MuiSwitch-switchBase': { top: 3 }, '& .MuiSwitch-track': { height: 14, mt: '3px' } }}
@@ -426,6 +395,7 @@ const PlannedExecutionsManager = () => {
           >
             {t('automations.list.add')}
           </Button>
+          <RecentlyDeletedMenu kind="automation" onRestored={refresh} />
           </Box>
         )}
       />
@@ -439,7 +409,7 @@ const PlannedExecutionsManager = () => {
         <Alert
           severity={loaded ? 'warning' : 'error'}
           sx={{ mb: 2, flexWrap: 'wrap', '& .MuiAlert-message': { flex: '1 1 180px' }, '& .MuiAlert-action': { ml: 0, pl: 0, pt: 0 } }}
-          action={<Button color="inherit" onClick={() => void refresh()} disabled={refreshing || changingPause || deletePending} sx={{ minHeight: 44 }}>{t(refreshing ? 'common.loading' : 'common.tryAgain')}</Button>}
+          action={<Button color="inherit" onClick={() => void refresh()} disabled={refreshing || changingPause} sx={{ minHeight: 44 }}>{t(refreshing ? 'common.loading' : 'common.tryAgain')}</Button>}
         >
           {t(loaded ? 'automations.list.stale' : 'automations.list.loadFailed')}
         </Alert>
@@ -448,7 +418,7 @@ const PlannedExecutionsManager = () => {
         <Alert
           severity="error"
           sx={{ mb: 2, flexWrap: 'wrap', '& .MuiAlert-message': { flex: '1 1 180px' }, '& .MuiAlert-action': { ml: 0, pl: 0, pt: 0 } }}
-          action={<Button color="inherit" onClick={() => void handleTogglePaused(pauseRetry)} disabled={deletePending} sx={{ minHeight: 44 }}>{t('common.tryAgain')}</Button>}
+          action={<Button color="inherit" onClick={() => void handleTogglePaused(pauseRetry)} disabled={changingPause} sx={{ minHeight: 44 }}>{t('common.tryAgain')}</Button>}
         >
           {t('automations.list.pauseFailed')}
         </Alert>
@@ -777,21 +747,7 @@ const PlannedExecutionsManager = () => {
         </Alert>
       </Snackbar>
 
-      <Dialog open={deleting !== null} onClose={closeDelete} aria-labelledby="delete-schedule-title" maxWidth="sm" fullWidth>
-        <DialogTitle id="delete-schedule-title" sx={{ overflowWrap: 'anywhere' }}>{t('automations.list.deleteTitle', { name: deleting?.name ?? '' })}</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" color="text.secondary">
-            {t('automations.list.deleteHelp')}
-          </Typography>
-          {deleteError && <Alert severity="error" sx={{ mt: 2 }}>{t('automations.list.deleteFailed')}</Alert>}
-        </DialogContent>
-        <DialogActions sx={{ p: 2, '& .MuiButton-root': { minHeight: 44 } }}>
-          <Button onClick={closeDelete} disabled={deletePending}>{t('automations.list.cancel')}</Button>
-          <Button color="error" variant="contained" onClick={handleDelete} disabled={deletePending || changingPause}>
-            {t(deletePending ? 'automations.list.deleting' : deleteError ? 'common.tryAgain' : 'automations.list.delete')}
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <TrashUndoToast notice={deleted} onClose={() => setDeleted(null)} onRestored={refresh} />
       </Box>
     </Box>
   );

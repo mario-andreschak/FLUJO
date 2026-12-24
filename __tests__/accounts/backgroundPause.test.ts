@@ -11,10 +11,12 @@ import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/acco
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import { passwordHash } from './fixtures';
 import { useTemporaryDataDir } from './helpers';
+import { waitUntil } from '../helpers/waitFor';
 
 const store = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('@/utils/storage/backend'),
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
   loadItem: jest.fn(async (key: string, defaultValue: unknown) =>
     store.has(key) ? JSON.parse(JSON.stringify(store.get(key))) : defaultValue),
   saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, JSON.parse(JSON.stringify(value))); }),
@@ -226,6 +228,22 @@ describe('whose rights an automatic run has on the server computer (#1970)', () 
     const { execution } = await runWithAccountPrincipal(session(ids.anna), () => scheduler.create(schedule));
     await runWithAccountPrincipal(session(ids.ben), () => scheduler.runNow(execution!.id));
     expect(allowed).toEqual([true]);
+  });
+
+  it('"Run now" that waited through a restart still uses the rights of the person who pressed it', async () => {
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    let scheduler = new SchedulerService();
+    const { execution } = await runWithAccountPrincipal(session(ids.ben), () => scheduler.create(schedule));
+    runFlowMock.mockImplementationOnce(() => new Promise(() => undefined));
+    const press = () => runWithAccountPrincipal(session(ids.anna), () => scheduler.queueRunNow(execution!.id));
+    await press();
+    await waitUntil(() => runFlowMock.mock.calls.length === 1);
+    await (await press()).waits;
+
+    scheduler = new SchedulerService();
+    await scheduler.start();
+    await waitUntil(() => allowed.length === 1);
+    expect(allowed).toEqual([false]);
   });
 
   it('moving one to another folder does not take it over, any other change does', async () => {

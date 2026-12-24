@@ -211,9 +211,6 @@ const ExecutionCard = ({
   const [loadingRuns, setLoadingRuns] = useState(false);
   const [runningNow, setRunningNow] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
-  // The server knows whether a "Run now" is still going, also after this page
-  // was left and opened again (#1553).
-  const runBusy = runningNow || status.manualRunning === true;
   const [detail, setDetail] = useState<RunRecord | null>(null);
   const [visibleCount, setVisibleCount] = useState(RUNS_PAGE_SIZE);
   const [folderAnchorEl, setFolderAnchorEl] = useState<null | HTMLElement>(null);
@@ -253,17 +250,15 @@ const ExecutionCard = ({
     }
   }, [expanded, fetchRuns, lastRun?.runId]);
 
-  const handleRunNow = async () => {
+  const handleRunNow = async (interruptedRunId?: string) => {
     setRunningNow(true);
     setRunError(null);
-    const result = await plannedExecutionsService.runNow(execution.id);
+    const result = await plannedExecutionsService.runNow(execution.id, interruptedRunId);
     setRunningNow(false);
     if (!result.success) {
-      setRunError(result.alreadyRunning
-        ? t('automations.card.alreadyRunning')
-        : result.lostContact
-          ? t('automations.card.runNowLostContact')
-          : t('automations.card.runNowFailed', { error: result.error ?? '' }));
+      setRunError(result.lostContact
+        ? t('automations.card.runNowLostContact')
+        : t('automations.card.runNowFailed', { error: result.error ?? '' }));
     }
     if (expanded) {
       void loadRuns();
@@ -289,7 +284,7 @@ const ExecutionCard = ({
     }
   };
 
-  const currentStatusText = status.running
+  const baseStatusText = status.running
     ? (status.runningSince
         ? t('automations.card.runningSince', { time: formatTime(status.runningSince) })
         : t('automations.card.running'))
@@ -302,6 +297,15 @@ const ExecutionCard = ({
         : `${statusLine(entry, t, formatTime)}${status.lastTriggerError
           ? ` — ${t('automations.card.triggerError', { error: status.lastTriggerError })}`
           : ''}`;
+  const waitingStatusText = (status.waitingStarts ?? 0) > 0
+    ? t('automations.card.waitingSince', {
+        count: status.waitingStarts ?? 0,
+        time: formatTime(status.oldestWaitingAt),
+      })
+    : '';
+  const currentStatusText = waitingStatusText
+    ? `${baseStatusText}. ${waitingStatusText}`
+    : baseStatusText;
 
   const currentStatusColor = status.running
     ? muiTheme.palette.primary.main
@@ -528,9 +532,8 @@ const ExecutionCard = ({
                 </Box>
                 <Typography
                   variant="caption"
-                  noWrap
                   title={currentStatusText}
-                  sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: 'text.secondary' }}
+                  sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: 'text.secondary', overflowWrap: 'anywhere' }}
                 >
                   {currentStatusText}
                 </Typography>
@@ -628,12 +631,11 @@ const ExecutionCard = ({
                 <span>
                   <IconButton
                     size="small"
-                    onClick={handleRunNow}
-                    disabled={runBusy}
+                    onClick={() => void handleRunNow()}
                     aria-label={t('automations.card.runNow')}
                     sx={{ color: 'primary.main' }}
                   >
-                    {runBusy ? <CircularProgress size={18} /> : <ActionIcon.Run fontSize="small" />}
+                    {runningNow ? <CircularProgress size={18} /> : <ActionIcon.Run fontSize="small" />}
                   </IconButton>
                 </span>
               </Tooltip>
@@ -758,6 +760,11 @@ const ExecutionCard = ({
                 : ''}
             </Typography>
           )}
+          {waitingStatusText && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              {waitingStatusText}
+            </Typography>
+          )}
           {lastRun && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.5 }}>
               <Tooltip title={runStatusLabel(lastRun.status, t)}>
@@ -781,8 +788,8 @@ const ExecutionCard = ({
 
         <Tooltip title={t('automations.card.runNow')}>
           <span>
-            <IconButton onClick={handleRunNow} disabled={runBusy} color="primary" aria-label={t('automations.card.runNow')}>
-              {runBusy ? <CircularProgress size={20} /> : <ActionIcon.Run />}
+            <IconButton onClick={() => void handleRunNow()} color="primary" aria-label={t('automations.card.runNow')}>
+              {runningNow ? <CircularProgress size={20} /> : <ActionIcon.Run />}
             </IconButton>
           </span>
         </Tooltip>
@@ -903,8 +910,13 @@ const ExecutionCard = ({
                 </Typography>
                 {record.error && (
                   <Typography variant="body2" color="error">
-                    {record.error}
+                    {record.interrupted ? t('automations.card.interrupted') : record.error}
                   </Typography>
+                )}
+                {record.interrupted && (
+                  <Button size="small" startIcon={<ActionIcon.Run />} onClick={() => void handleRunNow(record.runId)}>
+                    {t('automations.card.runAgain')}
+                  </Button>
                 )}
                 {cappedReasonText(record, t) && (
                   <Typography variant="body2" color="info.main">
@@ -995,7 +1007,7 @@ const ExecutionCard = ({
               </Typography>
               {detail.error && (
                 <Typography variant="body2" color="error" sx={{ mb: 1.5, whiteSpace: 'pre-wrap' }}>
-                  {detail.error}
+                  {detail.interrupted ? t('automations.card.interrupted') : detail.error}
                 </Typography>
               )}
               {cappedReasonText(detail, t) && (

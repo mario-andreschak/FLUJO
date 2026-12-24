@@ -1,0 +1,298 @@
+/**
+ * What happens to a start of an automation that cannot run right away, or that
+ * was cut off: it waits, it is not lost, and it is not run twice.
+ */
+import { currentAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { SchedulerService } from '@/backend/services/scheduler';
+import { deleteTrashItemForGood, listTrash, restoreTrashItem } from '@/backend/services/trash';
+import { listCollectionItems, saveCollectionItem, saveItem } from '@/utils/storage/backend';
+import type { PlannedExecution, RunRecord, TriggerFirePayload } from '@/shared/types/plannedExecution';
+import { waitUntil } from '../helpers/waitFor';
+
+let scheduler: SchedulerService;
+const store = new Map<string, unknown>();
+jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
+  loadItem: jest.fn(async (key: string, fallback: unknown) =>
+    store.has(key) ? structuredClone(store.get(key)) : fallback),
+  saveItem: jest.fn(async (key: string, value: unknown) => { store.set(key, structuredClone(value)); }),
+  clearItem: jest.fn(async (key: string) => { store.delete(key); }),
+}));
+jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
+  withPersonaRuntimeLock: async (_id: string, task: (lock: { assertOwned(): Promise<void> }) => Promise<unknown>) =>
+    task({ assertOwned: async () => undefined }),
+}));
+const mockTicks: Array<(occurrence: Date) => Promise<void>> = [];
+jest.mock('@/backend/services/scheduler/triggers/schedule', () => ({
+  ...jest.requireActual('@/backend/services/scheduler/triggers/schedule'),
+  armSchedule: jest.fn((_trigger: unknown, tick: (occurrence: Date) => Promise<void>) => {
+    mockTicks.push(tick);
+    return { dispose: jest.fn(), nextRun: () => null };
+  }),
+}));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { isServerDisabled: jest.fn(async () => false) } }));
+jest.mock('@/utils/encryption/secure', () => ({ isEncryptionLocked: jest.fn(async () => false) }));
+jest.mock('@/backend/services/statistics', () => ({
+  classifySchedulerSkip: jest.fn(() => 'other'),
+  createStatisticsEvent: jest.fn((event: unknown) => event),
+  recordStatisticsEvent: jest.fn(),
+}));
+const mockSteer = jest.fn();
+jest.mock('@/backend/services/scheduler/eventSteering', () => ({
+  steerEventWithRuntime: (...args: unknown[]) => mockSteer(...args),
+}));
+
+interface StartedRun { prompt: string; runId: string; finish: () => void }
+const mockRuns: StartedRun[] = [];
+jest.mock('@/backend/execution/flow/runFlow', () => ({
+  runFlow: jest.fn(({ prompt, runId }: { prompt: string; runId: string }) => new Promise(resolve => {
+    mockRuns.push({ prompt, runId, finish: () => resolve({
+      status: 'completed', outputText: 'Done', messages: [], conversationId: runId, sharedState: {},
+    }) });
+  })),
+}));
+
+const input = (overrides: Record<string, unknown> = {}) => ({
+  name: 'Inbox', enabled: true, flowId: 'flow-1', prompt: 'Sort the inbox',
+  trigger: { type: 'webhook' as const, token: 'secret' }, ...overrides,
+});
+const webhook = (summary: string): TriggerFirePayload => ({ kind: 'webhook', summary, context: { body: summary } });
+const create = async (overrides?: Record<string, unknown>) => (await scheduler.create(input(overrides))).execution!;
+const startFiles = () => [...store.keys()].filter(key => key.startsWith('scheduler-starts/'));
+const history = (id: string) => (store.get(`planned-execution-runs/${id}`) ?? []) as RunRecord[];
+const waiting = (execution: PlannedExecution) => scheduler.getStatus(execution).waitingStarts;
+const restart = async () => {
+  global.__flujo_scheduler = scheduler = new SchedulerService();
+  await scheduler.start();
+};
+
+beforeEach(() => {
+  store.clear();
+  mockRuns.length = 0;
+  mockTicks.length = 0;
+  mockSteer.mockReset();
+  global.__flujo_scheduler = scheduler = new SchedulerService();
+});
+
+describe('a start that waits', () => {
+  it('is one small file without a copy of the automation, gone when its run has ended', async () => {
+    const execution = await create();
+    const { completion, runId } = await scheduler.queueFire(execution, webhook('one'));
+    expect(startFiles()).toEqual([`scheduler-starts/${runId}`]);
+    expect(JSON.stringify(store.get(`scheduler-starts/${runId}`))).not.toContain(execution.prompt);
+    await waitUntil(() => mockRuns.length === 1);
+    mockRuns[0].finish();
+    await completion;
+    expect(startFiles()).toEqual([]);
+  });
+
+  it('runs after a restart with the settings saved then', async () => {
+    const execution = await create();
+    await scheduler.setPaused(true);
+    await scheduler.queueFire(execution, webhook('one'));
+    await waitUntil(() => waiting(execution) === 1);
+    await scheduler.update(execution.id, { prompt: 'Sort it by date' });
+
+    await restart();
+    expect(waiting(execution)).toBe(1);
+    await scheduler.setPaused(false);
+    await waitUntil(() => mockRuns.length === 1);
+    expect(mockRuns[0].prompt).toContain('Sort it by date');
+  });
+
+  it('keeps its place while the automation is switched off', async () => {
+    const execution = await create();
+    void scheduler.fire(execution, webhook('running'));
+    await waitUntil(() => mockRuns.length === 1);
+    const { completion } = await scheduler.queueFire(execution, webhook('waiting'));
+    await waitUntil(() => waiting(execution) === 1);
+
+    await scheduler.update(execution.id, { enabled: false });
+    mockRuns[0].finish();
+    await waitUntil(() => history(execution.id).length === 1);
+    expect(waiting(execution)).toBe(1);
+
+    await scheduler.update(execution.id, { enabled: true });
+    await waitUntil(() => mockRuns.length === 2);
+    mockRuns[1].finish();
+    expect((await completion).triggerSummary).toBe('waiting');
+  });
+
+  it('is only dropped, with the run history, when the deleted automation goes for good', async () => {
+    const execution = await create();
+    void scheduler.fire(execution, webhook('running'));
+    await waitUntil(() => mockRuns.length === 1);
+    const { completion } = await scheduler.queueFire(execution, webhook('waiting'));
+    await waitUntil(() => waiting(execution) === 1);
+    const { undoId } = await scheduler.delete(execution.id);
+    mockRuns[0].finish();
+    await waitUntil(() => history(execution.id).length === 1);
+    expect(startFiles()).toHaveLength(1);
+
+    expect(await deleteTrashItemForGood(undoId!)).toBe(true);
+    expect((await completion).status).toBe('skipped');
+    expect(startFiles()).toEqual([]);
+    expect(history(execution.id)).toEqual([]);
+    expect(await listTrash()).toEqual([]);
+  });
+
+  it('comes back under its own id beside a new automation that took the old one', async () => {
+    const execution = await create({ id: 'inbox' });
+    const { undoId } = await scheduler.delete(execution.id);
+    await create({ id: 'inbox', name: 'New inbox' });
+    await restoreTrashItem<PlannedExecution>(undoId!, payload => scheduler.restore(payload));
+    const names = (await scheduler.list()).map(entry => entry.execution.name);
+    expect(names).toEqual(['New inbox', 'Inbox']);
+  });
+});
+
+afterAll(() => { global.__flujo_scheduler = undefined; });
+
+describe('a run that FLUJO did not finish', () => {
+  const cutOff = async () => {
+    const execution = await create();
+    const { runId } = await scheduler.queueFire(execution, webhook('invoice 17'));
+    await waitUntil(() => mockRuns.length === 1);
+    return { execution, runId };
+  };
+
+  it('is not repeated by itself, says so in the history and can be run again with the same data', async () => {
+    const { execution, runId } = await cutOff();
+    await restart();
+    await waitUntil(() => history(execution.id).length === 1);
+    expect(mockRuns).toHaveLength(1);
+    expect(history(execution.id)[0]).toMatchObject({ runId, status: 'error', interrupted: true });
+
+    // Another restart keeps the offer and adds nothing.
+    await restart();
+    await waitUntil(() => waiting(execution) === 0);
+    expect(history(execution.id)).toHaveLength(1);
+
+    const { completion } = await scheduler.queueRunNow(execution.id, runId);
+    await waitUntil(() => mockRuns.length === 2);
+    expect(mockRuns[1].prompt).toContain('invoice 17');
+    mockRuns[1].finish();
+    expect((await completion!).status).toBe('completed');
+    expect(history(execution.id)[0].interrupted).toBeUndefined();
+    expect(startFiles()).toEqual([]);
+  });
+
+  it('is left alone when its result was already saved', async () => {
+    const { execution, runId } = await cutOff();
+    const start = structuredClone(store.get(`scheduler-starts/${runId}`));
+    mockRuns[0].finish();
+    await waitUntil(() => startFiles().length === 0);
+    store.set(`scheduler-starts/${runId}`, start);
+
+    await restart();
+    await waitUntil(() => startFiles().length === 0);
+    expect(history(execution.id)).toEqual([expect.objectContaining({ runId, status: 'completed' })]);
+    expect(mockRuns).toHaveLength(1);
+  });
+});
+
+describe('storage trouble', () => {
+  it('a line that cannot be read does not stop any automation', async () => {
+    await create({ trigger: { type: 'schedule', cron: '0 9 * * *' } });
+    jest.mocked(listCollectionItems).mockRejectedValueOnce(new Error('disk'));
+    mockTicks.length = 0;
+    await restart();
+    expect(mockTicks).toHaveLength(1);
+  });
+
+  it('a start that cannot be written runs anyway, except when its sender can send it again', async () => {
+    const execution = await create();
+    const failed = () => jest.mocked(saveCollectionItem).mockRejectedValueOnce(new Error('disk full'));
+    failed();
+    await expect(scheduler.queueFire(execution, webhook('one'))).rejects.toThrow('disk full');
+    expect(mockRuns).toHaveLength(0);
+
+    failed();
+    await scheduler.queueRunNow(execution.id);
+    await waitUntil(() => mockRuns.length === 1);
+    expect(scheduler.getStatus(execution).lastTriggerError).toMatch(/could not save this start/);
+  });
+
+  it('an occurrence is written down before the schedule moves past it', async () => {
+    const execution = await create({ trigger: { type: 'schedule', cron: '0 9 * * *' } });
+    const occurrence = new Date(Date.now() + 60_000);
+    let startsAtAdvance = -1;
+    const save = jest.mocked(saveItem);
+    const original = save.getMockImplementation()!;
+    save.mockImplementation(async (key, value, ...rest) => {
+      if (String(key).startsWith('planned-execution-state/')) startsAtAdvance = startFiles().length;
+      return original(key, value, ...rest);
+    });
+    void mockTicks.at(-1)!(occurrence);
+    await waitUntil(() => mockRuns.length === 1);
+    save.mockImplementation(original);
+    expect(startsAtAdvance).toBe(1);
+    expect(store.get(`planned-execution-state/${execution.id}`)).toMatchObject({
+      lastScheduledFireAt: occurrence.toISOString(),
+    });
+  });
+});
+
+describe('Run now', () => {
+  it('starts also while the automation is off and everything is paused', async () => {
+    const execution = await create({ enabled: false });
+    await scheduler.setPaused(true);
+    const result = scheduler.runNow(execution.id);
+    await waitUntil(() => mockRuns.length === 1);
+    mockRuns[0].finish();
+    expect((await result).record).toMatchObject({ status: 'completed' });
+  });
+
+  it('answers that it waits when a run is going', async () => {
+    const execution = await create();
+    void scheduler.fire(execution, webhook('running'));
+    await waitUntil(() => mockRuns.length === 1);
+    expect(await scheduler.runNow(execution.id)).toEqual({
+      queued: { runId: expect.any(String), queuedAt: expect.any(String) },
+    });
+  });
+
+  it('runs beside another run when the automation allows it', async () => {
+    const execution = await create({ overlapStrategy: 'parallel' });
+    void scheduler.fire(execution, webhook('running'));
+    await waitUntil(() => mockRuns.length === 1);
+    await scheduler.queueRunNow(execution.id);
+    await waitUntil(() => mockRuns.length === 2);
+  });
+});
+
+it('a poll that waits is dropped when its automation is switched off, because it finds the change again', async () => {
+  const execution = await create();
+  void scheduler.fire(execution, webhook('running'));
+  await waitUntil(() => mockRuns.length === 1);
+  const { completion } = await scheduler.queueFire(execution, { kind: 'mcp-poll', summary: 'poll' });
+  await waitUntil(() => waiting(execution) === 1);
+  await scheduler.update(execution.id, { enabled: false });
+  mockRuns[0].finish();
+  expect((await completion).status).toBe('skipped');
+  await waitUntil(() => startFiles().length === 0);
+});
+
+it('an event a busy chat could not take goes to that chat later and starts no second run', async () => {
+  const execution = await create();
+  const steer = {
+    conversationId: 'chat-1', messageId: 'event-1', content: 'New mail',
+    provenance: { executionId: execution.id, executionName: 'Inbox', serverName: 'mail', source: 'events' as const },
+  };
+  mockSteer.mockResolvedValueOnce({ kind: 'busy', reason: 'long step' });
+  const { completion } = await scheduler.queueFire(execution, { kind: 'mcp-event', summary: 'mail' }, 'event-run', steer);
+  await waitUntil(() => waiting(execution) === 1);
+  expect(store.get('scheduler-starts/event-run')).toMatchObject({ steer });
+
+  const anna = 'u_anna000000000000000';
+  await runWithAccountPrincipal({ kind: 'session', userId: anna, sessionId: 's_anna', generation: 1 },
+    () => scheduler.update(execution.id, { prompt: 'Sort it by date' }));
+  const actsFor: Array<string | undefined> = [];
+  mockSteer.mockImplementationOnce(async () => { actsFor.push(currentAutomationStarter()); return { kind: 'delivered', via: 'run' }; });
+  await scheduler.reconcile();
+  expect(await completion).toMatchObject({ conversationId: 'chat-1', status: 'completed' });
+  expect(mockSteer).toHaveBeenCalledTimes(2);
+  expect(actsFor).toEqual([anna]);
+  expect(mockRuns).toHaveLength(0);
+  expect(startFiles()).toEqual([]);
+});
