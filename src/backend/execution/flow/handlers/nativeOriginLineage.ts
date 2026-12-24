@@ -141,30 +141,22 @@ async function readStateWithinScope(id: string, heldRead?: NativeHeldLineageRead
   });
 }
 
-const MAX_PARENT_TASK_LINKS = 256;
-const MAX_TASK_SCAN_ENTRIES = 4096;
-const MAX_TASK_ITEM_BYTES = 4 * 1024 * 1024;
-const MAX_TASK_SCAN_BYTES = 128 * 1024 * 1024;
 const taskDir = () => path.join(getWorkspaceDataDir(), 'db', 'subflow-tasks');
 
-async function readTaskBounded(id: string): Promise<{ task: SubflowTaskRecord; bytes: number }> {
-  const file = path.join(taskDir(), `${requireId(id)}.json`);
-    const buffer = await readNativeHeldFile(file, MAX_TASK_ITEM_BYTES);
-    const task = JSON.parse(buffer.toString('utf8')) as SubflowTaskRecord;
-    if (!task || typeof task !== 'object' || Array.isArray(task)) return held();
-    return { task, bytes: buffer.length };
+async function readTask(id: string): Promise<SubflowTaskRecord> {
+  const buffer = await readNativeHeldFile(path.join(taskDir(), `${requireId(id)}.json`));
+  const task = JSON.parse(buffer.toString('utf8')) as SubflowTaskRecord;
+  if (!task || typeof task !== 'object' || Array.isArray(task) || task.taskId !== id) return held();
+  return task;
 }
 
 async function detachedTaskCandidates(parent: StateSnapshot, childId: string): Promise<SubflowTaskRecord[]> {
   const linked = parent.launchedTaskIds;
   if (linked?.length) {
-    if (linked.length > MAX_PARENT_TASK_LINKS || new Set(linked).size !== linked.length) return held();
+    if (new Set(linked).size !== linked.length) return held();
     const matches: SubflowTaskRecord[] = [];
-    let total = 0;
     for (const id of linked) {
-      const { task, bytes } = await readTaskBounded(id);
-      total += bytes;
-      if (total > MAX_TASK_SCAN_BYTES || task.taskId !== id) return held();
+      const task = await readTask(id);
       if (task.childConversationId === childId) matches.push(task);
     }
     if (matches.length) return matches;
@@ -172,8 +164,6 @@ async function detachedTaskCandidates(parent: StateSnapshot, childId: string): P
     // already be running during that short window, so scan the saved records.
   }
   const matches: SubflowTaskRecord[] = [];
-  let entries = 0;
-  let total = 0;
   let directory: Awaited<ReturnType<typeof fs.opendir>>;
   try { directory = await fs.opendir(taskDir()); }
   catch (error) {
@@ -181,14 +171,10 @@ async function detachedTaskCandidates(parent: StateSnapshot, childId: string): P
     throw error;
   }
   for await (const entry of directory) {
-    entries += 1;
-    if (entries > MAX_TASK_SCAN_ENTRIES) return held();
     if (!entry.name.endsWith('.json') || entry.name.includes('.tmp.')
       || entry.name.includes('.corrupted.') || entry.name.endsWith('.bak')) continue;
-    const id = requireId(entry.name.slice(0, -'.json'.length));
-    const { task, bytes } = await readTaskBounded(id);
-    total += bytes;
-    if (total > MAX_TASK_SCAN_BYTES || task.taskId !== id) return held();
+    if (!(await fs.readFile(path.join(taskDir(), entry.name))).includes(JSON.stringify(childId))) continue;
+    const task = await readTask(entry.name.slice(0, -'.json'.length));
     if (task.childConversationId === childId) matches.push(task);
   }
   return matches;
