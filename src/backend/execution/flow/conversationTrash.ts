@@ -146,13 +146,14 @@ async function removePartsBeside(id: string): Promise<void> {
 
 /** A full disk never keeps a chat from being deleted: the oldest trash makes room. False when there is none left. */
 async function folderFor(record: TrashRecord, trash: Trash): Promise<boolean> {
+  const oldestLast = [...trash.records.values()].sort(newestFirst);
   for (;;) {
     try {
       await fs.mkdir(path.join(trashDir(), record.folder, 'conversations'), { recursive: true });
       return true;
     } catch (error) {
       if (!['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '')) throw error;
-      const [oldest] = [...trash.records.values()].sort(newestFirst).slice(-1);
+      const oldest = oldestLast.pop();
       if (!oldest) return false;
       await throwAway([oldest], trash);
     }
@@ -244,29 +245,54 @@ export async function restoreConversations(
   return ids.filter(id => { const chat = chats.get(id); return chat && mayRestore(chat); });
 }
 
+/**
+ * Removes what these chats left outside the trash, while their records are still in it: what cannot be removed now is
+ * found again with the next try. Returns the chats that have to wait for it.
+ */
+async function removeRecordsOf(chats: ReadonlySet<string>): Promise<Set<string>> {
+  if (!chats.size) return new Set();
+  try {
+    const { deleteChatRecords } = await import('@/backend/services/storageCare/chatRecords');
+    const unfinished = await deleteChatRecords(chats);
+    await forgetConversationMarks(new Set([...chats].filter(id => !unfinished.has(id))));
+    return unfinished;
+  } catch (error) {
+    log.warn('Could not remove what deleted chats left behind; it is tried again.', error);
+    return new Set(chats);
+  }
+}
+
+/** False when something is left. Never throws. */
 async function throwAway(records: TrashRecord[], trash: Trash): Promise<boolean> {
-  const gone = new Set<string>();
-  const kept = new Map<string, number>();
-  for (const { id } of trash.records.values()) kept.set(id, (kept.get(id) ?? 0) + 1);
-  let all = true;
-  for (const record of records) {
+  const meant = new Set(records);
+  const staying = new Set([...trash.records.values()].filter(record => !meant.has(record)).map(record => record.id));
+  const last = new Set<string>();
+  const waiting = new Set<string>();
+  for (const { id } of records) {
     try {
-      const last = kept.get(record.id) === 1 && !await exists(path.join(dbDir(), stateFile(record.id)));
-      if (last) await removePartsBeside(record.id);
+      if (!staying.has(id) && !await exists(path.join(dbDir(), stateFile(id)))) last.add(id);
+    } catch (error) {
+      waiting.add(id);
+      log.warn(`Could not look for chat ${id}; its trash is emptied with the next try.`, error);
+    }
+  }
+  for (const id of await removeRecordsOf(last)) waiting.add(id);
+  const gone = new Set<string>();
+  let all = waiting.size === 0;
+  for (const record of records) {
+    if (waiting.has(record.id)) continue;
+    try {
+      if (last.has(record.id)) await removePartsBeside(record.id);
       await retryTransientFileOperation(() => fs.rm(path.join(trashDir(), record.folder), { recursive: true, force: true }),
         { label: 'chat-trash-empty' });
       trash.records.delete(record.folder);
-      kept.set(record.id, (kept.get(record.id) ?? 1) - 1);
-      if (last) gone.add(record.id);
+      if (last.has(record.id)) gone.add(record.id);
     } catch (error) {
       all = false;
       log.warn(`Could not empty the trash of chat ${record.id}; it is tried again.`, error);
     }
   }
-  if (gone.size) {
-    await forgetConversationMarks(gone);
-    touchConversationsInIndex(gone);
-  }
+  if (gone.size) touchConversationsInIndex(gone);
   return all;
 }
 

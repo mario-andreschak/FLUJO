@@ -21,7 +21,6 @@ import {
   getRunResourceLocalPath,
   findRunResourceByName,
   deleteRunResources,
-  sweepOldRunResources,
   buildRunResourceUri,
   parseRunResourceUri,
   _setRunResourcesDirForTests,
@@ -35,8 +34,7 @@ import {
 import { DEFAULT_RUN_RESOURCE_SETTINGS, type RunResourceEntry } from '@/shared/types/runResources';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
-// Settings come from storage (loadItem). Pin them to defaults with a tight
-// per-resource cap so the cap paths are testable without megabyte payloads.
+// Settings come from storage (loadItem). Pin them to defaults.
 jest.mock('@/utils/storage/backend', () => {
   const actual = jest.requireActual('@/utils/storage/backend');
   return {
@@ -44,8 +42,6 @@ jest.mock('@/utils/storage/backend', () => {
     writeFileAtomic: jest.fn((...args: unknown[]) => actual.writeFileAtomic(...args)),
     loadItem: jest.fn(async (_key: unknown, defaultValue: unknown) => ({
       ...(defaultValue as Record<string, unknown>),
-      maxResourceBytes: 1024,
-      maxConversationBytes: 2048,
     })),
   };
 });
@@ -68,20 +64,6 @@ beforeEach(() => {
 });
 
 const producedBy = { source: 'capture' as const, nodeId: 'node-1' };
-
-it('admits real text captures before UTF-8 Buffer.from for both quota refusals', async () => {
-  const oversized = 'oversized-' + 'x'.repeat(1024);
-  const from = jest.spyOn(Buffer, 'from');
-  try {
-    expect(await writeRunResource({ conversationId: 'encode-size', kind: 'text', data: { text: oversized }, producedBy })).toEqual({ skipped: 'size-cap' });
-    expect(from.mock.calls.some(([value]) => value === oversized)).toBe(false);
-    await writeRunResource({ conversationId: 'encode-conversation', kind: 'text', data: { text: 'a'.repeat(1024) }, producedBy });
-    await writeRunResource({ conversationId: 'encode-conversation', kind: 'text', data: { text: 'b'.repeat(1024) }, producedBy });
-    const refused = 'must not encode after conversation quota';
-    expect(await writeRunResource({ conversationId: 'encode-conversation', kind: 'text', data: { text: refused }, producedBy })).toEqual({ skipped: 'conversation-cap' });
-    expect(from.mock.calls.some(([value]) => value === refused)).toBe(false);
-  } finally { from.mockRestore(); }
-});
 
 it('reuses capture receipts and immutable bytes while rejecting changed content or metadata', async () => {
   const input = { conversationId: 'capture-effects', kind: 'text' as const, name: 'answer', data: { text: 'first result' }, producedBy, idempotencyKey: 'visit-1:capture' };
@@ -211,29 +193,13 @@ it.each(['text', 'base64'] as const)('preserves a foreign file created just befo
   } finally { write.mockRestore(); open.mockRestore(); }
 });
 
-it('keeps durable memory outside optional spill quotas without weakening ordinary capture limits', async () => {
-  const memory = await writeRunResource({ conversationId: 'memory-quota', kind: 'text',
-    data: { text: 'x'.repeat(4096) }, producedBy: { source: 'compaction-artifact' } });
-  expect(memory).not.toHaveProperty('skipped');
-  const capture = await writeRunResource({ conversationId: 'memory-quota', kind: 'text',
-    data: { text: 'x'.repeat(1024) }, producedBy });
-  expect(capture).not.toHaveProperty('skipped');
-  const oversized = await writeRunResource({ conversationId: 'memory-quota', kind: 'text',
-    data: { text: 'x'.repeat(1025) }, producedBy });
-  expect(oversized).toEqual({ skipped: 'size-cap' });
-});
-
-it('retains a durable summary and its older captured payloads across the age sweep', async () => {
+it('removes all results of a chat together', async () => {
   const raw = await writeRunResource({ conversationId: 'durable-memory', kind: 'text',
     data: { text: 'Exact old observation' }, producedBy: { source: 'tool-result' } }) as RunResourceEntry;
   const summary = await writeRunResource({ conversationId: 'durable-memory', kind: 'text',
     data: { text: 'Original: ' + raw.uri }, producedBy: { source: 'compaction-artifact' } }) as RunResourceEntry;
-  const disposable = await writeRunResource({ conversationId: 'disposable-spill', kind: 'text',
-    data: { text: 'Old unreferenced spill' }, producedBy: { source: 'tool-result' } }) as RunResourceEntry;
-  await sweepOldRunResources(Date.now() + 30 * 86_400_000);
   expect(await readRunResource(raw.uri)).not.toBeNull();
   expect(await readRunResource(summary.uri)).not.toBeNull();
-  expect(await readRunResource(disposable.uri)).toBeNull();
   await deleteRunResources('durable-memory');
   expect(await listRunResources('durable-memory')).toEqual([]);
 });
@@ -441,39 +407,34 @@ describe('named overwrite', () => {
   });
 });
 
-describe('caps (never throw — capture must not break a run)', () => {
-  it('skips a payload over maxResourceBytes', async () => {
-    const written = await writeRunResource({
-      conversationId: 'convC', kind: 'text', data: { text: 'x'.repeat(2000) }, producedBy,
-    });
-    expect(written).toEqual({ skipped: 'size-cap' });
-    expect(await listRunResources('convC')).toHaveLength(0);
-  });
-
-  it('skips once the conversation budget is exhausted', async () => {
-    const chunk = 'y'.repeat(1000);
-    expect('skipped' in await writeRunResource({
-      conversationId: 'convD', kind: 'text', data: { text: chunk }, producedBy,
-    })).toBe(false);
-    expect('skipped' in await writeRunResource({
-      conversationId: 'convD', kind: 'text', data: { text: chunk }, producedBy,
-    })).toBe(false);
-    // 2000/2048 used; another 1000 must be refused.
-    expect(await writeRunResource({
-      conversationId: 'convD', kind: 'text', data: { text: chunk }, producedBy,
-    })).toEqual({ skipped: 'conversation-cap' });
+describe('how much a chat may keep', () => {
+  it('has no limit of its own, for one result or for all of a chat', async () => {
+    const index = path.join(tmpDir, 'convD', 'index.json');
+    const first = await writeRunResource({ conversationId: 'convD', kind: 'text', data: { text: 'first' }, producedBy }) as RunResourceEntry;
+    await fs.writeFile(index, JSON.stringify([{ ...first, size: 10 * 1024 ** 3 }]));
+    _setRunResourcesDirForTests(tmpDir);
+    const text = 'y'.repeat(51 * 1024 * 1024);
+    expect(await writeRunResource({ conversationId: 'convD', kind: 'text', data: { text }, producedBy })).toMatchObject({ size: text.length });
     expect(await listRunResources('convD')).toHaveLength(2);
   });
 
-  it('a named overwrite does not double-count the replaced entry against the budget', async () => {
-    const chunk = 'z'.repeat(1000);
-    await writeRunResource({ conversationId: 'convE', name: 'big', kind: 'text', data: { text: chunk }, producedBy });
-    await writeRunResource({ conversationId: 'convE', kind: 'text', data: { text: chunk }, producedBy });
-    // Rewriting 'big' frees its old 1000 bytes first: 1000 (other) + 1000 (new) fits 2048.
-    const rewrite = await writeRunResource({
-      conversationId: 'convE', name: 'big', kind: 'text', data: { text: chunk }, producedBy,
+  it('says so when the disk is full, leaves nothing half-written, and stores again as soon as there is room', async () => {
+    const input = { conversationId: 'convC', kind: 'text' as const, data: { text: 'whole' }, producedBy };
+    const actualWrite = fs.writeFile.bind(fs);
+    const write = jest.spyOn(fs, 'writeFile').mockImplementationOnce(async (file) => {
+      await actualWrite(file, 'who');
+      throw Object.assign(new Error('full'), { code: 'ENOSPC' });
     });
-    expect('skipped' in rewrite).toBe(false);
+    expect(await writeRunResource(input)).toEqual({ skipped: 'disk-full' });
+    expect((await fs.readdir(path.join(tmpDir, 'convC'))).filter(name => name.endsWith('.dat'))).toEqual([]);
+    expect(await writeRunResource(input)).toMatchObject({ size: 5 });
+    write.mockRestore();
+  });
+
+  it('waits for a moment when the machine is busy', async () => {
+    const write = jest.spyOn(fs, 'writeFile').mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EMFILE' }));
+    expect(await writeRunResource({ conversationId: 'convE', kind: 'text', data: { text: 'kept' }, producedBy })).toMatchObject({ size: 4 });
+    write.mockRestore();
   });
 });
 
