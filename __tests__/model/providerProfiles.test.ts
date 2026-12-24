@@ -88,7 +88,6 @@ describe('provider profiles', () => {
       label: 'MartLLM',
       provider: 'martllm',
       adapter: 'openai',
-      sdkLabel: 'OpenAI SDK',
       baseUrl: 'https://api.martllm.com/v1',
       showBaseUrl: true,
     });
@@ -123,26 +122,21 @@ describe('provider profiles', () => {
     expect(getProviderProfile('gemini', undefined).provider).toBe('gemini');
   });
 
-  it('flags base-URL visibility and SDK label per profile', () => {
+  it('flags base-URL visibility per profile', () => {
     expect(getProviderProfileById('openai')?.showBaseUrl).toBe(true);
     expect(getProviderProfileById('azure')).toMatchObject({
       showBaseUrl: true,
       supportsModelDiscovery: false,
       defaultApiVersion: '2024-10-21',
-      sdkLabel: 'AzureOpenAI SDK',
     });
     expect(getProviderProfileById('gemini-native')?.showBaseUrl).toBe(false);
     expect(getProviderProfileById('anthropic-native')).toMatchObject({
       showBaseUrl: true,
       supportsModelDiscovery: false,
       baseUrl: '',
-      sdkLabel: 'Anthropic SDK',
     });
     expect(getProviderProfileById('claude-subscription')?.showBaseUrl).toBe(false);
-    expect(getProviderProfileById('claude-subscription')?.sdkLabel).toBe('Claude CLI');
-    expect(getProviderProfileById('gemini-native')?.sdkLabel).toBe('GenAI SDK');
     expect(getProviderProfileById('codex')?.showBaseUrl).toBe(false);
-    expect(getProviderProfileById('codex')?.sdkLabel).toBe('Codex SDK');
   });
 
   it('discovers native Gemini without a base URL and keeps current stable fallbacks', () => {
@@ -178,7 +172,7 @@ describe('provider profiles', () => {
 
   it('keeps Antigravity CLI local authentication separate from native Gemini', () => {
     expect(getProviderProfileById('antigravity-cli')).toMatchObject({
-      provider: 'antigravity-cli', adapter: 'antigravity-cli', sdkLabel: 'Antigravity CLI',
+      provider: 'antigravity-cli', adapter: 'antigravity-cli',
       baseUrl: '', showBaseUrl: false, supportsModelDiscovery: true,
       defaultModels: ['default'],
     });

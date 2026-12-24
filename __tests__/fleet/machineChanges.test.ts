@@ -32,6 +32,7 @@ import { listMachineChanges } from '@/backend/services/fleet/machineChanges';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { DEFAULT_SNAPSHOT_RETENTION_POLICY } from '@/shared/types/snapshot';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
 
@@ -178,6 +179,14 @@ describe('an AI model', () => {
     await asStudio(() => modelService.deleteModel('gpt'));
     await undoMachineChange((await listMachineChanges())[0].id);
     expect(await stored()).toEqual(mine);
+  }));
+
+  it('is settled when the person brings it back from the trash', inWorkspace(async () => {
+    await modelService.addModel(model());
+    const { deleted } = await asStudio(() => modelService.deleteModel('gpt'));
+    expect(await listMachineChanges()).toHaveLength(1);
+    await restoreDeletedEntity(deleted!.trashId);
+    expect(await listMachineChanges()).toEqual([]);
   }));
 });
 

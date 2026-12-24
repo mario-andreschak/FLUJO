@@ -6,25 +6,25 @@ Select any screenshot to inspect the whole application at full size.
 
 ## 1. Connect and test your AI
 
-[Install and open FLUJO](../start-here/install.md), then choose **AI Setup** in the top navigation. Keeping the model connection here lets you use it in more than one agent.
+[Install and open FLUJO](../start-here/install.md), then choose **AI models** in the top navigation. Keeping the model connection here lets you use it in more than one agent.
 
-[![FLUJO's existing workspace dashboard, with AI Setup visible in the top navigation](../../githubpages/film/media/walkthrough/act1-dashboard.png)](../../githubpages/film/media/walkthrough/act1-dashboard.png)
+[![FLUJO's existing workspace dashboard, with AI models visible in the top navigation](../../githubpages/film/media/walkthrough/act1-dashboard.png)](../../githubpages/film/media/walkthrough/act1-dashboard.png)
 
-Choose **Connect AI → I'm an expert** to open the full connection form used in this recording. Fill in:
+Choose **Add an AI → Another provider or address** and fill in the values of this recording (the pictures show an earlier version of this form):
 
 | Field | Recorded setting |
 | --- | --- |
-| Display name | `Website Builder AI` |
-| Provider | `OpenRouter` |
-| Base URL | `https://openrouter.ai/api/v1` |
-| API key | Your own OpenRouter credential, entered privately |
-| Technical name | `google/gemini-3-flash-preview` |
+| Name | `Website Builder AI` |
+| Service | `OpenRouter` |
+| Address | `https://openrouter.ai/api/v1` |
+| Key | Your own OpenRouter credential, entered privately |
+| Model at this service | `google/gemini-3-flash-preview` |
 
 **Website Builder AI** names the model connection you will select for your agent. Other providers have their own credentials and model names; see [connection choices](../features/models/connecting.md). Tests and later conversations can use provider allowance or incur charges. [Privacy and costs](../start-here/privacy.md).
 
 [![The connection form names Website Builder AI, selects OpenRouter and the model ID, and keeps the API key masked](../../githubpages/film/media/walkthrough/act1-ready-to-save.png)](../../githubpages/film/media/walkthrough/act1-ready-to-save.png)
 
-Choose **Save**, then **Test model** (the flask icon). Continue when a green box says **The AI answered.** **Show details** lists the provider checks and the **FLUJO tool round-trip**; a yellow box means the AI answered but could not use tools yet. This checks the connection and a diagnostic tool exchange; connected apps still need their own operation checks.
+Choose **Connect**, then **Test it** in the **⋯** menu of the new AI. Continue when a green box says **The AI answered.** **Show details** lists the provider checks and the **FLUJO tool round-trip**; a yellow box means the AI answered but could not use tools yet. This checks the connection and a diagnostic tool exchange; connected apps still need their own operation checks.
 
 [![Website Builder AI passes the provider checks and FLUJO tool round-trip](../../githubpages/film/media/walkthrough/act1-model-test-success.png)](../../githubpages/film/media/walkthrough/act1-model-test-success.png)
 

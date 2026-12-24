@@ -111,7 +111,7 @@ export function planCompletion(body, { preferredTools = ['get_allowed_directorie
     content: null,
     tool_calls: [{ id: `call_${randomUUID().replaceAll('-', '')}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }],
   });
-  // AI Setup's "Test model" checks a real tool round-trip with this diagnostic tool.
+  // AI models's "Test model" checks a real tool round-trip with this diagnostic tool.
   const diagnostic = tools.find((candidate) => candidate.name.endsWith('verify_tool_round_trip'));
   const requestId = /requestId "([^"]+)"/.exec(userText)?.[1];
   if (diagnostic && requestId) return call(diagnostic.name, { requestId, payload: { values: [2, 3] } });
