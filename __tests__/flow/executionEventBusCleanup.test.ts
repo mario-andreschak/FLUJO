@@ -71,6 +71,21 @@ it('releases a terminal channel after its last subscriber outlives the original 
   expect(appendFromBus).toHaveBeenCalledWith(event);
 });
 
+it.each([['after its last answer', [done]], ['nobody answered in yet', []]])('lets go of a chat %s when only its setup changed', (_when, before) => {
+  before.forEach(event => bus.emit('set-up', event));
+  jest.advanceTimersByTime(ttl - 1);
+  bus.emit('set-up', { type: 'setup:changed' });
+  jest.advanceTimersByTime(ttl);
+  expect(channelCount()).toBe(0);
+});
+
+it('keeps a chat whose setup changed during an answer', () => {
+  bus.emit('at-work', start);
+  bus.emit('at-work', { type: 'setup:changed' });
+  jest.advanceTimersByTime(ttl * 2);
+  expect(channelCount()).toBe(1);
+});
+
 it('waits for the final subscriber and preserves delivery to the remaining listener', () => {
   const first = bus.subscribe('two-listeners', jest.fn());
   const listener = jest.fn();

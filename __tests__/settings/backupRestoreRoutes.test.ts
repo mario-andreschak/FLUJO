@@ -96,6 +96,7 @@ const personaConversationMarkers = [
   ['archived evidence', { personaArchived: true }],
   ['frozen instruction context', { personaInstructionContext: { personaId: 'persona_instruction' } }],
   ['legacy Persona summary', { personaOwned: true }],
+  ['answers of an agent with memory that somebody else followed', { flowId: 'quick-chat', memoryAgents: ['persona_before'] }],
 ] as const;
 
 const callBackup = (selections: unknown) => {
