@@ -18,10 +18,10 @@ async function filled(t, seed) {
   return { dir, seeded };
 }
 
-/** Everything FLUJO saved, by file. The list of chats also remembers when each file was written, so it is left out. */
+/** Everything FLUJO saved, by file. Left out: the list of chats, which remembers when each file was written, and locks. */
 function savedIn(dir) {
   const db = path.join(dir, 'workspaces', 'default-workspace', 'db');
-  const files = readdirSync(db, { recursive: true }).filter((file) => statSync(path.join(db, file)).isFile() && !/conversation-(index|summaries)/.test(file));
+  const files = readdirSync(db, { recursive: true }).filter((file) => statSync(path.join(db, file)).isFile() && !/conversation-(index|summaries)|\.runtime-locks/.test(file));
   return Object.fromEntries(files.sort().map((file) => [file.replaceAll('\\', '/'), readFileSync(path.join(db, file), 'utf8').replaceAll(JSON.stringify(dir).slice(1, -1), 'DATA')]));
 }
 
@@ -30,7 +30,8 @@ test('a seeded folder holds every state, reads like any other in FLUJO, and come
   const saved = savedIn(one.dir);
   const savedAgain = savedIn(again.dir);
   assert.deepEqual(Object.keys(savedAgain), Object.keys(saved));
-  for (const file of Object.keys(saved)) assert.equal(savedAgain[file], saved[file], file);
+  const changed = Object.keys(saved).filter((file) => savedAgain[file] !== saved[file]);
+  assert.deepEqual(changed, [], changed.length ? `${savedAgain[changed[0]].slice(0, 2000)}\n--- the first time ---\n${saved[changed[0]].slice(0, 2000)}` : undefined);
   assert.notDeepEqual(Object.keys(savedIn(other.dir)), Object.keys(saved));
 
   process.env.FLUJO_DATA_DIR = one.dir;

@@ -219,9 +219,9 @@ export async function seedAutomations(plan: Plan, agents: Flow[], apps: string[]
     if (!execution) throw new Error(`Automation: ${error}`);
     return { execution, runs, every };
   });
-  await Promise.all(made.map(({ execution, runs, every }, index) => {
+  for (const [index, { execution, runs, every }] of made.entries()) {
     const dice = new Dice(plan.seed, 'runs', index);
-    return atMoment(plan.today, dice, async () => {
+    await atMoment(plan.today, dice, async () => {
       for (let back = runs; back > 0; back -= 1) {
         const firedAt = plan.today - back * every + dice.below(HOUR);
         const end = runs - back < RUN_ENDS.length ? RUN_ENDS[runs - back] : RUN_ENDS[dice.below(9) === 0 ? 1 : 0];
@@ -232,7 +232,7 @@ export async function seedAutomations(plan: Plan, agents: Flow[], apps: string[]
         });
       }
     });
-  }));
+  }
   await scheduler.delete(made[made.length - 1].execution.id);
   return made.map(({ execution }) => execution);
 }
@@ -253,10 +253,10 @@ const MEETING_ENDS: MeetingStatus[] = ['completed', 'draft', 'paused', 'cancelle
 export async function seedMeetings(plan: Plan, agents: Flow[], personas: string[]): Promise<MeetingRecord[]> {
   return eachOf(plan, 'meeting', plan.size.meetings, async (index, dice, at) => {
     const participants = Array.from({ length: index === 0 ? 16 : dice.between(2, 6) }, (_, seat) => ({
-      id: `seat-${seat + 1}`, name: nameOf((index + seat) % 12, dice).slice(0, 100),
+      id: `seat-${seat + 1}`, name: ownNameOf((index + seat) % 20, dice).slice(0, 80),
       ...(seat === 1 && personas.length ? { personaId: dice.oneOf(personas) } : { flowId: dice.oneOf(agents).id }),
     }));
-    const meeting = await createMeeting({ id: `meeting-${index + 1}`, title: nameOf(index, dice), openingPrompt: sentencesOf(4, dice), participants });
+    const meeting = await createMeeting({ id: `meeting-${index + 1}`, title: nameOf(index, dice).slice(0, 160), openingPrompt: sentencesOf(4, dice), participants });
     const status = MEETING_ENDS[index % MEETING_ENDS.length];
     if (status === 'draft') return meeting;
     const events: RawMeetingEvent[] = [{ type: 'meeting:started', audience: 'public', openingPrompt: meeting.openingPrompt }];

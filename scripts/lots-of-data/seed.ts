@@ -1,6 +1,6 @@
 import { flowService } from '@/backend/services/flow';
 import { ChatSeeder, LONGEST_CHAT_WORDS, messagesOf } from './chats';
-import { Dice, takeOverClockAndIds } from './repeatable';
+import { Dice, atMoment, takeOverClockAndIds } from './repeatable';
 import { SIZES, type SizeName } from './sizes';
 import {
   seedAgents, seedApps, seedAutomations, seedMachines, seedMeetings, seedModels, seedPersonas, seedProjects, seedStandInAgents, seedTickets, seedUsage, type Plan,
@@ -33,7 +33,7 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
   const plan: Plan = { size, seed: request.seed, today: Date.parse(`${request.today}T12:00:00Z`), standIns: request.standIns, dataDir };
   const step = async <T>(what: string, make: () => Promise<T>): Promise<T> => {
     const started = performance.now();
-    const made = await make();
+    const made = await atMoment(plan.today, new Dice(request.seed, what), make);
     log(`${what}: ${((performance.now() - started) / 1000).toFixed(1)} s`);
     return made;
   };
@@ -42,7 +42,7 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
   const models = await step('AI models', () => seedModels(plan));
   const apps = await step('Connected apps', () => seedApps(plan));
   const agents = await step('Agents', () => seedAgents(plan, models, apps));
-  const standIns = await seedStandInAgents(plan, models);
+  const standIns = await step('Agents to try out', () => seedStandInAgents(plan, models));
   const personas = await step('Agents with memory', () => seedPersonas(plan));
   await step('Automations', () => seedAutomations(plan, agents, apps));
   await step('Tickets', () => seedTickets(plan));
@@ -50,7 +50,7 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
   await step('Machines', () => seedMachines(plan));
   await step('Usage', () => seedUsage(plan, agents, models));
   const chats = await step('Chats', () => new ChatSeeder({ ...plan, agents, projects }).all());
-  await flowService.deleteFlow(agents[agents.length - 1].id);
+  await step('A deleted agent', () => flowService.deleteFlow(agents[agents.length - 1].id));
 
   const speeds = ['stand-in-never', 'stand-in-slow', 'stand-in-many-tools'];
   return {
