@@ -338,11 +338,11 @@ describe('Sheet', () => {
   });
 });
 
-it('shows a message inside the open sheet, where the page behind it cannot be reached', () => {
+it.each(['left', 'right'] as const)('shows a message inside the open sheet at the %s, where the page behind it cannot be reached', side => {
   const items = [{ id: 'a', message: 'Removed', onUndo: jest.fn() }];
   const view = (open: boolean) => (
     <ThemeProvider theme={createAppTheme('light')}>
-      <Sheet open={open} title="App details" onClose={jest.fn()}>Details</Sheet>
+      <Sheet open={open} side={side} title="App details" onClose={jest.fn()}>Details</Sheet>
       <UndoToast items={items} onDismiss={jest.fn()} />
     </ThemeProvider>
   );
