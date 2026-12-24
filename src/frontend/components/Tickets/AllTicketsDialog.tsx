@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ticketService } from '@/frontend/services/ticket';
 import { createLogger } from '@/utils/logger';
+import { ticketLabelText } from '@/frontend/utils/ticketText';
 import type { Ticket, TicketStatus } from '@/shared/types/ticket';
 
 import { TicketCard } from './TicketCard';
@@ -47,7 +48,7 @@ export interface AllTicketsDialogProps {
 
 /** Full ticket list with search, status/label filters, multi-select and bulk delete. */
 export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: AllTicketsDialogProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [items, setItems] = useState<Ticket[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [search, setSearch] = useState('');
@@ -61,14 +62,14 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
   // filters as they are now: fast typing starts one request per key press, an
   // older answer can arrive last, and a reload after a status change or delete
   // must not bring back an earlier search (#1554).
-  const filters = useLatest({ status, search, label, t });
+  const filters = useLatest({ status, search, label, locale, t });
   const latestLoad = useRef(0);
   const load = useCallback(() => {
     const request = ++latestLoad.current;
     const query = filters.current;
     return ticketService.listTickets({
       ...(query.status === 'all' ? {} : { status: query.status }),
-      ...(query.search.trim() ? { search: query.search.trim() } : {}),
+      ...(query.search.trim() ? { search: query.search.trim(), locale: query.locale } : {}),
       ...(query.label ? { label: query.label } : {}),
       limit: 100,
     }).then((page) => {
@@ -93,7 +94,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
   useEffect(() => {
     if (!open) return;
     void load();
-  }, [open, load, status, search, label]);
+  }, [open, load, status, search, label, locale]);
 
   useResetOnChange(open, (isOpen) => {
     if (isOpen) {
@@ -104,11 +105,15 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
     setDeleted(null);
   });
 
-  const labelOptions = useMemo(
-    () => Array.from(new Set(items.flatMap((ticket) => (Array.isArray(ticket?.labels) ? ticket.labels : []))))
-      .sort((a, b) => a.localeCompare(b)),
-    [items],
-  );
+  const labelOptions = useMemo(() => {
+    const shownText = new Map<string, string>();
+    for (const ticket of items) {
+      for (const option of Array.isArray(ticket?.labels) ? ticket.labels : []) {
+        if (!shownText.has(option) || ticket.event) shownText.set(option, ticketLabelText(ticket, option, t));
+      }
+    }
+    return [...shownText].sort(([, a], [, b]) => a.localeCompare(b, locale));
+  }, [items, locale, t]);
 
   const removeTickets = async (requested: string[]) => {
     const shown = new Set(items.map((ticket) => ticket.id));
@@ -184,13 +189,13 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
               <FormControl size="small" sx={{ minWidth: 150 }}>
                 <Select
                   displayEmpty
-                  value={labelOptions.includes(label) ? label : ''}
+                  value={labelOptions.some(([option]) => option === label) ? label : ''}
                   onChange={(event) => setLabel(event.target.value)}
                   inputProps={{ 'aria-label': t('tickets.filter.label') }}
                 >
                   <MenuItem value="">{t('tickets.filter.allLabels')}</MenuItem>
-                  {labelOptions.map((option) => (
-                    <MenuItem key={option} value={option}>{option}</MenuItem>
+                  {labelOptions.map(([option, text]) => (
+                    <MenuItem key={option} value={option}>{text}</MenuItem>
                   ))}
                 </Select>
               </FormControl>
