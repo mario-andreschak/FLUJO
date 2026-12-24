@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { FormControlLabel, Link, Switch, Typography } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import type { GuidedConnectionKind } from '@/frontend/components/models/connectionWizardCatalog';
+import ServerAddressField from '@/frontend/components/Settings/ServerAddressField';
 import { Field, ItemRow, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -208,6 +209,13 @@ function LocalAis({ onConnected }: { onConnected: (answerer: Answerer) => void }
           </>
         )}
       </Loaded>
+      <ServerAddressField
+        name="FLUJO_OLLAMA_URL"
+        label={t('models.wizard.ollamaAddress')}
+        help={t('models.wizard.ollamaAddressHelp')}
+        placeholder="http://localhost:11434"
+        onSaved={loaded.readAgain}
+      />
       <ConnectFailed reason={connecting.failed} />
     </div>
   );

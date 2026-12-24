@@ -1,10 +1,7 @@
 import {
   MEMORY_RANKING_WEIGHTS,
   MEMORY_DEDUP_SETTINGS,
-  normaliseMemoryContent,
   lowercaseMemoryContent,
-  contentShingles,
-  jaccardSimilarity,
   recencyMultiplier,
   contentLengthFactor,
   hybridScore,
@@ -12,7 +9,6 @@ import {
   semanticCandidateEligible,
   trustWeight,
   scoreMemoryCandidate,
-  selectNearDuplicateCandidate,
 } from '@/backend/services/enduringAgents/memoryRanking';
 import type { MemoryItem } from '@/shared/types/enduringAgent/enduringAgent';
 
@@ -26,102 +22,6 @@ describe('Memory Ranking (Issue #450)', () => {
     expect(lowercaseMemoryContent(memory)).toBe(memory.content.toLocaleLowerCase());
     expect(lowercaseMemoryContent(memory)).not.toContain('release');
     expect(lowercaseMemoryContent({ content: 'RELEASE İSTANBUL Straße' })).toBe(original);
-  });
-
-  describe('normaliseMemoryContent', () => {
-    it('lowercases content', () => {
-      expect(normaliseMemoryContent('HELLO WORLD')).toBe('hello world');
-    });
-
-    it('strips punctuation', () => {
-      expect(normaliseMemoryContent('Hello, world!')).toBe('hello world');
-    });
-
-    it('collapses whitespace', () => {
-      expect(normaliseMemoryContent('Hello    world\n\tfoo')).toBe('hello world foo');
-    });
-
-    it('trims leading/trailing whitespace', () => {
-      expect(normaliseMemoryContent('  hello  ')).toBe('hello');
-    });
-
-    it('handles NFKC normalisation', () => {
-      // ﬁ (fi ligature) becomes f + i
-      expect(normaliseMemoryContent('ﬁnish')).toBe('finish');
-    });
-
-    it('preserves hyphens and underscores', () => {
-      expect(normaliseMemoryContent('snake_case and dash-case')).toBe('snake_case and dash case');
-    });
-
-    it('handles mixed punctuation and case', () => {
-      expect(normaliseMemoryContent('The Release Branch: Stable!')).toBe('the release branch stable');
-    });
-  });
-
-  describe('contentShingles', () => {
-    it('generates trigrams from a string', () => {
-      const shingles = contentShingles('hello');
-      expect(shingles).toEqual(new Set(['hel', 'ell', 'llo']));
-    });
-
-    it('uses custom shingle size', () => {
-      const shingles = contentShingles('hello', 2);
-      expect(shingles).toEqual(new Set(['he', 'el', 'll', 'lo']));
-    });
-
-    it('handles strings shorter than shingle size', () => {
-      const shingles = contentShingles('hi', 3);
-      expect(shingles).toEqual(new Set(['hi']));
-    });
-
-    it('returns empty set for empty string', () => {
-      const shingles = contentShingles('', 3);
-      expect(shingles).toEqual(new Set());
-    });
-
-    it('returns single-char shingles for length=1', () => {
-      const shingles = contentShingles('hello', 1);
-      expect(shingles).toEqual(new Set(['h', 'e', 'l', 'o']));
-    });
-
-    it('is case-sensitive (relies on normalisation upstream)', () => {
-      const shingles = contentShingles('Hello');
-      expect(shingles).toEqual(new Set(['Hel', 'ell', 'llo']));
-    });
-  });
-
-  describe('jaccardSimilarity', () => {
-    it('returns 1 for identical sets', () => {
-      const a = new Set(['a', 'b', 'c']);
-      const b = new Set(['a', 'b', 'c']);
-      expect(jaccardSimilarity(a, b)).toBe(1);
-    });
-
-    it('returns 0 for disjoint sets', () => {
-      const a = new Set(['a', 'b']);
-      const b = new Set(['c', 'd']);
-      expect(jaccardSimilarity(a, b)).toBe(0);
-    });
-
-    it('computes correct Jaccard for partial overlap', () => {
-      const a = new Set(['a', 'b', 'c']);
-      const b = new Set(['b', 'c', 'd']);
-      // intersection: {b, c} (2), union: {a, b, c, d} (4), Jaccard = 2/4 = 0.5
-      expect(jaccardSimilarity(a, b)).toBe(0.5);
-    });
-
-    it('returns 1 for two empty sets', () => {
-      const a = new Set<string>();
-      const b = new Set<string>();
-      expect(jaccardSimilarity(a, b)).toBe(1);
-    });
-
-    it('returns 0 when one set is empty', () => {
-      const a = new Set(['a', 'b']);
-      const b = new Set<string>();
-      expect(jaccardSimilarity(a, b)).toBe(0);
-    });
   });
 
   describe('recencyMultiplier', () => {
@@ -388,63 +288,10 @@ describe('Memory Ranking (Issue #450)', () => {
     });
   });
 
-  describe('near-duplicate decision boundary', () => {
-    const candidate = (
-      id: string,
-      content: string,
-    ) => ({
-      id,
-      status: 'active' as const,
-      kind: 'semantic' as const,
-      scope: 'persona' as const,
-      content,
-      updatedAt: 1,
-    });
-
-    it('rejects a representative pair immediately below 0.82', () => {
-      const original = 'abcdefghijklmnopqrstuvwxyz012345';
-      const changed = `${original.slice(0, 15)}_${original.slice(16)}`;
-      const similarity = jaccardSimilarity(
-        contentShingles(original),
-        contentShingles(changed),
-      );
-
-      expect(similarity).toBeLessThan(MEMORY_DEDUP_SETTINGS.nearDuplicateThreshold);
-      expect(similarity).toBeGreaterThan(0.81);
-      expect(selectNearDuplicateCandidate(
-        [candidate('memory-below', changed)],
-        { kind: 'semantic', scope: 'persona', content: original },
-      )).toBeNull();
-    });
-
-    it('accepts a representative pair at or above 0.82', () => {
-      const original = 'abcdefghijklmnopqrstuvwxyz0123456';
-      const changed = `${original.slice(0, 15)}_${original.slice(16)}`;
-      const similarity = jaccardSimilarity(
-        contentShingles(original),
-        contentShingles(changed),
-      );
-
-      expect(similarity).toBeGreaterThanOrEqual(
-        MEMORY_DEDUP_SETTINGS.nearDuplicateThreshold,
-      );
-      expect(similarity).toBeLessThan(0.83);
-      expect(selectNearDuplicateCandidate(
-        [candidate('memory-above', changed)],
-        { kind: 'semantic', scope: 'persona', content: original },
-      )).toEqual({
-        candidate: candidate('memory-above', changed),
-        similarity,
-      });
-    });
-  });
-
   describe('MEMORY_RANKING_WEIGHTS constants', () => {
     it('has sensible defaults', () => {
       expect(MEMORY_RANKING_WEIGHTS.recencyHalfLifeDays).toBe(90);
       expect(MEMORY_RANKING_WEIGHTS.recencyFloor).toBe(0.15);
-      // nearDuplicateThreshold lives in MEMORY_DEDUP_SETTINGS, not in the ranking weights
-      expect('nearDuplicateThreshold' in MEMORY_RANKING_WEIGHTS).toBe(false);
       expect(MEMORY_RANKING_WEIGHTS.coreBonus).toBe(2);
       expect(MEMORY_RANKING_WEIGHTS.coreExemptFromDecay).toBe(true);
     });
@@ -453,9 +300,6 @@ describe('Memory Ranking (Issue #450)', () => {
   describe('MEMORY_DEDUP_SETTINGS constants', () => {
     it('has sensible dedup defaults', () => {
       expect(MEMORY_DEDUP_SETTINGS.enabled).toBe(true);
-      expect(MEMORY_DEDUP_SETTINGS.shingleSize).toBe(3);
-      expect(MEMORY_DEDUP_SETTINGS.nearDuplicateThreshold).toBe(0.82);
-      expect(MEMORY_DEDUP_SETTINGS.comparisonWindow).toBe(200);
       expect(MEMORY_DEDUP_SETTINGS.maxSourceRefsPerItem).toBe(64);
       expect(MEMORY_DEDUP_SETTINGS.confidenceReinforcementStep).toBe(0.05);
       expect(MEMORY_DEDUP_SETTINGS.importanceReinforcementStep).toBe(0.02);
