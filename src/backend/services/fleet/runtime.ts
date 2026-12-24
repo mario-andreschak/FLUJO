@@ -14,6 +14,7 @@ import { startIntroductions, stopIntroductions } from './introductions';
 import { registerJoinInvite } from './invites';
 import { acceptUnlinkNotice } from './links';
 import { readActiveLink, readAllLinks } from './linkStore';
+import { patientFetch, type FleetFetch } from './patientFetch';
 import { pullingFetch } from './pull';
 import { startReach, stopReach } from './reach';
 import { lookRegularly } from './regularLook';
@@ -38,12 +39,12 @@ interface RuntimeGlobals {
   activityChecked: Map<string, number>;
   timers: Array<ReturnType<typeof setInterval>>;
   unsubscribe: Array<() => void>;
-  fetcher?: typeof fetch;
+  fetcher?: FleetFetch;
 }
 
 const globals = globalThis as typeof globalThis & { __flujoFleetRuntime?: RuntimeGlobals };
 const shared = (): RuntimeGlobals => (globals.__flujoFleetRuntime ??= { started: false, timers: [], unsubscribe: [], activityChecked: new Map() });
-const transport = (): typeof fetch => pullingFetch(shared().fetcher ?? fetch);
+const transport = (): FleetFetch => pullingFetch(shared().fetcher ?? patientFetch);
 
 /** Lets tests carry inbox traffic without a network. */
 export function setRuntimeTransportForTests(fetcher: typeof fetch | undefined): void {

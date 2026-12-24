@@ -6,6 +6,7 @@ import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { StatisticsErrorClass } from '@/shared/types/statistics';
+import { fleetErrorWords } from './fleetTexts';
 
 const ERROR_CLASS_KEYS: Record<StatisticsErrorClass, TranslationKey> = {
   authentication: 'chat.page.errorClass.authentication',
@@ -43,12 +44,15 @@ export interface ChatErrorDetailsProps {
 }
 
 export default function ChatErrorDetails({ error, fallbackMessage, compact }: ChatErrorDetailsProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const message = error?.message || fallbackMessage || t('chat.page.endedError');
-  const hasChips = !!(error && (error.code || error.httpStatus || error.errorClass || error.retryAfter));
+  const fleet = fleetErrorWords(error?.fleet, t, locale);
+  const message = fleet?.message || error?.message || fallbackMessage || t('chat.page.endedError');
+  const details = [fleet?.details, error?.details && JSON.stringify(error.details, null, 2)].filter(Boolean).join('\n\n');
+  const errorClass = fleet && error?.errorClass === 'unknown' ? undefined : error?.errorClass;
+  const hasChips = !!(error && (error.code || error.httpStatus || errorClass || error.retryAfter));
 
   const handleCopy = async () => {
     try {
@@ -66,6 +70,11 @@ export default function ChatErrorDetails({ error, fallbackMessage, compact }: Ch
       <Typography variant="body2" component="span" sx={{ wordBreak: 'break-word' }}>
         {message}
       </Typography>
+      {fleet?.said && (
+        <Typography variant="body2" sx={{ wordBreak: 'break-word' }}>
+          {fleet.said}
+        </Typography>
+      )}
       {hasChips && (
         <Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap",  mt: 0.5 }}>
           {error?.code && (
@@ -74,11 +83,11 @@ export default function ChatErrorDetails({ error, fallbackMessage, compact }: Ch
           {error?.httpStatus !== undefined && (
             <Chip size="small" variant="outlined" label={t('chat.page.errorStatus', { status: error.httpStatus })} />
           )}
-          {error?.errorClass && (
+          {errorClass && (
             <Chip
               size="small"
               variant="outlined"
-              label={t(ERROR_CLASS_KEYS[error.errorClass])}
+              label={t(ERROR_CLASS_KEYS[errorClass])}
             />
           )}
           {error?.retryAfter && (
@@ -86,7 +95,7 @@ export default function ChatErrorDetails({ error, fallbackMessage, compact }: Ch
           )}
         </Stack>
       )}
-      {!compact && error && (error.details || hasChips) && (
+      {!compact && error && (details || hasChips) && (
         <Box sx={{ mt: 0.5 }}>
           <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
             <Link
@@ -110,7 +119,7 @@ export default function ChatErrorDetails({ error, fallbackMessage, compact }: Ch
               {t('chat.page.errorCopy')}
             </Link>
           </Stack>
-          {detailsOpen && error.details && (
+          {detailsOpen && details && (
             <Box
               component="pre"
               sx={{
@@ -125,7 +134,7 @@ export default function ChatErrorDetails({ error, fallbackMessage, compact }: Ch
                 wordBreak: 'break-word',
               }}
             >
-              {JSON.stringify(error.details, null, 2)}
+              {details}
             </Box>
           )}
         </Box>

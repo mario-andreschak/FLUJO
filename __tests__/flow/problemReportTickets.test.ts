@@ -23,8 +23,10 @@ jest.mock('@/utils/storage/backend', () => ({
 }));
 
 import { fileProblemReportTicket, problemTicketMessage, PROBLEM_REPORT_TICKET_LABEL } from '@/backend/execution/flow/problemReportTickets';
-import { problemReportsForHistory } from '@/shared/types/execution/problemReport';
+import { PROBLEM_REPORT_KINDS, problemReportsForHistory } from '@/shared/types/execution/problemReport';
 import { ticketService } from '@/backend/services/ticket';
+import { translate, type Translator } from '@/frontend/i18n';
+import { ticketText } from '@/frontend/utils/ticketText';
 
 const report = (overrides: Partial<ProblemReport> = {}): ProblemReport => ({
   kind: 'credential', detail: 'The mail server refused the sign-in.', canContinue: false,
@@ -48,7 +50,39 @@ describe('problem report tickets', () => {
       title: 'Problem in Inbox sorter',
       labels: [PROBLEM_REPORT_TICKET_LABEL, 'credential'],
     });
-    expect(tickets[0].message).toContain('Sign-in or key (it could not go on): The mail server refused the sign-in.');
+    expect(tickets[0].message).toContain('Sign-in or key · it could not go on: The mail server refused the sign-in.');
+  });
+
+  it('stores what happened, so the page can say it in any language; the saved text is the English of the page (#2020)', async () => {
+    const english: Translator = (key, values) => translate('en', key, values);
+    const reports = PROBLEM_REPORT_KINDS.map((kind, index) => report({ kind, count: index + 1, canContinue: index % 2 === 0 }));
+    await fileProblemReportTicket({ ...scheduledRun(reports), problemReportsLeftOut: 2 } as SharedState);
+    await fileProblemReportTicket({ ...scheduledRun([report()]), conversationId: 'conv-2', statisticsFlowName: undefined } as SharedState);
+    const [named, unnamed] = [...store.values()];
+    expect(named.event).toEqual({ kind: 'problem-report', agent: 'Inbox sorter', reports, leftOut: 2 });
+    expect(unnamed.event).toEqual({ kind: 'problem-report', reports: [report()] });
+    for (const { title, message, ...ticket } of [named, unnamed]) {
+      expect(ticketText({ ...ticket, message: '' }, english)).toEqual({ title, message });
+    }
+  });
+
+  it('a ticket filed before events were stored gets one with the next report', async () => {
+    await fileProblemReportTicket(scheduledRun([report()]));
+    const [first] = store.values();
+    const { event: _event, ...before } = first;
+    store.set(first.id, before);
+    await fileProblemReportTicket(scheduledRun([report({ detail: 'Still refused.' })]));
+    expect(store.get(first.id)?.event).toMatchObject({ reports: [{ detail: 'Still refused.' }] });
+  });
+
+  it('shows the text somebody gave the ticket afterwards, and keeps the event when only the status changes', async () => {
+    await fileProblemReportTicket(scheduledRun([report()]));
+    const [{ id }] = store.values();
+    await ticketService.updateTicket(id, { status: 'done' });
+    expect(store.get(id)?.event).toBeDefined();
+    await ticketService.updateTicket(id, { message: 'I am on it.' });
+    expect(store.get(id)).toMatchObject({ message: 'I am on it.' });
+    expect(store.get(id)?.event).toBeUndefined();
   });
 
   it('reporting again rewrites and reopens the same ticket instead of filing another', async () => {
@@ -60,7 +94,7 @@ describe('problem report tickets', () => {
     expect(tickets).toHaveLength(1);
     expect(tickets[0]).toMatchObject({ id: first.id, status: 'open' });
     expect(tickets[0].message).toContain('2 times');
-    expect(tickets[0].message).toContain('Tool failed (it went on): search returned nothing');
+    expect(tickets[0].message).toContain('Tool failed · it went on: search returned nothing');
   });
 
   it('files nothing for unsaved runs, sub-agent runs or runs without reports', async () => {
@@ -82,12 +116,12 @@ describe('problem report tickets', () => {
     const many = Array.from({ length: 20 }, (_, index) => report({ detail: `${'x'.repeat(400)} ${index}` }));
     const text = problemTicketMessage(many, 3);
     expect(text.length).toBeLessThanOrEqual(4000);
-    expect(problemTicketMessage([report()], 3)).toContain('3 more problems not listed.');
+    expect(problemTicketMessage([report()], 3)).toContain('Other problems not listed: 3');
   });
 
   it('run history keeps every report with a shorter detail', () => {
-    const [kept] = problemReportsForHistory([report({ detail: 'y'.repeat(900) })]);
+    const [kept] = problemReportsForHistory([report({ detail: 'y'.repeat(900), systemDetail: { kind: 'unanswered_question', asked: 'y'.repeat(900) } })]);
     expect(kept.detail).toHaveLength(501);
-    expect(kept).toMatchObject({ kind: 'credential', count: 1 });
+    expect(kept).toMatchObject({ kind: 'credential', count: 1, systemDetail: { kind: 'unanswered_question', asked: `${'y'.repeat(500)}…` } });
   });
 });

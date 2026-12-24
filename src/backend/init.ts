@@ -2,6 +2,7 @@ import { Cron } from 'croner';
 import { verifyStorage } from '@/utils/storage/backend';
 import { mcpService } from '@/backend/services/mcp';
 import { settleMcpRuntimeRetirements } from '@/backend/services/mcp/connection';
+import { endStdioServersNow } from '@/backend/services/mcp/stdioProcess';
 import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
 import { sweepOldRunResources } from '@/backend/services/runResources';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
@@ -131,7 +132,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     } catch {
       workspaces = [DEFAULT_WORKSPACE];
     }
-    for (const workspace of workspaces) {
+    await Promise.all(workspaces.map(async workspace => {
       try {
         runWithWorkspace(workspace, () => stopPersonaGoalRuntime());
         await Promise.all([
@@ -141,7 +142,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
       } catch (error) {
         log.warn(`MCP teardown failed for workspace ${workspace}:`, error);
       }
-    }
+    }));
     // A server that stopped by itself started its cleanup without anyone
     // waiting. Finish it here, while the process may still run async work.
     await settleMcpRuntimeRetirements();
@@ -159,10 +160,10 @@ export function shutdownBackendServices(reason: string): Promise<void> {
  * The handlers exit the process themselves: installing a signal listener
  * suppresses Node's default terminate behaviour, so failing to exit would turn
  * Ctrl+C into "nothing happens". The timeout race guarantees a wedged server can
- * delay exit but never prevent it - shutdown that hangs forever is worse than
- * shutdown that force-exits with one orphan. They stay armed: Ctrl+C arrives
- * twice, from the terminal and from the launcher, and a second signal without a
- * listener would end the process in the middle of the teardown.
+ * delay exit but never prevent it: a server that still runs then is ended with
+ * everything it started. They stay armed: Ctrl+C arrives twice, from the terminal
+ * and from the launcher, and a second signal without a listener would end the
+ * process in the middle of the teardown.
  */
 function registerProcessShutdownHooks(): void {
   if (global.__flujo_shutdown_hooks_registered) return;
@@ -181,7 +182,7 @@ function registerProcessShutdownHooks(): void {
       }, SHUTDOWN_TIMEOUT_MS);
       timer.unref?.();
     });
-    void Promise.race([shutdownBackendServices(reason), timeout]).finally(() => {
+    void Promise.race([shutdownBackendServices(reason), timeout]).then(endStdioServersNow).finally(() => {
       process.exit(0);
     });
   };

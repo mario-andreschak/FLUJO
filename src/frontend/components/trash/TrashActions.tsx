@@ -20,6 +20,8 @@ import {
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { trashService } from '@/frontend/services/trash';
+import { ticketEventText } from '@/frontend/utils/ticketText';
+import { readTicketEvent } from '@/shared/types/ticket';
 import type { TrashEntry } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
 
@@ -119,6 +121,11 @@ export function RecentlyDeletedMenu({
 
   const load = async () => setItems(await trashService.list(kind));
 
+  const nameOf = (item: TrashEntry) => {
+    const event = readTicketEvent(item.ticketEvent);
+    return event ? ticketEventText(event, t).title : item.label;
+  };
+
   const show = () => {
     setAnchor(null);
     setItems(null);
@@ -165,8 +172,8 @@ export function RecentlyDeletedMenu({
                 <Box sx={{ minWidth: 0, flex: '1 1 200px' }}>
                   <Typography sx={{ overflowWrap: 'anywhere' }}>
                     {item.counts?.more
-                      ? t('trash.labelAndMore', { name: item.label, count: item.counts.more })
-                      : item.label}
+                      ? t('trash.labelAndMore', { name: nameOf(item), count: item.counts.more })
+                      : nameOf(item)}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
                     {t('trash.keptUntil', { date: formatDate(item.expiresAt, { month: 'long', day: 'numeric' }) })}

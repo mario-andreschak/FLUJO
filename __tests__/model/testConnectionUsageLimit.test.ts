@@ -6,6 +6,7 @@ jest.mock('@/backend/services/model/adapters', () => ({
 }));
 jest.mock('@/backend/services/model/testToolConnection', () => ({ testModelToolConnection: jest.fn(async () => ({ ok: true, durationMs: 1 })) }));
 import { testModelConnection } from '@/backend/services/model/testConnection';
+import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
 import { looksLikeUsageLimit } from '@/backend/execution/flow/retryAfter';
 
 const run = () => testModelConnection({ modelName: 'gpt-6-luna', provider: 'codex', adapter: 'codex-cli', apiKey: '' });
@@ -28,6 +29,12 @@ describe('Test model after a used-up allowance (#1566)', () => {
     expect(result.diagnosis).toMatch(/Model not found\. Check the model name/);
     expect(result.diagnosis).not.toMatch(/\.\./);
   });
+});
+
+it('passes on why a model of another machine did not answer, for the person\'s language (#1967)', async () => {
+  const text = { code: 'locked', machineName: 'Fly.io 1' } as const;
+  mockCompletion.mockRejectedValue(new FleetModelError('Encryption is locked.', text, 423));
+  expect((await run()).adapter?.error).toMatchObject({ message: 'Encryption is locked.', fleet: text });
 });
 
 describe('looksLikeUsageLimit', () => {

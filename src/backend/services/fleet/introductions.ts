@@ -10,7 +10,7 @@ import { sha256Hex } from './encoding';
 import { FleetError, fleetProblem, problemFrom } from './errors';
 import { recordFleetEvent, subscribeFleetEvents } from './events';
 import { fleetAddress, getThisMachine, isMachineId, isValidCard } from './identity';
-import { hasOpenInbox, linkAddresses } from './inbox';
+import { hasOpenInbox, knownAddresses, linkAddresses } from './inbox';
 import type { FleetPrincipal } from './internalAuth';
 import {
   changeIntroductions, introductionsEnabled, markLinkRemoved, pairKey, pairOf, readIntroductions, type IntroductionsFile, type NameRecord,
@@ -178,7 +178,7 @@ async function introducePair(key: string, first: FleetLinkRecord, second: FleetL
   for (const [inviter, joiner] of ways) {
     try {
       const offer = await ask<FleetIntroductionAnswer>(
-        inviter.machineId, INTRODUCTION_INVITE_PATH, { forMachineId: joiner.machineId, addresses: linkAddresses(joiner) }, INVITE_TIMEOUT_MS,
+        inviter.machineId, INTRODUCTION_INVITE_PATH, { forMachineId: joiner.machineId, addresses: knownAddresses(joiner) }, INVITE_TIMEOUT_MS,
       );
       if (offer.outcome === 'already') return settle(key, 'already', now);
       if (offer.outcome === 'declined' || !offer.invite) {
@@ -186,7 +186,7 @@ async function introducePair(key: string, first: FleetLinkRecord, second: FleetL
         later = DECLINED_LATER.has(offer.reason);
         break;
       }
-      const answer = await ask<FleetIntroductionAnswer>(joiner.machineId, INTRODUCTION_ACCEPT_PATH, { invite: offer.invite, addresses: linkAddresses(inviter) }, ACCEPT_TIMEOUT_MS);
+      const answer = await ask<FleetIntroductionAnswer>(joiner.machineId, INTRODUCTION_ACCEPT_PATH, { invite: offer.invite, addresses: knownAddresses(inviter) }, ACCEPT_TIMEOUT_MS);
       if (answer.outcome === 'linked') {
         await settle(key, 'introduced', now);
         await forgetIfRemovedMeanwhile(inviter.machineId, joiner.machineId, now);

@@ -1,8 +1,10 @@
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
+import tls from 'node:tls';
 import { isNativeError } from 'node:util/types';
 import { isPrivateNetworkHost } from './addressKinds';
+import type { MachineCertificate } from './machineCertificate';
 import { LONGEST_CALL_MS } from './patientFetch';
 import { PULL_HEADER, PULL_PATH, PULL_WAIT_MS, PullSessions, pieceHeaders } from './pull';
 import { urlOn } from './targetUrl';
@@ -13,7 +15,8 @@ import { fleetProtocolPath, type FleetProtocolPath, PROTOCOL_ANSWER_HEADERS, UND
  * only `/api/fleet/protocol/*` by passing each request to this FLUJO's own loopback origin, streaming both ways
  * (server-sent events included), and answers everything else 404. Answers keep only the headers the fleet protocol
  * reads (`PROTOCOL_ANSWER_HEADERS`). It listens on every address when the person lets FLUJOs on the home network
- * reach this one, else on 127.0.0.1 only, for Tailscale and the Cloudflare tunnel.
+ * reach this one, else on 127.0.0.1 only, for Tailscale and the Cloudflare tunnel. The same port takes encrypted
+ * calls (TLS with this machine's own key) and, for older FLUJOs and the programs on this computer, plain http.
  */
 
 export const PREFERRED_PORTS = [4210, 4211, 4212, 4213, 4214, 4215, 4216, 4217, 4218, 4219];
@@ -131,6 +134,8 @@ export interface ProtocolListenerOptions {
   ports: readonly number[];
   /** This FLUJO's own loopback origin, read on every request (it can move when FLUJO restarts on another port). */
   origin: () => string;
+  /** What encrypted calls are answered with, read when the first one arrives and again until it can be read. */
+  certificate: () => Promise<MachineCertificate>;
   /** The listener itself stopped working. */
   onError?: (error: Error) => void;
   /** One call failed on this computer; its caller got a plain message without the details. */
@@ -183,6 +188,50 @@ function listen(server: http.Server, port: number, host: string): Promise<number
     server.once('listening', onListening);
     server.listen({ port, host, exclusive: true });
   });
+}
+
+/** The first byte of every encrypted connection; no http request starts with it. */
+const TLS_HANDSHAKE = 22;
+
+/**
+ * Lets `server` answer encrypted connections besides plain ones on its one port, so the firewall asks only once. The
+ * first byte tells which it is. Returns every open connection, also the ones that have not said anything yet.
+ */
+function answerEncryptedToo(server: http.Server, options: Pick<ProtocolListenerOptions, 'certificate'>, onFailed: (error: unknown) => void): Set<net.Socket> {
+  const open = new Set<net.Socket>();
+  const speakHttp = server.listeners('connection');
+  server.removeAllListeners('connection');
+  const answer = (socket: net.Socket) => { for (const listener of speakHttp) listener.call(server, socket); };
+  let encrypting: Promise<tls.Server> | undefined;
+  const encryptingServer = (): Promise<tls.Server> => {
+    encrypting ??= options.certificate().then(certificate => tls.createServer({ ...certificate, minVersion: 'TLSv1.3', ALPNProtocols: ['http/1.1'] }, answer));
+    encrypting.catch(() => { encrypting = undefined; });
+    return encrypting;
+  };
+  server.on('connection', (socket: net.Socket) => {
+    open.add(socket);
+    const saidNothing = () => { socket.destroy(); };
+    socket.on('close', () => open.delete(socket));
+    socket.on('error', () => socket.destroy());
+    socket.setTimeout(server.headersTimeout, saidNothing);
+    socket.once('end', saidNothing);
+    socket.once('data', (first: Buffer) => {
+      socket.setTimeout(0, saidNothing);
+      socket.off('end', saidNothing);
+      socket.pause();
+      socket.unshift(first);
+      if (first[0] !== TLS_HANDSHAKE) {
+        answer(socket);
+        socket.resume();
+        return;
+      }
+      encryptingServer().then(encrypted => encrypted.emit('connection', socket)).catch(error => {
+        onFailed(error);
+        socket.destroy();
+      });
+    });
+  });
+  return open;
 }
 
 interface ForwardContext {
@@ -309,6 +358,7 @@ export async function startProtocolListener(options: ProtocolListenerOptions): P
     }
     forward(request, response, path, url.search, { origin, pulls, pulled: request.headers[PULL_HEADER] === '1', onFailed: reportError });
   });
+  const connections = answerEncryptedToo(server, options, reportError);
   server.requestTimeout = REQUEST_ARRIVES_MS;
   server.headersTimeout = 60_000;
   server.keepAliveTimeout = 30_000;
@@ -345,7 +395,7 @@ export async function startProtocolListener(options: ProtocolListenerOptions): P
       clearInterval(sweep);
       pulls.cancelAll();
       server.close(() => resolve());
-      server.closeAllConnections();
+      for (const socket of connections) socket.destroy();
     }),
   };
 }

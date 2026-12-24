@@ -129,6 +129,17 @@ it('exposes separate process observations during application-wide disconnect', a
   ] });
 });
 
+it('asks every server to close at the same time when FLUJO ends', async () => {
+  const service = new MCPService();
+  const waiting: Array<() => void> = [];
+  jest.spyOn(service, 'disconnectServer').mockImplementation(() => new Promise(resolve => {
+    waiting.push(() => resolve({ success: true }));
+    if (waiting.length === 2) for (const finish of waiting) finish();
+  }));
+  for (const name of ['first', 'second']) global.__mcp_clients!.set(name, {} as Client);
+  await expect(service.disconnectAll('FLUJO ends')).resolves.toMatchObject({ closed: ['first', 'second'], failed: [] });
+});
+
 it('observes a real forced exit after a fixture refuses graceful stdin shutdown', async () => {
   const target = await fixture(true);
   const result = await safelyCloseClient(target.client, 'srv', undefined, { gracePeriodMs: 40, killEscalationMs: 300 });
