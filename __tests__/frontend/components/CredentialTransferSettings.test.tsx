@@ -60,10 +60,10 @@ test('sends a large transfer in parts and names it in the request', async () => 
     init.method === 'PUT' ? { received: received += (init.body as Blob).size } : { workspace: 'new-workspace' }) }));
   render(<CredentialTransferSettings />); prepare();
   fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File([new Uint8Array(40 * 1024 ** 2)], 'private.flujo-transfer')] } });
-  fireEvent.change(screen.getByLabelText('Unused destination workspace name'), { target: { value: 'new-workspace' } });
+  fireEvent.change(screen.getByLabelText('Name of the new workspace'), { target: { value: 'new-workspace' } });
   fireEvent.change(localField(), { target: { value: local } });
-  fireEvent.click(screen.getByRole('button', { name: 'Restore into new private workspace' }));
-  await screen.findByText(/Restored into new-workspace/);
+  fireEvent.click(screen.getByRole('button', { name: 'Open the file as a new workspace' }));
+  await screen.findByText(/It is in new-workspace now/);
   const form = fetchMock.mock.lastCall![1].body as FormData;
   expect(received).toBe(40 * 1024 ** 2);
   expect(form.get('file')).toBeNull();
