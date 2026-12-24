@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { assertRequiredCheckWorkflow } from './required-check-workflow.mjs';
+import { PERSONA_CLEANUP_TEST_FILES, ISOLATED_TEST_FILES } from '../jest.testMatch.mjs';
+import { assertRequiredCheckWorkflow, REQUIRED_SUITES } from './required-check-workflow.mjs';
 import { assertWorkflowContract } from './workflow-contract.mjs';
 const directory = new URL('../.github/workflows/', import.meta.url);
 const actual = () => YAML.parse(fs.readFileSync(new URL('verify.yml', directory), 'utf8'));
+const step = (value, job, command) => value.jobs[job].steps.find(item => item.run?.includes(command));
+const drop = (value, job, command) => { value.jobs[job].steps = value.jobs[job].steps.filter(item => item !== step(value, job, command)); };
 test('genuine main integration checks and manual broad workflow agree', () => {
   assertRequiredCheckWorkflow(actual());
   const files = Object.fromEntries(fs.readdirSync(directory).filter(file => /\.ya?ml$/.test(file)).map(file => [file, YAML.parse(fs.readFileSync(new URL(file, directory), 'utf8'))]));
@@ -18,9 +21,22 @@ for (const [label, mutate] of [
   ['tolerated failure', value => { value.jobs.verification['continue-on-error'] = true; }],
   ['omitted prerequisite', value => { value.jobs.verification.needs.pop(); }],
   ['status-only aggregate', value => { value.jobs.verification.steps.at(-1).run = 'echo success'; }],
-  ['removed backend regression', value => { value.jobs.test.steps.find(step => step.name === 'Critical backend regressions').run = 'node scripts/run-local-jest.cjs'; }],
-  ['omitted frontend regression', value => { value.jobs.test.steps = value.jobs.test.steps.filter(step => step.name !== 'Critical frontend regressions'); }],
-  ['optional critical regressions', value => { value.jobs.test.steps.find(step => step.name === 'Critical frontend regressions')['continue-on-error'] = true; }],
+  ['a test part that is left out', value => { value.jobs['test-part'].strategy.matrix.part.pop(); }],
+  ['parts cut for more machines than there are', value => { step(value, 'test-part', 'test:ci').run = 'npm run test:ci -- --shard=${{ matrix.part }}/5'; }],
+  ['a part that runs only some suites', value => { step(value, 'test-part', 'test:ci').run += ' __tests__/flow'; }],
+  ['a part that stops when another one failed', value => { value.jobs['test-part'].strategy['fail-fast'] = true; }],
+  ['a part whose failed tests are not judged', value => { drop(value, 'test-part', 'verify:test-baseline'); }],
+  ['a part that hides its failed tests', value => { step(value, 'test-part', 'verify:test-baseline')['continue-on-error'] = true; }],
+  ['a part that does not keep its results', value => { value.jobs['test-isolated-part'].steps = value.jobs['test-isolated-part'].steps.filter(item => !item.uses?.startsWith('actions/upload-artifact@')); }],
+  ['another command that may fail', value => { step(value, 'test-part', 'build:mcp')['continue-on-error'] = true; }],
+  ['a joining job that GitHub skips when a part fails', value => { delete value.jobs.test.if; }],
+  ['a joining job that never waits for its parts', value => { value.jobs.test.needs = 'lint'; }],
+  ['a joining job that ignores a failed part', value => { drop(value, 'test', 'PARTS_RESULT'); }],
+  ['a step that moves results under a name release-failure.mjs does not know', value => { value.jobs.test.steps.find(item => item.uses?.startsWith('actions/download-artifact@')).name = 'Download'; }],
+  ['a joining job that expects fewer parts', value => { step(value, 'test-isolated', '--parts=3').run = step(value, 'test-isolated', '--parts=3').run.replace('--parts=3', '--parts=2'); }],
+  ['a joining job that tolerates a lost suite', value => { step(value, 'test', '--parts=4')['continue-on-error'] = true; }],
+  ['a joining job that does not count the tests', value => { drop(value, 'test', '--parts=4'); }],
+  ['a gate that does not wait for the test parts', value => { value.jobs.verification.needs = value.jobs.verification.needs.filter(id => id !== 'test-part'); }],
   ['no real scanner', value => { value.jobs.codeql.steps.pop(); }],
   ['filtered PR', value => { value.on.pull_request = { paths: ['src/**'] }; }],
   ['unrelated PR base', value => { value.on.pull_request.branches = ['feature']; }],
@@ -31,6 +47,17 @@ for (const [label, mutate] of [
   ['skipped container smoke job', value => { value.jobs['container-smoke'].if = 'false'; }],
   ['tolerated container smoke', value => { value.jobs['container-smoke'].steps.find(step => step.run?.includes('smoke-container-image.mjs'))['continue-on-error'] = true; }],
 ]) test('reject ' + label, () => { const value = actual(); mutate(value); assert.throws(() => assertRequiredCheckWorkflow(value)); });
+
+test('every critical suite exists, is named once and belongs to the stage that must run it', () => {
+  const isolated = new Set(ISOLATED_TEST_FILES);
+  const all = Object.values(REQUIRED_SUITES).flat();
+  assert.equal(new Set(all).size, all.length);
+  for (const file of all) assert.ok(fs.existsSync(new URL(`../${file}`, import.meta.url)), `${file} is gone: put the suite that replaced it into requiredSuites in test-baseline.json`);
+  assert.deepEqual(REQUIRED_SUITES.ci.filter(file => isolated.has(file)), []);
+  assert.deepEqual(REQUIRED_SUITES.isolated.filter(file => !isolated.has(file)), []);
+  for (const file of PERSONA_CLEANUP_TEST_FILES) assert.ok(REQUIRED_SUITES.isolated.includes(file), `a release waits for ${file}`);
+  assert.ok(REQUIRED_SUITES.ci.length >= 63 && REQUIRED_SUITES.isolated.length >= 6, 'the list of critical suites only grows; name a replacement instead of removing one, and raise these numbers when you add one');
+});
 
 const MAIN_CHECKS = /Main-check concurrency: /;
 const RELEASE_SAFE_GROUP = "verify-${{ github.workflow }}-${{ github.head_ref || ((github.event_name != 'push' || github.run_attempt != '1' || startsWith(github.event.head_commit.message, 'Bump version to ')) && format('main run {0}', github.run_id)) || 'main push' }}";
