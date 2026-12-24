@@ -14,7 +14,7 @@ import {
 } from '@/backend/execution/flow/conversationFiles';
 import { appendRawForState, listWholeConversations, readConversationLog } from '@/backend/execution/flow/conversationLog';
 import { readConversationPage } from '@/backend/execution/flow/conversationPage';
-import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationMetadataReadOnly, loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -253,6 +253,18 @@ describe('a chat of 100,000 messages', () => {
     expect(inMessageFolder(work.opened, id).length).toBeLessThanOrEqual(2);
     expect(work.logBytesRead).toBeLessThan(1024);
   }, 60_000);
+
+  it('says whose chat it is and how it is set up without opening its messages', async () => {
+    const id = 'whose';
+    await addAndSave({ ...newChat(id), flowId: 'agent-1' }, manySay(0, 1_000));
+    await restartFlujo(id);
+    const work = await diskWork(id, async () => {
+      expect(await loadConversationMetadataReadOnly(id)).toMatchObject({ conversationId: id, flowId: 'agent-1' });
+    });
+    expect(inMessageFolder(work.opened, id)).toEqual([]);
+    expect(work).toMatchObject({ written: [], logBytesRead: 0 });
+    expect(await loadConversationMetadataReadOnly('nobody')).toBeUndefined();
+  });
 
   it('opens a page around any message from a few files', async () => {
     await restartFlujo(id);
