@@ -28,6 +28,7 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 export interface InspectorMcpConnection {
   nodeId: string;
   serverName: string;
+  shownName?: string;
 }
 
 export interface InspectorMcpServerOption {
@@ -241,19 +242,19 @@ const InspectorMcpServers: React.FC<InspectorMcpServersProps> = ({
             >
               <HubRoundedIcon color="primary" sx={{ fontSize: 17 }} />
               <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>
-                {connection.serverName}
+                {connection.shownName || connection.serverName}
               </Typography>
               {!singleSelection && onRemove && (
                 <Tooltip title={t(
                     beginnerMode ? 'flows.inspector.removeApp' : 'flows.inspector.removeMcpServer',
-                    { server: connection.serverName },
+                    { server: connection.shownName || connection.serverName },
                   )}>
                   <IconButton
                     size="small"
                     color="error"
                     aria-label={t(
                       beginnerMode ? 'flows.inspector.removeApp' : 'flows.inspector.removeMcpServer',
-                      { server: connection.serverName },
+                      { server: connection.shownName || connection.serverName },
                     )}
                     onClick={() => onRemove(processNodeId, connection.nodeId)}
                   >

@@ -46,6 +46,7 @@ import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import { useKeyChange } from './hooks/useKeyedState';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 
 const log = createLogger('frontend/components/Chat/QuickChatDialog');
 
@@ -650,7 +651,7 @@ const QuickChatDialog: React.FC<QuickChatDialogProps> = ({
                     const pick = picks[name];
                     const available = pick?.available;
                     const activeTools = pick?.tools;
-                    const visibleName = servers.find(server => server.name === name)?.shownName || name;
+                    const visibleName = shownServerName(servers, name);
                     return (
                       <Box
                         key={name}

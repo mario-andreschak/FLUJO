@@ -4,7 +4,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
 import { listLinks } from '@/backend/services/fleet/links';
-import { shownServerName } from '@/shared/fleetMcpServers';
+import { shownServerNames } from '@/backend/services/fleet/fleetServerNames';
 import { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { MASKED_API_KEY } from '@/shared/types/constants';
@@ -58,8 +58,9 @@ async function GET_handler(_request: Request) {
     if (!Array.isArray(configs)) {
       return json({ error: configs.error || 'Failed to load server configs' }, 500);
     }
+    const shownNames = shownServerNames(configs, links);
     return json(configs.map(config => {
-      const shownName = shownServerName(config, links);
+      const shownName = shownNames.get(config.name);
       return { ...redactServerConfig(config), shownName: shownName === config.name ? undefined : shownName };
     }), 200);
   } catch (error) {

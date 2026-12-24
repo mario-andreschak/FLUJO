@@ -1150,6 +1150,7 @@ function AppsArea({ detail, busy, mutate, mutationError }: {
   });
   const grantsByServer = new Map(detail.appGrants.map((grant) => [grant.mcpServerName, grant]));
   const availableServers = servers.filter((server) => !grantsByServer.has(server.name));
+  const configuredServer = servers.find((server) => server.name === configuredGrant?.mcpServerName)?.config;
 
   if (selectedConfig && !availableServers.some((server) => server.name === selectedConfig)) {
     setSelectedConfig('');
@@ -1363,9 +1364,8 @@ function AppsArea({ detail, busy, mutate, mutationError }: {
         <PersonaAppToolsDialog
           open={!!configuredGrant}
           grant={configuredGrant}
-          workspaceRoots={configuredGrant
-            ? servers.find((server) => server.name === configuredGrant.mcpServerName)?.config?.roots
-            : undefined}
+          shownName={configuredServer?.shownName}
+          workspaceRoots={configuredServer?.roots}
           busy={busy}
           saveError={mutationError}
           onClose={() => setConfiguredGrant(null)}

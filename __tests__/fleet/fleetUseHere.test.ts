@@ -49,21 +49,22 @@ jest.mock('@/backend/services/fleet/stateFile', () => ({
 jest.mock('@/backend/services/fleet/client', () => ({ fleetJson: jest.fn(), fleetFetch: jest.fn() }));
 jest.mock('@/backend/services/fleet/links', () => ({
   getLink: jest.fn(),
+  listLinks: jest.fn(),
   linkName: (link: { localName?: string; card: { name: string }; machineId: string }) => link.localName || link.card.name || link.machineId,
 }));
 jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'http://127.0.0.1:4200' }));
 
 import type { FleetLinkRecord, FleetOffers } from '@/shared/types/fleet';
 import { fleetFetch, fleetJson } from '@/backend/services/fleet/client';
-import { getLink } from '@/backend/services/fleet/links';
+import { getLink, listLinks } from '@/backend/services/fleet/links';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { FleetError } from '@/backend/services/fleet/errors';
-import { shownServerName } from '@/shared/fleetMcpServers';
 import { findOffered, makeUsableHere, validateUseRequest } from '@/backend/services/fleet/use';
 import { POST as responsesRelay } from '@/app/api/fleet/machines/[machineId]/v1/responses/route';
 import { GET as modelsRelay } from '@/app/api/fleet/machines/[machineId]/v1/models/route';
 import { POST as mcpRelay } from '@/app/api/fleet/machines/[machineId]/mcp/[server]/route';
+import { GET as appListRoute } from '@/app/api/mcp/servers/route';
 import { POST as useRoute } from '@/app/api/fleet/machines/[machineId]/use/route';
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
@@ -92,6 +93,7 @@ beforeEach(() => {
   store.modelsUnreadable = false;
   jest.clearAllMocks();
   jest.mocked(getLink).mockResolvedValue(link());
+  jest.mocked(listLinks).mockResolvedValue([link()]);
   jest.mocked(fleetJson).mockResolvedValue(structuredClone(OFFERS));
 });
 
@@ -270,25 +272,57 @@ describe('makeUsableHere', () => {
 });
 
 describe('app names from another machine', () => {
-  const relayUrl = `http://127.0.0.1:4200/api/fleet/machines/${MACHINE}/mcp/github`;
+  const app = (name: string, machineId = MACHINE, savedAs?: string) => ({
+    name, transport: 'streamable', disabled: false,
+    serverUrl: `http://127.0.0.1:4200/api/fleet/machines/${machineId}/mcp/github`,
+    ...(savedAs ? { fleet: { savedAs } } : {}),
+  });
+  const shownInAppList = async () => {
+    const list = await (await appListRoute(new Request('http://localhost:4200/api/mcp/servers'))).json() as Array<{ name: string; shownName?: string }>;
+    return Object.fromEntries(list.map(entry => [entry.name, entry.shownName ?? entry.name]));
+  };
 
-  it('shows the current machine name for new and older automatic names', () => {
-    const renamedLink = link(undefined, MACHINE, 'Old machine', 'Rechner im Arbeitszimmer');
-    expect(shownServerName({
-      name: 'github-gpu-box',
-      serverUrl: relayUrl,
-      fleet: { machineId: MACHINE, offered: 'github', savedAs: 'github-gpu-box' },
-    }, [renamedLink])).toBe('github · Rechner im Arbeitszimmer');
-    expect(shownServerName({ name: 'github-on-old-machine', serverUrl: relayUrl }, [renamedLink]))
-      .toBe('github · Rechner im Arbeitszimmer');
+  it('follows a renamed machine, for apps saved now and by older versions', async () => {
+    await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    jest.mocked(listLinks).mockResolvedValue([link(undefined, MACHINE, 'GPU Box', 'Rechner im Arbeitszimmer')]);
+    expect(await shownInAppList()).toEqual({ 'github-gpu-box': 'github · Rechner im Arbeitszimmer' });
+    store.servers = [app('github-on-gpu-box')];
+    expect(await shownInAppList()).toEqual({ 'github-on-gpu-box': 'github · Rechner im Arbeitszimmer' });
   });
 
-  it('keeps the name a person chose', () => {
-    expect(shownServerName({
-      name: 'My GitHub',
-      serverUrl: relayUrl,
-      fleet: { machineId: MACHINE, offered: 'github', savedAs: 'github-gpu-box' },
-    }, [link()])).toBe('My GitHub');
+  it('tells two machines with one name apart, and an app the person named like one of them', async () => {
+    jest.mocked(listLinks).mockResolvedValue([link(undefined, MACHINE, 'Studio PC'), link(undefined, OTHER, 'studio pc')]);
+    store.servers = [app('one', MACHINE, 'one'), app('two', OTHER, 'two')];
+    expect(await shownInAppList()).toEqual({ one: 'github · Studio PC (abcdef)', two: 'github · studio pc (zyxwvu)' });
+
+    store.servers = [app('one', MACHINE, 'one'), { name: 'GitHub · Studio PC', transport: 'stdio', command: 'github', disabled: false }];
+    expect(await shownInAppList()).toEqual({ one: 'github · Studio PC (abcdef)', 'GitHub · Studio PC': 'GitHub · Studio PC' });
+  });
+
+  it('shows the saved names of two apps that use the same tool of the same machine', async () => {
+    store.servers = [app('github-gpu-box', MACHINE, 'github-gpu-box'), app('github-on-gpu-box')];
+    expect(await shownInAppList()).toEqual({ 'github-gpu-box': 'github-gpu-box', 'github-on-gpu-box': 'github-on-gpu-box' });
+  });
+
+  it('keeps a name the person chose, even one that reads like an older automatic name', async () => {
+    store.servers = [app('My GitHub', MACHINE, 'github-gpu-box'), app('github-on-my-nas')];
+    expect(await shownInAppList()).toEqual({ 'My GitHub': 'My GitHub', 'github-on-my-nas': 'github-on-my-nas' });
+    await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    expect(store.servers[0]).not.toHaveProperty('shownName');
+    expect(await shownInAppList()).toHaveProperty('My GitHub', 'My GitHub');
+  });
+
+  it('still lists the apps while the links cannot be read', async () => {
+    store.servers = [app('github-gpu-box', MACHINE, 'github-gpu-box')];
+    jest.mocked(listLinks).mockRejectedValue(new Error('links.json cannot be read'));
+    expect(await shownInAppList()).toEqual({ 'github-gpu-box': 'github-gpu-box' });
+  });
+
+  it('answers "Use here" with the name the app list shows', async () => {
+    jest.mocked(listLinks).mockResolvedValue([link(undefined, MACHINE, 'Studio PC'), link(undefined, OTHER, 'Studio PC')]);
+    jest.mocked(getLink).mockImplementation(async machineId => link(undefined, machineId, 'Studio PC'));
+    expect(await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' })).toMatchObject({ localId: 'github-studio-pc', name: 'github · Studio PC' });
+    expect(await makeUsableHere(OTHER, { kind: 'tool-server', id: 'github' })).toMatchObject({ name: 'github · Studio PC (zyxwvu)' });
   });
 });
 

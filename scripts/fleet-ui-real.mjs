@@ -228,13 +228,14 @@ async function desktopProof(browser, a, b) {
 
     const configs = await call(a.port, '/api/mcp/servers');
     const usedTool = Array.isArray(configs.json)
-      ? configs.json.find(config => config?.fleet?.offered === 'notes')
+      ? configs.json.find(config => config?.shownName === `notes · ${B_NAME}`)
       : undefined;
     const savedToolName = usedTool?.name;
+    const machineOfB = /\/machines\/([^/]+)\//.exec(usedTool?.serverUrl ?? '')?.[1] ?? '';
     check('the app has a distinct saved key without an English “on”',
       typeof savedToolName === 'string' && !savedToolName.includes('-on-'), savedToolName);
 
-    const rename = await call(a.port, `/api/fleet/links/${encodeURIComponent(usedTool?.fleet?.machineId ?? '')}`, {
+    const rename = await call(a.port, `/api/fleet/links/${machineOfB}`, {
       method: 'PATCH', headers: OWNER_WRITE, body: JSON.stringify({ name: LONG_B_NAME }),
     });
     check('A gives B a long German name', rename.status === 200, `${rename.status} ${rename.text.slice(0, 160)}`);
@@ -260,6 +261,23 @@ async function desktopProof(browser, a, b) {
       check('Apps shows the full current machine name without cutting it off', appShown && appWraps);
       await shot(appsPage, '09c-app-current-machine-name');
 
+      const shownIn = async (dialog, name) => {
+        const shown = await dialog.getByText(shownToolName, { exact: false }).first().waitFor({ timeout: WAIT }).then(() => true, () => false);
+        await appsPage.waitForTimeout(600);
+        await shot(appsPage, name);
+        return shown;
+      };
+      const card = appsPage.getByRole('article', { name: shownToolName });
+      await appsPage.getByPlaceholder('Search', { exact: false }).first().fill('arbeitszimmer');
+      check('searching for the machine finds its app', await card.waitFor({ timeout: WAIT }).then(() => true, () => false)
+        && await appsPage.getByRole('article').count() === 1);
+      await card.getByRole('button', { name: `Open ${shownToolName}` }).click();
+      check('the app window has the name of the card', await shownIn(appsPage.getByRole('dialog'), '09c2-app-window'));
+      await closeDialog(appsPage);
+      await card.getByRole('button', { name: 'Delete', exact: false }).first().click();
+      check('the delete question has the name of the card', await shownIn(appsPage.getByRole('dialog'), '09c3-app-delete-question'));
+      await appsPage.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+
       await gotoWithRetry(appsPage, `${a.baseUrl}/chat`, log);
       await settle(appsPage, log);
       await appsPage.getByRole('button', { name: 'Quick chat', exact: true }).first().click();
@@ -277,7 +295,7 @@ async function desktopProof(browser, a, b) {
         method: 'PUT', headers: OWNER_WRITE, body: JSON.stringify({ name: CUSTOM_TOOL_NAME }),
       });
       check('A gives the app its own name', custom.status === 200, `${custom.status} ${custom.text.slice(0, 160)}`);
-      const renameAgain = await call(a.port, `/api/fleet/links/${encodeURIComponent(usedTool?.fleet?.machineId ?? '')}`, {
+      const renameAgain = await call(a.port, `/api/fleet/links/${machineOfB}`, {
         method: 'PATCH', headers: OWNER_WRITE, body: JSON.stringify({ name: 'Anderer Rechner im Arbeitszimmer' }),
       });
       check('A renames B again', renameAgain.status === 200, `${renameAgain.status} ${renameAgain.text.slice(0, 160)}`);
@@ -289,7 +307,7 @@ async function desktopProof(browser, a, b) {
         customTool?.shownName ?? customTool?.name);
     } finally {
       await appsPage.close();
-      await call(a.port, `/api/fleet/links/${encodeURIComponent(usedTool?.fleet?.machineId ?? '')}`, {
+      await call(a.port, `/api/fleet/links/${machineOfB}`, {
         method: 'PATCH', headers: OWNER_WRITE, body: JSON.stringify({ name: B_NAME }),
       }).catch(() => undefined);
     }

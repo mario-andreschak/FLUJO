@@ -266,6 +266,7 @@ export const MCPNodePropertiesModal = ({
     ? nodeData.properties.enabledTools as string[]
     : [];
   const selectedServerConfig = servers.find((server) => server.name === boundServer);
+  const boundServerName = selectedServerConfig?.shownName || boundServer;
   const toolTimeout = nodeData.properties?.toolTimeout;
   const isTimeoutInfinite = toolTimeout === TOOL_CALL_TIMEOUT_INFINITE;
 
@@ -324,7 +325,7 @@ export const MCPNodePropertiesModal = ({
       </Box>
       {serverGrid}
       <FormHelperText sx={{ mt: 1 }}>
-        {boundServer ? t('flows.mcpNode.bound', { server: boundServer }) : t('flows.mcpNode.select')}
+        {boundServer ? t('flows.mcpNode.bound', { server: boundServerName }) : t('flows.mcpNode.select')}
       </FormHelperText>
     </Box>
   );
@@ -344,7 +345,7 @@ export const MCPNodePropertiesModal = ({
         sx={{ justifyContent: 'flex-start', textTransform: 'none', py: 1.25 }}
       >
         <Box component="span" sx={{ flex: 1, minWidth: 0, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-          {boundServer || t('flows.mcpNode.chooseServer')}
+          {boundServerName || t('flows.mcpNode.chooseServer')}
         </Box>
         {selectedServerConfig && (
           <Chip
@@ -368,7 +369,7 @@ export const MCPNodePropertiesModal = ({
         </Button>
       </Box>
       <FormHelperText>
-        {boundServer ? t('flows.mcpNode.bound', { server: boundServer }) : t('flows.mcpNode.select')}
+        {boundServer ? t('flows.mcpNode.bound', { server: boundServerName }) : t('flows.mcpNode.select')}
       </FormHelperText>
     </Box>
   );
@@ -514,7 +515,7 @@ export const MCPNodePropertiesModal = ({
             onChange={(roots) => handlePropertyChange('roots', roots)}
           />
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-            {t('flows.mcpNode.rootsHelp', { server: boundServer })}
+            {t('flows.mcpNode.rootsHelp', { server: boundServerName })}
           </Typography>
         </>
       )}

@@ -1735,9 +1735,11 @@ default one.
     key already belongs to any other app, the machine id makes it distinct;
     creating it is atomic, so another save that wins the same key is kept and
     this save reloads the list and chooses another key. Existing `-on-` keys
-    stay unchanged. The app manager, details, Quick Chat and flow app pickers
+    stay unchanged. The Apps page, its windows, Quick Chat and the app pickers
     show `<app> · <current machine name>` without changing the saved key, so a
-    machine rename follows everywhere. A name the person gave the app wins.
+    machine rename follows everywhere. When two shown names would be alike, each
+    app of another machine also shows the short machine id, as models do:
+    `<app> · <machine> (abcdef)`. A name the person gave the app wins.
   - Both relays accept only the relay token that "use here" created for that
     machine (`<data>/fleet/relay.json` keeps hashes only). Each token belongs
     to the one model or tool server it was made for, in its workspace: a

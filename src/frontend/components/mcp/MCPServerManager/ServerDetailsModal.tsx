@@ -29,7 +29,7 @@ type EnvRecord = Record<string, { value: string; metadata: { isSecret: boolean }
 // The subset of the server state this modal needs (from useServerStatus).
 export interface DetailsServer {
   name: string;
-  shownName?: string;
+  shownName: string | undefined;
   status: string;
   env?: Record<string, EnvVarValue>;
 }

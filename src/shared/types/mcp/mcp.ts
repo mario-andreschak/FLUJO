@@ -108,16 +108,12 @@ export type MCPServerIcon = {
   theme?: 'light' | 'dark';
 };
 
-export type MCPFleetServerOrigin = {
-  machineId: string;
-  offered: string;
-  savedAs: string;
-};
-
 export type MCPManagerConfig = {
   name: string;
+  /** Worked out for the app list, never saved: the name a person sees when it is not `name`. */
   shownName?: string;
-  fleet?: MCPFleetServerOrigin;
+  /** The key "Use here" gave an app of another machine; an app that still has it is shown with the machine's current name. */
+  fleet?: { savedAs: string };
   disabled: boolean;
   rootPath: string;
   env: Record<string, EnvVarValue>

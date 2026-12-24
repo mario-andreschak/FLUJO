@@ -7,4 +7,4 @@ another key.
 
 Enforced by:
 - `__tests__/fleet/fleetUseHere.test.ts`
-- `distinctServerName` in `src/backend/services/fleet/use.ts`
+- `freeServerKey` in `src/backend/services/fleet/fleetServerNames.ts`
