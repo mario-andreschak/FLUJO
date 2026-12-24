@@ -1,5 +1,4 @@
 import {
-  PersonaDomainBusyError,
   PersonaDomainConflictError,
   PersonaDomainNotFoundError,
   activatePersonaBehaviorRevision,
@@ -61,7 +60,7 @@ function overrideRevision(base: BehaviorRevision, revision: number): BehaviorRev
 }
 
 describe('issue #415 phase 5 Persona administration', () => {
-  it('changes the future-work Role with CAS while preserving user-owned choices', async () => {
+  it('changes the future-work Role while preserving user-owned choices', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({
         name: 'Jim',
@@ -148,9 +147,9 @@ describe('issue #415 phase 5 Persona administration', () => {
         .toEqual(behaviorRefsBeforeProjection);
 
       await expect(updatePersonaSettings(persona.id, {
-        name: 'Stale Jim',
+        name: 'Jim, said later',
         expectedUpdatedAt: before.updatedAt,
-      })).rejects.toBeInstanceOf(PersonaDomainConflictError);
+      })).resolves.toMatchObject({ name: 'Jim, said later', mission: 'Own the release carefully.' });
 
       const roleWithoutMainWork = RoleVersionSchema.parse({
         ...nextRole,
@@ -171,7 +170,7 @@ describe('issue #415 phase 5 Persona administration', () => {
     });
   });
 
-  it('blocks desk mutations while a live Activity owns the Persona lease', async () => {
+  it('takes a change of the setup while the agent works', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'phase5-busy' });
       await routePersonaMailboxItem({
@@ -184,15 +183,12 @@ describe('issue #415 phase 5 Persona administration', () => {
       const claim = await claimNextPersonaActivity({ personaId: persona.id, ttlMs: 60_000 });
       expect(claim).not.toBeNull();
 
-      await expect(updatePersonaSettings(persona.id, {
-        mission: 'This must wait.',
-        roleVersionId: persona.roleVersionId,
-        expectedUpdatedAt: persona.updatedAt,
-      })).rejects.toBeInstanceOf(PersonaDomainBusyError);
+      await expect(updatePersonaSettings(persona.id, { mission: 'Counts from the next work on.' }))
+        .resolves.toMatchObject({ mission: 'Counts from the next work on.' });
     });
   });
 
-  it('shows complete immutable history and supports CAS-protected activation and rollback', async () => {
+  it('shows complete immutable history and supports activation and rollback', async () => {
     await inFreshWorkspace(async () => {
       const created = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'phase5-behavior' });
       const binding = created.behaviorBindings.find((candidate) => candidate.slotKey === 'primary')!;
@@ -220,7 +216,7 @@ describe('issue #415 phase 5 Persona administration', () => {
       await expect(activatePersonaBehaviorRevision(created.persona.id, binding.id, {
         revisionId: override.id,
         expectedActiveRevisionId: override.id,
-      })).rejects.toBeInstanceOf(PersonaDomainConflictError);
+      })).resolves.toMatchObject({ binding: { activeRevisionId: override.id } });
 
       const sarah = await createPersonaFromRole({ name: 'Sarah', idempotencyKey: 'phase5-sarah' });
       await expect(activatePersonaBehaviorRevision(created.persona.id, binding.id, {

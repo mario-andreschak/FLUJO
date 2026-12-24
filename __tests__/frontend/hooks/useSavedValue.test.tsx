@@ -16,7 +16,7 @@ it('shows a value at once and saves only the last one after a pause in typing', 
   act(() => result.current.change('new'));
   expect(result.current.value).toBe('new');
   await pass(700);
-  expect(save.mock.calls).toEqual([['new']]);
+  expect(save.mock.calls).toEqual([['new', 'old']]);
 });
 
 it('saves what is still open when the page is left', async () => {
@@ -25,7 +25,7 @@ it('saves what is still open when the page is left', async () => {
   act(() => result.current.change('new'));
   unmount();
   await settle();
-  expect(save).toHaveBeenCalledWith('new');
+  expect(save).toHaveBeenCalledWith('new', 'old');
 });
 
 it('stores a later value after the earlier one, so the newest wins', async () => {
@@ -39,6 +39,7 @@ it('stores a later value after the earlier one, so the newest wins', async () =>
   act(() => { result.current.change('second'); result.current.flush(); });
   await pass(1_100);
   expect(finished).toEqual(['first', 'second']);
+  expect(save.mock.calls).toEqual([['first', 'old'], ['second', 'first']]);
 });
 
 it('keeps the text and tries again when FLUJO did not answer, but not when the value was refused', async () => {
@@ -64,17 +65,6 @@ it('keeps the text and tries again when FLUJO did not answer, but not when the v
   expect(result.current.failure).toBeNull();
 });
 
-it('reads what somebody else changed and saves again', async () => {
-  const save = jest.fn()
-    .mockRejectedValueOnce(Object.assign(new Error('changed'), { status: 409, code: 'PERSONA_CHANGED' }))
-    .mockResolvedValue(undefined);
-  const { result } = renderHook(() => useSavedValue<string>('changed', 'old', save));
-  act(() => { result.current.change('new'); result.current.flush(); });
-  await pass(5_100);
-  expect(save).toHaveBeenCalledTimes(2);
-  expect(result.current.failure).toBeNull();
-});
-
 it('keeps what could not be saved while its field is not on the page, and warns before the window is closed', async () => {
   const mayLeave = () => {
     const event = new Event('beforeunload', { cancelable: true });
@@ -90,7 +80,7 @@ it('keeps what could not be saved while its field is not on the page, and warns 
   expect(mayLeave()).toBe(false);
   expect(open().result.current.value).toBe('typed');
   await pass(5_100);
-  expect(save.mock.calls).toEqual([['typed'], ['typed']]);
+  expect(save.mock.calls).toEqual([['typed', 'old'], ['typed', 'old']]);
   expect(mayLeave()).toBe(true);
 });
 

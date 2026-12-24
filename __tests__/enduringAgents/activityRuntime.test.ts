@@ -1593,15 +1593,20 @@ describe('enduring-agent Activity runtime', () => {
     });
   });
 
-  it('does not admit disabled Personas and isolates identical ids across workspaces', async () => {
+  it('keeps new work for a turned-off Persona until it is on again and isolates identical ids across workspaces', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createJim('runtime-disabled-jim');
       const admitted = await enqueuePersonaMailboxItem(assignment(persona.id, 'admitted-before-disable'));
       await updatePersona({ ...persona, lifecycleState: 'disabled', updatedAt: Date.now() });
       await expect(enqueuePersonaMailboxItem(assignment(persona.id, 'admitted-before-disable')))
         .resolves.toEqual({ item: admitted.item, duplicate: true });
-      await expect(enqueuePersonaMailboxItem(assignment(persona.id, 'blocked')))
+      const waiting = await enqueuePersonaMailboxItem(assignment(persona.id, 'waits'));
+      expect(waiting.item.status).toBe('queued');
+      await expect(claimNextPersonaActivity({ personaId: persona.id, ttlMs: 1_000 }))
         .rejects.toBeInstanceOf(PersonaRuntimeUnavailableError);
+      await updatePersona({ ...(await getPersona(persona.id))!, lifecycleState: 'idle', updatedAt: Date.now() + 1 });
+      expect((await claimNextPersonaActivity({ personaId: persona.id, ttlMs: 1_000 }))?.activity.source.sourceId)
+        .toBe(admitted.item.source.sourceId);
     });
 
     const workspaceA = `enduring-runtime-isolation-a-${process.pid}-${++workspaceSequence}`;

@@ -1,111 +1,46 @@
 import { flowService } from '@/backend/services/flow';
 import type { Flow } from '@/shared/types/flow';
 
+import { PersonaDomainConflictError, withPersonaDomainMutation } from './domainMutation';
 import { authoredCoreFlowRef } from './personaComposition';
-import { listPersonaFlowDispatches } from './personaDispatcher';
 import { resolvePersonaCoreRevision } from './personaCoreResolver';
-import { withPersonaRuntimeLock } from './runtimeLock';
-import {
-  getPersona, getPersonaLease, listBehaviorBindings,
-  listPersonaRuntimeRecordsStrict,
-} from './store';
 
-export class PersonaCorePreparationConflictError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'PersonaCorePreparationConflictError';
+const GOAL_ABILITIES = ['work_item_goal_create', 'work_item_runtime_read'];
+
+function withGoalAbilities(flow: Flow, processNodeId: string): Flow {
+  const copy = structuredClone(flow);
+  const node = copy.nodes.find(({ id }) => id === processNodeId);
+  const properties = node?.type === 'process' ? node.data?.properties as Record<string, unknown> | undefined : undefined;
+  if (!properties) throw new PersonaDomainConflictError('The main steps of this agent have no such AI step.');
+  const abilities = properties.personaTools;
+  if (!Array.isArray(abilities)) {
+    throw new PersonaDomainConflictError('This AI step has no list of its own that says what it may do with tasks and memory.');
   }
+  properties.personaTools = [...new Set([...abilities, ...GOAL_ABILITIES])];
+  return copy;
 }
 
-/** Prepare an authored Core while no Persona Activity can start. */
-export async function reconcileDisabledPersonaCore(input: {
+/** Work that is running keeps the steps it started with; the next work uses the revision made here. */
+export async function reconcilePersonaCore({ personaId, enableGoalAbilities }: {
   personaId: string;
-  expectedCoreFlowRef: string;
-  expectedActiveRevisionId: string;
-  enableGoalAbilities?: {
-    expectedFlowUpdatedAt: number;
-    processNodeId: string;
-  };
+  enableGoalAbilities?: { processNodeId: string };
 }): Promise<{ personaId: string; revisionId: string; contentHash: string; dependencyCount: number; authoredFlowUpdatedAt?: number }> {
-  return withPersonaRuntimeLock(input.personaId, async (lock) => {
-    const persona = await getPersona(input.personaId);
-    if (!persona) throw new PersonaCorePreparationConflictError('Persona is missing.');
-    if (persona.lifecycleState !== 'disabled' || persona.provisioningState !== 'ready') {
-      throw new PersonaCorePreparationConflictError('Persona must be disabled and ready before Core reconciliation.');
-    }
-    if (authoredCoreFlowRef(persona) !== input.expectedCoreFlowRef) {
-      throw new PersonaCorePreparationConflictError('Authored Core Flow changed since inspection.');
-    }
-    const bindings = (await listBehaviorBindings(persona.id)).filter(item => item.slotKey === 'primary');
-    if (bindings.length !== 1 || bindings[0].activeRevisionId !== input.expectedActiveRevisionId) {
-      throw new PersonaCorePreparationConflictError('Active primary Behavior revision changed since inspection.');
-    }
+  return withPersonaDomainMutation(personaId, {}, async ({ persona }) => {
     let authoredFlowUpdatedAt: number | undefined;
-    if (input.enableGoalAbilities) {
-      // A source edit is allowed only for a Persona-owned Core, after a complete
-      // record check under the same lock that excludes new Persona Activities.
-      const [lease, records, dispatches] = await Promise.all([
-        getPersonaLease(persona.id),
-        listPersonaRuntimeRecordsStrict(persona.id),
-        listPersonaFlowDispatches(persona.id),
-      ]);
-      if (
-        lease?.status === 'active'
-        || records.activities.some((item) => !['completed', 'cancelled', 'error'].includes(item.status))
-        || records.mailboxItems.some((item) => !['coalesced', 'completed', 'rejected'].includes(item.status))
-        || dispatches.some((item) => !['completed', 'cancelled', 'error'].includes(item.state))
-      ) {
-        throw new PersonaCorePreparationConflictError('Persona runtime has unfinished work.');
-      }
+    while (enableGoalAbilities && authoredFlowUpdatedAt === undefined) {
       const flowRef = authoredCoreFlowRef(persona);
       const flow = flowRef ? await flowService.getFlow(flowRef) : null;
-      if (!flow || flow.personaOwnership?.personaId !== persona.id
-        || flow.updatedAt !== input.enableGoalAbilities.expectedFlowUpdatedAt) {
-        throw new PersonaCorePreparationConflictError('Owned Core Flow changed since inspection.');
+      if (flow?.personaOwnership?.personaId !== persona.id) {
+        throw new PersonaDomainConflictError('This agent uses main steps that belong to others too. Give it a copy of its own first.');
       }
-      const copy = JSON.parse(JSON.stringify(flow)) as Flow;
-      const node = copy.nodes.find((item) => item.id === input.enableGoalAbilities!.processNodeId);
-      if (!node || node.type !== 'process' || !node.data?.properties) {
-        throw new PersonaCorePreparationConflictError('Core process node changed since inspection.');
-      }
-      const properties = node.data.properties as Record<string, unknown>;
-      const abilities = properties.personaTools;
-      if (!Array.isArray(abilities) || !abilities.every((ability) => typeof ability === 'string')) {
-        throw new PersonaCorePreparationConflictError('Core process abilities require explicit configuration.');
-      }
-      properties.personaTools = [
-        ...new Set([...abilities, 'work_item_goal_create', 'work_item_runtime_read']),
-      ];
-      await lock.assertOwned();
-      const saved = await flowService.saveFlow(copy, {
-        expectedUpdatedAt: input.enableGoalAbilities.expectedFlowUpdatedAt,
-      });
-      if (!saved.success) {
-        if (saved.error === 'Flow changed since inspection.') {
-          throw new PersonaCorePreparationConflictError(saved.error);
-        }
+      const next = withGoalAbilities(flow, enableGoalAbilities.processNodeId);
+      const saved = await flowService.saveFlow(next, { expectedUpdatedAt: flow.updatedAt });
+      if (saved.success) authoredFlowUpdatedAt = next.updatedAt;
+      else if ((await flowService.getFlow(flow.id))?.updatedAt === flow.updatedAt) {
         throw new Error(saved.error || 'Failed to save Core abilities.');
       }
-      authoredFlowUpdatedAt = copy.updatedAt;
     }
-    await lock.assertOwned();
     const revision = await resolvePersonaCoreRevision(persona.id);
-    if (input.enableGoalAbilities) {
-      const node = revision.flowSnapshot.nodes.find(
-        (item) => item.id === input.enableGoalAbilities!.processNodeId,
-      );
-      const abilities = node?.data?.properties?.personaTools;
-      if (!Array.isArray(abilities)
-        || !abilities.includes('work_item_goal_create')
-        || !abilities.includes('work_item_runtime_read')) {
-        throw new PersonaCorePreparationConflictError('Resolved Core revision lacks requested abilities.');
-      }
-      const latest = await flowService.getFlow(input.expectedCoreFlowRef);
-      if (latest?.updatedAt !== authoredFlowUpdatedAt) {
-        throw new PersonaCorePreparationConflictError('Owned Core Flow changed during reconciliation.');
-      }
-    }
-    await lock.assertOwned();
     return {
       personaId: persona.id,
       revisionId: revision.id,

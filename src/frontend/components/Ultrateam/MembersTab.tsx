@@ -92,8 +92,8 @@ const SeatSelects: React.FC<SeatSelectsProps> = ({ idPrefix, model, effort, mach
   const efforts = chosen?.efforts ?? [];
   const knownModel = !model || Boolean(chosen);
   return (
-    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1 }}>
-      <FormControl size="small" sx={{ minWidth: 180 }} disabled={disabled}>
+    <Stack direction="row" useFlexGap spacing={1} sx={{ mt: 1, flexWrap: 'wrap' }}>
+      <FormControl size="small" sx={{ flex: '1 1 160px' }} disabled={disabled}>
         <InputLabel id={`${idPrefix}-model`} shrink>{t('ultrateam.member.model')}</InputLabel>
         <Select labelId={`${idPrefix}-model`} label={t('ultrateam.member.model')} displayEmpty notched value={knownModel ? (chosen?.id ?? '') : model}
           onChange={(event) => {
@@ -106,7 +106,7 @@ const SeatSelects: React.FC<SeatSelectsProps> = ({ idPrefix, model, effort, mach
           {choices.map((choice) => <MenuItem key={choice.id} value={choice.id}>{choice.name}</MenuItem>)}
         </Select>
       </FormControl>
-      <FormControl size="small" sx={{ minWidth: 160 }} disabled={disabled || efforts.length === 0} title={chosen && efforts.length === 0 ? t('ultrateam.member.effortNone') : undefined}>
+      <FormControl size="small" sx={{ flex: '1 1 160px' }} disabled={disabled || efforts.length === 0} title={chosen && efforts.length === 0 ? t('ultrateam.member.effortNone') : undefined}>
         <InputLabel id={`${idPrefix}-effort`} shrink>{t('ultrateam.member.effort')}</InputLabel>
         <Select labelId={`${idPrefix}-effort`} label={t('ultrateam.member.effort')} displayEmpty notched value={efforts.includes(effort) ? effort : ''}
           onChange={(event) => onEffort(String(event.target.value))}>
@@ -115,7 +115,7 @@ const SeatSelects: React.FC<SeatSelectsProps> = ({ idPrefix, model, effort, mach
         </Select>
       </FormControl>
       {allowMachine && (
-        <FormControl size="small" sx={{ minWidth: 160 }} disabled={disabled}>
+        <FormControl size="small" sx={{ flex: '1 1 160px' }} disabled={disabled}>
           <InputLabel id={`${idPrefix}-machine`} shrink>{t('ultrateam.member.machine')}</InputLabel>
           <Select labelId={`${idPrefix}-machine`} label={t('ultrateam.member.machine')} displayEmpty notched value={machineId}
             onChange={(event) => onMachine(String(event.target.value))}>

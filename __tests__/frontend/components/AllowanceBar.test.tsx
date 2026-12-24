@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import AllowanceBar, { ALLOWANCE_OVERVIEW_COLLAPSED_KEY, expandAllowanceIds, groupAllowances } from '@/frontend/components/shared/AllowanceBar';
+import AllowanceBar, { expandAllowanceIds, groupAllowances } from '@/frontend/components/shared/AllowanceBar';
 import { AllowanceProvider, ALLOWANCE_REREAD_INTERVAL_MS } from '@/frontend/contexts/AllowanceContext';
 import ModelCard from '@/frontend/components/models/list/ModelCard';
 import { modelAllowancePercent, type ModelAllowance, type WorkspaceAllowance } from '@/shared/types/model/allowance';
@@ -46,13 +46,13 @@ test.each(['codex', 'claude'] as const)('saving the first %s subscription reveal
     saved = true;
     return { ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/json' }), json: async () => model };
   });
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['first']} /></AllowanceProvider>);
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-  expect(screen.queryByText('Subscription allowance')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Subscription allowance/ })).not.toBeInTheDocument();
   await act(async () => { expect((await getModelService().addModel(model)).success).toBe(true); });
-  await screen.findByText('Subscription allowance');
+  await screen.findByRole('button', { name: /Subscription allowance/ });
   if (provider === 'codex') expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30');
-  else expect(screen.getByText('Usage not exposed')).toBeInTheDocument();
+  else expect(screen.getByText('Claude does not say what is left')).toBeInTheDocument();
   expect(fetchMock.mock.calls.filter(call => call[0].startsWith('/api/model/allowance')).map(call => call[1].method)).toEqual(['GET', 'GET']);
 });
 
@@ -65,7 +65,7 @@ test.each(['update', 'delete'] as const)('%s of the last subscription removes th
     return { ok: true, status: options?.method === 'DELETE' ? 204 : 200,
       headers: new Headers({ 'Content-Type': 'application/json' }), json: async () => model };
   });
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['one']} /></AllowanceProvider>);
   await screen.findByRole('progressbar');
   await act(async () => {
     const service = getModelService();
@@ -79,7 +79,7 @@ test.each(['update', 'delete'] as const)('%s of the last subscription removes th
 test('failed model save retains the existing reading without another usage request', async () => {
   fetchMock.mockImplementation(async (url: string) => url.startsWith('/api/model/allowance') ? respond(snapshot([row()]))
     : { ok: false, status: 409, headers: new Headers({ 'Content-Type': 'application/json' }), json: async () => ({ error: 'MODEL_CATALOG_BUSY' }) });
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['one']} /></AllowanceProvider>);
   await screen.findByRole('progressbar');
   await act(async () => { expect((await getModelService().addModel({ id: 'new', name: 'new', provider: 'codex', ApiKey: '' })).success).toBe(false); });
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30');
@@ -101,14 +101,14 @@ test('saving another shared model preserves the in-flight account collection', a
     return { ok: true, status: 200, headers: new Headers({ 'Content-Type': 'application/json' }),
       json: async () => ({ id: 'two', name: 'two', provider: 'codex', adapter: 'codex-cli', ApiKey: '' }) };
   });
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['one', 'two']} /></AllowanceProvider>);
   await waitFor(() => expect(collectionSignal).toBeDefined());
   const originalCollectionSignal = collectionSignal;
   await act(async () => { expect((await getModelService().addModel({ id: 'two', name: 'two', provider: 'codex', ApiKey: '' })).success).toBe(true); });
   expect(originalCollectionSignal?.aborted).toBe(false);
   await act(async () => { collected = true; finishCollection(respond(snapshot([row(), row('two')]))); });
   await screen.findByRole('progressbar');
-  await waitFor(() => expect(screen.getByText('Shared account: 2 models')).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30'));
   expect(fetchMock.mock.calls.filter(call => call[0].startsWith('/api/model/allowance')).map(call => call[1].method)).toEqual(['GET', 'POST', 'GET']);
 });
 
@@ -118,9 +118,9 @@ test('local inference and API billing never acquire subscription meters', async 
     row('gateway', { provider: 'openrouter', billing: 'api', status: 'unavailable', reason: 'unsupported', windows: [] }),
     row('api-claude', { provider: 'anthropic', billing: 'api', status: 'unavailable', reason: 'unsupported', windows: [] }),
   ])));
-  render(<AllowanceProvider><AllowanceBar overview /><AllowanceBar modelIds={['local']} /><AllowanceBar modelIds={['gateway']} /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['api-claude']} /><AllowanceBar modelIds={['local']} /><AllowanceBar modelIds={['gateway']} /></AllowanceProvider>);
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-  expect(screen.queryByText('Subscription allowance')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Subscription allowance/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
@@ -164,7 +164,7 @@ test('an old reading keeps its number and says how old it is, also while a new c
   let finishCheck = (_: unknown) => {};
   fetchMock.mockImplementation(async (_url: string, options?: RequestInit) => options?.method === 'POST'
     ? new Promise(resolve => { finishCheck = resolve; }) : respond(snapshot([old])));
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['one']} /></AllowanceProvider>);
   expect(await screen.findByText('30% left')).toBeInTheDocument();
   expect(screen.getByText('Checked 2 hours ago')).toBeInTheDocument();
   await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1].method === 'POST')).toBe(true));
@@ -172,15 +172,15 @@ test('an old reading keeps its number and says how old it is, also while a new c
   await act(async () => finishCheck({ ok: false }));
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30');
   expect(screen.getByText('Checked 2 hours ago')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /^Subscription allowance/ }));
-  expect(screen.getByText('Codex 30% left (Checked 2 hours ago)')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Subscription allowance$/ }));
+  expect(screen.getAllByText('30% left')).toHaveLength(2);
 });
 
 test('an old reading shows the smallest number still known after its short window has reset', async () => {
   const [short, long] = row().windows;
   fetchMock.mockImplementation(async (_url: string, options?: RequestInit) => options?.method === 'POST' ? { ok: false } : respond(snapshot([
     row('one', { observedAt: new Date(now - 6 * hour).toISOString(), windows: [{ ...short, resetAt: new Date(now - hour).toISOString() }, { ...long, remainingPercent: 19 }] })])));
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['one']} /></AllowanceProvider>);
   expect(await screen.findByText('19% left')).toBeInTheDocument();
   expect(screen.getByText('Checked 6 hours ago')).toBeInTheDocument();
   expect(screen.getByText(/^Weekly · /)).toBeInTheDocument();
@@ -197,11 +197,11 @@ test('recursive policies preserve primary/fallback order and deduplicate shared 
   expect(groupAllowances([row(), row('two', { status: 'unknown', windows: [] })], now)[0].status).toBe('unknown');
 });
 
-test('partly observed and denied accounts never invent a numeric summary', async () => {
+test('accounts without any known limit never invent a number', async () => {
   fetchMock.mockResolvedValue(respond(snapshot([row('one', { provider: 'claude', reason: 'usage-permission', retryAt: permissionRecheck(), source: null, status: 'unknown', windows: [] }), row('two', { windows: [{ id: 'unknown', label: 'Unknown window', remainingPercent: null, resetAt: null }] })])));
   render(<AllowanceProvider><AllowanceBar modelIds={['missing', 'one', 'two']} /></AllowanceProvider>);
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-  await screen.findByText('Partial reading');
+  await screen.findByText('No reading yet');
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   fireEvent.click(screen.getAllByRole('button', { name: /Subscription allowance/ })[0]);
   expect(screen.getByText(/Your Claude setup-token can run models/)).toBeInTheDocument();
@@ -210,7 +210,7 @@ test('partly observed and denied accounts never invent a numeric summary', async
 
 test('one workspace GET serves model, agent, Persona and provider bars; expansion does not fetch', async () => {
   fetchMock.mockResolvedValue(respond(snapshot()));
-  render(<AllowanceProvider><AllowanceBar modelIds={['one', 'two']} /><AllowanceBar entity={{ kind: 'flows', id: 'agent' }} /><AllowanceBar entity={{ kind: 'personas', id: 'persona' }} /><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['one', 'two']} /><AllowanceBar entity={{ kind: 'flows', id: 'agent' }} /><AllowanceBar entity={{ kind: 'personas', id: 'persona' }} /><AllowanceBar modelIds={['two']} /></AllowanceProvider>);
   await waitFor(() => expect(screen.getAllByRole('progressbar')).toHaveLength(4));
   expect(fetchMock).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getAllByRole('button', { name: /Subscription allowance/ })[0]);
@@ -225,7 +225,7 @@ test('one workspace GET serves model, agent, Persona and provider bars; expansio
 test('aborts old workspace request and refuses its late result', async () => {
   let resolveOld!: (value: unknown) => void;
   fetchMock.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; })).mockResolvedValueOnce(respond(snapshot([row('other', { provider: 'claude', status: 'unknown', reason: 'usage-permission', retryAt: permissionRecheck(), windows: [] })])));
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['one', 'two', 'other']} /></AllowanceProvider>);
   const oldSignal = fetchMock.mock.calls[0][1].signal as AbortSignal;
   act(() => { window.localStorage.setItem('flujo-ui:workspace', 'second'); window.dispatchEvent(new CustomEvent(WORKSPACE_CHANGED_EVENT, { detail: { workspace: 'second' } })); });
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
@@ -237,7 +237,7 @@ test('aborts old workspace request and refuses its late result', async () => {
 
 test('unlock retries cached GET after a locked mount, without collecting provider telemetry', async () => {
   fetchMock.mockResolvedValueOnce({ ok: false, status: 423 }).mockResolvedValueOnce(respond(snapshot()));
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['one', 'two']} /></AllowanceProvider>);
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   act(() => window.dispatchEvent(new Event(ENCRYPTION_UNLOCKED_EVENT)));
@@ -249,7 +249,7 @@ test('unlock retries cached GET after a locked mount, without collecting provide
 test('picker allowance expansion is a separate keyboard-focusable action and does not select model', async () => {
   fetchMock.mockResolvedValue(respond(snapshot()));
   const select = jest.fn();
-  render(<AllowanceProvider><div onKeyDown={select}><ModelCard model={{ id: 'one', name: 'Fixture', provider: 'codex', ApiKey: '' }} selectable onSelect={select} /></div></AllowanceProvider>);
+  render(<AllowanceProvider><div onKeyDown={select}><ModelCard model={{ id: 'one', name: 'Fixture', provider: 'codex', ApiKey: '' }} onSelect={select} /></div></AllowanceProvider>);
   await screen.findByRole('progressbar');
   const expand = screen.getByRole('button', { name: /Subscription allowance/ });
   await act(async () => { expand.focus(); await Promise.resolve(); });
@@ -298,8 +298,6 @@ test('renders an offline expanded policy fixture with shared, unknown and stale 
   expect(screen.queryByText(/Claude fallback/)).not.toBeInTheDocument();
   expect(screen.queryByText(/Stale account fallback/)).not.toBeInTheDocument();
   expect(screen.getByText(/Each account has its own allowance/)).toBeInTheDocument();
-  // The shared-account line belongs to the page overview, not to a card.
-  expect(screen.queryByText(/Shared account: 2 models/)).not.toBeInTheDocument();
   await waitFor(() => expect(screen.getByText(/Codex primary/).closest('.MuiCollapse-root')).toHaveClass('MuiCollapse-entered'));
   fireEvent.click(claude);
   expect(codex).toHaveAttribute('aria-expanded', 'false');
@@ -314,42 +312,6 @@ test('renders an offline expanded policy fixture with shared, unknown and stale 
     await fs.mkdir(path.dirname(output), { recursive: true });
     await fs.writeFile(output, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Offline allowance component fixture</title><style>${css}</style></head><body>${fixture.container.innerHTML}</body></html>`, 'utf8');
   }
-});
-
-test('the page overview folds to one line and remembers it after a reload (#1510)', async () => {
-  fetchMock.mockResolvedValue(respond(snapshot()));
-  const first = render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
-  await screen.findByRole('progressbar');
-  expect(screen.getAllByText('Shared account: 2 models')).toHaveLength(1);
-  // Every account button's name also ends in "Subscription allowance"; only the fold starts with it.
-  const fold = () => screen.getByRole('button', { name: /^Subscription allowance/ });
-  expect(fold()).toHaveAttribute('aria-expanded', 'true');
-  fireEvent.click(fold());
-  expect(fold()).toHaveAttribute('aria-expanded', 'false');
-  expect(fold()).toHaveTextContent('Codex 30% left');
-  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  expect(window.localStorage.getItem(ALLOWANCE_OVERVIEW_COLLAPSED_KEY)).toBe('true');
-  first.unmount();
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
-  await screen.findByText('Codex 30% left');
-  expect(fold()).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  fireEvent.click(fold());
-  expect(fold()).toHaveAttribute('aria-expanded', 'true');
-  expect(screen.getByRole('progressbar')).toBeInTheDocument();
-  expect(window.localStorage.getItem(ALLOWANCE_OVERVIEW_COLLAPSED_KEY)).toBe('false');
-});
-
-test('a page overview of many subscriptions shows four compact accounts until expanded (#1278)', async () => {
-  const accounts = Array.from({ length: 7 }, (_, index) => row(`account-${index}`, { accountGroup: `group-${index}` }));
-  fetchMock.mockResolvedValue(respond(snapshot(accounts)));
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
-  await screen.findByText('Subscription allowance');
-  await waitFor(() => expect(screen.getAllByRole('progressbar')).toHaveLength(4));
-  fireEvent.click(screen.getByRole('button', { name: 'Show all 7 accounts' }));
-  expect(screen.getAllByRole('progressbar')).toHaveLength(7);
-  fireEvent.click(screen.getByRole('button', { name: 'Show fewer accounts' }));
-  expect(screen.getAllByRole('progressbar')).toHaveLength(4);
 });
 
 test('an Antigravity login is named, says FLUJO cannot read it, and never asks for a usage check', async () => {
@@ -373,7 +335,7 @@ test('an Antigravity login is named, says FLUJO cannot read it, and never asks f
 test('a usage-permission refusal keeps Refresh available and is not shown as a provider pause', async () => {
   fetchMock.mockResolvedValue(respond(snapshot([row('claude', { provider: 'claude', reason: 'usage-permission', retryAt: permissionRecheck(), status: 'unknown', observedAt: null, windows: [] })])));
   render(<AllowanceProvider><AllowanceBar modelIds={['claude']} /></AllowanceProvider>);
-  await screen.findByText('Usage not exposed');
+  await screen.findByText('Claude does not say what is left');
   expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
   expect(screen.queryByText(/Try again/)).not.toBeInTheDocument();
 });

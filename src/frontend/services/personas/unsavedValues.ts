@@ -1,18 +1,14 @@
 const TYPING_PAUSE_MS = 600;
 const TRY_AGAIN_MS = 5_000;
 
-/** Somebody else changed the thing in the meantime. Every try reads it anew, so the next one goes through. */
-const CHANGED_MEANWHILE = new Set<unknown>(['PERSONA_CHANGED', 'PERSONA_WORK_ITEM_CHANGED', 'memory_changed']);
-
-const partOf = (cause: unknown, key: 'status' | 'code'): unknown => (
-  cause && typeof cause === 'object' && key in cause ? (cause as Record<string, unknown>)[key] : undefined
+const statusOf = (cause: unknown): unknown => (
+  cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined
 );
 
 /** FLUJO did not answer or is not able to right now, which passes; otherwise it said no. */
 export function mayWorkLater(cause: unknown): boolean {
-  const status = partOf(cause, 'status');
-  return typeof status !== 'number' || status >= 500 || status === 408 || status === 429
-    || CHANGED_MEANWHILE.has(partOf(cause, 'code'));
+  const status = statusOf(cause);
+  return typeof status !== 'number' || status >= 500 || status === 408 || status === 429;
 }
 
 let reasonsToStay = 0;
@@ -29,7 +25,8 @@ export function warnBeforeLeaving(): () => void {
 }
 
 export interface SaveWay<T> {
-  save: (value: T) => Promise<unknown>;
+  /** `before` is what was stored last as far as this window knows, to tell its changes from those of others. */
+  save: (value: T, before: T) => Promise<unknown>;
   ready: (value: T) => boolean;
 }
 
@@ -40,6 +37,7 @@ export interface UnsavedValue<T> {
 
 interface Entry {
   draft: UnsavedValue<unknown> | null;
+  before: unknown;
   way: SaveWay<unknown>;
   shown: boolean;
   earlier: Promise<void>;
@@ -61,13 +59,14 @@ function forget(key: string, entry: Entry): void {
 async function store(key: string, entry: Entry, draft: Entry['draft']): Promise<void> {
   if (!draft || entry.draft !== draft || !entry.way.ready(draft.value)) return;
   try {
-    await entry.way.save(draft.value);
+    await entry.way.save(draft.value, entry.before);
+    entry.before = draft.value;
     if (entry.draft === draft) forget(key, entry);
   } catch (cause) {
     if (entry.draft !== draft) return;
     entry.draft = { value: draft.value, failure: cause };
     if (mayWorkLater(cause)) entry.timer = setTimeout(() => send(key, entry), TRY_AGAIN_MS);
-    else if (!entry.shown && partOf(cause, 'status') === 404) forget(key, entry);
+    else if (!entry.shown && statusOf(cause) === 404) forget(key, entry);
   }
   announce();
 }
@@ -92,9 +91,9 @@ export const unsavedValues = {
   hasFailed: (keyStart: string): boolean => (
     [...entries].some(([key, { draft }]) => key.startsWith(keyStart) && Boolean(draft?.failure))
   ),
-  change<T>(key: string, value: T, way: SaveWay<T>): void {
+  change<T>(key: string, value: T, way: SaveWay<T>, stored: T): void {
     const entry: Entry = entries.get(key) ?? {
-      draft: null, way: way as SaveWay<unknown>, shown: true, earlier: Promise.resolve(), allowLeaving: warnBeforeLeaving(),
+      draft: null, before: stored, way: way as SaveWay<unknown>, shown: true, earlier: Promise.resolve(), allowLeaving: warnBeforeLeaving(),
     };
     entries.set(key, entry);
     entry.draft = { value, failure: null };
