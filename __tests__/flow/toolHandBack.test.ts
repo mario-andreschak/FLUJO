@@ -33,6 +33,8 @@ import {
   offersHandBackTools,
   WAIT_TOOL_CALL_TOOL_NAME,
 } from '@/backend/execution/flow/handlers/handedBackToolCalls';
+import { waitForLiveToolDecision } from '@/backend/execution/flow/toolApprovalGate';
+import { resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { releaseRunOwnedWork } from '@/backend/execution/flow/runOwnedWork';
 import type { ToolCallProcessingInput } from '@/backend/execution/flow/types/modelHandler';
 import { waitForCalls } from '../helpers/waitFor';
@@ -115,6 +117,24 @@ describe('a long tool call hands control back to the model', () => {
     callToolMock.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'quick' }] } });
     expect(await answer(input(id, [toolCall('c1', SLOW)]))).toContain('quick');
     expect(offersHandBackTools(id)).toBe(false);
+  });
+
+  it('does not answer for a tool that waits for the yes of the person, so its question stays', async () => {
+    const id = `conv-g-${conversation}`;
+    jest.useFakeTimers();
+    _setHandBackAfterForTests(1_000);
+    callToolMock.mockImplementation(async () => {
+      const allowed = await waitForLiveToolDecision(id, toolCall('ask', 'send_keys'));
+      return { success: true, data: { content: [{ type: 'text', text: `allowed: ${allowed}` }] } };
+    });
+    try {
+      const pending = answer(input(id, [toolCall('c1', SLOW)]));
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(resolvePendingApproval(id, 'ask', true)).toBe(true);
+      expect(await pending).toContain('allowed: true');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('cancel_tool_call stops the running tool', async () => {

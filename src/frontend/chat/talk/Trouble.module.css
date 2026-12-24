@@ -1,0 +1,32 @@
+.trouble {
+  min-width: 0;
+  color: var(--bad);
+  font-size: 13.5px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+.trouble p {
+  margin: 0;
+  padding: 0;
+}
+
+.trouble details {
+  color: var(--text-2);
+}
+
+.trouble summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.again {
+  margin-left: -12px;
+}
+
+@media (pointer: coarse) {
+  .trouble summary {
+    min-height: 44px;
+    align-content: center;
+  }
+}

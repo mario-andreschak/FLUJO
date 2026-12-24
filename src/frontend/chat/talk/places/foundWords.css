@@ -1,0 +1,5 @@
+::highlight(talk-found) {
+  color: var(--text);
+  background-color: var(--accent-soft);
+  text-decoration: underline 2px var(--accent);
+}

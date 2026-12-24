@@ -49,7 +49,7 @@ import { callerMayUseModel, outsideAppModelRefusal } from './callers';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { CompletionInput, ModelStreamDelta } from './adapters/types';
 import { historyHasCallerTools, runCallerToolCompletion } from './clientTools/directTurn';
-import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy, type FallbackPolicyRules } from '@/shared/types/model/fallbackPolicy';
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
 import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
@@ -203,15 +203,15 @@ class ModelService {
   }
 
   /** Add a new model. */
-  async addModel(model: Model): Promise<ModelOperationResponse> {
+  async addModel(model: Model, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
     try {
-      return await withModelCatalogEdit(() => this.addModelWithinLease(model));
+      return await withModelCatalogEdit(() => this.addModelWithinLease(model, rules));
     } catch (error) {
       return catalogWriteFailure(error);
     }
   }
 
-  private async addModelWithinLease(requested: Model): Promise<ModelOperationResponse> {
+  private async addModelWithinLease(requested: Model, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
     log.debug('addModel: Entering method');
     try {
       const newId = newRecordId(requested.id);
@@ -230,7 +230,7 @@ class ModelService {
       // A catalog that cannot be read is never replaced by one holding only this model.
       const { models } = await loadStoredModels();
 
-      const policyError = validateFallbackPolicy(withModelApiName(model, models), models);
+      const policyError = validateFallbackPolicy(withModelApiName(model, models), models, rules);
       if (policyError) return { success: false, error: policyError };
       if (models.some(item => item.id === model.id)) {
         return { success: false, error: `A model with the id "${model.id}" already exists` };
@@ -323,9 +323,9 @@ class ModelService {
   }
 
   /** Change a saved model at once. Steps that already work with it go on with their copy. */
-  async updateModel(model: Model): Promise<ModelOperationResponse> {
+  async updateModel(model: Model, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
     try {
-      return await withModelCatalogEdit(() => this.updateModelWithinLease(model));
+      return await withModelCatalogEdit(() => this.updateModelWithinLease(model, rules));
     } catch (error) {
       return catalogWriteFailure(error);
     }
@@ -347,7 +347,7 @@ class ModelService {
     });
   }
 
-  private async updateModelWithinLease(requested: Model): Promise<ModelOperationResponse> {
+  private async updateModelWithinLease(requested: Model, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
     const { keyChosenHere, ...model } = requested as ModelToSave;
     log.debug('updateModel: Entering method');
     try {
@@ -387,7 +387,7 @@ class ModelService {
       }
 
       const policyError = validateFallbackPolicy(withModelApiName(model, models), models, {
-        withDeletedMembers: String(model.fallbackPolicy?.modelIds) === String(existingModel.fallbackPolicy?.modelIds),
+        withDeletedMembers: rules?.withDeletedMembers || String(model.fallbackPolicy?.modelIds) === String(existingModel.fallbackPolicy?.modelIds),
       });
       if (policyError) return { success: false, error: policyError };
       if (model.fallbackPolicy && models.some(item => item.id !== model.id && item.fallbackPolicy?.modelIds.includes(model.id))) {

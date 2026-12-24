@@ -51,6 +51,7 @@ describe('i18n core', () => {
     expect(translate('es', 'home.step', { number: 2 })).toBe('Paso 2');
     expect(translatePlural('zh-CN', 'home.updateReady', 3)).toContain('3');
     expect(translatePlural('de', 'home.updateReady', 1)).toContain('1 Änderung');
+    expect(translatePlural('de', 'chat.find.count', 1234, { count: formatNumber('de', 1234) })).toBe('1.234 Nachrichten');
     expect(formatNumber('en', 1234.5)).not.toBe(formatNumber('de', 1234.5));
     expect(formatDate('en', '2026-07-31T00:00:00Z', { timeZone: 'UTC', dateStyle: 'medium' }))
       .not.toBe(formatDate('zh-CN', '2026-07-31T00:00:00Z', { timeZone: 'UTC', dateStyle: 'medium' }));
