@@ -148,7 +148,7 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
   const [behaviorSlotKey, setBehaviorSlotKey] = useState('');
   const [prompt, setPrompt] = useState('');
   const [saveConversations, setSaveConversations] = useState(false);
-  const [overlapStrategy, setOverlapStrategy] = useState<OverlapStrategy>('skip');
+  const [overlapStrategy, setOverlapStrategy] = useState<OverlapStrategy>('queue');
   const [startRestriction, setStartRestriction] = useState<StartRestriction>('unrestricted');
   const [superExclusive, setSuperExclusive] = useState(false);
   const [emergency, setEmergency] = useState(false);
@@ -171,7 +171,7 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
   const [activeSection, setActiveSection] = useState<ExecutionSection>('when');
   const [restrictionsOpen, setRestrictionsOpen] = useUiPreference('flujo-ui:advanced:automation-restrictions', false);
   const restrictionsChanged = startRestriction !== 'unrestricted' || superExclusive || emergency
-    || overlapStrategy !== 'skip' || nonExclusiveBehavior !== 'queue';
+    || overlapStrategy !== 'queue' || nonExclusiveBehavior !== 'queue';
   const showRestrictions = restrictionsOpen || restrictionsChanged;
   const visibleSections = showRestrictions
     ? EXECUTION_SECTIONS
@@ -207,7 +207,7 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
       setBehaviorSlotKey(execution?.behaviorSlotKey ?? '');
       setPrompt(execution?.prompt ?? '');
       setSaveConversations(execution?.saveConversations === true);
-      setOverlapStrategy(execution?.overlapStrategy ?? 'skip');
+      setOverlapStrategy(execution?.overlapStrategy ?? 'queue');
       const restrictions = normalizeStartRestrictions(execution ?? {});
       setStartRestriction(restrictions.startRestriction);
       setSuperExclusive(restrictions.superExclusive);

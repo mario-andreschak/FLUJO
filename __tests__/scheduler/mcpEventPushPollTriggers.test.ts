@@ -117,7 +117,7 @@ describe('armMcpEventStream', () => {
   it('when full and the server can replay, stops reading and reconnects from the saved cursor once the queue is empty', async () => {
     let release!: () => void;
     const deliver = jest.fn(() => new Promise<'accepted'>((resolve) => { release = () => resolve('accepted'); }));
-    const { opened, deps } = setup({ deliver, maxPending: 3, maxBatch: 1 });
+    const { opened, deps } = setup({ deliver, maxPendingBytes: 1, maxBatch: 1 });
     await flush();
     const first = opened[0];
     first.handlers.onEvent(occurrence(1));
@@ -134,19 +134,19 @@ describe('armMcpEventStream', () => {
     expect(deliver).toHaveBeenCalledTimes(1);
   });
 
-  it('without replay, drops the oldest waiting events and says so', async () => {
+  it('without replay, keeps every waiting event past the former count limit', async () => {
     const deliver = jest.fn(() => new Promise<'accepted'>(() => undefined));
     const open = jest.fn(async (_cursor: string | null, handlers: McpEventStreamHandlers) => {
       handlers.onActive({ cursor: null, truncated: false });
       return fakeStream();
     });
-    const { deps } = setup({ deliver, open, maxPending: 2, maxBatch: 1 });
+    const { deps } = setup({ deliver, open, maxBatch: 1 });
     await flush();
     const [, handlers] = open.mock.calls[0];
     handlers.onEvent(occurrence(1, null));
     await jest.advanceTimersByTimeAsync(300);
-    for (let i = 2; i <= 5; i++) handlers.onEvent(occurrence(i, null));
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('dropped'));
+    for (let i = 2; i <= 260; i++) handlers.onEvent(occurrence(i, null));
+    expect(deps.onError).not.toHaveBeenCalledWith(expect.stringContaining('dropped'));
     expect(deps.saveCursor).not.toHaveBeenCalled();
   });
 
@@ -300,11 +300,14 @@ describe('push and poll events reach runs through the shared pipeline', () => {
     const fired: TriggerFirePayload[] = [];
     const scheduler = {
       get: jest.fn(async () => current),
-      isPaused: jest.fn(async (): Promise<boolean> => false),
-      isRunning: jest.fn((): boolean => false),
-      exclusiveGateFor: jest.fn((): 'queue' | 'skip' | 'error' | null => null),
-      fire: jest.fn(async (_execution: PlannedExecution, payload: TriggerFirePayload) => { fired.push(payload); return { status: 'completed' } as RunRecord; }),
-      admitPersonaFire: jest.fn(async () => ({ runId: 'run-p', completion: Promise.resolve() })),
+      queueFire: jest.fn(async (_execution: PlannedExecution, payload: TriggerFirePayload, runId = 'run') => {
+        fired.push(payload);
+        return {
+          runId,
+          queuedAt: new Date(NOW).toISOString(),
+          completion: Promise.resolve({ status: 'completed' } as RunRecord),
+        };
+      }),
     } satisfies McpEventScheduler;
     const deps: McpEventDeliveryDeps = {
       scheduler,
@@ -326,11 +329,11 @@ describe('push and poll events reach runs through the shared pipeline', () => {
     expect(fired).toHaveLength(2);
   });
 
-  it('says busy while a run is going and gone for an automation that changed mode', async () => {
+  it('writes a start before accepting it and says gone for an automation that changed mode', async () => {
     const busy = setup();
-    busy.scheduler.isRunning.mockReturnValue(true);
-    await expect(deliverMcpEventOccurrences(busy.deps, 'exec-1', 'push', [occurrence(1)])).resolves.toBe('busy');
-    expect(busy.getState().seenIds).toBeUndefined();
+    await expect(deliverMcpEventOccurrences(busy.deps, 'exec-1', 'push', [occurrence(1)])).resolves.toBe('accepted');
+    expect(busy.scheduler.queueFire).toHaveBeenCalledTimes(1);
+    expect(busy.getState().seenIds).toEqual(['evt-1']);
 
     const changed = setup();
     await expect(deliverMcpEventOccurrences(changed.deps, 'exec-1', 'poll', [occurrence(1)])).resolves.toBe('gone');

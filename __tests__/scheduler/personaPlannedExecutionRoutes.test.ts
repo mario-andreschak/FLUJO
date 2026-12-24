@@ -2,6 +2,7 @@ const createMock = jest.fn();
 const getMock = jest.fn();
 const updateMock = jest.fn();
 const deleteMock = jest.fn();
+const restoreMock = jest.fn();
 const runNowMock = jest.fn();
 const listMock = jest.fn();
 const isPausedMock = jest.fn();
@@ -17,7 +18,8 @@ jest.mock('@/backend/services/scheduler', () => ({
     get: (...args: unknown[]) => getMock(...args),
     update: (...args: unknown[]) => updateMock(...args),
     delete: (...args: unknown[]) => deleteMock(...args),
-    runNow: (...args: unknown[]) => runNowMock(...args),
+    restoreDeleted: (...args: unknown[]) => restoreMock(...args),
+    queueRunNow: (...args: unknown[]) => runNowMock(...args),
     list: (...args: unknown[]) => listMock(...args),
     isPaused: (...args: unknown[]) => isPausedMock(...args),
     setPaused: (...args: unknown[]) => setPausedMock(...args),
@@ -58,6 +60,7 @@ import {
   PATCH as updateExecution,
 } from '@/app/api/planned-executions/[id]/route';
 import { POST as runExecution } from '@/app/api/planned-executions/[id]/run/route';
+import { POST as restoreExecution } from '@/app/api/planned-executions/restore/route';
 import { GET as listExecutionRuns } from '@/app/api/planned-executions/[id]/runs/route';
 
 function request(path: string, body?: unknown): NextRequest {
@@ -82,8 +85,9 @@ describe('planned execution Persona trust boundary', () => {
     updateMock.mockResolvedValue({
       execution: { id: 'execution_1', flowId: 'flow_legacy' },
     });
-    deleteMock.mockResolvedValue({ success: true });
-    runNowMock.mockResolvedValue({ record: { id: 'run_1', status: 'completed' } });
+    deleteMock.mockResolvedValue({ success: true, undoId: 'undo-1' });
+    restoreMock.mockResolvedValue({ success: true, execution: { id: 'execution_1', flowId: 'flow_legacy' } });
+    runNowMock.mockResolvedValue({ queued: true, runId: 'run_1', queuedAt: '2026-12-23T12:00:00.000Z' });
     listMock.mockResolvedValue([]);
     isPausedMock.mockResolvedValue(false);
     setPausedMock.mockResolvedValue(undefined);
@@ -173,16 +177,24 @@ describe('planned execution Persona trust boundary', () => {
       request('/api/planned-executions/execution_1'),
       context,
     );
-    expect(legacy.status).toBe(200);
+    expect(legacy.status).toBe(202);
     expect(runNowMock).toHaveBeenCalledWith('execution_1');
   });
 
-  it('answers 409 ALREADY_RUNNING when a "Run now" of the same execution is still going (#1553)', async () => {
-    runNowMock.mockResolvedValueOnce({ error: 'already running', busy: true });
-    const busy = await runExecution(request('/api/planned-executions/execution_1'), context);
-    expect(busy.status).toBe(409);
-    await expect(busy.json()).resolves.toEqual({ error: 'already running', code: 'ALREADY_RUNNING' });
+  it('accepts every Run now request into the durable line', async () => {
+    const first = await runExecution(request('/api/planned-executions/execution_1'), context);
+    const second = await runExecution(request('/api/planned-executions/execution_1'), context);
+    expect(first.status).toBe(202);
+    expect(second.status).toBe(202);
+    expect(runNowMock).toHaveBeenCalledTimes(2);
+    await expect(first.json()).resolves.toEqual({
+      queued: true,
+      runId: 'run_1',
+      queuedAt: '2026-12-23T12:00:00.000Z',
+    });
+  });
 
+  it('returns not found when the automation no longer exists', async () => {
     getMock.mockResolvedValueOnce(null);
     runNowMock.mockResolvedValueOnce({ error: 'No planned execution with id "execution_1"' });
     expect((await runExecution(request('/api/planned-executions/execution_1'), context)).status).toBe(404);
@@ -203,6 +215,19 @@ describe('planned execution Persona trust boundary', () => {
 
     expect(response.status).toBe(403);
     expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('restores a trashed automation only from this computer', async () => {
+    assertLocalRequestMock.mockReturnValueOnce(new Response('forbidden', { status: 403 }));
+    const remote = await restoreExecution(request('/api/planned-executions/restore', { undoId: 'undo-1' }));
+    expect(remote.status).toBe(403);
+    expect(restoreMock).not.toHaveBeenCalled();
+
+    assertLocalRequestMock.mockReturnValueOnce(null);
+    const restored = await restoreExecution(request('/api/planned-executions/restore', { undoId: 'undo-1' }));
+    expect(restored.status).toBe(200);
+    expect(restoreMock).toHaveBeenCalledWith('undo-1');
+    await expect(restored.json()).resolves.toEqual({ execution: { id: 'execution_1', flowId: 'flow_legacy' } });
   });
 
   it('filters Persona targets from remote lists without initializing or arming them', async () => {

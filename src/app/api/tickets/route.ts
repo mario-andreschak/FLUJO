@@ -40,8 +40,8 @@ async function DELETE_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const lock = await assertUnlocked(); if (lock) return lock;
   const body = await readJsonBodyOr(request, null);
-  if (!body || !Array.isArray(body.ids) || body.ids.length > 500 || !body.ids.every((id: unknown) => typeof id === 'string')) {
-    return json({ error: 'Expected up to 500 ticket ids.' }, 400);
+  if (!body || !Array.isArray(body.ids) || !body.ids.every((id: unknown) => typeof id === 'string')) {
+    return json({ error: 'Expected ticket ids.' }, 400);
   }
   return json(await ticketService.deleteTickets(body.ids));
 }

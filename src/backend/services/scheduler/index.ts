@@ -62,7 +62,6 @@ import {
 import {
   appendRunRecord,
   anonymizeRunHistoryPersonaAttribution,
-  deleteRunHistory,
   drainStableTerminalPublications,
   loadLastRunRecord,
   loadRunRecords,
@@ -84,7 +83,6 @@ import {
 } from './personaProjection';
 import {
   advanceLastScheduledFireAt,
-  deleteExecutionState,
   loadExecutionState,
   saveExecutionState,
   updateExecutionState,
@@ -97,6 +95,18 @@ import {
   removeDurableFileWatchIntentsForPersonaId,
   type DurableFileWatchIntent,
 } from './fileWatchOutbox';
+import {
+  enqueueSchedulerStart,
+  listSchedulerStarts,
+  removeSchedulerStart,
+  type DurableSchedulerStart,
+} from './startLine';
+import {
+  getTrashedPlannedExecution,
+  hasTrashedPlannedExecution,
+  putTrashedPlannedExecution,
+  removeTrashedPlannedExecution,
+} from './automationTrash';
 import type { FlowRunResult } from '@/backend/execution/flow/runFlow';
 import type { AiGateVerdict } from './triggers/llmGate';
 import {
@@ -225,6 +235,12 @@ export interface AdmittedPersonaFire {
   completion: Promise<RunRecord>;
 }
 
+export interface QueuedSchedulerFire {
+  runId: string;
+  queuedAt: string;
+  completion: Promise<RunRecord>;
+}
+
 export interface ApprovedPersonaTerminalInput {
   executionId: string;
   runId: string;
@@ -299,16 +315,16 @@ export class SchedulerService {
    * getStatus() — issue #50.
    */
   private running = new Map<string, Map<string, string>>();
-  /** Executions with a "Run now" still going; a second one is refused (#1553). */
+  /** Executions with a "Run now" in the durable start line. */
   private manualRuns = new Set<string>();
-  /**
-   * Fires deferred by the 'queue' overlap strategy (issue #121), FIFO per
-   * execution id. Drained one at a time as each run finishes; bounded by
-   * MAX_QUEUE_DEPTH so a webhook/poll burst can't grow it without limit.
-   */
+  /** Fires deferred by the 'queue' overlap strategy, FIFO per execution id. */
   private queued = new Map<string, QueuedFire[]>();
-  /** Hard cap on the per-execution overlap queue depth (issue #121). */
-  private static readonly MAX_QUEUE_DEPTH = 50;
+  private durableStarts = new Map<string, DurableSchedulerStart>();
+  private durableStartCompletions = new Map<string, Promise<RunRecord>>();
+  private deferredDurableStarts = new Map<string, {
+    resolve: (record: RunRecord) => void;
+    reject: (error: unknown) => void;
+  }>();
   /**
    * Execution id currently holding the scheduler-global exclusive lock
    * (issue #171), or null when no exclusive execution is active. While set,
@@ -374,6 +390,7 @@ export class SchedulerService {
     this.started = true;
     log.info('Starting scheduler');
     await this.reconcile();
+    await this.reconcileSchedulerStarts();
     // Worker snapshots never resume Persona deliveries, file-watch intents or
     // terminal event fan-out. Only explicitly enrolled ordinary cron plans arm.
     if (isWorkerMode()) return;
@@ -1045,16 +1062,10 @@ export class SchedulerService {
       await this.saveFile({ ...file, paused });
     });
     await this.reconcile();
-    // Pausing must stop deferred fires too, not just disarm triggers (issue
-    // #122): a queued fire would otherwise run a flow while globally paused.
-    // Cancel every queued fire (storage still exists, so audit the skip).
-    if (paused) {
-      for (const id of [...this.queued.keys()]) {
-        await this.cancelQueued(id, 'scheduler paused', true);
-      }
-      // Exclusive waiters and exclusive-blocked fires must not run while paused
-      // either (issue #171); cancel them so their awaiters never hang.
-      await this.cancelAllExclusiveWaiting('scheduler paused', true);
+    if (!paused) {
+      this.resumeDurableStarts();
+      for (const id of this.queued.keys()) this.drainQueue(id);
+      this.drainExclusive();
     }
   }
 
@@ -1402,37 +1413,25 @@ export class SchedulerService {
       return { execution: merged };
     }
     await this.reconcileCommitted(merged);
-    // A queued fire captured the PRE-update snapshot (stale flowId/prompt/
-    // overlapStrategy) at enqueue time (issue #122). Cancel those stale fires
-    // rather than silently running the old config; storage still exists so the
-    // skip is audited. Fresh fires re-enqueue against the updated config.
-    await this.cancelQueued(id, 'execution updated', true);
-    // Same staleness reasoning for the exclusive-mode global queues (issue #171).
-    await this.cancelExclusiveWaiting(id, 'execution updated', true);
     return { execution: merged };
   }
 
-  async delete(id: string): Promise<{ success: boolean; error?: string }> {
+  async delete(id: string): Promise<{ success: boolean; error?: string; undoId?: string }> {
+    const undoId = uuidv4();
     const deleted = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
-      const current = file.executions.find(e => e.id === id);
+      const current = file.executions.find((execution) => execution.id === id);
       if (!current) return false;
+      await putTrashedPlannedExecution({
+        id: undoId,
+        deletedAt: new Date().toISOString(),
+        execution: current,
+      });
       await lock.assertOwned();
       await this.saveFile({
         ...file,
-        executions: file.executions.filter(e => e.id !== id),
+        executions: file.executions.filter((execution) => execution.id !== id),
       });
-      // Fence scheduler projections while the config mutation remains
-      // serialized. A same-id create cannot clear the execution fence between
-      // removal and tombstone persistence.
-      await removePersonaSchedulerProjectionsForExecution(
-        id,
-        this.executionGenerationId(current),
-      );
-      await removeDurableFileWatchIntentsForExecution(
-        id,
-        this.executionGenerationId(current),
-      );
       return true;
     });
     if (!deleted) {
@@ -1440,16 +1439,34 @@ export class SchedulerService {
     }
     await this.reconcile();
     this.lastTriggerErrors.delete(id);
-    // Cancel deferred fires BEFORE erasing history (issue #122). appendAudit is
-    // false so appendRunRecord can't recreate planned-execution-runs/<id>.json
-    // — the reported resurrection bug.
     await this.cancelQueued(id, 'execution deleted', false);
-    // Drop any exclusive-mode waiters for this id before erasing history so a
-    // drain can't resurrect storage (issue #171, mirrors cancelQueued).
     await this.cancelExclusiveWaiting(id, 'execution deleted', false);
-    await deleteRunHistory(id);
-    await deleteExecutionState(id);
-    return { success: true };
+    return { success: true, undoId };
+  }
+
+  async restoreDeleted(undoId: string): Promise<{
+    success: boolean;
+    execution?: PlannedExecution;
+    error?: string;
+  }> {
+    const operation = await getTrashedPlannedExecution(undoId);
+    if (!operation) return { success: false, error: 'Nothing to restore' };
+    const restored = {
+      ...operation.execution,
+      updatedAt: new Date().toISOString(),
+    };
+    await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
+      const file = await this.loadFile();
+      const current = file.executions.findIndex((execution) => execution.id === restored.id);
+      const executions = [...file.executions];
+      if (current === -1) executions.push(restored);
+      else executions[current] = restored;
+      await lock.assertOwned();
+      await this.saveFile({ ...file, executions });
+    });
+    await removeTrashedPlannedExecution(undoId);
+    await this.reconcileCommitted(restored);
+    return { success: true, execution: restored };
   }
 
   /**
@@ -1871,6 +1888,7 @@ export class SchedulerService {
    * FRESH config, which resolves the update()-staleness sub-bug.
    */
   private drainQueue(id: string): void {
+    if (this.pausedCache) return;
     const queue = this.queued.get(id);
     if (!queue || queue.length === 0) {
       return;
@@ -1901,7 +1919,7 @@ export class SchedulerService {
         return;
       }
       // Re-fire with the freshly reloaded config (keeps the original runId).
-      const record = await this.fire(current, next.payload, next.runId);
+      const record = await this.fireInternal(current, next.payload, next.runId);
       next.resolve(record);
     })().catch(error => log.error(`Queued fire failed for ${id}:`, error));
   }
@@ -1959,6 +1977,7 @@ export class SchedulerService {
    * non-exclusive backlog (the issue's "clean tree" guarantee).
    */
   private drainExclusive(): void {
+    if (this.pausedCache) return;
     if (
       this.exclusiveHolder === null &&
       this.exclusiveWaiting.length > 0 &&
@@ -2019,7 +2038,7 @@ export class SchedulerService {
       // Hold against the freshest config.
       this.exclusiveHolderBehavior = current.nonExclusiveBehavior ?? 'queue';
       this.exclusiveHolderPersistent = normalizeStartRestrictions(current).superExclusive;
-      const record = await this.fire(current, next.payload, next.runId);
+      const record = await this.fireInternal(current, next.payload, next.runId);
       next.resolve(record);
     })().catch(error => {
       if (this.exclusiveHolder === id) {
@@ -2055,7 +2074,7 @@ export class SchedulerService {
           fire.resolve(this.skippedRecord(fire, reason));
           return;
         }
-        const record = await this.fire(current, fire.payload, fire.runId);
+        const record = await this.fireInternal(current, fire.payload, fire.runId);
         fire.resolve(record);
       })().catch(error =>
         log.error(`Deferred non-exclusive fire failed for ${fire.execution.id}:`, error)
@@ -2146,7 +2165,6 @@ export class SchedulerService {
       maxOverlapDepth: Array.from(this.queued.values()).reduce((depth, queue) => Math.max(depth, queue.length), 0),
       exclusiveWaiting: this.exclusiveWaiting.length,
       blockedByExclusive: this.blockedByExclusive.length,
-      queueCap: SchedulerService.MAX_QUEUE_DEPTH,
       ownedWorkerRunIds: new Set(this.workerLocalClaims),
       statuses: executions.map(execution => ({ id: execution.id, status: this.getStatus(execution) })),
     };
@@ -2192,6 +2210,19 @@ export class SchedulerService {
     const blockedByExclusive = execution.id !== this.exclusiveHolder
       && normalizeStartRestrictions(execution).startRestriction !== 'exclusive'
       && this.isExclusiveActive();
+    const waiting = [
+      ...(this.queued.get(execution.id) ?? []),
+      ...this.exclusiveWaiting.filter((fire) => fire.execution.id === execution.id),
+      ...this.blockedByExclusive.filter((fire) => fire.execution.id === execution.id),
+    ];
+    const waitingRunIds = new Set(waiting.map((fire) => fire.runId));
+    for (const startId of this.deferredDurableStarts.keys()) {
+      const start = this.durableStarts.get(startId);
+      if (start?.execution.id === execution.id) waitingRunIds.add(start.runId);
+    }
+    const oldestWaitingAt = [...this.durableStarts.values()]
+      .filter((start) => waitingRunIds.has(start.runId))
+      .sort((left, right) => left.sequence - right.sequence)[0]?.queuedAt;
     return {
       armed,
       ...(workerRecovery ? { workerRecovery: { ...workerRecovery, state: armed ? 'armed' as const : workerRecovery.state } } : {}),
@@ -2201,6 +2232,8 @@ export class SchedulerService {
       running: runningSince !== undefined,
       runningSince,
       manualRunning: this.manualRuns.has(execution.id),
+      waitingStarts: waitingRunIds.size,
+      oldestWaitingAt,
       exclusiveHolderId,
       blockedByExclusive,
     };
@@ -2208,15 +2241,13 @@ export class SchedulerService {
 
   // --- firing --------------------------------------------------------------
 
-  /**
-   * Manual "Run now" — works even when disabled or globally paused. It also
-   * bypasses the overlap policy (issue #121): a manual run is an explicit user
-   * action, so it always starts immediately rather than being skipped, queued,
-   * or rejected by an in-flight scheduled run. It is still tracked in `running`.
-   * Only one "Run now" of the same execution runs at a time: a second one
-   * while the first is going is refused with `busy` (#1553).
-   */
-  async runNow(id: string): Promise<{ record?: RunRecord; error?: string; busy?: true }> {
+  async queueRunNow(id: string): Promise<{
+    queued?: true;
+    runId?: string;
+    queuedAt?: string;
+    completion?: Promise<RunRecord>;
+    error?: string;
+  }> {
     const execution = await this.get(id);
     if (!execution) {
       return { error: `No planned execution with id "${id}"` };
@@ -2224,22 +2255,35 @@ export class SchedulerService {
     if (execution.personaRetired || execution.personaArchived) {
       return { error: 'A retired Persona planned execution cannot be run' };
     }
-    if (this.manualRuns.has(id)) {
-      return { error: 'This automation is already running from "Run now". Wait for it to finish.', busy: true };
-    }
+    const runId = uuidv4();
+    await assertBundledFlujoWorkloadEffectCurrent();
+    const queued = await this.queueFire(execution, {
+      kind: 'manual',
+      summary: 'Manual run',
+      ...(execution.personaId ? { deliveryId: `manual-${runId}` } : {}),
+    }, runId);
     this.manualRuns.add(id);
-    try {
-      const runId = uuidv4();
-      await assertBundledFlujoWorkloadEffectCurrent();
-      const record = await this.fire(execution, {
-        kind: 'manual',
-        summary: 'Manual run',
-        ...(execution.personaId ? { deliveryId: `manual-${runId}` } : {}),
-      }, runId, true);
-      return { record };
-    } finally {
-      this.manualRuns.delete(id);
-    }
+    const clearManualState = () => {
+      const remains = [...this.durableStarts.values()].some((start) =>
+        start.execution.id === id && start.payload.kind === 'manual');
+      if (!remains) this.manualRuns.delete(id);
+    };
+    void queued.completion.then(clearManualState, (error) => {
+      clearManualState();
+      log.error(`Manual start failed for ${id}:`, error);
+    });
+    return {
+      queued: true,
+      runId: queued.runId,
+      queuedAt: queued.queuedAt,
+      completion: queued.completion,
+    };
+  }
+
+  async runNow(id: string): Promise<{ record?: RunRecord; error?: string }> {
+    const queued = await this.queueRunNow(id);
+    if (queued.error || !queued.completion) return { error: queued.error ?? 'Failed to queue run' };
+    return { record: await queued.completion };
   }
 
   /** Terminalize a yielded Persona run through the same durable event outbox. */
@@ -2379,29 +2423,86 @@ export class SchedulerService {
     };
   }
 
-  /**
-   * Run the bound flow for a trigger fire. Never throws — every outcome
-   * (including overlap skips and crashes) becomes a RunRecord.
-   */
-  /**
-   * Public fire entry point. Triggers call this from timers/watchers/pollers,
-   * i.e. with no ambient workspace context, so it re-establishes the workspace
-   * this scheduler was created for before any storage access happens (#406).
-   */
-  fire(
+  private launchSchedulerStart(start: DurableSchedulerStart): Promise<RunRecord> {
+    const existing = this.durableStartCompletions.get(start.id);
+    if (existing) return existing;
+    this.durableStarts.set(start.id, start);
+    this.lastArrival = Math.max(this.lastArrival, start.sequence);
+    this.arrivals.set(start.runId, start.sequence);
+    if (this.pausedCache && start.payload.kind !== 'manual') {
+      let resolve!: (record: RunRecord) => void;
+      let reject!: (error: unknown) => void;
+      const completion = new Promise<RunRecord>((onResolve, onReject) => {
+        resolve = onResolve;
+        reject = onReject;
+      });
+      this.deferredDurableStarts.set(start.id, { resolve, reject });
+      this.durableStartCompletions.set(start.id, completion);
+      return completion;
+    }
+    const completion = this.inWorkspace(() =>
+      this.fireInternal(start.execution, start.payload, start.runId, start.bypassOverlap)
+    ).then(async (record) => {
+      await removeSchedulerStart(start.id);
+      this.durableStarts.delete(start.id);
+      return record;
+    }).finally(() => {
+      this.conditionChecks.delete(start.runId);
+      this.arrivals.delete(start.runId);
+      this.durableStartCompletions.delete(start.id);
+    });
+    this.durableStartCompletions.set(start.id, completion);
+    return completion;
+  }
+
+  private resumeDurableStarts(): void {
+    for (const [id, deferred] of this.deferredDurableStarts) {
+      const start = this.durableStarts.get(id);
+      if (!start) continue;
+      this.deferredDurableStarts.delete(id);
+      this.durableStartCompletions.delete(id);
+      void this.launchSchedulerStart(start).then(deferred.resolve, deferred.reject);
+    }
+  }
+
+  async queueFire(
     execution: PlannedExecution,
     payload: TriggerFirePayload,
     runId?: string,
-    bypassOverlap = false
-  ): Promise<RunRecord> {
-    const effectiveRunId = this.effectiveRunId(execution, payload, runId);
-    if (!this.arrivals.has(effectiveRunId)) this.arrivals.set(effectiveRunId, ++this.lastArrival);
-    return this.inWorkspace(() =>
-      this.fireInternal(execution, payload, effectiveRunId, bypassOverlap)
-    ).finally(() => {
-      this.conditionChecks.delete(effectiveRunId);
-      this.arrivals.delete(effectiveRunId);
+    bypassOverlap = false,
+  ): Promise<QueuedSchedulerFire> {
+    return this.inWorkspace(async () => {
+      const effectiveRunId = this.effectiveRunId(execution, payload, runId);
+      const start = await enqueueSchedulerStart({
+        execution,
+        payload,
+        runId: effectiveRunId,
+        bypassOverlap,
+      });
+      return {
+        runId: effectiveRunId,
+        queuedAt: start.queuedAt,
+        completion: this.launchSchedulerStart(start),
+      };
     });
+  }
+
+  async fire(
+    execution: PlannedExecution,
+    payload: TriggerFirePayload,
+    runId?: string,
+    bypassOverlap = false,
+  ): Promise<RunRecord> {
+    return (await this.queueFire(execution, payload, runId, bypassOverlap)).completion;
+  }
+
+  private async reconcileSchedulerStarts(): Promise<void> {
+    for (const start of await listSchedulerStarts()) {
+      this.durableStarts.set(start.id, start);
+      void this.launchSchedulerStart(start).catch((error) => {
+        log.warn(`Scheduler start ${start.id} remains in line:`, error);
+      });
+    }
   }
 
   /** Place in line of every fire still under way; a queued fire keeps its place when it is fired again. */
@@ -2939,7 +3040,7 @@ export class SchedulerService {
 
     const restrictions = normalizeStartRestrictions(execution);
     const isChainedFire = payload.kind === 'flow-event';
-    const bypassRestrictions = bypassOverlap || isChainedFire;
+    const bypassRestrictions = payload.kind === 'manual' || bypassOverlap || isChainedFire;
     let workspaceBarrierRelease: (() => void) | null = null;
     const prepareEmergency = async () => {
       workspaceBarrierRelease = acquireWorkspaceRunBarrier(runId, { force: true });
@@ -3022,21 +3123,6 @@ export class SchedulerService {
         if (this.exclusiveHolder !== execution.id) {
           if (this.exclusiveHolder !== null || !this.isSchedulerIdle()) {
             const depth = this.exclusiveWaiting.length;
-            if (depth >= SchedulerService.MAX_QUEUE_DEPTH) {
-              const record: RunRecord = {
-                runId,
-                conversationId: '',
-                firedAt,
-                finishedAt: firedAt,
-                status: 'skipped',
-                triggerSummary: payload.summary,
-                error: `Exclusive wait queue full (cap ${SchedulerService.MAX_QUEUE_DEPTH}) — fire dropped`,
-              };
-              this.recordSchedulerSkip(execution, runId, record.error!);
-              const persisted = await this.persistFireRecord(execution, payload, record);
-              log.warn(`Exclusive wait queue full for "${execution.name}" — dropped fire`);
-              return persisted.record;
-            }
             log.info(
               `Exclusive "${execution.name}" waiting for scheduler to idle (depth ${depth + 1})`
             );
@@ -3086,21 +3172,6 @@ export class SchedulerService {
         }
         // behavior === 'queue': defer until the exclusive lock releases.
         const depth = this.blockedByExclusive.length;
-        if (depth >= SchedulerService.MAX_QUEUE_DEPTH) {
-          const record: RunRecord = {
-            runId,
-            conversationId: '',
-            firedAt,
-            finishedAt: firedAt,
-            status: 'skipped',
-            triggerSummary: payload.summary,
-            error: `Exclusive-block queue full (cap ${SchedulerService.MAX_QUEUE_DEPTH}) — fire dropped`,
-          };
-          this.recordSchedulerSkip(execution, runId, record.error!);
-          const persisted = await this.persistFireRecord(execution, payload, record);
-          log.warn(`Exclusive-block queue full for "${execution.name}" — dropped fire`);
-          return persisted.record;
-        }
         log.info(
           `Deferred non-exclusive fire for "${execution.name}" — exclusive lock held (depth ${depth + 1})`
         );
@@ -3112,11 +3183,11 @@ export class SchedulerService {
     }
 
     // Overlap policy (issue #121): decide what to do when a fire arrives while
-    // a previous run for THIS execution is still in flight. Defaults to 'skip'
-    // (historical behavior). The encryption-locked guard above always wins.
+    // a previous run for THIS execution is still in flight. Missing means queue.
+    // The encryption-locked guard above always wins.
     // A skipped event would be lost after the sender was told it arrived.
-    const configuredStrategy: OverlapStrategy = execution.overlapStrategy ?? 'skip';
-    const strategy: OverlapStrategy = execution.trigger.type === 'mcp-event' && configuredStrategy === 'skip'
+    const configuredStrategy: OverlapStrategy = execution.overlapStrategy ?? 'queue';
+    const strategy: OverlapStrategy = payload.kind === 'manual' || execution.trigger.type === 'mcp-event'
       ? 'queue'
       : configuredStrategy;
     if (
@@ -3171,21 +3242,6 @@ export class SchedulerService {
       }
       if (strategy === 'queue') {
         const depth = this.queued.get(execution.id)?.length ?? 0;
-        if (depth >= SchedulerService.MAX_QUEUE_DEPTH) {
-          const record: RunRecord = {
-            runId,
-            conversationId: '',
-            firedAt,
-            finishedAt: firedAt,
-            status: 'skipped',
-            triggerSummary: payload.summary,
-            error: `Overlap queue full (cap ${SchedulerService.MAX_QUEUE_DEPTH}) — fire dropped`,
-          };
-          this.recordSchedulerSkip(execution, runId, record.error!);
-          const persisted = await this.persistFireRecord(execution, payload, record);
-          log.warn(`Overlap queue full for "${execution.name}" — dropped fire`);
-          return persisted.record;
-        }
         log.info(`Queued overlapping fire for "${execution.name}" (depth ${depth + 1})`);
         // Resolve when the queued fire actually runs (drainQueue reuses fire()).
         // poll/url-watch onFire await THIS promise, so the commit-after-success
@@ -3703,7 +3759,10 @@ export class SchedulerService {
           // Linearize the legacy existence check with create/update/delete.
           // If delete won, no later history-lock acquisition may resurrect the
           // cleared per-execution file.
-          if ((await this.get(execution.id)) === null) return null;
+          if (
+            (await this.get(execution.id)) === null
+            && !await hasTrashedPlannedExecution(execution.id)
+          ) return null;
           return this.persistFireRecord(execution, payload, candidate, receipt);
         });
     if (!persisted) {

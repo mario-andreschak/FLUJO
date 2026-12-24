@@ -12,15 +12,8 @@ const log = createLogger('app/api/planned-executions/[id]/run/route');
 /**
  * POST /api/planned-executions/{id}/run
  * "Run now": fire the execution immediately (works while disabled or paused).
- * Waits for the run and returns its RunRecord.
- *
- * A manual run is an explicit user action, so — exactly like it bypasses the
- * overlap policy — it also bypasses the scheduler-global exclusive lock
- * (issue #171): it starts right away rather than waiting for the scheduler to
- * idle, and it does not itself claim the lock. This keeps "Run now" a
- * predictable hard override that can never hang behind an exclusive queue.
- * A second "Run now" while the first is still going answers 409
- * `ALREADY_RUNNING` (#1553).
+ * Writes the start to the durable line and returns immediately. Repeated
+ * requests keep their order and each one runs.
  */
 async function POST_handler(
   request: NextRequest,
@@ -37,14 +30,11 @@ async function POST_handler(
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
     }
-    const result = await scheduler.runNow(id);
-    if (result.busy) {
-      return json({ error: result.error, code: 'ALREADY_RUNNING' }, 409);
-    }
-    if (result.error || !result.record) {
+    const result = await scheduler.queueRunNow(id);
+    if (result.error || !result.queued || !result.runId || !result.queuedAt) {
       return json({ error: result.error ?? 'Failed to run' }, execution ? 400 : 404);
     }
-    return json({ record: result.record }, 200);
+    return json({ queued: true, runId: result.runId, queuedAt: result.queuedAt }, 202);
   } catch (error) {
     log.error('Error handling POST request', error);
     return json({ error: 'Internal server error' }, 500);

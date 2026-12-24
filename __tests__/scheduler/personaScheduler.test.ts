@@ -432,7 +432,10 @@ describe('SchedulerService Persona dispatch adapter', () => {
       id: 'execution_persona_deleted',
       personaId: PERSONA_ID,
     }))).execution!;
-    await expect(scheduler.delete(capturedPersona.id)).resolves.toEqual({ success: true });
+    await expect(scheduler.delete(capturedPersona.id)).resolves.toEqual({
+      success: true,
+      undoId: expect.any(String),
+    });
 
     await expect(scheduler.fire(
       capturedPersona,
@@ -897,7 +900,10 @@ describe('SchedulerService Persona dispatch adapter', () => {
     const firstRecord = await scheduler.fire(first, payload);
     const firstInput = mockSubmitPersonaFlowDispatch.mock.calls.at(-1)![0];
 
-    await expect(scheduler.delete(first.id)).resolves.toEqual({ success: true });
+    await expect(scheduler.delete(first.id)).resolves.toEqual({
+      success: true,
+      undoId: expect.any(String),
+    });
     const second = (await scheduler.create(scheduleInput({ personaId: PERSONA_ID }))).execution!;
     const secondRecord = await scheduler.fire(second, payload);
     const secondInput = mockSubmitPersonaFlowDispatch.mock.calls.at(-1)![0];
@@ -952,7 +958,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
     ]);
   });
 
-  it('does not resurrect history when deletion wins before terminal projection', async () => {
+  it('lets admitted Persona work settle after its automation moves to trash', async () => {
     const execution = (await scheduler.create(scheduleInput({ personaId: PERSONA_ID }))).execution!;
     const submissionInput: Record<string, any> = {
       personaId: PERSONA_ID,
@@ -981,8 +987,13 @@ describe('SchedulerService Persona dispatch adapter', () => {
     ));
     await admitted.completion;
 
-    expect(readRuns(execution.id)).toEqual([]);
-    expect(storage.get('scheduler-terminal-publication-outbox')).toBeUndefined();
+    expect(readRuns(execution.id)).toEqual([
+      expect.objectContaining({
+        status: 'completed',
+        executionGenerationId: execution.generationId,
+      }),
+    ]);
+    expect(storage.get('scheduler-terminal-publication-outbox')).toEqual({ version: 1, pending: {} });
   });
 
   it('durably admits while encrypted but defers the dispatcher pump until unlock recovery', async () => {

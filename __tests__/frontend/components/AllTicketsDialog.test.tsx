@@ -1,18 +1,20 @@
 /**
  * "See all" ticket dialog (issue #379): search/filter, multi-select and the
- * confirmed bulk delete. Also pins the same defensive contract as the dashboard
+ * immediate trash with Undo. Also pins the same defensive contract as the dashboard
  * section — a malformed list payload must render an empty dialog, not throw.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const listTickets = jest.fn();
 const deleteTickets = jest.fn();
+const restoreTickets = jest.fn();
 const updateTicket = jest.fn();
 
 jest.mock('@/frontend/services/ticket', () => ({
   ticketService: {
     listTickets: (...args: unknown[]) => listTickets(...args),
     deleteTickets: (...args: unknown[]) => deleteTickets(...args),
+    restoreTickets: (...args: unknown[]) => restoreTickets(...args),
     updateTicket: (...args: unknown[]) => updateTicket(...args),
   },
 }));
@@ -39,7 +41,8 @@ const tickets = [
 beforeEach(() => {
   jest.clearAllMocks();
   listTickets.mockResolvedValue({ items: tickets, total: 2, hasMore: false });
-  deleteTickets.mockResolvedValue({ deleted: 2, errors: 0 });
+  deleteTickets.mockResolvedValue({ deleted: 2, errors: 0, undoId: 'undo-1' });
+  restoreTickets.mockResolvedValue({ success: true, restored: 2 });
 });
 
 describe('AllTicketsDialog', () => {
@@ -74,7 +77,7 @@ describe('AllTicketsDialog', () => {
     await waitFor(() => expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ status: 'done' })));
   });
 
-  it('bulk-deletes the selected tickets after confirmation', async () => {
+  it('moves the selected tickets to trash immediately', async () => {
     const onChanged = jest.fn();
     render(<AllTicketsDialog open onClose={jest.fn()} onChanged={onChanged} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
@@ -84,7 +87,6 @@ describe('AllTicketsDialog', () => {
     fireEvent.click(checkboxes[1]);
 
     fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
-    fireEvent.click(screen.getByText('tickets.confirm.deleteAction'));
 
     await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(['a', 'b']));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
@@ -102,7 +104,6 @@ describe('AllTicketsDialog', () => {
     await waitFor(() => expect(screen.queryByText('restart the worker')).not.toBeInTheDocument());
 
     fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
-    fireEvent.click(screen.getByText('tickets.confirm.deleteAction'));
     await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(['b']));
   });
 
@@ -142,20 +143,15 @@ describe('AllTicketsDialog', () => {
     expect(screen.queryByText('restart the worker')).not.toBeInTheDocument();
   });
 
-  it('does not delete a ticket that a search answer hid after Delete was pressed (#1554)', async () => {
+  it('restores the same trash operation when Undo is pressed', async () => {
     render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('restart the worker')).toBeInTheDocument());
-    const checkboxes = screen.getAllByLabelText('tickets.action.select');
-    fireEvent.click(checkboxes[0]);
-    fireEvent.click(checkboxes[1]);
+    fireEvent.click(screen.getAllByLabelText('tickets.action.select')[0]);
     fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
 
-    listTickets.mockResolvedValue({ items: [tickets[1]], total: 1, hasMore: false });
-    fireEvent.change(screen.getByLabelText('tickets.search.placeholder'), { target: { value: 'header' } });
-    await waitFor(() => expect(screen.queryByText('restart the worker')).not.toBeInTheDocument());
-
-    fireEvent.click(screen.getByText('tickets.confirm.deleteAction'));
-    await waitFor(() => expect(deleteTickets).toHaveBeenCalledWith(['b']));
+    await waitFor(() => expect(screen.getByText('tickets.toast.movedToTrash')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('tickets.action.undo'));
+    await waitFor(() => expect(restoreTickets).toHaveBeenCalledWith('undo-1'));
   });
 
   it('keeps the bulk delete disabled until something is selected', async () => {

@@ -53,6 +53,8 @@ export const ticketsMessageRows = {
   ],
   'tickets.confirm.deleteAction': ['Delete', 'Eliminar', 'Löschen', 'Supprimer', 'Elimina', 'Excluir', '删除'],
   'tickets.toast.deleted': ['Ticket deleted', 'Ticket eliminado', 'Ticket gelöscht', 'Ticket supprimé', 'Ticket eliminato', 'Ticket excluído', '工单已删除'],
+  'tickets.toast.movedToTrash': ['Moved to trash', 'Movido a la papelera', 'In den Papierkorb verschoben', 'Déplacé dans la corbeille', 'Spostato nel cestino', 'Movido para a lixeira', '已移到回收站'],
+  'tickets.action.undo': ['Undo', 'Deshacer', 'Rückgängig', 'Annuler', 'Annulla', 'Desfazer', '撤销'],
   'tickets.toast.markedDone': ['Ticket marked as done', 'Ticket marcado como hecho', 'Ticket als erledigt markiert', 'Ticket marqué comme terminé', 'Ticket segnato come completato', 'Ticket marcado como concluído', '工单已标记为完成'],
   'tickets.toast.loadFailed': ['Could not load tickets', 'No se pudieron cargar los tickets', 'Tickets konnten nicht geladen werden', 'Impossible de charger les tickets', 'Impossibile caricare i ticket', 'Não foi possível carregar os tickets', '无法加载工单'],
   'tickets.toast.actionFailed': ['Ticket action failed', 'La acción del ticket falló', 'Ticket-Aktion fehlgeschlagen', 'L’action sur le ticket a échoué', 'Azione sul ticket non riuscita', 'A ação do ticket falhou', '工单操作失败'],

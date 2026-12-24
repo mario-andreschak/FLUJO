@@ -23,6 +23,7 @@ export function TicketsSection() {
   const [total, setTotal] = useState(0);
   const [allOpen, setAllOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [undoId, setUndoId] = useState<string | null>(null);
   // `/?tickets=<label>` opens the full list filtered to that label (#1701: links from run history).
   const [linkedLabel, setLinkedLabel] = useState<string | undefined>();
   const linkRead = useRef(false);
@@ -65,10 +66,23 @@ export function TicketsSection() {
 
   const removeTicket = async (id: string) => {
     try {
-      await ticketService.deleteTicket(id);
+      const result = await ticketService.deleteTicket(id);
+      setUndoId(result.undoId ?? null);
       await load();
     } catch (deleteError) {
       log.warn('Failed to delete ticket', deleteError);
+      setError(t('tickets.toast.actionFailed'));
+    }
+  };
+
+  const undoDelete = async () => {
+    if (!undoId) return;
+    try {
+      await ticketService.restoreTickets(undoId);
+      setUndoId(null);
+      await load();
+    } catch (restoreError) {
+      log.warn('Failed to restore ticket', restoreError);
       setError(t('tickets.toast.actionFailed'));
     }
   };
@@ -85,7 +99,7 @@ export function TicketsSection() {
 
   // Keep the dashboard quiet when there is nothing to hand back to the human,
   // including while the first check runs: most people have no tickets.
-  if (total === 0 && !error) return null;
+  if (total === 0 && !error && !undoId) return null;
 
   return (
     <Box component="section" sx={{ mt: 3, mb: 3 }}>
@@ -101,6 +115,14 @@ export function TicketsSection() {
         </Stack>
 
         {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+        {undoId && (
+          <Alert
+            severity="success"
+            action={<Button color="inherit" size="small" onClick={() => void undoDelete()}>{t('tickets.action.undo')}</Button>}
+          >
+            {t('tickets.toast.movedToTrash')}
+          </Alert>
+        )}
 
         {items.length === 0 ? (
           <Typography variant="body2" color="text.secondary">{t('tickets.section.empty')}</Typography>

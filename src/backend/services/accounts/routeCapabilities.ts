@@ -201,6 +201,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/planned-executions/[id]/worker-recovery': 'protocol', // worker bearer
   '/api/planned-executions/preview-schedule': 'workspace',
   '/api/planned-executions/reconcile': 'workspace',
+  '/api/planned-executions/restore': 'workspace',
   '/api/projects': 'host', // git checkouts and worktrees in server folders
   '/api/reference-search/files': 'host', // searches server folders
   '/api/registry/auth': 'workspace',
@@ -231,6 +232,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/telemetry/daily-active': 'admin', // installation-wide usage heartbeat
   '/api/tickets': 'workspace',
   '/api/tickets/[id]': 'workspace',
+  '/api/tickets/restore': 'workspace',
   '/api/tool-result-limit': 'workspace', // the workspace's tool result size limit (#1226)
   '/api/transcription': 'workspace',
   '/api/ultrateam': 'workspace', // a chat's teams of agents and their boards (#1706)

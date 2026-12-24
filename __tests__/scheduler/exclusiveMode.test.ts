@@ -131,11 +131,8 @@ describe('SchedulerService exclusive mode (#171)', () => {
     scheduler = new SchedulerService();
   });
 
-  // A failed or timed-out test must not leave a run holding the shared start
-  // barrier: finish everything it left behind before the next test begins.
   afterEach(async () => {
     runFlowMock.mockResolvedValue(completedResult);
-    await scheduler.setPaused(true);
     for (const release of pendingRuns.splice(0)) release(completedResult);
     await idle();
   });
@@ -439,23 +436,20 @@ describe('SchedulerService exclusive mode (#171)', () => {
     locked = false;
   });
 
-  it('caps the exclusive wait queue and drops fires beyond it', async () => {
+  it('keeps every exclusive start past the former wait-queue limit', async () => {
     blockRunFlow();
     const { execution: normal } = await scheduler.create(
       input({ name: 'normal', overlapStrategy: 'parallel' })
     );
     const { execution: exc } = await scheduler.create(input({ name: 'exc', exclusive: true }));
 
-    // Keep the scheduler busy so no exclusive fire can acquire the lock.
-    void scheduler.fire(normal!, { kind: 'schedule', summary: 'busy' });
+    await scheduler.queueFire(normal!, { kind: 'schedule', summary: 'busy' });
     await runsStarted(1);
-    for (let i = 0; i < 50; i++) {
-      void scheduler.fire(exc!, { kind: 'schedule', summary: `e${i}` });
+    for (let i = 0; i <= 50; i++) {
+      await scheduler.queueFire(exc!, { kind: 'schedule', summary: `e${i}` });
     }
-    const overflow = await scheduler.fire(exc!, { kind: 'schedule', summary: 'overflow' });
-    expect(overflow.status).toBe('skipped');
-    expect(overflow.error).toContain('Exclusive wait queue full');
-    // Only the one genuinely running (non-exclusive) fire invoked runFlow.
+    await parkedFires(51);
+    expect(scheduler.getStatus(exc!).waitingStarts).toBe(51);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
   });
 
@@ -542,7 +536,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
     expect(bad2.error).toMatch(/other triggers/);
   });
 
-  it('cancels exclusive waiters on global pause (awaiter resolves skipped)', async () => {
+  it('keeps exclusive waiters through a global pause and resumes them in place', async () => {
     blockRunFlow();
     const { execution: normal } = await scheduler.create(input({ name: 'normal' }));
     const { execution: exc } = await scheduler.create(input({ name: 'exc', exclusive: true }));
@@ -551,19 +545,19 @@ describe('SchedulerService exclusive mode (#171)', () => {
     await runsStarted(1);
     const pe = scheduler.fire(exc!, { kind: 'schedule', summary: 'e1' });
     await parkedFires(1);
-    // exc is waiting for idle.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     await scheduler.setPaused(true);
-    const re = await pe;
-    expect(re.status).toBe('skipped');
-    expect(re.error).toBe('scheduler paused');
-
     pendingRuns[0](completedResult);
     await pn;
-    await idle();
-    // The cancelled exclusive waiter never ran.
+    await nextTurn();
     expect(runFlowMock).toHaveBeenCalledTimes(1);
+    expect(scheduler.getStatus(exc!).waitingStarts).toBe(1);
+
+    await scheduler.setPaused(false);
+    await runsStarted(2);
+    pendingRuns[1](completedResult);
+    expect((await pe).status).toBe('completed');
   });
 });
 jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({

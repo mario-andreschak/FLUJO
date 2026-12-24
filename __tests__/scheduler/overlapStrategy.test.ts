@@ -3,12 +3,12 @@
  *
  * When a trigger fires while a previous run for the SAME execution is still in
  * flight, `overlapStrategy` decides what happens:
- *   - 'skip'     (default, historical) — record a `skipped` run, don't run.
+ *   - 'skip'     — record a `skipped` run only when the person chose it.
  *   - 'error'    — record an `error` run, don't run.
  *   - 'parallel' — run concurrently; overlapping runs are allowed.
- *   - 'queue'    — defer the fire (FIFO) and run it once the current one ends,
- *                  bounded by a queue-depth cap.
- * A manual `runNow` always bypasses the policy. The encryption-locked guard
+ *   - 'queue'    — defer the fire (FIFO) and run it once the current one ends.
+ * Missing policy defaults to queue, and manual `runNow` always joins that line.
+ * The encryption-locked guard
  * still takes precedence over every strategy.
  *
  * Storage is mocked in-memory (below the service, so envelope/ring-buffer/state
@@ -139,7 +139,7 @@ describe('SchedulerService overlap strategy (#121)', () => {
     scheduler = new SchedulerService();
   });
 
-  it('defaults to skip (no overlapStrategy set) — records "Previous run still in progress"', async () => {
+  it('defaults to a durable FIFO line when no overlap strategy is set', async () => {
     blockRunFlow();
     const { execution } = await scheduler.create(input());
 
@@ -147,17 +147,53 @@ describe('SchedulerService overlap strategy (#121)', () => {
     await runsStarted(1);
     expect(scheduler.isRunning(execution!.id)).toBe(true);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
+    expect(store.get('scheduler_start_line')).toMatchObject({
+      starts: [expect.objectContaining({ runId: expect.any(String), payload: { kind: 'schedule', summary: 'first' } })],
+    });
 
-    const second = await scheduler.fire(execution!, { kind: 'schedule', summary: 'second' });
-    expect(second.status).toBe('skipped');
-    expect(second.error).toBe('Previous run still in progress');
-    // Still only one actual run.
+    const p2 = scheduler.fire(execution!, { kind: 'schedule', summary: 'second' });
+    await firesQueued(1);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
+    expect(store.get('scheduler_start_line')).toMatchObject({
+      starts: [
+        expect.objectContaining({ payload: { kind: 'schedule', summary: 'first' } }),
+        expect.objectContaining({ payload: { kind: 'schedule', summary: 'second' } }),
+      ],
+    });
 
     pendingRuns[0](completedResult);
-    const first = await p1;
-    expect(first.status).toBe('completed');
+    expect((await p1).status).toBe('completed');
+    await runsStarted(2);
+    pendingRuns[1](completedResult);
+    expect((await p2).status).toBe('completed');
+    expect(store.get('scheduler_start_line')).toMatchObject({ starts: [] });
     expect(scheduler.isRunning(execution!.id)).toBe(false);
+  });
+
+  it('recovers the durable line in order after restart', async () => {
+    blockRunFlow();
+    const { execution } = await scheduler.create(input());
+    const queuedAt = new Date().toISOString();
+    store.set('scheduler_start_line', {
+      version: 1,
+      nextSequence: 3,
+      starts: [
+        { schemaVersion: 1, id: 'start-first', sequence: 1, execution, payload: { kind: 'schedule', summary: 'first' }, runId: 'run-first', bypassOverlap: false, queuedAt },
+        { schemaVersion: 1, id: 'start-second', sequence: 2, execution, payload: { kind: 'schedule', summary: 'second' }, runId: 'run-second', bypassOverlap: false, queuedAt },
+      ],
+    });
+
+    scheduler = new SchedulerService();
+    await scheduler.start();
+    await runsStarted(1);
+    await firesQueued(1);
+    expect(scheduler.getStatus(execution!)).toMatchObject({ waitingStarts: 1, oldestWaitingAt: queuedAt });
+
+    pendingRuns[0](completedResult);
+    await runsStarted(2);
+    pendingRuns[1](completedResult);
+    await waitUntil(() => (store.get('scheduler_start_line') as { starts: unknown[] }).starts.length === 0);
+    expect(readRuns(execution!.id).map(record => record.triggerSummary)).toEqual(['first', 'second']);
   });
 
   it('enforces Singleton through the configured non-parallel overlap policy', async () => {
@@ -336,67 +372,47 @@ describe('SchedulerService overlap strategy (#121)', () => {
     expect(scheduler.isRunning(execution!.id)).toBe(false);
   });
 
-  it("'queue' honors the queue-depth cap and drops fires beyond it", async () => {
+  it("'queue' keeps every fire after the former queue-depth cap", async () => {
     blockRunFlow();
     const { execution } = await scheduler.create(input({ overlapStrategy: 'queue' }));
 
-    // First fire starts running; then fill the queue to its cap (50).
     void scheduler.fire(execution!, { kind: 'schedule', summary: 'running' });
     await runsStarted(1);
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 51; i++) {
       void scheduler.fire(execution!, { kind: 'schedule', summary: `q${i}` });
     }
-    await firesQueued(50);
-    // The 51st queued fire exceeds the cap and is dropped (recorded skipped).
-    const overflow = await scheduler.fire(execution!, { kind: 'schedule', summary: 'overflow' });
-    expect(overflow.status).toBe('skipped');
-    expect(overflow.error).toContain('Overlap queue full');
-    // Only the one genuinely running fire has invoked runFlow.
+    await firesQueued(51);
+
     expect(runFlowMock).toHaveBeenCalledTimes(1);
+    expect(readRuns(execution!.id)).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ status: 'skipped', error: expect.stringContaining('queue full') })]),
+    );
+    expect((store.get('scheduler_start_line') as { starts: unknown[] }).starts).toHaveLength(52);
   });
 
-  it('a manual runNow bypasses the overlap policy (runs even with strategy "skip")', async () => {
+  it('Run now always starts or joins the durable line, even when skip was chosen', async () => {
     blockRunFlow();
     const { execution } = await scheduler.create(input({ overlapStrategy: 'skip' }));
 
-    const p1 = scheduler.fire(execution!, { kind: 'schedule', summary: 'scheduled' });
+    const scheduled = scheduler.fire(execution!, { kind: 'schedule', summary: 'scheduled' });
     await runsStarted(1);
-    expect(scheduler.isRunning(execution!.id)).toBe(true);
+    const firstManual = await scheduler.queueRunNow(execution!.id);
+    const secondManual = await scheduler.queueRunNow(execution!.id);
 
-    const manual = scheduler.runNow(execution!.id);
-    await runsStarted(2);
-    // The manual run started concurrently despite the 'skip' policy.
-    expect(runFlowMock).toHaveBeenCalledTimes(2);
-
-    pendingRuns[0](completedResult);
-    pendingRuns[1](completedResult);
-    await p1;
-    const { record } = await manual;
-    expect(record?.status).toBe('completed');
-  });
-
-  it('refuses a second "Run now" while the first is still going, and allows it after (#1553)', async () => {
-    blockRunFlow();
-    const { execution } = await scheduler.create(input({ overlapStrategy: 'parallel' }));
-
-    const first = scheduler.runNow(execution!.id);
-    await runsStarted(1);
-    expect(scheduler.getStatus(execution!).manualRunning).toBe(true);
-
-    const second = await scheduler.runNow(execution!.id);
-    expect(second).toMatchObject({ busy: true, error: expect.stringContaining('already running') });
-    await nextTurn();
+    expect(firstManual).toMatchObject({ queued: true, runId: expect.any(String), queuedAt: expect.any(String) });
+    expect(secondManual).toMatchObject({ queued: true, runId: expect.any(String), queuedAt: expect.any(String) });
+    await firesQueued(2);
     expect(runFlowMock).toHaveBeenCalledTimes(1);
-    expect(scheduler.inspectOperations([]).runningRuns).toBe(1);
+    expect(scheduler.getStatus(execution!)).toMatchObject({ waitingStarts: 2, oldestWaitingAt: expect.any(String) });
 
     pendingRuns[0](completedResult);
-    expect((await first).record?.status).toBe('completed');
-    expect(scheduler.getStatus(execution!).manualRunning).toBe(false);
-
-    const third = scheduler.runNow(execution!.id);
+    await scheduled;
     await runsStarted(2);
     pendingRuns[1](completedResult);
-    expect((await third).record?.status).toBe('completed');
+    await runsStarted(3);
+    pendingRuns[2](completedResult);
+    await waitUntil(() => scheduler.getStatus(execution!).waitingStarts === 0);
+    expect(runFlowMock).toHaveBeenCalledTimes(3);
   });
 
   it('the encryption-locked guard takes precedence over the overlap strategy', async () => {
@@ -433,7 +449,8 @@ describe('SchedulerService overlap strategy (#121)', () => {
     // Only the first is running; the second is queued.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
 
-    await scheduler.delete(id);
+    const deleted = await scheduler.delete(id);
+    expect(deleted).toMatchObject({ success: true, undoId: expect.any(String) });
     expect(scheduler.inspectOperations([]).overlapQueued).toBe(0);
 
     // Release the in-flight run; its finally → drainQueue must NOT re-fire the
@@ -444,37 +461,57 @@ describe('SchedulerService overlap strategy (#121)', () => {
 
     // The queued fire never ran.
     expect(runFlowMock).toHaveBeenCalledTimes(1);
-    // Storage was not resurrected by the drained/in-flight run.
-    expect(store.has(`planned-execution-runs/${id}`)).toBe(false);
+    // The running copy finishes into history even though the card is already gone.
+    expect(store.has(`planned-execution-runs/${id}`)).toBe(true);
+    await expect(scheduler.restoreDeleted(deleted.undoId!)).resolves.toMatchObject({
+      success: true,
+      execution: { id },
+    });
     // The queued awaiter settled skipped (never hangs).
     const r2 = await p2;
     expect(r2.status).toBe('skipped');
     expect(r2.error).toBe('execution deleted');
   });
 
-  it('pause while queued: no drained run; the queued awaiter resolves skipped', async () => {
+  it('shows starts that arrive while paused with their waiting time', async () => {
     blockRunFlow();
     const { execution } = await scheduler.create(input({ overlapStrategy: 'queue' }));
-    const id = execution!.id;
+    await scheduler.setPaused(true);
+
+    const queued = scheduler.fire(execution!, { kind: 'schedule', summary: 'while paused' });
+    await waitUntil(() => (store.get('scheduler_start_line') as { starts?: unknown[] } | undefined)?.starts?.length === 1);
+    expect(scheduler.getStatus(execution!)).toMatchObject({
+      waitingStarts: 1,
+      oldestWaitingAt: expect.any(String),
+    });
+    expect(runFlowMock).not.toHaveBeenCalled();
+
+    await scheduler.setPaused(false);
+    await runsStarted(1);
+    pendingRuns[0](completedResult);
+    expect((await queued).status).toBe('completed');
+  });
+
+  it('pause keeps queued work and resumes it in place', async () => {
+    blockRunFlow();
+    const { execution } = await scheduler.create(input({ overlapStrategy: 'queue' }));
 
     const p1 = scheduler.fire(execution!, { kind: 'schedule', summary: 'first' });
     await runsStarted(1);
     const p2 = scheduler.fire(execution!, { kind: 'schedule', summary: 'second' });
     await firesQueued(1);
-    expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     await scheduler.setPaused(true);
-    expect(scheduler.inspectOperations([]).overlapQueued).toBe(0);
-
+    expect(scheduler.inspectOperations([]).overlapQueued).toBe(1);
     pendingRuns[0](completedResult);
     await p1;
-    await settledOrStarted(p2, 2);
-
-    // No queued fire drained while paused.
+    await nextTurn();
     expect(runFlowMock).toHaveBeenCalledTimes(1);
-    const r2 = await p2;
-    expect(r2.status).toBe('skipped');
-    expect(r2.error).toBe('scheduler paused');
+
+    await scheduler.setPaused(false);
+    await runsStarted(2);
+    pendingRuns[1](completedResult);
+    expect((await p2).status).toBe('completed');
   });
 
   it('drainQueue re-checks existence (defense-in-depth) and never runs a vanished execution', async () => {
@@ -504,7 +541,7 @@ describe('SchedulerService overlap strategy (#121)', () => {
     expect(r2.error).toBe('execution deleted');
   });
 
-  it('update while queued cancels the stale queued fire (skipped, "execution updated")', async () => {
+  it('update keeps queued work and runs it with the latest settings', async () => {
     blockRunFlow();
     const { execution } = await scheduler.create(
       input({ overlapStrategy: 'queue', prompt: 'OLD' })
@@ -515,21 +552,15 @@ describe('SchedulerService overlap strategy (#121)', () => {
     await runsStarted(1);
     const p2 = scheduler.fire(execution!, { kind: 'schedule', summary: 'second' });
     await firesQueued(1);
-    expect(runFlowMock).toHaveBeenCalledTimes(1);
 
     await scheduler.update(id, { prompt: 'NEW' });
-    // The queued fire (captured against the OLD snapshot) is cancelled, so
-    // nothing is left for the first run's finish to start.
-    expect(scheduler.inspectOperations([]).overlapQueued).toBe(0);
-    const r2 = await p2;
-    expect(r2.status).toBe('skipped');
-    expect(r2.error).toBe('execution updated');
-
+    expect(scheduler.inspectOperations([]).overlapQueued).toBe(1);
     pendingRuns[0](completedResult);
     await p1;
-    await nextTurn();
-    // No stale re-fire of the pre-update config.
-    expect(runFlowMock).toHaveBeenCalledTimes(1);
+    await runsStarted(2);
+    expect(runFlowMock.mock.calls[1][0].prompt).toContain('NEW');
+    pendingRuns[1](completedResult);
+    expect((await p2).status).toBe('completed');
   });
 });
 jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({

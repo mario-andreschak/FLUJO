@@ -6,10 +6,16 @@ describe('plannedExecutionsService.runNow (#1553)', () => {
   const realFetch = global.fetch;
   afterEach(() => { global.fetch = realFetch; });
 
-  it('marks a refusal because a "Run now" is still going', async () => {
-    global.fetch = jest.fn(async () => answer(409, { error: 'already running', code: 'ALREADY_RUNNING' })) as unknown as typeof fetch;
+  it('returns the durable start receipt without waiting for the run', async () => {
+    global.fetch = jest.fn(async () => answer(202, {
+      queued: true,
+      runId: 'run-1',
+      queuedAt: '2026-12-23T12:00:00.000Z',
+    })) as unknown as typeof fetch;
     await expect(plannedExecutionsService.runNow('morning')).resolves.toEqual({
-      success: false, error: 'already running', alreadyRunning: true,
+      success: true,
+      runId: 'run-1',
+      queuedAt: '2026-12-23T12:00:00.000Z',
     });
   });
 

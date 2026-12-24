@@ -14,6 +14,7 @@ import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { POST } from '@/app/api/webhooks/[id]/route';
 
 const fireMock = jest.fn();
+const queueFireMock = jest.fn();
 const admitPersonaFireMock = jest.fn();
 const getMock = jest.fn();
 const isPausedMock = jest.fn();
@@ -24,6 +25,7 @@ jest.mock('@/backend/services/scheduler', () => ({
     get: (...args: unknown[]) => getMock(...args),
     isPaused: (...args: unknown[]) => isPausedMock(...args),
     fire: (...args: unknown[]) => fireMock(...args),
+    queueFire: (...args: unknown[]) => queueFireMock(...args),
     admitPersonaFire: (...args: unknown[]) => admitPersonaFireMock(...args),
     exclusiveGateFor: (...args: unknown[]) => exclusiveGateForMock(...args),
   }),
@@ -63,6 +65,11 @@ const call = (
 
 beforeEach(() => {
   fireMock.mockReset().mockResolvedValue({ status: 'completed' });
+  queueFireMock.mockReset().mockImplementation(async (
+    _execution: unknown,
+    _payload: unknown,
+    runId: string,
+  ) => ({ runId, queuedAt: '2026-01-01T00:00:00.000Z', completion: Promise.resolve({ status: 'completed' }) }));
   admitPersonaFireMock.mockReset().mockImplementation(async (
     _execution: unknown,
     _payload: unknown,
@@ -105,8 +112,9 @@ describe('webhook route', () => {
     expect(payload.accepted).toBe(true);
     expect(payload.runId).toBeTruthy();
 
-    expect(fireMock).toHaveBeenCalledTimes(1);
-    const [, firePayload, runId] = fireMock.mock.calls[0];
+    expect(queueFireMock).toHaveBeenCalledTimes(1);
+    expect(fireMock).not.toHaveBeenCalled();
+    const [, firePayload, runId] = queueFireMock.mock.calls[0];
     expect(firePayload.kind).toBe('webhook');
     expect(firePayload.context.body).toEqual({ event: 'push' });
     expect(runId).toBe(payload.runId);
@@ -138,7 +146,7 @@ describe('webhook route', () => {
 
     isPausedMock.mockResolvedValueOnce(true);
     expect((await call({ headers: { 'x-flujo-token': 'secret-token' } })).status).toBe(409);
-    expect(fireMock).not.toHaveBeenCalled();
+    expect(queueFireMock).not.toHaveBeenCalled();
   });
 
   it('400s a declared-JSON body that does not parse', async () => {
@@ -147,7 +155,7 @@ describe('webhook route', () => {
       body: '{nope',
     });
     expect(response.status).toBe(400);
-    expect(fireMock).not.toHaveBeenCalled();
+    expect(queueFireMock).not.toHaveBeenCalled();
   });
 
   it('passes a non-JSON body through as raw text', async () => {
@@ -156,7 +164,7 @@ describe('webhook route', () => {
       body: 'hello world',
     });
     expect(response.status).toBe(202);
-    expect(fireMock.mock.calls[0][1].context.body).toBe('hello world');
+    expect(queueFireMock.mock.calls[0][1].context.body).toBe('hello world');
   });
 
   it('derives stable opaque Persona delivery and run ids from a trusted retry header', async () => {
@@ -176,39 +184,41 @@ describe('webhook route', () => {
 
     expect(firstBody.runId).toBe(secondBody.runId);
     expect(firstBody.runId).toMatch(/^delivery-[a-f0-9]{48}$/);
-    const firstPayload = admitPersonaFireMock.mock.calls[0][1];
-    const secondPayload = admitPersonaFireMock.mock.calls[1][1];
+    const firstPayload = queueFireMock.mock.calls[0][1];
+    const secondPayload = queueFireMock.mock.calls[1][1];
     expect(firstPayload.deliveryId).toBe(secondPayload.deliveryId);
     expect(firstPayload.deliveryId).toMatch(/^webhook-[a-f0-9]{64}$/);
     expect(firstPayload.deliveryId).not.toContain('provider-delivery-415');
     expect(firstPayload.deliveryId).not.toBe('untrusted-body-value');
     expect(firstPayload.context).not.toHaveProperty('receivedAt');
     expect(secondPayload).toEqual(firstPayload);
-    expect(admitPersonaFireMock.mock.calls[0][2]).toBe(firstBody.runId);
-    expect(admitPersonaFireMock.mock.calls[1][2]).toBe(firstBody.runId);
+    expect(queueFireMock.mock.calls[0][2]).toBe(firstBody.runId);
+    expect(queueFireMock.mock.calls[1][2]).toBe(firstBody.runId);
+    expect(admitPersonaFireMock).not.toHaveBeenCalled();
     expect(fireMock).not.toHaveBeenCalled();
   });
 
-  it('requires a stable delivery header and returns non-202 when durable admission fails', async () => {
+  it('requires a stable delivery header and waits through a transient journal failure', async () => {
     getMock.mockResolvedValue(execution({ personaId: 'persona_webhook' }));
     const missing = await call({ headers: { 'x-flujo-token': 'secret-token' } });
     expect(missing.status).toBe(428);
-    expect(admitPersonaFireMock).not.toHaveBeenCalled();
+    expect(queueFireMock).not.toHaveBeenCalled();
 
-    admitPersonaFireMock.mockRejectedValueOnce(new Error('disk unavailable'));
+    queueFireMock.mockRejectedValueOnce(Object.assign(new Error('disk unavailable'), { code: 'EBUSY' }));
     const failed = await call({
       headers: {
         'x-flujo-token': 'secret-token',
         'idempotency-key': 'provider-delivery-failed',
       },
     });
-    expect(failed.status).toBe(503);
+    expect(failed.status).toBe(202);
+    expect(queueFireMock).toHaveBeenCalledTimes(2);
   });
 
   it('responds 202 after admission without awaiting terminal continuation/history', async () => {
     getMock.mockResolvedValue(execution({ personaId: 'persona_webhook' }));
     const neverSettles = new Promise(() => undefined);
-    admitPersonaFireMock.mockImplementationOnce(async (
+    queueFireMock.mockImplementationOnce(async (
       _execution: unknown,
       _payload: unknown,
       runId: string,
@@ -230,7 +240,7 @@ describe('webhook route', () => {
     expect((await call({
       headers: { 'x-flujo-token': 'secret-token', 'idempotency-key': oversized },
     })).status).toBe(400);
-    expect(fireMock).not.toHaveBeenCalled();
+    expect(queueFireMock).not.toHaveBeenCalled();
 
     getMock.mockResolvedValue(execution());
     const legacyRequest = {
@@ -243,7 +253,7 @@ describe('webhook route', () => {
     const firstBody = await first.json();
     const secondBody = await second.json();
     expect(firstBody.runId).not.toBe(secondBody.runId);
-    expect(fireMock.mock.calls[0][1]).not.toHaveProperty('deliveryId');
-    expect(fireMock.mock.calls[0][1].context.receivedAt).toBeTruthy();
+    expect(queueFireMock.mock.calls[0][1]).not.toHaveProperty('deliveryId');
+    expect(queueFireMock.mock.calls[0][1].context.receivedAt).toBeTruthy();
   });
 });

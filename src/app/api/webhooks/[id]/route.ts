@@ -7,6 +7,7 @@ import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { ensureBackendInitialized } from '@/backend/init';
 import { isLocalRequest } from '@/backend/services/mcp/proxyForward';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 const log = createLogger('app/api/webhooks/[id]/route');
 
@@ -137,28 +138,13 @@ async function POST_handler(
         : {}),
     };
 
-    if (execution.personaId) {
-      try {
-        // 202 means the dispatcher envelope AND mailbox routing are durable.
-        // Terminal execution/history intentionally continue after the response.
-        const admitted = await scheduler.admitPersonaFire(execution, firePayload, runId);
-        void admitted.completion.catch((error) => {
-          log.error(`Persona webhook continuation failed for ${execution.id}:`, error);
-        });
-        if (admitted.record) {
-          return json({
-            accepted: false,
-            runId: admitted.runId,
-            status: admitted.record.status,
-            reason: admitted.record.error,
-          }, admitted.record.conditionRejected ? 200 : 503);
-        }
-        return json({ accepted: true, runId: admitted.runId }, 202);
-      } catch (error) {
-        log.warn(`Persona webhook admission failed for ${execution.id}:`, error);
-        return json({ error: 'Webhook work could not be durably admitted' }, 503);
-      }
-    }
+    const queued = await retryTransientFileOperation(
+      () => scheduler.queueFire(execution, firePayload, runId),
+      { label: 'webhook-start-journal' },
+    );
+    void queued.completion.catch((error) => {
+      log.error(`Webhook continuation failed for ${execution.id}:`, error);
+    });
 
     // Overlap policy (issue #121): with overlapStrategy 'error', a fire that
     // arrives while a previous run is still in flight is rejected. Surface that
@@ -174,12 +160,6 @@ async function POST_handler(
     // scheduler is locked by an exclusive execution — distinct from the 409 used
     // for the same-execution overlap 'error' case above.
     const exclusiveGate = scheduler.exclusiveGateFor(execution);
-    // Fire-and-forget: the record lands in run history; fire() never throws.
-    void scheduler.fire(
-      execution,
-      firePayload,
-      runId
-    );
     if (exclusiveGate === 'error') {
       return json({ error: 'The scheduler is locked by an exclusive execution', runId }, 423);
     }

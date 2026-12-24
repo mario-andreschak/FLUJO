@@ -12,6 +12,7 @@ import { normalizeTicketLabels } from '@/shared/types/ticket';
 import type { Ticket } from '@/shared/types/ticket';
 
 const store = new Map<string, unknown>();
+const itemStore = new Map<string, unknown>();
 const mockDeletionTombstones = new Set<string>();
 const mockLockTails = new Map<string, Promise<void>>();
 let mockBeforeSave: ((id: string, value: unknown) => Promise<void>) | undefined;
@@ -38,6 +39,8 @@ jest.mock('@/backend/services/enduringAgents/store', () => ({
 }));
 
 jest.mock('@/utils/storage/backend', () => ({
+  loadItem: jest.fn(async (key: string, fallback: unknown) => itemStore.get(key) ?? fallback),
+  saveItem: jest.fn(async (key: string, value: unknown) => { itemStore.set(key, value); }),
   assertSafeCollectionId: (id: string) => {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id)) {
       throw new Error(`Unsafe collection item id: ${JSON.stringify(id)}`);
@@ -87,6 +90,7 @@ const seed = (ticket: Partial<Ticket> & { id: string }) => {
 
 beforeEach(() => {
   store.clear();
+  itemStore.clear();
   conversationStates.clear();
   mockDeletionTombstones.clear();
   mockLockTails.clear();
@@ -115,6 +119,17 @@ describe('ticketService.createTicket', () => {
       expect(result.error).toMatch(/invalid/i);
     }
     expect(store.size).toBe(0);
+  });
+
+  it('keeps accepting tickets after the former 2,000-ticket ceiling', async () => {
+    for (let index = 0; index < 2_000; index += 1) {
+      seed({ id: `existing_${index}`, message: `ticket ${index}` });
+    }
+
+    const result = await ticketService.createTicket({ message: 'one more' });
+
+    expect(result).toMatchObject({ success: true, ticket: { message: 'one more' } });
+    expect(store.size).toBe(2_001);
   });
 
   it('rejects unsafe provenance ids rather than persisting them', async () => {
@@ -315,15 +330,21 @@ describe('ticketService.updateTicket / deleteTicket', () => {
     await expect(ticketService.updateTicket('ticket1', {})).resolves.toMatchObject({ success: false });
   });
 
-  it('deletes one ticket and reports bulk results', async () => {
+  it('moves deleted tickets to trash and restores each delete with its Undo id', async () => {
     seed({ id: 'one', message: '1' });
     seed({ id: 'two', message: '2' });
 
-    await expect(ticketService.deleteTicket('one')).resolves.toEqual({ success: true });
+    const one = await ticketService.deleteTicket('one');
+    expect(one).toMatchObject({ success: true, undoId: expect.any(String) });
     expect(store.has('one')).toBe(false);
+    await expect(ticketService.restoreTickets(one.undoId!)).resolves.toEqual({ restored: 1 });
+    expect(store.get('one')).toMatchObject({ id: 'one', message: '1' });
 
-    await expect(ticketService.deleteTickets(['two', 'missing'])).resolves.toEqual({ deleted: 1, errors: 1 });
+    const bulk = await ticketService.deleteTickets(['one', 'two', 'missing']);
+    expect(bulk).toMatchObject({ deleted: 2, errors: 1, undoId: expect.any(String) });
     expect(store.size).toBe(0);
+    await expect(ticketService.restoreTickets(bulk.undoId!)).resolves.toEqual({ restored: 2 });
+    expect([...store.keys()].sort()).toEqual(['one', 'two']);
   });
 });
 

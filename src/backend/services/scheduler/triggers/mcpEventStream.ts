@@ -14,11 +14,10 @@ import type { ArmedTrigger } from './types';
  * - The cursor is saved when events are accepted, and from heartbeats and the
  *   confirmation while nothing waits, so a reconnect or a restart resumes
  *   where FLUJO stopped.
- * - Events wait in a bounded queue while the automation is busy. When the
- *   event type can replay (its cursor is not null) and the queue is full,
- *   FLUJO closes the stream, forgets the waiting events and reconnects from
- *   the saved cursor once the queue is empty: nothing is lost and memory stays
- *   bounded. Without replay the oldest waiting events are dropped with a note.
+ * - Events move to the durable start line in order. When an event type can
+ *   replay and the short delivery buffer reaches its machine-scaled byte
+ *   budget, FLUJO reconnects from the saved cursor. Events without replay stay
+ *   held until their starts are written, without a count or age cutoff.
  * - No message for three heartbeats means the stream is dead: reconnect.
  *   Every reconnect waits a random moment first, as the spec asks.
  */
@@ -39,17 +38,13 @@ export interface McpEventStreamDeps {
   heartbeatMs?: number;
   batchDelayMs?: number;
   maxBatch?: number;
-  maxPending?: number;
   maxPendingBytes?: number;
-  maxWaitMs?: number;
 }
 
 const RETRY_DELAYS_MS = [1_000, 5_000, 15_000, 60_000, 300_000];
 const HEARTBEAT_MS = 30_000;
 const DEAD_AFTER_HEARTBEATS = 3;
 const RECONNECT_JITTER_MS = 1_000;
-
-type Received = McpEventOccurrence & { receivedAt: number };
 
 export function armMcpEventStream(deps: McpEventStreamDeps): ArmedTrigger {
   const now = deps.now ?? Date.now;
@@ -76,18 +71,14 @@ export function armMcpEventStream(deps: McpEventStreamDeps): ArmedTrigger {
     void deps.saveCursor(cursor).catch(report);
   };
 
-  const queue = createHeldEventQueue<Received>({
+  const queue = createHeldEventQueue<McpEventOccurrence>({
     deliver: async (batch) => {
       const outcome = await deps.deliver(batch);
       const cursor = batch.map(event => event.cursor).filter((value): value is string => Boolean(value)).at(-1);
       if (cursor && (outcome === 'accepted' || outcome === 'duplicate')) savedCursor = cursor;
       return outcome;
     },
-    receivedAt: event => event.receivedAt,
     size: event => JSON.stringify(event).length * 2,
-    onDropped: (count, reason) => deps.onError(reason === 'late'
-      ? `${count} event(s) could not be started in time and were dropped. This event type cannot be replayed.`
-      : `${count} event(s) were dropped because the automation could not keep up. This event type cannot be replayed.`),
     onIdle: () => {
       if (reconnectWhenIdle && !disposed) {
         reconnectWhenIdle = false;
@@ -95,12 +86,9 @@ export function armMcpEventStream(deps: McpEventStreamDeps): ArmedTrigger {
       }
     },
     replayable: () => replayable,
-    now: deps.now,
     batchDelayMs: deps.batchDelayMs,
     maxBatch: deps.maxBatch,
-    maxPending: deps.maxPending,
     maxPendingBytes: deps.maxPendingBytes,
-    maxWaitMs: deps.maxWaitMs,
   });
 
   const stopLiveness = () => {
@@ -151,7 +139,7 @@ export function armMcpEventStream(deps: McpEventStreamDeps): ArmedTrigger {
     onEvent(event) {
       if (disposed) return;
       lastMessageAt = now();
-      if (queue.push({ ...event, receivedAt: now() })) return;
+      if (queue.push(event)) return;
       // Full, and the server can send these again from the saved cursor.
       reconnectWhenIdle = true;
       queue.clearPending();

@@ -8,16 +8,18 @@
  * `items` defaults to `[]`, `total` to the item count, and a malformed ticket
  * record must render instead of throwing.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const listTickets = jest.fn();
 const deleteTicket = jest.fn();
+const restoreTickets = jest.fn();
 const updateTicket = jest.fn();
 
 jest.mock('@/frontend/services/ticket', () => ({
   ticketService: {
     listTickets: (...args: unknown[]) => listTickets(...args),
     deleteTicket: (...args: unknown[]) => deleteTicket(...args),
+    restoreTickets: (...args: unknown[]) => restoreTickets(...args),
     updateTicket: (...args: unknown[]) => updateTicket(...args),
   },
 }));
@@ -48,6 +50,8 @@ const ticket = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
+  deleteTicket.mockResolvedValue({ undoId: 'undo-1' });
+  restoreTickets.mockResolvedValue({ success: true, restored: 1 });
 });
 
 describe('TicketsSection', () => {
@@ -113,6 +117,17 @@ describe('TicketsSection', () => {
     render(<TicketsSection />);
 
     await waitFor(() => expect(screen.getByText('no labels here')).toBeInTheDocument());
+  });
+
+  it('moves a ticket to trash immediately and restores it with Undo', async () => {
+    listTickets.mockResolvedValue({ items: [ticket()], total: 1, hasMore: false });
+    render(<TicketsSection />);
+    await waitFor(() => expect(screen.getByText('Please review the deploy')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByLabelText('tickets.action.delete'));
+    await waitFor(() => expect(deleteTicket).toHaveBeenCalledWith('ticket-1'));
+    fireEvent.click(await screen.findByText('tickets.action.undo'));
+    await waitFor(() => expect(restoreTickets).toHaveBeenCalledWith('undo-1'));
   });
 
   it('shows a localized error and no stale list when loading fails', async () => {

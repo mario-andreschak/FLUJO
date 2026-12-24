@@ -218,30 +218,31 @@ describe('armClaudeChannel', () => {
     armed.dispose();
   });
 
-  it('drops a batch that waited too long, says so, and carries on', async () => {
+  it('keeps a batch for as long as delivery is busy', async () => {
     const deliver = jest.fn<Promise<'accepted' | 'busy'>, [McpInboundEvent[]]>().mockResolvedValue('busy');
-    const { deps, armed, emit } = setup({ deliver, maxWaitMs: 10_000, retryDelaysMs: [3_000] });
+    const { deps, armed, emit } = setup({ deliver, retryDelaysMs: [3_000] });
     emit(event(1));
     await jest.advanceTimersByTimeAsync(15_000);
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('were dropped'));
+    expect(deps.onError).not.toHaveBeenCalledWith(expect.stringContaining('dropped'));
     deliver.mockResolvedValue('accepted');
-    emit({ ...event(2), receivedAt: new Date(Date.now()).toISOString() });
-    await jest.advanceTimersByTimeAsync(1_000);
-    expect(deliver.mock.calls.at(-1)?.[0].map(inbound => inbound.deliveryId)).toEqual(['channel:2']);
+    await jest.advanceTimersByTimeAsync(3_000);
+    expect(deliver.mock.calls.at(-1)?.[0].map(inbound => inbound.deliveryId)).toEqual(['channel:1']);
     armed.dispose();
   });
 
-  it('holds a bounded number of messages and drops the oldest first', async () => {
+  it('keeps every waiting message when a former count limit is passed', async () => {
     const deliver = jest.fn<Promise<'accepted' | 'busy'>, [McpInboundEvent[]]>().mockResolvedValue('busy');
-    const { deps, armed, emit } = setup({ deliver, maxPending: 3, maxBatch: 1 });
+    const { deps, armed, emit } = setup({ deliver, maxBatch: 1 });
     emit(event(1));
     await jest.advanceTimersByTimeAsync(300);
-    for (let i = 2; i <= 6; i++) emit(event(i));
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('could not keep up'));
+    for (let i = 2; i <= 260; i++) emit(event(i));
+    expect(deps.onError).not.toHaveBeenCalledWith(expect.stringContaining('could not keep up'));
     deliver.mockResolvedValue('accepted');
     await jest.advanceTimersByTimeAsync(10_000);
     const sent = deliver.mock.calls.map(([batch]) => batch[0].deliveryId);
-    expect(sent.filter(id => id !== 'channel:1')).toEqual(['channel:4', 'channel:5', 'channel:6']);
+    expect(sent.filter(id => id !== 'channel:1')).toEqual(
+      Array.from({ length: 259 }, (_, index) => `channel:${index + 2}`),
+    );
     armed.dispose();
   });
 });
@@ -256,11 +257,11 @@ describe('deliverClaudeChannelEvents', () => {
     let state: PlannedExecutionState = {};
     const scheduler = {
       get: jest.fn(async () => current),
-      isPaused: jest.fn(async (): Promise<boolean> => false),
-      isRunning: jest.fn((): boolean => false),
-      exclusiveGateFor: jest.fn((): 'queue' | 'skip' | 'error' | null => null),
-      fire: jest.fn(async () => ({ status: 'completed' } as RunRecord)),
-      admitPersonaFire: jest.fn(async () => ({ runId: 'run-p', completion: Promise.resolve() })),
+      queueFire: jest.fn(async (_execution: PlannedExecution, _payload: unknown, runId = 'run') => ({
+        runId,
+        queuedAt: new Date(NOW).toISOString(),
+        completion: Promise.resolve({ status: 'completed' } as RunRecord),
+      })),
     } satisfies McpEventScheduler;
     const deps: McpEventDeliveryDeps = {
       scheduler,
@@ -274,8 +275,8 @@ describe('deliverClaudeChannelEvents', () => {
   it('starts one run for a batch, with the messages as untrusted data', async () => {
     const { scheduler, deps, getState } = setup();
     await expect(deliverClaudeChannelEvents(deps, 'exec-c', [event(1), event(2)])).resolves.toBe('accepted');
-    expect(scheduler.fire).toHaveBeenCalledTimes(1);
-    const payload = (scheduler.fire.mock.calls[0] as unknown[])[1] as { summary: string; context: { messages: unknown[]; channel: unknown } };
+    expect(scheduler.queueFire).toHaveBeenCalledTimes(1);
+    const payload = (scheduler.queueFire.mock.calls[0] as unknown[])[1] as { summary: string; context: { messages: unknown[]; channel: unknown } };
     expect(payload.summary).toBe('chat: 2 channel messages');
     expect(payload.context.channel).toEqual({ server: 'chat', delivery: 'no guarantee' });
     expect(payload.context.messages).toEqual([
@@ -290,16 +291,16 @@ describe('deliverClaudeChannelEvents', () => {
     await deliverClaudeChannelEvents(deps, 'exec-c', [event(1)]);
     await expect(deliverClaudeChannelEvents(deps, 'exec-c', [event(1)])).resolves.toBe('duplicate');
     await deliverClaudeChannelEvents(deps, 'exec-c', [event(1), event(2)]);
-    expect(scheduler.fire).toHaveBeenCalledTimes(2);
-    const second = (scheduler.fire.mock.calls[1] as unknown[])[1] as { context: { messages: Array<{ content: string }> } };
+    expect(scheduler.queueFire).toHaveBeenCalledTimes(2);
+    const second = (scheduler.queueFire.mock.calls[1] as unknown[])[1] as { context: { messages: Array<{ content: string }> } };
     expect(second.context.messages.map(message => message.content)).toEqual(['message 2']);
   });
 
-  it('holds the batch while busy and lets go when the automation changed', async () => {
+  it('writes the batch to the start line before accepting it', async () => {
     const busy = setup();
-    busy.scheduler.isRunning.mockReturnValue(true);
-    await expect(deliverClaudeChannelEvents(busy.deps, 'exec-c', [event(1)])).resolves.toBe('busy');
-    expect(busy.getState().seenIds).toBeUndefined();
+    await expect(deliverClaudeChannelEvents(busy.deps, 'exec-c', [event(1)])).resolves.toBe('accepted');
+    expect(busy.scheduler.queueFire).toHaveBeenCalledTimes(1);
+    expect(busy.getState().seenIds).toEqual(['channel:1']);
 
     const switched = setup(execution({ trigger: { ...trigger, source: 'events', eventName: 'x' } }));
     await expect(deliverClaudeChannelEvents(switched.deps, 'exec-c', [event(1)])).resolves.toBe('gone');

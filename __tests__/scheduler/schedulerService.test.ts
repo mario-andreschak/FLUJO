@@ -398,8 +398,8 @@ describe('SchedulerService', () => {
     expect(readRuns(execution!.id)).toHaveLength(2);
   });
 
-  it('skips an overlapping fire and records it', async () => {
-    const { execution } = await scheduler.create(scheduleInput());
+  it('skips an overlapping fire and records it when that rule was chosen', async () => {
+    const { execution } = await scheduler.create(scheduleInput({ overlapStrategy: 'skip' }));
 
     let release!: () => void;
     runFlowMock.mockImplementationOnce(
@@ -500,17 +500,20 @@ describe('SchedulerService', () => {
     expect(runFlowMock).not.toHaveBeenCalled();
   });
 
-  it('delete removes the execution, its run history and trigger state', async () => {
+  it('moves an execution to trash with its history and restores it', async () => {
     const { execution } = await scheduler.create(scheduleInput());
     await scheduler.runNow(execution!.id);
     expect(readRuns(execution!.id)).toHaveLength(1);
 
     const result = await scheduler.delete(execution!.id);
-    expect(result.success).toBe(true);
+    expect(result).toMatchObject({ success: true, undoId: expect.any(String) });
     expect(readFile()?.executions).toHaveLength(0);
-    expect(store.has(`planned-execution-runs/${execution!.id}`)).toBe(false);
-    expect(store.has(`planned-execution-state/${execution!.id}`)).toBe(false);
+    expect(readRuns(execution!.id)).toHaveLength(1);
     expect(scheduler.getStatus(execution!).armed).toBe(false);
+
+    await expect(scheduler.restoreDeleted(result.undoId!)).resolves.toMatchObject({ success: true });
+    expect((await scheduler.get(execution!.id))?.name).toBe(execution!.name);
+    expect(readRuns(execution!.id)).toHaveLength(1);
   });
 
   it('update rejects unknown ids and invalid patches', async () => {
@@ -576,7 +579,7 @@ describe('SchedulerService', () => {
     const events: unknown[] = [];
     const unsub = getFlowRunEventBus().subscribe((e) => events.push(e));
 
-    const { execution } = await scheduler.create(scheduleInput());
+    const { execution } = await scheduler.create(scheduleInput({ overlapStrategy: 'skip' }));
     await scheduler.fire(execution!, {
       kind: 'webhook',
       summary: 'Webhook',

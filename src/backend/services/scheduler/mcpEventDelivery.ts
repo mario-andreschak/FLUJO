@@ -18,20 +18,14 @@ import type { McpEventOccurrence } from '@/backend/services/mcp/serverEvents';
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_SEEN_IDS = 1000;
-const BUSY_RETRY_SECONDS = 5;
-const PAUSED_RETRY_SECONDS = 30;
 
 export interface McpEventScheduler {
   get(id: string): Promise<PlannedExecution | null | undefined>;
-  isPaused(): Promise<boolean>;
-  isRunning(id: string): boolean;
-  exclusiveGateFor(execution: PlannedExecution): 'queue' | 'skip' | 'error' | null;
-  fire(execution: PlannedExecution, payload: TriggerFirePayload, runId?: string): Promise<RunRecord>;
-  admitPersonaFire(
-    execution: PlannedExecution,
-    payload: TriggerFirePayload,
-    runId?: string,
-  ): Promise<{ runId: string; record?: RunRecord; completion: Promise<unknown> }>;
+  queueFire(execution: PlannedExecution, payload: TriggerFirePayload, runId?: string): Promise<{
+    runId: string;
+    queuedAt: string;
+    completion: Promise<RunRecord>;
+  }>;
 }
 
 export interface McpEventDeliveryDeps {
@@ -72,9 +66,6 @@ export interface McpEventItem<T = unknown> {
   cursor?: string;
   payload: T;
 }
-
-const busy = (error: string, retryAfterSeconds: number): McpEventDeliveryResult =>
-  ({ status: 503, body: { error }, retryAfterSeconds });
 
 export const GONE: McpEventDeliveryResult = { status: 410, body: { error: 'This subscription is no longer in use' } };
 
@@ -118,11 +109,7 @@ export function withEventCursor(
   return { ...state, eventCursor: cursor, eventCursorFor: mcpEventFingerprint(trigger) };
 }
 
-/**
- * Accepts one signed event. The sender keeps a durable log and retries, so this
- * says 503 instead of queueing in memory: anything FLUJO could not start stays
- * safely with the sender. 410 refuses this delivery for good.
- */
+/** Accepts one signed event after its start is durable. */
 export async function receiveMcpEvent(
   deps: McpEventDeliveryDeps,
   input: McpEventDeliveryInput,
@@ -213,9 +200,8 @@ async function receiveControlEnvelope(
 }
 
 /**
- * Starts work for events that passed their source's checks: a steered message
- * in a running conversation, a durable Persona admission, or a new run. Seen
- * keys are remembered only after that worked, so nothing is lost on the way.
+ * Starts work for events that passed their source's checks. Seen keys are
+ * remembered only after steering or the durable start write succeeds.
  */
 export async function admitMcpEvents<T>(
   deps: McpEventDeliveryDeps,
@@ -235,9 +221,6 @@ export async function admitMcpEvents<T>(
     if (cursor) await deps.updateState(execution.id, current => withEventCursor(current, trigger, cursor));
     return { status: 200, body: { accepted: true, duplicate: true } };
   }
-
-  if (await scheduler.isPaused()) return busy('Planned executions are paused', PAUSED_RETRY_SECONDS);
-  if (scheduler.exclusiveGateFor(execution)) return busy('Another automation holds the scheduler', BUSY_RETRY_SECONDS);
 
   const keys = fresh.map(item => item.key);
   const digest = createHash('sha256')
@@ -269,8 +252,7 @@ export async function admitMcpEvents<T>(
       await remember();
       return { status: 200, body: { accepted: true, steered: true, conversationId: trigger.steerConversationId } };
     }
-    if (outcome.kind === 'busy') return busy(outcome.reason, BUSY_RETRY_SECONDS);
-    // Not running: start a run as usual.
+    // A busy or ended conversation falls back to the durable start line.
   }
 
   const payload: TriggerFirePayload = {
@@ -280,32 +262,18 @@ export async function admitMcpEvents<T>(
     ...(execution.personaId ? { deliveryId: `mcp-event-${digest}` } : {}),
   };
 
-  if (execution.personaId) {
-    try {
-      const admitted = await scheduler.admitPersonaFire(execution, payload, `delivery-${digest.slice(0, 48)}`);
-      void admitted.completion.catch(error => deps.onBackgroundError?.('Persona event continuation failed', error));
-      if (admitted.record && !admitted.record.conditionRejected) return busy('The Persona could not take this event yet', BUSY_RETRY_SECONDS);
-      await remember();
-      return { status: admitted.record ? 200 : 202, body: { accepted: !admitted.record, runId: admitted.runId } };
-    } catch {
-      return busy('The event could not be durably admitted', BUSY_RETRY_SECONDS);
-    }
-  }
-
-  if (scheduler.isRunning(execution.id) && execution.overlapStrategy !== 'parallel') {
-    return busy('A previous run is still in progress', BUSY_RETRY_SECONDS);
-  }
-  const runId = uuidv4();
-  void scheduler.fire(execution, payload, runId).catch(error => deps.onBackgroundError?.('Event run failed', error));
+  const runId = execution.personaId
+    ? `delivery-${digest.slice(0, 48)}`
+    : uuidv4();
+  const queued = await scheduler.queueFire(execution, payload, runId);
+  void queued.completion.catch(error => deps.onBackgroundError?.('Event run failed', error));
   await remember();
-  return { status: 202, body: { accepted: true, runId } };
+  return { status: 202, body: { accepted: true, runId: queued.runId } };
 }
 
 /**
  * Claude channel messages for one automation (#1401). Same checks, dedup,
- * steering and run start as webhook events; a burst arrives as one batch and
- * becomes one run. There is no sender to retry, so the caller holds a busy
- * batch briefly (see triggers/claudeChannel.ts).
+ * steering and durable start as webhook events; a burst becomes one run.
  */
 export async function deliverClaudeChannelEvents(
   deps: McpEventDeliveryDeps,
@@ -344,8 +312,7 @@ function eventContext(event: McpEventOccurrence) {
  * Events from a push stream or a poll for one automation (#1401). Same checks,
  * dedup (by `eventId`), steering and run start as webhook events. A batch
  * becomes one run: `data.event` for a single event, `data.events` for several.
- * The caller holds a busy batch and tries again (see triggers/mcpEventStream.ts
- * and triggers/mcpEventPoll.ts).
+ * The source cursor advances only after the durable start write succeeds.
  */
 export async function deliverMcpEventOccurrences(
   deps: McpEventDeliveryDeps,
