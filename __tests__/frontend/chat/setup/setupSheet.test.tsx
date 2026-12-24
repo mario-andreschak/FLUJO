@@ -31,6 +31,7 @@ async function openSetup(setup: Partial<ChatSetup> = {}, services: Partial<Setup
   server.addChat({ id: 'trip', title: 'Trip', setup: { ...claude, ...setup } });
   const part = await showPart(<OpenChat />, { server, services });
   const sheet = within(await screen.findByRole('dialog', { name: 'Setup of this chat' }));
+  await sheet.findByRole('button', { name: /^Who answers/ });
   return { ...part, sheet, saved: () => server.openChat('trip', {}).setup };
 }
 
