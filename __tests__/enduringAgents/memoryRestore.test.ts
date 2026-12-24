@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 import { POST as restoreRoute } from '@/app/v1/personas/[personaId]/memories/[memoryId]/restore/route';
 import { GET as readSettings, PATCH as changeSettings } from '@/app/v1/personas/memory-settings/route';
 import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents';
-import { forgetMemory, getPersonaMemory, storeMemoryCandidate } from '@/backend/services/enduringAgents/memoryKernel';
+import { correctMemory, forgetMemory, getPersonaMemory, storeMemoryCandidate } from '@/backend/services/enduringAgents/memoryKernel';
 import { sweepMemoryCandidates } from '@/backend/services/enduringAgents/memoryLifecycle';
 import type { CreateMemoryItemInput } from '@/shared/types/enduringAgent';
 import { runWithWorkspace } from '@/utils/workspace';
@@ -26,7 +26,7 @@ function withPersona(task: (personaId: string) => Promise<void>): Promise<void> 
 function note(personaId: string, trust: CreateMemoryItemInput['trust']): CreateMemoryItemInput {
   return {
     personaId, trust, kind: 'semantic', scope: 'persona', content: 'The office opens at eight.',
-    confidence: 0.8, importance: 0.7, sourceRefs: [{ kind: 'conversation', id: 'one', observedAt: Date.now() }],
+    confidence: 0.8, importance: 0.7, sourceRefs: [{ kind: trust === 'explicit_user' ? 'user_statement' : 'conversation', id: 'one', observedAt: Date.now() }],
   };
 }
 
@@ -71,6 +71,20 @@ describe('bringing back a forgotten note', () => {
     const back = await bringBack(personaId, waiting.id, { toReview: true });
     expect(back.status).toBe('candidate');
     expect(back.expiresAt).toBeGreaterThanOrEqual(waiting.expiresAt!);
+  }));
+
+  it('keeps both notes when one that was replaced comes back', () => withPersona(async (personaId) => {
+    const first = await storeMemoryCandidate({ ...note(personaId, 'explicit_user'), status: 'active' });
+    const second = await correctMemory(personaId, first.id, {
+      content: 'The office opens at nine.', expectedUpdatedAt: first.updatedAt,
+      sourceRefs: [{ kind: 'user_statement', id: 'said', observedAt: Date.now() }],
+    });
+    expect((await getPersonaMemory(personaId, first.id)).status).toBe('superseded');
+
+    expect((await bringBack(personaId, first.id)).status).toBe('active');
+    const replacement = await getPersonaMemory(personaId, second.id);
+    expect(replacement.status).toBe('active');
+    expect(replacement.supersedes).toBeUndefined();
   }));
 
   it('never turns text from outside into something the agent knows', () => withPersona(async (personaId) => {

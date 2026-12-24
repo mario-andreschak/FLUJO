@@ -65,6 +65,7 @@ import {
   getRoleVersion,
   listMemoryItems,
   saveMemoryItem,
+  saveMemoryItems,
 } from './store';
 
 const log = createLogger('backend/services/enduringAgents/memoryKernel');
@@ -943,8 +944,9 @@ export async function forgetMemory(
 }
 
 /**
- * Brings a forgotten note back. A person who does that has looked at it, so it is remembered from now on;
- * with `toReview`, and for text from outside, it goes back to the notes that wait for a look.
+ * Brings back a note that was forgotten or replaced by another one. A person who does that has looked at it,
+ * so it is remembered from now on; with `toReview`, and for text from outside, it goes back to the notes that
+ * wait for a look.
  */
 export async function restoreMemory(
   personaId: string,
@@ -956,10 +958,21 @@ export async function restoreMemory(
   }
   return withPersonaDomainMutation(personaId, options, async () => {
     const item = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
-    if (item.status !== 'forgotten') return item;
+    if (item.status !== 'forgotten' && item.status !== 'superseded') return item;
     const { lifecycleReason: _reason, ...kept } = item;
     const now = Date.now();
     const updatedAt = Math.max(now, item.updatedAt + 1);
+    if (item.status === 'superseded') {
+      const replacing = (await listMemoryItems(personaId)).filter(({ supersedes }) => supersedes?.includes(item.id));
+      await saveMemoryItems(personaId, replacing.map(({ supersedes = [], ...note }) => {
+        const others = supersedes.filter((id) => id !== item.id);
+        return {
+          ...note,
+          ...(others.length > 0 ? { supersedes: others } : {}),
+          updatedAt: Math.max(now, note.updatedAt + 1),
+        };
+      }));
+    }
     return saveMemoryItem(options.toReview || item.trust === 'external_untrusted'
       ? { ...kept, status: 'candidate', expiresAt: reviewDeadline(now, await getMemorySettings()), updatedAt }
       : { ...kept, status: 'active', reviewedAt: now, updatedAt });

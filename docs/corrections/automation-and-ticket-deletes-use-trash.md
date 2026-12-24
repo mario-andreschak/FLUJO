@@ -6,8 +6,10 @@ Enforced by:
 - `__tests__/trash/trashService.test.ts`
 - `__tests__/scheduler/startLine.test.ts`
 - `__tests__/backend/services/tickets.test.ts`
-- `__tests__/enduringAgents/personaTrash.test.ts`
-- `__tests__/enduringAgents/workItemControls.test.ts`
 - `__tests__/frontend/components/TrashActions.test.tsx`
 - `__tests__/frontend/components/PlannedExecutionsRecovery.test.tsx`
 - `__tests__/frontend/components/TicketsSection.test.tsx`
+
+Verified by:
+- `__tests__/enduringAgents/personaTrash.test.ts`
+- `__tests__/enduringAgents/workItemControls.test.ts`

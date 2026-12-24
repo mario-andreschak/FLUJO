@@ -38,6 +38,7 @@ import type {
   UpdatePersonaInput,
   UpdatePersonaWorkItemInput,
 } from '@/shared/types/enduringAgent';
+import type { TrashEntry } from '@/shared/types/trash';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 
 const BASE = '/v1/personas';
@@ -285,6 +286,11 @@ class PersonasService {
     return jsonRequest(personaPath(personaId), 'PATCH', input);
   }
 
+  /** Undo with the trash entry it returns. */
+  delete(personaId: string): Promise<TrashEntry> {
+    return jsonRequest(personaPath(personaId), 'DELETE');
+  }
+
   getComposition(personaId: string): Promise<PersonaComposition> {
     return parse(fetch(withWorkspaceUrl(personaPath(personaId, '/composition'))));
   }
@@ -408,6 +414,24 @@ class PersonasService {
     ), 'DELETE');
   }
 
+  /** With `toReview` it waits for a look again, instead of being remembered from now on. */
+  restoreMemory(personaId: string, memoryId: string, toReview = false): Promise<MemoryItem> {
+    return jsonRequest(personaPath(
+      personaId,
+      `/memories/${encodeURIComponent(memoryId)}/restore`,
+    ), 'POST', { toReview });
+  }
+
+  /** Counts for every agent with memory in this workspace. */
+  confirmsByItself(): Promise<boolean> {
+    return parse<{ autoPromoteEnabled: boolean }>(fetch(withWorkspaceUrl(`${BASE}/memory-settings`)))
+      .then(({ autoPromoteEnabled }) => autoPromoteEnabled);
+  }
+
+  setConfirmsByItself(autoPromoteEnabled: boolean): Promise<unknown> {
+    return jsonRequest(`${BASE}/memory-settings`, 'PATCH', { autoPromoteEnabled });
+  }
+
   resolveMemoryConflict(
     personaId: string,
     memoryId: string,
@@ -479,7 +503,7 @@ class PersonasService {
     ), 'PATCH', input);
   }
 
-  deleteWorkItem(personaId: string, workItemId: string): Promise<void> {
+  deleteWorkItem(personaId: string, workItemId: string): Promise<TrashEntry> {
     return jsonRequest(personaPath(
       personaId,
       `/work-items/${encodeURIComponent(workItemId)}`,
