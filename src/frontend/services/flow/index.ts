@@ -244,36 +244,31 @@ class FlowService {
    */
   async getFlow(flowId: string): Promise<Flow | null> {
     log.debug('getFlow: Entering method', { flowId });
-    try {
-      // Try to use cache first
-      if (this.flowsCache) {
-        const cachedFlow = this.flowsCache.find(flow => flow.id === flowId);
-        if (cachedFlow) {
-          log.debug('getFlow: Using cached flow', { flowId });
-          return cachedFlow;
-        }
+    // Try to use cache first
+    if (this.flowsCache) {
+      const cachedFlow = this.flowsCache.find(flow => flow.id === flowId);
+      if (cachedFlow) {
+        log.debug('getFlow: Using cached flow', { flowId });
+        return cachedFlow;
       }
-
-      // Call the API to get the flow
-      const response = await fetch(`/api/flow/${encodeURIComponent(flowId)}`);
-
-      if (!response.ok) {
-        if (response.status === 404) {
-          log.debug(`getFlow: Flow ${flowId} not found`);
-          return null;
-        }
-
-        const errorData = await response.json();
-        throw new Error(errorData.error || `Failed to get flow: ${flowId}`);
-      }
-
-      const flow = (await response.json()) as Flow;
-      log.debug('getFlow: Retrieved flow from API', { flowId });
-      return flow;
-    } catch (error) {
-      log.warn(`getFlow: Failed to get flow ${flowId}:`, error);
-      return null;
     }
+
+    // Call the API to get the flow
+    const response = await fetch(`/api/flow/${encodeURIComponent(flowId)}`);
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        log.debug(`getFlow: Flow ${flowId} not found`);
+        return null;
+      }
+
+      const errorData = await response.json().catch(() => null);
+      throw new Error(errorData?.error || `Failed to get flow: ${flowId}`);
+    }
+
+    const flow = (await response.json()) as Flow;
+    log.debug('getFlow: Retrieved flow from API', { flowId });
+    return flow;
   }
 
   /**
