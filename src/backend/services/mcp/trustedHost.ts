@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mcpAppRuntimeBrokerEnabled } from '@/shared/utils/mcpClientFeatures';
 import { DEFAULT_INHERITED_ENV_VARS } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { DEFAULT_INHERITED_ENV_VARS as BETA_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
+import { DEFAULT_INHERITED_ENV_VARS as V2_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { TrustedHostMcpError, trustedHostEnvironment, trustedHostMcpApprovalAsync, trustedHostMcpPolicySchema, sameTrustedHostConsent, verifyTrustedHostMcp, trustedHostPackageRunnerContext, type TrustedHostApproval } from '../security/trustedHostMcp';
@@ -98,7 +98,7 @@ export async function resolveTrustedHostLaunch(config: MCPStdioConfig, approval?
   const environment = new Map<string, string>();
   const names = new Set<string>();
   // Override the defaults of BOTH SDK generations, including inherited loaders.
-  for (const name of [...DEFAULT_INHERITED_ENV_VARS, ...BETA_INHERITED_ENV_VARS,
+  for (const name of [...DEFAULT_INHERITED_ENV_VARS, ...V2_INHERITED_ENV_VARS,
     'NODE_OPTIONS', 'NODE_PATH', 'PYTHONPATH', 'PYTHONHOME', 'LD_PRELOAD', 'LD_LIBRARY_PATH', 'DYLD_INSERT_LIBRARIES', 'DYLD_LIBRARY_PATH']) environment.set(name, '');
   for (const [name, value] of trustedHostEnvironment(config)) {
     const key = name.toUpperCase();

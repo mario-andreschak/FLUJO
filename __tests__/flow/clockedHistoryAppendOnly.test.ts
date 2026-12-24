@@ -16,6 +16,10 @@ import type { Model } from '@/shared/types/model';
 import { StorageKey } from '@/shared/types/storage';
 
 let mockModels: Model[] = [];
+// Naming the chat asks the model once more, in the background (chatNames.test.ts); here only the turns count.
+jest.mock('@/backend/execution/flow/chatName', () => ({
+  ...jest.requireActual('@/backend/execution/flow/chatName'), nameChatByItsAi: () => undefined,
+}));
 jest.mock('@/backend/services/mcp', () => {
   const known: Record<string, unknown> = {
     callTool: async () => ({ success: true, data: { content: [{ type: 'text', text: 'still running' }] } }),

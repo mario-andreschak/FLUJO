@@ -38,12 +38,9 @@ jest.mock('@/backend/services/mcp/connection', () => ({
 }));
 
 // These tests fake the classic SDK client factories, so they pin the classic handshake.
-jest.mock('@/backend/services/mcp/betaClient', () => ({
+jest.mock('@/backend/services/mcp/negotiatingClient', () => ({
+  ...jest.requireActual('@/backend/services/mcp/negotiatingClient'),
   usesNegotiatingClient: jest.fn(() => false),
-  createNewBetaClient: jest.fn(),
-  createBetaTransport: jest.fn(),
-  isBetaClient: jest.fn(() => false),
-  negotiatedProtocolVersion: jest.fn(() => undefined),
 }));
 
 // This second connection preference also reads workspace Settings. Keep real

@@ -11,7 +11,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
 import { loadServerConfigs, replaceServerConfigs } from '@/backend/services/mcp/config';
 import { createNewClient, createTransport } from '@/backend/services/mcp/connection';
-import { createBetaTransport, createNewBetaClient } from '@/backend/services/mcp/betaClient';
+import { createNegotiatingTransport, createNegotiatingClient } from '@/backend/services/mcp/negotiatingClient';
 import { GET as callbackGET } from '@/app/api/oauth/callback/route';
 import { POST as initiatePOST } from '@/app/api/oauth/initiate/route';
 import { POST as resetPOST } from '@/app/api/oauth/reset/route';
@@ -88,8 +88,8 @@ export function streamableServer(name: string, serverUrl: string, extra: Partial
 /** Connect the way MCPService does, with FLUJO's own client and transport factories. */
 export async function connectWithFlujo(name: string, generation: ClientGeneration, opened: Client[]): Promise<Client> {
   const config = await storedConfig(name);
-  const client = generation === 'v2' ? createNewBetaClient(config) : createNewClient(config);
-  const transport = generation === 'v2' ? await createBetaTransport(config) : await createTransport(config);
+  const client = generation === 'v2' ? createNegotiatingClient(config) : createNewClient(config);
+  const transport = generation === 'v2' ? await createNegotiatingTransport(config) : await createTransport(config);
   opened.push(client);
   await client.connect(transport as never);
   return client;

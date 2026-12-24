@@ -461,7 +461,7 @@ async function freshestConfig(connectTimeConfig: MCPServerConfig): Promise<MCPSe
 
 /**
  * The `roots/list` handler body, shared by the v1 registration below and the
- * v2-beta client (betaClient.ts): roots are resolved fresh on each request —
+ * v2 client (negotiatingClient.ts): roots are resolved fresh on each request —
  * config re-read from storage, node overlay and global-variable values read
  * live — so they always reflect the current state without ever needing a
  * reconnect.
