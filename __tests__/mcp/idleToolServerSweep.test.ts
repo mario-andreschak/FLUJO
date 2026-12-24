@@ -50,8 +50,16 @@ import {
 import { acquireLease, holdServers, sweepIdleServers, withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 import { NOT_RUNNING_MESSAGE } from '@/backend/services/mcp/serverStatus';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StorageKey } from '@/shared/types/storage/storage';
+import { loadItem } from '@/utils/storage/backend';
+import { tellStoredChange } from '@/utils/storage/storedChanges';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
+
+const setIdleMinutes = (workspace: string, minutes: number) => {
+  idleMinutesByWorkspace.set(workspace, minutes);
+  runWithWorkspace(workspace, () => tellStoredChange(StorageKey.SPEECH_SETTINGS, undefined, { mcp: { idleCloseMinutes: minutes } }));
+};
 
 const FIXTURES = path.join(__dirname, 'fixtures');
 const OTHER_WORKSPACE = 'idle-sweep-other';
@@ -118,6 +126,7 @@ describe('closing tool servers nobody uses', () => {
 
     age('tools', 11);
     expect(await sweepIdleToolServers()).toEqual([{ workspace: DEFAULT_WORKSPACE, server: 'tools', reason: 'idle' }]);
+    expect(jest.mocked(loadItem).mock.calls.filter(([key]) => key === StorageKey.SPEECH_SETTINGS)).toHaveLength(1);
     await waitUntil(() => !alive(first));
     expect(service.getClient('tools')).toBeUndefined();
     // Closed on purpose is no failure: the page shows it waiting for its next use.
@@ -210,8 +219,8 @@ describe('closing tool servers nobody uses', () => {
   }, 30_000);
 
   it('sweeps every workspace with its own idle time; "never" keeps that workspace running', async () => {
-    idleMinutesByWorkspace.set(DEFAULT_WORKSPACE, 5);
-    idleMinutesByWorkspace.set(OTHER_WORKSPACE, 0);
+    setIdleMinutes(DEFAULT_WORKSPACE, 5);
+    setIdleMinutes(OTHER_WORKSPACE, 0);
     expect(await call('tools')).toMatchObject({ success: true });
     expect(await call('other', OTHER_WORKSPACE)).toMatchObject({ success: true });
     age('tools', 6);

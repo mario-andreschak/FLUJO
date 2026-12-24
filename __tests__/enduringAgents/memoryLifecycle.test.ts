@@ -324,7 +324,7 @@ describe('memory candidate lifecycle', () => {
       });
     });
 
-    it('opens no note and stores nothing while no note changed or is due', async () => {
+    it('reads and stores nothing while no note changed or is due', async () => {
       await inFreshWorkspace(async (personaId) => {
         const candidate = await storeMemoryCandidate(userCandidate(personaId));
         await sweepMemoryCandidates();
@@ -333,6 +333,9 @@ describe('memory candidate lifecycle', () => {
         const open = jest.spyOn(fs, 'open');
         try {
           await sweepMemoryCandidates();
+          expect(read).not.toHaveBeenCalled();
+          expect(open).not.toHaveBeenCalled();
+          await sweepMemoryCandidates(Date.now() + 2 * 60 * 60 * 1000);
           expect(read.mock.calls.map(([file]) => String(file)).filter(file => file.includes(personaId))).toEqual([]);
           expect(open).not.toHaveBeenCalled();
         } finally {
@@ -466,9 +469,10 @@ describe('memory candidate lifecycle', () => {
     it('looks at everything again when its stored progress is damaged', async () => {
       await inFreshWorkspace(async (personaId) => {
         const candidate = await storeMemoryCandidate(userCandidate(personaId));
+        let now = Date.now();
         for (const damaged of ['{', 'null', '{"version":1,"personas":{"x":null}}', `{"version":1,"personas":{"${personaId}":null}}`]) {
           await fs.writeFile(path.join(getWorkspaceDbDir(), 'persona-memory-upkeep.json'), damaged);
-          await expect(sweepMemoryCandidates()).resolves.toMatchObject({ expired: 0 });
+          await expect(sweepMemoryCandidates(now += 2 * 60 * 60 * 1000)).resolves.toMatchObject({ expired: 0 });
         }
         expect((await sweepMemoryCandidates(candidate.expiresAt!)).expired).toBe(1);
       });
