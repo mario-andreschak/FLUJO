@@ -15,6 +15,7 @@ import type {
   PersonaLeaseFence,
   RoutePersonaMailboxResult,
 } from '@/backend/services/enduringAgents/activityRuntime';
+import { currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import { getFlowDispatchRetentionPolicy } from '@/backend/services/enduringAgents/compactRuntime';
 import {
@@ -1383,6 +1384,35 @@ describe('Persona Flow dispatcher', () => {
     expect(seen).toEqual([linked, 'this machine']);
     expect(fromLinked.dispatch.linkedMachine).toBe(linked);
     expect(fromPerson.dispatch.linkedMachine).toBeUndefined();
+  });
+
+  it('runs each dispatch for the person who set up the automation that submitted it (#1970)', async () => {
+    const anna = 'u_anna000000000000000';
+    const harness = makeHarness(workspace('automation-starter'));
+    const seen: Array<string | undefined> = [];
+    const firstGate = deferred<void>();
+    (harness.dependencies.runFlow as jest.Mock)
+      .mockImplementationOnce(async (input: FlowRunInput) => {
+        seen.push(currentAutomationStarter());
+        await firstGate.promise;
+        return successfulResult(input, 'first');
+      })
+      .mockImplementationOnce(async (input: FlowRunInput) => {
+        seen.push(currentAutomationStarter());
+        return successfulResult(input, 'second');
+      });
+
+    const fromAutomation = await runForAutomationStarter(anna, () => harness.dispatcher.submit(dispatchInput('persona_test', 'automation-first')));
+    await waitUntil(() => (harness.dependencies.runFlow as jest.Mock).mock.calls.length === 1);
+    const fromNobody = await harness.dispatcher.submit(dispatchInput('persona_test', 'nobody-second'));
+    firstGate.resolve();
+    await Promise.all([
+      harness.dispatcher.wait(fromAutomation.dispatch.id, { timeoutMs: 10_000 }),
+      harness.dispatcher.wait(fromNobody.dispatch.id, { timeoutMs: 10_000 }),
+    ]);
+    expect(seen).toEqual([anna, undefined]);
+    expect(fromAutomation.dispatch.startedBy).toBe(anna);
+    expect(fromNobody.dispatch.startedBy).toBeUndefined();
   });
 
   it('keeps terminal evidence queryable without reconciling settled history again', async () => {

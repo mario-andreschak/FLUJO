@@ -322,7 +322,7 @@ export interface RecoveryTransitionEvent extends ExecutionEventBase {
   recovery: RecoveryRecord;
 }
 /**
- * The run hit a bounded, replayable provider limit and is WAITING before it
+ * The provider is temporarily unavailable and the run is waiting before it
  * retries the same call (issue #400). It is not a terminal event: the run stays
  * alive and cancellable, and a later `run:done`/`error` (or simply further
  * progress) supersedes it.
@@ -334,11 +334,11 @@ export interface RecoveryRetryEvent extends ExecutionEventBase {
   type: 'recovery:retry';
   /** 1-based number of the attempt that will run once the wait elapses. */
   attempt: number;
-  /** Absolute deadline (ms since epoch, server clock) of the wait. */
+  /** When the uninterrupted provider wait began, in server epoch milliseconds. */
+  waitingSince: number;
+  /** Absolute time of the next try, in server epoch milliseconds. */
   retryAt: number;
   failure: RecoveryFailureDetails;
-  /** Total attempts this run may make, so the UI can show "2 of 4". */
-  maxAttempts?: number;
   /** Node that owns the waiting model call, when known. */
   node?: NodeRef;
 }

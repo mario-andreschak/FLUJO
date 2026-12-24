@@ -107,6 +107,8 @@ export interface ExecutionStreamSession {
   readonly closed: boolean;
   readonly signal: AbortSignal;
   send(event: ExecutionEvent, id: string | number): boolean;
+  /** A named frame without an id, for a stream whose reader keeps its own place. */
+  sendNamed(name: string, data: unknown): boolean;
   reset(reason: ExecutionStreamControl['reason']): void;
   close(): void;
   onCleanup(callback: () => void): void;
@@ -168,6 +170,10 @@ export function createExecutionStream(
       if (!payload) { reset('event-too-large'); return false; }
       const prefix = `id: ${id}\ndata: `;
       return enqueue(prefix + payload.json + '\n\n', Buffer.byteLength(prefix) + payload.utf8Bytes + 2);
+    },
+    sendNamed(name, data) {
+      const frame = `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+      return enqueue(frame, Buffer.byteLength(frame));
     },
     reset, close: () => cleanup(),
     onCleanup(callback) { if (closed) callback(); else callbacks.add(callback); },
