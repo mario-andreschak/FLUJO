@@ -16,7 +16,6 @@
 import type { FlowExecutionAuthority, SharedState } from '@/backend/execution/flow/types';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import type { ArchiveModelDispatchInput } from '@/backend/execution/flow/modelTurnArchive';
-import { withArchiveWriteMemory, recheckArchiveWriteMemory } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
   FlowExecutor: { conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates() },
@@ -88,20 +87,11 @@ const archiveModelDispatchMock = jest.fn(async (input: ArchiveModelDispatchInput
   canonicalMessageCount: Array.isArray(input.canonicalMessages) ? input.canonicalMessages.length : 0,
   wireMessageCount: Array.isArray(input.genericWire) ? input.genericWire.length : 0,
   mediaCount: 0,
-  archiveVersion: 1,
+  archiveVersion: 3,
 }));
 const updateModelDispatchOutcomeMock = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock('@/backend/execution/flow/modelTurnArchive', () => ({
-  archiveModelDispatch: (input: ArchiveModelDispatchInput, prepare?: () => ArchiveModelDispatchInput) => {
-    const payload = { canonicalMessages: input.canonicalMessages, genericWire: input.genericWire,
-      sdkRequest: input.sdkRequest, modelInput: input.modelInput };
-    // Production evaluates this deferred snapshot factory inside admission.
-    // Dropping it recorded a live history array that later steering mutated.
-    return withArchiveWriteMemory(payload, async () => {
-      recheckArchiveWriteMemory(payload);
-      return archiveModelDispatchMock(prepare ? prepare() : input);
-    }, input.schemaProjectionPolicy ?? 'legacy-unbounded');
-  },
+  archiveModelDispatch: (input: ArchiveModelDispatchInput) => archiveModelDispatchMock(input),
   updateModelDispatchOutcome: (...args: unknown[]) => updateModelDispatchOutcomeMock(...args),
 }));
 
@@ -277,11 +267,8 @@ describe('mid-flight completion cancellation', () => {
 
     expect(result.success).toBe(true);
     expect(archiveModelDispatchMock).toHaveBeenCalledTimes(2);
-    const first = archiveModelDispatchMock.mock.calls[0][0] as {
-      canonicalMessages: Array<{ id: string }>;
-      genericWire: Array<{ role: string; content: unknown }>;
-    };
-    const second = archiveModelDispatchMock.mock.calls[1][0] as typeof first;
+    const first = archiveModelDispatchMock.mock.calls[0][0];
+    const second = archiveModelDispatchMock.mock.calls[1][0];
     expect(first.canonicalMessages.map(message => message.id)).toEqual(['u1']);
     expect(second.canonicalMessages.map(message => message.id)).toEqual([
       'u1',

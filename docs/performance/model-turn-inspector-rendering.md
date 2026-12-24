@@ -33,6 +33,6 @@ messages, failing the new display bounds for the expected reason.
 
 This profile uses the actual browser fetch/JSON parse and inspector, but a disposable
 harness mounts it instead of the complete Chat page. The offline server is a fixture,
-not the authenticated backend route. Server response proof remains separate. Maximum
-64 MiB browser parse transients, large media hydration, native/backend caller-owned
+not the authenticated backend route. Server response proof remains separate. Browser
+parse transients of very large requests, large media hydration, native/backend caller-owned
 objects, whole-Chat effects, provider workloads and endurance remain unqualified.

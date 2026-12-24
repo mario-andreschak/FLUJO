@@ -10,7 +10,8 @@ another response. Previously visited dispatches reload from persisted archives.
 Outcome invalidation, cancellation and conversation reset retain their existing
 behavior. Canonical history, dispatch markers and active execution state are unchanged.
 
-The cache count bound is one; the server's decoded snapshot bound remains 64 MiB.
+The cache count bound is one. The server streams a snapshot of any size
+([format](model-turn-archive.md)).
 This does not declare a total browser heap bound: UTF-16 strings, parsed structures,
 Response.text/JSON.parse and inspector render allocations remain separate. React may
 briefly retain the preceding selected state across a render transition. Native/backend
