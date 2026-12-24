@@ -1,5 +1,4 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { listOpenMatters } from '@/backend/services/pendingInputs/openMatters';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -22,7 +21,6 @@ async function GET_handler(request: Request): Promise<Response> {
   try {
     return Response.json(await listOpenMatters(), { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Could not list what waits for a person', error);
     return Response.json({ error: 'Internal server error' }, { status: 500 });
   }

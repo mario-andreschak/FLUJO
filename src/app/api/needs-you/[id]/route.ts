@@ -1,5 +1,4 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { touchConversationsInIndex } from '@/backend/execution/flow/conversationIndex';
 import type { PendingInputAnswer } from '@/backend/execution/flow/pendingInputs';
 import { answerMatter } from '@/backend/services/pendingInputs/openMatters';
@@ -70,7 +69,6 @@ async function POST_handler(request: Request, { params }: { params: Promise<{ id
     if (input.outcome === 'not_waiting') return Response.json({ error: 'Nothing waits for this answer any more.' }, { status: 404 });
     return answered(input.repeat && input.answer ? earlierAnswer(input.answer, answer) : answer);
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Could not take an answer', { id, error });
     return Response.json({ error: 'Internal server error' }, { status: 500 });
   }
