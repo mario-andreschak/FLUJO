@@ -8,6 +8,7 @@ import type { ChangeAnswer, ChatFindAnswer, ChatSetup } from '@/shared/types/cha
 import type { MeetingStatus, MeetingSummary } from '@/shared/types/meeting';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
+import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 
 export type { RestoreMode, RevertPreview, WorkflowAction };
 
@@ -69,12 +70,13 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
     teams: chatId => readChatTeams(chatId),
     actOnTeam: async (teamId, action) => { await actOnTeam(teamId, action); },
     async answerers() {
-      const [models, agents] = await Promise.all([modelService.tryLoadModels(), flowService.loadFlows()]);
+      const [models, agents] = await Promise.all([modelService.tryLoadModels(), flowService.readFlows()]);
       if (!models) throw new Error('The AIs could not be loaded.');
+      const names = new Map([...distinctModelNames(models), ...distinctFlowNames(agents)]);
       return [
-        ...models.map(({ id, name, displayName }) => ({ kind: 'ai' as const, id, name: displayName || name })),
-        ...agents.map(({ id, name }) => ({ kind: 'agent' as const, id, name })),
-      ];
+        ...models.map(({ id, fallbackPolicy }) => ({ kind: fallbackPolicy ? 'choice' as const : 'ai' as const, id })),
+        ...agents.map(({ id }) => ({ kind: 'agent' as const, id })),
+      ].map(answerer => ({ ...answerer, name: names.get(answerer.id)! }));
     },
   };
 }

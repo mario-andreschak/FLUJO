@@ -51,8 +51,8 @@ export function AnswererField({ label, chosen, nobody, onChoose }: AnswererField
         onChange={event => onChoose(known.find(({ kind, id }) => `${kind}:${id}` === event.target.value))}
       >
         <MenuItem value="">{nobody}</MenuItem>
-        {group(['ai'], t('chat.card.ais'))}
-        {group(['agent', 'memory', 'choice'], t('chat.card.agents'))}
+        {group(['ai', 'choice'], t('chat.card.ais'))}
+        {group(['agent', 'memory'], t('chat.card.agents'))}
       </Field>
       <Trouble problem={problem} onAgain={() => void read()} />
     </div>
