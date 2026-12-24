@@ -1,17 +1,28 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useDebouncedCallback, useInterval } from '@/frontend/hooks/timing';
 import { modelService } from '@/frontend/services/model';
+import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { ModelsStore } from './modelsStore';
 
 /** A person who types is done after this pause. */
 const TYPING_MS = 500;
-/** How long until a save that did not get through is tried again. */
+/** How long until the list is asked for again after it could not be read. */
 const AGAIN_MS = 5_000;
 
-/** The AI models, and changes that save themselves: after a pause, when the page is left, and again when FLUJO was away. */
+const stores = new Map<string, ModelsStore>();
+
+/** One for each workspace, so changes that wait for FLUJO go on after the page is left. */
+function storeOfWorkspace(): ModelsStore {
+  const workspace = getSelectedWorkspace();
+  const store = stores.get(workspace) ?? new ModelsStore(modelService);
+  stores.set(workspace, store);
+  return store;
+}
+
+/** The AI models, and changes that save themselves after a pause or when the page is left. */
 export function useModels() {
-  const [store] = useState(() => new ModelsStore(modelService));
+  const [store] = useState(storeOfWorkspace);
   const view = useSyncExternalStore(store.subscribe, store.getView, store.getView);
   const saveSoon = useDebouncedCallback(store.flush, TYPING_MS);
 
@@ -24,7 +35,6 @@ export function useModels() {
       save();
     };
   }, [store]);
-  useInterval(store.flush, Object.values(view.problems).some(({ refused }) => !refused) ? AGAIN_MS : null);
   useInterval(store.load, view.loadFailed ? AGAIN_MS : null);
 
   const change = useCallback((id: string, changes: ModelChanges) => {
@@ -32,15 +42,5 @@ export function useModels() {
     saveSoon();
   }, [store, saveSoon]);
 
-  /** For fields with a Save button. Resolves to what went wrong; then nothing of it is kept. */
-  const saveNow = useCallback(async (id: string, changes: ModelChanges): Promise<string | undefined> => {
-    await store.flush();
-    store.change(id, changes);
-    await store.flush();
-    const problem = store.getView().problems[id];
-    if (problem) store.drop(id);
-    return problem?.message;
-  }, [store]);
-
-  return { ...view, load: store.load, save: store.flush, change, saveNow };
+  return { ...view, load: store.load, save: store.flush, change, saveTogether: store.saveTogether, forgetGone: store.forgetGone };
 }
