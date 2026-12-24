@@ -60,12 +60,8 @@ interface LiveRunIndicatorProps {
    * It moved to the composer's single Debugger toggle, which owns BOTH arming
    * the next run and attaching to a run already in flight — two controls for
    * one concept was the confusing part. */
-  /** Issue #400: the server hit a bounded provider session/rate limit and is
-   *  WAITING before it replays the same call. Non-terminal — the run is still
-   *  alive, Stop still works, and no error banner is shown. The countdown is
-   *  derived from the absolute `retryAt` deadline, so it stays correct across
-   *  re-renders and tab throttling. */
-  retryWait?: { attempt: number; maxAttempts?: number; retryAt: number } | null;
+  /** A temporary provider failure is being waited out. */
+  retryWait?: { attempt: number; waitingSince: number; retryAt: number } | null;
   /** Docked, single-row treatment used above the phone composer. */
   compact?: boolean;
 }
@@ -169,17 +165,16 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
     ? getWorkingMessage(messageSequence, messageStartedAt)
     : t(`chat.live.working.${messageSequence % 6}` as TranslationKey);
 
-  // Issue #400: countdown to the server-owned retry deadline. This is display
-  // only — the frontend never re-issues the request when it reaches zero.
-  const retrySeconds = retryWait ? Math.max(0, Math.ceil((retryWait.retryAt - nowTick) / 1000)) : 0;
+  const retryTime = (value: number) => new Date(value).toLocaleTimeString(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
   const retryMessage = retryWait
-    ? (retryWait.maxAttempts
-        ? t('chat.live.retryWaitAttempt', {
-            seconds: formatNumber(retrySeconds),
-            attempt: formatNumber(retryWait.attempt),
-            total: formatNumber(retryWait.maxAttempts),
-          })
-        : t('chat.live.retryWait', { seconds: formatNumber(retrySeconds) }))
+    ? t('chat.live.retryWait', {
+        since: retryTime(retryWait.waitingSince),
+        next: retryTime(retryWait.retryAt),
+      })
     : null;
 
   // A server that sends no token counts would otherwise read as "0 tokens".

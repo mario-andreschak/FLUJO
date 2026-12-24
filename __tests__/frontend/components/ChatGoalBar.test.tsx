@@ -57,6 +57,12 @@ describe('ChatGoalBar', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Chat goal' })).toBeNull());
   });
 
+  it('explains an exact no-action circle in the selected language', async () => {
+    getChatGoal.mockResolvedValue(goal({ state: 'paused', pause: { reason: 'no_progress', at: 2 } }));
+    render(<ChatGoalBar conversationId="conv-1" refreshKey="a" />);
+    expect(await screen.findByRole('status')).toHaveTextContent('Paused: the same answer repeated without action');
+  });
+
   it('says why a goal waits, and that it is reached', async () => {
     getChatGoal.mockResolvedValue(goal({ state: 'paused', pause: { reason: 'blocked', detail: 'I need the key', at: 2 } }));
     const { rerender } = render(<ChatGoalBar conversationId="conv-1" refreshKey="a" />);

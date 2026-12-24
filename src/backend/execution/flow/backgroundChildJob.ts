@@ -7,15 +7,14 @@ import { combineAbortSignals } from './combineAbortSignals';
 import { BACKGROUND_CHILD_STALLED_REASON, isCancelledByAncestry } from './cancellation';
 import { getConversationStates } from './conversationStateRegistry';
 import { publishSubflowCompletion } from './subflowCommunication';
+import { waitForRetryWindow } from './retryAfter';
 
 /**
  * Runs one background child to its end (#1706): `start_subflow_*` children and
  * helpers started from a prompt share it. The child first waits for a free
  * place (it never gets "limit reached"), then runs. A child that shows no
- * progress for the stall time is stopped and continued once; if it stalls again
- * it ends with a message that says so. The place is always given back, and the
- * task record always gets a terminal status, so nothing stays blocked until a
- * restart.
+ * progress is continued after growing pauses. Work ends only when it finishes,
+ * the person stops it, or the same tool call returns the same result again.
  */
 
 const log = createLogger('backend/execution/flow/backgroundChildJob');
@@ -58,8 +57,33 @@ export interface BackgroundJobSpec {
   onState?(state: BackgroundJobState, task: SubflowTaskRecord): void;
 }
 
-function minutes(ms: number): number {
-  return Math.max(1, Math.round(ms / 60_000));
+type ToolCycle = { signature: string; messageCount: number };
+
+function stableValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter(([key]) => key !== 'id' && key !== 'timestamp' && key !== 'tool_call_id')
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, child]) => [key, stableValue(child)]));
+}
+
+function toolCycle(conversationId: string): ToolCycle | undefined {
+  const messages = getConversationStates().get(conversationId)?.messages ?? [];
+  let assistantIndex = messages.length - 1;
+  while (assistantIndex >= 0 && messages[assistantIndex].role !== 'assistant') assistantIndex -= 1;
+  if (assistantIndex < 0) return undefined;
+  const assistant = messages[assistantIndex];
+  if (!assistant.tool_calls?.length) return undefined;
+  const results = messages.slice(assistantIndex + 1).filter(message => message.role === 'tool');
+  if (results.length === 0) return undefined;
+  const calls = assistant.tool_calls.map(call => ({ type: call.type, function: stableValue(call.function) }));
+  const output = results.map(result => stableValue({ content: result.content }));
+  return { signature: JSON.stringify({ calls, output }), messageCount: messages.length };
+}
+
+function continuationPauseMs(stallMs: number, attempt: number): number {
+  return Math.min(stallMs, Math.max(250, Math.min(1_000, stallMs / 4)) * 2 ** attempt);
 }
 
 export async function runBackgroundChildJob(spec: BackgroundJobSpec): Promise<SubflowTaskRecord> {
@@ -106,6 +130,7 @@ export async function runBackgroundChildJob(spec: BackgroundJobSpec): Promise<Su
     }
     report('running');
 
+    let previousCycle: ToolCycle | undefined;
     for (let attempt = 0; ; attempt++) {
       const attemptController = new AbortController();
       let stalled = false;
@@ -114,9 +139,12 @@ export async function runBackgroundChildJob(spec: BackgroundJobSpec): Promise<Su
         stallMs: spec.stallMs,
         approvalConversationId: spec.approvalConversationId,
         onStall: () => {
-          stalled = true;
-          log.warn('A background child shows no progress; stopping this attempt', { taskId: task.taskId, attempt });
-          attemptController.abort(STALLED);
+          void Promise.resolve(spec.canRestart?.() ?? true).then((canRestart) => {
+            if (!canRestart || stopped()) return;
+            stalled = true;
+            log.warn('A background child shows no progress; continuing it after a pause', { taskId: task.taskId, attempt });
+            attemptController.abort(STALLED);
+          }).catch(error => log.warn('Could not check whether a background child can continue', { taskId: task.taskId, error }));
         },
       });
       let result: BackgroundAttemptResult;
@@ -133,15 +161,20 @@ export async function runBackgroundChildJob(spec: BackgroundJobSpec): Promise<Su
       }
       if (stopped() || (await getTask(task.taskId))?.status === 'cancelled') return await cancelledRecord();
       if (stalled) {
-        if (attempt === 0 && (await spec.canRestart?.() ?? true)) {
-          log.info('Continuing a stalled background child once', { taskId: task.taskId });
-          continue;
+        const currentCycle = toolCycle(task.childConversationId);
+        if (currentCycle && previousCycle
+          && currentCycle.signature === previousCycle.signature
+          && currentCycle.messageCount > previousCycle.messageCount) {
+          return await terminal({
+            status: 'failed',
+            failureReason: 'stalled',
+            error: 'The same tool call returned the same result again without moving forward, so FLUJO stopped the circle. The helper conversation keeps its work.',
+          });
         }
-        return await terminal({
-          status: 'failed',
-          failureReason: 'stalled',
-          error: `The helper showed no progress for ${minutes(spec.stallMs)} minutes${attempt > 0 ? ', was continued once and stalled again' : ''}, so it was stopped. Its conversation keeps what it did so far.`,
-        });
+        previousCycle = currentCycle;
+        const wait = await waitForRetryWindow(continuationPauseMs(spec.stallMs, attempt), { signal: controller.signal });
+        if (wait === 'aborted' || stopped()) return await cancelledRecord();
+        continue;
       }
       if (result.status === 'completed') return await terminal({ status: 'completed', outputText: result.outputText });
       if (result.status === 'cancelled') return await cancelledRecord();

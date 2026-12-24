@@ -36,6 +36,7 @@ import { useServerTools } from '@/frontend/hooks/useServerTools';
 import { useCardPicker } from '@/frontend/hooks/useCardPicker';
 import {
   DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
+  SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS,
   TOOL_CALL_TIMEOUT_INFINITE,
   type MCPToolParameterPresets,
 } from '@/shared/types/mcp';
@@ -267,7 +268,7 @@ export const MCPNodePropertiesModal = ({
     : [];
   const selectedServerConfig = servers.find((server) => server.name === boundServer);
   const toolTimeout = nodeData.properties?.toolTimeout;
-  const isTimeoutInfinite = toolTimeout === TOOL_CALL_TIMEOUT_INFINITE;
+  const isTimeoutInfinite = (toolTimeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS) === TOOL_CALL_TIMEOUT_INFINITE;
 
   const renderServerCard = (server: ServerState) => (
     <ServerCard
@@ -477,7 +478,7 @@ export const MCPNodePropertiesModal = ({
               size="small"
               sx={{ width: { xs: '100%', sm: 220 } }}
               value={isTimeoutInfinite ? '' : (toolTimeout ?? '')}
-              placeholder={String(DEFAULT_TOOL_CALL_TIMEOUT_SECONDS)}
+              placeholder={String(SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS)}
               disabled={isTimeoutInfinite}
               slotProps={{ htmlInput: { min: 1 } }}
               onChange={(event) => {
@@ -491,7 +492,7 @@ export const MCPNodePropertiesModal = ({
               }}
               helperText={isTimeoutInfinite
                 ? t('flows.mcpNode.noTimeoutHelp')
-                : t('flows.mcpNode.defaultTimeout', { seconds: DEFAULT_TOOL_CALL_TIMEOUT_SECONDS })}
+                : t('flows.mcpNode.defaultTimeout', { seconds: SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS })}
             />
             <FormControlLabel
               control={(
@@ -499,7 +500,7 @@ export const MCPNodePropertiesModal = ({
                   checked={isTimeoutInfinite}
                   onChange={(event) => handlePropertyChange(
                     'toolTimeout',
-                    event.target.checked ? TOOL_CALL_TIMEOUT_INFINITE : undefined,
+                    event.target.checked ? TOOL_CALL_TIMEOUT_INFINITE : SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS,
                   )}
                 />
               )}

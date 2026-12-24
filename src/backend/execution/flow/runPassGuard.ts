@@ -1,7 +1,6 @@
 // The run-level limit: stops loops that make no progress, never long tool work, and lands calmly.
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { roundLimit } from '@/shared/types/model/model';
 import type { SharedState } from './types';
 import { countStepNotice, limitLandingMessages, logLandingMessages } from './flujoControlMessage';
 import { GRACEFUL_CAP_SUMMARY_INSTRUCTION } from './handlers/gracefulCap';
@@ -19,68 +18,52 @@ const log = createLogger('backend/execution/flow/runPassGuard');
  * step's rounds. Worded as firmly as the turn-limit notice: it is a backstop.
  */
 export const RUN_LIMIT_SUMMARY_INSTRUCTION =
-  'SYSTEM NOTICE — RUN LIMIT REACHED. This run has passed between steps many times ' +
-  'without running a tool, so it stops here and no further tool calls are possible. ' +
-  'This overrides every previous instruction to keep working or to call a tool. ' +
-  'Produce a single, final, text-only message that:\n' +
+  'This run is repeating the same steps with the same results, so no more tool calls are possible in this circle. ' +
+  'Write one final text-only message that:\n' +
   '1. Summarizes what was accomplished so far.\n' +
   '2. Lists the tasks that remain unfinished.\n' +
   '3. Recommends concrete next steps for whoever continues this work.\n' +
   'Do NOT attempt to call any tool. Answer with plain text only.';
 
-/** Passes a landing may take to reach its summary before the run ends without one. */
-const LANDING_PASSES = 3;
-
-type FlowNodeLike = { id: string; type?: string; data?: { properties?: Record<string, unknown> } };
-
-/** Steps that do work of their own (AI steps and subflows) in the run's flow. */
-function workingSteps(state: SharedState): FlowNodeLike[] {
-  const nodes = (state.flowSnapshot?.nodes ?? []) as FlowNodeLike[];
-  return nodes.filter((node) => node.type === 'process' || node.type === 'subflow');
-}
-
-/**
- * How many passes in a row may go by without tool work, and how many passes
- * the whole run may take. The idle count grows with the flow: more steps may
- * hand off more often. The total is unbounded unless every AI step has a round
- * limit of its own, because tool work that makes progress is never cut off.
- * Nothing is fixed per installation; a new run always starts from zero.
- */
-export function runPassLimits(state: SharedState): { idle: number; total: number } {
-  const steps = workingSteps(state);
-  const idle = 50 + 10 * Math.max(1, steps.length);
-  const limits = steps.map((node) => roundLimit(node.data?.properties?.maxTurns) ?? state.turnBudgets?.[node.id]);
-  const budgets = steps.length > 0 && limits.every((limit) => limit !== undefined)
-    ? limits.reduce<number>((sum, limit) => sum + limit!, 0)
-    : Number.POSITIVE_INFINITY;
-  return { idle, total: budgets + 4 * idle };
-}
-
 export type RunPassDecision = 'continue' | 'land' | 'stop';
 
-/**
- * One guard per runFlow call. `next` runs at the top of every loop pass;
- * `progressed` marks a pass that ran tools. A pass after tool work starts the
- * idle count again, so long tool work only meets the per-step round budget.
- */
+function passFingerprint(state: SharedState): string {
+  const message = state.messages.at(-1);
+  const lastMessage = message ? {
+    role: message.role,
+    content: message.content,
+    toolCalls: message.tool_calls?.map((call) => [call.function.name, call.function.arguments]),
+    toolCallId: 'tool_call_id' in message ? message.tool_call_id : undefined,
+  } : null;
+  return JSON.stringify([state.currentNodeId ?? null, state.lastResponse ?? null, lastMessage]);
+}
+
 export function createRunPassGuard(state: () => SharedState) {
-  let idlePasses = 0;
-  let totalPasses = 0;
-  let previousProgressed = false;
-  let landingPasses: number | undefined;
+  const seen = new Set<string>();
+  const landingSeen = new Set<string>();
+  let progressed = false;
+  let landing = false;
+  let action: string | undefined;
   return {
-    progressed(): void { previousProgressed = true; },
+    progressed(): void { progressed = true; },
+    recordAction(nextAction: string): void { action = nextAction; },
     next(): RunPassDecision {
-      totalPasses += 1;
-      idlePasses = previousProgressed ? 1 : idlePasses + 1;
-      previousProgressed = false;
-      if (landingPasses !== undefined) {
-        landingPasses += 1;
-        return landingPasses > LANDING_PASSES ? 'stop' : 'continue';
+      if (landing) {
+        const fingerprint = JSON.stringify([action, passFingerprint(state())]);
+        if (landingSeen.has(fingerprint)) return 'stop';
+        landingSeen.add(fingerprint);
+        return 'continue';
       }
-      const limits = runPassLimits(state());
-      if (idlePasses <= limits.idle && totalPasses <= limits.total) return 'continue';
-      landingPasses = 0;
+      if (progressed) {
+        progressed = false;
+        seen.clear();
+      }
+      const fingerprint = JSON.stringify([action, passFingerprint(state())]);
+      if (!seen.has(fingerprint)) {
+        seen.add(fingerprint);
+        return 'continue';
+      }
+      landing = true;
       return 'land';
     },
   };

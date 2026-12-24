@@ -139,12 +139,21 @@ it('asks again in the same conversation until the answer matches the schema', as
   expect(retry.prompt).toBeUndefined();
 });
 
-it('fails with the reasons after five answers that do not match', async () => {
+it('continues past five different invalid answers until one matches', async () => {
+  seedParent();
+  for (let attempt = 0; attempt < 6; attempt++) runFlow.mockResolvedValueOnce(answer(`not json ${attempt}`));
+  runFlow.mockResolvedValueOnce(answer('{"a":7}'));
+  const result = await startHelper({ parentConversationId: 'parent', prompt: 'judge', outputSchema: { type: 'object', properties: { a: { type: 'number' } }, required: ['a'] } });
+  expect(result).toMatchObject({ status: 'completed', json: { a: 7 } });
+  expect(runFlow).toHaveBeenCalledTimes(7);
+});
+
+it('ends a schema correction circle when the same invalid answer returns again', async () => {
   seedParent();
   runFlow.mockResolvedValue(answer('still prose'));
   const result = await startHelper({ parentConversationId: 'parent', prompt: 'judge', outputSchema: { type: 'object', properties: { a: { type: 'number' } }, required: ['a'] } });
-  expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('after 5 tries') });
-  expect(runFlow).toHaveBeenCalledTimes(5);
+  expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('same invalid answer') });
+  expect(runFlow).toHaveBeenCalledTimes(2);
 });
 
 it('waits for a free place and says so, then runs', async () => {

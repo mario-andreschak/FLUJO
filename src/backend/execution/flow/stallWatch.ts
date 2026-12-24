@@ -9,8 +9,8 @@ import { listPendingToolCalls } from './toolApprovalRegistry';
  * change to its saved state (a new message, a new status). Time spent waiting
  * for a person (an approval card, a question, a Human step), or for a busy
  * model until the time it named, never counts. When
- * nothing happened for `stallMs`, `onStall` runs once; the caller restarts the
- * child once and then stops it with a clear message.
+ * nothing happened for `stallMs`, `onStall` runs once; the caller decides how
+ * to check the child and continue it.
  */
 
 export interface StallWatchOptions {

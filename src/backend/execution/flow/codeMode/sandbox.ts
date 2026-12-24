@@ -15,21 +15,16 @@ import type { ScriptBinding } from './codeModeTool';
  * that keeps the CPU busy. Node's `vm` module is not a security boundary, and
  * isolated-vm needs a native build per Node/Electron version.
  *
- * The worker keeps the program off the app's event loop. The parent owns the
- * wall-clock limit and ends the worker when it passes, when the run stops, or
- * when the program finishes.
+ * The worker keeps the program off the app's event loop. The program ends when
+ * it finishes, the run stops, or the CPU interrupt catches an endless loop.
  */
 
 export interface ScriptLimits {
-  /** Wall-clock time for the whole program, tool calls and approvals included. */
-  timeoutMs: number;
   /** Longest stretch of program code without a pause (an endless loop ends here). */
   busyMs: number;
   /** Heap size of the QuickJS interpreter. */
   memoryBytes: number;
   stackBytes: number;
-  /** Tool calls one program may make. */
-  maxCalls: number;
   /** Tool calls running at the same time; more wait their turn. */
   maxParallelCalls: number;
   /** console output kept for the model. */
@@ -45,23 +40,24 @@ export function defaultScriptMemoryBytes(totalMemory = os.totalmem()): number {
 
 export function defaultScriptLimits(): ScriptLimits {
   return {
-    timeoutMs: 10 * 60 * 1000,
     busyMs: 10 * 1000,
     memoryBytes: defaultScriptMemoryBytes(),
     stackBytes: 1 * MB,
-    maxCalls: 1000,
-    maxParallelCalls: 8,
-    maxLogChars: 20_000,
+    maxParallelCalls: defaultScriptParallelCalls(),
+    maxLogChars: Number.POSITIVE_INFINITY,
   };
 }
 
-/** How many programs may run at once: half the CPU cores, at least two. */
-export function scriptSlotCount(processors = os.availableParallelism?.() ?? os.cpus().length): number {
-  return Math.max(2, Math.floor(processors / 2));
+export function defaultScriptParallelCalls(processors = os.availableParallelism?.() ?? os.cpus().length): number {
+  return Math.max(1, processors);
 }
 
-/** How long a program waits for a free slot before it reports that FLUJO is busy. */
-export const SCRIPT_SLOT_WAIT_MS = 2 * 60 * 1000;
+/** How many programs may run at once: half the available processors. */
+export function scriptSlotCount(processors = os.availableParallelism?.() ?? os.cpus().length): number {
+  return Math.max(1, Math.floor(processors / 2));
+}
+
+export const SCRIPT_SLOT_WAIT_MS = Number.POSITIVE_INFINITY;
 
 export type ScriptCallReply = { ok: true; value: unknown } | { ok: false; error: string };
 
@@ -155,7 +151,7 @@ const slots = new ScriptSlots(() => scriptSlotCount());
  * stopped), because it runs in the background.
  */
 export function workflowSlotCount(totalMemory = os.totalmem()): number {
-  return Math.max(4, Math.floor(totalMemory / (512 * MB)));
+  return Math.max(1, Math.floor(totalMemory / (512 * MB)));
 }
 const workflowSlots = new ScriptSlots(() => workflowSlotCount());
 
@@ -243,22 +239,12 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
     const finish = (outcome: Omit<ScriptRunOutcome, 'calls' | 'durationMs'>) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
       input.signal?.removeEventListener('abort', onAbort);
       queue.length = 0;
       void worker.terminate().catch(() => undefined);
       release();
       resolve({ ...outcome, calls, durationMs: Date.now() - started });
     };
-
-    // Workflow scripts have no wall-clock limit, only the busy-CPU limit (#1706).
-    const timer = Number.isFinite(limits.timeoutMs) ? setTimeout(() => finish({
-      ok: false,
-      error: `The program ran longer than ${Math.round(limits.timeoutMs / 1000)} seconds and was stopped.`,
-      logs: '',
-      logsTrimmed: false,
-    }), limits.timeoutMs) : undefined;
-    timer?.unref?.();
 
     const onAbort = () => finish({ ok: false, error: 'The run stopped, so the program was stopped.', logs: '', logsTrimmed: false });
     input.signal?.addEventListener('abort', onAbort, { once: true });
@@ -295,10 +281,6 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
       if (message.type === 'call' && typeof message.id === 'number' && typeof message.name === 'string') {
         const { id, name } = message;
         const argsText = typeof message.args === 'string' ? message.args : '{}';
-        if (calls.length + running + queue.length >= limits.maxCalls) {
-          reply(id, { ok: false, error: `A program may make at most ${limits.maxCalls} tool calls. Split the work into several programs.` });
-          return;
-        }
         if (running < limits.maxParallelCalls) startCall(id, name, argsText);
         else queue.push(() => startCall(id, name, argsText));
         return;

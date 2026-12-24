@@ -23,11 +23,6 @@ import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/git/route');
 
-// Hard ceiling for install/build streams: a runaway or hanging npm install|build can
-// otherwise pin the core forever. On timeout we kill the process tree (reusing the
-// existing killProcessTree plumbing) and emit a terminal `result` error.
-const GIT_STREAM_TIMEOUT_MS = 15 * 60 * 1000;
-
 // Type definition for command execution options
 type CommandExecutionOptions = {
   savePath: string;
@@ -462,25 +457,11 @@ function streamCommandInRepo(
       const finish = (result: { success: boolean; error?: string }) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer); // stop the ceiling firing on normal completion/abort
         signal.removeEventListener('abort', onAbort);
         cancelEscalation?.();
         emit({ type: 'result', success: result.success, error: result.error, commandOutput: buffer });
         resolve();
       };
-
-      // Hard max-duration ceiling: abort + kill the process tree and report a terminal
-      // error if the command outlives GIT_STREAM_TIMEOUT_MS. finish() clears this timer
-      // on normal completion, client-abort or start-failure so it can't fire late.
-      const timeoutMinutes = Math.round(GIT_STREAM_TIMEOUT_MS / 60000);
-      const timer = setTimeout(() => {
-        log.warn(`${actionName} exceeded ${GIT_STREAM_TIMEOUT_MS}ms timeout, killing process tree [${requestId}]`);
-        const message = `\n${actionName} exceeded ${timeoutMinutes} min timeout; aborting.\n`;
-        buffer += message;
-        emit({ type: 'stderr', data: message });
-        cancelEscalation = killProcessTree(child);
-        finish({ success: false, error: `${actionName} exceeded ${timeoutMinutes} min timeout` });
-      }, GIT_STREAM_TIMEOUT_MS);
 
       child.stdout?.on('data', (d: Buffer) => {
         const chunk = d.toString();

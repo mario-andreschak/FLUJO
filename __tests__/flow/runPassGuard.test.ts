@@ -107,7 +107,7 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { createRunPassGuard, isRuntimeTurnLimit, runPassLimits, RUN_LIMIT_SUMMARY_INSTRUCTION } from '@/backend/execution/flow/runPassGuard';
+import { createRunPassGuard, isRuntimeTurnLimit, RUN_LIMIT_SUMMARY_INSTRUCTION } from '@/backend/execution/flow/runPassGuard';
 
 function setMode(next: 'tools' | 'pingpong' | 'runtimeLimit', options: { stepLimit?: number; roundsUntilDone?: number } = {}) {
   const g = globalThis as any;
@@ -150,7 +150,7 @@ describe('run limits land calmly (#1701)', () => {
     const notice = result.sharedState.messages.find((message) => message.flujoNotice === 'run_limit');
     expect(notice).toMatchObject({ role: 'user', injected: true, content: RUN_LIMIT_SUMMARY_INSTRUCTION });
     const passes = (FlowExecutor.executeStep as jest.Mock).mock.calls.length;
-    expect(passes).toBeLessThanOrEqual(runPassLimits({ flowSnapshot: flowGraph } as unknown as SharedState).idle + 2);
+    expect(passes).toBeLessThanOrEqual(6);
   });
   it('a runtime that used every round lands with a summary and leaves no error behind', async () => {
     setMode('runtimeLimit');
@@ -164,20 +164,26 @@ describe('run limits land calmly (#1701)', () => {
 });
 
 describe('run pass guard', () => {
-  const state = { flowSnapshot: flowGraph } as unknown as SharedState;
-
-  it('has no total while any step works without a round limit, and grows the idle count with the flow', () => {
-    expect(runPassLimits(state)).toEqual({ idle: 70, total: Number.POSITIVE_INFINITY });
-    const bigger = { flowSnapshot: { ...flowGraph, nodes: [...flowGraph.nodes, { id: 'extra', type: 'process', data: { properties: { maxTurns: 900 } } }] } } as unknown as SharedState;
-    expect(runPassLimits(bigger)).toEqual({ idle: 80, total: Number.POSITIVE_INFINITY });
+  it('continues through any number of distinct pass states', () => {
+    const state = { currentNodeId: 'worker', messages: [], lastResponse: 'pass 0' } as unknown as SharedState;
+    const guard = createRunPassGuard(() => state);
+    for (let pass = 0; pass < 400; pass++) {
+      state.lastResponse = `pass ${pass}`;
+      expect(guard.next()).toBe('continue');
+    }
   });
 
-  it('adds up the round limits when every step has one', () => {
-    const limited = { flowSnapshot: flowGraph, turnBudgets: { worker: 30, reviewer: 20 } } as unknown as SharedState;
-    expect(runPassLimits(limited)).toEqual({ idle: 70, total: 50 + 280 });
+  it('distinguishes a graph action from an unchanged starting state', () => {
+    const state = { currentNodeId: 'worker', messages: [], lastResponse: 'same' } as unknown as SharedState;
+    const guard = createRunPassGuard(() => state);
+    expect(guard.next()).toBe('continue');
+    guard.recordAction('start->worker');
+    expect(guard.next()).toBe('continue');
+    expect(guard.next()).toBe('land');
   });
 
-  it('never counts passes that ran tools toward the idle limit', () => {
+  it('tool progress makes an otherwise identical pass new work', () => {
+    const state = { currentNodeId: 'worker', messages: [], lastResponse: 'working' } as unknown as SharedState;
     const guard = createRunPassGuard(() => state);
     for (let pass = 0; pass < 400; pass++) {
       expect(guard.next()).toBe('continue');
@@ -185,11 +191,25 @@ describe('run pass guard', () => {
     }
   });
 
-  it('lands once at the idle limit, then stops if no summary arrives', () => {
+  it('lands on a repeated pass state, then stops only if the landing also repeats', () => {
+    const state = { currentNodeId: 'worker', messages: [], lastResponse: 'same' } as unknown as SharedState;
     const guard = createRunPassGuard(() => state);
-    const decisions = Array.from({ length: 75 }, () => guard.next());
-    expect(decisions.slice(0, 70).every((decision) => decision === 'continue')).toBe(true);
-    expect(decisions.slice(70)).toEqual(['land', 'continue', 'continue', 'continue', 'stop']);
+    expect(guard.next()).toBe('continue');
+    expect(guard.next()).toBe('land');
+    state.messages.push({ role: 'user', content: 'summarize', id: 'notice', timestamp: 1 } as any);
+    expect(guard.next()).toBe('continue');
+    expect(guard.next()).toBe('stop');
+  });
+
+  it('stops a landing when the same answer repeats under a new message id', () => {
+    const state = { currentNodeId: 'worker', messages: [], lastResponse: 'same' } as unknown as SharedState;
+    const guard = createRunPassGuard(() => state);
+    expect(guard.next()).toBe('continue');
+    expect(guard.next()).toBe('land');
+    state.messages.push({ role: 'assistant', content: 'same summary', id: 'summary-1', timestamp: 1 } as any);
+    expect(guard.next()).toBe('continue');
+    state.messages.push({ role: 'assistant', content: 'same summary', id: 'summary-2', timestamp: 2 } as any);
+    expect(guard.next()).toBe('stop');
   });
 
   it('knows when a runtime ran out of its own rounds', () => {

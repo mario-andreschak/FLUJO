@@ -62,9 +62,8 @@ export interface ToolCallProgress {
   message?: string;
 }
 
-// Node's setTimeout ceiling (2^31-1 ms ≈ 24.8 days); larger values overflow and fire
-// immediately. The SDK arms a timer for EVERY request (60s when none is given), so
-// "no timeout" has to be expressed as this ceiling rather than by omitting the option.
+// The MCP SDK requires a timer. This is Node's largest representable delay,
+ // and progress rearms it, so active work has no total time limit.
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /**
@@ -233,7 +232,6 @@ export async function callTool(
     const callOptions = {
       timeout: timeoutMs,
       resetTimeoutOnProgress: true,
-      maxTotalTimeout: timeoutMs,
       ...(signal ? { signal } : {}),
       onprogress: (progress: ToolCallProgress) => {
         if (!privateExecution) {

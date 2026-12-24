@@ -10,7 +10,7 @@ import { antigravityEffortVariant, isAntigravityEffort, type AntigravityEffort }
 import { startCodexToolBridge, type BridgeTool, type CodexToolBridge } from './codexToolBridge';
 import { assertAntigravitySignInUse, isAntigravityRecheck } from './antigravitySignIn';
 import {
-  isAgyRequestTimeout, openAgyConnection, AGY_REQUEST_TIMEOUT_MS, type AgyConnection, type AgyPermissionRequest, type AgyPurpose,
+  openAgyConnection, AGY_REQUEST_TIMEOUT_MS, type AgyConnection, type AgyPermissionRequest, type AgyPurpose,
   type AgySessionUpdate, type AntigravityConnection,
 } from './antigravityAcpConnection';
 import {
@@ -306,15 +306,34 @@ function waitBounded(promise: Promise<unknown>, ms: number, signal?: AbortSignal
 }
 
 /** Wait for `promise` until the turn is stopped or its deadline passes. */
-function bounded<T>(promise: Promise<T>, signal: AbortSignal | undefined, deadlineAt: number): Promise<T> {
-  if (signal?.aborted) return Promise.reject(antigravityAbortError());
+function bounded<T>(promise: Promise<T>, signal: AbortSignal | undefined, deadlineAt: number, late?: (value: T) => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', aborted); };
-    const aborted = () => { done(); reject(antigravityAbortError()); };
-    const timer = setTimeout(() => { done(); reject(antigravityProblem('agy_start_failed')); }, Math.max(0, deadlineAt - Date.now()));
-    timer.unref?.();
+    let waiting = true;
+    let timer: NodeJS.Timeout | undefined;
+    const done = () => { if (timer) clearTimeout(timer); signal?.removeEventListener('abort', aborted); };
+    const stopWaiting = (error: unknown) => {
+      if (!waiting) return;
+      waiting = false;
+      done();
+      reject(error);
+    };
+    const aborted = () => stopWaiting(antigravityAbortError());
+    if (Number.isFinite(deadlineAt)) {
+      timer = setTimeout(() => stopWaiting(antigravityProblem('agy_start_failed')), Math.max(0, deadlineAt - Date.now()));
+      timer.unref?.();
+    }
     signal?.addEventListener('abort', aborted, { once: true });
-    promise.then(value => { done(); resolve(value); }, error => { done(); reject(error); });
+    if (signal?.aborted) aborted();
+    promise.then(value => {
+      done();
+      if (!waiting) late?.(value);
+      else { waiting = false; resolve(value); }
+    }, error => {
+      if (!waiting) return;
+      waiting = false;
+      done();
+      reject(error);
+    });
   });
 }
 
@@ -630,11 +649,10 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
     void connection.request('session/close', { sessionId }, CLOSE_WAIT_MS).catch(() => {})
       .then(() => created ? removeAgySessionFiles(profile, sessionId) : undefined).catch(() => {});
   };
+  const openRequest = <T>(method: string, params: Record<string, unknown>, late?: (reply: T) => void) =>
+    bounded(connection.request<T>(method, params, Number.POSITIVE_INFINITY), signal, Number.POSITIVE_INFINITY, late);
   let reply: SessionReply | undefined;
   let continued = false;
-  /** How long the latest open request (resume, load or new; they run one after another) was given. */
-  let openWait = 0;
-  const openTimeout = () => (openWait = leaseTimeout(deadlineAt));
   try {
     await admitWorker(signal, deadlineAt);
     if (signal?.aborted) throw antigravityAbortError();
@@ -654,14 +672,14 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
         const resumeId = options.resumeId;
         session.detach = connection.attach(resumeId, handlers);
         try {
-          reply = await connection.request<SessionReply>('session/resume', { sessionId: resumeId, ...base }, openTimeout(),
+          reply = await openRequest<SessionReply>('session/resume', { sessionId: resumeId, ...base },
             () => closeLate(resumeId, false));
           continued = true;
         } catch (error) {
           if (!rpcError(error)) throw error;
           if (/load it with session\/load/.test(rpcError(error)!.message)) {
             session.loading = true;
-            reply = await connection.request<SessionReply>('session/load', { sessionId: resumeId, ...base }, openTimeout(),
+            reply = await openRequest<SessionReply>('session/load', { sessionId: resumeId, ...base },
               () => closeLate(resumeId, false)).then(value => {
               continued = true;
               return value;
@@ -678,7 +696,7 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
       if (!continued) {
         // A resume miss: the turn sends the whole conversation into a new session.
         reply = await connection.opening(async () => {
-          const created = await connection.request<SessionReply>('session/new', base, openTimeout(),
+          const created = await openRequest<SessionReply>('session/new', base,
             late => closeLate(late.sessionId, true));
           if (typeof created.sessionId !== 'string' || !created.sessionId) throw antigravityProblem('agy_incompatible');
           session.id = created.sessionId;
@@ -689,8 +707,7 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
     } catch (error) {
       session.detach?.();
       await session.bridge?.close();
-      // agy left an open unanswered for its whole time, not just for a turn's short deadline: it starts afresh.
-      if (isAgyRequestTimeout(error) && openWait === AGY_REQUEST_TIMEOUT_MS) void stopFront(front, 'open-unanswered');
+      if (error instanceof Error && error.name === 'AbortError') throw error;
       throw requestProblem(error, account, 'agy_start_failed');
     }
     state.sessions.set(session.id, session);

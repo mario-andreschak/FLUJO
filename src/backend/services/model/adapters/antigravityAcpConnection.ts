@@ -22,7 +22,7 @@ const log = createLogger('backend/services/model/adapters/antigravityAcpConnecti
 
 /** FLUJO's release version; `scripts/sync-version.mjs` keeps it equal to package.json. */
 export const FLUJO_CLIENT_VERSION = '3.51.4';
-export const AGY_REQUEST_TIMEOUT_MS = 90_000;
+export const AGY_REQUEST_TIMEOUT_MS = Number.POSITIVE_INFINITY;
 /**
  * A stored Google sign-in answers `authenticate` within seconds. Without one, agy on a computer with a
  * screen opens Google's sign-in page in a browser there and waits for it, and it has no setting against that.

@@ -262,29 +262,43 @@ describe('waiting is bounded by the turn', () => {
     await next.release(false);
   });
 
-  test('a session agy opens after the turn stopped waiting is closed again', async () => {
-    // agy answers the first session/new at once and keeps the second back until the turn has given up.
-    mockScenario = { holds: { 'session/new': 2 } };
-    const first = await lease();
-    await first.release(false);
-    await expect(lease({ deadlineAt: Date.now() + 300 })).rejects.toMatchObject({ code: 'agy_start_failed' });
-    await release('session/new');
-    await waitUntil(async () => (await count('session/close')) === 2);
-    expect(antigravityPoolSnapshot().sessions).toEqual([]);
-    expect(antigravityPoolSnapshot().fronts).toHaveLength(1);
+  test('a session request ignores the startup deadline, then closes a late answer after Stop', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'] });
+    try {
+      mockScenario = { holds: { 'session/new': 2 } };
+      const first = await lease();
+      await first.release(false);
+      const controller = new AbortController();
+      const opening = lease({ deadlineAt: Date.now() + 300, signal: controller.signal });
+      let settled = false;
+      void opening.then(() => { settled = true; }, () => { settled = true; });
+      await waitUntil(async () => (await count('session/new')) === 2);
+      await jest.advanceTimersByTimeAsync(301);
+      expect(settled).toBe(false);
+      controller.abort();
+      await expect(opening).rejects.toMatchObject({ name: 'AbortError' });
+      await release('session/new');
+      await waitUntil(async () => (await count('session/close')) === 2);
+      expect(antigravityPoolSnapshot().sessions).toEqual([]);
+      expect(antigravityPoolSnapshot().fronts).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
-  test('an open agy leaves unanswered for its whole wait starts that agy afresh', async () => {
+  test('a live agy request stays open past the old 90-second limit until Stop', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'] });
     try {
       _setAntigravityMemoryForTests({ usable: () => 8 * GiB, available: () => 8 * GiB });
       mockScenario = { silent: ['session/new'] };
-      const opening = lease({ deadlineAt: Date.now() + 30 * 60_000 });
+      const controller = new AbortController();
+      const opening = lease({ deadlineAt: Date.now() + 30 * 60_000, signal: controller.signal });
       opening.catch(() => {});
       while (!(await methods()).includes('session/new')) await new Promise(resolve => setImmediate(resolve));
       await jest.advanceTimersByTimeAsync(90_001);
-      await expect(opening).rejects.toMatchObject({ code: 'agy_start_failed' });
-      while (antigravityPoolSnapshot().fronts.length) await new Promise(resolve => setImmediate(resolve));
+      expect(antigravityPoolSnapshot().fronts).toHaveLength(1);
+      controller.abort();
+      await expect(opening).rejects.toMatchObject({ name: 'AbortError' });
     } finally {
       jest.useRealTimers();
     }

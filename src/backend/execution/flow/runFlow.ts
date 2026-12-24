@@ -77,7 +77,7 @@ import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoo
 import { answerFromHandoffArguments, lacksFinishAnswer, markNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult, FlowRunStatus } from './runFlowContract';
 import { publishRunFlowEvent } from './runFlowEvents';
-import { unattendedDriveForward } from './unattendedDriveForward';
+import { unattendedDriveForward, type UnattendedProgress } from './unattendedDriveForward';
 import { findStagedHandoffAssistant, isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
 import { decisionsOfThisRun, describeRunError, runSuccessOutput } from './runFlowResult';
 import { validateFlowRunInput } from './runInputValidation';
@@ -317,12 +317,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // Set when the pre-run consistency check below fails. The execution loop is
   // skipped and the standard terminal/error path reports it.
   let preflightError = false;
-  // Run limit (#1701): only passes without tool work count, scaled to the flow.
   const runPassGuard = createRunPassGuard(() => sharedState);
   let internalIterations = 0;
-  // Unattended drive-forward (issue #218): per-node nudge counter, run-scoped
-  // (a resume starts fresh). Keyed by the Process node id that stalled.
-  const unattendedNudges = new Map<string, number>();
+  const unattendedNudges = new Map<string, UnattendedProgress>();
   // Graceful landing (issue #253): per-node agentic-turn counter for the
   // request/response tool loop. Incremented each time the loop re-enters with a
   // tool-call action for the same Process node; once it reaches that node's
@@ -874,7 +871,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
         const stepResult = await FlowExecutor.executeStep(sharedState, emit);
         if (sequenceFailure) throw sequenceFailure;
         sharedState = stepResult.sharedState;
-        currentAction = stepResult.action;
+        runPassGuard.recordAction(currentAction = stepResult.action);
         emitNewMessages();
         if (currentAction === HUMAN_APPROVAL_ACTION) {
           const asked = sharedState.pendingToolCalls ?? [];

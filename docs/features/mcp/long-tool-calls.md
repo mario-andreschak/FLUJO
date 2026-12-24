@@ -28,7 +28,7 @@ A handed-back call ends with its run: when the AI gives its final answer, what
 is still running is cancelled (`runOwnedWork.ts`). Stop in the chat cancels it
 like any running call. A program (`run_tool_script`, `call_tool`) is
 cancellable by its own id too, and cancelling it stops the tool it is waiting
-for. The tool's own timeout still applies.
+for. A connected-app tool has no time limit by default. A person can choose a finite timeout for a step, and progress from the tool restarts that silence timer.
 
 Repeated "[command still running: …]" heartbeats replace each other in the
 newest output, so the real output is not crowded out.

@@ -912,7 +912,7 @@ const Chat: React.FC = () => {
   // conversation is on screen. The deadline is absolute (server clock); the UI
   // only counts down to it and NEVER re-sends anything itself.
   const [retryWait, setRetryWait] = useState<
-    { conversationId: string; attempt: number; maxAttempts?: number; retryAt: number } | null
+    { conversationId: string; attempt: number; waitingSince: number; retryAt: number } | null
   >(null);
   const [sdkStatus, setSdkStatus] = useState<ModelStatusLineState | null>(null);
   // Live node/resource activity (Tier 3): which nodes/artifacts the run is
@@ -2660,8 +2660,8 @@ const Chat: React.FC = () => {
         }
         break;
       case 'recovery:retry':
-        // NOT terminal: the server is waiting out a bounded provider session /
-        // rate limit before replaying the same call. Keep the conversation
+        // NOT terminal: the server is waiting for a temporary provider
+        // failure before replaying the same call. Keep the conversation
         // running (so the input stays gated and Stop stays live) and show a
         // countdown instead of the terminal error banner. The frontend never
         // re-issues the request when the countdown hits zero — the server owns
@@ -2670,7 +2670,7 @@ const Chat: React.FC = () => {
           setRetryWait({
             conversationId: event.conversationId,
             attempt: event.attempt,
-            maxAttempts: event.maxAttempts,
+            waitingSince: event.waitingSince,
             retryAt: event.retryAt,
           });
           patchConversationStatus(event.conversationId, 'running');

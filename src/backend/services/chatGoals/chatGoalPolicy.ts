@@ -1,11 +1,6 @@
 // Decides what a chat goal does after a turn: go on, wait for a retry, pause or finish.
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import {
-  CHAT_GOAL_FAILED_ROUNDS,
-  CHAT_GOAL_QUIET_ROUNDS,
-  type ChatGoal,
-  type ChatGoalPauseReason,
-} from '@/shared/types/chatGoal';
+import { type ChatGoal, type ChatGoalPauseReason } from '@/shared/types/chatGoal';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { classifyRecoveryFailure } from '@/backend/execution/flow/recoveryCheckpoint';
 
@@ -13,7 +8,7 @@ export const GOAL_ACHIEVED_LINE = 'GOAL ACHIEVED';
 export const GOAL_BLOCKED_LINE = 'GOAL BLOCKED';
 /** How long FLUJO waits after a failed goal turn; doubles per failure up to the maximum. */
 export const GOAL_RETRY_BASE_MS = 60_000;
-export const GOAL_RETRY_MAX_MS = 15 * 60_000;
+export const GOAL_RETRY_MAX_MS = 5 * 60_000;
 /** How long FLUJO waits when it is too busy to start a goal turn. */
 export const GOAL_BUSY_RETRY_MS = 30_000;
 const NOTE_LIMIT = 280;
@@ -42,6 +37,7 @@ export interface ChatTurnReview {
   usedTools: boolean;
   verdict?: GoalVerdict;
   note?: string;
+  answerFingerprint?: string;
 }
 
 /**
@@ -60,8 +56,8 @@ export function chatGoalTurnText(goal: Pick<ChatGoal, 'text' | 'quietRounds'>, r
         : 'Keep going: take the next useful step toward the goal and check what it did.',
   ];
   if (goal.quietRounds > 0) {
-    lines.push(`Your last ${goal.quietRounds === 1 ? 'reply' : `${goal.quietRounds} replies`} took no action; the goal pauses after `
-      + `${CHAT_GOAL_QUIET_ROUNDS} in a row. Do something concrete now, for example with your tools, or say what blocks you.`);
+    lines.push(`Your last ${goal.quietRounds === 1 ? 'reply' : `${goal.quietRounds} replies`} took no action. `
+      + 'Do something concrete now, for example with your tools, or say what blocks you.');
   }
   lines.push(
     light
@@ -132,6 +128,7 @@ export function reviewChatTurn(messages: readonly FlujoChatMessage[], goal: Chat
       || (message.role === 'assistant' && (message.tool_calls?.length ?? 0) > 0)),
     verdict: parsed?.verdict,
     note: parsed ? shorten(parsed.rest, NOTE_LIMIT) : undefined,
+    answerFingerprint: parsed?.rest.replace(/\s+/g, ' ').trim() || undefined,
   };
 }
 
@@ -163,16 +160,14 @@ function paused(goal: ChatGoal, reason: ChatGoalPauseReason, detail: string | un
 }
 
 function resumed(goal: ChatGoal): ChatGoal {
-  return { ...goal, state: 'active', pause: undefined, quietRounds: 0, failedRounds: 0, retryAt: undefined };
+  return { ...goal, state: 'active', pause: undefined, quietRounds: 0, quietFingerprint: undefined, failedRounds: 0, retryAt: undefined };
 }
 
 function failed(goal: ChatGoal, failure: { retryable: boolean; message: string; retryAfterAt?: number }, now: number): ChatGoal {
   const failedRounds = goal.failedRounds + 1;
-  if (!failure.retryable || failedRounds > CHAT_GOAL_FAILED_ROUNDS) {
-    return paused({ ...goal, failedRounds }, 'error', failure.message, now);
-  }
+  if (!failure.retryable) return paused({ ...goal, failedRounds }, 'error', failure.message, now);
   const backoff = Math.min(GOAL_RETRY_MAX_MS, GOAL_RETRY_BASE_MS * 2 ** (failedRounds - 1));
-  return { ...goal, failedRounds, retryAt: Math.max(now + backoff, failure.retryAfterAt ?? 0) };
+  return { ...goal, failedRounds, retryAt: failure.retryAfterAt ?? now + backoff };
 }
 
 /**
@@ -189,7 +184,7 @@ export function settleChatGoal(goal: ChatGoal, review: ChatTurnReview, outcome: 
     ...(review.note ? { lastNote: review.note } : {}),
   };
   if (review.verdict?.kind === 'achieved' && goal.state !== 'achieved') {
-    return { ...next, state: 'achieved', achievedAt: now, pause: undefined, retryAt: undefined, quietRounds: 0, failedRounds: 0 };
+    return { ...next, state: 'achieved', achievedAt: now, pause: undefined, retryAt: undefined, quietRounds: 0, quietFingerprint: undefined, failedRounds: 0 };
   }
   if (goal.state !== 'active') {
     const personCanResume = goal.state === 'paused' && goal.pause?.reason !== 'person';
@@ -202,12 +197,15 @@ export function settleChatGoal(goal: ChatGoal, review: ChatTurnReview, outcome: 
   if (outcome.kind === 'stopped') return paused(next, 'stopped', undefined, now);
   if (outcome.kind === 'failed') return failed(next, outcome, now);
   const settled: ChatGoal = { ...next, failedRounds: 0, retryAt: undefined };
-  if (review.personWrote || review.usedTools) return { ...settled, quietRounds: 0 };
+  if (review.personWrote || review.usedTools) return { ...settled, quietRounds: 0, quietFingerprint: undefined };
   if (!review.goalTurnSeen) return settled;
   const quietRounds = goal.quietRounds + 1;
-  return quietRounds >= CHAT_GOAL_QUIET_ROUNDS
-    ? paused({ ...settled, quietRounds }, 'no_progress', undefined, now)
-    : { ...settled, quietRounds };
+  const quietFingerprint = review.answerFingerprint ?? review.note?.trim() ?? '';
+  if (goal.quietFingerprint === quietFingerprint) {
+    return paused({ ...settled, quietRounds, quietFingerprint }, 'no_progress', undefined, now);
+  }
+  const backoff = Math.min(GOAL_RETRY_MAX_MS, GOAL_RETRY_BASE_MS * 2 ** Math.max(0, quietRounds - 1));
+  return { ...settled, quietRounds, quietFingerprint, retryAt: now + backoff };
 }
 
 export function canStartChatGoalTurn(goal: ChatGoal, now: number): boolean {

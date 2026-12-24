@@ -68,10 +68,10 @@ export interface WorkflowRunRecord {
   calls: WorkflowCallEntry[];
   enteredPhases: string[];
   logs: Array<{ at: number; message: string }>;
-  /** Helpers started (not replayed) over the whole run, for the go-ahead every 1,000. */
+  /** Helpers started (not replayed) over the whole run. */
   helpersStarted: number;
-  /** The helper count at which the run next waits for a go-ahead. */
-  goAheadAt: number;
+  /** Kept only to read run records written before helpers became unbounded. */
+  goAheadAt?: number;
   usage: WorkflowUsage;
   /** The background task record that carries the result to the chat. */
   taskId?: string;

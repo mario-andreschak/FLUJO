@@ -20,7 +20,7 @@ and lane08 handover. Source/fixture evidence is distinct from release qualificat
 | TASK-2/3 | Schema parameter headers with safe encoding; JSON output validation on immediate/completed/restarted task results. | Header option capture, scalar/array/object schema cases, terminal bookkeeping/restart and existing generation regressions. Real localhost strict reference HTTP now confirms required method/name and encoded parameter framing; missing/mismatched headers reject 400/-32020 before effects. |
 | LIST-1 | Complete resources/templates/prompts catalogs across opaque/empty pages; repeated cursors/page cap fail. Explicit proxy catalog cursors return one page with continuation. | Catalog and transparent proxy fixtures; existing complete tool discovery retained. |
 | EVENTS-1 | Split-SDK catalog options open acknowledged modern listen streams and invalidate caches. URI-specific resource listens deduplicate and retire with their generation. | Filter/deduplication/late acknowledgment/retirement fixtures, plus actual production localhost HTTP acceptance in both SDK generations. The subscription receipt below records cache invalidation, correlated updates, reconnect and teardown. Hosted/multi-process profiles are not inferred. |
-| CANCEL-1 | Ordinary route/proxy carries abort and correlated progress. SDK/raw dispatch has a total deadline independent of progress resets. | Route/proxy signal assertions and existing SDK timeout checks. Downstream real effects cease only to the extent the provider supports cancellation. |
+| CANCEL-1 | Ordinary route/proxy carries abort and correlated progress. SDK/raw dispatch has no time limit by default; a finite timeout chosen for a step measures silence and progress restarts it. | Route/proxy signal assertions and existing SDK timeout checks. Downstream real effects cease only to the extent the provider supports cancellation. |
 
 ## Supported deployment boundaries
 
@@ -308,7 +308,7 @@ release.
 | Tasks: restart, owner revocation | Fixed earlier (#1156) | built-app receipt above |
 | Catalogs: every page of resources, templates, prompts and tools; repeated cursor stops | Fixed earlier | `catalogPagination.ts`, `toolDiscovery.ts`; `conformanceAdapters.test.ts`, `toolDiscoveryPagination.test.ts` |
 | Modern subscriptions | Fixed earlier (#1158) | `modernSubscriptions.test.ts` |
-| Cancellation and progress through routes and the proxy; total deadline | Fixed earlier | `proxyForward.test.ts`; `tools.ts` `maxTotalTimeout` |
+| Cancellation and progress through routes and the proxy; no default deadline | Fixed earlier | `proxyForward.test.ts`; `tools.ts` progress-aware timeout |
 | Modern HTTP separate from Tasks; Skills Final in both clients; Apps docs and browser checks | Fixed earlier (#1119, #1153, #1155, #1160, #1161) | sections above |
 | One shared `@modelcontextprotocol/core` | **Fixed now** | `sdkPackageAlignment.test.ts` |
 | Modern-only stdio | Deliberately not supported until FLUJO owns that process lifecycle | boundary table above |

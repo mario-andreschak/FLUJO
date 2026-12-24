@@ -1,8 +1,8 @@
 /**
  * The Ultracode engine (#1706) with the real QuickJS sandbox and stand-in
  * helpers: the workflow API, parallel() and pipeline(), the run log and
- * resume, replay guards, waiting, stalled helpers, usage limits, schema
- * answers and the go-ahead every 1,000 helpers.
+ * resume, replay guards, waiting, stalled helpers, usage limits and schema
+ * answers.
  */
 const items = new Map<string, string>();
 jest.mock('@/utils/storage/backend', () => {
@@ -236,10 +236,10 @@ return [a, b, c];`;
 });
 
 describe('limits that heal', () => {
-  it('starts a stalled helper again, at most five times', async () => {
-    startHelper.mockResolvedValue({ status: 'failed', failureReason: 'stalled', error: 'no progress', childConversationId: 'c' });
+  it('does not restart a helper after its own progress guard found a real circle', async () => {
+    startHelper.mockResolvedValue({ status: 'failed', failureReason: 'stalled', error: 'repeated tool circle', childConversationId: 'c' });
     const view = await run(`export const meta = { name: 'Stall' };\nreturn await agent('stuck');`);
-    expect(startHelper).toHaveBeenCalledTimes(5);
+    expect(startHelper).toHaveBeenCalledTimes(1);
     expect(view.result).toBeNull();
     expect(view.status).toBe('completed');
   });
@@ -271,7 +271,7 @@ describe('limits that heal', () => {
       .toEqual(expect.arrayContaining(['waiting', 'running', 'completed']));
   });
 
-  it('waits for one go-ahead after every 1,000 helpers', async () => {
+  it('keeps starting helpers beyond the old go-ahead count', async () => {
     startHelper.mockImplementation(async (request: HelperRequest) => done(request.prompt));
     const finished = await run(`export const meta = { name: 'Many' };\nreturn await agent('one more ' + args.n);`, { n: 1 });
     const record = (await loadWorkflowRun(finished.runId))!;
@@ -281,12 +281,19 @@ describe('limits that heal', () => {
     await saveWorkflowRun(record);
     startHelper.mockClear();
     await continueWorkflowRun(finished.runId);
-    await until(() => events.some((event) => event.status === 'waiting_for_go_ahead'));
-    expect(startHelper).not.toHaveBeenCalled();
-    expect((await getWorkflowRun(finished.runId))!.status).toBe('waiting_for_go_ahead');
-    await continueWorkflowRun(finished.runId);
+    for (let spin = 0; spin < 20 && (await getWorkflowRun(finished.runId))!.status === 'running'; spin++) {
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    expect((await getWorkflowRun(finished.runId))!.status).not.toBe('waiting_for_go_ahead');
     await _waitForWorkflowRun(finished.runId);
     expect(promptsAsked()).toEqual(['one more 2']);
     expect((await getWorkflowRun(finished.runId))!.helperCount).toBe(1_001);
+    expect(events.some((event) => event.status === 'waiting_for_go_ahead')).toBe(false);
+  });
+
+  it('accepts workflow arguments beyond the old one-megabyte refusal', async () => {
+    const text = 'x'.repeat(1_000_001);
+    const view = await run(`export const meta = { name: 'Large input' };\nreturn args.text.length;`, { text });
+    expect(view).toMatchObject({ status: 'completed', result: text.length });
   });
 });
