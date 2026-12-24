@@ -105,7 +105,7 @@ describe('real runs', () => {
 
     it('asks only for what matters in a chat of that level', async () => {
       const definition = flowWith('matters', [call({ toolName: 'read_it' }), call()], {});
-      definition.nodes.find(({ id }) => id === 'tools')!.data.properties.enabledTools = ['do_it', 'read_it'];
+      definition.nodes.find(({ id }) => id === 'tools')!.data.properties = { boundServer: 'srv', enabledTools: ['do_it', 'read_it'] };
       mockListTools.mockResolvedValue({ tools: [{ name: 'do_it' }, { name: 'read_it', annotations: { readOnlyHint: true } }] });
       const result = await start('matters', definition, { requireApproval: 'matters', source: 'chat' });
       expect(result.status).toBe('awaiting_tool_approval');
