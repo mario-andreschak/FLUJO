@@ -67,6 +67,8 @@ export interface McpCallOutputItem {
   error?: { type: 'mcp_tool_execution_error'; content: string } | null;
   /** Set while the step waits for the person's approval: the `mcp_approval_request` item that asks for it. */
   approval_request_id?: string | null;
+  /** FLUJO's extension on a step for a linked machine: how many characters of the result stayed here. */
+  flujo_dropped?: number;
   status: ResponseItemStatus | 'failed';
 }
 

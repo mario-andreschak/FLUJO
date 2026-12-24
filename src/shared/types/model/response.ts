@@ -1,3 +1,4 @@
+import type { FleetErrorText } from '@/shared/fleetModels';
 import { Model } from './model';
 import OpenAI from 'openai';
 import type { ModelMediaPart } from './media';
@@ -82,6 +83,8 @@ export interface ModelTestAttempt {
     /** Parsed provider error body, when available. */
     body?: unknown;
     stack?: string;
+    /** Why a model of another machine could not answer, for the person's language (#1967). */
+    fleet?: FleetErrorText;
   };
 }
 
