@@ -1,4 +1,6 @@
+import { promises as fs } from 'node:fs';
 import { makeLocalRequest } from '../utils/localRequest';
+import { conversationLogFiles, conversationStateFiles } from '@/backend/execution/flow/conversationFiles';
 import { POST as TRUNCATE } from '@/app/v1/chat/conversations/[conversationId]/truncate/route';
 import { POST as FORK } from '@/app/v1/chat/conversations/[conversationId]/fork/route';
 import { appendRawForState, readConversationLog, replaceConversationTranscript } from '@/backend/execution/flow/conversationLog';
@@ -81,6 +83,19 @@ describe('forking a chat', () => {
     expect((await readConversationLog(conversationId))!.filter(event => event.type === 'message')).toHaveLength(copied.length);
     expect(await shown(`fork-${half}`)).toHaveLength(5);
   });
+
+  it('leaves nothing behind when the copy cannot be saved', async () => {
+    await savedChat('fork-full-disk');
+    const logs = await fs.readdir(conversationLogFiles());
+    const rename = fs.rename.bind(fs);
+    const full = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).startsWith(conversationStateFiles())) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
+    await expect(call(FORK, 'fork-full-disk', { messageId: 'answer-1' })).rejects.toMatchObject({ cause: { code: 'ENOSPC' } });
+    full.mockRestore();
+    expect(await fs.readdir(conversationLogFiles())).toEqual(logs);
+  }, 30_000);
 
   it('answers at once while a run is going on, and leaves the chat of the run as it is', async () => {
     const state = await savedChat('fork-while-running');
