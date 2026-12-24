@@ -623,13 +623,13 @@ describe('relays and proxies', () => {
       scopesGranted: [], scopesHeld: ['read'], pairedAt: new Date().toISOString(),
     };
     await a.run(() => mutateLinks(links => ({ links: [plainRelay, ...links], result: undefined })));
-    offline.add(ADDRESS.b);
+    for (const address of [ADDRESS.b, B_AT_HOME, B_AT_HOME_ENCRYPTED]) offline.add(address);
     try {
       const error = await a.run(() => fleetJson(ids.b, '/api/env', { timeoutMs: 3000 })).catch((caught: unknown) => caught);
       expect((error as FleetError).problem.code).toBe('PEER_UNREACHABLE');
       expect((error as FleetError).problem.message).toContain('cannot be reached right now');
     } finally {
-      offline.delete(ADDRESS.b);
+      for (const address of [ADDRESS.b, B_AT_HOME, B_AT_HOME_ENCRYPTED]) offline.delete(address);
       await a.run(() => mutateLinks(links => ({ links: links.filter(link => link.machineId !== plainRelay.machineId), result: undefined })));
     }
   });
