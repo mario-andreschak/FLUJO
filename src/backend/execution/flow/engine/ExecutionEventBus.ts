@@ -307,6 +307,15 @@ export class ExecutionEventBus {
     return event;
   }
 
+  /** Tells whoever looks at the chat right now that something changed. Without a listener nothing is lost. */
+  announce(conversationId: string, raw: RawExecutionEvent): void {
+    try {
+      this.emit(conversationId, raw);
+    } catch (err) {
+      log.warn(`Could not tell the chat ${conversationId} that something changed`, { type: raw.type, err });
+    }
+  }
+
   /** An emit function bound to a conversation, suitable to hand to the engine. */
   emitterFor(conversationId: string, onAdmitted?: (event: RawExecutionEvent) => void): EmitFn {
     return bindToCurrentWorkspace((raw: RawExecutionEvent) => {

@@ -6,6 +6,7 @@ import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './teamSpec';
@@ -64,6 +65,7 @@ interface RunningTurn {
 
 interface LiveTeam {
   teamId: string;
+  conversationId: string;
   team: FactoryTeam;
   loops: Map<string, AbortController>;
   /** Each member loop's end, so a finished team lets running turns end before it lets go of the board. */
@@ -510,6 +512,7 @@ async function finish(live: LiveTeam): Promise<void> {
 function onBatch(live: LiveTeam, batch: TeamBatch): void {
   live.recent.push(...batch.events);
   if (live.recent.length > RECENT_EVENTS) live.recent.splice(0, live.recent.length - RECENT_EVENTS);
+  executionEventBus.announce(live.conversationId, { type: 'team:update', teamId: live.teamId });
   for (const event of batch.events) {
     if (event.topic === 'review' && event.type === 'review_recorded') live.gates.look();
     if (event.topic === 'team' && event.type === 'resumed') live.gates.lookAgain();
@@ -564,7 +567,7 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
   if (!live) {
     const team = new FactoryTeam(ultrateamBoardPath(record.teamId), { cwd: path.join(ultrateamDirectory(record.teamId), 'work') });
     live = {
-      teamId: record.teamId, team, loops: new Map(), ended: new Map(), busy: new Map(), toldAboutRetired: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate(),
+      teamId: record.teamId, conversationId: record.conversationId, team, loops: new Map(), ended: new Map(), busy: new Map(), toldAboutRetired: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate(),
       gates: new TeamGates(record.teamId, team, () => pauseUltrateam(record.teamId, 'chat-stopped')),
       startedByMachine: record.startedByMachine,
     };
