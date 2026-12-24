@@ -1,6 +1,6 @@
 export { default as PageHead } from './PageHead';
 export type { PageHeadProps } from './PageHead';
-export { default as ListAndDetails } from './ListAndDetails';
+export { default as ListAndDetails, SIDE_BY_SIDE } from './ListAndDetails';
 export type { ListAndDetailsProps } from './ListAndDetails';
 export { default as ItemRow } from './ItemRow';
 export type { ItemRowProps } from './ItemRow';

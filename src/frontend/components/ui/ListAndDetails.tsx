@@ -6,7 +6,8 @@ import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import QuietButton from './QuietButton';
 
-const SIDE_BY_SIDE = '@container (min-width: 640px)';
+/** For what only makes sense beside the details, such as the look of the open row. */
+export const SIDE_BY_SIDE = '@container (min-width: 640px)';
 const ONE_AT_A_TIME = '@container not (min-width: 640px)';
 
 export interface ListAndDetailsProps {

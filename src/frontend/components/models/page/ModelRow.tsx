@@ -6,7 +6,7 @@ import AltRouteRounded from '@mui/icons-material/AltRouteRounded';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ComputerRounded from '@mui/icons-material/ComputerRounded';
 import StarRounded from '@mui/icons-material/StarRounded';
-import { ItemRow, QuietButton } from '@/frontend/components/ui';
+import { ItemRow, QuietButton, SIDE_BY_SIDE } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import { connectionLine, type Connection } from './modelFacts';
@@ -94,7 +94,7 @@ export default function ModelRow({ model, connection, state, href, isOpen, isCho
         leading={isChoosing ? (
           <Checkbox checked={isChosen} tabIndex={-1} slotProps={{ input: { 'aria-label': nameOfModel(model) } }} sx={{ p: 0.75 }} />
         ) : (
-          <Box aria-hidden="true" sx={{ width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: 1, bgcolor: isOpen ? 'background.paper' : 'action.hover', color: 'text.secondary' }}>
+          <Box aria-hidden="true" sx={{ width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: 1, bgcolor: 'action.hover', color: 'text.secondary', ...(isOpen ? { [SIDE_BY_SIDE]: { bgcolor: 'background.paper' } } : {}) }}>
             <Icon fontSize="small" />
           </Box>
         )}
