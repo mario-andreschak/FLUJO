@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FlowBuilder } from '@/frontend/components/Flow/FlowManager/FlowBuilder';
 import { modelService } from '@/frontend/services/model';
 import { flowService } from '@/frontend/services/flow';
@@ -80,7 +80,7 @@ jest.mock('@/frontend/services/flow', () => ({
     generateNameForFlow: jest.fn().mockResolvedValue({ name: 'Notes helper' }),
   },
 }));
-jest.mock('@/frontend/services/mcp', () => ({ mcpService: {} }));
+jest.mock('@/frontend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => ({ error: 'not reachable' }) } }));
 jest.mock('@/frontend/services/model', () => ({
   modelService: {
     loadModels: jest.fn(() => {
@@ -374,6 +374,98 @@ describe('FlowBuilder toolbar', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     finishSave(true);
     await waitFor(() => expect(screen.getByLabelText('Save status: Saved')).toBeInTheDocument());
+  });
+
+  describe('edits made while a save is running', () => {
+    /** Like the agents page: the first save creates the agent, and only a later render knows it exists. */
+    function openBuilder() {
+      const saves: Array<{ request: string; finish: (saved: boolean) => Promise<void> }> = [];
+      const builder = React.createRef<{ requestNavigation: (navigate: () => void) => void }>();
+      function Page() {
+        const [saved, setSaved] = React.useState(false);
+        return (
+          <FlowBuilder
+            ref={builder}
+            initialFlow={initialFlow}
+            onSave={(flow) => new Promise<boolean>((resolve) => {
+              saves.push({
+                request: `${saved ? 'update' : 'create'} ${flow.name}`,
+                finish: (ok) => act(async () => {
+                  if (ok) setSaved(true);
+                  resolve(ok);
+                }),
+              });
+            })}
+            onDelete={() => {}}
+            allFlows={[initialFlow]}
+          />
+        );
+      }
+      render(<Page />);
+      return {
+        saves,
+        rename: (name: string) => fireEvent.change(screen.getByLabelText('Agent name'), { target: { value: name } }),
+        pressSave: () => fireEvent.keyDown(document, { key: 's', ctrlKey: true }),
+        leave: (navigate: () => void) => act(() => builder.current!.requestNavigation(navigate)),
+      };
+    }
+
+    it('are saved too before "Save changes" leaves the editor', async () => {
+      const { saves, rename, pressSave, leave } = openBuilder();
+      const navigate = jest.fn();
+      rename('first');
+      pressSave();
+      rename('second');
+      leave(navigate);
+      fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+
+      await saves[0].finish(true);
+      expect(saves.map(save => save.request)).toEqual(['create first', 'update second']);
+      expect(navigate).not.toHaveBeenCalled();
+
+      await saves[1].finish(true);
+      expect(navigate).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText('Save status: Saved')).toBeInTheDocument();
+    });
+
+    it('keep the editor open when only the earlier version could be saved', async () => {
+      const { saves, rename, pressSave, leave } = openBuilder();
+      const navigate = jest.fn();
+      rename('first');
+      pressSave();
+      rename('second');
+      leave(navigate);
+      fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+
+      await saves[0].finish(true);
+      await saves[1].finish(false);
+      expect(navigate).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Save status: Save failed')).toBeInTheDocument();
+    });
+
+    it('are saved when the person saves again, even after the running save failed', async () => {
+      const { saves, rename, pressSave } = openBuilder();
+      rename('first');
+      pressSave();
+      rename('second');
+      pressSave();
+
+      await saves[0].finish(false);
+      expect(saves.map(save => save.request)).toEqual(['create first', 'create second']);
+      await saves[1].finish(true);
+      expect(screen.getByLabelText('Save status: Saved')).toBeInTheDocument();
+    });
+
+    it('stay marked as unsaved until the person saves again', async () => {
+      const { saves, rename, pressSave } = openBuilder();
+      rename('first');
+      pressSave();
+      rename('second');
+
+      await saves[0].finish(true);
+      expect(saves).toHaveLength(1);
+      expect(screen.getByLabelText('Save status: Unsaved')).toBeInTheDocument();
+    });
   });
 
   it('appends and wires a legal next step in one palette click', async () => {

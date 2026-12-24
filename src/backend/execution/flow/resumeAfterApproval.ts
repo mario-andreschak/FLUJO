@@ -325,6 +325,7 @@ export async function applyApprovalDecision(
   // running so the caller can resume the model.
   if (sharedState.pendingToolCalls && sharedState.pendingToolCalls.length === 0) {
     sharedState.status = 'running';
+    sharedState.resumesPausedRun = true;
     sharedState.pendingToolCalls = undefined;
   }
   // Clear the stored last response before a potential resume.

@@ -166,8 +166,8 @@ Kinds of route (`ROUTE_CAPABILITIES`, 249 routes after #575; the test counts the
 - `WORKSPACE_ADMIN_ROUTES` (backup, restore, credential transfer and
   migration) need the workspace `admin` action for every change.
 - `WORKSPACE_ADMIN_STEPS` lists the admin steps a route only sees in its body
-  or query (setting the workspace password, `includeSecrets=true`, renaming or
-  deleting a workspace). Those handlers ask for `admin` themselves
+  or query (setting the workspace password, `includeSecrets=true`, settings that
+  change folder, model or network access, renaming or deleting a workspace). Those handlers ask for `admin` themselves
   (`workspaceAdminStepRefused` in `src/backend/services/accounts/`, enforced
   since #575 and covered by `teamMatrix.test.ts`). The automatic default
   encryption setup (`initialize_default`) stays open to members: it never

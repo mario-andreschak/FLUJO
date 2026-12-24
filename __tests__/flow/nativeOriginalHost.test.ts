@@ -835,7 +835,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(args).toContain('features.code_mode_host=true');
       expect(args).toContain('features.shell_tool=false');
       expect(args).toContain('project_root_markers=[]');
-      expect(args.some(value => value.startsWith('projects.') && value.endsWith('.trust_level="untrusted"'))).toBe(true);
+      expect(args.some(value => value.startsWith('projects={') && value.endsWith('={trust_level="untrusted"}}'))).toBe(true);
       expect(args.some(value => value.startsWith('forced_login_method='))).toBe(false);
       const threadConfig = wire.find(message => message.method === 'thread/start').params.config;
       expect(threadConfig.features).toMatchObject({ code_mode_host: true, shell_tool: false, multi_agent: false });

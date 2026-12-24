@@ -2,6 +2,7 @@ import { constants, promises as fs, type BigIntStats } from 'node:fs';
 import path from 'node:path';
 import { atomicWriteWithoutLinks, assertLinkFreeFileParent } from '@/backend/services/workspace/backupRestoreFs';
 import { readPlainFile } from '@/utils/readPlainFile';
+import { realpath } from '@/utils/realpath';
 
 type Guard = () => Promise<void>;
 const unavailable = () => new Error('Managed Codex runtime path is unsafe or changed.');
@@ -34,7 +35,7 @@ export async function admitCodexDirectory(directory: string, create = false): Pr
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw unavailable();
     admitted.push({ name: current, stat });
   }
-  const canonical = await fs.realpath(target);
+  const canonical = await realpath(target);
   if (path.relative(target, canonical) !== '') throw unavailable();
   const last = admitted[admitted.length - 1];
   if (create && process.platform !== 'win32') {
@@ -51,7 +52,7 @@ export async function admitCodexDirectory(directory: string, create = false): Pr
     for (const entry of admitted) {
       if (!sameDirectory(entry.stat, await fs.lstat(entry.name, { bigint: true }))) throw unavailable();
     }
-    if (await fs.realpath(target) !== canonical) throw unavailable();
+    if (await realpath(target) !== canonical) throw unavailable();
   };
   await guard();
   return guard;

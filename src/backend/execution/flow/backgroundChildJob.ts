@@ -55,6 +55,8 @@ export interface BackgroundJobSpec {
   canRestart?(): Promise<boolean>;
   /** Send the result to the parent conversation like any background child's. */
   deliverToParent: boolean;
+  /** Gives a promise while the child may not start (a paused workflow); it settles when to ask again. */
+  heldBack?(signal: AbortSignal): Promise<void> | undefined;
   onState?(state: BackgroundJobState, task: SubflowTaskRecord): void;
 }
 
@@ -83,24 +85,39 @@ export async function runBackgroundChildJob(spec: BackgroundJobSpec): Promise<Su
   const cancelledRecord = () => terminal({ status: 'cancelled', failureReason: 'cancelled', cancelRequestedAt: Date.now() });
 
   let place: BackgroundPlace | undefined;
+  let waitedInLine = false;
   try {
-    try {
-      place = await acquireBackgroundPlace({
-        owner: spec.owner,
-        provider: spec.provider,
-        signal: controller.signal,
-        onWaiting: () => {
-          report('waiting');
-          void patchTask(task.taskId, { statusMessage: WAITING_FOR_A_PLACE, waitingSince: Date.now() }, { ifStatus: 'working' })
-            .then(updated => { if (updated) current = updated; });
-        },
-      });
-    } catch (error) {
-      if (error instanceof BackgroundPlaceStopped) return await cancelledRecord();
-      throw error;
+    let held = spec.heldBack?.(controller.signal);
+    for (;;) {
+      while (held) {
+        report('waiting');
+        await held;
+        if (stopped()) return await cancelledRecord();
+        held = spec.heldBack?.(controller.signal);
+      }
+      try {
+        place = await acquireBackgroundPlace({
+          owner: spec.owner,
+          provider: spec.provider,
+          signal: controller.signal,
+          onWaiting: () => {
+            waitedInLine = true;
+            report('waiting');
+            void patchTask(task.taskId, { statusMessage: WAITING_FOR_A_PLACE, waitingSince: Date.now() }, { ifStatus: 'working' })
+              .then(updated => { if (updated) current = updated; });
+          },
+        });
+      } catch (error) {
+        if (error instanceof BackgroundPlaceStopped) return await cancelledRecord();
+        throw error;
+      }
+      if (stopped() || (await getTask(task.taskId))?.status === 'cancelled') return await cancelledRecord();
+      held = spec.heldBack?.(controller.signal);
+      if (!held) break;
+      place.release();
+      place = undefined;
     }
-    if (stopped() || (await getTask(task.taskId))?.status === 'cancelled') return await cancelledRecord();
-    if (place.waitedMs > 0) {
+    if (waitedInLine) {
       const updated = await patchTask(task.taskId, { statusMessage: undefined, waitingSince: undefined }, { ifStatus: 'working' });
       if (updated) current = updated;
     }

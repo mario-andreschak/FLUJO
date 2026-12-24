@@ -685,7 +685,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         summary: 'GET loads an item by StorageKey (with optional default); POST saves; DELETE clears.',
         paramsLabel: 'Query',
         params: [
-          { name: 'key', type: 'StorageKey', required: true, description: 'Storage key.' },
+          { name: 'key', type: 'StorageKey', required: true, description: 'Storage key. Keys that hold secrets or have their own route (models, mcp_servers, flows, global_env_vars, encryption_key) are rejected.' },
           { name: 'defaultValue', type: 'JSON', description: 'Returned when the key is missing (GET).' },
         ],
       },
@@ -794,7 +794,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'POST /api/oauth/reset': { paramsLabel: 'Body', params: [p('serverName', 'string', 'Server whose stored OAuth tokens are removed.', true)], response: '{ success, message } · 400 · 404' },
   'GET /api/env': { paramsLabel: 'Query', params: [p('key', 'string', 'One variable.'), p('includeSecrets', 'boolean', 'Unmask secret values (local owner only).')], response: '{ variables: { [name]: { value, metadata } } } or { value, metadata } for one key; secrets masked by default' },
   'POST /api/encryption/secure': { paramsLabel: 'Body', params: [p('action', "'status' | 'initialize' | 'initialize_default' | 'change_password' | 'authenticate' | 'logout' | 'encrypt' | 'verify_password' | 'check_initialized' | 'check_user_encryption' | 'get_encryption_type'", 'Operation; password-bearing actions take their password fields in the body.', true)], response: 'Depends on action, e.g. { initialized, locked, protection } for status, { success, token } for authenticate · 400 · 401 · 409 · 423' },
-  'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'Storage key (reserved keys are rejected).', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 500' },
+  'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'Storage key (reserved keys are rejected).', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 423 · 500' },
   'POST /api/backup': { paramsLabel: 'Body', params: [p('selections', 'string[]', "Any of 'models', 'mcpServers', 'flows', 'chatHistory', 'settings', 'globalEnvVars'.", true)], response: 'application/zip (flujo-backup.zip), X-Flujo-Backup-Status: complete | partial; credentials omitted · 400 · 403' },
   'POST /api/restore': { paramsLabel: 'Form data', params: [p('file', 'file', 'The backup zip.', true), p('selections', 'string', 'JSON array of sections to restore.', true)], response: "{ success, status: 'complete' | 'partial' | 'failed' | 'empty', selectionResults } · 400 · 409 · 500" },
   'GET /api/init': { response: '{ success, message } · 500 { success: false, error }' },

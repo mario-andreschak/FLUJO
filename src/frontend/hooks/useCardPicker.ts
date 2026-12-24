@@ -83,7 +83,7 @@ const ADAPTERS: Record<CardPickerDomain, DomainAdapter> = {
     getFolder: (item) => optionalString(asPickerRecord(item).folder),
     getSearchText: (item) => {
       const record = asPickerRecord(item);
-      return `${optionalString(record.name) ?? ''} ${optionalString(record.rootPath) ?? optionalString(record.path) ?? ''}`;
+      return `${optionalString(record.shownName) ?? ''} ${optionalString(record.name) ?? ''} ${optionalString(record.rootPath) ?? optionalString(record.path) ?? ''}`;
     },
   },
   flows: {
