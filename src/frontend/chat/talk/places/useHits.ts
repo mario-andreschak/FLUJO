@@ -33,22 +33,23 @@ export function useHits(
   const known = useLatest(found);
   const [round, setRound] = useState(0);
   useEffect(() => {
-    let isWanted = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     const withoutAnswer = (): Hits => {
       const before = known.current;
       return before?.words === wanted && before.missing !== 'loaded'
         ? { ...before, missing: 'silent' }
         : { words: wanted, hits: hitsIn(loaded.current ?? [], wanted), missing: 'loaded' };
     };
-    findInChat(chatId, wanted).then(
+    findInChat(chatId, wanted, signal).then(
       ({ hits, indexed = 1 }): Hits => ({ words: wanted, hits, ...(indexed < 1 ? { missing: 'reading' } : {}) }),
       withoutAnswer,
     ).then(answer => {
-      if (!isWanted) return;
+      if (signal.aborted) return;
       setFound({ ...answer, round });
       tell.current(answer);
     });
-    return () => { isWanted = false; };
+    return () => controller.abort();
   }, [findInChat, chatId, wanted, round, loaded, known, tell]);
   const isAnswered = found?.round === round && found.words === wanted;
   useTimeout(() => setRound(before => before + 1), isAnswered && found.missing ? LOOK_AGAIN : null, round);

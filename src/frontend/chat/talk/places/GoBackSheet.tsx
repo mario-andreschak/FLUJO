@@ -98,7 +98,7 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
   const [preview, setPreview] = useState<RevertPreview | 'nothing-behind'>();
   const [chosen, setChosen] = useState<RestoreMode>();
   const { problem: notRead, run: look } = useDoing();
-  const { isBusy, problem, run } = useDoing();
+  const { isBusy, problem, run, cancel } = useDoing();
 
   const read = useCallback(() => look(async () => {
     const first = await firstToTakeOut(chatId, message.id, isMine);
@@ -108,12 +108,20 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
 
   const known = isWorking || preview === 'nothing-behind' ? undefined : preview;
   const mode = chosen ?? (known?.fileRestoreAvailable ? 'chat-and-files' : 'chat-only');
-  const start = async () => {
+  const start = () => {
     const words = isMine && mode !== 'files-only' ? { text: textOf(message), files: filesOf(message) } : undefined;
-    let isDone = false;
-    await run(({ onTrouble }) => goBack(chatId, known!, mode, words, onTrouble), () => { isDone = true; });
-    if (isDone) onDone();
-    else void read();
+    void run(async waiting => {
+      try {
+        await goBack(chatId, known!, mode, words, waiting);
+      } catch (error) {
+        if (!waiting.signal.aborted) void read();
+        throw error;
+      }
+    }, onDone);
+  };
+  const close = () => {
+    cancel();
+    onClose();
   };
   const stop = () => {
     setStopped(true);
@@ -121,7 +129,7 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
   };
 
   return (
-    <Sheet open title={t('chat.talk.goBack')} onClose={onClose}>
+    <Sheet open title={t('chat.talk.goBack')} onClose={close}>
       <div className={styles.sheet}>
         {isWorking && <p>{t('chat.goBack.stillWorking')}</p>}
         {isWorking && <Trouble problem={notStopped} />}
@@ -132,8 +140,8 @@ export function GoBackSheet({ chatId, message, isMine, onDone, onClose }: GoBack
         <Trouble problem={problem} />
         <div className={styles.buttons}>
           {isWorking && <MainButton disabled={wasStopped} onClick={stop}>{t('chat.goBack.stopFirst')}</MainButton>}
-          {known && <MainButton disabled={isBusy} onClick={() => void start()}>{t('chat.goBack.start')}</MainButton>}
-          <QuietButton onClick={onClose}>{t('chat.card.cancel')}</QuietButton>
+          {known && <MainButton disabled={isBusy} onClick={start}>{t('chat.goBack.start')}</MainButton>}
+          <QuietButton onClick={close}>{t('chat.card.cancel')}</QuietButton>
         </div>
       </div>
     </Sheet>

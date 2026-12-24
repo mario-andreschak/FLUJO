@@ -306,8 +306,8 @@ export interface Matter {
 /** What a card reads from the `options` of a matter, by its kind. */
 export interface MatterOptions {
   question: Array<{ prompt: string; options: string[]; multiple?: boolean; custom?: boolean }>;
-  /** `arguments`: JSON as the AI wrote it. */
-  approval: { tool: string; arguments?: string };
+  /** `app`: where the tool belongs, when its name does not say it. `arguments`: JSON as the AI wrote it. */
+  approval: { tool: string; app?: string; arguments?: string };
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
   task: HumanTaskView & { digest: string };

@@ -114,10 +114,12 @@ async function answerOf<Value>(response: Response): Promise<Value> {
 export function createChatPageApi(): ChatPageApi {
   const ask = async <Value>(
     path: string, method = 'GET', body?: unknown, headers: HeadersInit = { 'Content-Type': 'application/json' },
+    signal?: AbortSignal,
   ): Promise<Value> => answerOf<Value>(
     await fetch(withWorkspaceUrl(path), {
       method,
       cache: 'no-store',
+      signal,
       ...(body === undefined ? {} : { headers, body: JSON.stringify(body) }),
     }),
   );

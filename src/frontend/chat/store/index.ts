@@ -20,7 +20,7 @@ export * from './state';
 export type { DraftChange, DraftFileChange } from './drafts';
 export type { FirstMessage, MessageToSend } from './sending';
 export { problemOf } from './asking';
-export type { Waiting } from './talkActions';
+export { OTHER_NOT_TAKEN, type Waiting } from './talkActions';
 export type { WorkTopic } from './work';
 
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
@@ -82,7 +82,7 @@ export function createChatStore(
   const sending = createSending({ api, asking, core, changes, lanes, device, drafts, chats });
   const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, sending });
   const work = createChatWork({ api, asking, core });
-  const talk = createTalkActions({ api, asking, core, changes, chats, drafts, sending, actions, work });
+  const talk = createTalkActions({ api, asking, core, changes, chats, lanes, drafts, sending, actions, work });
 
   const forgetClosedCards = () => {
     if (matters.copy.position() === undefined) return;

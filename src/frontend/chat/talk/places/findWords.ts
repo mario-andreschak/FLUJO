@@ -4,7 +4,10 @@ import { textOf } from '../messageContent';
 
 /** Upper and lower case and accents make no difference. The text stays as long as it is. */
 function plain(text: string): string {
-  return text.replace(/[^\0-\x7f]/g, sign => sign.normalize('NFD')[0]).toLowerCase();
+  return text.replace(/[^\0-\x7f]/g, sign => {
+    const bare = sign.normalize('NFD').replace(/\p{M}/gu, '');
+    return bare.length === 1 ? bare : sign;
+  }).toLowerCase();
 }
 
 /** Where these words stand in a text, as pairs of begin and end. */

@@ -79,7 +79,7 @@ export function QuestionCard({ matter }: { matter: Matter }) {
   return (
     <AskCard
       from={from}
-      title={isOnly ? questions[0].prompt : matter.text || t('chat.card.questions')}
+      title={isOnly ? questions[0].prompt : t('chat.card.questions')}
       why={matter.why}
       problem={problem}
       onSubmit={send}

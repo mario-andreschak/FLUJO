@@ -8,6 +8,10 @@ describe('finding words', () => {
     expect(placesOf('café', text).map(([from, to]) => text.slice(from, to))).toEqual(['Café', 'CAFE', 'cafe']);
   });
 
+  it('tells syllables apart that begin with the same sign', () => {
+    expect(placesOf('한국', '학교에서 한국 책')).toEqual([[5, 7]]);
+  });
+
   it('finds nothing for nothing', () => {
     expect(placesOf('  ', 'abc')).toEqual([]);
   });

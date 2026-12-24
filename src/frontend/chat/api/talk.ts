@@ -20,7 +20,7 @@ const underWay = new Set<MeetingStatus>(['draft', 'running', 'paused']);
 /** What the talk asks the server for besides its messages. */
 export interface TalkApi {
   /** Without words: the messages of the person. */
-  findInChat(chatId: string, words: string): Promise<ChatFindAnswer>;
+  findInChat(chatId: string, words: string, signal?: AbortSignal): Promise<ChatFindAnswer>;
   previewGoBack(chatId: string, messageId: string): Promise<RevertPreview>;
   /** Takes out this message and everything behind it. Asked again with the same id it is done once. */
   goBack(chatId: string, messageId: string, previewId: string, mode: RestoreMode, operationId: string): Promise<void>;
@@ -41,12 +41,15 @@ export interface TalkApi {
   answerers(): Promise<Array<ChatSetup['answerer']>>;
 }
 
-type Ask = <Value>(path: string, method?: string, body?: unknown, headers?: HeadersInit) => Promise<Value>;
+type Ask = <Value>(
+  path: string, method?: string, body?: unknown, headers?: HeadersInit, signal?: AbortSignal,
+) => Promise<Value>;
 
 export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkApi {
   const meetings = '/v1/meetings';
   return {
-    findInChat: (chatId, words) => ask(`${chat(chatId)}/search?${new URLSearchParams({ q: words })}`),
+    findInChat: (chatId, words, signal) =>
+      ask(`${chat(chatId)}/search?${new URLSearchParams({ q: words })}`, 'GET', undefined, undefined, signal),
     previewGoBack: (chatId, messageId) => chatService.previewRevert(chatId, messageId),
     async goBack(chatId, messageId, previewId, mode, operationId) {
       await chatService.revertToMessage(chatId, messageId, previewId, mode, operationId);

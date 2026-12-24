@@ -114,6 +114,14 @@ test('going back names the files, and one press brings everything back', async (
   await expect(talk(page).getByText('Show me the old and the new logo.')).toBeVisible();
 });
 
+test('a workflow that was not allowed is one line and leaves no gap', async ({ page }) => {
+  await open(page, 'cards');
+  await expect(talk(page).getByRole('button', { name: /^You did not allow:/ })).toHaveCount(2);
+  const empty = talk(page).locator('[role=listitem]:empty');
+  await expect(empty).toHaveCount(1);
+  await expect(empty).toBeHidden();
+});
+
 test.describe('in German', () => {
   test.use({ locale: 'de-DE' });
 

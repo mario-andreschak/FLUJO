@@ -26,6 +26,14 @@ function fieldOf({ name, label, type, required = false, options, min, max, maxLe
   };
 }
 
+type Secrets = Record<string, ElicitationValue>;
+/** Passwords stay in this window and go with their matter. */
+const secretsOf = new WeakMap<Matter, Secrets>();
+
+function isSecret({ key, label }: ElicitationField): boolean {
+  return isSecretEnvVar(key) || isSecretEnvVar(label);
+}
+
 interface FormProps {
   matter: Matter;
   title: string;
@@ -40,11 +48,13 @@ function Form({ matter, title, why, fields, long, answerOf }: FormProps) {
   const { t } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const [kept, keep] = useTyped(matter, () => initialElicitationValues(fields));
-  const [secrets, setSecrets] = useState<Record<string, ElicitationValue>>({});
+  const [secrets, setSecrets] = useState<Secrets>(() => secretsOf.get(matter) ?? {});
   const values = { ...kept, ...secrets };
-  const change = ({ key, label }: ElicitationField, value: ElicitationValue) => {
-    if (isSecretEnvVar(key) || isSecretEnvVar(label)) setSecrets({ ...secrets, [key]: value });
-    else keep({ ...kept, [key]: value });
+  const change = (field: ElicitationField, value: ElicitationValue) => {
+    if (!isSecret(field)) return keep({ ...kept, [field.key]: value });
+    const next = { ...secrets, [field.key]: value };
+    secretsOf.set(matter, next);
+    setSecrets(next);
   };
   const [hasTried, setTried] = useState(false);
   const errors = elicitationErrors(fields, values);
@@ -72,6 +82,7 @@ function Form({ matter, title, why, fields, long, answerOf }: FormProps) {
           key={field.key}
           field={field}
           isLong={long?.includes(field.key) ?? false}
+          isSecret={isSecret(field)}
           value={values[field.key]}
           error={hasTried && errors[field.key]
             ? t(`chat.elicitation.error.${errors[field.key]}`, {

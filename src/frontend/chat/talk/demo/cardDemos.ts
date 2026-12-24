@@ -73,11 +73,13 @@ export function finishedCards(): DemoChat {
           }),
           call('delete', 'bash__run', { command: 'rm -rf old-prices' }),
           call('workflow', 'run_workflow', { name: 'Check all prices' }),
+          call('denied', 'run_workflow', { name: 'Order new goods' }),
         ],
       },
       { role: 'tool', tool_call_id: 'list', content: 'ok', timestamp: at + 5 * MINUTE },
       { role: 'tool', tool_call_id: 'delete', content: 'tool denied', timestamp: at + 6 * MINUTE },
       { role: 'tool', tool_call_id: 'workflow', content: '{"runId":"wf-prices"}', timestamp: at + 7 * MINUTE },
+      { role: 'tool', tool_call_id: 'denied', content: 'tool denied', timestamp: at + 7 * MINUTE },
       {
         role: 'assistant', content: '', timestamp: at + 8 * MINUTE,
         tool_calls: [

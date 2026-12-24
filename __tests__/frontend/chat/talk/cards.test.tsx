@@ -25,10 +25,13 @@ describe('what waits for the person', () => {
     expect(screen.queryByRole('radio')).toBeNull();
   });
 
-  it('takes several choices of several questions', async () => {
+  it('takes several choices of several questions, and says each of them once', async () => {
     const { given } = await withMatter({
+      text: 'Which?\nHow?',
       options: [{ prompt: 'Which?', options: ['A', 'B'], multiple: true }, { prompt: 'How?', options: ['Fast'], custom: false }],
     });
+    expect(screen.getByRole('region', { name: 'The AI has some questions' })).toBeTruthy();
+    expect(screen.getAllByText(/Which\?/)).toHaveLength(1);
     fireEvent.click(screen.getByLabelText('B'));
     fireEvent.click(screen.getByLabelText('A'));
     write('Or in your own words', 'D');
@@ -50,6 +53,15 @@ describe('what waits for the person', () => {
     write('What should the AI do instead?', 'Move it');
     await click('Don’t allow');
     expect(given()).toEqual({ action: 'reject', reason: 'Move it' });
+  });
+
+  it.each([
+    [{ tool: 'github__delete_file', arguments: '{"path":"README.md","branch":"main"}' }, 'Delete this?', 'github · delete_file'],
+    [{ tool: 'delete_file', app: 'github', arguments: '{"path":"README.md"}' }, 'Delete this?', 'github · delete_file'],
+    [{ tool: 'mcp__remote-shell__exec', arguments: '{"command":"rm -rf /srv"}' }, 'Run this command?', 'remote-shell · exec'],
+  ])('says which app will do it', async (options, question, by) => {
+    await withMatter({ ...mayRun, options });
+    expect(within(screen.getByRole('region', { name: question })).getByText(by)).toBeTruthy();
   });
 
   it('asks for no word to the AI where nobody would read it', async () => {
@@ -238,6 +250,19 @@ describe('what waits for the person', () => {
     await wait(2000);
     expect(page.given()).toEqual({ action: 'submit', content: { street: 'Main 1' } });
     expect([...device.drafts]).toEqual([]);
+  });
+
+  it('hides a password while it is typed, and keeps it when the server says no', async () => {
+    const { network } = await withMatter({
+      kind: 'form', text: 'Sign in', actions: ['submit', 'decline'], options: { app: 'Parcels' },
+      schema: { type: 'object', properties: { password: { type: 'string', title: 'Password' } } },
+    });
+    expect((fieldOf(/^Password/) as HTMLInputElement).type).toBe('password');
+    write(/^Password/, 'secret');
+    network.refuseNext('answerMatter', 400);
+    await click('Send');
+    expect(screen.getByRole('alert').textContent).toMatch(/^Your answer was not taken/);
+    expect(fieldOf(/^Password/).value).toBe('secret');
   });
 
   it('remembers that the page of an app was opened when this page is loaded again', async () => {

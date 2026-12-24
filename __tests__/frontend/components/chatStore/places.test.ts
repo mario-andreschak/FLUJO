@@ -60,6 +60,14 @@ describe('a place in a talk', () => {
     expect(page.messages().map(({ id }) => id)).toEqual(['m-0', 'm-1', 'm-2', 'm-3']);
   });
 
+  it('that is not loaded any more is not taken for the first one of the chat', async () => {
+    const { server, page } = await openChat(talk(4));
+    const before = server.wholeList().length;
+    await expect(page.store.sendInBranch('a', 'gone', { text: 'Better' }, 'Branch')).rejects.toThrow('could not be read');
+    await settle();
+    expect(server.wholeList()).toHaveLength(before);
+  });
+
   it('sends a changed first message in a chat that begins with it, with the same setup', async () => {
     const { server, page, done } = await openChat(talk(2));
     page.store.changeDraft('new', { text: 'Something else' });

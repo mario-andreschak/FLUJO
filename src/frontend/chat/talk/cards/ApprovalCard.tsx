@@ -87,8 +87,7 @@ function Decide({ matter, title, why, yes, no, digest, children }: DecideProps) 
 /** The agent wants to do something it may not do without the person. */
 export function ApprovalCard({ matter }: { matter: Matter }) {
   const { t } = useI18n();
-  const { tool, arguments: args } = (matter.options ?? { tool: matter.text }) as MatterOptions['approval'];
-  const request = toolRequestOf(tool, args);
+  const request = toolRequestOf((matter.options ?? { tool: matter.text }) as MatterOptions['approval']);
   return (
     <Decide
       matter={matter}
@@ -97,6 +96,7 @@ export function ApprovalCard({ matter }: { matter: Matter }) {
       yes={t('chat.card.allow')}
       no={t('chat.card.dontAllow')}
     >
+      {request.by && <p className={styles.small}>{request.by}</p>}
       {request.whole && <RequestView id={matter.id} request={request} />}
     </Decide>
   );

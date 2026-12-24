@@ -228,12 +228,18 @@ button.step:hover {
   transform: rotate(90deg);
 }
 
+/* A card that has nothing to show, such as a team that is gone. */
+.work:empty,
+.line:empty {
+  display: none;
+}
+
 .work:has(+ .now),
-.work:has(+ .line) {
+.work:has(+ .line:not(:empty)) {
   margin-bottom: 0;
 }
 
-.line:not(:has(+ .line)) {
+.line:not(:has(+ .line:not(:empty))) {
   margin-bottom: 16px;
 }
 

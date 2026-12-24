@@ -91,7 +91,7 @@ export class StandInServer {
   opinions = new Map<string, SecondOpinion[]>();
   workflows = new Map<string, WorkflowRunView[]>();
   teams = new Map<string, UltrateamView[]>();
-  private wentBack = new Map<string, { taken: FlujoChatMessage[]; isUndone?: true }>();
+  private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   private lives = 1;
   private clock = 1_000;
   private rows = new Map<string, ConversationListItem>();
@@ -242,14 +242,17 @@ export class StandInServer {
     const preview = this.previewGoBack(chatId, messageId);
     if (preview.previewId !== previewId) throw new StandInApiError('The chat has changed. Look again.', 409);
     const taken = mode === 'files-only' ? [] : this.chat(chatId).messages.slice(-preview.chatMessageCount);
-    this.wentBack.set(operationId, { taken });
     if (taken.length) this.goBack(chatId, taken.length);
+    this.wentBack.set(operationId, { taken, head: this.chat(chatId).messages.map(({ id }) => id) });
   }
 
   undoGoBack(chatId: string, operationId: string): void {
     const operation = this.wentBack.get(operationId);
     if (!operation) throw new StandInApiError('Undo operation not found', 404);
     if (operation.isUndone) return;
+    if (operation.taken.length && this.chat(chatId).messages.length !== operation.head.length) {
+      throw new StandInApiError('The chat went on after the restore, so it can no longer be undone', 410);
+    }
     operation.isUndone = true;
     operation.taken.forEach(message => this.addMessage(chatId, message));
   }
@@ -726,6 +729,8 @@ export class StandInNetwork {
   held: Array<() => void> | undefined;
   /** Set to an empty list, words of the stream stay there until `deliver`. */
   heldWords: ChatPageWord[] | undefined;
+  /** What stops each search that was made. */
+  readonly searches: Array<AbortSignal | undefined> = [];
   readonly lastRequests: Array<Parameters<ChatPageApi['stream']>[0]> = [];
   private refusals = new Map<Route, Error[]>();
   private lostAnswers = new Map<Route, number>();
@@ -787,7 +792,10 @@ export class StandInNetwork {
       restoreChats: ids => ask('restoreChats', () => server.restore(ids)),
       needsYou: () => ask('needsYou', () => server.needsYou()),
       answerMatter: (id, answer) => ask('answerMatter', () => server.answer(id, answer)),
-      findInChat: (id, words) => ask('findInChat', () => server.findInChat(id, words)),
+      findInChat: (id, words, signal) => {
+        this.searches.push(signal);
+        return ask('findInChat', () => server.findInChat(id, words));
+      },
       previewGoBack: (id, messageId) => ask('previewGoBack', () => server.previewGoBack(id, messageId)),
       goBack: (id, messageId, previewId, mode, operationId) => ask('goBack', () =>
         server.takeBack(id, messageId, previewId, mode, operationId)),

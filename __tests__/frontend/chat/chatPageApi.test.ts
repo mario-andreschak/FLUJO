@@ -58,6 +58,13 @@ describe('the requests of the chat page', () => {
     expect(calls).toEqual([[method, url, body]]);
   });
 
+  it('stops a search that nobody needs any more', async () => {
+    const fetched = jest.spyOn(globalThis, 'fetch');
+    const { signal } = new AbortController();
+    await api.findInChat('a', 'key', signal);
+    expect(fetched.mock.calls.at(-1)![1]!.signal).toBe(signal);
+  });
+
   it('unpacks the helpers', async () => {
     answer = () => Response.json({ id: 'a', children: [{ id: 'helper', children: [] }] });
     expect(await api.helpers('a')).toEqual([{ id: 'helper', children: [] }]);

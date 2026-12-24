@@ -1,4 +1,5 @@
 import type { TranslationKey } from '@/frontend/i18n';
+import type { MatterOptions } from '@/shared/types/chatPage';
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import { stepLineOf, type StepSentence } from '@/shared/utils/stepLineOf';
 import { parseWorkflowScript } from '@/shared/workflowScript';
@@ -79,18 +80,32 @@ function planOf(key: StepSentence['key'], given: unknown): Plan | undefined {
 export interface ToolRequest {
   key: TranslationKey;
   values?: Record<string, string>;
+  /** The app that does it with the name of its tool, where the question does not say it. */
+  by?: string;
   plan?: Plan;
   /** The command, address or file in full, with everything else the tool gets. */
   whole: string;
 }
 
-export function toolRequestOf(toolName: string, args: string | undefined): ToolRequest {
+function partsOf(toolName: string): string[] {
+  return toolName.replace(/^mcp__/, '').split('__');
+}
+
+type ToolCall = MatterOptions['approval'];
+
+/** The tool with the app it belongs to in front of it. */
+export function toolWithApp({ tool, app }: ToolCall): string {
+  return [...(app ? [app] : []), ...partsOf(tool)].join(' · ');
+}
+
+export function toolRequestOf(call: ToolCall): ToolRequest {
+  const { tool: toolName, arguments: args } = call;
   const given = givenIn(args);
   const whole = wholeOf(given);
-  const { key } = stepLineOf({ toolName, arguments: args });
+  const { key } = stepLineOf({ toolName, app: call.app, arguments: args });
   const question = questions[key];
-  if (question) return { key: question, plan: planOf(key, given), whole };
-  const [tool, app] = toolName.replace(/^mcp__/, '').split('__').reverse();
+  const [tool, app = call.app] = partsOf(toolName).reverse();
+  if (question) return { key: question, plan: planOf(key, given), whole, by: app && toolWithApp(call) };
   return app
     ? { key: 'chat.card.mayUseInApp', values: { tool, app }, whole }
     : { key: 'chat.card.mayUse', values: { tool }, whole };

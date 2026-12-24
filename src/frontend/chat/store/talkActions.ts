@@ -1,17 +1,19 @@
 import memoize from 'lodash/memoize';
+import once from 'lodash/once';
 import { v4 as uuid } from 'uuid';
 import type { ChatPageApi, RestoreMode, RevertPreview, WorkflowAction } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
 import type { createActions } from './actions';
-import { detailOf, isRefusal, problemOf, type Asking, type AskOptions } from './asking';
+import { detailOf, isRefusal, problemOf, statusOf, type Asking, type AskOptions } from './asking';
 import type { Changes } from './changes';
 import type { Chats } from './chats';
 import type { Core } from './core';
 import type { Drafts } from './drafts';
+import type { Lanes } from './lanes';
 import { findMessage, messageBeside, placeMessage } from './messagePages';
-import type { SendingMessages } from './sending';
+import { workLane, type SendingMessages } from './sending';
 import type { ChatProblem, NewWords, WentBack } from './state';
 import type { ChatWorkReader } from './work';
 
@@ -21,6 +23,7 @@ interface Options {
   core: Core;
   changes: Changes;
   chats: Chats;
+  lanes: Lanes;
   drafts: Drafts;
   sending: SendingMessages;
   actions: ReturnType<typeof createActions>;
@@ -28,35 +31,32 @@ interface Options {
 }
 
 /** How somebody waits for something that is asked for until there is an answer. */
-export interface Waiting extends Pick<AskOptions, 'onTrouble'> {
-  /** The person does not want it any more. */
-  signal?: AbortSignal;
-}
+export type Waiting = Pick<AskOptions, 'onTrouble' | 'signal'>;
+
+/** A branch says so when the server did not take the AI the person chose for it. */
+export const OTHER_NOT_TAKEN = 'chat.branch.otherNotTaken';
 
 /** What a person does with one place of a talk: leave a message out, go back to it, go on from it in another chat. */
-export function createTalkActions({ api, asking, core, changes, chats, drafts, sending, actions, work }: Options) {
+export function createTalkActions({ api, asking, core, changes, chats, lanes, drafts, sending, actions, work }: Options) {
   const beside = async (
     chatId: string, messageId: string, side: 'before' | 'after', fits: (message: FlujoChatMessage) => boolean,
   ): Promise<string | undefined> => {
     const read = side === 'before' ? chats.readBefore : chats.readAfter;
     const look = () => messageBeside(core.server.content(chatId)?.pages ?? [], messageId, side, fits);
     let place = look();
-    for (let last: string | undefined; place.readFrom !== undefined && place.readFrom !== last; place = look()) {
+    for (let last: string | undefined; place?.readFrom !== undefined && place.readFrom !== last; place = look()) {
       last = place.readFrom;
       await read(chatId, last);
     }
-    if (place.readFrom !== undefined) throw new Error('The messages beside this one could not be read.');
+    if (!place || place.readFrom !== undefined) throw new Error('The messages beside this one could not be read.');
     return place.found?.id;
   };
 
-  const makeBranch = async (chatId: string, messageId: string, title: string, { signal, onTrouble }: Waiting) => {
+  const makeBranch = async (chatId: string, messageId: string, title: string, waiting: Waiting) => {
     const id = uuid();
-    const branch = await asking.until(() => {
-      signal?.throwIfAborted();
-      return api.branchChat(chatId, messageId, title, id);
-    }, { isFinal: error => signal?.aborted || isRefusal(error), onTrouble });
-    if (signal?.aborted) void actions.deleteChats([branch]);
-    signal?.throwIfAborted();
+    const branch = await asking.until(() => api.branchChat(chatId, messageId, title, id), { isFinal: isRefusal, ...waiting });
+    if (waiting.signal?.aborted) void actions.deleteChats([branch]);
+    waiting.signal?.throwIfAborted();
     return branch;
   };
 
@@ -68,6 +68,19 @@ export function createTalkActions({ api, asking, core, changes, chats, drafts, s
     change(all);
     core.setLocal({ wentBack: all });
     core.publish();
+  };
+
+  const askToUndo = (chat: string, operationId: string, onTrouble?: Waiting['onTrouble']) =>
+    asking.until(() => api.undoGoBack(chat, operationId), { isFinal: isRefusal, onTrouble });
+
+  /** The person may try it again, unless the chat went on: then nothing brings back what went. */
+  const notUndone = (wentBack: WentBack, error: unknown) => {
+    const { chat, operationId } = wentBack;
+    const wentOn = statusOf(error) === 410;
+    setWentBack(all => { if (wentOn) all.delete(operationId); else all.set(operationId, wentBack); });
+    goBackSays(operationId, chat, wentOn
+      ? { key: 'chat.goBack.cannotUndo', detail: detailOf(error) }
+      : problemOf(error));
   };
 
   return {
@@ -97,36 +110,50 @@ export function createTalkActions({ api, asking, core, changes, chats, drafts, s
     firstToTakeOut: async (chatId: string, messageId: string, isMine: boolean) => isMine
       ? messageId
       : beside(chatId, messageId, 'after', ({ role, depth }) => role !== 'tool' && role !== 'system' && !depth),
-    /** `words` go from the talk into the message box, before the server is asked: no lost answer takes them away. */
+    /**
+     * `words` go from the talk into the message box, before the server is asked: no lost answer takes them away. What
+     * the person called off is undone, because the server may have done it. What they send meanwhile waits for that.
+     */
     async goBack(
       chat: string,
       { messageId, previewId }: RevertPreview,
       mode: RestoreMode,
       words?: NewWords,
-      onTrouble?: Waiting['onTrouble'],
+      { signal, onTrouble }: Waiting = {},
     ) {
       const operationId = uuid();
-      if (words) drafts.bringBack(chat, words);
-      try {
-        await asking.until(() => api.goBack(chat, messageId, previewId, mode, operationId), { isFinal: isRefusal, onTrouble });
-      } catch (error) {
+      const takeWordsAway = once(() => {
         if (words) drafts.takeAway(chat, words);
-        throw error;
-      }
-      setWentBack(all => all.set(operationId, { chat, operationId, words }));
+      });
+      if (words) drafts.bringBack(chat, words);
+      signal?.addEventListener('abort', takeWordsAway);
+      await lanes.run([workLane(chat)], async () => {
+        try {
+          await asking.until(
+            () => api.goBack(chat, messageId, previewId, mode, operationId), { isFinal: isRefusal, onTrouble, signal },
+          );
+          if (!signal?.aborted) setWentBack(all => all.set(operationId, { chat, operationId, words }));
+        } catch (error) {
+          takeWordsAway();
+          if (!signal?.aborted) throw error;
+        }
+        if (!signal?.aborted) return;
+        await askToUndo(chat, operationId).catch((error: unknown) => {
+          if (statusOf(error) !== 404) notUndone({ chat, operationId }, error);
+        });
+      });
+      signal?.throwIfAborted();
     },
     async undoGoBack(operationId: string) {
-      const { chat, words } = core.state.getState().wentBack.get(operationId)!;
+      const wentBack = core.state.getState().wentBack.get(operationId)!;
+      const { chat, words } = wentBack;
       goBackSays(operationId, chat);
       try {
-        await asking.until(() => api.undoGoBack(chat, operationId), {
-          isFinal: isRefusal,
-          onTrouble: error => goBackSays(operationId, chat, error
-            ? { key: 'chat.page.notSavedYet', detail: detailOf(error) }
-            : undefined),
-        });
+        await lanes.run([workLane(chat)], () => askToUndo(chat, operationId, error => goBackSays(operationId, chat, error
+          ? { key: 'chat.page.notSavedYet', detail: detailOf(error) }
+          : undefined)));
       } catch (error) {
-        goBackSays(operationId, chat, problemOf(error));
+        notUndone(wentBack, error);
         return;
       }
       if (words) drafts.takeAway(chat, words);
@@ -143,7 +170,7 @@ export function createTalkActions({ api, asking, core, changes, chats, drafts, s
     ) {
       const setup = core.server.content(chatId)?.setup;
       const branch = await makeBranch(chatId, messageId, title, waiting);
-      if (setup && answerer) void actions.changeSetup(branch, { ...setup, answerer }, 'chat.branch.otherNotTaken');
+      if (setup && answerer) void actions.changeSetup(branch, { ...setup, answerer }, OTHER_NOT_TAKEN);
       return branch;
     },
     /** The changed message and its answer stand in a chat of their own. This one stays as it is. */

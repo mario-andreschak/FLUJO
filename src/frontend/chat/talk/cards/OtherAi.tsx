@@ -11,15 +11,18 @@ import styles from './Cards.module.css';
 
 interface OtherAiProps {
   chatId: string;
+  /** The sentence for a no. */
+  refused?: string;
   onChanged?: () => void;
 }
 
-function OtherAi({ chatId, onChanged, onClose }: OtherAiProps & { onClose: () => void }) {
+function OtherAi({ chatId, refused, onChanged, onClose }: OtherAiProps & { onClose: () => void }) {
   const { t } = useI18n();
   const { changeSetup } = useChatActions();
   const setup = useChatStore(state => state.chats.get(chatId)?.setup);
   const problem = useChatStore(state => state.problems.get(problemId('setup', chatId)));
   const [chosen, setChosen] = useState<Answerer>();
+  const [hasAsked, setAsked] = useState(false);
   return (
     <div className={styles.chooser}>
       <AnswererField label={t('chat.card.whoAnswers')} nobody={t('chat.card.choose')} chosen={chosen} onChoose={setChosen} />
@@ -27,7 +30,8 @@ function OtherAi({ chatId, onChanged, onClose }: OtherAiProps & { onClose: () =>
         <MainButton
           disabled={!chosen}
           onClick={async () => {
-            if (!await changeSetup(chatId, { ...setup!, answerer: chosen! })) return;
+            setAsked(true);
+            if (!await changeSetup(chatId, { ...setup!, answerer: chosen! }, refused)) return;
             onClose();
             onChanged?.();
           }}
@@ -36,7 +40,7 @@ function OtherAi({ chatId, onChanged, onClose }: OtherAiProps & { onClose: () =>
         </MainButton>
         <QuietButton onClick={onClose}>{t('chat.card.cancel')}</QuietButton>
       </div>
-      <Trouble problem={problem} />
+      <Trouble problem={hasAsked ? problem : undefined} />
     </div>
   );
 }

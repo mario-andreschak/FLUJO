@@ -81,7 +81,10 @@ describe('a place in the talk', () => {
     const [place] = server.findInChat('chat', 'question 76').hits;
     const search = jest.spyOn(server, 'findInChat').mockReturnValue({ hits: [place], indexed: 0.5 } as never);
     network.held = [];
-    const panel = await find('question 76');
+    const panel = await find('question 7');
+    write('Find in this chat', 'question 76');
+    await wait(300);
+    expect(network.searches.slice(-2).map(signal => signal?.aborted)).toEqual([true, false]);
     network.calls.findInChat = 0;
     await wait(14_000);
     expect(network.count('findInChat')).toBe(0);
@@ -129,7 +132,7 @@ describe('a place in the talk', () => {
   it('keeps the answer the person goes back to, and only takes out what came after it', async () => {
     const { server } = await openTalk([asks('1'), answers('2'), asks('3'), answers('4')]);
     await click('Go back to here', await actionsOf('2'));
-    expect(screen.getByText(/No snapshotted file changes/)).toBeTruthy();
+    expect(screen.getByText('FLUJO knows of no file that changed after this message. Only the chat goes back.')).toBeTruthy();
     await click('Go back', within(screen.getByRole('dialog')));
     expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2']);
   });
@@ -144,7 +147,7 @@ describe('a place in the talk', () => {
     const [branch] = onOpenChat.mock.calls.at(-1)!;
     expect(server.openChat(branch, {}).messages.map(({ id }) => id)).toEqual(['1', '2']);
     expect(server.openChat(branch, {}).setup.answerer.name).toBe('Gemini');
-    expect(server.row(branch).title).toBe('Split from Shop');
+    expect(server.row(branch).title).toBe('Branch of Shop');
     expect(server.talk('chat').messages).toHaveLength(4);
   });
 
@@ -232,6 +235,69 @@ describe('a place in the talk', () => {
     expect(screen.queryByText('You went back.')).toBeNull();
   });
 
+  const messagesOn = (server: Awaited<ReturnType<typeof openTalk>>['server']) =>
+    server.talk('chat').messages.map(({ content }) => content);
+
+  it('is not gone back to when the person cancels while there is no connection', async () => {
+    const { server, network, store } = await openTalk(four);
+    const sheet = await goBackTo('3');
+    network.offline = true;
+    await click('Go back', sheet);
+    expect(sheet.getByText('FLUJO does not answer yet. It keeps trying.')).toBeTruthy();
+    expect(store.getState().drafts.get('chat')?.text).toBe('Second');
+    await click('Cancel', sheet);
+    expect(store.getState().drafts.get('chat')).toBeUndefined();
+    network.offline = false;
+    await wait(aWhile);
+    expect(network.count('goBack')).toBe(1);
+    expect(messagesOn(server)).toEqual(['First', 'Done', 'Second', 'Done']);
+    expect(screen.queryByText('You went back.')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each(['Cancel', 'Escape'])('is left again when the person cancels while the server does it (%s), before anything they write meanwhile', async way => {
+    const { server, network, store } = await openTalk(four);
+    const sheet = await goBackTo('3');
+    network.held = [];
+    await click('Go back', sheet);
+    if (way === 'Cancel') await click('Cancel', sheet);
+    else fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await wait();
+    expect(store.getState().drafts.get('chat')).toBeUndefined();
+    act(() => store.send('chat', { text: 'Something else', when: 'now' }));
+    await wait();
+    act(() => network.release());
+    await wait(1000);
+    expect(messagesOn(server)).toEqual(['First', 'Done', 'Second', 'Done', 'Something else']);
+    expect(screen.queryByText('You went back.')).toBeNull();
+  });
+
+  it('is left again when the person cancels after the answer of the server was lost, and offers the Undo when that did not work', async () => {
+    const { server, network } = await openTalk(four);
+    const sheet = await goBackTo('3');
+    network.loseNextAnswer('goBack');
+    network.refuseNext('undoGoBack', 500, 'Disk full');
+    fireEvent.click(sheet.getByRole('button', { name: 'Go back' }));
+    await wait(100);
+    expect(messagesOn(server)).toEqual(['First', 'Done']);
+    await click('Cancel', sheet);
+    expect(screen.getByText('That did not work. Try again.')).toBeTruthy();
+    await click('Undo');
+    expect(messagesOn(server)).toEqual(['First', 'Done', 'Second', 'Done']);
+    expect(screen.queryByText('That did not work. Try again.')).toBeNull();
+  });
+
+  it('says that going back cannot be undone any more once the chat went on, and offers it no longer', async () => {
+    const { server, store } = await openTalk(four);
+    await click('Go back', await goBackTo('3'));
+    server.addMessage('chat', asks('5', 'More'));
+    await wait();
+    await click('Undo');
+    expect(screen.getByText('This chat went on in the meantime, so going back can no longer be undone.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(store.getState().drafts.get('chat')?.text).toBe('Second');
+  });
+
   it('can still be undone after a look into another chat, and says when that did not work', async () => {
     const { network, showChat } = await openTalk(four, on => on.addChat({ id: 'other', title: 'Other' }));
     await click('Go back', await goBackTo('3'));
@@ -307,8 +373,18 @@ describe('a place in the talk', () => {
     const [branch] = onOpenChat.mock.calls.at(-1)!;
     await showChat(branch);
     expect(screen.getByRole('region', { name: /^This chat still has the AI of the chat before/ })).toBeTruthy();
+    const card = within(screen.getByRole('region', { name: /^This chat still has the AI of the chat before/ }));
     await click('Use another AI');
+    expect(card.queryByRole('alert')).toBeNull();
     choose(/Who answers from here on/, 'Gemini');
+    network.offline = true;
+    await click('Go on');
+    expect(card.getByRole('alert').textContent).toMatch(/^Not saved yet/);
+    network.offline = false;
+    network.refuseNext('changeSetup', 400);
+    await wait(aWhile);
+    expect(card.getByRole('alert').textContent).toMatch(/^This chat still has the AI of the chat before/);
+    expect(server.openChat(branch, {}).setup.answerer.name).toBe('Claude');
     await click('Go on');
     expect(server.openChat(branch, {}).setup.answerer.name).toBe('Gemini');
     expect(screen.queryByText(/^This chat still has the AI of the chat before/)).toBeNull();

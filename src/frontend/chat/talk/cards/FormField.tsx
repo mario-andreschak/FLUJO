@@ -14,12 +14,13 @@ const inputTypes: Partial<Record<ElicitationField['kind'], string>> = {
 interface FormFieldProps {
   field: ElicitationField;
   isLong: boolean;
+  isSecret: boolean;
   value: ElicitationValue;
   error?: string;
   onChange: (value: ElicitationValue) => void;
 }
 
-export function FormField({ field, isLong, value, error, onChange }: FormFieldProps) {
+export function FormField({ field, isLong, isSecret, value, error, onChange }: FormFieldProps) {
   const { kind, label, description, required, options = [] } = field;
   if (kind === 'boolean') {
     return (
@@ -64,7 +65,7 @@ export function FormField({ field, isLong, value, error, onChange }: FormFieldPr
       multiline={isLong}
       minRows={isLong ? 3 : undefined}
       maxRows={isLong ? 14 : undefined}
-      type={inputTypes[kind]}
+      type={isSecret ? 'password' : inputTypes[kind]}
       value={typeof value === 'string' ? value : ''}
       slotProps={{
         htmlInput: {

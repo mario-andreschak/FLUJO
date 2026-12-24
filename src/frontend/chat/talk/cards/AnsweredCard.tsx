@@ -14,7 +14,7 @@ import styles from './Cards.module.css';
 export function AnsweredCard({ id, step, answered: { kind, said } }: { id: string; step: TalkStep; answered: Answered }) {
   const { t, tp } = useI18n();
   const [first] = said;
-  const request = kind === 'no' && !first ? toolRequestOf(step.toolName, step.arguments) : undefined;
+  const request = kind === 'no' && !first ? toolRequestOf({ ...step, tool: step.toolName }) : undefined;
   const { whole = '', plan } = request ?? {};
   const what = plan?.name ?? plan?.about ?? (whole.split('\n')[0] || step.toolName);
   const words = {
