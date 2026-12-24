@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort, isAlive, probe, tail } from '../flujo-drive.mjs';
+import { UNCOUNTED_INSTANCE } from '../uncounted-instance.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const HEAP_MB = 4096;
@@ -63,9 +64,7 @@ export async function startProductionFlujo({ root = ROOT, logFile, log = console
       FLUJO_BASE_URL: baseUrl.slice(0, -1),
       FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1',
       FLUJO_MCP_APP_SANDBOX_PORT: String(sandboxPort),
-      // A check run is not a person using FLUJO: send no daily check-in.
-      FLUJO_TELEMETRY_URL: 'http://127.0.0.1:9/disabled-telemetry',
-      NEXT_TELEMETRY_DISABLED: '1',
+      ...UNCOUNTED_INSTANCE,
       ...env,
     },
     detached: process.platform !== 'win32',

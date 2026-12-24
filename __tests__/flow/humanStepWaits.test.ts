@@ -362,6 +362,9 @@ describe('Human steps where a run used to give up', () => {
       expect(await flowMayWaitForPerson(parent, load)).toBe(true);
       expect(await flowMayWaitForPerson(child, load)).toBe(true);
       expect(await flowMayWaitForPerson(looping, load)).toBe(false);
+      const step = (id: string) => ({ nodes: [{ type: 'subflow', data: { properties: { subflowId: id } } }] });
+      const deep = async (id: string) => id === 'deep-30' ? child : step(`deep-${Number(id.slice(5)) + 1}`);
+      expect(await flowMayWaitForPerson(step('deep-0'), deep)).toBe(true);
 
       // Started as an MCP tool, the outer flow runs saved and hands over while its child waits.
       const toolName = buildFlowToolNameMap([{ id: parent.id, name: parent.name }]).get(parent.id)!;

@@ -302,14 +302,4 @@ describe('MCP resource-list error response contract', () => {
       listSpy.mockRestore();
     }
   });
-
-  it('preserves the public retry message for a cross-bundle pressure error without forwarding its raw text', async () => {
-    const pressure = Object.assign(new Error('C:/private/workspace/db/index.json Bearer synthetic_private_credential'), {
-      code: 'RUN_RESOURCE_INDEX_PRESSURE',
-    });
-    loadConversationStateMock.mockRejectedValueOnce(pressure);
-    expect(await internalListResources()).toEqual({
-      resources: [], error: 'Resource index reads are busy. Retry after current reads finish.',
-    });
-  });
 });

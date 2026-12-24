@@ -55,6 +55,8 @@ interface Spare {
   /** Hashes of each part of the shape, and of each environment value, for diagnostics. */
   readonly parts: Readonly<Record<string, string>>;
   readonly ready: Promise<SpareProcess | undefined>;
+  process?: SpareProcess;
+  closed?: true;
   readonly abortController: AbortController;
   readonly binding: { current?: ClaudeSpareBinding };
   idleTimer?: ReturnType<typeof setTimeout>;
@@ -119,12 +121,19 @@ export function explainClaudeSpareMiss(shape: Record<string, unknown>): string[]
   return closest ?? [];
 }
 
+/**
+ * Ends the process once: closed when it is parked, aborted while it starts.
+ * The SDK adds listeners to the process for every way it is told to stop, and
+ * doing both made Node report a leak (MaxListenersExceededWarning).
+ */
 function closeSpare(spare: Spare): void {
   if (spares.get(spare.key) === spare) spares.delete(spare.key);
   if (spare.idleTimer) clearTimeout(spare.idleTimer);
   spare.binding.current = undefined;
-  spare.abortController.abort();
-  void spare.ready.then(process => process?.close(), () => undefined);
+  if (spare.closed || spare.abortController.signal.aborted) return;
+  spare.closed = true;
+  if (spare.process) spare.process.close();
+  else spare.abortController.abort();
 }
 
 /** Close every parked spare, for example when the setting is turned off. */
@@ -294,6 +303,7 @@ export function prepareClaudeSpare(params: {
   spare.idleTimer.unref?.();
   void ready.then(process => {
     if (!process) { closeSpare(spare); return; }
+    spare.process = process;
     // A parked spare that dies is replaced by the next request, not reused.
     void process.exited.then(() => { if (!spare.taken) closeSpare(spare); });
   });

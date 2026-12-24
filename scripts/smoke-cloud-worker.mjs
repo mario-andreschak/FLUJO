@@ -15,6 +15,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { checkHealth } from './healthcheck.mjs';
 import { createPrivateSmokeProfile } from './smoke-cloud-worker-profile.mjs';
 import { createSmokeOperator, approveSmokeServer } from './smoke-bundled-operator.mjs';
+import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 // Recovery equipment is loaded only by the explicit opt-in profile.
 if (!process.argv.includes('--worker-recovery')) {
@@ -25,7 +26,7 @@ if (process.argv.slice(2).some(argument => !['--production', '--snapshot-v1'].in
 const packageJson = JSON.parse(await fs.readFile(path.join(application, 'package.json'), 'utf8'));
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-cloud-worker-smoke-'));
 const runtimeApplication = production ? application : path.join(root, 'application');
-const overlayLinks = ['public', 'mcp-servers', 'node_modules', 'scripts'];
+const overlayLinks = ['public', 'mcp-servers', 'node_modules', 'scripts', 'bin', 'githubpages'];
 const workspace = 'cloud-smoke';
 const conversationId = 'cloud-smoke-conversation';
 const answer = 'cloud-worker-smoke-response';
@@ -108,7 +109,7 @@ function safeEnvironment() {
   for (const [name, value] of Object.entries(process.env)) {
     if (/^(path|systemroot|windir|comspec|pathext|systemdrive|programfiles(?:\(x86\))?)$/i.test(name) && value) safe[name] = value;
   }
-  return { ...safe, NODE_ENV: production ? 'production' : 'development', NEXT_TELEMETRY_DISABLED: '1',
+  return { ...safe, NODE_ENV: production ? 'production' : 'development', ...UNCOUNTED_INSTANCE,
     ...(production ? { FLUJO_CONTAINER: '1', FLUJO_BUILD_REVISION: process.env.FLUJO_BUILD_REVISION } : {}),
     HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'),
     TMP: path.join(root, 'temp'), TEMP: path.join(root, 'temp'), TMPDIR: path.join(root, 'temp') };
@@ -185,7 +186,7 @@ try {
     // Next's route discovery does not walk a junctioned src directory on Windows.
     // Copy only repository source code; runtime workspaces and .env files are absent.
     await fs.cp(path.join(application, 'src'), path.join(runtimeApplication, 'src'), { recursive: true });
-    for (const name of ['package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'next-env.d.ts',
+    for (const name of ['package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'tsconfig.build.json', 'next-env.d.ts',
       'postcss.config.mjs', 'postcss.config.js', 'tailwind.config.ts', 'tailwind.config.js']) {
       try { await fs.copyFile(path.join(application, name), path.join(runtimeApplication, name)); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -385,7 +386,7 @@ const application = selectedApplication ? path.resolve(selectedApplication) : ha
 const packageJson = JSON.parse(await fs.readFile(path.join(application, 'package.json'), 'utf8'));
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-cloud-worker-smoke-'));
 const runtimeApplication = production ? application : path.join(root, 'application');
-const overlayLinks = ['public', 'mcp-servers', 'node_modules', 'scripts'];
+const overlayLinks = ['public', 'mcp-servers', 'node_modules', 'scripts', 'bin', 'githubpages'];
 const workspace = 'cloud-smoke';
 const conversationId = 'cloud-smoke-conversation';
 const answer = 'cloud-worker-smoke-response';
@@ -482,7 +483,7 @@ function safeEnvironment() {
   for (const [name, value] of Object.entries(process.env)) {
     if (/^(path|systemroot|windir|comspec|pathext|systemdrive|programfiles(?:\(x86\))?)$/i.test(name) && value) safe[name] = value;
   }
-  return { ...safe, NODE_ENV: production ? 'production' : 'development', NEXT_TELEMETRY_DISABLED: '1',
+  return { ...safe, NODE_ENV: production ? 'production' : 'development', ...UNCOUNTED_INSTANCE,
     ...(production ? { FLUJO_RUNTIME_ENV_DIR: application,
       FLUJO_BUILD_REVISION: process.env.FLUJO_BUILD_REVISION } : {}),
     HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'),
@@ -596,7 +597,7 @@ async function performSmoke() {
     // Next's route discovery does not walk a junctioned src directory on Windows.
     // Copy only repository source code; runtime workspaces and .env files are absent.
     await fs.cp(path.join(application, 'src'), path.join(runtimeApplication, 'src'), { recursive: true });
-    for (const name of ['package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'next-env.d.ts',
+    for (const name of ['package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'tsconfig.build.json', 'next-env.d.ts',
       'postcss.config.mjs', 'postcss.config.js', 'tailwind.config.ts', 'tailwind.config.js']) {
       try { await fs.copyFile(path.join(application, name), path.join(runtimeApplication, name)); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }

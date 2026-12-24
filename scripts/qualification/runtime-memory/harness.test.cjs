@@ -1,8 +1,8 @@
 'use strict';
 const { test } = require('node:test');
+const { testFolder } = require('./test-folder.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { PROFILE, profileSha256, harnessDigest, MiB, GiB, validatePlan: validatePlanBound, estimateStorage, inside,
   canonicalTextHash, sourceManifestHash, validateLaunchIdentity, readPilotEvidence, hash } = require('./profile.cjs');
@@ -207,12 +207,11 @@ test('network guard blocks non-loopback transports and runtime child creation be
   `, path.join(__dirname, 'network-guard.cjs')], { windowsHide: true });
 });
 test('evidence bounds and directory inventory do not silently truncate', async () => {
-  const root = fs.mkdtempSync(path.join(process.env.FLUJO_QUALIFICATION_TEST_EVIDENCE ?? os.tmpdir(), 'flujo-memory-harness-'));
+  const root = testFolder('flujo-memory-harness-');
     const log = new BoundedJsonl(path.join(root, 'records.jsonl'), 30);
     log.write({ count: 1 }); assert.throws(() => log.write({ content: 'x'.repeat(40) })); log.close(); log.close();
     assert.equal((await directoryBytes(root)).files, 1);
     assert(inside(root, path.join(root, 'records.jsonl'))); assert(!inside(root, path.join(root, '..', 'elsewhere')));
-  // Preserve fixtures for owner-directed flujo-bash cleanup after settlement.
 });
 test('real bounded loopback provider has deterministic retries, fixed counters, auth and no retained bodies', async () => {
   const provider = createProvider('fixture-token');
@@ -278,7 +277,7 @@ test('canonical manifests normalize line endings and bind both platforms, file s
 });
 
 test('launch preflight compares actual canonical files and installed dependency entries with pilot manifest', () => {
-  const root = fs.mkdtempSync(path.join(process.env.FLUJO_QUALIFICATION_TEST_EVIDENCE ?? os.tmpdir(), 'flujo-source-manifest-'));
+  const root = testFolder('flujo-source-manifest-');
   for (const directory of ['src', 'node_modules/typescript', 'node_modules/openai', 'node_modules/@modelcontextprotocol/ext-tasks']) fs.mkdirSync(path.join(root, directory), { recursive: true });
   fs.writeFileSync(path.join(root, 'package.json'), '{}');
   fs.writeFileSync(path.join(root, 'package-lock.json'), 'lock\r\n');
@@ -299,8 +298,8 @@ test('launch preflight compares actual canonical files and installed dependency 
 test('settlement rejects quarantined scanners, leaked output owners and missing public counters', () => {
   const d = { flow: { activeRuns: 0, reservedBytes: 0, activeWorkspaces: 0, workspaceActiveRuns: 0,
     workspaceReservedBytes: 0, workspaceConversations: 0 }, subflowPreparation: { active: 0, reservedBytes: 0 },
-    subflowOutput: { active: 0, reservedBytes: 0 }, archive: { bytes: 0, writers: 0, quarantined: 0 },
-    archiveRead: { activeReads: 0, quarantinedReads: 0, reservedJsonAllocationBytes: 0, cleanupFailures: 0 },
+    subflowOutput: { active: 0, reservedBytes: 0 }, archive: { bytes: 0, writers: 0, waiting: 0 },
+    archiveRead: { activeReads: 0, waitingReads: 0, reservedJsonAllocationBytes: 0 },
     cache: { inFlightLoads: 0 }, publication: { owners: 0, writers: 0, allocationBytes: 0, retainedBytes: 0,
       queuedWriters: 0, chains: 0, fences: 0, receipts: 0, quarantinedWriterSlots: 0, openBatches: 0, rejected: 7 },
     ingress: { active: 0, parsing: 0, reservedBytes: 0, rejectedSize: 3 },
@@ -315,7 +314,7 @@ test('settlement rejects quarantined scanners, leaked output owners and missing 
     ...['owners', 'writers', 'allocationBytes', 'retainedBytes', 'queuedWriters', 'chains', 'fences', 'receipts', 'quarantinedWriterSlots', 'openBatches'].map(f => ['publication', f]),
     ...['active', 'parsing', 'reservedBytes'].map(f => ['ingress', f]),
     ...['run', 'preparation', 'output', 'ingress', 'publication', 'total'].map(f => ['allocation', f]),
-    ['archiveRead', 'reservedJsonAllocationBytes'], ['archiveRead', 'cleanupFailures'], ['cache', 'inFlightLoads']]) {
+    ['archiveRead', 'reservedJsonAllocationBytes'], ['archiveRead', 'waitingReads'], ['cache', 'inFlightLoads']]) {
     assert.throws(() => assertSettledDiagnostics({ ...d, [group]: { ...d[group], [field]: 1 } }));
     const missing = { ...d[group] }; delete missing[field];
     assert.throws(() => assertSettledDiagnostics({ ...d, [group]: missing }));
@@ -335,7 +334,7 @@ test('child outcomes reject missing dispatch, arbitrary errors, wrong retry coun
   const refused = { status: 'error', lastResponse: { errorDetails: { code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT' } } };
   const failedLane = { status: 'error', error: 'typed archive refusal' };
   assert.equal(assertChildOutcome(5, failedLane, refused, provider(5, 0), 0).kind, 'pre-sdk-archive-refusal');
-  for (const code of ['MODEL_TURN_ARCHIVE_MEMORY_LIMIT', 'MODEL_TURN_ARCHIVE_MEMORY_BUSY']) {
+  for (const code of ['MODEL_TURN_ARCHIVE_MEMORY_LIMIT']) {
     const archiveRefusal = { ...refused, lastResponse: { errorDetails: { code } } };
     for (const index of [3, 4]) assert.throws(() => assertChildOutcome(index, failedLane, archiveRefusal, provider(index, 0), 0),
       /Required child outcome cannot be replaced/);
@@ -453,7 +452,7 @@ test('equipment receipts can never become pilot evidence even when marked comple
 });
 
 test('Linux plan inputs verify independently attested mirror bytes and ext4 provenance', () => {
-  const directory=fs.mkdtempSync(path.join(process.env.FLUJO_QUALIFICATION_TEST_EVIDENCE??os.tmpdir(),'flujo-mirror-'));
+  const directory=testFolder('flujo-mirror-');
   const [p,s]=platformFixtures({...pilot(),platform:'linux'},supervisor()), owner=ownership(p,s);
   const values={'runtime-receipt.json':p,'supervisor-receipt.json':s,'runtime-settled.json':{completed:true},'provider-settled.json':{active:0}};
   for(const name of receiptNames){

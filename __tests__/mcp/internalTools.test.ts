@@ -162,7 +162,6 @@ function text(result: { content: Array<{ type: string; text?: string }> }): stri
 
 beforeEach(() => {
   jest.clearAllMocks();
-  (global as { __flujo_internal_flow_depth?: number }).__flujo_internal_flow_depth = undefined;
 });
 
 describe('internalToolDefinitions', () => {
@@ -452,22 +451,19 @@ describe('execute_flow', () => {
     expect(runFlowMock).not.toHaveBeenCalled();
   });
 
-  it('refuses to nest beyond the depth limit', async () => {
-    flows.loadFlows.mockResolvedValue([{ id: 'f1', name: 'My Flow' }]);
-    (global as { __flujo_internal_flow_depth?: number }).__flujo_internal_flow_depth = 4;
+  it('runs a chain of different flows of any length and stops a circle', async () => {
+    const chain = Array.from({ length: 20 }, (_, index) => ({ id: `f${index}`, name: `Flow ${index}` }));
+    flows.loadFlows.mockResolvedValue(chain);
+    const call = async (id: string) => text(await internalCallTool(makeService(), 'execute_flow', { flow: id, input: 'hi' }));
+    runFlowMock.mockImplementation(async ({ flowId }: { flowId: string }) => ({
+      status: 'completed', outputText: flowId === 'f19' ? 'end of the chain' : await call(`f${Number(flowId.slice(1)) + 1}`),
+    }));
+    expect(await call('f0')).toBe('end of the chain');
 
-    const r = await internalCallTool(makeService(), 'execute_flow', { flow: 'My Flow', input: 'hi' });
-
-    expect(r.isError).toBe(true);
-    expect(text(r)).toContain('nesting limit');
-    expect(runFlowMock).not.toHaveBeenCalled();
-  });
-
-  it('restores the depth counter after a run (success or failure)', async () => {
-    flows.loadFlows.mockResolvedValue([{ id: 'f1', name: 'My Flow' }]);
-    runFlowMock.mockResolvedValue({ status: 'completed', outputText: 'ok' });
-    await internalCallTool(makeService(), 'execute_flow', { flow: 'f1', input: '' });
-    expect((global as { __flujo_internal_flow_depth?: number }).__flujo_internal_flow_depth).toBe(0);
+    runFlowMock.mockClear();
+    runFlowMock.mockImplementation(async () => ({ status: 'completed', outputText: await call('f0') }));
+    expect(await call('f0')).toContain('in a circle');
+    expect(runFlowMock).toHaveBeenCalledTimes(9);
   });
 });
 

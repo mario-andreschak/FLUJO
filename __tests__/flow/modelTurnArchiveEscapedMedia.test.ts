@@ -1,9 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
-// Each process owns its ALS/ledger: the intentional failed-close quarantine
-// must remain charged permanently without poisoning another test's admission.
-it.each(['released', 'quarantined', 'open-await', 'open-failure-await', 'close-failure-await', 'stat-await', 'read-await'])('rejects escaped media I/O after %s scope settlement', mode => {
+// The deliberately abandoned files and patched fs live in their own process.
+it.each(['released', 'open-await', 'open-failure-await', 'close-failure-await', 'stat-await', 'read-await'])('counts nothing for media I/O that outlives its write (%s)', mode => {
   const script = `
     const assert = require('node:assert/strict');
     const fs = require('node:fs');
@@ -29,7 +28,7 @@ it.each(['released', 'quarantined', 'open-await', 'open-failure-await', 'close-f
     const reached = new Promise(done => entered = done);
     const handle = {
       stat: async () => { stat++; if (mode === 'stat-await') { entered(); await gate; } return { isFile: () => true, size: 1 }; },
-      read: async buffer => { read++; if (mode === 'read-await') { entered(); await gate; } buffer[0] = 65; return { bytesRead: 1 }; },
+      read: async (buffer, offset) => { read++; if (mode === 'read-await') { entered(); await gate; } return { bytesRead: offset ? 0 : 1 }; },
       close: async () => { close++; if (mode === 'close-failure-await') throw new Error('close uncertain'); }
     };
     fs.promises.open = async () => {
@@ -50,27 +49,15 @@ it.each(['released', 'quarantined', 'open-await', 'open-failure-await', 'close-f
           escaped = gate.then(() => budget.readArchiveLocalMedia('fixture'));
           observed = escaped.then(() => ({ ok: true }), error => ({ error }));
         }
-        if (mode === 'quarantined') {
-          await assert.rejects(budget.closeArchiveWriteHandle({ close: async () => { throw new Error('uncertain close'); } }),
-            { code: 'MODEL_TURN_ARCHIVE_WRITE_CLEANUP' });
-        }
       }, 'owned-only');
-      const before = budget.getArchiveWritePressure();
-      assert.equal(before.writers, mode === 'quarantined' || mode.endsWith('-await') ? 1 : 0);
-      if (mode === 'quarantined' || mode.endsWith('-await')) assert.ok(before.bytes > 0);
+      assert.deepEqual(budget.getArchiveWritePressure(), { writers: 0, waiting: 0, bytes: 0 });
       release();
       const result = await observed;
       if (mode === 'open-failure-await') assert.equal(result.error?.message, 'open failed');
-      else assert.equal(result.error?.code, mode === 'close-failure-await' ? 'MODEL_TURN_ARCHIVE_WRITE_CLEANUP' : 'MODEL_TURN_ARCHIVE_MEMORY_BUSY');
-      assert.equal(open, mode.endsWith('-await') ? 1 : 0);
-      assert.equal(stat, ['stat-await', 'read-await'].includes(mode) ? 1 : 0);
-      assert.equal(read, mode === 'read-await' ? 1 : 0);
-      assert.equal(close, mode.endsWith('-await') && mode !== 'open-failure-await' ? 1 : 0);
-      const after = budget.getArchiveWritePressure();
-      const quarantined = ['quarantined', 'close-failure-await'].includes(mode);
-      assert.equal(after.bytes, quarantined ? before.bytes : 0);
-      assert.equal(after.writers, quarantined ? 1 : 0);
-      assert.equal(after.quarantined, quarantined ? 1 : 0);
+      else assert.equal(result.error?.code, mode === 'close-failure-await' ? 'MODEL_TURN_ARCHIVE_WRITE_CLEANUP' : undefined);
+      assert.equal(open, 1);
+      assert.equal(close, mode === 'open-failure-await' ? 0 : 1);
+      assert.deepEqual(budget.getArchiveWritePressure(), { writers: 0, waiting: 0, bytes: 0 });
     })().catch(error => { console.error(error); process.exitCode = 1; });
   `;
   const result = spawnSync(process.execPath, ['-e', script, mode], {
