@@ -37,9 +37,7 @@ function Capacities({ saved, automatic, show, open }: Capacity & { show: (capaci
 
   const problemOf = (typed: string) => {
     const number = Number(typed);
-    return typed.trim() && !(Number.isSafeInteger(number) && number >= LEAST_AGENT_CAPACITY)
-      ? t('settings.agentCapacity.invalid')
-      : undefined;
+    return typed.trim() && !(Number.isSafeInteger(number) && number >= LEAST_AGENT_CAPACITY) ? t('settings.agentCapacity.invalid') : undefined;
   };
 
   return (
