@@ -17,9 +17,13 @@ jest.mock('@/utils/logger', () => {
 const mockLog = (globalThis as typeof globalThis & { __fleetDescribeTestLog: Record<string, jest.Mock> }).__fleetDescribeTestLog;
 
 const mockSwarms = jest.fn();
+const mockTeamWorks = jest.fn();
 const mockSummaries = jest.fn();
 const mockMeetings = jest.fn();
-jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: (...args: unknown[]) => mockSwarms(...args) }));
+jest.mock('@/backend/services/fleet/swarms', () => ({
+  listFleetSwarms: (...args: unknown[]) => mockSwarms(...args),
+  isAnyUltrateamWorking: () => mockTeamWorks(),
+}));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: async () => ({ models: [{ id: 'gpt', name: 'gpt', displayName: 'GPT' }] }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
@@ -50,6 +54,16 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+const holdTime = () => jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+
+/** Describes this machine while one of its parts is held up, and passes the time it waits for it. */
+async function describeWhileHeldUp(isAsked: () => boolean) {
+  const reading = machine.run(describeThisMachine);
+  await flushUntil(isAsked);
+  jest.advanceTimersByTime(6_001);
+  return reading;
+}
+
 async function flushUntil(done: () => boolean): Promise<void> {
   for (let attempt = 0; attempt < 50 && !done(); attempt += 1) await new Promise((resolve) => setImmediate(resolve));
   expect(done()).toBe(true);
@@ -75,6 +89,7 @@ beforeEach(() => {
   mockSummaries.mockReset().mockResolvedValue([{ id: 'c1', title: 'Old chat', updatedAt: 1, status: 'completed' }]);
   mockSwarms.mockReset().mockResolvedValue([team('finished'), team('working', 'factory-fleet')]);
   mockMeetings.mockReset().mockResolvedValue([]);
+  mockTeamWorks.mockReset().mockResolvedValue(false);
   for (const method of Object.values(mockLog)) method.mockClear();
 });
 
@@ -111,6 +126,7 @@ it('lists the swarms under this machine\'s own id and is not busy when nothing w
 
 it('is busy while one of its Ultrateams works', async () => {
   mockSwarms.mockResolvedValue([team('working')]);
+  mockTeamWorks.mockResolvedValue(true);
   const described = await machine.run(describeThisMachine);
   expect(described.busy).toBe(true);
   expect(isFleetMachineBusy(JSON.parse(JSON.stringify(described)))).toBe(true);
@@ -170,7 +186,7 @@ it('lets another caller join a description read that has run for more than 15 se
 });
 
 it('answers after six seconds with the last value while a slow part keeps reading', async () => {
-  jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+  holdTime();
   const old = team('finished');
   mockSwarms.mockResolvedValue([old]);
   await machine.run(describeThisMachine);
@@ -185,11 +201,72 @@ it('answers after six seconds with the last value while a slow part keeps readin
     jest.advanceTimersByTime(6_001);
     await flushUntil(() => answer !== undefined);
     expect(answer?.swarms).toEqual([old]);
-    expect(answer?.problems).toContainEqual(expect.objectContaining({ code: 'PEER_TIMEOUT', message: 'The swarms are still being read.' }));
+    expect(answer?.stillReading).toEqual(['swarms']);
+    expect(answer?.problems).toBeUndefined();
   } finally {
     slow.resolve([team('working')]);
     await reading;
   }
+});
+
+it.each([
+  ['with an idle answer from before', true],
+  ['with no answer from before', false],
+])('says it is working while it is not known whether a team works, %s', async (_name, hasOldAnswer) => {
+  holdTime();
+  if (hasOldAnswer) {
+    expect((await machine.run(describeThisMachine)).busy).toBe(false);
+    machine.run(() => noteDescriptionChanged());
+  }
+  mockTeamWorks.mockClear();
+  mockTeamWorks.mockReturnValue(new Promise(() => undefined));
+  const described = await describeWhileHeldUp(() => mockTeamWorks.mock.calls.length === 1);
+  expect(described.busy).toBe(true);
+  expect(isFleetMachineBusy(described)).toBe(true);
+});
+
+it('counts as working when the team records cannot be read', async () => {
+  mockTeamWorks.mockRejectedValue(new Error('disk is busy'));
+  expect((await machine.run(describeThisMachine)).busy).toBe(true);
+});
+
+it('sees a running chat although the chat list is held up', async () => {
+  holdTime();
+  expect((await machine.run(describeThisMachine)).busy).toBe(false);
+  machine.run(() => noteDescriptionChanged());
+  await machine.run(async () => { getConversationStates().set('c1', { status: 'running' } as SharedState); });
+  mockSummaries.mockClear();
+  mockSummaries.mockReturnValue(new Promise(() => undefined));
+  const described = await describeWhileHeldUp(() => mockSummaries.mock.calls.length === 1);
+  expect(described).toMatchObject({ busy: true, stillReading: ['chats'] });
+});
+
+it('may sleep while its map of teams is held up and no team works', async () => {
+  holdTime();
+  mockSwarms.mockReturnValue(new Promise(() => undefined));
+  const described = await describeWhileHeldUp(() => mockSwarms.mock.calls.length === 1);
+  expect(described).toMatchObject({ busy: false, swarms: [], stillReading: ['swarms'] });
+});
+
+it('starts a fresh read of a part whose read never ends', async () => {
+  holdTime();
+  mockSwarms.mockReset().mockReturnValueOnce(new Promise(() => undefined)).mockResolvedValue([team('finished')]);
+  await describeWhileHeldUp(() => mockSwarms.mock.calls.length === 1);
+  jest.advanceTimersByTime(20_000);
+  const joined = machine.run(describeThisMachine);
+  let answered = false;
+  void joined.then(() => { answered = true; });
+  for (let turn = 0; turn < 50 && !answered; turn += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+    jest.advanceTimersByTime(1);
+  }
+  expect((await joined).stillReading).toEqual(['swarms']);
+  expect(mockSwarms).toHaveBeenCalledTimes(1);
+  jest.advanceTimersByTime(40_000);
+  const described = await machine.run(describeThisMachine);
+  expect(mockSwarms).toHaveBeenCalledTimes(2);
+  expect(described).toMatchObject({ swarms: [team('finished')] });
+  expect(described.stillReading).toBeUndefined();
 });
 
 it('names every description part that takes more than three seconds', async () => {

@@ -1,12 +1,12 @@
 # An ended team never slows a machine description
 
-When an AI team finishes or stops, save the Fleet summary before its board
-closes. Machine descriptions must use that saved summary without reopening the
-board. A record from before saved summaries existed may read its board once,
-save the result and use it from then on. A running team's summary must not read
-messages or event history.
+When an AI team finishes or stops, save its Fleet summary before its board
+closes, but after what the person waits for: the answer in the chat, or the end
+of every running turn. Machine descriptions must use that saved summary without
+reopening the board. Save it only when the board was really read; a team
+without a saved summary is read once by the next description. An ended team has
+no working members, also while its last turn still runs.
 
 Enforced by:
-- `fleetSummary` in `src/backend/services/ultrateam/teamStore.ts`
-- `__tests__/fleet/swarms.test.ts`
+- `ultrateamFleetSummary` in `src/backend/services/ultrateam/teamRunner.ts`
 - `__tests__/ultrateam/teamRunner.test.ts`

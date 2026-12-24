@@ -12,17 +12,14 @@ import type { UltrateamRecord } from './teamStore';
 
 const MESSAGES_SHOWN = 50;
 
-export async function viewUltrateam(
-  record: UltrateamRecord,
-  options: { detail?: 'full' | 'summary' } = {},
-): Promise<UltrateamView> {
-  const view = await withUltrateamBoard(
+export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamView> {
+  const { view } = await withUltrateamBoard(
     record.teamId,
     (team) => readUltrateamSummaryView(record, team, busyUltrateamMembers(record.teamId)),
   );
-  if (options.detail === 'summary') return view;
   const messages = (await recentUltrateamEvents(record.teamId))
     .filter((event): event is Extract<TeamEvent, { type: 'message_sent' }> => event.topic === 'message' && event.type === 'message_sent')
+    // A team message is one row per recipient on the board; show it once.
     .filter((event, index, all) => !event.groupId || all.findIndex((other) => other.groupId === event.groupId) === index)
     .slice(-MESSAGES_SHOWN)
     .map((event) => ({

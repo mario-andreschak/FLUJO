@@ -6,7 +6,7 @@ import { recordFleetEvent } from './events';
 import { listLinks } from './links';
 import { machineAction, machineName, powerEntry, renewMachine, restoreMachine, resumeCreations, sandboxStartedAt } from './machines';
 import { adapterFor } from './providers';
-import { checkAddress, routeViews } from './routes';
+import { machineCardAnswers } from './routes';
 
 /**
  * Sleep when idle (#1885). Every minute this FLUJO looks at the machines it made in sleep-when-idle mode:
@@ -117,12 +117,6 @@ async function restoreModal(link: FleetLinkRecord, ref: FleetProviderMachineRef,
   return restoreMachine(link.machineId);
 }
 
-async function machineCardAnswers(link: FleetLinkRecord): Promise<boolean> {
-  const addresses = [...new Set([link.managed?.url, ...routeViews(link).map((route) => route.address)].filter((address): address is string => Boolean(address)))];
-  const checks = await Promise.all(addresses.map((address) => checkAddress(link, address, fetch)));
-  return checks.some((check) => check.state === 'verified');
-}
-
 async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineRef }, now: number): Promise<void> {
   const ref = link.managed;
   const entry = powerEntry(link.machineId);
@@ -150,19 +144,24 @@ async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineR
   try {
     described = await fleetJson<FleetLocalBusyState>(link.machineId, DESCRIBE_PATH, { timeoutMs: 20_000, background: true });
     entry.unreachable = 0;
+    entry.toldSlow = undefined;
   } catch (error) {
     failed = true;
     failure = error;
   }
   if (entry.calls !== callsBefore) return;
   if (failed) {
-    const unreachable = (entry.unreachable ?? 0) + 1;
-    if (unreachable >= UNREACHABLE_SWEEPS_BEFORE_SLEEP && await machineCardAnswers(link)) {
+    entry.unreachable = (entry.unreachable ?? 0) + 1;
+    if (entry.unreachable < UNREACHABLE_SWEEPS_BEFORE_SLEEP) return;
+    const problem = problemFrom(failure);
+    if (problem.code === 'PEER_TIMEOUT' && await machineCardAnswers(link)) {
       entry.unreachable = 0;
+      if (!entry.toldSlow) {
+        entry.toldSlow = true;
+        recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: `"${machineName(link)}" is too slow to say whether it is working; it stays awake until it says it is not.`, problem });
+      }
       return;
     }
-    entry.unreachable = unreachable;
-    if (unreachable < UNREACHABLE_SWEEPS_BEFORE_SLEEP) return;
     reportOnce(`"${machineName(link)}" has not answered for ${entry.unreachable} minutes while its provider runs it; it is put to sleep.`, failure, link.machineId);
   }
   if (described && isFleetMachineBusy(described)) {

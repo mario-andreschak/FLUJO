@@ -13,16 +13,12 @@ jest.mock('@/backend/services/ultrateam/chatDelivery', () => ({ deliverTeamMessa
 const records = new Map<string, UltrateamRecord>();
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   ULTRATEAM_GOAL_TASK: 'goal',
+  hasUltrateamEnded: jest.requireActual('@/backend/services/ultrateam/teamStore').hasUltrateamEnded,
   ultrateamDirectory: (id: string) => `/data/ultrateam/${id}`,
   ultrateamBoardPath: (id: string) => `/data/ultrateam/${id}/board.sqlite`,
   loadUltrateam: async (id: string) => records.get(id) ?? null,
   listUltrateams: async () => [...records.values()],
   createUltrateamRecord: async (record: UltrateamRecord) => { records.set(record.teamId, record); },
-  saveUltrateamFleetSummary: async (id: string, fleetSummary: UltrateamRecord['fleetSummary']) => {
-    const current = records.get(id);
-    if (current) records.set(id, { ...current, fleetSummary });
-    return records.get(id) ?? null;
-  },
   mutateUltrateam: async (id: string, change: (record: UltrateamRecord) => UltrateamRecord | undefined) => {
     const current = records.get(id);
     if (!current) return null;
@@ -35,7 +31,7 @@ jest.mock('node:fs/promises', () => ({ mkdir: jest.fn(async () => undefined) }))
 
 import {
   FAILED_REST_MAX_MS, FAILED_REST_MS, busyUltrateamMembers, restAfter, callMemberBoardTool, ensureUltrateamRunning, memberLabel, runningTurnMachine, startUltrateam, stopMemberLoop,
-  stopUltrateam, ultrateamToolSetName,
+  isUltrateamLive, stopUltrateam, ultrateamFleetSummary, ultrateamToolSetName,
 } from '@/backend/services/ultrateam/teamRunner';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { isToolSetRegistered } from '@/backend/execution/flow/toolSets';
@@ -395,17 +391,76 @@ describe('the Ultrateam runner (#1706)', () => {
     await stopUltrateam('team-y');
   });
 
-  it('saves the Fleet summary before a stopped team closes its board', async () => {
-    records.set('team-stopped-summary', record('team-stopped-summary'));
-    board.tasks.push({ taskId: 'part-1', problem: 'Write part one', assignee: 'ana', reviewerId: 'rita', status: 'running' });
-    await ensureUltrateamRunning(records.get('team-stopped-summary')!);
-    await stopUltrateam('team-stopped-summary');
-    expect(records.get('team-stopped-summary')).toMatchObject({
-      status: 'stopped',
-      fleetSummary: {
-        swarmId: 'team-stopped-summary', status: 'stopped', tasks: { open: 0, working: 1, review: 0, done: 0 },
-        members: expect.arrayContaining([expect.objectContaining({ name: 'ana', state: 'stopped', currentTask: 'Write part one' })]),
-      },
+  describe('what the Fleet map shows of a team (#1972)', () => {
+    const accepted = () => { for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] }); };
+    const states = (teamId: string) => Object.fromEntries(records.get(teamId)!.fleetSummary!.members.map((entry) => [entry.name, entry.state]));
+
+    it('is kept when the team stops, and read again without opening the board', async () => {
+      records.set('team-s1', record('team-s1'));
+      board.tasks.push({ taskId: 'part-1', problem: 'Write part one', assignee: 'ana', reviewerId: 'rita', status: 'running' });
+      board.pending.set('boss', { actions: [], done: true });
+      await ensureUltrateamRunning(records.get('team-s1')!);
+      await stopUltrateam('team-s1');
+      expect(records.get('team-s1')).toMatchObject({ status: 'stopped', fleetSummary: { swarmId: 'team-s1', status: 'stopped', tasks: { open: 0, working: 1, review: 0, done: 0 } } });
+      expect(states('team-s1')).toEqual({ boss: 'done', ana: 'stopped', rita: 'stopped' });
+      const opened = board.opened;
+      expect((await ultrateamFleetSummary(records.get('team-s1')!)).members.find((entry) => entry.name === 'ana')?.currentTask).toBe('Write part one');
+      expect(board.opened).toBe(opened);
+    });
+
+    it('is kept after the answer reached the chat and the last turn ended, with nobody shown as working', async () => {
+      records.set('team-s2', record('team-s2'));
+      for (const name of ['boss', 'ana', 'rita']) board.waits.set(name, [...(name === 'rita' ? [work('goal')] : []), { reason: 'done', actions: [] }]);
+      let endTurn!: (result: unknown) => void;
+      startHelper.mockImplementation(() => new Promise((resolve) => { endTurn = resolve; }));
+      await ensureUltrateamRunning(records.get('team-s2')!);
+      await until(() => busyUltrateamMembers('team-s2').has('rita'));
+      accepted();
+      await until(() => deliverTeamMessageToChat.mock.calls.length > 0);
+      expect(records.get('team-s2')!.fleetSummary).toBeUndefined();
+      expect((await ultrateamFleetSummary(records.get('team-s2')!)).members.map((entry) => entry.state)).toEqual(['done', 'done', 'done']);
+      expect(states('team-s2')).toEqual({ boss: 'done', ana: 'done', rita: 'done' });
+      endTurn({ status: 'completed', childConversationId: 'c-rita' });
+      await until(() => !isUltrateamLive('team-s2'));
+    });
+
+    it('is not kept while the board cannot be read, so the next look reads it again', async () => {
+      records.set('team-s3', record('team-s3'));
+      board.tasks.push({ taskId: 'part-1', problem: 'Write part one', assignee: 'ana', reviewerId: 'rita', status: 'accepted' });
+      await ensureUltrateamRunning(records.get('team-s3')!);
+      board.listTasks = async () => { throw new Error('database is locked'); };
+      await stopUltrateam('team-s3');
+      expect(records.get('team-s3')!.fleetSummary).toBeUndefined();
+      expect((await ultrateamFleetSummary(records.get('team-s3')!)).tasks.done).toBe(0);
+      expect(records.get('team-s3')!.fleetSummary).toBeUndefined();
+      board.listTasks = null;
+      expect((await ultrateamFleetSummary(records.get('team-s3')!)).tasks.done).toBe(1);
+      expect(records.get('team-s3')!.fleetSummary?.tasks.done).toBe(1);
+    });
+
+    it('is read fresh, and not kept, while the team works', async () => {
+      records.set('team-s4', record('team-s4'));
+      await ultrateamFleetSummary(records.get('team-s4')!);
+      board.tasks.push({ taskId: 'part-1', problem: 'Write part one', assignee: 'ana', reviewerId: 'rita', status: 'running' });
+      expect((await ultrateamFleetSummary(records.get('team-s4')!)).tasks.working).toBe(1);
+      expect(records.get('team-s4')!.fleetSummary).toBeUndefined();
+    });
+
+    it('never holds up Stop: the running turn is cut off before the board is read', async () => {
+      records.set('team-s5', record('team-s5'));
+      board.waits.set('ana', [work()]);
+      let turn: AbortSignal | undefined;
+      startHelper.mockImplementation((request: { signal?: AbortSignal }) => { turn = request.signal; return new Promise(() => undefined); });
+      await ensureUltrateamRunning(records.get('team-s5')!);
+      await until(() => Boolean(turn));
+      let readBoard!: () => void;
+      board.listTasks = () => new Promise((resolve) => { readBoard = () => resolve({ tasks: [] }); });
+      const stopping = stopUltrateam('team-s5');
+      await until(() => Boolean(readBoard));
+      expect(turn!.aborted).toBe(true);
+      readBoard();
+      await stopping;
+      expect(isUltrateamLive('team-s5')).toBe(false);
     });
   });
 
@@ -455,10 +510,7 @@ describe('the Ultrateam runner (#1706)', () => {
     await ensureUltrateamRunning(records.get('team-c')!);
     for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
     await until(() => deliverTeamMessageToChat.mock.calls.length > 0);
-    expect(records.get('team-c')).toMatchObject({
-      status: 'finished',
-      fleetSummary: { swarmId: 'team-c', status: 'finished', members: expect.any(Array), tasks: { open: 0, working: 0, review: 0, done: 0 } },
-    });
+    expect(records.get('team-c')).toMatchObject({ status: 'finished' });
     expect(records.get('team-c')!.result).toMatch(/The guide\.[\s\S]*guide\.md[\s\S]*# Guide/);
     expect(deliverTeamMessageToChat).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'team-c' }), expect.objectContaining({
       id: 'ultrateam-result-team-c', kind: 'completion', senderConversationId: 'c-boss', content: expect.stringContaining('# Guide'),

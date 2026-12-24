@@ -92,9 +92,11 @@ export interface UltrateamRecord {
   outbox?: TeamChatMessage[];
   /** The linked machine whose call started the team (#1894): its members' turns never get this machine's fleet tools. */
   startedByMachine?: string;
-  /** The last map summary of an ended team, saved before its board is closed. */
+  /** What the Fleet map shows of an ended team, so its board is never opened for that again. */
   fleetSummary?: UltrateamFleetSummary;
 }
+
+export const hasUltrateamEnded = (record: Pick<UltrateamRecord, 'status'>): boolean => !['working', 'paused'].includes(record.status);
 
 export const ULTRATEAM_GOAL_TASK = 'goal';
 
@@ -132,7 +134,11 @@ const store = globalThis as typeof globalThis & { __flujoUltrateamChains?: Map<s
  * team, so a member finishing a turn and the person pausing the team never
  * overwrite each other. A failed change does not block later ones.
  */
-export async function mutateUltrateam(teamId: string, change: (record: UltrateamRecord) => UltrateamRecord | undefined): Promise<UltrateamRecord | null> {
+export async function mutateUltrateam(
+  teamId: string,
+  change: (record: UltrateamRecord) => UltrateamRecord | undefined,
+  options: { keepUpdatedAt?: boolean } = {},
+): Promise<UltrateamRecord | null> {
   store.__flujoUltrateamChains ??= new Map();
   const chains = store.__flujoUltrateamChains;
   const key = workspaceCacheKey('ultrateam', teamId);
@@ -142,7 +148,7 @@ export async function mutateUltrateam(teamId: string, change: (record: Ultrateam
     if (!current) return null;
     const next = change(current);
     if (!next) return current;
-    const saved = { ...next, updatedAt: Date.now() };
+    const saved = options.keepUpdatedAt ? next : { ...next, updatedAt: Date.now() };
     await retryTransientFileOperation(() => saveCollectionItem(COLLECTION, teamId, saved), { label: 'ultrateam-save' });
     return saved;
   });
@@ -156,10 +162,6 @@ export async function mutateUltrateam(teamId: string, change: (record: Ultrateam
 
 export async function createUltrateamRecord(record: UltrateamRecord): Promise<void> {
   await retryTransientFileOperation(() => saveCollectionItem(COLLECTION, record.teamId, record), { label: 'ultrateam-save' });
-}
-
-export async function saveUltrateamFleetSummary(teamId: string, fleetSummary: UltrateamFleetSummary): Promise<UltrateamRecord | null> {
-  return mutateUltrateam(teamId, (record) => ({ ...record, fleetSummary }));
 }
 
 export async function deleteUltrateamRecord(teamId: string): Promise<void> {

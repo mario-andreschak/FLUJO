@@ -24,25 +24,28 @@ interface BoardTask {
   review?: { accepted: boolean; rationale?: string } | null;
 }
 
-export async function readUltrateamSummaryView(record: UltrateamRecord, team: FactoryTeam, busy: Set<string>): Promise<UltrateamView> {
+const ENDED_MEMBER: Partial<Record<UltrateamRecord['status'], UltrateamViewMemberState>> = { finished: 'done', stopped: 'stopped', failed: 'failed' };
+
+/** A team without its messages, read from its board. `boardRead` is false when the tasks could not be read and are missing. */
+export async function readUltrateamSummaryView(record: UltrateamRecord, team: FactoryTeam, busy: Set<string>): Promise<{ view: UltrateamView; boardRead: boolean }> {
   const root = team.supervisor();
-  const { tasks } = await root.call('factory_workflow', { action: 'list' }).catch(() => ({ tasks: [] as BoardTask[] })) as { tasks: BoardTask[] };
+  const listed = await root.call('factory_workflow', { action: 'list' }).catch(() => null) as { tasks: BoardTask[] } | null;
+  const tasks = listed?.tasks ?? [];
+  const ended = ENDED_MEMBER[record.status];
   const workers = ((await root.call('factory_workers', { lines: 1 }).catch(() => ({ workers: [] }))).workers ?? []) as Array<{ agentId: string; state: string }>;
   const status = await root.call('factory_status').catch(() => ({})) as { unreadMessages?: Record<string, number> };
+  const hasNothingLeft = (name: string) => { try { return team.member(name).pending().done; } catch { return false; } };
   const members: UltrateamViewMember[] = record.members.map((member) => {
     let state: UltrateamViewMember['state'];
     if (member.retired) state = 'retired';
-    else if (member.failed || record.status === 'failed') state = 'failed';
-    else if (member.stopped || record.status === 'stopped') state = 'stopped';
+    else if (member.failed) state = 'failed';
+    else if (member.stopped) state = 'stopped';
+    else if (ended) state = !member.outside && hasNothingLeft(member.name) ? 'done' : ended;
     else if (member.outside) {
       const worker = workers.find((candidate) => candidate.agentId === member.name)?.state;
       state = worker === 'running' ? 'working' : worker === 'waiting' || worker === 'starting' ? 'waiting' : worker ? 'done' : 'waiting';
     } else if (busy.has(member.name)) state = 'working';
-    else {
-      let done = false;
-      try { done = team.member(member.name).pending().done; } catch { done = false; }
-      state = done || record.status === 'finished' ? 'done' : 'waiting';
-    }
+    else state = hasNothingLeft(member.name) ? 'done' : 'waiting';
     return {
       name: member.name, role: member.role, state, childConversationId: member.childConversationId,
       ...(member.model ? { model: member.model } : {}), ...(member.effort ? { effort: member.effort } : {}),
@@ -65,20 +68,21 @@ export async function readUltrateamSummaryView(record: UltrateamRecord, team: Fa
     ...(task.review ? { reviewAccepted: task.review.accepted, ...(task.review.rationale ? { reviewNote: task.review.rationale.slice(0, NOTE_CHARACTERS) } : {}) } : {}),
   }));
   const goal = viewTasks.find((task) => task.taskId === ULTRATEAM_GOAL_TASK);
-  return {
+  const view: UltrateamView = {
     teamId: record.teamId, conversationId: record.conversationId, ...(record.title ? { title: record.title } : {}), goal: record.goal, status: record.status,
     ...(record.pausedBy ? { pausedBy: record.pausedBy } : {}), createdAt: record.createdAt,
     ...(record.finishedAt ? { finishedAt: record.finishedAt } : {}), ...(record.result ? { result: record.result } : {}),
     ...(goal?.checklist ? { checklist: goal.checklist } : {}),
     members, tasks: viewTasks, messages: [],
   };
+  return { view, boardRead: Boolean(listed) };
 }
 
 const ULTRATEAM_STATE: Record<UltrateamViewMemberState, FleetSwarmMemberState> = {
   working: 'working', waiting: 'waiting', done: 'done', stopped: 'stopped', failed: 'failed', retired: 'stopped',
 };
 
-export function ultrateamFleetSummary(view: UltrateamView): UltrateamFleetSummary {
+export function fleetSummaryOf(view: UltrateamView): UltrateamFleetSummary {
   const tasks = { open: 0, working: 0, review: 0, done: 0 };
   for (const task of view.tasks) tasks[task.column === 'todo' ? 'open' : task.column === 'doing' ? 'working' : task.column]++;
   const members: FleetSwarmMemberSummary[] = view.members.filter((member) => member.state !== 'retired').map((member) => {

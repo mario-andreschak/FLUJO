@@ -54,6 +54,13 @@ it('shows a slow answer as a quiet status instead of a red error', async () => {
   await waitFor(() => expect(screen.getByText(t('fleet.resources.empty'))).toBeInTheDocument());
 });
 
+it('says quietly that part of what it shows is still being read', async () => {
+  showDockerMachine(jest.fn(), { stillReading: true });
+  expect(screen.getByText(t('fleet.panel.stillReading'))).toHaveAttribute('role', 'status');
+  expect(screen.queryByRole('alert')).toBeNull();
+  await waitFor(() => expect(screen.getByText(t('fleet.resources.empty'))).toBeInTheDocument());
+});
+
 it.each([
   ['update', pressUpdate],
   ['restart', pressRestart],
