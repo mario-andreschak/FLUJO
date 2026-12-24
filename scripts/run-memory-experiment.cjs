@@ -33,6 +33,7 @@ require.extensions['.ts'] = function transpileExperimentTypeScript(module, filen
 
 const {
   createMemoryExperimentVariant,
+  memoryNotePairsDataset,
   runMemoryExperiment,
 } = require('../src/backend/services/enduringAgents/memoryExperimentHarness.ts');
 const {
@@ -92,7 +93,9 @@ function baselinePassed(result) {
       outcome.hit
       && (outcome.exactOrderMatch === null || outcome.exactOrderMatch)
     ))
-    && result.duplicateOutcomes.every((outcome) => outcome.correct)
+    && result.duplicateOutcomes.every((outcome) => (
+      outcome.correct || (outcome.mayWait && !outcome.predictedDuplicate)
+    ))
   );
 }
 
@@ -108,6 +111,16 @@ function formatMetric(metric) {
     : `${(metric.value * 100).toFixed(1)}% (${metric.numerator}/${metric.denominator})`;
 }
 
+function joinedByRelation(outcomes) {
+  const relations = new Map();
+  for (const { caseId, predictedDuplicate } of outcomes) {
+    const relation = caseId.split('/')[0];
+    const [joined, all] = relations.get(relation) ?? [0, 0];
+    relations.set(relation, [joined + Number(predictedDuplicate), all + 1]);
+  }
+  return [...relations].map(([relation, [joined, all]]) => `${relation} ${joined}/${all}`).join(', ');
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const fixture = loadJson(args.fixture, 'fixture');
@@ -118,7 +131,11 @@ function main() {
       return createMemoryExperimentVariant(loaded.value);
     }),
   ];
-  const results = runMemoryExperiment(fixture.value, variants);
+  const notePairs = fixture.value.languages !== undefined;
+  const results = runMemoryExperiment(
+    notePairs ? memoryNotePairsDataset(fixture.value) : fixture.value,
+    variants,
+  );
   const report = {
     schemaVersion: 1,
     fixture: {
@@ -154,6 +171,7 @@ function main() {
           `duplicate recall ${formatMetric(result.metrics.duplicateRecall)}`,
         ].join(' | ') + '\n',
       );
+      if (notePairs) process.stdout.write(`  joined: ${joinedByRelation(result.duplicateOutcomes)}\n`);
     }
     if (args.jsonPath) {
       process.stdout.write(`Wrote ${path.relative(repoRoot, path.resolve(repoRoot, args.jsonPath))}.\n`);

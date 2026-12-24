@@ -109,7 +109,9 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
 // Mock the storage layer BELOW persistConversationState, so the ephemeral
 // guarantee is exercised through the REAL chokepoint (which refuses states
 // with `ephemeral: true`) rather than through a mock of it.
+const mockTrash: unknown[] = [];
 jest.mock('@/utils/storage/backend', () => ({
+  listCollectionItems: jest.fn(async () => mockTrash),
   loadItem: (...args: unknown[]) => mockLoadItem(...args),
   withConversationSnapshot: async (id: string, consume: (state: SharedState | undefined) => Promise<unknown>) => jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission').withConversationLogReadAdmission(100, async () => consume(await mockLoadItem(`conversations/${id}`, undefined))),
   saveItem: jest.fn(async (key: string, value: any) => {
@@ -1329,6 +1331,27 @@ describe('runFlow keystone', () => {
 
     expect(result.status).toBe('error');
     expect(result.flowNotFound).toEqual({ name: 'DoesNotExist' });
+  });
+
+  it('starts a deleted helper only for an agent that was at work before the deletion', async () => {
+    const deletedAt = Date.now();
+    mockTrash.push({ id: 'trash-1', kind: 'flow', itemId: 'helper', label: 'Helper', deletedAt, expiresAt: deletedAt + 60_000,
+      payload: { id: 'helper', name: 'Helper', nodes: [], edges: [] } });
+    const startHelper = (parentRunId: string) => {
+      jest.mocked(flowService.getFlow).mockResolvedValueOnce(null);
+      return runFlowWithContext({ flowId: 'helper', prompt: 'hi', mode: 'ephemeral', source: 'subflow', depth: 1, parentRunId });
+    };
+    const parent = (startedAt: number) => ({ status: 'running', messages: [], statisticsRunStartedAt: startedAt }) as unknown as SharedState;
+    conversationStates.set('before', parent(deletedAt - 1000));
+    conversationStates.set('after', parent(deletedAt + 1000));
+    try {
+      expect((await startHelper('before')).sharedState.flowSnapshot).toMatchObject({ name: 'Helper' });
+      expect(await startHelper('after')).toMatchObject({
+        status: 'error', flowNotFound: { name: 'Helper' }, error: { message: expect.stringContaining('"Helper" was deleted') },
+      });
+    } finally {
+      mockTrash.length = 0;
+    }
   });
 
   it('ephemeral mode persists nothing and leaves no state in the in-memory map', async () => {

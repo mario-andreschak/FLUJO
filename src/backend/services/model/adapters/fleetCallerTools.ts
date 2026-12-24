@@ -116,7 +116,7 @@ async function runServerTool(input: CompletionInput, call: CallerToolCall, args:
   const outcome = result.success
     ? outputOf(result.data as CallToolResult)
     : refusal(`Error: ${result.error ?? 'Unknown error'}`);
-  const link = await resolveInvokedToolUiLink(server, tool, uiResourceUri, result.data, args);
+  const link = await resolveInvokedToolUiLink(server, tool, result.errorType === 'not-allowed' ? undefined : uiResourceUri, result.data, args);
   const cancelledReason = toolCancellationReason(result);
   const ui = link ? { ...link, ...(!result.success ? { isError: true } : {}), ...(cancelledReason ? { cancelledReason } : {}) } : undefined;
   return { ...outcome, destination, ...(ui ? { ui } : {}) };

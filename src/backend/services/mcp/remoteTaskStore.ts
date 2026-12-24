@@ -51,6 +51,7 @@ import {
 } from '@/shared/types/mcp/tasks';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { isRecord, propertyOf } from '@/shared/utils/records';
+import { serverConfigInUse } from './retiringServers';
 
 const log = createLogger('backend/services/mcp/remoteTaskStore');
 
@@ -155,9 +156,7 @@ export async function resolveServerIdentity(serverName: string): Promise<string>
   try {
     const { mcpService } = await import('@/backend/services/mcp');
     const configs = await mcpService.loadServerConfigs();
-    const config = Array.isArray(configs)
-      ? (configs as MCPServerConfig[]).find(c => c.name === serverName)
-      : undefined;
+    const config = Array.isArray(configs) ? serverConfigInUse(configs, serverName) : undefined;
     return serverIdentityFingerprint(config);
   } catch (error) {
     log.warn(`Could not resolve server identity for ${serverName}`, error);

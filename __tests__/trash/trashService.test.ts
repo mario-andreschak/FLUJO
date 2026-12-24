@@ -1,5 +1,6 @@
 import {
   TRASH_RETENTION_MS,
+  clearExpiredTrash,
   deleteTrashItemForGood,
   listTrash,
   putInTrash,
@@ -41,7 +42,7 @@ it('hands an item and what was deleted with it back, once', async () => {
   await put('other');
   const restore = jest.fn(async () => undefined);
   await Promise.all([restoreTrashItem(parent.id, restore), restoreTrashItem('missing', restore)]);
-  expect(restore.mock.calls.map(([payload]: unknown[]) => payload)).toEqual([{ secret: 'parent' }, { secret: 'child' }]);
+  expect(restore.mock.calls.map(([payload]: unknown[]) => payload)).toEqual([{ secret: 'child' }, { secret: 'parent' }]);
   expect((await listTrash()).map(entry => entry.itemId)).toEqual(['other']);
   expect(await restoreTrashItem(parent.id, restore)).toBeNull();
 });
@@ -52,14 +53,49 @@ it('keeps an item whose restore failed', async () => {
   expect(await listTrash()).toHaveLength(1);
 });
 
+it('keeps the entry and what could not come back, and brings back the rest the next time', async () => {
+  const parent = await put('parent');
+  await put('broken', Date.now(), parent.id);
+  await put('fine', Date.now(), parent.id);
+  const restored: string[] = [];
+  let disk = false;
+  const restore = async ({ secret }: { secret: string }) => {
+    if (secret === 'broken' && !disk) throw new Error('disk');
+    restored.push(secret);
+  };
+  await expect(restoreTrashItem(parent.id, restore)).rejects.toThrow('disk');
+  expect(restored).toEqual(['fine']);
+  expect((await listTrash()).map(entry => entry.itemId)).toEqual(['parent']);
+  disk = true;
+  await restoreTrashItem(parent.id, restore);
+  expect(restored).toEqual(['fine', 'broken', 'parent']);
+  expect(await listTrash()).toEqual([]);
+});
+
+it('lists a member on its own once its entry is gone', async () => {
+  await put('child', Date.now(), 'never-finished');
+  expect((await listTrash()).map(entry => entry.itemId)).toEqual(['child']);
+});
+
 it('clears expired items with what belongs to them, and tries again when that failed', async () => {
   await put('old');
   const later = Date.now() + TRASH_RETENTION_MS + 1;
   mockDispose.mockRejectedValueOnce(new Error('busy'));
   expect(await readTrashItems({ now: later })).toEqual([]);
+  expect(mockDispose).not.toHaveBeenCalled();
+  await clearExpiredTrash({ now: later });
   expect(store.size).toBe(1);
-  expect(await readTrashItems({ now: later })).toEqual([]);
+  expect(await listTrash({ now: later })).toEqual([]);
   expect(store.size).toBe(0);
+  expect(mockDispose).toHaveBeenCalledTimes(2);
+});
+
+it('deletes an item for good together with what was deleted with it', async () => {
+  const parent = await put('parent');
+  await put('child', Date.now(), parent.id);
+  await put('other');
+  await deleteTrashItemForGood(parent.id);
+  expect((await listTrash()).map(entry => entry.itemId)).toEqual(['other']);
   expect(mockDispose).toHaveBeenCalledTimes(2);
 });
 

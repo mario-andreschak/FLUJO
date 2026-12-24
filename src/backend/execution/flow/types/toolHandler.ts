@@ -14,6 +14,8 @@ export interface ToolPreparationResult {
 // Input for MCP node processing
 export interface MCPNodeProcessingInput {
   mcpNodes: MCPNodeReference[];
+  /** The chat whose person can be asked to turn the browser on. */
+  conversationId?: string;
   /** Tokens the step's AI can read at once; decides how long the list of skills may be. */
   contextWindow?: number;
   /** Stops the discovery when the run is stopped. */

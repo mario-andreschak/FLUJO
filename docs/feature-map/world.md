@@ -11,7 +11,7 @@ The World is a full-screen, playful front door to FLUJO. An animated companion g
 - `world-composer`: a text box labelled "Talk to me or write here…", "Send", and a microphone button "Talk" (only when voice is available); "Stop work" while it works; "See details" opens the conversation.
 - `world-map`: "Explore my world" toggles the map with the landmarks "Headwater Springs", "Connector Harbor", "Flowwright Workshop", "Homes", "The Lockworks", "Gathering place", "Riverside Market", "Archive" and "Control House".
 - `world-place`: a landmark opens a side sheet listing its items, "Talk · <name>" for agents and Personas that can chat, and "View all", which opens the real page in an "Open in Flujo" panel.
-- `world-options`: the "Options" button opens settings: the AI in use (change it), "Language" (the seven app languages), the companion style (Moss, Orbit, Spark), "Hear the companion" when voice is available, and "Open in Flujo" and "New conversation" once a conversation exists.
+- `world-options`: the "Options" button opens settings: the AI in use (change it), "Language" (the seven app languages), the companion style (Moss, Orbit, Spark), "Hear the companion" and "Voice uses" (which saved OpenRouter model pays for the voice) when voice is available, "To talk with your voice, add an AI model from OpenRouter." with "Add an AI model" when it is not, and "Open in Flujo" and "New conversation" once a conversation exists.
 
 ## How to get to it (user POV)
 
