@@ -26,8 +26,6 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/a2a/peers': 'workspace', // registered external A2A agents
   '/api/a2a/peers/[peerId]': 'workspace',
   '/api/a2a/peers/[peerId]/invoke': 'workspace',
-  '/api/a2a/relay/[workspace]/[peerId]/v1/chat/completions': 'protocol', // loopback A2A model relay; checks its own relay token
-  '/api/a2a/relay/[workspace]/[peerId]/v1/models': 'protocol', // loopback A2A model relay; checks its own relay token
   '/api/accounts/mode': 'admin', // turns multi-user mode on (allowed to anyone while it is off) or off
   '/api/accounts/session': 'account', // sign in and sign out with a name and password
   '/api/accounts/teams': 'account', // teams the signed-in person is in; each change checks the team (#575)

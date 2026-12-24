@@ -162,7 +162,6 @@ export interface A2APeerView {
   createdAt: number;
   updatedAt: number;
   lastCheckedAt: number;
-  lastError?: string;
 }
 
 export interface RegisterA2APeerInput {
@@ -170,8 +169,8 @@ export interface RegisterA2APeerInput {
   url: string;
   name?: string;
   authToken?: string;
-  /** When true (default), registers a loopback OpenAI-compatible model so Talk/Flows can pick this A2A agent directly. */
-  makeUsableAsModel?: boolean;
+  /** Another address the agent's card names, which the person agreed to; the access key goes there too. */
+  confirmedOrigin?: string;
 }
 
 export interface A2AInvokeRequest {
@@ -179,15 +178,13 @@ export interface A2AInvokeRequest {
   contextId?: string;
   taskId?: string;
   skillId?: string;
-  timeoutSeconds?: number;
 }
 
 export interface A2AInvokeResult {
   answer: string;
-  contextId: string;
+  contextId?: string;
   taskId?: string;
   state: A2ATaskState;
   peerId?: string;
   peerName?: string;
-  task?: A2ATask;
 }

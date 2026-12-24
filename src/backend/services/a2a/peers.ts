@@ -1,184 +1,64 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
-import type {
-  A2AAgentCard,
-  A2AInvokeRequest,
-  A2AInvokeResult,
-  A2APeerView,
-  RegisterA2APeerInput,
-} from '@/shared/types/a2a';
+import { createHash } from 'node:crypto';
+import type { A2AInvokeRequest, A2AInvokeResult, A2APeerView, A2AAgentCard, RegisterA2APeerInput } from '@/shared/types/a2a';
 import type { Model } from '@/shared/types/model';
+import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
+import { StorageKey } from '@/shared/types/storage';
+import { A2A_MODEL_PROVIDER } from '@/shared/a2aModels';
 import { modelService } from '@/backend/services/model';
-import { loadStoredModels } from '@/backend/services/model/storedModels';
 import { encryptApiKey, resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
-import { isFleetLoopbackRequest } from '@/backend/services/fleet/internalAuth';
-import { localOrigin } from '@/backend/services/fleet/localOrigin';
-import {
-  assertSafeCollectionId,
-  deleteCollectionItem,
-  listCollectionItems,
-  loadCollectionItem,
-  saveCollectionItem,
-} from '@/utils/storage/backend';
-import {
-  getCurrentWorkspace,
-  normalizeWorkspaceName,
-  runWithWorkspace,
-  workspaceExists,
-} from '@/utils/workspace';
-import { discoverA2AAgentCard, invokeA2AEndpoint, type A2AClientOptions } from './client';
+import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
+import { agentAddress, discoverA2AAgentCard, type CardOptions } from './agentCard';
+import { invokeA2AEndpoint, type A2ACallOptions } from './client';
+import { A2ACallError, a2aRequest } from './transport';
 
-export const A2A_PEERS_COLLECTION = 'a2a_peers';
-export const A2A_RELAY_TOKEN_PREFIX = 'flujo-a2a-relay-';
-
+/** An outside agent the person connected. */
 export interface StoredA2APeerRecord {
   id: string;
   name: string;
+  /** The address the person entered. */
   url: string;
   cardUrl: string;
   endpointUrl: string;
+  /** Another address the card names, which the person agreed to. */
+  confirmedOrigin?: string;
+  /** The access key, encrypted. */
   authToken?: string;
-  relayTokenHash?: string;
-  relayTokenHashes?: string[];
-  usableAsModel?: boolean;
-  localModelId?: string;
   card: A2AAgentCard;
   createdAt: number;
   updatedAt: number;
   lastCheckedAt: number;
-  lastError?: string;
 }
 
-function hashToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
+type StoredAgents = Record<string, StoredA2APeerRecord>;
+type DiscoveryOptions = Pick<CardOptions, 'fetcher' | 'signal'>;
+
+export class A2APeerNotFoundError extends Error {
+  constructor() {
+    super('This outside agent is no longer connected to FLUJO. Connect it again to use it.');
+    this.name = 'A2APeerNotFoundError';
+  }
 }
 
-function bearerOf(request: Request): string {
-  return /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
+const loadAgents = () => loadItem<StoredAgents>(StorageKey.A2A_AGENTS, {});
+
+function changeAgents<T>(change: (agents: StoredAgents) => T): Promise<T> {
+  return runInWriteChain(StorageKey.A2A_AGENTS, async () => {
+    const agents = await loadAgents();
+    const result = change(agents);
+    await saveItem(StorageKey.A2A_AGENTS, agents);
+    return result;
+  });
 }
 
 export async function a2aPeerAuthToken(record: StoredA2APeerRecord): Promise<string | undefined> {
   if (!record.authToken) return undefined;
-  const decrypted = await resolveAndDecryptApiKey(record.authToken);
-  if (!decrypted) throw new Error('The saved A2A bearer token could not be opened. Unlock the workspace and try again.');
-  return decrypted;
+  const opened = await resolveAndDecryptApiKey(record.authToken);
+  if (!opened) throw new Error(`The saved access key of ${record.name} cannot be opened. Unlock FLUJO, or enter the key again.`);
+  return opened;
 }
 
-async function existingRelayToken(record: StoredA2APeerRecord | null): Promise<string | undefined> {
-  if (!record?.localModelId) return undefined;
-  const model = (await loadStoredModels()).models.find((item) => item.id === record.localModelId);
-  if (!model?.ApiKey) return undefined;
-  const token = await resolveAndDecryptApiKey(model.ApiKey);
-  if (!token) throw new Error('The saved A2A relay token could not be opened. Unlock the workspace and try again.');
-  return token;
-}
-
-function originOf(url: string): string {
-  return new URL(url).origin;
-}
-
-const PEER_MUTATION_WAIT_MS = 30_000;
-interface A2APeerMutationGlobals { __flujoA2APeerMutationTail?: Promise<void> }
-const peerMutationGlobals = globalThis as typeof globalThis & A2APeerMutationGlobals;
-
-async function withA2APeerMutation<T>(work: () => Promise<T>): Promise<T> {
-  const before = (peerMutationGlobals.__flujoA2APeerMutationTail ?? Promise.resolve()).catch(() => undefined);
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  peerMutationGlobals.__flujoA2APeerMutationTail = before.then(() => gate);
-  let acquired = false;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      before,
-      new Promise<never>((_, reject) => {
-        timeout = setTimeout(
-          () => reject(new Error('Another A2A peer change is still finishing. Try again in a moment.')),
-          PEER_MUTATION_WAIT_MS,
-        );
-      }),
-    ]);
-    acquired = true;
-    return await work();
-  } finally {
-    if (timeout) clearTimeout(timeout);
-    if (acquired) release();
-    else void before.finally(release);
-  }
-}
-
-function distinctModelDisplayName(
-  wanted: string,
-  modelId: string,
-  peerId: string,
-  models: readonly Model[],
-): string {
-  const taken = (candidate: string) => models.some(
-    (model) => model.id !== modelId
-      && model.displayName?.trim().toLowerCase() === candidate.toLowerCase(),
-  );
-  return taken(wanted) ? `${wanted} (${peerId})` : wanted;
-}
-
-async function restoreModel(previous: Model | undefined, modelId: string): Promise<void> {
-  if (previous) {
-    const exists = (await loadStoredModels()).models.some((model) => model.id === previous.id);
-    const restored = exists
-      ? await modelService.updateModel(previous)
-      : await modelService.addModel(previous);
-    if (!restored.success) throw new Error(restored.error ?? 'The previous A2A relay model could not be restored.');
-    return;
-  }
-  const exists = (await loadStoredModels()).models.some((model) => model.id === modelId);
-  if (!exists) return;
-  const removed = await modelService.deleteModel(modelId);
-  if (!removed.success) throw new Error(removed.error ?? 'The incomplete A2A relay model could not be removed.');
-}
-
-function rollbackError(original: unknown, rollback: unknown): Error {
-  const first = original instanceof Error ? original.message : String(original);
-  const second = rollback instanceof Error ? rollback.message : String(rollback);
-  return new Error(`${first} The previous peer/model pair could not be restored: ${second}`);
-}
-
-async function stageRelayTokenChange(
-  existing: StoredA2APeerRecord | null,
-  next: StoredA2APeerRecord,
-): Promise<boolean> {
-  if (!next.relayTokenHash) return false;
-  const accepted = [
-    existing?.relayTokenHash,
-    ...(existing?.relayTokenHashes ?? []),
-  ].filter((hash): hash is string => Boolean(hash));
-  if (accepted.includes(next.relayTokenHash)) return false;
-  await saveCollectionItem(A2A_PEERS_COLLECTION, next.id, {
-    ...next,
-    relayTokenHash: existing?.relayTokenHash ?? next.relayTokenHash,
-    relayTokenHashes: [...new Set([...accepted, next.relayTokenHash])],
-  });
-  return true;
-}
-
-async function restorePeerRecord(
-  peerId: string,
-  previous: StoredA2APeerRecord | null,
-): Promise<void> {
-  if (previous) {
-    await saveCollectionItem(A2A_PEERS_COLLECTION, peerId, previous);
-  } else {
-    await deleteCollectionItem(A2A_PEERS_COLLECTION, peerId);
-  }
-}
-
-export function a2aModelIdForPeer(peerId: string): string {
-  return `a2a:${peerId}`;
-}
-
-export function a2aRelayBaseUrl(workspace: string, peerId: string): string {
-  return `${localOrigin()}/api/a2a/relay/${encodeURIComponent(workspace)}/${encodeURIComponent(peerId)}/v1`;
-}
-
-export function toA2APeerView(record: StoredA2APeerRecord): A2APeerView {
+function viewOf(record: StoredA2APeerRecord, models: readonly Model[]): A2APeerView {
+  const model = models.find((item) => item.id === a2aModelId(record.id));
   return {
     id: record.id,
     name: record.name,
@@ -186,366 +66,168 @@ export function toA2APeerView(record: StoredA2APeerRecord): A2APeerView {
     cardUrl: record.cardUrl,
     endpointUrl: record.endpointUrl,
     hasAuthToken: Boolean(record.authToken),
-    ...(record.localModelId ? { localModelId: record.localModelId } : {}),
+    ...(model ? { localModelId: model.id } : {}),
     card: record.card,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     lastCheckedAt: record.lastCheckedAt,
-    ...(record.lastError ? { lastError: record.lastError } : {}),
   };
 }
 
-async function syncPeerLoopbackModel(
-  record: StoredA2APeerRecord,
-  relayToken: string,
-): Promise<string> {
-  const workspace = getCurrentWorkspace();
-  const modelId = a2aModelIdForPeer(record.id);
-  const models = (await loadStoredModels()).models;
-  const existing = models.find((m) => m.id === modelId);
-  const skillSummary = record.card.skills.length
-    ? ` Skills: ${record.card.skills.map((s) => s.name).slice(0, 5).join(', ')}.`
-    : '';
-  const model: Model = {
-    ...(existing ?? {}),
-    id: modelId,
-    name: record.card.skills[0]?.id ?? record.id,
-    displayName: existing?.displayName?.trim() || distinctModelDisplayName(
-      `${record.name} (A2A)`,
-      modelId,
-      record.id,
-      models,
-    ),
-    description: `A2A agent at ${record.endpointUrl}.${skillSummary}`.trim(),
-    provider: 'openai',
-    adapter: 'openai',
-    baseUrl: a2aRelayBaseUrl(workspace, record.id),
-    ApiKey: relayToken,
-  };
-  const saved = existing ? await modelService.updateModel(model) : await modelService.addModel(model);
-  if (!saved.success) {
-    throw new Error(saved.error ?? 'Failed to register local model relay for A2A agent.');
-  }
-  return modelId;
+/** The saved AI that stands for an agent, or for one skill of it. */
+export function a2aModelId(peerId: string, skillId?: string): string {
+  return skillId ? `a2a:${peerId}:${createHash('sha256').update(skillId).digest('hex').slice(0, 12)}` : `a2a:${peerId}`;
 }
 
-async function registerA2APeerUnlocked(
-  input: RegisterA2APeerInput,
-  clientOptions: A2AClientOptions,
-): Promise<A2APeerView> {
-  if (typeof input.url !== 'string' || !input.url.trim()) {
-    throw new Error('url is required to register an A2A agent.');
-  }
-  const normalizedInputUrl = input.url.trim().replace(/\/+$/, '');
-  const existingByUrl = input.id
-    ? undefined
-    : (await listCollectionItems<StoredA2APeerRecord>(A2A_PEERS_COLLECTION)).find(
-        (item) => item?.url?.trim().replace(/\/+$/, '') === normalizedInputUrl,
-      );
-  const resolvedId = newRecordId(input.id ?? existingByUrl?.id, FILE_RECORD_ID_RULE);
-  if (!resolvedId.ok) {
-    throw new Error(resolvedId.error);
-  }
+function freeName(wanted: string, models: readonly Model[]): string {
+  const taken = new Set(models.map((model) => model.displayName?.trim().toLowerCase()));
+  let name = wanted;
+  for (let number = 2; taken.has(name.toLowerCase()); number += 1) name = `${wanted} (${number})`;
+  return name;
+}
 
-  const peerId = resolvedId.id;
-  const existing = await loadCollectionItem<StoredA2APeerRecord | null>(
-    A2A_PEERS_COLLECTION,
-    peerId,
-    null,
-  );
-
-  if (
-    existing?.authToken
-    && input.authToken === undefined
-    && originOf(normalizedInputUrl) !== originOf(existing.url)
-  ) {
-    throw new Error('Enter the A2A bearer token again when changing the peer to another origin.');
-  }
-  const authToken = input.authToken !== undefined
-    ? input.authToken.trim() || undefined
-    : existing
-      ? await a2aPeerAuthToken(existing)
-      : undefined;
-
-  const discovered = await discoverA2AAgentCard(input.url.trim(), {
-    ...clientOptions,
-    authToken,
+/** The saved AI that asks an agent, or one skill of it. It is made when it is not there yet. */
+export async function a2aModelFor(peerId: string, skillId?: string): Promise<Model> {
+  const record = await getStoredA2APeer(peerId);
+  if (!record) throw new A2APeerNotFoundError();
+  const skill = skillId ? record.card.skills.find((item) => item.id === skillId) : undefined;
+  if (skillId && !skill) throw new Error(`${record.name} no longer offers what was picked. Pick again.`);
+  const id = a2aModelId(peerId, skillId);
+  const models = await modelService.loadModels();
+  const saved = models.find((model) => model.id === id);
+  if (saved) return saved;
+  const added = await modelService.addModel({
+    id,
+    name: skill?.id ?? record.name,
+    displayName: freeName(skill ? `${record.name}: ${skill.name}` : record.name, models),
+    description: (skill?.description || record.card.description).trim(),
+    provider: A2A_MODEL_PROVIDER,
+    adapter: A2A_MODEL_PROVIDER,
+    supportsTools: false,
+    ApiKey: '',
+    a2a: { peerId, ...(skillId ? { skillId } : {}) },
   });
-
-  const now = Date.now();
-  const displayName = (input.name?.trim() || existing?.name || discovered.card.name || peerId).slice(0, 120);
-  const makeModel = input.makeUsableAsModel ?? existing?.usableAsModel ?? (Boolean(existing?.localModelId) || !existing);
-  const relayToken = makeModel
-    ? await existingRelayToken(existing) ?? `${A2A_RELAY_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`
-    : undefined;
-
-  const record: StoredA2APeerRecord = {
-    id: peerId,
-    name: displayName,
-    url: normalizedInputUrl,
-    cardUrl: discovered.cardUrl,
-    endpointUrl: discovered.endpointUrl,
-    ...(authToken ? { authToken: await encryptApiKey(authToken) } : {}),
-    ...(relayToken ? { relayTokenHash: hashToken(relayToken) } : {}),
-    usableAsModel: makeModel,
-    card: discovered.card,
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-    lastCheckedAt: now,
-  };
-
-  const modelsBefore = (await loadStoredModels()).models;
-  const previousModel = modelsBefore.find((model) => model.id === a2aModelIdForPeer(peerId));
-  let staged = false;
-  try {
-    staged = await stageRelayTokenChange(existing, record);
-    if (relayToken) {
-      record.localModelId = await syncPeerLoopbackModel(record, relayToken);
-    } else if (existing?.localModelId && previousModel) {
-      const removed = await modelService.deleteModel(existing.localModelId);
-      if (!removed.success) throw new Error(removed.error ?? 'Failed to remove the A2A relay model.');
-    }
-    await saveCollectionItem(A2A_PEERS_COLLECTION, peerId, record);
-  } catch (error) {
-    try {
-      await restoreModel(previousModel, a2aModelIdForPeer(peerId));
-      if (staged) await restorePeerRecord(peerId, existing);
-    } catch (rollback) {
-      throw rollbackError(error, rollback);
-    }
-    throw error;
-  }
-  return toA2APeerView(record);
+  if (added.success && added.model) return added.model;
+  const madeMeanwhile = (await modelService.loadModels()).find((model) => model.id === id);
+  if (madeMeanwhile) return madeMeanwhile;
+  throw new Error(added.error ?? `${record.name} could not be added to your AIs.`);
 }
 
-export function registerA2APeer(
-  input: RegisterA2APeerInput,
-  clientOptions: A2AClientOptions = {},
+const trimmedAddress = (url: string) => agentAddress(url).toString().replace(/\/+$/, '');
+
+async function connect(
+  id: string,
+  known: StoredA2APeerRecord | undefined,
+  wanted: { url: string; name?: string; authToken?: string | null; confirmedOrigin?: string },
+  options: DiscoveryOptions,
 ): Promise<A2APeerView> {
-  return withA2APeerMutation(() => registerA2APeerUnlocked(input, clientOptions));
+  const url = trimmedAddress(wanted.url);
+  const sameOrigin = known && new URL(known.url).origin === new URL(url).origin;
+  if (known?.authToken && wanted.authToken === undefined && !sameOrigin) {
+    throw new Error('This is another address. Enter the access key again, so it only goes where you want it to go.');
+  }
+  const typedKey = wanted.authToken === undefined ? undefined : wanted.authToken?.trim() ?? '';
+  const authToken = typedKey ?? (known ? await a2aPeerAuthToken(known) : undefined);
+  const confirmedOrigin = wanted.confirmedOrigin ? agentAddress(wanted.confirmedOrigin).origin : sameOrigin ? known.confirmedOrigin : undefined;
+  const found = await discoverA2AAgentCard(url, { ...options, ...(authToken ? { authToken } : {}), ...(confirmedOrigin ? { confirmedOrigin } : {}) });
+  const encrypted = authToken ? await encryptApiKey(authToken) : undefined;
+  const now = Date.now();
+  const record = await changeAgents((agents) => {
+    const before = agents[id];
+    if (known && !before) throw new A2APeerNotFoundError();
+    return (agents[id] = {
+      id,
+      name: (wanted.name?.trim() || before?.name || found.card.name).slice(0, 120),
+      url,
+      cardUrl: found.cardUrl,
+      endpointUrl: found.endpointUrl,
+      ...(confirmedOrigin ? { confirmedOrigin } : {}),
+      ...(encrypted ? { authToken: encrypted } : {}),
+      card: found.card,
+      createdAt: before?.createdAt ?? now,
+      updatedAt: now,
+      lastCheckedAt: now,
+    });
+  });
+  await a2aModelFor(id);
+  return viewOf(record, await modelService.loadModels());
+}
+
+/** Connects an outside agent. An address that is already connected is checked again instead of being saved twice. */
+export async function registerA2APeer(input: RegisterA2APeerInput, options: DiscoveryOptions = {}): Promise<A2APeerView> {
+  if (typeof input.url !== 'string' || !input.url.trim()) throw new Error('Enter the address of the agent.');
+  const agents = await loadAgents();
+  const url = trimmedAddress(input.url);
+  const known = input.id ? agents[input.id] : Object.values(agents).find((agent) => agent.url === url);
+  const id = newRecordId(input.id ?? known?.id, FILE_RECORD_ID_RULE);
+  if (!id.ok) throw new Error(id.error);
+  return connect(id.id, known, input, options);
+}
+
+/** Reads the agent's card again, with the changes the person made. */
+export async function refreshA2APeer(
+  peerId: string,
+  changes: { name?: string; url?: string; authToken?: string | null; confirmedOrigin?: string } = {},
+  options: DiscoveryOptions = {},
+): Promise<A2APeerView> {
+  const known = await getStoredA2APeer(peerId);
+  if (!known) throw new A2APeerNotFoundError();
+  return connect(peerId, known, { ...changes, url: changes.url?.trim() || known.url }, options);
 }
 
 export async function listA2APeers(): Promise<A2APeerView[]> {
-  const records = await listCollectionItems<StoredA2APeerRecord>(A2A_PEERS_COLLECTION);
-  return records
-    .filter((item): item is StoredA2APeerRecord => Boolean(item && typeof item.id === 'string' && item.card))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map(toA2APeerView);
+  const [agents, models] = await Promise.all([loadAgents(), modelService.loadModels()]);
+  return Object.values(agents).sort((a, b) => a.name.localeCompare(b.name)).map((agent) => viewOf(agent, models));
 }
 
 export async function getStoredA2APeer(peerId: string): Promise<StoredA2APeerRecord | null> {
-  if (typeof peerId !== 'string' || !peerId.trim()) return null;
-  try {
-    assertSafeCollectionId(peerId);
-  } catch {
-    return null;
-  }
-  return loadCollectionItem<StoredA2APeerRecord | null>(A2A_PEERS_COLLECTION, peerId, null);
+  const agents = await loadAgents();
+  return Object.hasOwn(agents, peerId) ? agents[peerId] : null;
 }
 
 export async function getA2APeer(peerId: string): Promise<A2APeerView | null> {
   const record = await getStoredA2APeer(peerId);
-  return record ? toA2APeerView(record) : null;
+  return record ? viewOf(record, await modelService.loadModels()) : null;
 }
 
-async function refreshA2APeerUnlocked(
-  peerId: string,
-  updates: { name?: string; url?: string; authToken?: string | null },
-  clientOptions: A2AClientOptions,
-): Promise<A2APeerView> {
-  const existing = await getStoredA2APeer(peerId);
-  if (!existing) throw new Error(`A2A peer "${peerId}" was not found.`);
-
-  const nextUrl = updates.url?.trim() || existing.url;
-  if (
-    existing.authToken
-    && updates.authToken === undefined
-    && originOf(nextUrl) !== originOf(existing.url)
-  ) {
-    throw new Error('Enter the A2A bearer token again when changing the peer to another origin.');
+/**
+ * Removes an agent at once and then the AIs made for it. An answer that is being written goes on. Answers the names of
+ * AIs that stay because something else still needs them, or null when there is no such agent.
+ */
+export async function deleteA2APeer(peerId: string): Promise<{ modelsLeft: string[] } | null> {
+  const removed = await changeAgents((agents) => Object.hasOwn(agents, peerId) && delete agents[peerId]);
+  if (!removed) return null;
+  const modelsLeft: string[] = [];
+  for (const model of (await modelService.loadModels()).filter((item) => item.a2a?.peerId === peerId)) {
+    if (!(await modelService.deleteModel(model.id)).success) modelsLeft.push(model.displayName ?? model.name);
   }
-  const nextAuth = updates.authToken === null
-    ? undefined
-    : updates.authToken !== undefined
-      ? updates.authToken.trim() || undefined
-      : await a2aPeerAuthToken(existing);
-
-  const discovered = await discoverA2AAgentCard(nextUrl, {
-    ...clientOptions,
-    authToken: nextAuth,
-  });
-
-  const makeModel = existing.usableAsModel ?? Boolean(existing.localModelId);
-  const relayToken = makeModel
-    ? await existingRelayToken(existing) ?? `${A2A_RELAY_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`
-    : undefined;
-  const updated: StoredA2APeerRecord = {
-    ...existing,
-    name: (updates.name?.trim() || existing.name || discovered.card.name).slice(0, 120),
-    url: nextUrl,
-    cardUrl: discovered.cardUrl,
-    endpointUrl: discovered.endpointUrl,
-    authToken: nextAuth ? await encryptApiKey(nextAuth) : undefined,
-    usableAsModel: makeModel,
-    ...(relayToken ? { relayTokenHash: hashToken(relayToken) } : {}),
-    relayTokenHashes: undefined,
-    card: discovered.card,
-    updatedAt: Date.now(),
-    lastCheckedAt: Date.now(),
-    lastError: undefined,
-  };
-  const previousModel = existing.localModelId
-    ? (await loadStoredModels()).models.find((model) => model.id === existing.localModelId)
-    : undefined;
-  let staged = false;
-  try {
-    staged = await stageRelayTokenChange(existing, updated);
-    if (relayToken) updated.localModelId = await syncPeerLoopbackModel(updated, relayToken);
-    await saveCollectionItem(A2A_PEERS_COLLECTION, peerId, updated);
-    return toA2APeerView(updated);
-  } catch (error) {
-    try {
-      await restoreModel(previousModel, a2aModelIdForPeer(peerId));
-      if (staged) await restorePeerRecord(peerId, existing);
-    } catch (rollback) {
-      throw rollbackError(error, rollback);
-    }
-    throw error;
-  }
+  return { modelsLeft };
 }
 
-export function refreshA2APeer(
-  peerId: string,
-  updates: { name?: string; url?: string; authToken?: string | null } = {},
-  clientOptions: A2AClientOptions = {},
-): Promise<A2APeerView> {
-  return withA2APeerMutation(() => refreshA2APeerUnlocked(peerId, updates, clientOptions));
-}
-
-async function deleteA2APeerUnlocked(peerId: string): Promise<boolean> {
-  const existing = await getStoredA2APeer(peerId);
-  if (!existing) return false;
-  const previousModel = existing.localModelId
-    ? (await loadStoredModels()).models.find((model) => model.id === existing.localModelId)
-    : undefined;
-  if (existing.localModelId && previousModel) {
-    const removed = await modelService.deleteModel(existing.localModelId);
-    if (!removed.success) throw new Error(removed.error ?? 'The A2A relay model is still in use and could not be removed.');
-  }
-  try {
-    await deleteCollectionItem(A2A_PEERS_COLLECTION, peerId);
-  } catch (error) {
-    if (previousModel) {
-      const restored = await modelService.addModel(previousModel);
-      if (!restored.success) throw rollbackError(error, restored.error ?? 'The relay model could not be restored.');
-    }
-    throw error;
-  }
-  return true;
-}
-
-export function deleteA2APeer(peerId: string): Promise<boolean> {
-  return withA2APeerMutation(() => deleteA2APeerUnlocked(peerId));
-}
-
-export async function invokeA2APeer(
-  peerId: string,
-  request: A2AInvokeRequest,
-  clientOptions: A2AClientOptions = {},
-): Promise<A2AInvokeResult> {
+/** Whether the program of a connected agent answers at all now; any answer counts. */
+export async function a2aPeerIsThere(peerId: string): Promise<boolean> {
   const peer = await getStoredA2APeer(peerId);
-  if (!peer) throw new Error(`A2A peer "${peerId}" was not found.`);
-  if (typeof request.message !== 'string' || !request.message.trim()) {
-    throw new Error('message is required.');
-  }
-  const timeoutMs =
-    request.timeoutSeconds !== undefined
-      ? Math.min(3600, Math.max(5, Math.round(request.timeoutSeconds))) * 1000
-      : clientOptions.timeoutMs;
-
-  const result = await invokeA2AEndpoint(
-    peer.endpointUrl,
-    {
-      message: request.message,
-      contextId: request.contextId,
-      taskId: request.taskId,
-      skillId: request.skillId,
-    },
-    {
-      ...clientOptions,
-      authToken: await a2aPeerAuthToken(peer),
-      ...(timeoutMs ? { timeoutMs } : {}),
-    },
-  );
-  return {
-    ...result,
-    peerId: peer.id,
-    peerName: peer.name,
-  };
-}
-
-const A2A_RELAY_ROUTE = /^\/api\/a2a\/relay\/([^/]+)\/([^/]+)\/v1\/(?:models|chat\/completions)$/;
-
-export type A2ARelayCheck =
-  | { kind: 'none' }
-  | { kind: 'relay'; workspace: string; peerId: string }
-  | { kind: 'refused'; response: Response };
-
-export async function assertA2ARelayToken(
-  request: Request,
-  workspace: string,
-  peerId: string,
-): Promise<StoredA2APeerRecord> {
-  const token = bearerOf(request);
-  if (!token.startsWith(A2A_RELAY_TOKEN_PREFIX)) {
-    throw new Error('Invalid A2A relay token.');
-  }
-  if (!isFleetLoopbackRequest(request)) {
-    throw new Error('The A2A loopback relay only accepts local FLUJO calls.');
-  }
-  const normalizedWs = normalizeWorkspaceName(workspace);
-  if (!(await workspaceExists(normalizedWs))) {
-    throw new Error('Workspace not found for A2A relay.');
-  }
-  return runWithWorkspace(normalizedWs, async () => {
-    const peer = await getStoredA2APeer(peerId);
-    if (!peer?.relayTokenHash) {
-      throw new Error('A2A peer relay is not configured.');
-    }
-    const provided = Buffer.from(hashToken(token), 'hex');
-    const accepted = [peer.relayTokenHash, ...(peer.relayTokenHashes ?? [])];
-    const matches = accepted.some((hash) => {
-      const expected = Buffer.from(hash, 'hex');
-      return provided.length === expected.length && timingSafeEqual(provided, expected);
-    });
-    if (!matches) throw new Error('A2A relay token mismatch.');
-    return peer;
-  });
-}
-
-export async function checkA2ARelayRequest(request: Request): Promise<A2ARelayCheck> {
-  let pathname: string;
+  if (!peer) return false;
   try {
-    pathname = new URL(request.url).pathname;
-  } catch {
-    return { kind: 'none' };
-  }
-  const match = A2A_RELAY_ROUTE.exec(pathname);
-  if (!match || !bearerOf(request).startsWith(A2A_RELAY_TOKEN_PREFIX)) {
-    return { kind: 'none' };
-  }
-  try {
-    const workspace = decodeURIComponent(match[1]);
-    const peerId = decodeURIComponent(match[2]);
-    await assertA2ARelayToken(request, workspace, peerId);
-    return { kind: 'relay', workspace, peerId };
+    const response = await a2aRequest(peer.cardUrl, { method: 'GET', signal: AbortSignal.timeout(30_000) }, {});
+    await response.body?.cancel();
+    return true;
   } catch (error) {
-    return {
-      kind: 'refused',
-      response: Response.json(
-        { error: error instanceof Error ? error.message : 'Forbidden A2A relay call.' },
-        { status: 403, headers: { 'cache-control': 'no-store' } },
-      ),
-    };
+    return error instanceof A2ACallError && error.failure === 'refused';
   }
+}
+
+/** Asks a connected agent once, outside a chat. */
+export async function invokeA2APeer(peerId: string, request: A2AInvokeRequest, options: A2ACallOptions = {}): Promise<A2AInvokeResult> {
+  const peer = await getStoredA2APeer(peerId);
+  if (!peer) throw new A2APeerNotFoundError();
+  if (typeof request.message !== 'string' || !request.message.trim()) throw new Error('Write a message for the agent.');
+  const authToken = await a2aPeerAuthToken(peer);
+  const { message, contextId, taskId, skillId } = request;
+  const result = await invokeA2AEndpoint(peer.endpointUrl, { message, contextId, taskId, skillId }, {
+    ...options,
+    streaming: peer.card.capabilities.streaming,
+    ...(authToken ? { authToken } : {}),
+  });
+  return { ...result, peerId: peer.id, peerName: peer.name };
 }

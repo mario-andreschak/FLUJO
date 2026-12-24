@@ -11,7 +11,7 @@ import { saveCollectionItem } from '@/utils/storage/backend';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { modelService } from '@/backend/services/model';
-import { isFleetModel } from '@/shared/fleetModels';
+import { runsElsewhere } from '@/shared/a2aModels';
 import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
@@ -81,9 +81,9 @@ export async function listTeamModelChoices(): Promise<UltrateamModelChoice[]> {
  */
 export async function resolveTeamModel(ref: string | undefined): Promise<Model | null> {
   const linkedWork = linkedMachineCaller() !== undefined;
-  const models = (await storedModels()).filter((model) => model.supportsTools !== false && !(linkedWork && isFleetModel(model)));
+  const models = (await storedModels()).filter((model) => model.supportsTools !== false && !(linkedWork && runsElsewhere(model)));
   const wanted = ref?.trim().toLowerCase();
-  if (!wanted) return models.find((model) => !isFleetModel(model)) ?? models[0] ?? null;
+  if (!wanted) return models.find((model) => !runsElsewhere(model)) ?? models[0] ?? null;
   return models.find((model) => model.id === ref)
     ?? models.find((model) => model.displayName?.trim().toLowerCase() === wanted || model.name?.trim().toLowerCase() === wanted)
     ?? null;

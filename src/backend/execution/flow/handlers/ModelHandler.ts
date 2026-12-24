@@ -62,6 +62,7 @@ import { mayFollowRetryPlan, noteRetryPlanFollowed, planAutomaticRetry, waitForR
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import { withSubflowOutputConsumption } from '../subflowOutputBudget';
 import type { ModelStreamDelta, ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
+import { isA2AModel } from '@/shared/a2aModels';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -623,7 +624,7 @@ export class ModelHandler {
       if (opts?.modelCatalogAdmission) await assertModelCatalogLeaseOwned();
       const resolvedKey = ownerBound ? '' : await modelService.resolveAndDecryptApiKey(model.ApiKey);
       const decryptedApiKey = ownerBound ? '' :
-        resolvedKey || (model.fallbackPolicy || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
+        resolvedKey || (model.fallbackPolicy || isA2AModel(model) || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
       if (decryptedApiKey === null) {
         return {
           success: false,
@@ -1442,7 +1443,7 @@ export class ModelHandler {
           // An outer rate-limit replay must not restart that decision (including
           // a disabled trigger or steering/approval activity observed inside it).
           if (model.fallbackPolicy) return attemptResult;
-          if (['codex-cli', 'antigravity-cli', 'fleet'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
+          if (['codex-cli', 'antigravity-cli', 'fleet', 'a2a'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryUse.retries });
           if (!plan) return attemptResult;
           if (!mayFollowRetryPlan(plan, automaticRetryUse)) {

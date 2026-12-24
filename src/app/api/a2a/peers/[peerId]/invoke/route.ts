@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { invokeA2APeer } from '@/backend/services/a2a';
+import { A2APeerNotFoundError, invokeA2APeer } from '@/backend/services/a2a';
 import { linkedA2AWorkRefusal } from '@/backend/services/a2a/access';
 import type { A2AInvokeRequest } from '@/shared/types/a2a';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -30,8 +30,8 @@ async function POST_handler(request: NextRequest, { params }: Params) {
     });
     return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    const msg = error instanceof Error ? error.message : 'Failed to invoke A2A peer.';
-    return NextResponse.json({ error: msg }, { status: /not found/i.test(msg) ? 404 : 502 });
+    const msg = error instanceof Error ? error.message : 'The outside agent did not answer.';
+    return NextResponse.json({ error: msg }, { status: error instanceof A2APeerNotFoundError ? 404 : 502 });
   }
 }
 

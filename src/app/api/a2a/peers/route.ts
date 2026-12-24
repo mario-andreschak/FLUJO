@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { listA2APeers, registerA2APeer } from '@/backend/services/a2a';
+import { listA2APeers, otherAddress, registerA2APeer } from '@/backend/services/a2a';
 import { linkedA2AWorkRefusal } from '@/backend/services/a2a/access';
 import type { RegisterA2APeerInput } from '@/shared/types/a2a';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -37,7 +37,7 @@ async function POST_handler(request: NextRequest) {
     return NextResponse.json({ peer }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to register A2A agent.' },
+      { error: error instanceof Error ? error.message : 'The outside agent could not be connected.', ...otherAddress(error) },
       { status: 400 },
     );
   }

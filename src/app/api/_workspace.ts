@@ -29,7 +29,6 @@ import { declaredLinkedMachine, runForLinkedMachine } from '@/backend/services/f
 import { checkFleetPrincipal, fleetAccountPrincipal } from '@/backend/services/fleet/internalAuth';
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { fleetProblemResponse } from '@/backend/services/fleet/wire';
-import { checkA2ARelayRequest } from '@/backend/services/a2a/peers';
 import type { AccountPrincipal } from '@/shared/types/accounts';
 
 const log = createLogger('app/api/_workspace');
@@ -277,13 +276,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
         // A model or tool server made by "use here" (#1884) reaches the fleet relay with its own relay token.
         const relay = await checkFleetRelayRequest(transportRequest);
         if (relay.kind === 'refused') return relay.response;
-        if (relay.kind === 'relay') {
-          relayCall = true;
-        } else {
-          const a2aRelay = await checkA2ARelayRequest(transportRequest);
-          if (a2aRelay.kind === 'refused') return a2aRelay.response;
-          relayCall = a2aRelay.kind === 'relay';
-        }
+        relayCall = relay.kind === 'relay';
       }
     }
     if (extensionResponse === undefined && !fleetCall && !relayCall) {
@@ -325,8 +318,7 @@ export function withWorkspaceRoute<A extends unknown[]>(
       }
       if (relayCall && selected instanceof Response) {
         return bindAccountStream(selected, transportRequest, transportRequest.signal,
-          async () => (await checkFleetRelayRequest(transportRequest)).kind === 'relay'
-            || (await checkA2ARelayRequest(transportRequest)).kind === 'relay');
+          async () => (await checkFleetRelayRequest(transportRequest)).kind === 'relay');
       }
       if (accountPrincipal !== undefined && selected instanceof Response) {
         return bindAccountStream(selected, transportRequest, transportRequest.signal);

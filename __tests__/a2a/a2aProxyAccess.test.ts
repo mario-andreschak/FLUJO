@@ -35,9 +35,6 @@ jest.mock('@/backend/services/fleet/relayTokens', () => ({
 jest.mock('@/backend/services/fleet/wire', () => ({
   isFleetProtocolPath: jest.fn(() => false),
 }));
-jest.mock('@/backend/services/a2a/peers', () => ({
-  checkA2ARelayRequest: jest.fn(async () => ({ kind: 'none' })),
-}));
 
 import { config, proxy } from '@/proxy';
 import { isPublicWellKnownPath } from '@/utils/http/publicApiAllowlist';

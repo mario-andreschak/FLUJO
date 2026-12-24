@@ -23,12 +23,17 @@ type FleetToolName = (typeof FLEET_TOOL_NAMES)[number];
  */
 export const FLEET_TOOL_SECONDS: Partial<Record<FleetToolName, number>> = { fleet_ask: 3600 + 120, fleet_power: 20 * 60 };
 
+/** A tool that waits for an outside agent, which may work for hours; Stop ends it. */
+const TOOL_WITHOUT_TIME_LIMIT = 'a2a_invoke';
+
 /**
  * The time limit of a tool call, in seconds: the agent's own limit for its tools (`toolTimeout`, default 5 minutes,
- * 0 or less for none), raised for a fleet tool of FLUJO's own tool server that may wait longer than that.
+ * 0 or less for none), raised for a tool of FLUJO's own tool server that may wait longer than that.
  */
 export function toolTimeoutFor(toolName: string, config: MCPServerConfig | null | undefined, nodeTimeout: number | undefined): number | undefined {
-  const needed = isBuiltInFlujoServer(config) ? FLEET_TOOL_SECONDS[toolName as FleetToolName] : undefined;
+  const isOwnTool = isBuiltInFlujoServer(config);
+  if (isOwnTool && toolName === TOOL_WITHOUT_TIME_LIMIT) return 0;
+  const needed = isOwnTool ? FLEET_TOOL_SECONDS[toolName as FleetToolName] : undefined;
   if (needed === undefined || (nodeTimeout !== undefined && nodeTimeout <= 0)) return nodeTimeout;
   return Math.max(nodeTimeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS, needed);
 }

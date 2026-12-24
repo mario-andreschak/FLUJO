@@ -44,7 +44,7 @@ jest.mock('@/utils/storage/backend', () => ({
   loadItem: (...args: unknown[]) => mockLoadItem(...args),
 }));
 
-describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', () => {
+describe('A2A server and connected outside agents', () => {
   let tmpDir: string;
   let peerServer: Server | null = null;
   let peerPort = 0;
@@ -449,54 +449,43 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
     expect(streamText).toContain('"final":true');
   });
 
-  it('keeps an idle stream alive and aborts its run when the reader leaves', async () => {
+  it('goes on with a task when the reader of its stream leaves, and lets the caller come back to it', async () => {
+    const { handleA2AJsonRpc } = await import('@/backend/services/a2a/server');
+    const context = { origin: 'http://localhost:4200', callerId: 'comes-back' };
+    const rpc = (method: string, params: Record<string, unknown>) => handleA2AJsonRpc({ jsonrpc: '2.0', id: method, method, params }, context);
+    const answerNow = runFlowMock.getMockImplementation()!;
+    let finish!: () => void;
+    const allowed = new Promise<void>((resolve) => { finish = resolve; });
     let runSignal: AbortSignal | undefined;
     runFlowMock.mockImplementationOnce(async (input) => {
       runSignal = input.abortSignal;
-      return new Promise<FlowRunResult>((_resolve, reject) => {
-        input.abortSignal?.addEventListener(
-          'abort',
-          () => reject(input.abortSignal?.reason),
-          { once: true },
-        );
-      });
+      await allowed;
+      return answerNow(input);
     });
-    const a2aRoute = await import('@/app/v1/a2a/route');
-    const response = await a2aRoute.POST(makeLocalRequest({
-      url: 'http://localhost:4200/v1/a2a',
-      body: {
-        jsonrpc: '2.0',
-        id: 'req-idle-stream',
-        method: 'message/stream',
-        params: {
-          metadata: { skillId: 'flow-architect' },
-          message: {
-            kind: 'message',
-            messageId: 'message-idle-stream',
-            role: 'user',
-            taskId: 'task-idle-stream',
-            parts: [{ kind: 'text', text: 'Wait for work.' }],
-          },
-        },
-      },
-    }) as never);
-    const reader = response.body!.getReader();
-    const first = await reader.read();
-    expect(new TextDecoder().decode(first.value)).toContain('"state":"working"');
-    await waitUntil(() => Boolean(runSignal), {
-      timeoutMs: 5_000,
-      waitingFor: 'the streamed A2A run to start',
+    const begun = await rpc('message/stream', {
+      metadata: { skillId: 'flow-architect' },
+      message: { kind: 'message', messageId: 'm-leaves', role: 'user', taskId: 'task-leaves', parts: [{ kind: 'text', text: 'Work for long.' }] },
     });
-    const keepAlive = await reader.read();
-    expect(new TextDecoder().decode(keepAlive.value)).toContain(': ping');
-    await reader.cancel('reader left');
-    await Promise.resolve();
-    expect(runSignal?.aborted).toBe(true);
-  }, 25_000);
+    if (begun.kind !== 'sse') throw new Error('Expected a stream.');
+    const reader = begun.stream.getReader();
+    const decoder = new TextDecoder();
+    expect(decoder.decode((await reader.read()).value)).toContain('"state":"working"');
+    await reader.cancel('the connection broke');
+    await waitUntil(() => Boolean(runSignal), { timeoutMs: 5_000, waitingFor: 'the run to start' });
+    expect(runSignal?.aborted).toBe(false);
+
+    const back = await rpc('tasks/resubscribe', { id: 'task-leaves' });
+    if (back.kind !== 'sse') throw new Error('Expected a stream.');
+    finish();
+    const rest = await new Response(back.stream).text();
+    expect(rest).toContain('Architect turn 1: Work for long.');
+    expect(rest).toContain('"final":true');
+    await expect(rpc('tasks/get', { id: 'task-leaves' })).resolves.toMatchObject({ body: { result: { status: { state: 'completed' } } } });
+  });
 
   it('builds direct outside-app model calls without FLUJO tools', async () => {
     const { modelService } = await import('@/backend/services/model');
-    const { synthesizeFlowForModel } = await import('@/backend/services/a2a/server');
+    const { resolveTargetForTurn } = await import('@/backend/services/a2a/localAgents');
     const saved = await modelService.addModel({
       id: 'outside-direct-model',
       name: 'outside-direct-model',
@@ -508,11 +497,10 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
     });
     expect(saved.success).toBe(true);
 
-    const built = await synthesizeFlowForModel('outside-direct-model', 'a2a-direct-conversation');
-    expect(built).toHaveProperty('flow');
-    if (!('flow' in built)) throw new Error(built.error);
-    expect(built.flow.nodes.some((node) => node.type === 'mcp')).toBe(false);
-    const process = built.flow.nodes.find((node) => node.type === 'process');
+    const built = await resolveTargetForTurn('model:outside-direct-model', 'a2a-direct-conversation');
+    if (!('flowDefinition' in built)) throw new Error('Expected a flow for the model.');
+    expect(built.flowDefinition!.nodes.some((node) => node.type === 'mcp')).toBe(false);
+    const process = built.flowDefinition!.nodes.find((node) => node.type === 'process');
     expect(process?.data?.properties).not.toMatchObject({ enableTodoTool: true });
     expect(process?.data?.properties).not.toHaveProperty('ultracode');
   });
@@ -520,7 +508,8 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
   it('resolves exact model and flow ids before names or the model- shorthand', async () => {
     const { flowService } = await import('@/backend/services/flow');
     const { modelService } = await import('@/backend/services/model');
-    const { buildLocalAgentCard, handleA2AJsonRpc, synthesizeFlowForModel } = await import('@/backend/services/a2a/server');
+    const { handleA2AJsonRpc } = await import('@/backend/services/a2a/server');
+    const { buildLocalAgentCard, resolveTargetForTurn } = await import('@/backend/services/a2a/localAgents');
     const node = (id: string, type: 'start' | 'finish') => ({
       id,
       type,
@@ -563,8 +552,8 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
       ApiKey: 'test-only',
     })).success).toBe(true);
 
-    const built = await synthesizeFlowForModel('b', 'exact-id-model-conversation');
-    expect(built).toMatchObject({ modelId: 'b', modelName: 'Exact model' });
+    await expect(resolveTargetForTurn('model:b', 'exact-id-model-conversation'))
+      .resolves.toMatchObject({ targetKey: 'model:b', title: 'A2A · Exact model' });
     await expect(buildLocalAgentCard('http://localhost:4200', { agentRef: 'model:b' }))
       .resolves.toMatchObject({ name: 'Exact model' });
     await expect(buildLocalAgentCard('http://localhost:4200', { agentRef: 'model-collision' }))
@@ -755,7 +744,7 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
     const body = await response.json();
     const text = body.result.status.message.parts[0].text;
     expect(body.result.status.state).toBe('failed');
-    expect(text).toBe('This task stopped because it needs a person in FLUJO (a tool approval or a Human step), which an A2A caller cannot provide. Ask the person on this machine, then start a new task.');
+    expect(text).toBe('This task stopped because it needs a person in FLUJO, to allow a tool or to answer a question. Ask the person at that computer, then send the message again.');
     expect(text).not.toContain('secret_tool');
   });
 
@@ -1006,7 +995,7 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
       result: {
         status: {
           state: 'failed',
-          message: { parts: [{ text: expect.stringMatching(/without producing an answer/i) }] },
+          message: { parts: [{ text: expect.stringMatching(/without writing an answer/i) }] },
         },
       },
     });
@@ -1123,8 +1112,8 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
       },
     }, { origin: 'http://localhost:4200', callerId });
     await started;
-    const { hasLiveA2ATask } = await import('@/backend/services/a2a/taskStore');
-    expect(hasLiveA2ATask('cancel-race-task', callerId)).toBe(true);
+    const { liveA2ATask } = await import('@/backend/services/a2a/taskStore');
+    expect(liveA2ATask('cancel-race-task', callerId)).toBeDefined();
 
     const cancel = handleA2AJsonRpc({
       jsonrpc: '2.0',
@@ -1192,8 +1181,12 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
       role: 'user',
       parts: [{ kind: 'text', text: 'work now and return the current task state' }],
     }, { blocking: false })).resolves.toMatchObject({
-      result: { status: { state: 'completed' } },
+      result: { status: { state: 'working' } },
     });
+    const { liveA2ATask } = await import('@/backend/services/a2a/taskStore');
+    const { callerIdForA2ARequest } = await import('@/backend/services/a2a/access');
+    const callerId = callerIdForA2ARequest(new NextRequest('http://localhost:4200/v1/a2a'));
+    await liveA2ATask('task-invalid-nonblocking', callerId)?.finished;
     expect(runFlowMock).toHaveBeenCalledTimes(1);
   });
 
@@ -1343,559 +1336,126 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
 
     expect(denied.map((response) => response.status)).toEqual([403, 403, 403, 403]);
   });
-
-  it('requires the bearer again before moving an authenticated peer to another origin', async () => {
-    const peersRoute = await import('@/app/api/a2a/peers/route');
-    const peerItemRoute = await import('@/app/api/a2a/peers/[peerId]/route');
-    const create = await peersRoute.POST(ownerWriteRequest(
-      'http://localhost:4200/api/a2a/peers',
-      {
-        id: 'authenticated-peer',
-        url: `http://127.0.0.1:${peerPort}/authenticated`,
-        authToken: 'saved-secret',
-        makeUsableAsModel: false,
-      },
-    ));
-    expect(create.status).toBe(201);
-    const { peer } = await create.json();
-    const { registerA2APeer } = await import('@/backend/services/a2a/peers');
-    await expect(registerA2APeer({
-      id: peer.id,
-      url: `http://localhost:${peerPort}/authenticated`,
-      makeUsableAsModel: false,
-    })).rejects.toThrow(/token.*another origin/i);
-
-    const moved = await peerItemRoute.PATCH(ownerWriteRequest(
-      `http://localhost:4200/api/a2a/peers/${peer.id}`,
-      { url: `http://localhost:${peerPort}/authenticated` },
-      'PATCH',
-    ), { params: Promise.resolve({ peerId: peer.id }) });
-    expect(moved.status).toBe(400);
-    await expect(moved.json()).resolves.toMatchObject({
-      error: expect.stringMatching(/token.*another origin/i),
-    });
+  it('names the address the caller reached it at, also behind a proxy that ends https', async () => {
+    const { GET } = await import('@/app/v1/a2a/card/route');
+    const cardFor = async (headers: Record<string, string>) => (await GET(new NextRequest('http://0.0.0.0:4200/v1/a2a/card', { headers }))).json();
+    await expect(cardFor({ host: 'box.lan:4200' })).resolves.toMatchObject({ url: 'http://box.lan:4200/v1/a2a' });
+    await expect(cardFor({ host: 'flujo.example', 'x-forwarded-proto': 'https' })).resolves.toMatchObject({ url: 'https://flujo.example/v1/a2a' });
   });
 
-  it('keeps same-named peers distinct and treats an already deleted relay model as gone', async () => {
-    const peersRoute = await import('@/app/api/a2a/peers/route');
-    const peerItemRoute = await import('@/app/api/a2a/peers/[peerId]/route');
-    const { modelService } = await import('@/backend/services/model');
+  describe('an outside agent the person connected', () => {
+    const site = () => `http://127.0.0.1:${peerPort}`;
+    const peersUrl = 'http://localhost:4200/api/a2a/peers';
 
-    const create = async (id: string) => peersRoute.POST(ownerWriteRequest(
-      'http://localhost:4200/api/a2a/peers',
-      { id, url: `http://127.0.0.1:${peerPort}` },
-    ));
-    const first = await create('same-name-peer-one');
-    const second = await create('same-name-peer-two');
-    expect([first.status, second.status]).toEqual([201, 201]);
-    const peers = [await first.json(), await second.json()];
-    const models = await modelService.loadModels();
-    const displayNames = peers.map(({ peer }) => (
-      models.find((model) => model.id === peer.localModelId)?.displayName
-    ));
-    expect(new Set(displayNames).size).toBe(2);
-
-    const removedModel = await modelService.deleteModel(peers[0].peer.localModelId);
-    expect(removedModel.success).toBe(true);
-    const removedPeer = await peerItemRoute.DELETE(
-      ownerWriteRequest(
-        `http://localhost:4200/api/a2a/peers/${peers[0].peer.id}`,
-        {},
-        'DELETE',
-      ),
-      { params: Promise.resolve({ peerId: peers[0].peer.id }) },
-    );
-    expect(removedPeer.status).toBe(200);
-  });
-
-  it('keeps both the peer and model when the model catalog cannot be read for deletion', async () => {
-    const { modelService } = await import('@/backend/services/model');
-    const {
-      deleteA2APeer,
-      getStoredA2APeer,
-      registerA2APeer,
-    } = await import('@/backend/services/a2a/peers');
-    const actualStorage = jest.requireActual<typeof import('@/utils/storage/backend')>(
-      '@/utils/storage/backend',
-    );
-    const peer = await registerA2APeer({
-      id: 'catalog-read-failure-peer',
-      url: `http://127.0.0.1:${peerPort}`,
-    });
-    const modelId = peer.localModelId!;
-
-    mockLoadItem.mockRejectedValueOnce(new Error('model catalog read failed'));
-    await expect(deleteA2APeer(peer.id)).rejects.toThrow(/model catalog read failed/i);
-
-    mockLoadItem.mockImplementation(actualStorage.loadItem);
-    await expect(getStoredA2APeer(peer.id)).resolves.toMatchObject({ id: peer.id });
-    expect((await modelService.loadModels()).some((model) => model.id === modelId)).toBe(true);
-  });
-
-  it('keeps a model display name the person chose when checking its A2A peer', async () => {
-    const { modelService } = await import('@/backend/services/model');
-    const { refreshA2APeer, registerA2APeer } = await import('@/backend/services/a2a/peers');
-    const peer = await registerA2APeer({
-      id: 'chosen-model-name-peer',
-      url: `http://127.0.0.1:${peerPort}`,
-    });
-    const model = (await modelService.loadModels()).find((item) => item.id === peer.localModelId)!;
-    expect((await modelService.updateModel({ ...model, displayName: 'My chosen reviewer' })).success).toBe(true);
-
-    await refreshA2APeer(peer.id);
-    expect((await modelService.loadModels()).find((item) => item.id === peer.localModelId)?.displayName)
-      .toBe('My chosen reviewer');
-  });
-
-  it('serializes deletion from another module copy so a refresh cannot resurrect a deleted peer', async () => {
-    const peersRoute = await import('@/app/api/a2a/peers/route');
-    const {
-      getStoredA2APeer,
-      refreshA2APeer,
-    } = await import('@/backend/services/a2a/peers');
-    let deleteFromOtherCopy!: typeof import('@/backend/services/a2a/peers').deleteA2APeer;
-    jest.isolateModules(() => {
-      deleteFromOtherCopy = jest.requireActual<typeof import('@/backend/services/a2a/peers')>(
-        '@/backend/services/a2a/peers',
-      ).deleteA2APeer;
-    });
-    const created = await peersRoute.POST(ownerWriteRequest(
-      'http://localhost:4200/api/a2a/peers',
-      {
-        id: 'delete-during-refresh-peer',
-        url: `http://127.0.0.1:${peerPort}`,
-        makeUsableAsModel: false,
-      },
-    ));
-    expect(created.status).toBe(201);
-
-    let discoveryStarted = false;
-    let finishDiscovery!: () => void;
-    const discoveryGate = new Promise<void>((resolve) => { finishDiscovery = resolve; });
-    const fetcher = jest.fn(async () => {
-      discoveryStarted = true;
-      await discoveryGate;
-      return Response.json({
-        protocolVersion: '0.3.0',
-        name: 'External Reviewer Agent',
-        url: `http://127.0.0.1:${peerPort}/a2a`,
-        version: '1.2.0',
-        capabilities: {},
-        defaultInputModes: ['text'],
-        defaultOutputModes: ['text'],
-        skills: [],
-      });
-    }) as typeof fetch;
-
-    const refresh = refreshA2APeer(
-      'delete-during-refresh-peer',
-      { name: 'Refreshed before deletion' },
-      { fetcher },
-    );
-    await waitUntil(() => discoveryStarted, {
-      timeoutMs: 5_000,
-      waitingFor: 'A2A peer discovery to begin',
-    });
-    const actualStorage = jest.requireActual<typeof import('@/utils/storage/backend')>(
-      '@/utils/storage/backend',
-    );
-    let deletionReadStarted = false;
-    mockLoadCollectionItem.mockImplementation(async (...args: Parameters<typeof actualStorage.loadCollectionItem>) => {
-      if (args[0] === 'a2a_peers' && args[1] === 'delete-during-refresh-peer') {
-        deletionReadStarted = true;
-      }
-      return actualStorage.loadCollectionItem(...args);
-    });
-    const deletion = deleteFromOtherCopy('delete-during-refresh-peer');
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(deletionReadStarted).toBe(false);
-    finishDiscovery();
-    await expect(refresh).resolves.toMatchObject({ name: 'Refreshed before deletion' });
-    await expect(deletion).resolves.toBe(true);
-    await expect(getStoredA2APeer('delete-during-refresh-peer')).resolves.toBeNull();
-    await expect(refreshA2APeer(
-      'delete-during-refresh-peer',
-      {},
-      { fetcher },
-    )).rejects.toThrow(/not found/i);
-  });
-
-  it('serializes concurrent peer refreshes and leaves the saved relay key usable', async () => {
-    const peersRoute = await import('@/app/api/a2a/peers/route');
-    const peerItemRoute = await import('@/app/api/a2a/peers/[peerId]/route');
-    const { modelService } = await import('@/backend/services/model');
-    const { getStoredA2APeer } = await import('@/backend/services/a2a/peers');
-    const { resolveAndDecryptApiKey } = await import('@/backend/services/model/encryption');
-    const { createHash } = await import('node:crypto');
-
-    const created = await peersRoute.POST(ownerWriteRequest(
-      'http://localhost:4200/api/a2a/peers',
-      { id: 'concurrent-refresh-peer', url: `http://127.0.0.1:${peerPort}` },
-    ));
-    const { peer } = await created.json();
-    expect((await modelService.deleteModel(peer.localModelId)).success).toBe(true);
-
-    const refresh = (name: string) => peerItemRoute.PATCH(
-      ownerWriteRequest(
-        `http://localhost:4200/api/a2a/peers/${peer.id}`,
-        { name },
-        'PATCH',
-      ),
-      { params: Promise.resolve({ peerId: peer.id }) },
-    );
-    const responses = await Promise.all([refresh('Refresh one'), refresh('Refresh two')]);
-    expect(responses.map((response) => response.status)).toEqual([200, 200]);
-
-    const model = (await modelService.loadModels()).find((item) => item.id === peer.localModelId);
-    const token = await resolveAndDecryptApiKey(model!.ApiKey!);
-    const record = await getStoredA2APeer(peer.id);
-    expect(record?.relayTokenHash).toBe(createHash('sha256').update(token!).digest('hex'));
-  });
-
-  it('stages a replacement relay token before exposing its new model key', async () => {
-    const { createHash } = await import('node:crypto');
-    const { modelService } = await import('@/backend/services/model');
-    const {
-      getStoredA2APeer,
-      refreshA2APeer,
-      registerA2APeer,
-    } = await import('@/backend/services/a2a/peers');
-    const created = await registerA2APeer({
-      id: 'crash-safe-refresh-peer',
-      url: `http://127.0.0.1:${peerPort}`,
-    });
-    expect((await modelService.deleteModel(created.localModelId!)).success).toBe(true);
-
-    const realAddModel = modelService.addModel.bind(modelService);
-    let stagedHashes: string[] = [];
-    const addSpy = jest.spyOn(modelService, 'addModel').mockImplementationOnce(async (model) => {
-      const staged = await getStoredA2APeer(created.id);
-      stagedHashes = [
-        ...(staged?.relayTokenHash ? [staged.relayTokenHash] : []),
-        ...(staged?.relayTokenHashes ?? []),
-      ];
-      const newTokenHash = createHash('sha256').update(String(model.ApiKey)).digest('hex');
-      expect(stagedHashes).toContain(newTokenHash);
-      return realAddModel(model);
-    });
-
-    try {
-      await expect(refreshA2APeer(created.id)).resolves.toMatchObject({ id: created.id });
-    } finally {
-      addSpy.mockRestore();
+    async function connect(body: Record<string, unknown> = {}) {
+      const { POST } = await import('@/app/api/a2a/peers/route');
+      const response = await POST(ownerWriteRequest(peersUrl, { url: site(), ...body }));
+      return { status: response.status, body: await response.json() };
     }
-    expect(new Set(stagedHashes).size).toBeGreaterThanOrEqual(2);
-  });
-
-  it('removes a new relay model when the new peer record cannot be saved', async () => {
-    const { modelService } = await import('@/backend/services/model');
-    const {
-      getStoredA2APeer,
-      registerA2APeer,
-    } = await import('@/backend/services/a2a/peers');
-    const actualStorage = jest.requireActual<typeof import('@/utils/storage/backend')>(
-      '@/utils/storage/backend',
-    );
-    mockSaveCollectionItem.mockImplementation(async (...args: Parameters<typeof actualStorage.saveCollectionItem>) => {
-      const [collection, id, value] = args;
-      if (
-        collection === 'a2a_peers'
-        && id === 'new-peer-save-failure'
-        && value
-        && typeof value === 'object'
-        && 'localModelId' in value
-      ) {
-        throw new Error('final peer save failed');
-      }
-      return actualStorage.saveCollectionItem(...args);
-    });
-
-    await expect(registerA2APeer({
-      id: 'new-peer-save-failure',
-      url: `http://127.0.0.1:${peerPort}`,
-    })).rejects.toThrow(/final peer save failed/i);
-    await expect(getStoredA2APeer('new-peer-save-failure')).resolves.toBeNull();
-    expect((await modelService.loadModels()).some((model) => model.id === 'a2a:new-peer-save-failure')).toBe(false);
-  });
-
-  it('does not write a partial model catalog when rollback cannot read it', async () => {
-    const { StorageKey } = await import('@/shared/types/storage');
-    const { modelService } = await import('@/backend/services/model');
-    const {
-      refreshA2APeer,
-      registerA2APeer,
-    } = await import('@/backend/services/a2a/peers');
-    const actualStorage = jest.requireActual<typeof import('@/utils/storage/backend')>(
-      '@/utils/storage/backend',
-    );
-    const created = await registerA2APeer({
-      id: 'rollback-unreadable',
-      url: `http://127.0.0.1:${peerPort}`,
-      name: 'Before rollback',
-    });
-    await expect(modelService.addModel({
-      id: 'unrelated-model',
-      name: 'unrelated-model',
-      displayName: 'Unrelated model',
-      provider: 'openai',
-      adapter: 'openai',
-      ApiKey: '',
-    })).resolves.toMatchObject({ success: true });
-
-    let modelsUnreadable = false;
-    mockLoadItem.mockImplementation(async (...args: Parameters<typeof actualStorage.loadItem>) => {
-      if (modelsUnreadable && args[0] === StorageKey.MODELS) {
-        throw new Error('models are temporarily unreadable');
-      }
-      return actualStorage.loadItem(...args);
-    });
-    mockSaveCollectionItem.mockImplementation(async (...args: Parameters<typeof actualStorage.saveCollectionItem>) => {
-      const [collection, id, value] = args;
-      if (
-        collection === 'a2a_peers'
-        && id === created.id
-        && value
-        && typeof value === 'object'
-        && 'name' in value
-        && value.name === 'Unreadable rollback'
-      ) {
-        modelsUnreadable = true;
-        throw new Error('peer save failed');
-      }
-      return actualStorage.saveCollectionItem(...args);
-    });
-    const addSpy = jest.spyOn(modelService, 'addModel');
-
-    try {
-      await expect(refreshA2APeer(created.id, { name: 'Unreadable rollback' }))
-        .rejects.toThrow(/previous peer\/model pair could not be restored.*temporarily unreadable/i);
-      expect(addSpy).not.toHaveBeenCalled();
-    } finally {
-      modelsUnreadable = false;
-      addSpy.mockRestore();
+    async function change(id: string, body: Record<string, unknown>) {
+      const { PATCH } = await import('@/app/api/a2a/peers/[peerId]/route');
+      const response = await PATCH(ownerWriteRequest(`${peersUrl}/${id}`, body, 'PATCH'), { params: Promise.resolve({ peerId: id }) });
+      return { status: response.status, body: await response.json() };
     }
-    await expect(modelService.loadModels()).resolves.toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: created.localModelId }),
-      expect.objectContaining({ id: 'unrelated-model' }),
-    ]));
+    async function remove(id: string) {
+      const { DELETE } = await import('@/app/api/a2a/peers/[peerId]/route');
+      const response = await DELETE(ownerWriteRequest(`${peersUrl}/${id}`, {}, 'DELETE'), { params: Promise.resolve({ peerId: id }) });
+      return { status: response.status, body: await response.json() };
+    }
+    const savedModels = async () => (await import('@/backend/services/model')).modelService.loadModels();
+
+    it('is an AI of this FLUJO that only knows which agent it stands for', async () => {
+      const { status, body: { peer } } = await connect({ name: 'My Reviewer', authToken: 'secret' });
+      expect(status).toBe(201);
+      expect(peer).toMatchObject({ name: 'My Reviewer', url: site(), hasAuthToken: true, localModelId: `a2a:${peer.id}` });
+      expect(JSON.stringify(peer)).not.toContain('secret');
+      const model = (await savedModels()).find(({ id }) => id === peer.localModelId);
+      expect(model).toMatchObject({ provider: 'a2a', adapter: 'a2a', displayName: 'My Reviewer', a2a: { peerId: peer.id } });
+      expect(model?.baseUrl).toBeUndefined();
+      const { modelService } = await import('@/backend/services/model');
+      expect((await modelService.loadModelsFor('outside-app')).map(({ id }) => id)).not.toContain(peer.localModelId);
+    });
+
+    it('is connected only by the person at this computer', async () => {
+      const { POST } = await import('@/app/api/a2a/peers/route');
+      expect((await POST(makeLocalRequest({ url: peersUrl, body: { url: site() } }) as never)).status).toBe(403);
+    });
+
+    it('keeps its id, its name and the name of its AI when the same address is connected or checked again', async () => {
+      const { body: { peer } } = await connect({ name: 'My Reviewer' });
+      const { modelService } = await import('@/backend/services/model');
+      const model = (await savedModels()).find(({ id }) => id === peer.localModelId)!;
+      expect((await modelService.updateModel({ ...model, displayName: 'My chosen reviewer' })).success).toBe(true);
+      await expect(connect({ url: `${site()}/` })).resolves.toMatchObject({ body: { peer: { id: peer.id, name: 'My Reviewer' } } });
+      await expect(change(peer.id, {})).resolves.toMatchObject({ status: 200, body: { peer: { name: 'My Reviewer' } } });
+      expect((await savedModels()).find(({ id }) => id === peer.localModelId)?.displayName).toBe('My chosen reviewer');
+    });
+
+    it('gets an AI with a name of its own when another agent has the same name', async () => {
+      const [first, second] = [await connect({ id: 'same-name-one' }), await connect({ id: 'same-name-two' })];
+      const names = (await savedModels()).filter(({ id }) => [first, second].some(({ body }) => body.peer.localModelId === id)).map(({ displayName }) => displayName);
+      expect(names.sort()).toEqual(['External Reviewer Agent', 'External Reviewer Agent (2)']);
+    });
+
+    it('is asked for its access key again before the key goes to another address', async () => {
+      const { body: { peer } } = await connect({ url: `${site()}/kept`, authToken: 'saved-secret' });
+      const moved = await change(peer.id, { url: `http://localhost:${peerPort}/kept` });
+      expect(moved).toMatchObject({ status: 400, body: { error: expect.stringContaining('Enter the access key again') } });
+      await expect(change(peer.id, { url: `http://localhost:${peerPort}/kept`, authToken: 'saved-secret' })).resolves.toMatchObject({ status: 200, body: { peer: { endpointUrl: `http://localhost:${peerPort}/a2a` } } });
+    });
+
+    it('is asked once with a conversation that goes on', async () => {
+      const { body: { peer } } = await connect();
+      const { POST } = await import('@/app/api/a2a/peers/[peerId]/invoke/route');
+      const invoke = async (body: Record<string, unknown>) => (await POST(
+        ownerWriteRequest(`${peersUrl}/${peer.id}/invoke`, body), { params: Promise.resolve({ peerId: peer.id }) },
+      )).json();
+      const first = await invoke({ message: 'Check auth boundary' });
+      expect(first).toMatchObject({ answer: 'External A2A review (#1): Check auth boundary', contextId: expect.any(String) });
+      await expect(invoke({ message: 'Follow up on tokens', contextId: first.contextId })).resolves.toMatchObject({ answer: 'External A2A review (#2): Follow up on tokens' });
+      expect(peerReceivedContexts[0]).toBe(peerReceivedContexts[1]);
+    });
+
+    it('is removed at once with its AI, also when something still uses that AI', async () => {
+      const { body: { peer } } = await connect({ name: 'Leaves' });
+      const { modelService } = await import('@/backend/services/model');
+      const stillUsed = jest.spyOn(modelService, 'deleteModel').mockResolvedValueOnce({ success: false, error: 'still used' });
+      await expect(remove(peer.id)).resolves.toEqual({ status: 200, body: { deleted: true, modelsLeft: ['Leaves'] } });
+      stillUsed.mockRestore();
+      expect((await remove(peer.id)).status).toBe(404);
+
+      const again = (await connect({ name: 'Leaves too' })).body.peer;
+      await expect(remove(again.id)).resolves.toMatchObject({ body: { modelsLeft: [] } });
+      expect((await savedModels()).map(({ id }) => id)).not.toContain(again.localModelId);
+    });
+
+    it('stays removed when it is checked at the same moment', async () => {
+      const { body: { peer } } = await connect();
+      const { getStoredA2APeer, refreshA2APeer } = await import('@/backend/services/a2a/peers');
+      let isAsked!: () => void;
+      const asked = new Promise<void>((resolve) => { isAsked = resolve; });
+      let answerCard!: () => void;
+      const mayAnswer = new Promise<void>((resolve) => { answerCard = resolve; });
+      const fetcher = (async (...request: Parameters<typeof fetch>) => {
+        isAsked();
+        await mayAnswer;
+        return fetch(...request);
+      }) as typeof fetch;
+      const check = refreshA2APeer(peer.id, { name: 'Came back' }, { fetcher });
+      await asked;
+      expect((await remove(peer.id)).status).toBe(200);
+      answerCard();
+      await expect(check).rejects.toThrow('no longer connected');
+      await expect(getStoredA2APeer(peer.id)).resolves.toBeNull();
+      expect((await savedModels()).map(({ id }) => id)).not.toContain(peer.localModelId);
+    });
+
+    it('keeps every change when several agents are connected at the same time', async () => {
+      const ids = ['one', 'two', 'three', 'four'];
+      await Promise.all(ids.map((id) => connect({ id, name: id })));
+      const { listA2APeers } = await import('@/backend/services/a2a/peers');
+      expect((await listA2APeers()).map(({ id }) => id).sort()).toEqual([...ids].sort());
+      expect((await savedModels()).filter((model) => model.a2a).length).toBe(ids.length);
+    });
   });
-
-  it('registers A2A peers with generated ids (#1350), invokes them, and bridges them as loopback OpenAI models', async () => {
-    const peersRoute = await import('@/app/api/a2a/peers/route');
-    const peerItemRoute = await import('@/app/api/a2a/peers/[peerId]/route');
-    const invokeRoute = await import('@/app/api/a2a/peers/[peerId]/invoke/route');
-    const relayCompletionsRoute = await import(
-      '@/app/api/a2a/relay/[workspace]/[peerId]/v1/chat/completions/route'
-    );
-    const { modelService } = await import('@/backend/services/model');
-
-    // #1350: omitting `id` generates a fresh safe record id via newRecordId.
-    const missingOwnerProof = await peersRoute.POST(
-      makeLocalRequest({
-        url: 'http://localhost:4200/api/a2a/peers',
-        body: { url: `http://127.0.0.1:${peerPort}` },
-      }) as never,
-    );
-    expect(missingOwnerProof.status).toBe(403);
-
-    const createRes = await peersRoute.POST(
-      ownerWriteRequest(
-        'http://localhost:4200/api/a2a/peers',
-        { url: `http://127.0.0.1:${peerPort}`, name: 'My Reviewer' },
-      ),
-    );
-    expect(createRes.status).toBe(201);
-    const { peer } = await createRes.json();
-    expect(peer.id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(peer.name).toBe('My Reviewer');
-    expect(peer.localModelId).toBe(`a2a:${peer.id}`);
-
-    const { resolveAndDecryptApiKey } = await import('@/backend/services/model/encryption');
-    const relayToken = async () => {
-      const model = (await modelService.loadModels()).find((item) => item.id === peer.localModelId);
-      return resolveAndDecryptApiKey(model!.ApiKey!);
-    };
-    const firstRelayToken = await relayToken();
-    const refreshRes = await peerItemRoute.PATCH(
-      ownerWriteRequest(`http://localhost:4200/api/a2a/peers/${peer.id}`, {}, 'PATCH'),
-      { params: Promise.resolve({ peerId: peer.id }) },
-    );
-    expect(refreshRes.status).toBe(200);
-    expect(await relayToken()).toBe(firstRelayToken);
-
-    mockSaveCollectionItem.mockRejectedValueOnce(new Error('disk full'));
-    const failedRefresh = await peerItemRoute.PATCH(
-      ownerWriteRequest(
-        `http://localhost:4200/api/a2a/peers/${peer.id}`,
-        { name: 'Must not partially save' },
-        'PATCH',
-      ),
-      { params: Promise.resolve({ peerId: peer.id }) },
-    );
-    expect(failedRefresh.status).toBe(400);
-    const afterFailedRefresh = await peerItemRoute.GET(
-      makeLocalRequest({ url: `http://localhost:4200/api/a2a/peers/${peer.id}` }) as never,
-      { params: Promise.resolve({ peerId: peer.id }) },
-    );
-    await expect(afterFailedRefresh.json()).resolves.toMatchObject({ peer: { name: 'My Reviewer' } });
-    expect(await relayToken()).toBe(firstRelayToken);
-
-    const realUpdateModel = modelService.updateModel.bind(modelService);
-    const updateSpy = jest.spyOn(modelService, 'updateModel')
-      .mockImplementationOnce((model) => realUpdateModel(model))
-      .mockResolvedValueOnce({ success: false, error: 'rollback refused' });
-    mockSaveCollectionItem.mockRejectedValueOnce(new Error('disk full again'));
-    const failedRollback = await peerItemRoute.PATCH(
-      ownerWriteRequest(
-        `http://localhost:4200/api/a2a/peers/${peer.id}`,
-        { name: 'Rollback must be checked' },
-        'PATCH',
-      ),
-      { params: Promise.resolve({ peerId: peer.id }) },
-    );
-    updateSpy.mockRestore();
-    expect(failedRollback.status).toBe(400);
-    await expect(failedRollback.json()).resolves.toMatchObject({
-      error: expect.stringMatching(/previous peer\/model pair could not be restored.*rollback refused/i),
-    });
-
-    const getRes = await peerItemRoute.GET(
-      makeLocalRequest({ url: `http://localhost:4200/api/a2a/peers/${peer.id}` }) as never,
-      { params: Promise.resolve({ peerId: peer.id }) },
-    );
-    expect(getRes.status).toBe(200);
-
-    const invoke1 = await invokeRoute.POST(
-      ownerWriteRequest(
-        `http://localhost:4200/api/a2a/peers/${peer.id}/invoke`,
-        { message: 'Check auth boundary' },
-      ),
-      { params: Promise.resolve({ peerId: peer.id }) },
-    );
-    expect(invoke1.status).toBe(200);
-    const inv1Body = await invoke1.json();
-    expect(inv1Body.answer).toBe('External A2A review (#1): Check auth boundary');
-    expect(inv1Body.contextId).toBeTruthy();
-
-    const invoke2 = await invokeRoute.POST(
-      ownerWriteRequest(
-        `http://localhost:4200/api/a2a/peers/${peer.id}/invoke`,
-        { message: 'Follow up on tokens', contextId: inv1Body.contextId },
-      ),
-      { params: Promise.resolve({ peerId: peer.id }) },
-    );
-    const inv2Body = await invoke2.json();
-    expect(inv2Body.answer).toBe('External A2A review (#2): Follow up on tokens');
-    expect(peerReceivedContexts[0]).toBe(peerReceivedContexts[1]);
-
-    const duplicateRes = await peersRoute.POST(
-      ownerWriteRequest(
-        'http://localhost:4200/api/a2a/peers',
-        { url: `http://127.0.0.1:${peerPort}` },
-      ),
-    );
-    const duplicateBody = await duplicateRes.json();
-    expect(duplicateBody.peer.id).toBe(peer.id);
-    expect(duplicateBody.peer.name).toBe('My Reviewer');
-    expect(await relayToken()).toBe(firstRelayToken);
-
-    // Verify loopback OpenAI model relay works with the peer's encrypted relay ApiKey
-    const models = await modelService.loadModels();
-    const relayModel = models.find((m) => m.id === peer.localModelId);
-    expect(relayModel).toBeDefined();
-
-    const { DEFAULT_WORKSPACE } = await import('@/utils/workspace');
-    const decryptedToken = await resolveAndDecryptApiKey(relayModel!.ApiKey!);
-    const relayReq = new NextRequest(
-      `http://127.0.0.1:4200/api/a2a/relay/${DEFAULT_WORKSPACE}/${peer.id}/v1/chat/completions`,
-      {
-        method: 'POST',
-        headers: {
-          host: '127.0.0.1:4200',
-          'content-type': 'application/json',
-          authorization: `Bearer ${decryptedToken}`,
-        },
-        body: JSON.stringify({
-          model: 'security-review',
-          messages: [{ role: 'user', content: 'Hello via Talk model relay' }],
-          stream: false,
-        }),
-      },
-    );
-    const relayRes = await relayCompletionsRoute.POST(relayReq, {
-      params: Promise.resolve({ workspace: DEFAULT_WORKSPACE, peerId: peer.id }),
-    });
-    expect(relayRes.status).toBe(200);
-    const relayJson = await relayRes.json();
-    expect(relayJson.choices[0].message.content).toContain('Hello via Talk model relay');
-    expect(relayJson.usage.prompt_tokens).toBeGreaterThan(0);
-    expect(relayJson.usage.completion_tokens).toBeGreaterThan(0);
-
-    const relayStreamReq = new NextRequest(
-      `http://127.0.0.1:4200/api/a2a/relay/${DEFAULT_WORKSPACE}/${peer.id}/v1/chat/completions`,
-      {
-        method: 'POST',
-        headers: {
-          host: '127.0.0.1:4200',
-          'content-type': 'application/json',
-          authorization: `Bearer ${decryptedToken}`,
-        },
-        body: JSON.stringify({
-          model: 'security-review',
-          messages: [{ role: 'user', content: 'Stream through the peer' }],
-          stream: true,
-        }),
-      },
-    );
-    const relayStreamRes = await relayCompletionsRoute.POST(relayStreamReq, {
-      params: Promise.resolve({ workspace: DEFAULT_WORKSPACE, peerId: peer.id }),
-    });
-    const relayStreamText = await relayStreamRes.text();
-    expect(relayStreamRes.headers.get('content-type')).toContain('text/event-stream');
-    expect(relayStreamText).toContain('Stream through the peer');
-    expect(relayStreamText).toContain('data: [DONE]');
-
-    const deleteFailure = jest.spyOn(modelService, 'deleteModel').mockResolvedValueOnce({
-      success: false,
-      error: 'The model is still used by a flow.',
-    });
-    const refusedDelete = await peerItemRoute.DELETE(
-      ownerWriteRequest(
-        `http://localhost:4200/api/a2a/peers/${peer.id}`,
-        {},
-        'DELETE',
-      ),
-      { params: Promise.resolve({ peerId: peer.id }) },
-    );
-    expect(refusedDelete.status).toBe(409);
-    deleteFailure.mockRestore();
-    const stillThere = await peerItemRoute.GET(
-      makeLocalRequest({ url: `http://localhost:4200/api/a2a/peers/${peer.id}` }) as never,
-      { params: Promise.resolve({ peerId: peer.id }) },
-    );
-    expect(stillThere.status).toBe(200);
-
-    const directOnlyRes = await peersRoute.POST(
-      ownerWriteRequest(
-        'http://localhost:4200/api/a2a/peers',
-        { url: `http://127.0.0.1:${peerPort}/direct-only`, makeUsableAsModel: false },
-      ),
-    );
-    expect(directOnlyRes.status).toBe(201);
-    const directOnly = (await directOnlyRes.json()).peer;
-    expect(directOnly.localModelId).toBeUndefined();
-    const refreshedDirectOnlyRes = await peerItemRoute.PATCH(
-      ownerWriteRequest(
-        `http://localhost:4200/api/a2a/peers/${directOnly.id}`,
-        { name: 'Direct-only reviewer' },
-        'PATCH',
-      ),
-      { params: Promise.resolve({ peerId: directOnly.id }) },
-    );
-    const refreshedDirectOnly = (await refreshedDirectOnlyRes.json()).peer;
-    expect(refreshedDirectOnly.localModelId).toBeUndefined();
-    expect((await modelService.loadModels()).some((model) => model.id === `a2a:${directOnly.id}`)).toBe(false);
-  });
-
-
 });

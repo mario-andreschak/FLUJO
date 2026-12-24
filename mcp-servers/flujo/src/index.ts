@@ -50,7 +50,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
     ? { ...listed, tools: [...listed.tools, ...fleetToolDefinitions(), ...a2aToolDefinitions()] }
     : listed;
 });
-server.setRequestHandler(CallToolRequestSchema, async (request) => answerToolCall(request.params));
+server.setRequestHandler(CallToolRequestSchema, async (request, { signal }) => answerToolCall(request.params, signal));
 server.setRequestHandler(ListResourcesRequestSchema, async (request) =>
   flujoRequest<ListResourcesResult>('listResources', { cursor: request.params?.cursor }),
 );

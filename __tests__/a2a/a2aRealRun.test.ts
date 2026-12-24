@@ -262,7 +262,7 @@ it('tells the caller when a real Human step needs a person in FLUJO', async () =
   expect(task.status.state).toBe('failed');
   expect(task.status.message?.parts).toEqual([{
     kind: 'text',
-    text: 'This task stopped because it needs a person in FLUJO (a tool approval or a Human step), which an A2A caller cannot provide. Ask the person on this machine, then start a new task.',
+    text: 'This task stopped because it needs a person in FLUJO, to allow a tool or to answer a question. Ask the person at that computer, then send the message again.',
   }]);
   expect(task.status.message?.parts).not.toEqual(expect.arrayContaining([
     expect.objectContaining({ text: expect.stringContaining('Is this right?') }),

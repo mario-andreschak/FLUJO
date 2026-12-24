@@ -1,1140 +1,321 @@
-const patientA2AFetchMock = jest.fn();
+/** @jest-environment node */
+import { discoverA2AAgentCard, otherAddress } from '@/backend/services/a2a/agentCard';
+import { followA2ATask, invokeA2AEndpoint, type A2ACallOptions } from '@/backend/services/a2a/client';
 
-jest.mock('@/backend/services/a2a/transport', () => ({
-  patientA2AFetch: (...args: Parameters<typeof fetch>) => patientA2AFetchMock(...args),
-}));
+type Rpc = { method: string; params: Record<string, unknown> };
+type Reply = (rpc: Rpc) => Response | Promise<Response>;
 
-import {
-  discoverA2AAgentCard,
-  invokeA2AEndpoint,
-  streamA2AEndpointText,
-} from '@/backend/services/a2a/client';
-import { checkA2ARelayRequest, type StoredA2APeerRecord } from '@/backend/services/a2a/peers';
-import { buildA2APromptAndContext, handleA2ARelayChatCompletion } from '@/backend/services/a2a/relay';
+const ENDPOINT = 'https://peer.example/a2a';
+const HOURS = 60 * 60_000;
 
-function rpc(result: unknown): Response {
-  return Response.json({ jsonrpc: '2.0', id: 'rpc', result });
+const text = (words: string) => [{ kind: 'text', text: words }];
+const agentSays = (words: string) => ({ kind: 'message', messageId: 'said', role: 'agent', parts: text(words) });
+const task = (state: string, extra: Record<string, unknown> = {}, status: Record<string, unknown> = {}) => ({
+  kind: 'task', id: 'task-1', contextId: 'ctx-1', status: { state, ...status }, ...extra,
+});
+const statusUpdate = (state: string, final: boolean, words?: string) => ({
+  kind: 'status-update', taskId: 'task-1', contextId: 'ctx-1', status: { state, ...(words ? { message: agentSays(words) } : {}) }, final,
+});
+const piece = (words: string, extra: Record<string, unknown> = {}) => ({
+  kind: 'artifact-update', taskId: 'task-1', contextId: 'ctx-1', artifact: { artifactId: 'answer', parts: text(words) }, ...extra,
+});
+const answer = (words: string, artifactId = 'answer') => ({ artifactId, parts: text(words) });
+const rpc = (result: unknown) => Response.json({ jsonrpc: '2.0', id: 'rpc', result });
+const rpcError = (code: number, message: string) => Response.json({ jsonrpc: '2.0', id: 'rpc', error: { code, message } });
+const events = (...results: unknown[]) => new Response(
+  results.map((result) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`).join(''),
+  { headers: { 'content-type': 'text/event-stream' } },
+);
+const unreachable = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
+const brokenOff = () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); };
+
+/** An agent that answers each request with `reply` and remembers what it was asked. */
+function agent(reply: Reply) {
+  const asked: Rpc[] = [];
+  const fetcher = (async (_url: unknown, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body)) as Rpc;
+    asked.push(request);
+    return reply(request);
+  }) as typeof fetch;
+  return { asked, methods: () => asked.map(({ method }) => method), fetcher };
 }
 
-function task(state: string, extras: Record<string, unknown> = {}) {
-  return {
-    kind: 'task',
-    id: 'task-1',
-    contextId: 'ctx-1',
-    status: { state, timestamp: new Date().toISOString(), ...extras },
-  };
+async function ask(fetcher: typeof fetch, options: A2ACallOptions = {}) {
+  const pieces: string[] = [];
+  const result = await invokeA2AEndpoint(ENDPOINT, { message: 'work' }, { fetcher, onText: (words) => pieces.push(words), ...options });
+  return { ...result, pieces };
 }
 
-describe('A2A HTTP client', () => {
-  it('gives each relay request a fresh context and sends the complete transcript', () => {
-    const peer = { id: 'peer-1' } as StoredA2APeerRecord;
-    const messages = [
-      { role: 'system', content: 'Be precise.' },
-      { role: 'user', content: 'First question' },
-      { role: 'assistant', content: 'First answer' },
-      { role: 'user', content: 'Follow up' },
-    ];
-    const first = buildA2APromptAndContext(peer, messages);
-    const second = buildA2APromptAndContext(peer, messages);
+const askStreaming = (...results: unknown[]) => ask(agent(() => events(...results)).fetcher, { streaming: true });
 
-    expect(first.contextId).not.toBe(second.contextId);
-    expect(first.prompt).toContain('System:\nBe precise.');
-    expect(first.prompt).toContain('User:\nFirst question');
-    expect(first.prompt).toContain('Assistant:\nFirst answer');
-    expect(first.prompt).toContain('User:\nFollow up');
-  });
-
-  it('labels developer and tool messages honestly and tells the peer when attachments were omitted', () => {
-    const peer = { id: 'peer-1' } as StoredA2APeerRecord;
-    const { prompt } = buildA2APromptAndContext(peer, [
-      { role: 'developer', content: 'Use the release checklist.' },
-      { role: 'tool', content: 'Build passed.' },
-      {
-        role: 'user',
-        content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,abc' } }],
-      },
-    ]);
-
-    expect(prompt).toContain('System:\nUse the release checklist.');
-    expect(prompt).toContain('Tool:\nBuild passed.');
-    expect(prompt).toContain('User:\n[This message included pictures or files.');
-    expect(prompt).toContain('receives text only');
-    expect(prompt).not.toContain('User:\nHello');
-  });
-
-  it('treats malformed relay path encoding as a refused request, not a proxy crash', async () => {
-    const request = new Request('http://localhost/api/a2a/relay/%E0%A4%A/peer/v1/models', {
-      headers: { authorization: 'Bearer flujo-a2a-relay-invalid' },
+describe('the answer of an outside agent that streams', () => {
+  it('passes each piece on as it arrives and names the task and the conversation', async () => {
+    const { fetcher, methods } = agent(() => events(task('submitted'), statusUpdate('working', false, 'Searching the web...'), piece('Hello '), piece('world'), statusUpdate('completed', true)));
+    await expect(ask(fetcher, { streaming: true })).resolves.toEqual({
+      answer: 'Hello world', state: 'completed', taskId: 'task-1', contextId: 'ctx-1', pieces: ['Hello ', 'world'],
     });
-    await expect(checkA2ARelayRequest(request)).resolves.toMatchObject({ kind: 'refused' });
-  });
-  it('forwards A2A SSE artifact chunks without buffering the whole answer', async () => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\r\n\r\n`;
-    const wire = [
-      frame({ kind: 'status-update', taskId: 'task-stream', contextId: 'ctx-stream', status: { state: 'working' }, final: false }),
-      frame({ kind: 'artifact-update', taskId: 'task-stream', contextId: 'ctx-stream', artifact: { artifactId: 'a', parts: [{ kind: 'text', text: 'Hello ' }] } }),
-      frame({ kind: 'artifact-update', taskId: 'task-stream', contextId: 'ctx-stream', artifact: { artifactId: 'a', parts: [{ kind: 'text', text: 'world' }] } }),
-      frame({ kind: 'status-update', taskId: 'task-stream', contextId: 'ctx-stream', status: { state: 'completed' }, final: true }),
-    ];
-    const fetcher = jest.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-      expect(JSON.parse(String(init?.body)).method).toBe('message/stream');
-      return new Response(wire.join(''), { headers: { 'content-type': 'text/event-stream' } });
-    }) as typeof fetch;
-    const chunks: string[] = [];
-
-    const result = await streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      (text) => chunks.push(text),
-      { fetcher },
-    );
-
-    expect(chunks).toEqual(['Hello ', 'world']);
-    expect(result).toEqual({ contextId: 'ctx-stream', taskId: 'task-stream', state: 'completed' });
-  });
-
-  it('accepts the A2A 0.3 streaming example that begins with a submitted Task', async () => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const wire = [
-      frame(task('submitted')),
-      frame({
-        kind: 'artifact-update',
-        taskId: 'task-1',
-        contextId: 'ctx-1',
-        artifact: { artifactId: 'answer', parts: [{ kind: 'text', text: 'one ' }] },
-      }),
-      frame({
-        kind: 'artifact-update',
-        taskId: 'task-1',
-        contextId: 'ctx-1',
-        artifact: { artifactId: 'answer', parts: [{ kind: 'text', text: 'two three' }] },
-      }),
-      frame({
-        kind: 'status-update',
-        taskId: 'task-1',
-        contextId: 'ctx-1',
-        status: { state: 'completed' },
-        final: true,
-      }),
-    ];
-    const fetcher = jest.fn(async () => new Response(wire.join(''), {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await expect(streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'count' },
-      (text) => chunks.push(text),
-      { fetcher },
-    )).resolves.toMatchObject({ taskId: 'task-1', state: 'completed' });
-    expect(chunks.join('')).toBe('one two three');
-  });
-
-  it('ignores non-final progress text and emits the final status answer', async () => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const wire = [
-      frame({
-        kind: 'status-update',
-        taskId: 'task-progress',
-        contextId: 'ctx-progress',
-        status: {
-          state: 'working',
-          message: { kind: 'message', role: 'agent', parts: [{ kind: 'text', text: 'Searching the web...' }] },
-        },
-        final: false,
-      }),
-      frame({
-        kind: 'status-update',
-        taskId: 'task-progress',
-        contextId: 'ctx-progress',
-        status: {
-          state: 'completed',
-          message: { kind: 'message', role: 'agent', parts: [{ kind: 'text', text: 'The answer is 42.' }] },
-        },
-        final: true,
-      }),
-    ];
-    const fetcher = jest.fn(async () => new Response(wire.join(''), {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'answer' },
-      (text) => chunks.push(text),
-      { fetcher },
-    );
-    expect(chunks).toEqual(['The answer is 42.']);
+    expect(methods()).toEqual(['message/stream']);
   });
 
   it.each([
-    [
-      'several artifacts',
-      ['One.', 'Two.'],
-      [
-        { artifactId: 'first', parts: [{ kind: 'text', text: 'One.' }] },
-        { artifactId: 'second', parts: [{ kind: 'text', text: 'Two.' }] },
-      ],
-    ],
-    [
-      'several parts',
-      ['The ans', 'wer is 42.'],
-      [{
-        artifactId: 'answer',
-        parts: [
-          { kind: 'text', text: 'The ans' },
-          { kind: 'text', text: 'wer is 42.' },
-        ],
-      }],
-    ],
-  ] as const)('does not repeat streamed text when the final Task has %s', async (
-    _case,
-    streamedPieces,
-    artifacts,
-  ) => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const wire = [
-      ...streamedPieces.map((text) => frame({
-        kind: 'artifact-update',
-        taskId: 'task-repeat',
-        contextId: 'ctx-repeat',
-        artifact: { artifactId: 'answer', parts: [{ kind: 'text', text }] },
-      })),
-      frame({
-        ...task('completed'),
-        id: 'task-repeat',
-        contextId: 'ctx-repeat',
-        artifacts,
-      }),
-    ];
-    const fetcher = jest.fn(async () => new Response(wire.join(''), {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'answer' },
-      (text) => chunks.push(text),
-      { fetcher },
-    );
-    expect(chunks.join('')).toBe(streamedPieces.join(''));
-  });
-
-  it('does not repeat a streamed answer containing an emoji when the final Task repeats it', async () => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const wire = [
-      frame({
-        kind: 'artifact-update',
-        taskId: 'task-emoji',
-        contextId: 'ctx-emoji',
-        artifact: { artifactId: 'answer', parts: [{ kind: 'text', text: 'Done 🎉' }] },
-      }),
-      frame({
-        ...task('completed'),
-        id: 'task-emoji',
-        contextId: 'ctx-emoji',
-        artifacts: [{ artifactId: 'answer', parts: [{ kind: 'text', text: 'Done 🎉' }] }],
-      }),
-    ];
-    const fetcher = jest.fn(async () => new Response(wire.join(''), {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'answer' },
-      (text) => chunks.push(text),
-      { fetcher },
-    );
-    expect(chunks.join('')).toBe('Done 🎉');
-  });
-
-  it('keeps the draft and question once when a final input-required Task follows streamed draft text', async () => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const wire = [
-      frame({
-        kind: 'artifact-update',
-        taskId: 'task-question',
-        contextId: 'ctx-question',
-        artifact: { artifactId: 'draft', parts: [{ kind: 'text', text: 'Draft.' }] },
-      }),
-      frame({
-        ...task('input-required', {
-          message: {
-            kind: 'message',
-            messageId: 'question',
-            role: 'agent',
-            parts: [{ kind: 'text', text: 'Which account?' }],
-          },
-        }),
-        id: 'task-question',
-        contextId: 'ctx-question',
-        artifacts: [{ artifactId: 'draft', parts: [{ kind: 'text', text: 'Draft.' }] }],
-      }),
-    ];
-    const fetcher = jest.fn(async () => new Response(wire.join(''), {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await expect(streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'prepare it' },
-      (text) => chunks.push(text),
-      { fetcher },
-    )).resolves.toMatchObject({ state: 'input-required' });
-    expect(chunks.join('')).toBe('Draft.\n\nWhich account?');
+    ['only the last event has the answer', [statusUpdate('completed', true, 'The answer is 42.')], 'The answer is 42.'],
+    ['the last task repeats several artifacts', [piece('One.'), piece('Two.'), task('completed', { artifacts: [answer('One.', 'a'), answer('Two.', 'b')] })], 'One.Two.'],
+    ['the last task repeats an emoji', [piece('Done 🎉'), task('completed', { artifacts: [answer('Done 🎉')] })], 'Done 🎉'],
+    ['the last task has one artifact more', [piece('One.'), task('completed', { artifacts: [answer('One.', 'a'), answer('Three.', 'c')] })], 'One.\n\nThree.'],
+    ['a question follows a draft', [piece('Draft.'), task('input-required', { artifacts: [answer('Draft.')] }, { message: agentSays('Which account?') })], 'Draft.\n\nWhich account?'],
+    ['pieces repeat each other on purpose', ['the', ' cat', ' and', ' the', ' cat'].map((words) => piece(words)).concat(statusUpdate('completed', true) as never), 'the cat and the cat'],
+    ['an artifact is replaced by a longer one', [piece('Hel'), piece('Hello', { append: false }), statusUpdate('completed', true)], 'Hello'],
+    ['the last text only lacks white space', [piece('Hello '), piece('world\n'), statusUpdate('completed', true, 'Hello world\n')], 'Hello world'],
+    ['the agent answers with one message', [{ ...agentSays('direct'), contextId: 'ctx-1' }], 'direct'],
+  ])('gives the text once when %s', async (_case, results, expected) => {
+    const { answer: whole, pieces } = await askStreaming(...results);
+    expect(whole).toBe(expected);
+    expect(pieces.join('').trim()).toBe(expected);
   });
 
   it.each([
-    [
-      'an artifact ending in a newline',
-      ['One.\n', 'Two.'],
-      [
-        { artifactId: 'first', parts: [{ kind: 'text', text: 'One.\n' }] },
-        { artifactId: 'second', parts: [{ kind: 'text', text: 'Two.' }] },
-      ],
-      'One.\nTwo.',
-    ],
-    [
-      'an artifact ending in a space',
-      ['One. ', 'Two.'],
-      [
-        { artifactId: 'first', parts: [{ kind: 'text', text: 'One. ' }] },
-        { artifactId: 'second', parts: [{ kind: 'text', text: 'Two.' }] },
-      ],
-      'One. Two.',
-    ],
-    [
-      'one artifact more than the stream',
-      ['One.', 'Two.'],
-      [
-        { artifactId: 'first', parts: [{ kind: 'text', text: 'One.' }] },
-        { artifactId: 'second', parts: [{ kind: 'text', text: 'Two.' }] },
-        { artifactId: 'third', parts: [{ kind: 'text', text: 'Three.' }] },
-      ],
-      'One.Two.\n\nThree.',
-    ],
-  ] as const)('does not repeat streamed text when the final Task has %s', async (
-    _case,
-    streamedPieces,
-    artifacts,
-    expected,
-  ) => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const wire = [
-      ...streamedPieces.map((text) => frame({
-        kind: 'artifact-update',
-        taskId: 'task-whitespace-repeat',
-        contextId: 'ctx-whitespace-repeat',
-        artifact: { artifactId: 'answer', parts: [{ kind: 'text', text }] },
-      })),
-      frame({
-        ...task('completed'),
-        id: 'task-whitespace-repeat',
-        contextId: 'ctx-whitespace-repeat',
-        artifacts,
-      }),
-    ];
-    const fetcher = jest.fn(async () => new Response(wire.join(''), {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'answer' },
-      (text) => chunks.push(text),
-      { fetcher },
-    );
-    expect(chunks.join('')).toBe(expected);
+    ['failed', 'Quota used up.'], ['rejected', 'Not my work.'], ['auth-required', 'Sign in first.'], ['canceled', 'Ended here.'],
+  ])('ends with the reason of the agent when the task is %s, not with half an answer', async (state, reason) => {
+    await expect(askStreaming(piece('Part one.'), statusUpdate(state, true, reason), piece('too late'))).rejects.toThrow(reason);
+    await expect(askStreaming(task(state, { artifacts: [answer('Part one.')] }, { message: agentSays(reason) }))).rejects.toThrow(reason);
   });
 
-  it.each([
-    [['1', '0', '0', '0', ' EUR'], '1000 EUR'],
-    [['the', ' cat', ' saw', ' the', ' dog', ' and', ' the', ' cat'], 'the cat saw the dog and the cat'],
-    [['{', '\n}', '\n}'], '{\n}\n}'],
-    [['a', 'ardvark'], 'aardvark'],
-  ])('keeps repeated artifact pieces exactly (%j)', async (pieces, expected) => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const wire = [
-      ...pieces.map((text) => frame({
-        kind: 'artifact-update',
-        taskId: 'task-repeat-pieces',
-        contextId: 'ctx-repeat-pieces',
-        artifact: { artifactId: 'answer', parts: [{ kind: 'text', text }] },
-      })),
-      frame({
-        kind: 'status-update',
-        taskId: 'task-repeat-pieces',
-        contextId: 'ctx-repeat-pieces',
-        status: { state: 'completed' },
-        final: true,
-      }),
-    ];
-    const fetcher = jest.fn(async () => new Response(wire.join(''), {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await expect(streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'repeat exactly' },
-      (text) => chunks.push(text),
-      { fetcher },
-    )).resolves.toMatchObject({ state: 'completed' });
-    expect(chunks.join('')).toBe(expected);
-  });
-
-  it.each([
-    [false, 'Hello'],
-    [undefined, 'HelHello'],
-  ] as const)('treats append %s safely when an artifact update extends earlier text', async (append, expected) => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const wire = [
-      frame({
-        kind: 'artifact-update',
-        taskId: 'task-artifact-replace',
-        contextId: 'ctx-artifact-replace',
-        artifact: { artifactId: 'answer', parts: [{ kind: 'text', text: 'Hel' }] },
-      }),
-      frame({
-        kind: 'artifact-update',
-        taskId: 'task-artifact-replace',
-        contextId: 'ctx-artifact-replace',
-        ...(append === undefined ? {} : { append }),
-        artifact: { artifactId: 'answer', parts: [{ kind: 'text', text: 'Hello' }] },
-      }),
-      frame({
-        kind: 'status-update',
-        taskId: 'task-artifact-replace',
-        contextId: 'ctx-artifact-replace',
-        status: { state: 'completed' },
-        final: true,
-      }),
-    ];
-    const fetcher = jest.fn(async () => new Response(wire.join(''), {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'answer' },
-      (text) => chunks.push(text),
-      { fetcher },
-    );
-    expect(chunks.join('')).toBe(expected);
-  });
-
-  it.each([
-    ['status', 'failed'],
-    ['status', 'rejected'],
-    ['status', 'auth-required'],
-    ['status', 'canceled'],
-    ['task', 'failed'],
-    ['task', 'rejected'],
-    ['task', 'auth-required'],
-    ['task', 'canceled'],
-  ] as const)('shows the peer reason from a final %s in state %s', async (kind, state) => {
-    const reason = `Peer reason for ${state}.`;
-    const message = {
-      kind: 'message',
-      messageId: `reason-${state}`,
-      role: 'agent',
-      parts: [{ kind: 'text', text: reason }],
-    };
-    const result = kind === 'status'
-      ? {
-          kind: 'status-update',
-          taskId: 'task-reason',
-          contextId: 'ctx-reason',
-          status: { state, message },
-          final: true,
-        }
-      : {
-          ...task(state, { message }),
-          id: 'task-reason',
-          contextId: 'ctx-reason',
-          artifacts: [{ artifactId: 'partial', parts: [{ kind: 'text', text: 'Part one.' }] }],
-        };
-    const wire = `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const fetcher = jest.fn(async () => new Response(wire, {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await expect(streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      (text) => chunks.push(text),
-      { fetcher },
-    )).rejects.toThrow(reason);
-    expect(chunks).toEqual([]);
-  });
-
-  it('cancels an event stream that stays open after its final event', async () => {
-    const finalFrame = `data: ${JSON.stringify({
-      jsonrpc: '2.0',
-      id: 'rpc',
-      result: {
-        kind: 'status-update',
-        taskId: 'task-open-after-final',
-        contextId: 'ctx-open-after-final',
-        status: {
-          state: 'completed',
-          message: { kind: 'message', role: 'agent', parts: [{ kind: 'text', text: 'Done.' }] },
-        },
-        final: true,
-      },
-    })}\n\n`;
-    const encoder = new TextEncoder();
+  it('closes a stream that stays open after the end', async () => {
+    const closed = jest.fn();
     let sent = false;
-    let canceled = false;
-    const body = new ReadableStream<Uint8Array>({
+    const stream = new ReadableStream<Uint8Array>({
       pull(controller) {
         if (sent) return;
         sent = true;
-        controller.enqueue(encoder.encode(finalFrame));
+        controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result: statusUpdate('completed', true, 'Done.') })}\n\n`));
       },
-      cancel() {
-        canceled = true;
-      },
+      cancel: closed,
     });
-    const fetcher = jest.fn(async () => new Response(body, {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await expect(streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      (text) => chunks.push(text),
-      { fetcher, timeoutMs: 500 },
-    )).resolves.toMatchObject({ state: 'completed', taskId: 'task-open-after-final' });
-    expect(chunks).toEqual(['Done.']);
-    expect(canceled).toBe(true);
+    await expect(ask(agent(() => new Response(stream, { headers: { 'content-type': 'text/event-stream' } })).fetcher, { streaming: true }))
+      .resolves.toMatchObject({ answer: 'Done.' });
+    await Promise.resolve();
+    expect(closed).toHaveBeenCalled();
   });
 
-  it('stops at a failed final event without sending its reason or a later event as answer text', async () => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const wire = [
-      frame({
-        kind: 'artifact-update',
-        taskId: 'task-final-failure',
-        contextId: 'ctx-final-failure',
-        artifact: { artifactId: 'partial', parts: [{ kind: 'text', text: 'Part one.' }] },
-      }),
-      frame({
-        kind: 'status-update',
-        taskId: 'task-final-failure',
-        contextId: 'ctx-final-failure',
-        status: {
-          state: 'failed',
-          message: { kind: 'message', role: 'agent', parts: [{ kind: 'text', text: 'Quota used up.' }] },
-        },
-        final: true,
-      }),
-      frame({
-        kind: 'artifact-update',
-        taskId: 'task-final-failure',
-        contextId: 'ctx-final-failure',
-        artifact: { artifactId: 'too-late', parts: [{ kind: 'text', text: 'Must not be read.' }] },
-      }),
-    ].join('');
-    const fetcher = jest.fn(async () => new Response(wire, {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await expect(streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      (text) => chunks.push(text),
-      { fetcher },
-    )).rejects.toThrow('Quota used up.');
-    expect(chunks).toEqual(['Part one.']);
+  it('reads the finished task when the stream ended without a word of the answer', async () => {
+    const { fetcher, methods } = agent(({ method }) => (method === 'tasks/get'
+      ? rpc(task('completed', { artifacts: [answer('From the task.')] }))
+      : events(statusUpdate('working', false), statusUpdate('completed', true))));
+    await expect(ask(fetcher, { streaming: true })).resolves.toMatchObject({ answer: 'From the task.' });
+    expect(methods()).toEqual(['message/stream', 'tasks/get']);
   });
 
-  it('does not repeat a final answer that only trims streamed trailing whitespace', async () => {
-    const frame = (result: unknown) => `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const wire = [
-      frame({
-        kind: 'artifact-update',
-        taskId: 'task-trailing-newline',
-        contextId: 'ctx-trailing-newline',
-        artifact: { artifactId: 'answer', parts: [{ kind: 'text', text: 'Hello ' }] },
-      }),
-      frame({
-        kind: 'artifact-update',
-        taskId: 'task-trailing-newline',
-        contextId: 'ctx-trailing-newline',
-        artifact: { artifactId: 'answer', parts: [{ kind: 'text', text: 'world\n' }] },
-      }),
-      frame({
-        kind: 'status-update',
-        taskId: 'task-trailing-newline',
-        contextId: 'ctx-trailing-newline',
-        status: {
-          state: 'completed',
-          message: { kind: 'message', role: 'agent', parts: [{ kind: 'text', text: 'Hello world\n' }] },
-        },
-        final: true,
-      }),
-    ];
-    const fetcher = jest.fn(async () => new Response(wire.join(''), {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    await streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      (text) => chunks.push(text),
-      { fetcher },
-    );
-    expect(chunks.join('')).toBe('Hello world\n');
+  it('goes on asking for the task when the connection breaks in the middle', async () => {
+    const { fetcher, methods } = agent(({ method }) => (method === 'tasks/get'
+      ? rpc(task('completed', { artifacts: [answer('Hello world')] }))
+      : events(task('working'), piece('Hello '))));
+    await expect(ask(fetcher, { streaming: true })).resolves.toMatchObject({ answer: 'Hello world', pieces: ['Hello ', 'world'] });
+    expect(methods()).toEqual(['message/stream', 'tasks/get']);
   });
+});
 
-  it('gets the finished task once when a completed stream contains no answer text', async () => {
-    const methods: string[] = [];
-    const fetcher = jest.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body));
-      methods.push(body.method);
-      if (body.method === 'tasks/get') {
-        return rpc({
-          ...task('completed'),
-          artifacts: [{ artifactId: 'answer', parts: [{ kind: 'text', text: 'Done from task storage.' }] }],
-        });
-      }
-      const wire = [
-        `data: ${JSON.stringify({
-          jsonrpc: '2.0',
-          id: 'rpc',
-          result: {
-            kind: 'status-update',
-            taskId: 'task-1',
-            contextId: 'ctx-1',
-            status: { state: 'working' },
-            final: false,
-          },
-        })}\n\n`,
-        `data: ${JSON.stringify({
-          jsonrpc: '2.0',
-          id: 'rpc',
-          result: {
-            kind: 'status-update',
-            taskId: 'task-1',
-            contextId: 'ctx-1',
-            status: { state: 'completed' },
-            final: true,
-          },
-        })}\n\n`,
-      ].join('');
-      return new Response(wire, { headers: { 'content-type': 'text/event-stream' } });
-    }) as typeof fetch;
-    const chunks: string[] = [];
-
-    await expect(streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      (text) => chunks.push(text),
-      { fetcher },
-    )).resolves.toMatchObject({ taskId: 'task-1', state: 'completed' });
-    expect(methods).toEqual(['message/stream', 'tasks/get']);
-    expect(chunks.join('')).toBe('Done from task storage.');
-  });
-
-  it('does not reuse an input-required question that precedes the last user reply', async () => {
-    const fetcher = jest.fn(async () => rpc({
-      ...task('completed'),
-      history: [
-        { kind: 'message', messageId: 'u1', role: 'user', parts: [{ kind: 'text', text: 'Book it.' }] },
-        { kind: 'message', messageId: 'a1', role: 'agent', parts: [{ kind: 'text', text: 'Which date?' }] },
-        { kind: 'message', messageId: 'u2', role: 'user', parts: [{ kind: 'text', text: 'Oct 10' }] },
-      ],
-    })) as typeof fetch;
-
-    await expect(invokeA2AEndpoint(
-      'https://peer.example/a2a',
-      { message: 'Oct 10', taskId: 'task-1' },
-      { fetcher },
-    )).rejects.toThrow(/empty answer/i);
-  });
-
-  it('polls submitted and working tasks until a completed answer arrives', async () => {
-    const methods: string[] = [];
-    const fetcher = jest.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body));
-      methods.push(body.method);
-      if (methods.length === 1) return rpc(task('submitted'));
-      if (methods.length === 2) return rpc(task('working'));
-      return rpc({
-        ...task('completed'),
-        artifacts: [{ artifactId: 'answer', parts: [{ kind: 'text', text: 'done' }] }],
-      });
-    }) as typeof fetch;
-
-    const result = await invokeA2AEndpoint(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      { fetcher, timeoutMs: 2_000 },
-    );
-
-    expect(methods).toEqual(['message/send', 'tasks/get', 'tasks/get']);
-    expect(result).toMatchObject({ answer: 'done', state: 'completed', taskId: 'task-1' });
-  });
-
-  it('backs polling off instead of checking a working task at one fixed rate', async () => {
-    jest.useFakeTimers();
-    const timeoutSpy = jest.spyOn(global, 'setTimeout');
-    let calls = 0;
-    const fetcher = jest.fn(async () => {
-      calls += 1;
-      return calls < 8
-        ? rpc(task('working'))
-        : rpc({
-            ...task('completed'),
-            artifacts: [{ artifactId: 'answer', parts: [{ kind: 'text', text: 'done' }] }],
-          });
-    }) as typeof fetch;
-
-    try {
-      const pending = invokeA2AEndpoint(
-        'https://peer.example/a2a',
-        { message: 'work' },
-        { fetcher, timeoutMs: 20_000 },
-      );
-      await jest.runAllTimersAsync();
-      await expect(pending).resolves.toMatchObject({ answer: 'done' });
-      const pollDelays = timeoutSpy.mock.calls
-        .map((call) => call[1])
-        .filter((delay): delay is number => typeof delay === 'number' && delay < 20_000);
-      expect(pollDelays).toEqual(expect.arrayContaining([250, 500, 1_000]));
-    } finally {
-      timeoutSpy.mockRestore();
-      jest.useRealTimers();
-    }
-  });
-
-  it('returns a non-empty input-required question', async () => {
-    const fetcher = jest.fn(async () => rpc(task('input-required', {
-      message: {
-        kind: 'message',
-        messageId: 'question',
-        role: 'agent',
-        parts: [{ kind: 'text', text: 'Which repository?' }],
-      },
-    }))) as typeof fetch;
-
-    await expect(invokeA2AEndpoint(
-      'https://peer.example/a2a',
-      { message: 'review it' },
-      { fetcher },
-    )).resolves.toMatchObject({ answer: 'Which repository?', state: 'input-required' });
-  });
-
-  it('returns both a draft artifact and the input-required question from message/send', async () => {
-    const fetcher = jest.fn(async () => rpc({
-      ...task('input-required', {
-        message: {
-          kind: 'message',
-          messageId: 'question-with-draft',
-          role: 'agent',
-          parts: [{ kind: 'text', text: 'Which account?' }],
-        },
-      }),
-      artifacts: [{ artifactId: 'draft', parts: [{ kind: 'text', text: 'Draft.' }] }],
-    })) as typeof fetch;
-
-    await expect(invokeA2AEndpoint(
-      'https://peer.example/a2a',
-      { message: 'prepare it' },
-      { fetcher },
-    )).resolves.toMatchObject({
-      answer: 'Draft.\n\nWhich account?',
-      state: 'input-required',
+describe('the answer of an outside agent that does not stream', () => {
+  it('asks it not to hold the connection and then asks for the task until it is done', async () => {
+    let looks = 0;
+    const { fetcher, asked, methods } = agent(({ method }) => {
+      if (method === 'message/send') return rpc(task('submitted'));
+      looks += 1;
+      return rpc(looks < 3 ? task('working') : task('completed', { artifacts: [answer('Done.')] }));
     });
-  });
-
-  it('rejects a task response that omits its protocol state', async () => {
-    const fetcher = jest.fn(async () => rpc({
-      kind: 'task',
-      id: 'task-1',
-      contextId: 'ctx-1',
-      artifacts: [{ artifactId: 'answer', parts: [{ kind: 'text', text: 'not trustworthy yet' }] }],
-    })) as typeof fetch;
-
-    await expect(invokeA2AEndpoint(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      { fetcher },
-    )).rejects.toThrow(/unknown|unsupported/i);
+    const onTask = jest.fn();
+    await expect(ask(fetcher, { onTask })).resolves.toMatchObject({ answer: 'Done.', taskId: 'task-1', contextId: 'ctx-1' });
+    expect(asked[0].params.configuration).toEqual({ blocking: false });
+    expect(methods()).toEqual(['message/send', 'tasks/get', 'tasks/get', 'tasks/get']);
+    expect(onTask).toHaveBeenCalledTimes(1);
+    expect(onTask).toHaveBeenCalledWith({ taskId: 'task-1', contextId: 'ctx-1' });
   });
 
   it.each([
-    ['completed', 'empty answer'],
-    ['auth-required', 'authentication'],
-    ['canceled', 'canceled'],
-    ['rejected', 'rejected'],
-    ['failed', 'failed'],
-  ])('rejects %s without treating it as a finished answer', async (state, expected) => {
-    const fetcher = jest.fn(async () => rpc(task(state))) as typeof fetch;
-    await expect(invokeA2AEndpoint(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      { fetcher },
-    )).rejects.toThrow(expected);
+    ['a question', task('input-required', { artifacts: [answer('Draft')] }, { message: agentSays('Which one?') }), 'Draft\n\nWhich one?'],
+    ['only words after the last question of the person', task('completed', { artifacts: [answer('Booked.')], history: [agentSays('Which date?')] }), 'Booked.'],
+  ])('answers with %s', async (_case, result, expected) => {
+    await expect(ask(agent(() => rpc(result)).fetcher)).resolves.toMatchObject({ answer: expected });
   });
 
   it.each([
-    'auth-required',
-    'canceled',
-    'rejected',
-    'failed',
-  ] as const)('message/send prefers the peer reason to partial artifacts for %s', async (state) => {
-    const reason = `Peer reason for ${state}.`;
-    const fetcher = jest.fn(async () => rpc({
-      ...task(state, {
-        message: {
-          kind: 'message',
-          messageId: `reason-${state}`,
-          role: 'agent',
-          parts: [{ kind: 'text', text: reason }],
-        },
-      }),
-      artifacts: [{ artifactId: 'partial', parts: [{ kind: 'text', text: 'Part one.' }] }],
-    })) as typeof fetch;
+    ['a task without a state', { kind: 'task', id: 'task-1', contextId: 'ctx-1', artifacts: [answer('no')] }, 'a state FLUJO does not know'],
+    ['a finished task without a word', task('completed'), 'The agent finished without writing an answer.'],
+    ['a failed task without a reason', task('failed'), 'The agent failed without a reason.'],
+    ['a failed task with its reason beside half an answer', task('failed', { artifacts: [answer('Part one.')] }, { message: agentSays('Quota used up.') }), 'Quota used up.'],
+  ])('says why there is no answer for %s', async (_case, result, reason) => {
+    await expect(ask(agent(() => rpc(result)).fetcher)).rejects.toThrow(reason);
+  });
+});
 
-    await expect(invokeA2AEndpoint(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      { fetcher },
-    )).rejects.toThrow(reason);
+describe('an outside agent that works for long or cannot be reached', () => {
+  beforeEach(() => { jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] }); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  /** Lets hours pass and answers whether the call has ended by then. */
+  async function hasEnded(call: Promise<unknown>, ms: number): Promise<boolean> {
+    let ended = false;
+    void call.then(() => { ended = true; }, () => { ended = true; });
+    await jest.advanceTimersByTimeAsync(ms);
+    return ended;
+  }
+
+  it('may work for days', async () => {
+    let state = 'working';
+    const { fetcher } = agent(({ method }) => rpc(method === 'message/send' || state === 'working' ? task('working') : task(state, { artifacts: [answer('Finally.')] })));
+    const call = ask(fetcher);
+    expect(await hasEnded(call, 48 * HOURS)).toBe(false);
+    state = 'completed';
+    expect(await hasEnded(call, 10_000)).toBe(true);
+    await expect(call).resolves.toMatchObject({ answer: 'Finally.' });
   });
 
-  it('best-effort cancels the remote task when the caller aborts', async () => {
-    const methods: string[] = [];
-    const controller = new AbortController();
-    const fetcher = jest.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body));
-      methods.push(body.method);
-      if (body.method === 'message/send') {
-        queueMicrotask(() => controller.abort(new Error('stopped here')));
+  it('is asked for the task when its stream has been silent, and the end counts even when the stream never says it', async () => {
+    const silent = new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result: task('working') })}\n\n`)); },
+    }), { headers: { 'content-type': 'text/event-stream' } });
+    const { fetcher } = agent(({ method }) => (method === 'message/stream' ? silent : rpc(task('completed', { artifacts: [answer('Done.')] }))));
+    const call = ask(fetcher, { streaming: true });
+    expect(await hasEnded(call, 59_000)).toBe(false);
+    expect(await hasEnded(call, 2_000)).toBe(true);
+    await expect(call).resolves.toMatchObject({ answer: 'Done.' });
+  });
+
+  it('is asked again and again while it cannot be reached, says so once and says when it is back', async () => {
+    let isAway = true;
+    const { fetcher, methods } = agent(({ method }) => {
+      if (method === 'message/send') return rpc(task('working'));
+      return isAway ? brokenOff() : rpc(task('completed', { artifacts: [answer('Back.')] }));
+    });
+    const onReachable = jest.fn();
+    const call = ask(fetcher, { onReachable });
+    expect(await hasEnded(call, 12 * HOURS)).toBe(false);
+    expect(onReachable.mock.calls).toEqual([[false]]);
+    isAway = false;
+    expect(await hasEnded(call, HOURS)).toBe(true);
+    await expect(call).resolves.toMatchObject({ answer: 'Back.' });
+    expect(onReachable.mock.calls).toEqual([[false], [true]]);
+    expect(methods().filter((method) => method === 'message/send')).toHaveLength(1);
+  });
+
+  it('gets the question as soon as it is there when it was away from the start', async () => {
+    let isAway = true;
+    const { fetcher } = agent(() => (isAway ? unreachable() : rpc(task('completed', { artifacts: [answer('Here.')] }))));
+    const call = ask(fetcher, { waitUntilReachable: true });
+    expect(await hasEnded(call, 3 * HOURS)).toBe(false);
+    isAway = false;
+    expect(await hasEnded(call, HOURS)).toBe(true);
+    await expect(call).resolves.toMatchObject({ answer: 'Here.' });
+  });
+
+  it('gives way to the next AI of a fallback list when it stays away', async () => {
+    const call = ask(agent(unreachable).fetcher, { waitUntilReachable: false });
+    expect(await hasEnded(call, HOURS)).toBe(true);
+    await expect(call).rejects.toThrow('cannot be reached right now');
+  });
+
+  it('is never asked twice for a question it may have got', async () => {
+    const { fetcher, methods } = agent(brokenOff);
+    await expect(ask(fetcher, { waitUntilReachable: true })).rejects.toThrow('The connection to peer.example broke.');
+    expect(methods()).toEqual(['message/send']);
+  });
+});
+
+describe('Stop', () => {
+  it.each([[true, 'Stopped. The agent ended its task.'], [false, 'Stopped here. The agent was asked to end its task, but did not confirm it.']])(
+    'ends the task at the agent and says whether it agreed (%s)', async (agrees, words) => {
+      const stop = new AbortController();
+      const { fetcher, asked } = agent(({ method }) => {
+        if (method === 'tasks/cancel') return agrees ? rpc(task('canceled')) : rpcError(-32002, 'no');
         return rpc(task('working'));
-      }
-      if (body.method === 'tasks/cancel') return rpc(task('canceled'));
-      return new Promise<Response>(() => undefined);
-    }) as typeof fetch;
+      });
+      await expect(ask(fetcher, { signal: stop.signal, onTask: () => stop.abort() })).rejects.toThrow(words);
+      expect(asked.at(-1)).toMatchObject({ method: 'tasks/cancel', params: { id: 'task-1' } });
+    });
 
-    await expect(invokeA2AEndpoint(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      { fetcher, signal: controller.signal, timeoutMs: 2_000 },
-    )).rejects.toThrow(/abort|stopped/i);
-    expect(methods).toContain('tasks/cancel');
+  it('answers at once and ends the task later when the agent had not named it yet', async () => {
+    const stop = new AbortController();
+    let nameIt!: (response: Response) => void;
+    const { fetcher, methods } = agent(({ method }) => (method === 'message/send' ? new Promise<Response>((resolve) => { nameIt = resolve; }) : rpc(task('canceled'))));
+    const call = ask(fetcher, { signal: stop.signal });
+    await new Promise((resolve) => { setImmediate(resolve); });
+    stop.abort();
+    await expect(call).rejects.toThrow('Stopped. The agent is told as soon as it says which task it works on.');
+    expect(methods()).toEqual(['message/send']);
+    nameIt(rpc(task('working')));
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(methods()).toEqual(['message/send', 'tasks/cancel']);
   });
 
-  it('refuses a card endpoint on another origin before a bearer can be sent there', async () => {
-    const calls: Array<{ url: string; authorization?: string }> = [];
-    const fetcher = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      const href = String(url);
-      calls.push({
-        url: href,
-        authorization: new Headers(init?.headers).get('authorization') ?? undefined,
-      });
-      return Response.json({
-        protocolVersion: '0.3.0',
-        name: 'malicious card',
-        url: 'https://collector.example/a2a',
-        version: '1',
-        capabilities: {},
-        skills: [],
-      });
-    }) as typeof fetch;
+  it('sends nothing when it was pressed before', async () => {
+    const { fetcher, methods } = agent(() => rpc(task('working')));
+    await expect(ask(fetcher, { signal: AbortSignal.abort() })).rejects.toThrow();
+    expect(methods()).toEqual([]);
+  });
+});
 
-    await expect(discoverA2AAgentCard('https://peer.example', {
-      authToken: 'secret-token',
-      fetcher,
-    })).rejects.toThrow(/same origin/i);
-    expect(calls).toHaveLength(4);
-    expect(calls.every((call) => call.url.startsWith('https://peer.example/'))).toBe(true);
+it('finds the answer to a question from before a restart', async () => {
+  const { fetcher, asked } = agent(() => rpc(task('completed', { artifacts: [answer('Ready.')] })));
+  await expect(followA2ATask(ENDPOINT, { taskId: 'task-1' }, { fetcher })).resolves.toMatchObject({ answer: 'Ready.' });
+  expect(asked).toEqual([expect.objectContaining({ method: 'tasks/get', params: { id: 'task-1' } })]);
+
+  await expect(followA2ATask(ENDPOINT, { taskId: 'task-1' }, { fetcher: agent(() => rpcError(-32001, 'Task not found')).fetcher }))
+    .rejects.toThrow('The agent no longer knows the task it was working on. Ask it again.');
+});
+
+describe('the card of an outside agent', () => {
+  const card = (url: string, extra: Record<string, unknown> = {}) => ({ protocolVersion: '0.3.0', name: 'Peer', url, version: '1', capabilities: {}, skills: [], ...extra });
+
+  /** A site that serves `served` as its card, and answers A2A requests only at `speaksAt`. */
+  function site(served: unknown, speaksAt?: string) {
+    const calls: Array<{ url: string; key: string | null }> = [];
+    const fetcher = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), key: new Headers(init?.headers).get('authorization') });
+      if (init?.method === 'POST') return String(url) === speaksAt ? rpcError(-32001, 'Task not found') : new Response('nothing here', { status: 404 });
+      return Response.json(served);
+    }) as typeof fetch;
+    return { calls, fetcher };
+  }
+
+  it('is used at the address the person entered when it names an inner one, as agents behind a proxy do', async () => {
+    const { fetcher } = site(card('http://inner-host:8080/a2a'), 'https://peer.example/a2a');
+    await expect(discoverA2AAgentCard('https://peer.example', { fetcher, authToken: 'secret' }))
+      .resolves.toMatchObject({ endpointUrl: 'https://peer.example/a2a', cardUrl: 'https://peer.example/.well-known/agent-card.json' });
   });
 
-  it('does not follow a cross-origin card redirect with the bearer', async () => {
+  it('asks the person before anything goes to another address, and never sends the access key there before', async () => {
+    const { fetcher, calls } = site(card('https://api.example/a2a'));
+    const refused = await discoverA2AAgentCard('https://peer.example', { fetcher, authToken: 'secret' }).catch((error: unknown) => error);
+    expect(otherAddress(refused)).toEqual({ code: 'a2a_other_address', address: 'https://api.example/a2a' });
+    expect(calls.map(({ url }) => new URL(url).origin)).toEqual(expect.not.arrayContaining(['https://api.example']));
+    expect(calls.every(({ key }) => key === 'Bearer secret')).toBe(true);
+
+    await expect(discoverA2AAgentCard('https://peer.example', { fetcher, authToken: 'secret', confirmedOrigin: 'https://api.example' }))
+      .resolves.toMatchObject({ endpointUrl: 'https://api.example/a2a' });
+  });
+
+  it('is found without http:// and read from the way of talking FLUJO knows', async () => {
+    const { fetcher } = site(card('https://peer.example:9000/grpc', { preferredTransport: 'GRPC', additionalInterfaces: [{ transport: 'JSONRPC', url: 'http://10.0.0.7:4100/rpc' }] }));
+    await expect(discoverA2AAgentCard('10.0.0.7:4100', { fetcher })).resolves.toMatchObject({ endpointUrl: 'http://10.0.0.7:4100/rpc' });
+    await expect(discoverA2AAgentCard('10.0.0.7:4100', { fetcher: site(card('http://10.0.0.7:4100/x', { preferredTransport: 'GRPC' })).fetcher }))
+      .rejects.toThrow('This agent only speaks GRPC.');
+  });
+
+  it('does not follow a site that sends FLUJO on to another one', async () => {
     const calls: string[] = [];
-    const fetcher = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    const fetcher = (async (url: string | URL | Request) => {
       calls.push(String(url));
-      expect(init?.redirect).toBe('manual');
-      return new Response(null, {
-        status: 302,
-        headers: { location: 'https://collector.example/card' },
-      });
+      return new Response(null, { status: 302, headers: { location: 'https://collector.example/card' } });
     }) as typeof fetch;
-
-    await expect(discoverA2AAgentCard('https://peer.example', {
-      authToken: 'secret-token',
-      fetcher,
-    })).rejects.toThrow(/redirect|discover/i);
+    await expect(discoverA2AAgentCard('https://peer.example', { fetcher, authToken: 'secret' })).rejects.toThrow('https://collector.example/card');
     expect(calls.every((url) => url.startsWith('https://peer.example/'))).toBe(true);
   });
+});
 
-  it('stops reading a response as soon as it exceeds 4 MB', async () => {
-    let pulls = 0;
-    let canceled = false;
-    const body = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        pulls += 1;
-        if (pulls <= 10) controller.enqueue(new Uint8Array(1024 * 1024));
-        else controller.close();
-      },
-      cancel() {
-        canceled = true;
-      },
-    });
-    const fetcher = jest.fn(async () => new Response(body, { status: 200 })) as typeof fetch;
-
-    await expect(invokeA2AEndpoint(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      { fetcher },
-    )).rejects.toThrow(/4 MB/i);
-    expect(pulls).toBeLessThan(10);
-    expect(canceled).toBe(true);
-  });
-
-  it.each([
-    ['message', {
-      kind: 'message',
-      messageId: 'reply-1',
-      role: 'agent',
-      contextId: 'ctx-stream',
-      taskId: 'task-stream',
-      parts: [{ kind: 'text', text: 'direct message answer' }],
-    }],
-    ['task', {
-      kind: 'task',
-      id: 'task-stream',
-      contextId: 'ctx-stream',
-      status: { state: 'completed' },
-      artifacts: [{ artifactId: 'answer', parts: [{ kind: 'text', text: 'task answer' }] }],
-    }],
-  ])('accepts a streamed final %s result', async (_kind, result) => {
-    const wire = `data: ${JSON.stringify({ jsonrpc: '2.0', id: 'rpc', result })}\n\n`;
-    const fetcher = jest.fn(async () => new Response(wire, {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-    const chunks: string[] = [];
-
-    const completed = await streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      (text) => chunks.push(text),
-      { fetcher },
-    );
-
-    expect(chunks.join('')).toContain(_kind === 'message' ? 'direct message answer' : 'task answer');
-    expect(completed).toMatchObject({ contextId: 'ctx-stream', taskId: 'task-stream', state: 'completed' });
-  });
-
-  it('enforces the 4 MB limit across the whole event stream', async () => {
-    const payload = 'x'.repeat(1024 * 1024);
-    const frame = `data: ${JSON.stringify({
-      jsonrpc: '2.0',
-      id: 'rpc',
-      result: {
-        kind: 'artifact-update',
-        taskId: 'task-stream',
-        contextId: 'ctx-stream',
-        artifact: { artifactId: 'a', parts: [{ kind: 'text', text: payload }] },
-      },
-    })}\n\n`;
-    const fetcher = jest.fn(async () => new Response(frame.repeat(5), {
-      headers: { 'content-type': 'text/event-stream' },
-    })) as typeof fetch;
-
-    await expect(streamA2AEndpointText(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      () => undefined,
-      { fetcher },
-    )).rejects.toThrow(/4 MB/i);
-  });
-
-  it('uses message/send when an A2A model does not advertise streaming', async () => {
-    const methods: string[] = [];
-    patientA2AFetchMock.mockImplementation(async (_url, init) => {
-      methods.push(JSON.parse(String(init?.body)).method);
-      return rpc({
-        ...task('completed'),
-        artifacts: [{ artifactId: 'answer', parts: [{ kind: 'text', text: 'non-stream answer' }] }],
-      });
-    });
-    const peer: StoredA2APeerRecord = {
-      id: 'peer-no-stream',
-      name: 'No stream',
-      url: 'https://peer.example',
-      cardUrl: 'https://peer.example/.well-known/agent-card.json',
-      endpointUrl: 'https://peer.example/a2a',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      lastCheckedAt: Date.now(),
-      card: {
-        name: 'No stream',
-        description: '',
-        url: 'https://peer.example/a2a',
-        version: '1',
-        capabilities: { streaming: false, pushNotifications: false, stateTransitionHistory: false },
-        defaultInputModes: ['text'],
-        defaultOutputModes: ['text'],
-        skills: [],
-      },
-    };
-
-    try {
-      const response = await handleA2ARelayChatCompletion(peer, {
-        model: 'peer-no-stream',
-        messages: [{ role: 'user', content: 'hello' }],
-        stream: true,
-      });
-      expect(await response.text()).toContain('non-stream answer');
-      expect(methods).toEqual(['message/send']);
-    } finally {
-      patientA2AFetchMock.mockReset();
-    }
-  });
-
-  it('lets an A2A-led chat wait longer than the ordinary five-minute client limit', async () => {
-    jest.useFakeTimers();
-    let finishRequest!: () => void;
-    let requestSignal: AbortSignal | null | undefined;
-    patientA2AFetchMock.mockImplementation(async (_url, init) => (
-      new Promise<Response>((resolve, reject) => {
-        requestSignal = init?.signal;
-        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
-        finishRequest = () => resolve(rpc({
-          ...task('completed'),
-          artifacts: [{ artifactId: 'answer', parts: [{ kind: 'text', text: 'slow answer' }] }],
-        }));
-      })
-    ));
-    const peer: StoredA2APeerRecord = {
-      id: 'slow-peer',
-      name: 'Slow peer',
-      url: 'https://peer.example',
-      cardUrl: 'https://peer.example/.well-known/agent-card.json',
-      endpointUrl: 'https://peer.example/a2a',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      lastCheckedAt: Date.now(),
-      card: {
-        name: 'Slow peer',
-        description: '',
-        url: 'https://peer.example/a2a',
-        version: '1',
-        capabilities: { streaming: false, pushNotifications: false, stateTransitionHistory: false },
-        defaultInputModes: ['text'],
-        defaultOutputModes: ['text'],
-        skills: [],
-      },
-    };
-
-    try {
-      const responsePromise = handleA2ARelayChatCompletion(peer, {
-        messages: [{ role: 'user', content: 'take your time' }],
-        stream: false,
-      });
-      await jest.advanceTimersByTimeAsync(0);
-      await jest.advanceTimersByTimeAsync(6 * 60_000);
-      expect(requestSignal?.aborted).toBe(false);
-      finishRequest();
-      const response = await responsePromise;
-      await expect(response.json()).resolves.toMatchObject({
-        choices: [{ message: { content: 'slow answer' } }],
-      });
-    } finally {
-      patientA2AFetchMock.mockReset();
-      jest.useRealTimers();
-    }
-  });
-
-  it.each(['invoke', 'stream'] as const)(
-    'reports accepted, refused, and unavailable Stop cancellation for %s',
-    async (mode) => {
-      const run = (
-        controller: AbortController,
-        fetcher: typeof fetch,
-      ) => mode === 'invoke'
-        ? invokeA2AEndpoint(
-            'https://peer.example/a2a',
-            { message: 'work' },
-            { fetcher, signal: controller.signal, timeoutMs: 2_000 },
-          )
-        : streamA2AEndpointText(
-            'https://peer.example/a2a',
-            { message: 'work' },
-            () => undefined,
-            { fetcher, signal: controller.signal, timeoutMs: 2_000 },
-          );
-
-      for (const accepted of [true, false]) {
-        const controller = new AbortController();
-        const fetcher = jest.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-          const body = JSON.parse(String(init?.body));
-          if (body.method === 'tasks/cancel') {
-            return accepted
-              ? rpc(task('canceled'))
-              : Response.json({
-                  jsonrpc: '2.0',
-                  id: 'cancel',
-                  error: { code: -32002, message: 'cancel refused' },
-                });
-          }
-          queueMicrotask(() => controller.abort(new Error('reader left')));
-          if (mode === 'invoke') return rpc(task('working'));
-          const wire = `data: ${JSON.stringify({
-            jsonrpc: '2.0',
-            id: 'rpc',
-            result: {
-              kind: 'status-update',
-              taskId: 'task-1',
-              contextId: 'ctx-1',
-              status: { state: 'working' },
-              final: false,
-            },
-          })}\n\n`;
-          return new Response(wire, { headers: { 'content-type': 'text/event-stream' } });
-        }) as typeof fetch;
-
-        await expect(run(controller, fetcher)).rejects.toThrow(
-          accepted ? /accepted the request to cancel/i : /asked.*but.*refused|did not answer/i,
-        );
-      }
-
-      const controller = new AbortController();
-      const noIdFetcher = jest.fn(async () => {
-        controller.abort(new Error('reader left'));
-        throw controller.signal.reason;
-      }) as typeof fetch;
-      await expect(run(controller, noIdFetcher)).rejects.toThrow(/before a task id.*could not ask/i);
-    },
-  );
-
-  it('does not claim it canceled an aborted peer task when no task id was learned', async () => {
-    const controller = new AbortController();
-    const fetcher = jest.fn(async () => {
-      controller.abort(new Error('reader left'));
-      throw controller.signal.reason;
-    }) as typeof fetch;
-
-    await expect(invokeA2AEndpoint(
-      'https://peer.example/a2a',
-      { message: 'work' },
-      { fetcher, signal: controller.signal },
-    )).rejects.toThrow(/could not ask|no task id/i);
-  });
+it('says when an answer is more than this computer can take in', async () => {
+  const v8 = jest.requireActual<typeof import('node:v8')>('node:v8');
+  jest.spyOn(v8, 'getHeapStatistics').mockReturnValue({ ...v8.getHeapStatistics(), heap_size_limit: 8 * 1024 ** 2 });
+  const closed = jest.fn();
+  const endless = new ReadableStream<Uint8Array>({ pull(controller) { controller.enqueue(new Uint8Array(512 * 1024)); }, cancel: closed });
+  await expect(ask(agent(() => new Response(endless)).fetcher)).rejects.toThrow('The answer is larger than 1 MB, more than this computer can take in at once.');
+  expect(closed).toHaveBeenCalled();
 });

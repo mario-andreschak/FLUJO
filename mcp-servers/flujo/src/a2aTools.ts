@@ -8,18 +8,12 @@ export function isA2ATool(name: string): name is A2AToolName {
   return (A2A_TOOL_NAMES as readonly string[]).includes(name);
 }
 
-interface ListedA2APeer {
+interface ConnectedAgent {
   id: string;
   name: string;
   url: string;
   endpointUrl: string;
-  localModelId?: string;
-  card: {
-    name: string;
-    description: string;
-    version: string;
-    skills: Array<{ id: string; name: string; description: string }>;
-  };
+  card: { description: string; skills: Array<{ id: string; name: string; description: string }> };
 }
 
 export function a2aToolDefinitions(): Tool[] {
@@ -27,18 +21,13 @@ export function a2aToolDefinitions(): Tool[] {
     {
       name: 'a2a_agents',
       description:
-        'List A2A (Agent-to-Agent protocol) agents connected to this FLUJO workspace, or register a new external A2A agent by its URL (discovers /.well-known/agent-card.json and exposes it in Talk, Flows and Meetings).',
+        'Lists the outside agents connected to this FLUJO: agents that run in other programs and speak the A2A protocol. '
+        + 'With "registerUrl" it connects one first, which then also shows up as an AI in chats, flows and meetings; do that only when the user asks for it.',
       inputSchema: {
         type: 'object',
         properties: {
-          registerUrl: {
-            type: 'string',
-            description: 'Optional HTTP(S) base or Agent Card URL to discover and register before listing.',
-          },
-          name: {
-            type: 'string',
-            description: 'Optional friendly display name when registering a new A2A agent.',
-          },
+          registerUrl: { type: 'string', description: 'The web address of an outside agent to connect before listing.' },
+          name: { type: 'string', description: 'The name the connected agent gets here. Left out, it keeps its own.' },
         },
         additionalProperties: false,
       },
@@ -47,30 +36,15 @@ export function a2aToolDefinitions(): Tool[] {
     {
       name: 'a2a_invoke',
       description:
-        'Invoke an external A2A (Agent-to-Agent protocol) agent by its registered peer id/name (from a2a_agents) or by URL, and wait for its answer. Pass contextId back on follow-up calls to continue the same multi-turn A2A conversation.',
+        'Asks a connected outside agent (see a2a_agents) and waits until it is done, however long it works. '
+        + 'Send "contextId" from the answer again to go on in the same conversation.',
       inputSchema: {
         type: 'object',
         properties: {
-          peer: {
-            type: 'string',
-            description: 'Registered A2A peer id or name (from a2a_agents), or an HTTP(S) URL to discover and invoke.',
-          },
-          message: {
-            type: 'string',
-            description: 'Message text to send to the A2A agent.',
-          },
-          skillId: {
-            type: 'string',
-            description: 'Optional skill id advertised on the A2A Agent Card.',
-          },
-          contextId: {
-            type: 'string',
-            description: 'Optional A2A contextId from a previous a2a_invoke call to continue the conversation.',
-          },
-          timeoutSeconds: {
-            type: 'number',
-            description: 'Maximum wait in seconds (5 to 3600, default 300).',
-          },
+          peer: { type: 'string', description: 'The id, the name or the web address of the connected agent.' },
+          message: { type: 'string', description: 'What to ask or tell the agent.' },
+          skillId: { type: 'string', description: 'The id of one of the skills the agent offers.' },
+          contextId: { type: 'string', description: 'The contextId of an earlier answer, to go on in that conversation.' },
         },
         required: ['peer', 'message'],
         additionalProperties: false,
@@ -87,78 +61,48 @@ function asResult(value: unknown, isError = false): CallToolResult {
   };
 }
 
-export async function callA2ATool(name: A2AToolName, args: Record<string, unknown>): Promise<CallToolResult> {
+const textOf = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+
+async function connectedAgents(signal?: AbortSignal): Promise<ConnectedAgent[]> {
+  return (await fleetRequest<{ peers: ConnectedAgent[] }>('/api/a2a/peers', { signal })).peers;
+}
+
+/** `signal` ends when the call is stopped; FLUJO then stops the outside agent too. */
+export async function callA2ATool(name: A2AToolName, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallToolResult> {
   try {
     if (name === 'a2a_agents') {
-      if (typeof args.registerUrl === 'string' && args.registerUrl.trim()) {
-        await fleetRequest<{ peer: ListedA2APeer }>('/api/a2a/peers', {
-          method: 'POST',
-          body: {
-            url: args.registerUrl.trim(),
-            ...(typeof args.name === 'string' && args.name.trim() ? { name: args.name.trim() } : {}),
-          },
-          timeoutMs: 30_000,
+      const url = textOf(args.registerUrl);
+      const newName = textOf(args.name);
+      if (url) {
+        await fleetRequest('/api/a2a/peers', {
+          method: 'POST', body: { url, ...(newName ? { name: newName } : {}) }, timeoutMs: null, signal,
         });
       }
-      const listed = await fleetRequest<{ peers: ListedA2APeer[] }>('/api/a2a/peers', { timeoutMs: 15_000 });
       return asResult({
-        agents: listed.peers.map((p) => ({
-          id: p.id,
-          name: p.name,
-          endpointUrl: p.endpointUrl,
-          localModelId: p.localModelId,
-          description: p.card.description,
-          skills: p.card.skills,
+        agents: (await connectedAgents(signal)).map(({ id, name: agentName, endpointUrl, card }) => ({
+          id, name: agentName, endpointUrl, description: card.description, skills: card.skills,
         })),
       });
     }
 
-    const peerQuery = typeof args.peer === 'string' ? args.peer.trim() : '';
-    const message = typeof args.message === 'string' ? args.message.trim() : '';
-    if (!peerQuery || !message) {
-      return asResult('Both "peer" and "message" are required.', true);
+    const wanted = textOf(args.peer);
+    const message = textOf(args.message);
+    if (!wanted || !message) return asResult('Send "peer", the agent to ask, and "message", what to ask it.', true);
+    const agents = await connectedAgents(signal);
+    const agent = agents.find(({ id }) => id === wanted)
+      ?? agents.find((candidate) => candidate.name.toLowerCase() === wanted.toLowerCase())
+      ?? agents.find(({ url, endpointUrl }) => url === wanted || endpointUrl === wanted);
+    if (!agent) {
+      return asResult(`No connected agent is called "${wanted}". a2a_agents lists them, and connects a new one when the user wants that.`, true);
     }
-
-    let peerId = peerQuery;
-    if (/^https?:\/\//i.test(peerQuery)) {
-      const registered = await fleetRequest<{ peer: ListedA2APeer }>('/api/a2a/peers', {
-        method: 'POST',
-        body: { url: peerQuery },
-        timeoutMs: 30_000,
-      });
-      peerId = registered.peer.id;
-    } else {
-      const listed = await fleetRequest<{ peers: ListedA2APeer[] }>('/api/a2a/peers', { timeoutMs: 15_000 });
-      const matched =
-        listed.peers.find((p) => p.id === peerQuery)
-        ?? listed.peers.find((p) => p.name.toLowerCase() === peerQuery.toLowerCase());
-      if (!matched) {
-        return asResult(`No registered A2A agent matches "${peerQuery}". Call a2a_agents first.`, true);
-      }
-      peerId = matched.id;
-    }
-
-    const timeoutSeconds =
-      typeof args.timeoutSeconds === 'number' && Number.isFinite(args.timeoutSeconds)
-        ? Math.min(3600, Math.max(5, Math.round(args.timeoutSeconds)))
-        : 300;
-    const invoked = await fleetRequest<{
-      answer: string;
-      contextId: string;
-      taskId?: string;
-      state: string;
-      peerName?: string;
-    }>(`/api/a2a/peers/${encodeURIComponent(peerId)}/invoke`, {
+    const skillId = textOf(args.skillId);
+    const contextId = textOf(args.contextId);
+    return asResult(await fleetRequest(`/api/a2a/peers/${encodeURIComponent(agent.id)}/invoke`, {
       method: 'POST',
-      body: {
-        message,
-        ...(typeof args.skillId === 'string' && args.skillId.trim() ? { skillId: args.skillId.trim() } : {}),
-        ...(typeof args.contextId === 'string' && args.contextId.trim() ? { contextId: args.contextId.trim() } : {}),
-        timeoutSeconds,
-      },
-      timeoutMs: (timeoutSeconds + 30) * 1000,
-    });
-    return asResult(invoked);
+      body: { message, ...(skillId ? { skillId } : {}), ...(contextId ? { contextId } : {}) },
+      timeoutMs: null,
+      signal,
+    }));
   } catch (error) {
     return asResult(error instanceof Error ? error.message : String(error), true);
   }

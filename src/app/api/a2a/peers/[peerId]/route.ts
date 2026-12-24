@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { deleteA2APeer, getA2APeer, refreshA2APeer } from '@/backend/services/a2a';
+import { A2APeerNotFoundError, deleteA2APeer, getA2APeer, otherAddress, refreshA2APeer } from '@/backend/services/a2a';
 import { linkedA2AWorkRefusal } from '@/backend/services/a2a/access';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -19,7 +19,7 @@ async function GET_handler(request: NextRequest, { params }: Params) {
   if (locked) return locked;
   const { peerId } = await params;
   const peer = await getA2APeer(peerId);
-  if (!peer) return NextResponse.json({ error: 'A2A peer not found.' }, { status: 404 });
+  if (!peer) return NextResponse.json({ error: 'This outside agent is not connected to FLUJO.' }, { status: 404 });
   return NextResponse.json({ peer }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
@@ -35,14 +35,14 @@ async function PATCH_handler(request: NextRequest, { params }: Params) {
   const { peerId } = await params;
   const updates =
     body.value && typeof body.value === 'object' && !Array.isArray(body.value)
-      ? (body.value as { name?: string; url?: string; authToken?: string | null })
+      ? (body.value as Parameters<typeof refreshA2APeer>[1])
       : {};
   try {
     const peer = await refreshA2APeer(peerId, updates);
     return NextResponse.json({ peer }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    const msg = error instanceof Error ? error.message : 'Failed to refresh A2A peer.';
-    return NextResponse.json({ error: msg }, { status: /not found/i.test(msg) ? 404 : 400 });
+    const msg = error instanceof Error ? error.message : 'The outside agent could not be checked.';
+    return NextResponse.json({ error: msg, ...otherAddress(error) }, { status: error instanceof A2APeerNotFoundError ? 404 : 400 });
   }
 }
 
@@ -56,11 +56,11 @@ async function DELETE_handler(request: NextRequest, { params }: Params) {
   const { peerId } = await params;
   try {
     const removed = await deleteA2APeer(peerId);
-    if (!removed) return NextResponse.json({ error: 'A2A peer not found.' }, { status: 404 });
-    return NextResponse.json({ deleted: true }, { headers: { 'Cache-Control': 'no-store' } });
+    if (!removed) return NextResponse.json({ error: 'This outside agent is not connected to FLUJO.' }, { status: 404 });
+    return NextResponse.json({ deleted: true, ...removed }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Failed to delete A2A peer.';
-    return NextResponse.json({ error: message }, { status: 409 });
+    const message = error instanceof Error ? error.message : 'The outside agent could not be removed.';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 

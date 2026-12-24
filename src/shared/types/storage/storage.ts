@@ -81,6 +81,8 @@ export enum StorageKey {
   // publishing to the hosted package registry. Tokens are stored with the same
   // at-rest posture as model API keys and are NEVER rendered to the browser.
   REGISTRY_ACCOUNT = 'registry_account',
+  /** The outside agents (A2A) the person connected, by id. */
+  A2A_AGENTS = 'a2a_agents',
   // Package-registry settings (issue #197): user-configured registry base URL
   // (blank => use the built-in production default). No secrets.
   REGISTRY_SETTINGS = 'registry_settings',
@@ -140,6 +142,7 @@ export const StorageKeys = {
   PACKAGE_INSTALLS: StorageKey.PACKAGE_INSTALLS,
   EXPERIMENTAL_SETTINGS: StorageKey.EXPERIMENTAL_SETTINGS,
   REGISTRY_ACCOUNT: StorageKey.REGISTRY_ACCOUNT,
+  A2A_AGENTS: StorageKey.A2A_AGENTS,
   REGISTRY_SETTINGS: StorageKey.REGISTRY_SETTINGS,
   TELEMETRY_STATE: StorageKey.TELEMETRY_STATE,
   SNAPSHOT_RETENTION_POLICY: StorageKey.SNAPSHOT_RETENTION_POLICY,

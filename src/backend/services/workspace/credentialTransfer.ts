@@ -11,10 +11,10 @@ import { MAX_TRANSFER_BYTES, openRecipientTransfer, RecipientTransferError, seal
 import { assertLinkFreeFileParent, atomicWriteWithoutLinks } from './backupRestoreFs';
 import { withWorkspaceRecoveryCapture } from './workspaceMutationGate';
 
-export const CREDENTIAL_TRANSFER_STORES = [StorageKey.MODELS, StorageKey.MCP_SERVERS, StorageKey.GLOBAL_ENV_VARS, StorageKey.REGISTRY_ACCOUNT] as const;
+export const CREDENTIAL_TRANSFER_STORES = [StorageKey.MODELS, StorageKey.MCP_SERVERS, StorageKey.GLOBAL_ENV_VARS, StorageKey.REGISTRY_ACCOUNT, StorageKey.A2A_AGENTS] as const;
 const PURPOSE = 'flujo:secret:v2';
 const LIFETIME_MS = 24 * 60 * 60 * 1000;
-const secretFields = new Set(['apikey', 'password', 'passphrase', 'secret', 'token', 'privatekey', 'cookie', 'clientsecret', 'oauthclientsecret', 'accesstoken', 'refreshtoken', 'idtoken', 'oauthcodeverifier', 'authorization']);
+const secretFields = new Set(['apikey', 'password', 'passphrase', 'secret', 'token', 'privatekey', 'cookie', 'clientsecret', 'oauthclientsecret', 'accesstoken', 'authtoken', 'refreshtoken', 'idtoken', 'oauthcodeverifier', 'authorization']);
 type Transform = (value: string, credential: boolean) => Promise<unknown>;
 export type OAuthCredentialTransform = (kind: OAuthCredentialKind, stored: unknown) => Promise<unknown>;
 const oauthFields = new Map<string, OAuthCredentialKind>([['oauthtokens', 'tokens'], ['oauthclientinformation', 'client'], ['oauthcodeverifier', 'verifier']]);

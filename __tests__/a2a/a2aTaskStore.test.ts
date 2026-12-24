@@ -2,12 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { A2AMessage, A2ATask } from '@/shared/types/a2a';
-import {
-  claimLiveA2ATask,
-  getA2ATask,
-  registerLiveA2ATask,
-  saveA2ATask,
-} from '@/backend/services/a2a/taskStore';
+import { getA2ATask, saveA2ATask, startA2ATask } from '@/backend/services/a2a/taskStore';
 
 function message(index: number): A2AMessage {
   return {
@@ -55,20 +50,26 @@ describe('A2A task storage isolation and healing', () => {
     });
   });
 
-  it('atomically claims a task before persistence and keeps it from restart healing', async () => {
-    const first = claimLiveA2ATask('shared-task-id', 'caller', new AbortController());
-    expect(first).not.toBeNull();
-    expect(claimLiveA2ATask('shared-task-id', 'caller', new AbortController())).toBeNull();
-
-    await saveA2ATask(task('submitted'), 'caller');
-    await expect(getA2ATask('shared-task-id', 'caller')).resolves.toMatchObject({
-      status: { state: 'submitted' },
+  it('gives a task id to one run only, and never takes a run that goes on for one a restart ended', async () => {
+    let finish!: () => void;
+    const allowed = new Promise<void>((resolve) => { finish = resolve; });
+    const work = jest.fn(async (_signal: AbortSignal, onStarted: (started: A2ATask) => void) => {
+      onStarted(await saveA2ATask(task('working'), 'caller'));
+      await allowed;
+      return saveA2ATask(task('completed', [message(1)]), 'caller');
     });
+    const [first, second] = await Promise.all([startA2ATask('shared-task-id', 'caller', work), startA2ATask('shared-task-id', 'caller', work)]);
+    expect(first.taken).toBeNull();
+    expect(second.live).toBe(first.live);
+    await first.live!.started;
+    await expect(getA2ATask('shared-task-id', 'caller')).resolves.toMatchObject({ status: { state: 'working' } });
 
-    first?.();
-    const reclaimed = claimLiveA2ATask('shared-task-id', 'caller', new AbortController());
-    expect(reclaimed).not.toBeNull();
-    reclaimed?.();
+    finish();
+    await expect(first.live!.finished).resolves.toMatchObject({ status: { state: 'completed' } });
+    const after = await startA2ATask('shared-task-id', 'caller', work);
+    expect(after.live).toBeUndefined();
+    expect(after.taken).toMatchObject({ status: { state: 'completed' } });
+    expect(work).toHaveBeenCalledTimes(1);
   });
 
   it('does not let a late cancellation overwrite a completed task', async () => {
@@ -82,35 +83,10 @@ describe('A2A task storage isolation and healing', () => {
     });
   });
 
-  it.each(['submitted', 'working'] as const)(
-    'heals a persisted %s task after its live runner is gone',
-    async (state) => {
-      const callerId = `restart-caller-${state}`;
-      const unregister = registerLiveA2ATask(
-        'shared-task-id',
-        callerId,
-        new AbortController(),
-      );
-      await saveA2ATask(task(state), callerId);
-      unregister();
-
-      await expect(getA2ATask('shared-task-id', callerId)).resolves.toMatchObject({
-      status: {
-        state: 'failed',
-        message: {
-          parts: [{ text: expect.stringMatching(/restarted/i) }],
-        },
-        },
-      });
-    },
-  );
-
-  it('bounds persisted history while keeping the newest messages', async () => {
-    const history = Array.from({ length: 250 }, (_, index) => message(index));
-    const saved = await saveA2ATask(task('completed', history), 'caller');
-
-    expect(saved.history).toHaveLength(200);
-    expect(saved.history?.[0]?.messageId).toBe('message-50');
-    expect(saved.history?.at(-1)?.messageId).toBe('message-249');
+  it.each(['submitted', 'working'] as const)('says that a %s task ended with the restart of FLUJO', async (state) => {
+    await saveA2ATask(task(state, [message(0)]), 'caller');
+    await expect(getA2ATask('shared-task-id', 'caller')).resolves.toMatchObject({
+      status: { state: 'failed', message: { parts: [{ text: expect.stringContaining('FLUJO was restarted') }] } },
+    });
   });
 });

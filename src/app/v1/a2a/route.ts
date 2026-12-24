@@ -5,6 +5,7 @@ import { callerIdForA2ARequest } from '@/backend/services/a2a/access';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { requestOrigin } from '@/utils/http/requestOrigin';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +26,7 @@ async function GET_handler(request: NextRequest) {
   const url = new URL(request.url);
   const agentRef = url.searchParams.get('agent') ?? undefined;
   try {
-    const card = await buildLocalAgentCard(url.origin, { agentRef });
+    const card = await buildLocalAgentCard(requestOrigin(request), { agentRef });
     return NextResponse.json(card, { status: 200, headers: corsHeaders });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'A2A agent not found.';
@@ -67,10 +68,9 @@ async function POST_handler(request: NextRequest) {
   const url = new URL(request.url);
   const agentRef = url.searchParams.get('agent') ?? undefined;
   const outcome = await handleA2AJsonRpc(parsed.value, {
-    origin: url.origin,
+    origin: requestOrigin(request),
     callerId: callerIdForA2ARequest(request),
     agentRef,
-    signal: request.signal,
   });
 
   if (outcome.kind === 'sse') {

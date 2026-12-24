@@ -12,7 +12,6 @@ import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { checkFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { isFleetProtocolPath } from '@/backend/services/fleet/wire';
-import { checkA2ARelayRequest } from '@/backend/services/a2a/peers';
 
 /**
  * Fail-closed localhost / DNS-rebinding origin guard for `/api/*` and `/v1/*`
@@ -127,12 +126,6 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     status: relay.response.status, headers: relay.response.headers,
   });
   if (relay.kind === 'relay') return NextResponse.next();
-
-  const a2aRelay = await checkA2ARelayRequest(request);
-  if (a2aRelay.kind === 'refused') return new NextResponse(a2aRelay.response.body, {
-    status: a2aRelay.response.status, headers: a2aRelay.response.headers,
-  });
-  if (a2aRelay.kind === 'relay') return NextResponse.next();
 
   // Multi-user mode (opt-in, #574): people's own accounts replace the owner
   // policy. While it is off the gate answers `off` and nothing below changes.
