@@ -394,7 +394,7 @@ function consentInput(config: MCPStdioConfig, diagnostic = false): { consent: st
     const rootPath = rootEntry.parse(config.rootPath ?? '');
     stage = 'CONSENT_SERIALIZE';
     const consent = JSON.stringify({
-      domain: 'flujo:mcp:trusted-host-consent:v2', command, args, cwd, requestedEnvironment,
+      domain: 'flujo:mcp:trusted-host-consent:v2', command, args, http: config.http, cwd, requestedEnvironment,
       policy: { ...policy, environmentNames: [...policy.environmentNames].sort() },
       capabilities: { roots, sampling: config.sampling ?? null, elicitation: config.elicitation ?? null,
         // eslint-disable-next-line flujo/mcp-feature-defaults -- the signed consent records the stored switch; host-trusted servers treat unset as off

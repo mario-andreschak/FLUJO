@@ -8,7 +8,7 @@ This section provides detailed documentation for Flujo's features.
 
 - **[Outside agents](./a2a.md)**: Connect agents of other programs and use them like every AI you have, and let other programs ask FLUJO's agents (A2A protocol).
 
-- **[Harness Lab — experimental](./harness-lab.md)**: Evolve plain-text agent instructions with comparative probes, held-out checks, scoped lessons and reviewable agent copies. Off by default.
+- **[Improve agents](./improve-agents.md)**: Better instructions for an agent, tested on examples from your chats, with an honest word on what the test proves and a way back.
 
 - **[Chat commands and dynamic tool parameters](./dynamic-references.md)**: Current context, entity pickers, tool/resource references, and hidden parameter presets
 
@@ -77,7 +77,7 @@ explicit app/tool selections and creates a saved flow.
 - **[Overview](./mcp/overview.md)**: Introduction to the Model Context Protocol
 - **[Local Servers](./mcp/local-servers.md)**: Running local MCP servers
 - **[GitHub Servers](./mcp/github-servers.md)**: Using GitHub MCP servers
-- **[Launch-and-connect servers](./mcp/launch-and-connect.md)**: Registry packages you run locally but talk to over HTTP — the `launch` field, loopback-only URL templating, and the ServerModal flow (Issue #392)
+- **[Launch-and-connect servers](./mcp/launch-and-connect.md)**: Programs FLUJO starts here and talks to over HTTP: their own free port, waiting until they answer, restart and stop (Issue #392)
 
 ## Flows
 

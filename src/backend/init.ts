@@ -633,9 +633,15 @@ function startSecretDependentServices(): Promise<void> {
         ));
         await startPersonaFlowDispatcher();
         await startPersonaGoalRuntime();
-        (await import('@/backend/services/harness/worker')).startHarnessWorker();
       } catch (error) {
         log.error('Failed to start Persona Flow dispatcher:', error);
+      }
+
+      try {
+        (await import('@/backend/services/harness/worker')).startHarnessWorker();
+        await (await import('@/backend/services/harness/driver')).resumeHarnessRuns();
+      } catch (error) {
+        log.error('Tests of agents could not go on after the start:', error);
       }
 
       // Arm planned-execution triggers AFTER the MCP sweep so a catch-up or

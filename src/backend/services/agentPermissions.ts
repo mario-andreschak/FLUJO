@@ -12,10 +12,12 @@ import {
 import { abortable } from '@/utils/abortable';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
 import { getExposureMode } from '@/utils/http/exposureMode';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
+import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import {
   declinePendingQuestion,
   listAllPendingQuestions,
@@ -129,11 +131,11 @@ function ask(capability: AgentCapability, state: SharedState, chatId: string, ag
 
 /** Asks the person in the chat once, however many calls wait for the answer, and until no call waits any more. */
 async function askPerson(capability: AgentCapability, conversationId: string | undefined, signal: AbortSignal | undefined): Promise<Verdict> {
-  const { FlowExecutor } = await import('@/backend/execution/flow/FlowExecutor');
-  const state = conversationId ? FlowExecutor.conversationStates.get(conversationId) : undefined;
+  const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   const chatId = state?.approvalConversationId ?? conversationId;
-  const chat = chatId ? FlowExecutor.conversationStates.get(chatId) : undefined;
-  if (!state?.flowId || !chatId || !chat || chat.unattended) return 'nobody-to-ask';
+  const chat = chatId ? getConversationStates().get(chatId) : undefined;
+  // Nobody sees the chat of a test.
+  if (!state?.flowId || !chatId || !chat || chat.unattended || getHarnessExecution()) return 'nobody-to-ask';
   if (declinedRuns.get(state)?.has(capability) && declinedRuns.get(state)?.get(capability) === state.logicalRunId) return 'declined';
   if (!await mayStartHostProgram()) return 'not-permitted';
   const { everyone } = (await readPermissions())[capability];
@@ -161,8 +163,7 @@ async function askPerson(capability: AgentCapability, conversationId: string | u
 
 async function agentOf(conversationId: string | undefined): Promise<string | undefined> {
   if (!conversationId) return undefined;
-  const { FlowExecutor } = await import('@/backend/execution/flow/FlowExecutor');
-  return FlowExecutor.conversationStates.get(conversationId)?.flowId;
+  return getConversationStates().get(conversationId)?.flowId;
 }
 
 const REFUSALS: Record<Exclude<Verdict, 'allowed'>, string> = {

@@ -1,9 +1,9 @@
 /** @jest-environment jsdom */
 /** The Meetings page: which meeting it opens with, and "Follow-up", which hands every participant to the wizard. */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MeetingsManager from '@/frontend/components/Meetings';
-import { personaMeetingPath } from '@/frontend/components/Meetings/meetingLaunchIntent';
+import { NEW_MEETING_PATH, personaMeetingPath } from '@/frontend/components/Meetings/meetingLaunchIntent';
 import { DEFAULT_MEETING_POLICY, type CreateMeetingInput, type MeetingRecord } from '@/shared/types/meeting';
 
 const mockSearch = jest.fn(() => window.location.search);
@@ -42,6 +42,19 @@ describe('reached by a click in the app, while the window still has the address 
     expect(open).toBe(true);
     expect(initialInput.participants[0]).toEqual(expect.objectContaining({ personaId: 'persona_1' }));
   });
+});
+
+it('opens the setup of a new meeting once at the address another machine opens', async () => {
+  window.history.replaceState(null, '', NEW_MEETING_PATH);
+  const { unmount } = render(<MeetingsManager />);
+  await act(async () => undefined);
+  expect(mockWizard.mock.lastCall![0]).toMatchObject({ open: true, initialInput: { title: '', openingPrompt: '', participants: [] } });
+  expect(window.location.pathname + window.location.search).toBe('/meetings');
+
+  unmount();
+  render(<MeetingsManager />);
+  await act(async () => undefined);
+  expect(mockWizard.mock.lastCall![0].open).toBe(false);
 });
 
 it('keeps the model, Fleet and A2A participants in a follow-up meeting', async () => {

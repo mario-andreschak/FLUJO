@@ -1,6 +1,6 @@
 # Meetings
 
-Routes: `/meetings` (add ?meeting= and a meeting ID to open one meeting directly)
+Routes: `/meetings` (add ?meeting= and a meeting ID to open one meeting directly, or ?new=1 to open the setup of a new one)
 
 Meetings ("Agent Meetings") put several agents in one room to discuss a question in rounds. The user names the meeting, writes an opening brief, picks at least two participants (Personas, Agents, models, or models and agents of other machines), chooses how the talk is run (open room, a host who opens and closes, or an active moderator), and starts it. While it runs, the user watches the conversation, messages the room, saves private notes or proposes a motion. Afterwards the user can continue the same meeting, start a follow-up, or download a meeting log. The page is marked "Experimental".
 
@@ -23,7 +23,8 @@ Meetings ("Agent Meetings") put several agents in one room to discuss a question
 - From any page in the More group, choose the `Meetings` section tab (`data-tour="nav-meetings"`). It is not behind the experimental switch.
 - On a window 1199 px wide or narrower, choose "Open navigation menu", then `Meetings` under the "More" heading.
 - Choose "Meet" on a Persona's page (Personas are under the Experimental menu).
-- Open `http://127.0.0.1:<port>/meetings` directly, or `/meetings?meeting=<id>` for one meeting.
+- For a meeting on another machine: choose the machine on the `Fleet` page, then its "Meetings" tab and "New meeting" (see `fleet-meetings`).
+- Open `http://127.0.0.1:<port>/meetings` directly, `/meetings?meeting=<id>` for one meeting, or `/meetings?new=1` for the setup of a new one.
 
 ## Driving it with flujo-drive
 

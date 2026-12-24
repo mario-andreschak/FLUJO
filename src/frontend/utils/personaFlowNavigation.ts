@@ -1,7 +1,7 @@
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 
 export function personaReturnPath(personaId: string): string {
-  return `/personas/${encodeURIComponent(personaId)}?area=setup&section=behaviors`;
+  return `/personas/${encodeURIComponent(personaId)}?area=setup&section=abilities`;
 }
 
 /** Canonical workspace-aware Flow Builder link used by all Persona entry points. */

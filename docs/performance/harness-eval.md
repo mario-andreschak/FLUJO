@@ -6,7 +6,7 @@ commit before a change and on the commit after, then compare the two summaries.
 
 It starts a throwaway FLUJO with `scripts/flujo-drive.mjs` (never the instance on port
 4200), a stand-in MCP server that only lists the case set's tools, and imports the eval
-flows. Every case runs as a [Harness Lab comparison](../features/harness-lab.md#compare-models-or-flows):
+flows. Every case runs as a [comparison](../features/improve-agents.md#compare-models-or-flows):
 FLUJO's own tools (tool search, stored results, the task list) run for real, MCP and
 sub-agent tools answer from the case, and nothing has a real effect. Results go to a folder
 outside the checkout (default `../flujo-evals/1701/<date>-<commit>/`): every comparison's

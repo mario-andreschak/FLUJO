@@ -1,0 +1,18 @@
+[
+  { "do": "click", "role": "link", "name": "Open desk" },
+  { "do": "wait-for", "role": "tab", "name": "Tasks", "timeout": 120000 },
+  { "do": "click", "role": "tab", "name": "Tasks" },
+  { "do": "click", "role": "button", "name": "New task" },
+  { "do": "fill", "label": "What is to be done?", "value": "Read chapter one" },
+  { "do": "click", "role": "button", "name": "Add task", "within": { "role": "dialog", "name": "New task" } },
+  { "do": "click", "role": "button", "name": "Close", "within": { "role": "dialog", "name": "Read chapter one" } },
+  { "do": "click", "role": "button", "name": "More for Read chapter one" },
+  { "do": "click", "role": "menuitem", "name": "Delete" },
+  { "do": "click", "role": "button", "name": "More options" },
+  { "do": "click", "role": "menuitem", "name": "Recently deleted" },
+  { "do": "expect-text", "text": "Read chapter one", "within": { "role": "dialog", "name": "Recently deleted" } },
+  { "do": "shot", "out": "personas/task-recently-deleted.png" },
+  { "do": "click", "role": "button", "name": "Restore" },
+  { "do": "expect-text", "text": "Read chapter one", "within": { "role": "region", "name": "Tasks" } },
+  { "do": "aria", "out": "personas/task-brought-back.yml" }
+]

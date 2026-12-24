@@ -20,7 +20,6 @@ import {
   applySpotlightEnvDefaults,
   buildConfigFromOption,
   getInstallOptions,
-  isAutoInstallable,
   missingRequiredInputs,
   resolvedPlanFrom,
   sanitizeServerName,
@@ -265,7 +264,7 @@ async function previewGithubExecution(
     if (typeof body?.content === 'string') {
       const manifest = JSON.parse(Buffer.from(body.content.replace(/\s/g, ''), 'base64').toString('utf8'));
       const server = registryServerFrom(objectRecord(manifest) ?? {});
-      if (server && getInstallOptions(server).some(option => option.kind === 'package' && isAutoInstallable(option))) {
+      if (server && getInstallOptions(server).some(option => option.kind === 'package')) {
         return { commit, server };
       }
     }
@@ -440,7 +439,7 @@ function registryServerFrom(value: Record<string, unknown>): RegistryServer | nu
 
 function chooseServerJsonOption(server: RegistryServer, preferred?: DirectInstallInput['transport']): InstallOption {
   if (preferred === 'websocket') throw new Error('Official server.json does not define websocket install options.');
-  const options = getInstallOptions(server).filter(isAutoInstallable);
+  const options = getInstallOptions(server);
   const desired = preferred === 'streamable' || preferred === 'sse' ? preferred : preferred === 'stdio' ? 'stdio' : undefined;
   const selected = desired
     ? options.find((option) => option.kind === 'package'

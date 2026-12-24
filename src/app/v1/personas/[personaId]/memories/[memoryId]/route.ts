@@ -37,7 +37,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const { personaId, memoryId } = await params;
   if (!validIds(personaId, memoryId)) return NextResponse.json({ error: 'MemoryItem not found.' }, { status: 404 });
   try {
-    return NextResponse.json(await forgetMemory(personaId, memoryId));
+    return NextResponse.json(await forgetMemory(personaId, memoryId, { whileWorking: true }));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to forget Persona memory', error);
