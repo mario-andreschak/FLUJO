@@ -27,7 +27,8 @@ const CLOSED_CHECKS_WORKFLOW = 'end-closed-pull-request-checks.yml';
 const QUALIFICATION_IF = '${{ !cancelled() }}';
 const isQualificationJob = (file, id, job) => file === 'verify.yml' && PRODUCTION_QUALIFICATION_JOB_IDS.includes(id) && job?.if === QUALIFICATION_IF;
 const SMOKE_COMMAND = 'set -euo pipefail\nnpm run smoke:mcp-artifacts\n';
-const WINDOWS_MCP_CHECKS = Object.freeze(['node --test mcp-servers/browser/scripts/install-browser.test.mjs', 'npm run test:mcp-process-boundary']);
+const WINDOWS_MCP_CHECKS = Object.freeze(['node --test mcp-servers/browser/scripts/install-browser.test.mjs', 'npm run test:mcp-process-boundary',
+  'node scripts/security/windows-private-authority-source-control.cjs']);
 const SUPPORTED_NODES = Object.freeze([...new Set(Object.values(CI_NODE_PROFILES))].slice(1));
 /** Main's build job checks both supported Nodes at the same time; the broad run has a job for each. */
 const SMOKE_EACH_NODE = `npm run smoke:mcp-artifacts:each-node -- ${SUPPORTED_NODES.join(' ')}`;

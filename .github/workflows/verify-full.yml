@@ -182,6 +182,10 @@ jobs:
         run: node --test mcp-servers/browser/scripts/install-browser.test.mjs
       - name: Exercise the MCP process boundaries on Node ${{ matrix.node }}
         run: npm run test:mcp-process-boundary
+      # A protected FLUJO reads its owner and approval files only while Windows lets nobody else at them. This changes the
+      # real permissions of its own file and folder between two checks; every check has to notice (nothing to do on Ubuntu).
+      - name: Check the private file permissions of Windows on Node ${{ matrix.node }}
+        run: node scripts/security/windows-private-authority-source-control.cjs
       - name: Retain exact runtime measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

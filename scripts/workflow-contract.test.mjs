@@ -97,6 +97,7 @@ for (const [label, change] of [
   ['unverified packed smoke runtime', files => { const job = files['verify.yml'].jobs['mcp-artifact-smoke']; job.steps = job.steps.filter(step => step.run !== 'node scripts/verify-ci-node.mjs ${{ matrix.node }} --record'); }],
   ['packed smoke on one Node line only', files => { files['verify.yml'].jobs['mcp-artifact-smoke'].strategy.matrix.node = ['24.22.1']; }],
   ['packed smoke on an unpinned Node', files => { files['verify.yml'].jobs['mcp-artifact-smoke'].strategy.matrix.node = ['22', '24.22.1']; }],
+  ['Windows file permissions nobody checks', files => { const job = files['verify.yml'].jobs['mcp-artifact-smoke']; job.steps = job.steps.filter(step => !step.run?.includes('windows-private-authority-source-control')); }, /No other check runs it on Windows/],
   ['packed smoke runtime evidence lost on failure', files => { delete files['verify.yml'].jobs['mcp-artifact-smoke'].steps.find(step => step.with?.path === 'ci-node-runtime/').if; }],
   ['shallow production comparison checkout', files => { files['verify.yml'].jobs['production-build'].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'] = 2; }],
   ['shallow historical fixture checkout', files => { files['verify.yml'].jobs['workflow-contract'].steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'] = 1; }],
