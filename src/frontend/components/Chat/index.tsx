@@ -4554,6 +4554,15 @@ const Chat: React.FC = () => {
     if (!conversationId) return;
     setError(null);
     setErrorInfo(null);
+    // A chat whose run ended while it waited goes on in a new one: this page follows it from before the answer.
+    const newRun = eventSourceRef.current ? undefined : runRequestsRef.current.begin(conversationId);
+    if (newRun) {
+      setIsLoading(true);
+      setLoadingConversationId(conversationId);
+      markConvRunning(conversationId, true);
+      patchConversationStatus(conversationId, 'running');
+      await openEventStream(conversationId);
+    }
     try {
       const response = await fetch(withWorkspaceUrl(`/v1/chat/conversations/${encodeURIComponent(conversationId)}/respond`), {
         method: 'POST',
@@ -4564,6 +4573,8 @@ const Chat: React.FC = () => {
         const failure = await response.json().catch(() => ({})) as { error?: string };
         throw new Error(failure.error ?? 'Unable to respond to this request.');
       }
+      const data = await response.json() as ChatApiResponse;
+      if (newRun && data.status !== 'running') handleApiResponse(data, newRun);
       if (currentConversationIdRef.current === conversationId) {
         setError(null);
         setErrorInfo(null);
@@ -4572,6 +4583,11 @@ const Chat: React.FC = () => {
       }
     } catch (err) {
       log.warn('Failed to respond to pending input', { conversationId, action: body.action, err });
+      if (newRun) {
+        markConvRunning(conversationId, false);
+        releaseLiveView(conversationId);
+        void fetchDetailedConversation(conversationId);
+      }
       if (currentConversationIdRef.current === conversationId) {
         setErrorInfo(null);
         // A fast repeated failure can batch with the clear above. Remount its
