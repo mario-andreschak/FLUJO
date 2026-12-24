@@ -1,0 +1,35 @@
+.page {
+  display: flex;
+  height: calc(100dvh - var(--app-bar-height) - var(--active-subnav-height, 0px) - var(--keyboard-height, 0px));
+  flex-direction: column;
+}
+
+.page[data-new] {
+  justify-content: center;
+  overflow-y: auto;
+}
+
+.talk {
+  min-height: 0;
+  flex: 1;
+}
+
+.question {
+  margin: 0 0 28px;
+  padding: 0 24px;
+  color: var(--text);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 32px;
+  text-align: center;
+}
+
+@media (max-width: 599.95px) {
+  .page[data-new] {
+    justify-content: flex-end;
+  }
+
+  .question {
+    margin: auto 0;
+  }
+}

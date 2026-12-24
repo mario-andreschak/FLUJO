@@ -36,7 +36,7 @@ export interface DeviceStorage {
 }
 
 export function isEmptyDraft(draft: ChatDraft): boolean {
-  return !draft.text && !draft.files.length && !draft.setup;
+  return !draft.text && !draft.files.length && !draft.skills?.length && !draft.setup;
 }
 
 const stores = {

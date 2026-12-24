@@ -79,7 +79,10 @@ export interface ChatDraft {
   text: string;
   mentions?: Mentions;
   files: readonly DraftFile[];
-  setup?: ChatSetup;
+  /** Skills the AI gets with this message. */
+  skills?: readonly string[];
+  /** What is chosen so far. A chat needs somebody who answers. */
+  setup?: Partial<ChatSetup>;
   updatedAt: number;
 }
 

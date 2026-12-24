@@ -7,7 +7,7 @@ import { isEmptyDraft, type DeviceStorage } from './deviceStorage';
 import type { ChatDraft, DraftFile } from './state';
 import type { Uploads } from './uploads';
 
-export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'mentions' | 'files' | 'setup'>>;
+export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'mentions' | 'files' | 'skills' | 'setup'>>;
 
 /** Two texts that are both wanted: nothing the person wrote is overwritten. */
 export function joinTexts(...texts: string[]): string {
@@ -106,6 +106,7 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
             text: joinTexts(draft.text, typed.text),
             mentions: { ...draft.mentions, ...typed.mentions },
             files: [...draft.files, ...typed.files],
+            skills: typed.skills ?? draft.skills,
             setup: typed.setup ?? draft.setup,
           });
         } else keep(draft);

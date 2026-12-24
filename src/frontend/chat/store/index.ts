@@ -17,7 +17,7 @@ import { createUploads } from './uploads';
 
 export * from './state';
 export type { DraftChange } from './drafts';
-export { withNames, wordsForAddress } from './mentions';
+export { withNames, withWords, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
 
 /**
@@ -206,6 +206,7 @@ export function createChatStore(
 
     startChat: sending.start,
     send: sending.send,
+    isWithServer: sending.isWithServer,
     tryAgain: sending.tryAgain,
     editMessage: sending.edit,
     changeMessage: sending.change,

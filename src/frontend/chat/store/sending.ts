@@ -15,8 +15,8 @@ import { FileNotUploaded, type Uploads } from './uploads';
 
 /** The text and the files as they stand in the box: with names, and also with files that are still on their way. */
 export type MessageToSend =
-  & Omit<SendMessage, 'clientId' | 'setup' | 'files'>
-  & Partial<Pick<ChatDraft, 'mentions' | 'files'>>;
+  & Pick<SendMessage, 'text' | 'when' | 'appContexts'>
+  & Partial<Pick<ChatDraft, 'mentions' | 'files' | 'skills'>>;
 export type FirstMessage = Omit<MessageToSend, 'when'> & { setup: ChatSetup };
 
 interface Options {
@@ -184,9 +184,15 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
   const firstMessage = (chatId: string) => [...onTheirWay.values()]
     .find(({ message }) => message.chat === chatId && message.setup !== undefined)?.message;
 
-  const send = (box: string, chat: string, { text, mentions, ...given }: MessageToSend & { setup?: ChatSetup }) => {
+  const send = (box: string, chat: string, given: MessageToSend & { setup?: ChatSetup }) => {
+    const { text, mentions, skills, ...rest } = given;
     const message: UnsentMessage = {
-      ...given, text: withWords(text, mentions), clientId: uuid(), chat, createdAt: drafts.empty(box),
+      ...rest,
+      ...(skills?.length ? { skills: [...skills] } : {}),
+      text: withWords(text, mentions),
+      clientId: uuid(),
+      chat,
+      createdAt: drafts.empty(box),
     };
     const sending = show(message, false);
     core.publish();
@@ -242,6 +248,11 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     send(chatId: string, message: MessageToSend) {
       send(chatId, chatId, { ...message, setup: firstMessage(chatId)?.setup });
     },
+    /** Waits for the messages on their way. False when the message that makes the chat was refused. */
+    async isWithServer(chatId: string): Promise<boolean> {
+      await lanes.idle([workLane(chatId)]);
+      return firstMessage(chatId) === undefined;
+    },
     /** Messages from before a reload. */
     goOn(unsent: readonly UnsentMessage[]) {
       for (const message of [...unsent].sort((left, right) => left.createdAt - right.createdAt)) {
@@ -295,6 +306,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
         text: joinTexts(text, draft?.text ?? ''),
         mentions: { ...mentions, ...draft?.mentions },
         files: [...files, ...draft?.files ?? []],
+        skills: own?.skills ?? draft?.skills,
         setup: draft?.setup ?? setup,
       });
       return box;
