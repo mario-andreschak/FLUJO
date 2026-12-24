@@ -284,12 +284,19 @@ export function powerText(machine: Pick<FleetMachineView, 'managed'>, t: T): str
   return managed.power === 'always-on' ? t('fleet.power.alwaysOn') : t('fleet.power.sleepsAfter', { minutes: managed.idleMinutes });
 }
 
+export const answersSlowly = (machine: Pick<FleetMachineView, 'state' | 'slowDescriptionAt'>): boolean =>
+  machine.state === 'online' && Boolean(machine.slowDescriptionAt);
+
+export function machineStateName(machine: Pick<FleetMachineView, 'state' | 'slowDescriptionAt'>, t: T): string {
+  return t(answersSlowly(machine) ? 'fleet.state.slow' : STATE_KEYS[machine.state]);
+}
+
 /** A one-line summary of the machine's state for lists and the map. */
 export function machineSubtitle(machine: FleetMachineView, t: T, locale = 'en'): string {
   if (machine.isThis) return t('fleet.map.thisFlujo');
   if (machine.state === 'failed' && machine.problem) return problemWords(machine.problem, t, locale).title;
   if (isBuilding(machine)) return t('fleet.map.buildingStep', { step: t(STEP_LABELS[machine.creation.step]) });
-  return t(STATE_KEYS[machine.state]);
+  return machineStateName(machine, t);
 }
 
 /**

@@ -96,20 +96,23 @@ export function TrashUndoToast({
   );
 }
 
-/** What was deleted of one kind of thing: bring it back, or delete it for good. */
-export function RecentlyDeletedDialog({ kind, ownerId, open, onClose, onRestored }: {
+interface DeletedOfOneKind {
   kind: string;
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
+  onRestored: () => void | Promise<void>;
+}
+
+/** What was deleted of one kind of thing: bring it back, or delete it for good. */
+export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: DeletedOfOneKind & {
   open: boolean;
   onClose: () => void;
-  onRestored: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={`trash-${kind}`}>
       <DialogTitle id={`trash-${kind}`}>{t('trash.recentlyDeleted')}</DialogTitle>
-      <DialogContent><DeletedItems kind={kind} ownerId={ownerId} onRestored={onRestored} /></DialogContent>
+      <DialogContent><DeletedItems kind={kind} {...deleted} /></DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('common.close')}</Button>
       </DialogActions>
@@ -117,7 +120,7 @@ export function RecentlyDeletedDialog({ kind, ownerId, open, onClose, onRestored
   );
 }
 
-function DeletedItems({ kind, ownerId, onRestored }: { kind: string; ownerId?: string; onRestored: () => void | Promise<void> }) {
+function DeletedItems({ kind, ownerId, onRestored }: DeletedOfOneKind) {
   const { t, formatDate } = useI18n();
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -195,16 +198,7 @@ function DeletedItems({ kind, ownerId, onRestored }: { kind: string; ownerId?: s
 }
 
 /** "Recently deleted" behind a button of its own, for pages without a menu. */
-export function RecentlyDeletedMenu({
-  kind,
-  ownerId,
-  onRestored,
-}: {
-  kind: string;
-  /** Only what belonged to this one thing, like the tasks of one agent. */
-  ownerId?: string;
-  onRestored: () => void | Promise<void>;
-}) {
+export function RecentlyDeletedMenu(deleted: DeletedOfOneKind) {
   const { t } = useI18n();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
@@ -222,7 +216,7 @@ export function RecentlyDeletedMenu({
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         <MenuItem onClick={() => { setAnchor(null); setOpen(true); }}>{t('trash.recentlyDeleted')}</MenuItem>
       </Menu>
-      <RecentlyDeletedDialog kind={kind} ownerId={ownerId} open={open} onClose={() => setOpen(false)} onRestored={onRestored} />
+      <RecentlyDeletedDialog {...deleted} open={open} onClose={() => setOpen(false)} />
     </>
   );
 }

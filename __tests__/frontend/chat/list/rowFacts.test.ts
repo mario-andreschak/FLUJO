@@ -1,0 +1,87 @@
+import { hasTwoLines, secondLineOf, signOf, startOfDay, timeOf } from '@/frontend/chat/list/rowFacts';
+import { groupNameOf } from '@/frontend/chat/list/groupName';
+import { formatDate, formatNumber, translate, translatePlural } from '@/frontend/i18n';
+import type { ConversationListItem } from '@/shared/types/chatPage';
+
+const today = new Date(2026, 11, 23).getTime();
+const now = today + 15 * 60 * 60 * 1000;
+const chat = (more: Partial<ConversationListItem> = {}): ConversationListItem => ({
+  id: 'a', title: 'A', flowId: null, status: 'completed', createdAt: now, updatedAt: now, ...more,
+});
+const i18n = (locale: 'en' | 'de') => ({
+  t: (key: never, values: never) => translate(locale, key, values),
+  tp: (key: never, count: number) => translatePlural(locale, key, count),
+  formatDate: (date: number, options: Intl.DateTimeFormatOptions) => formatDate(locale, date, options),
+  formatNumber: (value: number) => formatNumber(locale, value),
+}) as unknown as Parameters<typeof timeOf>[2];
+const nothing = { folder: false, archived: false };
+const say = (more: Partial<ConversationListItem>, worth = nothing, locale: 'en' | 'de' = 'en') =>
+  secondLineOf(chat(more), worth, today, i18n(locale));
+
+describe('what a row says', () => {
+  it('is only its name when there is nothing else to say', () => {
+    expect(hasTwoLines(chat({ folder: { name: 'work', path: '/work' } }), nothing)).toBe(false);
+    expect(hasTwoLines(chat({ status: 'running' }), nothing)).toBe(false);
+    expect(say({ status: 'running' })).toBe('');
+  });
+
+  it.each([
+    [{ waitingFor: 'question', waitingText: 'Which one?' }, 'Asks: Which one?', 'question'],
+    [{ waitingFor: 'approval', waitingText: 'run_command' }, 'Wants to use run command', 'approval'],
+    [{ waitingFor: 'question' }, 'Asks you something', 'question'],
+    [{ status: 'error', waitingText: 'No connection.' }, 'Could not finish: No connection.', 'failed'],
+    [{ status: 'error' }, 'Could not finish', 'failed'],
+    [{ status: 'running', activity: 'Half done' }, 'Half done', 'working'],
+    [{ status: 'running', activity: { key: 'chat.step.read', values: { target: 'page.tsx' } } }, 'Read page.tsx', 'working'],
+  ] as Array<[Partial<ConversationListItem>, string, string]>)('%j', (more, line, sign) => {
+    expect(hasTwoLines(chat(more), nothing)).toBe(true);
+    expect(say(more)).toBe(line);
+    expect(signOf(chat(more))).toBe(sign);
+  });
+
+  it('is said in the language of the person, also for a chat that works', () => {
+    const activity = { key: 'chat.step.read', values: { target: 'page.tsx' } } as const;
+    expect(say({ status: 'running', activity }, nothing, 'de')).toContain('page.tsx');
+    expect(say({ status: 'running', activity }, nothing, 'de')).not.toBe('Read page.tsx');
+  });
+
+  it('has the folder and the archive only where they tell chats apart', () => {
+    const more = { archivedAt: 5, folder: { name: 'work', path: '/work' }, status: 'error' } as const;
+    expect(say(more, { folder: true, archived: true })).toBe('Could not finish · Archived · work');
+    expect(say(more, nothing)).toBe('Could not finish');
+  });
+
+  it('has a sign for a new answer, and otherwise the time in a short form', () => {
+    expect(signOf(chat({ finishedAt: 9, seenAt: 5 }))).toBe('unread');
+    expect(signOf(chat({ finishedAt: 5, seenAt: 9 }))).toBeUndefined();
+    const at = (year: number, month: number, day: number) =>
+      timeOf(chat({ lastUserMessageAt: new Date(year, month, day, 9, 5).getTime() }), today, i18n('en'));
+    expect(at(2026, 11, 22)).toMatch(/^0?9:05/);
+    expect(at(2026, 11, 18)).toBe('Fri');
+    expect(at(2026, 10, 3)).toBe('Nov 3');
+  });
+});
+
+describe('the beginning of a day', () => {
+  it('is right over the end of a month, and in a year of two digits', () => {
+    expect(startOfDay(new Date(2026, 2, 1, 9).getTime(), 1)).toBe(new Date(2026, 1, 28).getTime());
+    const longAgo = new Date('0020-12-20T09:00');
+    expect(new Date(startOfDay(longAgo.getTime())).getFullYear()).toBe(20);
+  });
+});
+
+describe('the name of a group', () => {
+  it('says the year only of another year', () => {
+    const month = (year: number) => groupNameOf(
+      { key: 'm', kind: 'month', month: new Date(year, 10, 5).getTime() }, today, i18n('en'),
+    );
+    expect(month(2026)).toBe('November');
+    expect(month(2025)).toBe('November 2025');
+  });
+
+  it('is the name of the folder, or that there is none', () => {
+    expect(groupNameOf({ key: 'f', kind: 'folder', name: 'work' }, today, i18n('en'))).toBe('work');
+    expect(groupNameOf({ key: 'f', kind: 'folder' }, today, i18n('en'))).toBe('Without a folder');
+    expect(groupNameOf({ key: 's', kind: 'source', name: 'schedule' }, today, i18n('en'))).toBe('Automations');
+  });
+});

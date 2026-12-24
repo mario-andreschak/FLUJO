@@ -135,8 +135,8 @@ it('takes back an announced call whose arguments Claude Code refused, so only th
 
   expect(relay.withdraw.mock.calls).toEqual([['toolu_refused']]);
   expect(relay.call).toHaveBeenCalledTimes(1);
-  expect(result.transcript?.flatMap(message => message.role === 'tool' ? [[message.tool_call_id, message.content]] : []))
-    .toEqual([['toolu_refused', 'Input validation error'], ['toolu_retried', 'sunny']]);
+  expect(result.transcript?.flatMap(message => message.role === 'tool' ? [[message.tool_call_id, message.content, message.toolFailed]] : []))
+    .toEqual([['toolu_refused', 'Input validation error', true], ['toolu_retried', 'sunny', undefined]]);
 });
 
 it('replays earlier caller calls and their results when a run starts from the history', () => {

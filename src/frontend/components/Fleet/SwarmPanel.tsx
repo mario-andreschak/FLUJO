@@ -142,7 +142,7 @@ export default function SwarmPanel({
         </Stack>
       </Box>
 
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 2.25, py: 1.75 }}>
+      <Box sx={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'auto', px: 2.25, py: 1.75 }}>
         <Stack spacing={2}>
           {problem && <FleetProblemAlert problem={problem} />}
           {problem && chat && here && !factory && (

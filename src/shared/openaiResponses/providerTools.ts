@@ -1,3 +1,4 @@
+import { TOOL_ERROR_MARK } from '@/shared/toolResultLabels';
 import { isRecord } from '@/shared/utils/records';
 import type { ProviderToolCallOutputItem, ResponseItemStatus } from './wire';
 
@@ -246,7 +247,7 @@ export function providerCallOutput(item: JsonObject): { callId: unknown; output:
     case 'local_shell_call_output':
       return { callId: item.call_id ?? item.id, output: item.output };
     case 'apply_patch_call_output':
-      return { callId: item.call_id, output: `${item.status === 'failed' ? '[tool error] ' : ''}${item.output ?? item.status ?? ''}` };
+      return { callId: item.call_id, output: `${item.status === 'failed' ? TOOL_ERROR_MARK : ''}${item.output ?? item.status ?? ''}` };
     case 'computer_call_output':
       return {
         callId: item.call_id,

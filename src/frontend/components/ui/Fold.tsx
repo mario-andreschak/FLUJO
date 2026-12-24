@@ -10,21 +10,22 @@ export type FoldProps = {
   children: React.ReactNode;
 } & (
   | { defaultOpen?: boolean; open?: never; onToggle?: never }
-  /** For what else opens it, such as an address. */
+  /** For a page that remembers it, or opens it itself. */
   | { defaultOpen?: never; open: boolean; onToggle: (open: boolean) => void }
 );
 
 /** One line that opens in place, for what most people do not need. Its content is made when it opens. */
-export default function Fold({ title, children, defaultOpen = false, open: openFromOutside, onToggle }: FoldProps) {
+export default function Fold({ title, children, defaultOpen = false, open: openFromPage, onToggle }: FoldProps) {
   const id = useId();
   const [ownOpen, setOwnOpen] = useState(defaultOpen);
-  const open = openFromOutside ?? ownOpen;
+  const open = openFromPage ?? ownOpen;
+  const toggle = onToggle ?? setOwnOpen;
   return (
     <Box sx={{ minWidth: 0 }}>
       <QuietButton
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        onClick={() => (onToggle ?? setOwnOpen)(!open)}
+        onClick={() => toggle(!open)}
         startIcon={<ChevronRightRounded sx={{ transform: open ? 'rotate(90deg)' : undefined }} />}
         sx={{ ml: -1, px: 1, textAlign: 'left', justifyContent: 'flex-start' }}
       >
