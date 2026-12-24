@@ -14,6 +14,7 @@ import { modelService } from '@/backend/services/model';
 import { answeringModel } from '@/backend/services/model/catalogAdmission';
 import { mcpService } from '@/backend/services/mcp';
 import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { executionEventBus } from '../engine/ExecutionEventBus';
@@ -169,7 +170,7 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
     return { flowId: copy.id, flowDefinition: copy, model: resolveHelperModel(firstModel, models), label };
   }
 
-  const parentFlow = parent.flowSnapshot ?? await flowService.getFlow(parent.flowId).catch(() => null) ?? undefined;
+  const parentFlow = await agentOfChat(parent).catch(() => null) ?? undefined;
   const step = findParentStep(parentFlow, [request.parentNodeId, parent.currentNodeId]);
   const modelRef = request.model?.trim() || step?.model;
   if (!modelRef) return { error: 'This step has no AI a helper could use. Name one with "model".' };

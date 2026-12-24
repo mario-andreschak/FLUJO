@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Flow } from '@/shared/types/flow';
 import { CONVERSATION_SUMMARY_VERSION } from '@/shared/types/conversationSummary';
 import { CONVERSATION_FILE_FOLDERS } from '@/backend/execution/flow/conversationFiles';
+import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
 import { isTurnFile, TURN_FILES } from '@/backend/execution/flow/modelTurnFrames';
 import { parseModelTurnOutcomeRecord } from '@/shared/types/modelTurn';
 import {
@@ -216,7 +217,7 @@ export async function inspectPersonaRecoveryFiles(files: readonly PersonaRecover
     const attribution = value.personaAttribution ? PersonaAttributionSchema.parse(value.personaAttribution) : undefined;
     const owner = attribution?.personaId ?? value.personaTargetId;
     const attributedActivity = attribution?.activityId ? activities.get(`${owner}\0${attribution.activityId}`) : undefined;
-    if (owner !== undefined || value.personaArchived === true) attributedConversations.add(conversationId);
+    if (isPersonaConversationSnapshot(value)) attributedConversations.add(conversationId);
     for (const parent of [value.parentConversationId, value.rootConversationId]) {
       if (parent === undefined || parent === null) continue;
       const parentId = id(parent);
@@ -228,7 +229,7 @@ export async function inspectPersonaRecoveryFiles(files: readonly PersonaRecover
     if (value.flowSnapshot) {
       const flow = checkFlow(value.flowSnapshot, false);
       if (flow.id !== value.flowId) throw new PersonaRecoveryError('Recovery conversation Flow snapshot identity mismatch.');
-    } else if (!flows.has(value.flowId as string)) throw new PersonaRecoveryError('Recovery conversation is missing its Flow definition.');
+    }
     if (attribution?.activityId) {
       const activity = attributedActivity;
       if (!activity && personas.has(owner as string)) throw new PersonaRecoveryError('Recovery conversation is missing its attributed Activity.');

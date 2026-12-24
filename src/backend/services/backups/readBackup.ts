@@ -6,6 +6,7 @@ import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { restoreConversation } from '@/backend/execution/flow/copyConversation';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
+import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { anonymizePersonaConversationState } from '@/backend/services/enduringAgents/personaDeletion';
 import { flowService } from '@/backend/services/flow';
@@ -27,7 +28,7 @@ import { assertSafeCollectionId, loadItem, saveItem } from '@/utils/storage/back
 import { fileErrorCode } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readChatFile } from './chatFile';
-import { APPS_FOLDER, BACKUP_INFO, BACKUP_VERSION, BackupFileError, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isAgentMemoryChat, isDiskFull, isRecord } from './layout';
+import { APPS_FOLDER, BACKUP_INFO, BACKUP_VERSION, BackupFileError, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isDiskFull, isRecord } from './layout';
 import { LeftOutList } from './leftOut';
 
 const log = createLogger('backend/services/backups');
@@ -57,7 +58,7 @@ export interface RestoreRun {
 }
 
 const belongsToAgentMemory = async (id: string) =>
-  isAgentMemoryChat(await loadConversationFileMetadata<Record<string, unknown>>(id));
+  isPersonaConversationSnapshot(await loadConversationFileMetadata<Record<string, unknown>>(id));
 
 function isSafeId(id: string): boolean {
   try { assertSafeCollectionId(id); return true; } catch { return false; }
@@ -67,10 +68,13 @@ function historyEntryId(entry: unknown): string | undefined {
   return isRecord(entry) ? [entry.conversationId, entry.id].find((id): id is string => typeof id === 'string') : undefined;
 }
 
-/** Chats with an agent with memory come back to read: what a file says about that agent has no authority here. */
+/**
+ * What a file says about an agent with memory has no authority here: a chat it answers comes back to read, and one
+ * where somebody else answers by now without it.
+ */
 function onlyToRead<T>(chat: T): T {
-  if (!isAgentMemoryChat(chat)) return chat;
   const state = chat as T & SharedState;
+  if (!isPersonaConversationSnapshot(chat) && !state.nextSetup?.fields?.personaTargetId) return chat;
   anonymizePersonaConversationState(state);
   if (!['completed', 'error', 'capped'].includes(String(state.status))) state.status = 'error';
   return state;
@@ -79,12 +83,12 @@ function onlyToRead<T>(chat: T): T {
 /** A chat of an agent with memory stays as it is; another restored chat with the same id is added beside it. */
 async function historyBesideAgentMemory(restored: unknown, newId: RestoreRun['newId']): Promise<unknown> {
   const existing = await loadItem<unknown>(StorageKey.CHAT_HISTORY, null);
-  const kept = (Array.isArray(existing) ? existing : [existing]).filter(isAgentMemoryChat);
+  const kept = (Array.isArray(existing) ? existing : [existing]).filter(isPersonaConversationSnapshot);
   const keptIds = new Set(kept.map(historyEntryId));
   const entries = (await Promise.all((Array.isArray(restored) ? restored : [restored]).map(async entry => {
     const id = historyEntryId(entry);
     if (!id || !(keptIds.has(id) || isSafeId(id) && await belongsToAgentMemory(id))) return [onlyToRead(entry)];
-    if (isAgentMemoryChat(entry)) return [];
+    if (isPersonaConversationSnapshot(entry)) return [];
     return [{ ...entry, [entry.conversationId === id ? 'conversationId' : 'id']: newId(id) }];
   }))).flat();
   return Array.isArray(restored) || kept.length ? [...kept, ...entries] : entries[0];
@@ -223,7 +227,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       const renamed = (line: string) => target === id ? line : line.replaceAll(`${RUN_RESOURCE_SCHEME}${id}/`, `${RUN_RESOURCE_SCHEME}${target}/`);
       const chat = await readChatFile(zipMemberChunks(input, member), renamed);
       if (!isRecord(chat) || chat.conversationId !== id) throw new Error('The chat names another id.');
-      if (isBeside && isAgentMemoryChat(chat)) {
+      if (isBeside && isPersonaConversationSnapshot(chat)) {
         results.chatHistory.restored++;
         progress(files.reduce((sum, { size }) => sum + size, others?.size ?? 0));
         return;

@@ -1,4 +1,4 @@
-import { flowService } from '@/backend/services/flow';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { createLogger } from '@/utils/logger';
@@ -216,7 +216,7 @@ export class PromptRenderer {
         const excludedSections = options?.excludeSystemPromptSections !== undefined
           ? normalizeExcludedSystemPromptSections(options.excludeSystemPromptSections)
           : nodeExcludedSections;
-        const flow = options?.flowSnapshot ?? await flowService.getFlow(flowId);
+        const flow = await agentOfChat({ flowId, flowSnapshot: options?.flowSnapshot });
         completePrompt += buildFlujoSystemPrompt(
           context ?? {
             ...estimateFlujoSystemPromptContext(flow, nodeId),
@@ -265,7 +265,7 @@ export class PromptRenderer {
     log.debug(`Finding start node prompt for flow ${flowId}`);
 
     // Get the flow
-    const flow = flowSnapshot ?? await flowService.getFlow(flowId);
+    const flow = await agentOfChat({ flowId, flowSnapshot });
     if (!flow) {
       log.warn(`Flow not found: ${flowId}`);
       return '';
@@ -316,7 +316,7 @@ export class PromptRenderer {
     log.debug(`Finding model prompt for node ${nodeId} in flow ${flowId}`);
 
     // Get the flow
-    const flow = flowSnapshot ?? await flowService.getFlow(flowId);
+    const flow = await agentOfChat({ flowId, flowSnapshot });
     if (!flow) {
       log.warn(`Flow not found: ${flowId}`);
       return { prompt: '', modelId: null, reasoningSchema: null, functionCallingSchema: null };
@@ -387,7 +387,7 @@ export class PromptRenderer {
     };
 
     // Get the flow
-    const flow = flowSnapshot ?? await flowService.getFlow(flowId);
+    const flow = await agentOfChat({ flowId, flowSnapshot });
     if (!flow) {
       log.warn(`Flow not found: ${flowId}`);
       return nothing;

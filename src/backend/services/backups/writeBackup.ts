@@ -11,12 +11,13 @@ import { WORKSPACE_LAYOUT_VERSION } from '@/backend/services/workspace/layoutVer
 import type { BackupContentResult, LeftOut } from '@/shared/types/backup';
 import { StorageKey } from '@/shared/types/storage';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
 import { createLogger } from '@/utils/logger';
 import { loadItemForBackup } from '@/utils/storage/backend';
 import { isNotThere } from '@/utils/transientFileRetry';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { chatFileLines } from './chatFile';
-import { BACKUP_INFO, BACKUP_VERSION, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isAgentMemoryChat, isDiskFull } from './layout';
+import { BACKUP_INFO, BACKUP_VERSION, CHATS, CHAT_FILES, SHOWN_MESSAGES, STORAGE_KEYS, isDiskFull } from './layout';
 import { LeftOutList } from './leftOut';
 
 const log = createLogger('backend/services/backups');
@@ -63,7 +64,7 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
     let data = key === StorageKey.FLOWS ? await flowService.loadFlowsForBackup() : await loadItemForBackup<unknown>(key, null);
     if (key === StorageKey.CHAT_HISTORY) {
       const entries = Array.isArray(data) ? data : [data];
-      const ordinary = entries.filter(entry => !isAgentMemoryChat(entry));
+      const ordinary = entries.filter(entry => !isPersonaConversationSnapshot(entry));
       leftOut.addAgentMemoryChats(entries.length - ordinary.length);
       data = Array.isArray(data) ? ordinary : ordinary[0] ?? null;
     }
@@ -82,7 +83,7 @@ export async function writeBackup({ zip, selections, leftOut: before = [], signa
     if (zip.has(`${CHAT_FILES}${id}/index.json`) || zip.has(chatFile) && (await runResourceFiles(id)).length === 0) written.add('chatHistory');
     else {
       const saved = await readSavedConversation<SharedState>(id);
-      if (isAgentMemoryChat(saved)) leftOut.addAgentMemoryChats(1);
+      if (isPersonaConversationSnapshot(saved)) leftOut.addAgentMemoryChats(1);
       else if (saved) {
         if (saved.conversationId !== id) throw new Error('The chat names another id.');
         const { item, complete } = await wholeConversation(id, saved);

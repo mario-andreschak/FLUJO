@@ -362,6 +362,19 @@ describe('Persona recovery capture and complete manifest preflight', () => {
     expect(opened.filter(([name, isHeld]) => isHeld || name.startsWith('conversation_unrelated'))).toEqual([]);
   }));
 
+  it('takes the chats a Persona answered before somebody else did, also when that agent is gone, and the ones it has not answered yet', async () => fresh(async () => {
+    const { persona } = await fixture();
+    const chats = {
+      conversation_passed_on: { flowId: 'deleted-agent', memoryAgents: [persona.id, null] },
+      conversation_new: { flowId: '', personaTargetId: persona.id },
+    };
+    for (const [conversationId, chat] of Object.entries(chats)) {
+      await saveCollectionItem('conversations', conversationId, { conversationId, ...chat, status: 'completed', messages: [] });
+    }
+    const recovered = await validatePersonaRecoveryArchive(await decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes));
+    expect([...recovered.conversations.keys()].sort()).toEqual(['conversation_new', 'conversation_passed_on', 'conversation_recovery']);
+  }));
+
   it('is possible after a chat of a Persona was deleted', async () => fresh(async () => {
     const { persona } = await fixture();
     await enqueuePersonaMailboxItem({ personaId: persona.id, idempotencyKey: 'chat', kind: 'assignment', source: { kind: 'assignment', sourceId: 'chat' } });

@@ -19,6 +19,23 @@ export interface ConversationModelOverrides {
   maxTokens?: number;
 }
 
+/** What the step of an agent sets for its AI, with what the chat sets instead of it. */
+export function withOverridesOfStep(
+  step: ConversationModelOverrides | undefined,
+  chat: ConversationModelOverrides | undefined,
+): ConversationModelOverrides | undefined {
+  const { reasoningEffort, thinkingLevel, serviceTier, temperature } = step ?? {};
+  const effort = typeof reasoningEffort === 'string' ? reasoningEffort.trim() : '';
+  const all: ConversationModelOverrides = {
+    ...(effort ? { reasoningEffort: effort as ModelReasoningEffort } : {}),
+    ...(thinkingLevel ? { thinkingLevel } : {}),
+    ...(serviceTier ? { serviceTier } : {}),
+    ...(typeof temperature === 'number' ? { temperature } : {}),
+    ...chat,
+  };
+  return Object.keys(all).length > 0 ? all : chat;
+}
+
 const VALID_EFFORTS = new Set<string>([
   'off',
   'none',

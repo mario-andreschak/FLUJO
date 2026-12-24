@@ -143,10 +143,17 @@ export async function readChatBinding(conversationId: string): Promise<{
   if (!isValidConversationId(conversationId)) return { stored: undefined, binding: undefined };
   const metadata = await readWorkspaceMetadata();
   const stored = await readChatProjectRecord(conversationId, metadata);
-  if (!stored || stored === 'unreadable') return { stored, binding: undefined };
-  const project = rootsOf(metadata).find(root => sameFilesystemPath(root, stored.project));
-  if (!project) return { stored, binding: undefined };
-  return { stored, binding: { project, path: await isDirectory(stored.path) ? stored.path : project } };
+  if (!stored || typeof stored === 'string') return { stored, binding: undefined };
+  return { stored, binding: await usableBinding(stored, metadata) };
+}
+
+/** What a stored choice comes to today: nothing when its project is gone, the project when only its worktree is. */
+export async function usableBinding(
+  stored: ChatProjectBinding,
+  metadata?: WorkspaceMetadata,
+): Promise<ChatProjectBinding | undefined> {
+  const project = rootsOf(metadata ?? await readWorkspaceMetadata()).find(root => sameFilesystemPath(root, stored.project));
+  return project ? { project, path: await isDirectory(stored.path) ? stored.path : project } : undefined;
 }
 
 /**

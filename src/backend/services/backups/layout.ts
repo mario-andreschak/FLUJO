@@ -29,15 +29,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** A chat of an agent with memory. It belongs to that agent's own backup. */
-export function isAgentMemoryChat(value: unknown): boolean {
-  return isRecord(value) && (
-    ['personaAttribution', 'personaTargetId', 'personaInstructionContext'].some(field => Object.hasOwn(value, field))
-    || value.personaArchived === true
-    || value.personaOwned === true
-  );
-}
-
 export const isDiskFull = (error: unknown): boolean =>
   ['ENOSPC', 'EDQUOT'].includes((error as NodeJS.ErrnoException | undefined)?.code ?? '');
 
