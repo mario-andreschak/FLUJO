@@ -19,6 +19,7 @@ import { canonicalJson, verifyBehaviorDependencies } from './behaviorRevisions';
 import { validatePersonaRecoveryGraph, type PersonaRecoveryRecordInput } from './personaRecoveryGraph';
 import { PERSONA_RECOVERY_RECORD_SPECS } from './personaRecoveryRecords';
 import { PersonaRuntimeEventManifestSchema, PersonaRuntimeEventSchema } from './runtimeEvents';
+import { WHOLE_RECORDS_FOLDER } from './wholeRecords';
 import { PERSONA_RECOVERY_ORIGIN_PATH, PersonaRecoveryOriginsSchema, recoveryPersonaHash } from './personaRecoveryOrigins';
 import { ModelTurnEntrySchema, ModelTurnMediaSchema, savedTurnsIn } from './personaRecoveryTurns';
 import { personaRecoveryBytes, personaRecoveryDigest, PersonaRecoveryPaths, type PersonaRecoveryFile } from './personaRecoveryZip';
@@ -352,6 +353,8 @@ export async function inspectPersonaRecoveryFiles(files: readonly PersonaRecover
       checkMedia(first, value.media);
     } else if (kind === 'home') {
       if (!personas.has(id(first)) || !second) throw new PersonaRecoveryError('Recovery home belongs to an unknown Persona.');
+    } else if (kind === WHOLE_RECORDS_FOLDER) {
+      if (!personas.has(id(first)) || !third) throw new PersonaRecoveryError('Recovery history belongs to an unknown Persona.');
     } else if (kind === 'evidence' && first === 'runtime-events') {
       if (!personas.has(id(second)) || !third || rest.length) throw new PersonaRecoveryError('Invalid recovery runtime-event path.');
       if (third === 'manifest.json') {

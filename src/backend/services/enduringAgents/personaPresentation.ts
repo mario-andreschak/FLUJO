@@ -109,6 +109,11 @@ interface ActivityResults {
   memoryUpkeepByActivityId?: ReadonlyMap<string, PersonaMemoryUpkeepResult>;
 }
 
+/** Opaque: it names an entry of the history without giving away the Activity's id. */
+export function personaHistoryKey({ id, personaId }: Pick<PersonaActivity, 'id' | 'personaId'>): string {
+  return stableEnduringAgentId('history', { purpose: 'persona-history-presentation-v1', personaId, activityId: id });
+}
+
 function historyEntry(
   activity: PersonaActivity,
   byWorkItemId: ReadonlyMap<string, PersonaWorkItem>,
@@ -117,11 +122,7 @@ function historyEntry(
   const resultSummary = resultByActivityId?.get(activity.id);
   const memoryUpkeep = memoryUpkeepByActivityId?.get(activity.id);
   return {
-    key: stableEnduringAgentId('history', {
-      purpose: 'persona-history-presentation-v1',
-      personaId: activity.personaId,
-      activityId: activity.id,
-    }),
+    key: personaHistoryKey(activity),
     kind: activity.kind,
     origin: presentationOrigin(activity.source.kind),
     outcome: presentationOutcome(activity, byWorkItemId),
@@ -223,7 +224,7 @@ export function projectPersonaPresentation(
 
   const latestByConversation = new Map<string, PersonaActivity>();
   for (const activity of bundle.activities) {
-    if (!activity.conversationId) continue;
+    if (!activity.conversationId || activity.kind === 'maintenance') continue;
     const currentConversation = latestByConversation.get(activity.conversationId);
     if (!currentConversation || activityTime(activity) > activityTime(currentConversation)) {
       latestByConversation.set(activity.conversationId, activity);

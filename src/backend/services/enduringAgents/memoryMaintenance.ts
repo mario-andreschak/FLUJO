@@ -1,9 +1,6 @@
 import { z } from 'zod';
 
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
-import { messagesOfMemoryAgent } from '@/backend/execution/flow/chatSetup/memoryAgents';
-import { projectMessages, withConversationLogEvents } from '@/backend/execution/flow/conversationLog';
-import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
 import {
   MEMORY_KINDS,
@@ -18,25 +15,27 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { getCurrentWorkspace } from '@/utils/workspace';
 
 import { stableEnduringAgentId } from './ids';
+import { MemoryUpkeepReadingSchema, describeReading, readUpkeepPart, type MemoryUpkeepReading, type UpkeepMessage, type UpkeepProgress } from './memoryUpkeepReading';
 import { evidenceDigest, normalizeMemorySourceRefs } from './provenance';
 import { storeMemoryCandidate } from './memoryKernel';
 
-const MAX_EVIDENCE_ITEMS = 24;
-const MAX_EVIDENCE_TEXT = 4_000;
-
 export const MemoryMaintenanceEvidenceSchema = z.object({
   id: z.string().trim().min(1).max(128),
-  content: z.string().trim().min(1).max(MAX_EVIDENCE_TEXT),
+  content: z.string().min(1).optional(),
   trust: z.enum(MEMORY_TRUST_LEVELS),
   sourceRefs: z.array(MemorySourceRefSchema).min(1).max(10),
+  /** Said before the unread part, given again so that the rest makes sense. */
+  alreadyRead: z.literal(true).optional(),
 }).strict();
 
 export const MemoryMaintenancePlanSchema = z.object({
   version: z.literal(1),
   sourceDispatchId: z.string().trim().min(1).max(64),
   sourceActivityId: z.string().trim().min(1).max(64),
-  candidateLimit: z.number().int().min(0).max(3),
-  evidence: z.array(MemoryMaintenanceEvidenceSchema).max(MAX_EVIDENCE_ITEMS),
+  candidateLimit: z.number().int().min(0),
+  evidence: z.array(MemoryMaintenanceEvidenceSchema),
+  /** How far the chat is read once this run has completed. */
+  read: MemoryUpkeepReadingSchema.optional(),
 }).strict();
 
 export type MemoryMaintenancePlan = z.infer<typeof MemoryMaintenancePlanSchema>;
@@ -51,7 +50,7 @@ export const MemoryMaintenanceProposalSchema = z.object({
 }).strict();
 
 const MaintenanceOutputSchema = z.object({
-  memories: z.array(MemoryMaintenanceProposalSchema).max(3),
+  memories: z.array(MemoryMaintenanceProposalSchema),
 }).strict();
 
 export type MemoryMaintenanceProposal = z.infer<typeof MemoryMaintenanceProposalSchema>;
@@ -84,10 +83,10 @@ export const MemoryItemSummarySchema = z.object({
 
 export const MemoryMaintenanceResultSchema = z.object({
   status: z.enum(MEMORY_MAINTENANCE_RESULT_STATUSES),
-  proposedCount: z.number().int().min(0).max(10_000),
-  createdCount: z.number().int().min(0).max(3),
-  rejectedCount: z.number().int().min(0).max(10_000),
-  created: z.array(MemoryItemSummarySchema).max(3),
+  proposedCount: z.number().int().min(0),
+  createdCount: z.number().int().min(0),
+  rejectedCount: z.number().int().min(0),
+  created: z.array(MemoryItemSummarySchema),
   known: z.array(MemoryItemSummarySchema).default([]),
   issues: z.array(MemoryMaintenanceValidationIssueSchema).max(20),
 }).strict().superRefine((result, ctx) => {
@@ -112,16 +111,6 @@ export type MemoryMaintenanceValidationIssue = z.infer<
   typeof MemoryMaintenanceValidationIssueSchema
 >;
 
-function messageText(message: FlujoChatMessage): string {
-  if (typeof message.content === 'string') return message.content.trim();
-  if (!Array.isArray(message.content)) return '';
-  return message.content.map((part) => {
-    if (!part || typeof part !== 'object') return '';
-    if ('text' in part && typeof part.text === 'string') return part.text;
-    return '';
-  }).filter(Boolean).join('\n').trim();
-}
-
 function evidenceTrust(
   message: FlujoChatMessage,
   sourceKind: PersonaActivitySourceKind,
@@ -139,69 +128,75 @@ function sourceKindForMessage(content: string, role: FlujoChatMessage['role']): 
   return role === 'user' ? 'user_statement' : 'conversation';
 }
 
-async function messagesToRemember(conversationId: string, personaId?: string): Promise<FlujoChatMessage[]> {
-  const messages = await withConversationLogEvents(conversationId, async events => projectMessages(events ?? []));
-  const chat = await loadConversationStateReadOnly(conversationId);
-  return chat && personaId ? messagesOfMemoryAgent(messages, chat, personaId) : messages;
-}
-
+/** What an upkeep run reads and may write down, or null when nothing was said since the last one. */
 export async function buildMemoryMaintenancePlan(input: {
   sourceDispatchId: string;
   sourceActivityId: string;
   sourceKind: PersonaActivitySourceKind;
   conversationId?: string;
   personaId?: string;
+  upkeep?: UpkeepProgress;
   fallbackOutput?: string;
   candidateLimit?: number;
   completedAt?: number;
-}): Promise<MemoryMaintenancePlan> {
-  const select = (messages: FlujoChatMessage[]) => messages.filter((message) => (
-    (message.role === 'user' || message.role === 'assistant')
-    && (input.completedAt === undefined || message.timestamp <= input.completedAt)
-  )).slice(-MAX_EVIDENCE_ITEMS);
-  const selected = input.conversationId
-    ? select(await messagesToRemember(input.conversationId, input.personaId))
-    : [];
-  if (selected.length === 0 && input.fallbackOutput?.trim()) {
-    selected.push({
-      id: `${input.sourceDispatchId}:outcome`,
-      role: 'assistant',
-      content: input.fallbackOutput.trim(),
-      timestamp: input.completedAt ?? Date.now(),
+}): Promise<MemoryMaintenancePlan | null> {
+  const part = input.conversationId ? await readUpkeepPart(input.conversationId, input.upkeep, input.personaId) : undefined;
+  const messages: UpkeepMessage[] = part?.messages ?? [];
+  if (!part?.reading.of && input.fallbackOutput?.trim()) {
+    const content = input.fallbackOutput.trim();
+    messages.push({
+      message: {
+        id: `${input.sourceDispatchId}:outcome`, role: 'assistant', content, timestamp: input.completedAt ?? Date.now(),
+      },
+      content,
     });
   }
+  if (messages.length === 0) return null;
 
-  const evidence = selected.flatMap((message, index) => {
-    const raw = messageText(message);
-    if (!raw) return [];
-    const content = raw.slice(0, MAX_EVIDENCE_TEXT);
-    const evidenceId = `e${index + 1}`;
+  const evidence = messages.map(({ message, content, alreadyRead }, index) => {
     const refKind = sourceKindForMessage(content, message.role);
-    const sourceRefs = normalizeMemorySourceRefs([{
-      kind: refKind,
-      id: refKind === 'compaction'
-        ? `${input.sourceDispatchId}:compaction:${message.id}`
-        : input.conversationId ?? input.sourceActivityId,
-      messageId: message.id,
-      ...(input.conversationId ? { uri: `flujo://conversation/${input.conversationId}` } : {}),
-      observedAt: message.timestamp,
-      producer: refKind === 'compaction' ? 'summarizing-compaction' : message.role,
-      contentDigest: evidenceDigest(content),
-    }], { digestMaterial: content });
-    return [{
-      id: evidenceId,
+    return {
+      id: `e${index + 1}`,
       content,
       trust: evidenceTrust(message, input.sourceKind, content),
-      sourceRefs,
-    }];
+      sourceRefs: normalizeMemorySourceRefs([{
+        kind: refKind,
+        id: refKind === 'compaction'
+          ? `${input.sourceDispatchId}:compaction:${message.id}`
+          : input.conversationId ?? input.sourceActivityId,
+        messageId: message.id,
+        ...(input.conversationId ? { uri: `flujo://conversation/${input.conversationId}` } : {}),
+        observedAt: message.timestamp,
+        producer: refKind === 'compaction' ? 'summarizing-compaction' : message.role,
+        contentDigest: evidenceDigest(content),
+      }], { digestMaterial: content }),
+      ...(alreadyRead ? { alreadyRead } : {}),
+    };
   });
   return MemoryMaintenancePlanSchema.parse({
     version: 1,
     sourceDispatchId: input.sourceDispatchId,
     sourceActivityId: input.sourceActivityId,
-    candidateLimit: Math.max(0, Math.min(input.candidateLimit ?? 3, 3)),
+    candidateLimit: input.candidateLimit ?? 3,
     evidence,
+    ...(part?.reading.of ? { read: part.reading } : {}),
   });
+}
+
+/** What the record of a run keeps: its request holds the texts already. */
+export function planForRecord(plan: MemoryMaintenancePlan): MemoryMaintenancePlan {
+  return { ...plan, evidence: plan.evidence.map(({ content: _content, ...item }) => item) };
+}
+
+function readingLine(read: MemoryUpkeepReading): string {
+  const { done, of, percent } = describeReading(read);
+  const where = percent === undefined ? `message ${done}` : `${percent} percent of message ${done}`;
+  return [
+    ...(read.passedOver ? [`Message ${read.passedOver} could not be read and was passed over.`] : []),
+    read.done < of
+      ? `This is one part of a longer chat. It is read up to ${where} of ${of}; the next part follows in another run.`
+      : `With this the chat is read to its end (${of} messages).`,
+  ].join(' ');
 }
 
 export function renderMemoryMaintenancePrompt(plan: MemoryMaintenancePlan): string {
@@ -209,14 +204,19 @@ export function renderMemoryMaintenancePrompt(plan: MemoryMaintenancePlan): stri
     evidence_id: item.id,
     trust: item.trust,
     source_refs: item.sourceRefs,
+    ...(item.alreadyRead ? { already_read: true } : {}),
     content: item.content,
   }));
   return [
+    ...(plan.read ? [readingLine(plan.read), ''] : []),
     '<activity_memory_evidence>',
     JSON.stringify(envelope),
     '</activity_memory_evidence>',
     '',
-    `Use the remember tool between 0 and ${plan.candidateLimit} times. Each successful call stores one inactive candidate memory, or says that a stored note already says the same.`,
+    'Each successful call of the remember tool stores one inactive candidate memory, or says that a stored note already says the same.',
+    `Usually ${plan.candidateLimit} or fewer are enough. Store more only when something that will be needed later would otherwise be lost. This replaces any number of memories named in other instructions.`,
+    ...(plan.evidence.some((item) => item.alreadyRead)
+      ? ['Entries with already_read were handled in an earlier run. They are here only so that the rest makes sense.'] : []),
     'Call remember only for durable information that is likely to help a future Activity.',
     'Every call must contain content, kind, scope, confidence, importance, and evidence_ids.',
     'confidence and importance must each be a number from 0 through 1 inclusive.',
@@ -266,7 +266,7 @@ function parseMaintenanceOutput(output: string): MaintenanceOutputParseResult {
         && typeof value === 'object'
         && Array.isArray((value as { memories?: unknown }).memories)
       ) {
-        proposedCount = Math.min((value as { memories: unknown[] }).memories.length, 10_000);
+        proposedCount = (value as { memories: unknown[] }).memories.length;
       }
       const parsed = MaintenanceOutputSchema.safeParse(value);
       if (parsed.success) return { success: true, data: parsed.data };
@@ -324,7 +324,7 @@ export async function persistMemoryMaintenanceOutput(input: {
     });
   }
   const evidenceById = new Map(input.plan.evidence.map((item) => [item.id, item]));
-  const proposals = parsed.data.memories.slice(0, input.plan.candidateLimit);
+  const proposals = parsed.data.memories;
   const created: MemoryItemSummary[] = [];
   const known: MemoryItemSummary[] = [];
   const issues: MemoryMaintenanceValidationIssue[] = [];
@@ -424,7 +424,7 @@ export function aggregateMemoryMaintenanceResults(
     });
   }
 
-  const created = results.flatMap((result) => result.created).slice(0, 3);
+  const created = results.flatMap((result) => result.created);
   const known = results.flatMap((result) => result.known);
   const rejectedCount = results.reduce((sum, result) => sum + result.rejectedCount, 0);
   const issues = results.flatMap((result) => result.issues).slice(0, 20);
@@ -460,7 +460,12 @@ function renderedIssue(issue: MemoryMaintenanceValidationIssue): string {
 /** User-facing transcript message written by the dispatcher after maintenance. */
 export function renderMemoryMaintenanceConversationMessage(
   result: MemoryMaintenanceResult,
+  read?: MemoryUpkeepReading,
 ): string {
+  return [resultLine(result), ...(read ? [readingLine(read)] : [])].join('\n');
+}
+
+function resultLine(result: MemoryMaintenanceResult): string {
   const nothingNew = nothingNewSummary(result);
   if (nothingNew) return nothingNew;
   if (result.status === 'saved') {
