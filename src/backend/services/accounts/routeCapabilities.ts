@@ -299,6 +299,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/resources/[resourceId]/content': 'workspace',
   '/v1/chat/conversations/[conversationId]/respond': 'workspace',
   '/v1/chat/conversations/[conversationId]/revert': 'workspace',
+  '/v1/chat/conversations/[conversationId]/save-as-agent': 'workspace',
+  '/v1/chat/conversations/[conversationId]/setup': 'workspace',
   '/v1/chat/conversations/[conversationId]/truncate': 'workspace',
   '/v1/chat/conversations/[conversationId]/wire-preview': 'workspace',
   '/v1/chat/events': 'workspace',

@@ -143,7 +143,7 @@ export async function readChatBinding(conversationId: string): Promise<{
   if (!isValidConversationId(conversationId)) return { stored: undefined, binding: undefined };
   const metadata = await readWorkspaceMetadata();
   const stored = await readChatProjectRecord(conversationId, metadata);
-  if (!stored || stored === 'unreadable') return { stored, binding: undefined };
+  if (!stored || typeof stored === 'string') return { stored, binding: undefined };
   const project = rootsOf(metadata).find(root => sameFilesystemPath(root, stored.project));
   if (!project) return { stored, binding: undefined };
   return { stored, binding: { project, path: await isDirectory(stored.path) ? stored.path : project } };

@@ -1,0 +1,180 @@
+import { isDeepStrictEqual } from 'node:util';
+import { getPersona, getPersonaDeletionTombstone } from '@/backend/services/enduringAgents/store';
+import { flowService } from '@/backend/services/flow/index';
+import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
+import { mcpService } from '@/backend/services/mcp';
+import { modelService } from '@/backend/services/model';
+import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
+import type { ChatSetup } from '@/shared/types/chatPage';
+import { BehaviorSlotKeySchema } from '@/shared/types/enduringAgent';
+import type { Flow } from '@/shared/types/flow';
+import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { isFleetModel } from '@/shared/fleetModels';
+import { isQuickChatFlowId, quickChatFlowId, withQuickChatModel } from '@/utils/shared/quickChat';
+import type { SharedState } from '../types';
+import { agentVersionOf, appsOfAgent, withAdditions, withoutAdditions } from './agentCopy';
+import { overridesOf } from './options';
+import { MAIN_ROLE, memoryAgentOf, setupOfChat } from './setupOfChat';
+import { ChatSetupError, memoryAgentIsDeleted, type ChosenForChat, type SetupFields } from './types';
+
+type Apps = ChatSetup['apps'];
+type Chat = Readonly<SharedState>;
+
+export interface PrepareOptions {
+  /** The chat keeps no version of its agent, but takes the newest for every answer. */
+  followsAgent?: boolean;
+}
+
+const orNone = <T extends object>(value: T): T | undefined => Object.keys(value).length > 0 ? value : undefined;
+
+/**
+ * The names of the tools a chat gets of each app. An app that does not answer right now keeps the tools the chat had;
+ * one that was disconnected since falls away.
+ */
+async function toolsOfApps(apps: Apps, copy: Flow | undefined): Promise<Record<string, string[]>> {
+  if (apps.length === 0) return {};
+  const configs = await mcpService.loadServerConfigs();
+  if (!Array.isArray(configs)) throw new ChatSetupError(configs.error ?? 'Could not load the connected apps. Try again.', 503);
+  const connected = new Set(configs.filter(({ disabled }) => !disabled).map(({ name }) => name));
+  const had = new Map((copy ? appsOfAgent(copy) : []).map(({ server, tools }) => [server, tools ?? []]));
+  const tools: Record<string, string[]> = {};
+  await Promise.all(apps.map(async ({ server, tools: picked }) => {
+    if (!connected.has(server)) {
+      if (!had.has(server)) throw new ChatSetupError(`The app "${server}" is not connected here.`, 404, 'app_missing');
+      return;
+    }
+    if (picked) {
+      tools[server] = picked;
+      return;
+    }
+    const listed = await mcpService.listServerTools(server);
+    if (!listed.error) tools[server] = listed.tools.map(({ name }) => name);
+    else if (had.has(server)) tools[server] = had.get(server)!;
+    else throw new ChatSetupError(`The app "${server}" does not answer: ${listed.error}`, 503, 'app_not_reached');
+  }));
+  return tools;
+}
+
+/** Messages name the step they came from, so the steps of a chat keep their ids when it is set up anew. */
+function withStepsOf(before: Flow, flow: Flow): Flow {
+  let text = JSON.stringify(flow);
+  for (const type of ['start', 'process', 'finish']) {
+    const [was, is] = [before, flow].map(({ nodes }) => nodes.find(node => node.type === type)?.id);
+    if (was && is) text = text.replaceAll(is, was);
+  }
+  return JSON.parse(text) as Flow;
+}
+
+async function withAi(conversationId: string, chat: Chat, now: ChatSetup, wanted: ChatSetup): Promise<SetupFields> {
+  const models = await modelService.loadModels();
+  const find = (id: string) => models.find(model => model.id === id);
+  const model = find(wanted.answerer.id);
+  const copy = isQuickChatFlowId(chat.flowId) && !memoryAgentOf(chat) ? chat.flowSnapshot : undefined;
+  const isSame = copy !== undefined && now.answerer.id === wanted.answerer.id;
+  if (!model && !isSame) throw new ChatSetupError(`Unknown AI "${wanted.answerer.name || wanted.answerer.id}".`, 404, 'answerer_missing');
+  const canUseApps = (id: string) => {
+    const known = find(id);
+    return known && [isFleetModel(known), materializeFallbackPolicy(known, models).supportsTools !== false];
+  };
+  const keepsCopy = copy !== undefined
+    && isDeepStrictEqual([now.instructions, now.apps], [wanted.instructions, wanted.apps])
+    && (isSame || isDeepStrictEqual(canUseApps(now.answerer.id), canUseApps(wanted.answerer.id)));
+
+  if (!isSame && !await isQuickChatEnabled()) throw new ChatSetupError(QUICK_CHAT_DISABLED_MESSAGE, 403, QUICK_CHAT_DISABLED_CODE);
+
+  let flowSnapshot = copy;
+  if (!keepsCopy) {
+    const tools = await toolsOfApps(wanted.apps, chat.flowSnapshot);
+    const usesApps = !model || materializeFallbackPolicy(model, models).supportsTools !== false;
+    const built = await buildQuickChatFlow({
+      conversationId,
+      modelId: wanted.answerer.id,
+      ...(wanted.instructions ? { systemPrompt: wanted.instructions } : {}),
+      servers: usesApps ? Object.entries(tools).map(([name, enabledTools]) => ({ name, enabledTools })) : [],
+    }, { tools, isDiscoveryOptional: true });
+    if (!built.success) throw new ChatSetupError(built.error, built.statusCode);
+    flowSnapshot = copy ? withStepsOf(copy, built.flow) : built.flow;
+  } else if (!isSame) {
+    flowSnapshot = withQuickChatModel(copy, wanted.answerer.id);
+  }
+  return {
+    flowId: quickChatFlowId(conversationId),
+    flowSnapshot,
+    modelOverrides: model ? overridesOf(wanted.options, model, models) : chat.modelOverrides,
+    chosen: wanted.apps.length > 0 ? { apps: wanted.apps } : undefined,
+  };
+}
+
+async function withAgent(chat: Chat, wanted: ChatSetup, { followsAgent = false }: PrepareOptions): Promise<SetupFields> {
+  const { id, version } = wanted.answerer;
+  const isSame = !memoryAgentOf(chat) && chat.flowId === id;
+  const kept = isSame && chat.flowSnapshot ? withoutAdditions(chat.flowSnapshot, chat.chosen) : undefined;
+  const saved = kept && version ? null : await flowService.getFlow(id);
+  const agent = saved ?? kept;
+  if (!agent && !isSame) throw new ChatSetupError(`The agent "${wanted.answerer.name || id}" is gone.`, 404, 'answerer_missing');
+  const startAt = wanted.options?.startAt;
+  const chosen: ChosenForChat = {
+    ...(wanted.instructions ? { instructions: wanted.instructions } : {}),
+    ...(wanted.apps.length > 0 ? { apps: wanted.apps } : {}),
+    ...(startAt && agent?.nodes.some(node => node.id === startAt) ? { startAt } : {}),
+  };
+  const followsSaved = (followsAgent || (isSame && !chat.flowSnapshot)) && !chosen.instructions && !chosen.apps;
+  if (!agent || followsSaved) return { flowId: id, chosen: orNone(chosen) };
+  return {
+    flowId: id,
+    flowSnapshot: withAdditions(agent, chosen, await toolsOfApps(wanted.apps, chat.flowSnapshot)),
+    chosen: orNone({ ...chosen, ...(saved ? { newest: true as const } : {}) }),
+  };
+}
+
+async function withMemory(chat: Chat, wanted: ChatSetup): Promise<SetupFields> {
+  const { id } = wanted.answerer;
+  const slot = BehaviorSlotKeySchema.safeParse(wanted.options?.startAt ?? MAIN_ROLE);
+  if (!slot.success) throw new ChatSetupError('Unknown ability of this agent.', 400);
+  const fields = {
+    personaTargetId: id,
+    personaBehaviorSlotKey: slot.data,
+    chosen: wanted.instructions ? { instructions: wanted.instructions } : undefined,
+  };
+  if (memoryAgentOf(chat) === id) return { ...fields, flowId: chat.flowId, flowSnapshot: chat.flowSnapshot };
+  if (await getPersonaDeletionTombstone(id)) throw memoryAgentIsDeleted();
+  const persona = await getPersona(id);
+  if (!persona) throw new ChatSetupError('Persona not found.', 404, 'answerer_missing');
+  if (persona.provisioningState === 'pending' || persona.lifecycleState === 'disabled' || persona.lifecycleState === 'error') {
+    throw new ChatSetupError('Persona is not available for chat.', 409);
+  }
+  // Its dispatcher puts the agent it works with in place when it takes the next message.
+  return { ...fields, flowId: '' };
+}
+
+const withNobody = ({ instructions, apps }: ChatSetup): SetupFields => ({
+  flowId: '',
+  chosen: orNone({ ...(instructions ? { instructions } : {}), ...(apps.length > 0 ? { apps } : {}) }),
+});
+
+/** What a chat has to keep so that `wanted` answers next. Throws when somebody or something wanted is not there. */
+export async function prepareSetup(
+  conversationId: string,
+  chat: Chat,
+  wanted: ChatSetup,
+  options: PrepareOptions = {},
+): Promise<SetupFields> {
+  const { answerer, level } = wanted;
+  const fields = !answerer.id ? withNobody(wanted)
+    : answerer.kind === 'memory' ? await withMemory(chat, wanted)
+    : answerer.kind === 'agent' ? await withAgent(chat, wanted, options)
+      : await withAi(conversationId, chat, await setupOfChat(conversationId, chat), wanted);
+  return {
+    ...fields,
+    requireApproval: level !== 'never',
+    ...(level === 'matters' ? { chosen: { ...fields.chosen, level } } : {}),
+  };
+}
+
+/** The newest version of the chat's agent with what this chat gives it on top. `undefined` when the agent is gone. */
+export async function newestCopy(chat: Chat): Promise<Flow | undefined> {
+  const saved = await flowService.getFlow(chat.flowId);
+  if (!saved) return undefined;
+  if (chat.flowSnapshot && agentVersionOf(withoutAdditions(chat.flowSnapshot, chat.chosen)) === agentVersionOf(saved)) return chat.flowSnapshot;
+  return withAdditions(saved, chat.chosen ?? {}, await toolsOfApps(chat.chosen?.apps ?? [], chat.flowSnapshot));
+}

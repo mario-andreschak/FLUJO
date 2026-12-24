@@ -4,18 +4,14 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { SharedState } from '@/backend/execution/flow/types';
 import { StorageKey } from '@/shared/types/storage';
 import { ConversationListItem } from '@/frontend/components/Chat'; // Import for response type
 import { buildContextInfo } from '@/backend/execution/flow/conversationContextInfo';
-import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId, withQuickChatModel } from '@/utils/shared/quickChat';
-import { modelService } from '@/backend/services/model';
-import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { getQuickChatModelId, isQuickChatFlowId } from '@/utils/shared/quickChat';
 import {
-  sanitizeConversationModelOverrides,
   validateConversationModelOverrides,
   type ConversationModelOverrides,
 } from '@/shared/types/model/overrides';
@@ -24,19 +20,10 @@ import {
   QUICK_CHAT_DISABLED_CODE,
   QUICK_CHAT_DISABLED_MESSAGE,
 } from '@/backend/services/workspace/modelAccess';
-import { loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { readConversationPage, type ConversationPage } from '@/backend/execution/flow/conversationPage';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
-import {
-  persistConversationSummary,
-  persistConversationSummaryStrict,
-} from '@/backend/execution/flow/conversationSummaryStore';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
-import {
-  getPersona,
-  getPersonaDeletionTombstone,
-} from '@/backend/services/enduringAgents';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { listPendingQuestions } from '@/backend/services/questionRegistry';
 import { listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -46,7 +33,14 @@ import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegis
 import { saveApprovalSettingDuringRun } from '@/backend/execution/flow/approvalSetting';
 import { saveDuringRun } from '@/backend/execution/flow/conversationChange';
 import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
-import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { persistConversationAtRest, persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { changeSetupOfChat } from '@/backend/execution/flow/chatSetup/changeSetup';
+import { optionsOf } from '@/backend/execution/flow/chatSetup/options';
+import { refusedSetup } from '@/backend/execution/flow/chatSetup/refusedSetup';
+import { asNextAnswerFinds, setupOfChat } from '@/backend/execution/flow/chatSetup/setupOfChat';
+import { ChatSetupError } from '@/backend/execution/flow/chatSetup/types';
+import type { ChatSetup } from '@/shared/types/chatPage';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/route');
@@ -86,6 +80,7 @@ async function GET_handler(
 
     if (chat) {
       const { state: sharedState, messages: displayedMessages, totalCount, source: transcriptSource } = chat;
+      const next = asNextAnswerFinds(sharedState as SharedState);
       if (isPersonaOwnedConversationState(sharedState)) {
         const notLoopback = assertLocalRequest(request, { strictLoopback: true });
         if (notLoopback) return notLoopback;
@@ -113,25 +108,29 @@ async function GET_handler(
         transcriptWindow,
         // Only the durable event projection supplies authoritative origins.
         ...(transcriptSource === 'durable-log' ? { messageProvenanceVersion: 1 } : {}),
-        flowId: sharedState.flowId || null, // Ensure flowId is included
-        ...(isQuickChatFlowId(sharedState.flowId) && getQuickChatModelId(sharedState.flowSnapshot)
-          ? { quickChatModelId: getQuickChatModelId(sharedState.flowSnapshot) }
+        setup: await setupOfChat(conversationId, sharedState as SharedState).catch(error => {
+          log.warn('Could not say who answers next; the talk is shown without it', { requestId, conversationId, error });
+          return undefined;
+        }),
+        flowId: next.flowId || null, // Ensure flowId is included
+        ...(isQuickChatFlowId(next.flowId) && getQuickChatModelId(next.flowSnapshot)
+          ? { quickChatModelId: getQuickChatModelId(next.flowSnapshot) }
           : {}),
-        ...(sharedState.modelOverrides ? { modelOverrides: sharedState.modelOverrides } : {}),
-        ...((sharedState.personaAttribution?.personaId ?? sharedState.personaTargetId)
-          ? { personaId: sharedState.personaAttribution?.personaId ?? sharedState.personaTargetId }
+        ...(next.modelOverrides ? { modelOverrides: next.modelOverrides } : {}),
+        ...((next.personaAttribution?.personaId ?? next.personaTargetId)
+          ? { personaId: next.personaAttribution?.personaId ?? next.personaTargetId }
           : {}),
-        ...((sharedState.personaAttribution?.personaId ?? sharedState.personaTargetId) && sharedState.personaBehaviorSlotKey
-          ? { personaBehaviorSlotKey: sharedState.personaBehaviorSlotKey }
+        ...((next.personaAttribution?.personaId ?? next.personaTargetId) && next.personaBehaviorSlotKey
+          ? { personaBehaviorSlotKey: next.personaBehaviorSlotKey }
           : {}),
-        ...(sharedState.personaAttribution?.activityId
-          ? { activityId: sharedState.personaAttribution.activityId }
+        ...(next.personaAttribution?.activityId
+          ? { activityId: next.personaAttribution.activityId }
           : {}),
-        ...(sharedState.personaAttribution?.behaviorRevisionId
-          ? { behaviorRevisionId: sharedState.personaAttribution.behaviorRevisionId }
+        ...(next.personaAttribution?.behaviorRevisionId
+          ? { behaviorRevisionId: next.personaAttribution.behaviorRevisionId }
           : {}),
-        ...(sharedState.personaArchived ? { personaArchived: true as const } : {}),
-        requireApproval: requireApprovalOf(sharedState.requireApproval), // Per-conversation tool-approval setting
+        ...(next.personaArchived ? { personaArchived: true as const } : {}),
+        requireApproval: requireApprovalOf(next.requireApproval), // Per-conversation tool-approval setting
         createdAt: sharedState.createdAt || 0,
         updatedAt: sharedState.updatedAt || Date.now(), // Use current time if missing
         status: sharedState.status,
@@ -313,6 +312,28 @@ async function PATCH_handler(
   }
 
 
+  const { flowId, personaTargetId, requireApproval, title } = allowedUpdates;
+  const changesAnswerer = personaTargetId !== undefined || requestedQuickChatModelId !== undefined
+    || (flowId !== undefined && !isQuickChatFlowId(flowId));
+  const answererFor = (now: ChatSetup): ChatSetup['answerer'] => {
+    if (personaTargetId) return { kind: 'memory', id: personaTargetId, name: '' };
+    if (requestedQuickChatModelId) return { kind: 'ai', id: requestedQuickChatModelId, name: '' };
+    if (!changesAnswerer) return now.answerer;
+    return flowId ? { kind: 'agent', id: flowId, name: '' } : { kind: 'ai', id: '', name: '' };
+  };
+  const withRequested = ({ instructions, options, newerVersion: _newer, missing: _missing, ...now }: ChatSetup): ChatSetup => {
+    const answerer = answererFor(now);
+    const staysAi = requestedQuickChatModelId !== undefined || !changesAnswerer;
+    return {
+      ...now,
+      answerer,
+      apps: staysAi ? now.apps : [],
+      ...(staysAi && instructions ? { instructions } : {}),
+      options: hasModelOverridesUpdate ? optionsOf(parsedModelOverrides) : staysAi ? options : undefined,
+      level: requireApproval === undefined ? now.level : !requireApproval ? 'never' : now.level === 'matters' ? 'matters' : 'ask',
+    };
+  };
+
   const storageKey = `conversations/${conversationId}` as StorageKey;
   const nowTheirOwnName = 'title' in allowedUpdates ? { firstWordsTitle: undefined } : {};
 
@@ -325,6 +346,7 @@ async function PATCH_handler(
       const saved = await saveNow(conversationId, { ...allowedUpdates, ...nowTheirOwnName }, (state) => persistConversationState(storageKey, state));
       if (saved) {
         log.info('Saved the change into the running conversation', { requestId, conversationId });
+        if (saved.nextSetup && requireApproval !== undefined) await changeSetupOfChat(conversationId, withRequested);
         return NextResponse.json(conversationSummaryOf(conversationId, saved), { status: 200 });
       }
     } catch (error) {
@@ -334,193 +356,58 @@ async function PATCH_handler(
     }
   }
 
-  return withConversationExecutionLock(conversationId, async () => {
-    try {
-    // 1. Load existing state from storage
-    const existingState = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
-
-    if (!existingState) {
+  try {
+    const chat = await loadConversationState(conversationId, { throwOnReadError: true });
+    if (!chat) {
       log.warn(`Conversation state not found for PATCH`, { requestId, conversationId });
       return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
     }
-    if (isPersonaOwnedConversationState(existingState)) {
+    if (isPersonaOwnedConversationState(chat)) {
       const personaNotLocal = assertLocalRequest(request, { strictLoopback: true });
       if (personaNotLocal) return personaNotLocal;
     }
-    if (existingState.personaArchived) {
-      if (hasQuickChatConfigUpdate || Object.keys(allowedUpdates).some((key) => key !== 'title')) {
-        return NextResponse.json(
-          { error: 'An anonymized Persona archive is read-only except for its title.' },
-          { status: 409 },
-        );
-      }
+    if (hasModelOverridesUpdate && requestedQuickChatModelId === undefined
+      && (changesAnswerer || !isQuickChatFlowId(asNextAnswerFinds(chat).flowId))) {
+      return NextResponse.json({ error: 'Choose an AI for this conversation to change how it answers.' }, { status: 409 });
     }
-    if (existingState.personaAttribution || existingState.personaInstructionContext) {
-      return NextResponse.json(
-        { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
-        { status: 409 },
-      );
+    let updated = chat;
+    if (changesAnswerer || hasModelOverridesUpdate || requireApproval !== undefined) {
+      updated = await changeSetupOfChat(conversationId, withRequested, { followsAgent: Boolean(flowId) });
     }
-    if (existingState.personaTargetId) {
-      if (
-        'flowId' in allowedUpdates
-        || hasQuickChatConfigUpdate
-        || ('personaTargetId' in allowedUpdates
-          && allowedUpdates.personaTargetId !== existingState.personaTargetId)
-      ) {
-        return NextResponse.json(
-          { error: 'A Persona-targeted conversation cannot switch execution target.' },
-          { status: 409 },
-        );
-      }
-    } else if (allowedUpdates.personaTargetId) {
-      if ((existingState.messages?.length ?? 0) > 0 || isQuickChatFlowId(existingState.flowId)) {
-        return NextResponse.json(
-          { error: 'Only a fresh Flow conversation can be targeted to a Persona.' },
-          { status: 409 },
-        );
-      }
-      if (await getPersonaDeletionTombstone(allowedUpdates.personaTargetId)) {
-        return NextResponse.json(
-          { error: 'Persona is being deleted or has been deleted.' },
-          { status: 409 },
-        );
-      }
-      const persona = await getPersona(allowedUpdates.personaTargetId);
-      if (!persona) {
-        return NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
-      }
-      if (
-        persona.provisioningState === 'pending'
-        || persona.lifecycleState === 'disabled'
-        || persona.lifecycleState === 'error'
-      ) {
-        return NextResponse.json({ error: 'Persona is not available for chat.' }, { status: 409 });
-      }
-      // Empty string is the SharedState representation of no Flow authority.
-      // The dispatcher replaces it with the resolved immutable Behavior Flow.
-      allowedUpdates.flowId = '';
-    }
-
-    let clearQuickChatCache = false;
-    if (hasQuickChatConfigUpdate) {
-      if (!isQuickChatFlowId(existingState.flowId) || !existingState.flowSnapshot) {
-        return NextResponse.json(
-          { error: 'Model and generation settings can only be changed on a Quick Chat conversation.' },
-          { status: 409 },
-        );
-      }
-      const models = await modelService.loadModels();
-      const targetModelId = requestedQuickChatModelId ?? getQuickChatModelId(existingState.flowSnapshot);
-      const rawTargetModel = targetModelId ? models.find((m) => m.id === targetModelId) : undefined;
-      const materializedTarget = rawTargetModel ? materializeFallbackPolicy(rawTargetModel, models) : undefined;
-      if (requestedQuickChatModelId !== undefined) {
-        if (!materializedTarget) {
-          return NextResponse.json({ error: `Unknown model "${requestedQuickChatModelId}".` }, { status: 400 });
-        }
-        if (materializedTarget.supportsTools === false) {
-          return NextResponse.json(
-            { error: 'Choose an AI that can use connected apps, or connect one on the AI page.' },
-            { status: 400 },
-          );
-        }
-        allowedUpdates.flowSnapshot = withQuickChatModel(existingState.flowSnapshot, materializedTarget.id);
-        clearQuickChatCache = true;
-      }
-      const candidateOverrides = hasModelOverridesUpdate ? parsedModelOverrides : existingState.modelOverrides;
-      allowedUpdates.modelOverrides = sanitizeConversationModelOverrides(candidateOverrides, materializedTarget);
-    }
-
-    if (
-      'flowId' in allowedUpdates
-      && isQuickChatFlowId(existingState.flowId)
-      && !isQuickChatFlowId(allowedUpdates.flowId)
-    ) {
-      allowedUpdates.flowSnapshot = undefined;
-      allowedUpdates.modelOverrides = undefined;
-      clearQuickChatCache = true;
-    }
-
-    // 2. Update the state. Settings-only changes (e.g. toggling requireApproval,
-    // renaming — issue #134, or adjusting Quick Chat model/overrides) must NOT
-    // bump updatedAt — otherwise flipping a checkbox or editing the title or
-    // effort would re-sort the conversation to the top.
-    const SETTINGS_ONLY_FIELDS = new Set(['requireApproval', 'title', 'modelOverrides', 'flowSnapshot']);
-    const isSettingsOnly = Object.keys(allowedUpdates).every(k => SETTINGS_ONLY_FIELDS.has(k));
-    const nextUpdatedAt = isSettingsOnly ? existingState.updatedAt : Date.now();
-
-    const updatedState: SharedState = {
-      ...existingState,
-      ...allowedUpdates, // Apply validated updates
-      ...nowTheirOwnName,
-      updatedAt: nextUpdatedAt,
-    };
-
-    // 3. Save updated state back to storage
-    await saveConversationFile(conversationId, updatedState);
-    await persistConversationSummary(conversationId, updatedState);
-    let targetDeletedAfterSave = false;
-    if (allowedUpdates.personaTargetId && !existingState.personaTargetId) {
-      try {
-        targetDeletedAfterSave = Boolean(
-          await getPersonaDeletionTombstone(allowedUpdates.personaTargetId),
-        );
-      } catch {
-        targetDeletedAfterSave = true;
-      }
-    }
-    if (targetDeletedAfterSave) {
-      await saveConversationFile(conversationId, existingState);
-      await persistConversationSummaryStrict(conversationId, existingState);
-      return NextResponse.json(
-        { error: 'Persona is being deleted or has been deleted.' },
-        { status: 409 },
-      );
-    }
-    log.info(`Successfully updated and saved conversation state`, { requestId, conversationId, updatedFields: Object.keys(allowedUpdates) });
-
-    // 4. Update in-memory state if it exists
-    if (FlowExecutor.conversationStates.has(conversationId)) {
-      const inMemoryState = FlowExecutor.conversationStates.get(conversationId);
-      if (inMemoryState) {
-         const updatedInMemoryState = { ...inMemoryState, ...allowedUpdates, updatedAt: updatedState.updatedAt };
-         FlowExecutor.conversationStates.set(conversationId, updatedInMemoryState);
-         log.debug(`Updated conversation state in memory`, { requestId, conversationId });
-      }
-    }
-    if (clearQuickChatCache) {
-      FlowExecutor.clearFlowCache(quickChatFlowId(conversationId));
-    }
-
-    // 5. Return updated summary (including quick-chat model/overrides when applicable)
-    const quickChatModelId = isQuickChatFlowId(updatedState.flowId)
-      ? getQuickChatModelId(updatedState.flowSnapshot)
-      : undefined;
-    return NextResponse.json(
-      {
-        ...conversationSummaryOf(conversationId, updatedState),
-        ...(quickChatModelId ? { quickChatModelId } : {}),
-        ...(updatedState.modelOverrides ? { modelOverrides: updatedState.modelOverrides } : {}),
-      },
-      { status: 200 },
-    );
-
-    } catch (error) {
-
-      log.error('Error updating conversation state', {
-        requestId,
-        conversationId,
-        storageKey,
-        error: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack } : error
+    if (title !== undefined) {
+      updated = await withConversationExecutionLock(conversationId, async () => {
+        const latest = await loadConversationState(conversationId, { throwOnReadError: true });
+        if (!latest) throw new ChatSetupError('Conversation not found', 404);
+        Object.assign(latest, { title, ...nowTheirOwnName });
+        await persistConversationAtRest(conversationId, latest);
+        return latest;
       });
-      return NextResponse.json({ error: 'Internal server error during update' }, { status: 500 });
     }
-  });
+    log.info(`Successfully updated and saved conversation state`, { requestId, conversationId, updatedFields: Object.keys(updateData) });
+    const next = asNextAnswerFinds(updated);
+    const quickChatModelId = isQuickChatFlowId(next.flowId) ? getQuickChatModelId(next.flowSnapshot) : undefined;
+    return NextResponse.json({
+      ...conversationSummaryOf(conversationId, next),
+      ...(quickChatModelId ? { quickChatModelId } : {}),
+      ...(next.modelOverrides ? { modelOverrides: next.modelOverrides } : {}),
+    }, { status: 200 });
+  } catch (error) {
+    if (error instanceof ChatSetupError) {
+      const isUnknownAi = requestedQuickChatModelId !== undefined && error.code === 'answerer_missing';
+      return refusedSetup(isUnknownAi ? new ChatSetupError(error.message, 400, error.code) : error);
+    }
+    log.error('Error updating conversation state', {
+      requestId,
+      conversationId,
+      storageKey,
+      error: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack } : error
+    });
+    return NextResponse.json({ error: 'Internal server error during update' }, { status: 500 });
+  }
 }
 
-
 /** The sidebar summary a PATCH answers with. */
-function conversationSummaryOf(conversationId: string, updatedState: SharedState): ConversationListItem {
+function conversationSummaryOf(conversationId: string, updatedState: Readonly<SharedState>): ConversationListItem {
   return {
     id: conversationId, // Use the conversationId from params
     title: updatedState.title,
