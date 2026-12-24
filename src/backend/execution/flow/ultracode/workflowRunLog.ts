@@ -127,6 +127,13 @@ export function workflowRunStored(runId: string): Promise<void> {
   return runLogs.stored(runId);
 }
 
+/** The workflow runs of chats go with the chats. One that is not over stays until it is. */
+export async function deleteWorkflowRunsOf(chats: ReadonlySet<string>): Promise<void> {
+  for (const run of await listWorkflowRuns()) {
+    if (chats.has(run.conversationId) && run.finishedAt) await runLogs.delete(run.runId);
+  }
+}
+
 export async function listWorkflowRuns(options: { conversationId?: string } = {}): Promise<WorkflowRunRecord[]> {
   try {
     const all = await runLogs.list();

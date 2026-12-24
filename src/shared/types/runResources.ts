@@ -181,11 +181,6 @@ export interface RunResourceSettings {
    */
   toolResultMaxLines?: number; // default 10,000
   toolResultMaxBytes?: number; // default 256 * 1024 (256 KiB)
-  /**
-   * Retention sweep (issue #251): spilled run resources older than this many
-   * days are deleted on an hourly background sweep. 0 disables the sweep.
-   */
-  retentionAgeDays?: number; // default 7 (0 = disable)
 }
 
 export type ToolResultLimitMode = 'auto' | 'custom';
@@ -203,5 +198,4 @@ export const DEFAULT_RUN_RESOURCE_SETTINGS: RunResourceSettings = {
   toolResultLimitMode: 'auto',
   toolResultMaxLines: DEFAULT_TOOL_RESULT_MAX_LINES,
   toolResultMaxBytes: DEFAULT_TOOL_RESULT_MAX_BYTES,
-  retentionAgeDays: 7,
 };

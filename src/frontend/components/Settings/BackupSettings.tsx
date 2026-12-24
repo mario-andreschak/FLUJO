@@ -24,6 +24,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { RestoreResponse } from '@/shared/types/backup';
 import PersonaRecoverySettings from './PersonaRecoverySettings';
+import StorageUsageSettings from './StorageUsageSettings';
 import CredentialTransferSettings from './CredentialTransferSettings';
 
 const log = createLogger('frontend/components/Settings/BackupSettings');
@@ -285,6 +286,7 @@ export default function BackupSettings() {
 
   return (
     <Box sx={{ width: '100%' }}>
+      <StorageUsageSettings />
       <PersonaRecoverySettings />
       <CredentialTransferSettings />
 

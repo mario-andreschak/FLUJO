@@ -801,7 +801,10 @@ export async function listRunResourceStoreIds(prefix: string): Promise<string[]>
   }
 }
 
-/** Remove a conversation's resources (called from conversation DELETE). */
+/**
+ * Remove a conversation's resources. They live exactly as long as their chat:
+ * nothing removes them because of their age or number.
+ */
 export async function deleteRunResources(conversationId: string): Promise<void> {
   assertSafeId(conversationId, 'conversationId');
   invalidateRunResourceIndex(cacheKey(conversationId));
@@ -817,73 +820,6 @@ export async function deleteRunResources(conversationId: string): Promise<void> 
       invalidateRunResourceIndex(cacheKey(conversationId));
     }
   });
-}
-
-/**
- * Retention sweep (issue #251): delete spilled run resources whose `createdAt`
- * is older than `retentionAgeDays` days across ALL conversations. Runs on an
- * hourly background cron (armed in init.ts). Returns the number removed.
- *
- * `retentionAgeDays <= 0` disables the sweep (a no-op). Each conversation's
- * index is rewritten through the same per-conversation write chain as every
- * other mutation, so a concurrent write can never be clobbered; payload files
- * are unlinked best-effort after the index no longer references them.
- */
-export async function sweepOldRunResources(now: number = Date.now()): Promise<{ removed: number }> {
-  const settings = await getRunResourceSettings();
-  const ageDays = settings.retentionAgeDays ?? 0;
-  if (!ageDays || ageDays <= 0) return { removed: 0 };
-  const cutoff = now - ageDays * 86_400_000;
-
-  let conversationIds: string[] = [];
-  try {
-    const dirents = await fs.readdir(runResourcesDir(), { withFileTypes: true });
-    conversationIds = dirents.filter(d => d.isDirectory() && SAFE_ID.test(d.name)).map(d => d.name);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { removed: 0 };
-    throw error;
-  }
-
-  let removed = 0;
-  for (const conversationId of conversationIds) {
-    const toUnlink: RunResourceEntry[] = [];
-    await mutateIndex<void>(conversationId, async (entries) => {
-      // A range may reference older captured tool payloads as well as child
-      // ranges. Keep the conversation's resource graph until its conversation
-      // is explicitly deleted; time alone cannot invalidate durable memory.
-      if (entries.some(entry => entry.producedBy.source === 'compaction-artifact')) {
-        return { next: entries, result: undefined };
-      }
-      const keep = entries.filter((e) => {
-        // These are durable conversation memory, not disposable tool spills.
-        // Removing a leaf would leave a valid persisted summary pointing at a
-        // missing original after restart. Conversation deletion owns cleanup.
-        const durableMemory = e.producedBy.source === 'compaction-artifact' || e.producedBy.source === 'image-input';
-        const expired = !durableMemory && e.createdAt < cutoff;
-        if (expired) toUnlink.push(e);
-        return !expired;
-      });
-      // No-op (same reference) when nothing expired — skips the index rewrite.
-      return keep.length === entries.length
-        ? { next: entries, result: undefined }
-        : { next: keep, result: undefined };
-    });
-    await withWorkspaceMutation(async () => {
-      for (const e of toUnlink) {
-        if (e.size > 0) {
-          await fs.unlink(payloadPath(conversationId, e.id)).catch(() => { /* may not exist */ });
-          const materialized = materializedPayloadPath(e);
-          if (materialized) await fs.unlink(materialized).catch(() => { /* may not exist */ });
-        }
-        removed++;
-      }
-    });
-  }
-
-  if (removed > 0) {
-    log.debug(`Retention sweep removed ${removed} run resource(s) older than ${ageDays}d`);
-  }
-  return { removed };
 }
 
 /** Test seam: point the store at a temp directory. Returns the previous dir. */

@@ -85,7 +85,6 @@ beforeEach(() => {
     toolResultTruncationEnabled: false,
     toolResultMaxLines: 2000,
     toolResultMaxBytes: 50 * 1024,
-    retentionAgeDays: 7,
   });
   boundMock.mockImplementation(async (input) => ({ content: input.content, spilled: false }));
 });

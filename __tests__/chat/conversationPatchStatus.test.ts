@@ -58,6 +58,7 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
   deleteConversationLog: jest.fn(),
   recoverConversationTranscript: (...args: [SharedState]) => mockRecoverConversationTranscript(...args),
 }));
+jest.mock('@/backend/services/storageCare/chatRecords', () => ({ deleteChatRecords: jest.fn() }));
 jest.mock('@/backend/services/runResources', () => ({
   deleteRunResources: jest.fn(),
   listRunResources: jest.fn(async () => []),

@@ -29,7 +29,7 @@ import {
   QUICK_CHAT_DISABLED_CODE,
   QUICK_CHAT_DISABLED_MESSAGE,
 } from '@/backend/services/workspace/modelAccess';
-import { deleteRunResources } from '@/backend/services/runResources';
+import { deleteChatRecords } from '@/backend/services/storageCare/chatRecords';
 import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
 import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
@@ -742,8 +742,7 @@ async function DELETE_handler(
     // Remove exact historical SDK-request sidecars and their archived media.
     await deleteModelTurnArchive(conversationId);
 
-    // Remove the conversation's run-scoped resources (Tier 3; idempotent).
-    await deleteRunResources(conversationId);
+    await deleteChatRecords([conversationId]);
 
     return new Response(null, { status: 204 }); // Success, No Content
 

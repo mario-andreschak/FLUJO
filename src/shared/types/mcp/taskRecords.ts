@@ -93,8 +93,6 @@ export interface McpRemoteTaskRecord {
 }
 
 export interface McpRemoteTaskSettings {
-  /** Retention for terminal/expired records, in days. 0 disables sweeping. */
-  retentionAgeDays: number;
   /** Fallback poll interval when the server does not suggest one. */
   defaultPollIntervalMs: number;
   minPollIntervalMs: number;
@@ -111,12 +109,9 @@ export interface McpRemoteTaskSettings {
   maxTransientPollFailures: number;
   /** How long a task may sit in `input_required` before FLUJO cancels it. */
   inputRequiredTimeoutMs: number;
-  /** Records resumed per startup sweep. */
-  maxResumePerStartup: number;
 }
 
 export const DEFAULT_MCP_REMOTE_TASK_SETTINGS: McpRemoteTaskSettings = {
-  retentionAgeDays: 7,
   defaultPollIntervalMs: 5_000,
   minPollIntervalMs: 1_000,
   maxPollIntervalMs: 60_000,
@@ -126,7 +121,6 @@ export const DEFAULT_MCP_REMOTE_TASK_SETTINGS: McpRemoteTaskSettings = {
   maxConcurrentPollsPerServer: 4,
   maxTransientPollFailures: 5,
   inputRequiredTimeoutMs: 5 * 60 * 1_000,
-  maxResumePerStartup: 25,
 };
 
 const TERMINAL = new Set<McpTaskStatus>(['completed', 'failed', 'cancelled']);

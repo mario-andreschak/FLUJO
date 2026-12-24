@@ -23,7 +23,7 @@ import { withConversationExecutionLock } from '@/backend/execution/flow/conversa
 import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { deleteRunResources } from '@/backend/services/runResources';
+import { deleteChatRecords } from '@/backend/services/storageCare/chatRecords';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
 import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
@@ -935,7 +935,8 @@ async function DELETE_handler(req: NextRequest) {
   }
 
   const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
-  let deleted = 0, errors = 0;
+  const deletedIds: string[] = [];
+  let errors = 0;
   const retryableIds: string[] = [];
   const removeOne = async (rawId: unknown) => {
     if (typeof rawId !== 'string' || !SAFE_ID.test(rawId)) { errors++; return; }
@@ -975,11 +976,10 @@ async function DELETE_handler(req: NextRequest) {
         await deleteCollectionItem('conversations', id);
         await deleteConversationLog(id);
         await forgetWaitingResponsesOf(id);
-        await deleteRunResources(id);
         await deleteConversationSummary(id);
         await deleteChatProject(id);
         FlowExecutor.clearFlowCache(quickChatFlowId(id));
-        deleted++;
+        deletedIds.push(id);
       });
     } catch (err) {
       // Delete failed — clear the tombstone so the surviving conversation is
@@ -995,6 +995,8 @@ async function DELETE_handler(req: NextRequest) {
   await Promise.all(Array.from({ length: Math.min(ids.length, CONVERSATION_LOG_READ_CONCURRENCY) }, async () => {
     while (nextIndex < ids.length) await removeOne(ids[nextIndex++]);
   }));
+  const deleted = deletedIds.length;
+  await deleteChatRecords(deletedIds).catch((err) => log.warn('What deleted chats left is removed by the next tidy-up', { requestId, err }));
 
   log.info('Bulk DELETE complete', { requestId, deleted, errors });
   return NextResponse.json({ deleted, errors, ...(retryableIds.length ? { retryableIds, retryAfterSeconds: 5 } : {}) }, {

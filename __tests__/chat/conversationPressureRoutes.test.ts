@@ -15,7 +15,7 @@ jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({ executio
 jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({ cancelPersonaFlowDispatch: jest.fn(), submitPersonaFlowDispatch: jest.fn() }));
 jest.mock('@/backend/execution/flow/steeringInbox', () => ({ enqueueSteeringMessage: jest.fn(), clearSteeringInbox: jest.fn() }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({ deleteConversationLog: jest.fn(), repairDanglingToolCalls: jest.fn(), appendRawForState: jest.fn() }));
-jest.mock('@/backend/services/runResources', () => ({ deleteRunResources: jest.fn() }));
+jest.mock('@/backend/services/storageCare/chatRecords', () => ({ deleteChatRecords: jest.fn(async () => undefined) }));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ deleteConversationSummary: jest.fn() }));
 jest.mock('@/backend/services/projects/chatProjectBindings', () => ({ deleteChatProject: jest.fn() }));
 jest.mock('@/backend/services/flow', () => ({ flowService: {} }));
@@ -32,7 +32,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { cancelPersonaFlowDispatch, submitPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { deleteConversationLog } from '@/backend/execution/flow/conversationLog';
-import { deleteRunResources } from '@/backend/services/runResources';
+import { deleteChatRecords } from '@/backend/services/storageCare/chatRecords';
 import { deleteConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
 import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import { isConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
@@ -86,10 +86,10 @@ it('bulk deletion drains more than four cold records with at most four concurren
   expect(maximum).toBe(4);
   expect(active).toBe(0);
   expect(loadCollectionItem).toHaveBeenCalledTimes(ids.length);
+  expect((deleteChatRecords as jest.Mock).mock.calls.map(([deleted]) => [...deleted].sort())).toEqual([[...ids].sort()]);
   for (const id of ids) {
     expect(deleteCollectionItem).toHaveBeenCalledWith('conversations', id);
     expect(deleteConversationLog).toHaveBeenCalledWith(id);
-    expect(deleteRunResources).toHaveBeenCalledWith(id);
     expect(deleteConversationSummary).toHaveBeenCalledWith(id);
     expect(deleteChatProject).toHaveBeenCalledWith(id);
     expect(isConversationDeleted(id)).toBe(true);
