@@ -7,7 +7,8 @@ import { loadEnabledAccounts } from './store';
 /**
  * Workspace `admin` steps that a route only recognises from its body or query
  * (`WORKSPACE_ADMIN_STEPS` in `routeCapabilities.ts`): showing stored secrets
- * in plain text and setting or changing the workspace password. Team members
+ * in plain text, setting or changing the workspace password, and settings that
+ * change what people and programs may reach. Team members
  * use a team's keys in runs but never see them (#575); only the personal or
  * team owner and admins may take these steps.
  *

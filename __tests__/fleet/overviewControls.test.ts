@@ -8,18 +8,30 @@ jest.mock('@/utils/paths', () => ({
   getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
 }));
 
+let mockManagedState = 'sleeping';
+const mockFleetJson = jest.fn();
+const mockCardAnswers = jest.fn();
 jest.mock('@/backend/services/fleet/machines', () => ({
-  describeManaged: async () => ({ state: 'sleeping' }),
+  describeManaged: async () => ({ state: mockManagedState }),
 }));
-jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: async () => [] }));
+jest.mock('@/backend/services/fleet/client', () => ({
+  ...jest.requireActual('@/backend/services/fleet/client'),
+  fleetJson: (...args: unknown[]) => mockFleetJson(...args),
+}));
+jest.mock('@/backend/services/fleet/routes', () => ({
+  ...jest.requireActual('@/backend/services/fleet/routes'),
+  machineCardAnswers: () => mockCardAnswers(),
+}));
+jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: async () => [], isAnyUltrateamWorking: async () => false }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: async () => ({ models: [] }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ listConversationSummaries: async () => [] }));
 
-import type { FleetLinkRecord, FleetScope } from '@/shared/types/fleet';
-import { machineView } from '@/backend/services/fleet/overview';
+import type { FleetLinkRecord, FleetLocalDescription, FleetScope } from '@/shared/types/fleet';
+import { FleetError } from '@/backend/services/fleet/errors';
+import { forgetFleetDescriptions, machineView } from '@/backend/services/fleet/overview';
 import { makeMachine, removeMachines, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
 const ADDRESS = 'https://pod-x81-4200.proxy.runpod.net';
@@ -47,6 +59,17 @@ beforeAll(async () => {
 afterAll(async () => {
   delete process.env.FLUJO_FLEET_SEAL_SECRET;
   await removeMachines();
+});
+
+beforeEach(() => {
+  mockManagedState = 'sleeping';
+  mockFleetJson.mockReset();
+  mockCardAnswers.mockReset().mockResolvedValue(true);
+  machine.run(() => forgetFleetDescriptions());
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
 });
 
 it('names why each control is off with a code, also that a RunPod machine on its own disk cannot change size', async () => {
@@ -79,4 +102,62 @@ it('offers "Copy to it" only with "Change settings", because every copy needs it
 it('lists the addresses this FLUJO knows for the machine, none tried yet', async () => {
   const view = await machine.run(() => machineView(runpodLink('network-volume', ['read']), 'my-key'));
   expect(view.routes).toEqual([{ address: ADDRESS, kind: 'public', state: 'unchecked' }]);
+});
+
+describe('a machine whose description runs out of time', () => {
+  const started = Date.parse('2026-12-23T12:00:00Z');
+
+  async function viewAfterTimeout(link: FleetLinkRecord) {
+    let now = started;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    const description: FleetLocalDescription = {
+      card: link.card, signature: 'not-needed-for-this-view', busy: false,
+      counts: { models: 1, agents: 0, tools: 0, chats: 0, runningChats: 0, personas: 0, swarms: 0 },
+      resources: { models: [{ id: 'gpt', name: 'GPT' }], agents: [], tools: [], chats: [], personas: [] },
+      swarms: [],
+    };
+    mockFleetJson.mockResolvedValueOnce(description);
+    const wasManaged = mockManagedState;
+    mockManagedState = 'online';
+    expect((await machine.run(() => machineView(link, 'my-key', { force: true }))).resources?.models).toBe(1);
+    mockManagedState = wasManaged;
+    now += 2 * 60_000;
+    mockFleetJson.mockRejectedValueOnce(FleetError.of('PEER_TIMEOUT', 'The other machine did not answer in time.'));
+    return machine.run(() => machineView(link, 'my-key', { force: true }));
+  }
+  const laptopLink = (): FleetLinkRecord => ({ ...runpodLink('network-volume', ['read']), managed: undefined });
+
+  it('stays online and quiet with what it said before while the machine itself answers', async () => {
+    const view = await viewAfterTimeout(laptopLink());
+    expect(view).toMatchObject({ state: 'online', slowDescriptionAt: new Date(started).toISOString(), resources: { models: 1 } });
+    expect(view.problem).toBeUndefined();
+  });
+
+  it('is offline when the machine does not answer either, like a closed laptop', async () => {
+    mockCardAnswers.mockResolvedValue(false);
+    const view = await viewAfterTimeout(laptopLink());
+    expect(view).toMatchObject({ state: 'offline', problem: { code: 'PEER_TIMEOUT' }, controls: { open: { available: false } } });
+    expect(view.slowDescriptionAt).toBeUndefined();
+  });
+
+  it('keeps what its provider says about a cloud machine', async () => {
+    mockManagedState = 'starting';
+    expect((await viewAfterTimeout(runpodLink('network-volume', ['read']))).state).toBe('starting');
+    mockManagedState = 'unknown';
+    machine.run(() => forgetFleetDescriptions());
+    expect((await viewAfterTimeout(runpodLink('network-volume', ['read']))).state).toBe('online');
+  });
+});
+
+it('says that a machine still reads part of what it shows, without calling it a problem', async () => {
+  mockManagedState = 'online';
+  const link = runpodLink('network-volume', ['read']);
+  mockFleetJson.mockResolvedValue({
+    card: link.card, signature: 's', busy: true, swarms: [], stillReading: ['swarms'],
+    counts: { models: 0, agents: 0, tools: 0, chats: 0, runningChats: 0, personas: 0, swarms: 0 },
+    resources: { models: [], agents: [], tools: [], chats: [], personas: [] },
+  } satisfies FleetLocalDescription);
+  const view = await machine.run(() => machineView(link, 'my-key', { force: true }));
+  expect(view).toMatchObject({ state: 'online', stillReading: true });
+  expect(view.problem).toBeUndefined();
 });

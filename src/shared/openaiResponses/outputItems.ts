@@ -1,13 +1,6 @@
+import { providerCallItem } from './providerTools';
 import { customToolInput, type ToolBindings } from './toolBindings';
-import {
-  newResponseId,
-  type CustomToolCallOutputItem,
-  type FunctionCallOutputItem,
-  type MessageOutputItem,
-  type ResponseItemStatus,
-} from './wire';
-
-export type ToolCallOutputItem = FunctionCallOutputItem | CustomToolCallOutputItem;
+import { newResponseId, type MessageOutputItem, type ResponseItemStatus, type ToolCallOutputItem } from './wire';
 
 export function messageItem(text: string, status: ResponseItemStatus, id = newResponseId('msg')): MessageOutputItem {
   return {
@@ -40,6 +33,7 @@ export function toolCallItem(
       status,
     };
   }
+  if (bound.kind !== 'function') return providerCallItem(bound.kind, callId || newResponseId('call'), argumentsJson, status);
   return {
     type: 'function_call',
     id: id ?? newResponseId('fc'),

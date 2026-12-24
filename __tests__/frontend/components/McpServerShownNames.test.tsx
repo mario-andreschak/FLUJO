@@ -3,6 +3,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import ServerManager from '@/frontend/components/mcp/MCPServerManager';
 
+jest.mock('@/frontend/hooks/useServerTools', () => ({ useServerTools: () => ({ tools: [], error: 'not reachable', loadTools: jest.fn(), retryLoadTools: jest.fn() }) }));
+
 const servers = [
   { name: 'github-studio-pc', shownName: 'github · Rechner im Arbeitszimmer', transport: 'streamable', serverUrl: 'http://localhost/github', env: {}, disabled: false, status: 'connected' },
   { name: 'search', transport: 'stdio', command: 'node', args: [], env: {}, disabled: false, status: 'connected' },
@@ -29,7 +31,6 @@ jest.mock('@/frontend/components/mcp/MCPServerManager/ServerList', () => ({
   )),
 }));
 jest.mock('@/frontend/components/mcp/MCPServerManager/Modals/ServerModal', () => () => null);
-jest.mock('@/frontend/components/mcp/MCPToolManager', () => () => null);
 jest.mock('@/frontend/components/AskFlujo/AskFlujoButton', () => () => null);
 jest.mock('@/frontend/components/BugReport/BugReportButton', () => () => null);
 jest.mock('@/frontend/components/mcp/MCPServerManager/McpAgentJourney', () => () => null);
@@ -41,7 +42,9 @@ describe('an app of another machine has one name on the Apps page', () => {
 
   it('in its own window', async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open github-studio-pc' }));
-    expect(await screen.findByRole('dialog')).toHaveTextContent('github · Rechner im Arbeitszimmer');
+    const appWindow = await screen.findByRole('dialog');
+    expect(within(appWindow).getByText('Tool Manager — github · Rechner im Arbeitszimmer')).toBeInTheDocument();
+    expect(appWindow).not.toHaveTextContent('github-studio-pc');
   });
 
   it('in the question before it is deleted', async () => {

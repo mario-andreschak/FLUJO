@@ -105,6 +105,37 @@ export function collectHandoffToolCallIds<TMessage extends FlujoChatMessage>(
 }
 
 /**
+ * The result of each tool call. The steps of a sub-flow, and chats of earlier
+ * versions, may repeat an id: a result then answers the open call before it at
+ * the same depth. A result that arrives before its call still finds it.
+ */
+function resultsByToolCall<TMessage extends FlujoChatMessage>(messages: TMessage[]): Map<object, TMessage> {
+  const results = new Map<object, TMessage>();
+  const open = new Map<string, object[]>();
+  const early = new Map<string, TMessage>();
+  for (const message of messages) {
+    const keyOf = (id: string) => `${message.depth ?? 0}:${id}`;
+    if (message.role === 'tool' && message.tool_call_id) {
+      const key = keyOf(message.tool_call_id);
+      const call = open.get(key)?.shift();
+      if (call) results.set(call, message);
+      else if (!early.has(key)) early.set(key, message);
+    } else if (message.role === 'assistant' && Array.isArray(message.tool_calls)) {
+      for (const { id } of message.tool_calls) open.delete(keyOf(id));
+      for (const call of message.tool_calls) {
+        if (!call.id) continue;
+        const key = keyOf(call.id);
+        const result = early.get(key);
+        if (result) results.set(call, result);
+        else open.set(key, [...(open.get(key) ?? []), call]);
+        early.delete(key);
+      }
+    }
+  }
+  return results;
+}
+
+/**
  * Pair every assistant message's non-handoff tool calls with their result
  * messages, matched by `tool_call_id`.
  *
@@ -127,21 +158,7 @@ export function pairToolCallsWithResults<TMessage extends FlujoChatMessage>(
     return { pairsByMessageId, consumedToolCallIds };
   }
 
-  // 1. Index tool results by their tool_call_id (first result wins on the rare
-  //    chance of a duplicate id).
-  const resultByToolCallId = new Map<string, TMessage>();
-  for (const message of messages) {
-    if (
-      message.role === 'tool' &&
-      typeof message.tool_call_id === 'string' &&
-      message.tool_call_id &&
-      !resultByToolCallId.has(message.tool_call_id)
-    ) {
-      resultByToolCallId.set(message.tool_call_id, message);
-    }
-  }
-
-  // 2. Build the per-assistant-message pairs.
+  const results = resultsByToolCall(messages);
   for (const message of messages) {
     if (message.role !== 'assistant') continue;
     const toolCalls = message.tool_calls;
@@ -154,7 +171,7 @@ export function pairToolCallsWithResults<TMessage extends FlujoChatMessage>(
         continue;
       }
       const id = toolCall.id;
-      const result = id ? resultByToolCallId.get(id) : undefined;
+      const result = results.get(toolCall);
       if (id) consumedToolCallIds.add(id);
       pairs.push({
         toolCall,
@@ -262,18 +279,7 @@ export function groupToolCallsByAnchor<TMessage extends FlujoChatMessage>(
     return { pairsByAnchorId, handoffsByAnchorId, hoistedAssistantIds, consumedToolCallIds, groups };
   }
 
-  // Index tool results by their tool_call_id (first result wins on a dup id).
-  const resultByToolCallId = new Map<string, TMessage>();
-  for (const message of messages) {
-    if (
-      message.role === 'tool' &&
-      typeof message.tool_call_id === 'string' &&
-      message.tool_call_id &&
-      !resultByToolCallId.has(message.tool_call_id)
-    ) {
-      resultByToolCallId.set(message.tool_call_id, message);
-    }
-  }
+  const results = resultsByToolCall(messages);
 
   const ensureGroup = (anchorId: string): ToolCallGroup => {
     let group = groupByAnchorId.get(anchorId);
@@ -310,7 +316,7 @@ export function groupToolCallsByAnchor<TMessage extends FlujoChatMessage>(
         continue;
       }
       const id = toolCall.id;
-      const result = id ? resultByToolCallId.get(id) : undefined;
+      const result = results.get(toolCall);
       if (id) consumedToolCallIds.add(id);
       pairs.push({
         toolCall,

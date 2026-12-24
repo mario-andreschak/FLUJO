@@ -161,14 +161,15 @@ const ServerDetailsModal: React.FC<ServerDetailsModalProps> = ({
       <Divider />
       <DialogContent sx={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
         {/* Keep the active server name; render only the active tab's content. */}
-        {open && tab === 'tools' && <ToolManager serverName={serverName} prefill={toolPrefill} />}
+        {open && tab === 'tools' && <ToolManager serverName={serverName} shownName={visibleName} prefill={toolPrefill} />}
         {open && tab === 'resources' && <CapabilitiesManager serverName={serverName} show="resources" />}
         {open && tab === 'prompts' && <CapabilitiesManager serverName={serverName} show="prompts" />}
-        {open && tab === 'skills' && <MCPSkillsManager serverName={serverName} />}
+        {open && tab === 'skills' && <MCPSkillsManager serverName={serverName} shownName={visibleName} />}
         {open && tab === 'env' && (
           <Box sx={{ mt: 1 }}>
             <EnvEditor
               serverName={serverName}
+              shownName={visibleName}
               initialEnv={server?.env || {}}
               onSave={handleSaveEnv}
               onServerRestart={async (name) => {

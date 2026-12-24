@@ -1,3 +1,6 @@
+import { z } from 'zod';
+import { translateMessagesRequest } from '@/shared/anthropicMessages/requestToChat';
+import { translateResponsesRequest } from '@/shared/openaiResponses/requestToChat';
 import {
   jsonSchemaToZodShape,
   jsonSchemaNodeToZod,
@@ -204,5 +207,38 @@ describe('jsonSchemaToZod', () => {
     const out = embedSchemaInDescription('do a thing', original);
     expect(out).toContain('do a thing');
     expect(out).toContain(JSON.stringify(original));
+  });
+});
+
+describe('tools Anthropic and OpenAI define and the calling app runs (#1980)', () => {
+  const screen = { name: 'computer', display_width_px: 1024, display_height_px: 768 };
+  const { chat: messages } = translateMessagesRequest({ model: 'model-Test', messages: [{ role: 'user', content: 'Hi' }], tools: [
+    { type: 'bash_20250124', name: 'bash' }, { type: 'text_editor_20250728', name: 'str_replace_based_edit_tool' }, { type: 'memory_20250818', name: 'memory' },
+    { type: 'computer_20251124', ...screen }, { type: 'computer_toolset_20260801' },
+    { type: 'browser_toolset_20260801', configs: { javascript_exec: { enabled: true }, file_upload: { enabled: true } } },
+  ] });
+  const { chat: responses } = translateResponsesRequest({ model: 'model-Test', input: 'Hi', tools: [
+    { type: 'shell' }, { type: 'local_shell' }, { type: 'apply_patch' }, { type: 'computer' },
+    { type: 'computer_use_preview', environment: 'browser', display_width: 1024, display_height: 768 },
+  ] });
+  const tools = new Map([...messages.tools ?? [], ...responses.tools ?? []].map(tool => [
+    `${responses.tools?.includes(tool) ? 'openai ' : ''}${tool.function.name}`, tool.function.parameters]));
+
+  it.each([...tools])('gives the Claude subscription every parameter of %s', (_name, parameters) => {
+    const built = buildToolInputShape(parameters);
+    expect(built.fallbackSchema).toBeUndefined();
+    expect(Object.keys(built.shape)).toEqual(Object.keys(parameters?.properties as object));
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['bash', { restart: true }],
+    ['str_replace_based_edit_tool', { command: 'view', path: '/a', view_range: [1, -1] }],
+    ['computer__left_click', { coordinate: [1, 2] }],
+    ['browser__left_click', { target: { type: 'coordinate', x: 1, y: 2 } }],
+    ['browser__form_input', { target: { type: 'ref', ref: 'ref_1' }, value: false }],
+    ['openai local_shell', { command: ['ls'], env: { LANG: 'C' } }],
+    ['openai computer', { actions: [{ type: 'drag', path: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }] }],
+  ])('passes a call of %s on whole', (name, input) => {
+    expect(z.object(buildToolInputShape(tools.get(name)).shape).parse(input)).toEqual(input);
   });
 });
