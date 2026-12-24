@@ -18,6 +18,7 @@ import {
 import type { MCPReadResourceResult } from '@/shared/types/mcp';
 import type { VisualArchiveResourceMetadata } from '@/shared/types/visualArchive';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+import { copyChangingFile } from '@/utils/copyChangingFile';
 import { readPayloadProjection } from './readPayloadProjection';
 import { copyPayloadSnapshot, fingerprintPayloadSnapshot } from './copyPayloadSnapshot';
 import { prepareJsonPayload } from './jsonPayload';
@@ -236,15 +237,16 @@ export type WriteRunResourceInput = {
   mimeType?: string;
   kind: RunResourceKind;
   /** Payload; absent for kind 'link' (a tracked pointer, no stored bytes).
-   * JSON data is measured before admission and persisted in bounded chunks. */
-  data?: { text: string } | { base64: string } | { json: unknown };
+   * JSON data is measured before admission and persisted in bounded chunks;
+   * `file` names a file of FLUJO's own, which moves into the store under `id`:
+   * asking again with the same id finds what was kept. */
+  data?: { text: string } | { base64: string } | { json: unknown } | { file: string; id: string };
   producedBy: RunResourceProducer;
   origin?: { server: string; uri: string };
   archive?: VisualArchiveResourceMetadata;
 };
 
 export type WriteRunResourceResult = RunResourceEntry | { skipped: 'size-cap' | 'conversation-cap' };
-export type CopyRunResourceResult = WriteRunResourceResult | { skipped: 'copy-pressure' };
 
 export class RunResourceIdempotencyError extends Error {
   constructor() { super('Run-resource idempotency key conflicts with different content or metadata'); this.name = 'RunResourceIdempotencyError'; }
@@ -267,6 +269,28 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
 
   if (input.data && 'json' in input.data) {
     return storePreparedRunResource(input, settings, prepareJsonPayload(input.data.json));
+  }
+
+  if (input.data && 'file' in input.data) {
+    const { file: source, id } = input.data;
+    assertSafeId(id, 'id');
+    // An earlier try may have moved the file and then failed to write the index.
+    const { size } = await fs.stat(source).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return fs.stat(payloadPath(input.conversationId, id));
+    });
+    return storePreparedRunResource(input, settings, {
+      id, size, encoding: input.kind === 'text' ? 'utf8' : 'base64',
+      persist: async filename => {
+        await fs.rename(source, filename).catch(async (error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return fs.access(filename);
+          if (error.code !== 'EXDEV') throw error;
+          await copyChangingFile(source, filename);
+          await fs.rm(source, { force: true });
+        });
+        return undefined;
+      },
+    });
   }
 
   // Measure before allocating UTF-8. The per-conversation quota transaction
@@ -302,7 +326,20 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
   });
 }
 
-function isDurableTextSummary(entry: RunResourceEntry): boolean {
+/** What a person added to the chat stays as long as the chat does, whatever its size. */
+const isFromPerson = (producer: RunResourceProducer) => producer.source === 'user-input';
+
+/** The entry of this address when it is a file or text a person added to that chat. */
+export async function fileFromPerson(uri: string): Promise<RunResourceEntry | undefined> {
+  const parsed = parseRunResourceUri(uri);
+  if (!parsed) return undefined;
+  const entry = (await loadIndex(parsed.conversationId)).find(({ id }) => id === parsed.id);
+  return entry && isFromPerson(entry.producedBy) ? structuredClone(entry) : undefined;
+}
+
+/** Whether an entry counts toward what tools may leave behind in one conversation. */
+function isQuotaExempt(entry: RunResourceEntry): boolean {
+  if (isFromPerson(entry.producedBy)) return true;
   if (typeof entry.spillQuotaExempt === 'boolean') return entry.spillQuotaExempt;
   // Older summaries predate the explicit classification. Structured payloads
   // written now always record false, regardless of their supplied MIME label.
@@ -314,7 +351,7 @@ function isDurableTextSummary(entry: RunResourceEntry): boolean {
 async function storePreparedRunResource(
   input: WriteRunResourceInput,
   settings: RunResourceSettings,
-  payload: { size: number; encoding: 'utf8' | 'base64'; fingerprint?: string | (() => Promise<string>); persist?: (filename: string) => Promise<string> },
+  payload: { id?: string; size: number; encoding: 'utf8' | 'base64'; fingerprint?: string | (() => Promise<string>); persist?: (filename: string) => Promise<string | undefined> },
 ): Promise<WriteRunResourceResult> {
   const { size, encoding } = payload;
   let contentFingerprint: string | undefined;
@@ -331,7 +368,8 @@ async function storePreparedRunResource(
   const durableMemory = input.producedBy.source === 'compaction-artifact' && input.kind === 'text'
     && encoding === 'utf8' && input.data !== undefined && 'text' in input.data
     && (!input.mimeType || /^text\/(plain|markdown)(?:;|$)/i.test(input.mimeType));
-  const oversized = !durableMemory && size > settings.maxResourceBytes;
+  const quotaExempt = durableMemory || isFromPerson(input.producedBy);
+  const oversized = !quotaExempt && size > settings.maxResourceBytes;
   if (oversized && !input.idempotencyKey) {
     log.warn(`Run-resource write skipped (size ${size} > cap ${settings.maxResourceBytes})`, {
       conversationId: input.conversationId, name: input.name, kind: input.kind,
@@ -346,6 +384,8 @@ async function storePreparedRunResource(
   // section, so a concurrent writer to the same conversation can never clobber
   // this write and the payload + index stay mutually consistent.
   const result = await mutateIndex<WriteRunResourceResult>(input.conversationId, async (entries) => {
+    const kept = payload.id ? entries.find(entry => entry.id === payload.id) : undefined;
+    if (kept) return { next: entries, result: kept };
     const priorEffect = input.idempotencyKey ? entries.find(entry => entry.idempotencyKey === input.idempotencyKey) : undefined;
     if (priorEffect) {
       if (priorEffect.size !== size) throw new RunResourceIdempotencyError();
@@ -358,8 +398,8 @@ async function storePreparedRunResource(
     // captureVariable last-write-wins semantics.
     const replaced = input.name ? entries.find(e => e.name === input.name) : undefined;
 
-    const usedBytes = entries.reduce((sum, e) => sum + ((e === replaced && !e.idempotencyKey) || isDurableTextSummary(e) ? 0 : e.size), 0);
-    if (!durableMemory && usedBytes + size > settings.maxConversationBytes) {
+    const usedBytes = entries.reduce((sum, e) => sum + ((e === replaced && !e.idempotencyKey) || isQuotaExempt(e) ? 0 : e.size), 0);
+    if (!quotaExempt && usedBytes + size > settings.maxConversationBytes) {
       log.warn(`Run-resource write skipped (conversation budget ${usedBytes}+${size} > ${settings.maxConversationBytes})`, {
         conversationId: input.conversationId, name: input.name, kind: input.kind,
       });
@@ -369,7 +409,7 @@ async function storePreparedRunResource(
     let sha256: string | undefined;
     const effectFingerprint = await fingerprintEffect();
     const id = input.idempotencyKey ? createHash('sha256').update(input.conversationId).update('\0')
-      .update(input.idempotencyKey).update('\0').update(effectFingerprint!).digest('hex') : randomUUID();
+      .update(input.idempotencyKey).update('\0').update(effectFingerprint!).digest('hex') : payload.id ?? randomUUID();
     if (payload.persist) {
       await fs.mkdir(conversationDir(input.conversationId), { recursive: true });
       const filename = payloadPath(input.conversationId, id);
@@ -410,7 +450,7 @@ async function storePreparedRunResource(
       sha256,
       kind: input.kind,
       encoding,
-      spillQuotaExempt: durableMemory,
+      spillQuotaExempt: quotaExempt,
       createdAt: Date.now(),
       producedBy: input.producedBy,
       origin: input.origin,
@@ -628,7 +668,7 @@ export async function readRunResourceRange(
  */
 export async function copyRunResourceToConversation(
   input: CopyRunResourceInput,
-): Promise<CopyRunResourceResult | null> {
+): Promise<WriteRunResourceResult | null> {
   assertSafeId(input.conversationId, 'conversationId');
   const parsed = parseRunResourceUri(input.uri);
   if (!parsed) return null;
@@ -864,7 +904,8 @@ export async function sweepOldRunResources(now: number = Date.now()): Promise<{ 
         // These are durable conversation memory, not disposable tool spills.
         // Removing a leaf would leave a valid persisted summary pointing at a
         // missing original after restart. Conversation deletion owns cleanup.
-        const durableMemory = e.producedBy.source === 'compaction-artifact' || e.producedBy.source === 'image-input';
+        const durableMemory = e.producedBy.source === 'compaction-artifact' || e.producedBy.source === 'image-input'
+          || isFromPerson(e.producedBy);
         const expired = !durableMemory && e.createdAt < cutoff;
         if (expired) toUnlink.push(e);
         return !expired;

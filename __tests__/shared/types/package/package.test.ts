@@ -3,10 +3,9 @@
  *
  * Covers the security invariants the format exists to guarantee: no API keys,
  * no webhook tokens, no `encrypted:` blobs, declared-secret resolution,
- * package-internal reference resolution, and the size cap.
+ * package-internal reference resolution.
  */
 import {
-  MANIFEST_SIZE_CAP_BYTES,
   PACKAGE_SCHEMA_VERSION,
   serializePackage,
   parsePackage,
@@ -370,12 +369,10 @@ describe('reference resolution', () => {
 });
 
 describe('format validation', () => {
-  it('enforces the size cap', () => {
-    const big = 'x'.repeat(MANIFEST_SIZE_CAP_BYTES + 1);
-    expect(() =>
-      serializePackage({ id: 'p', name: 'p', version: '1.0.0', description: big }),
-    ).toThrow(/size cap/);
-    expect(() => parsePackage('{"padding":"' + big + '"}')).toThrow(/size cap/);
+  it('packs and reads a package of any size', () => {
+    const description = 'x'.repeat(12 * 1024 * 1024);
+    const { json } = serializePackage({ id: 'p', name: 'p', version: '1.0.0', description });
+    expect(parsePackage(json).description).toBe(description);
   });
 
   it('rejects an invalid semver version', () => {

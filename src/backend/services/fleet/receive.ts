@@ -29,14 +29,12 @@ import { receiveCopiedLogin } from './loginRoaming';
  * stored switched off and reported.
  */
 
-const MAX_ITEMS = 400;
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 function validate(body: unknown): FleetReceiveRequest {
-  if (!isRecord(body) || !Array.isArray(body.items) || body.items.length > MAX_ITEMS) {
+  if (!isRecord(body) || !Array.isArray(body.items)) {
     throw FleetError.of('INVALID_REQUEST', 'The items to copy did not arrive complete.');
   }
   for (const item of body.items as unknown[]) {

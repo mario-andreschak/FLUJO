@@ -12,6 +12,8 @@ import GlobalReferenceEditor, {
 } from '@/frontend/components/shared/GlobalReferenceEditor';
 import { createPromptReferenceSuggestion } from '@/utils/shared/promptRefs';
 import { flowService } from '@/frontend/services/flow';
+import { encodeNdjsonLine } from '@/shared/utils/ndjson';
+import type { ReferenceFileMatches } from '@/shared/types/referenceSearch';
 
 jest.mock('@/frontend/services/flow', () => ({ flowService: { loadFlows: jest.fn(async () => [
   { id: 'first-flow-id', name: 'Annual report' },
@@ -20,6 +22,22 @@ jest.mock('@/frontend/services/flow', () => ({ flowService: { loadFlows: jest.fn
 jest.mock('@/frontend/services/model', () => ({ modelService: { loadModels: jest.fn(async () => []) } }));
 jest.mock('@/frontend/services/chat', () => ({ chatService: { listConversationPage: jest.fn(async () => ({ items: [] })) } }));
 jest.mock('@/frontend/services/mcp', () => ({ mcpService: { loadServerConfigs: jest.fn(async () => []) } }));
+
+/** The file search as it arrives: one JSON line per answer, waiting at every promise. */
+function fileSearchAnswer(steps: Array<ReferenceFileMatches | Promise<void>>) {
+  const lines = steps[Symbol.iterator]();
+  return { ok: true, body: { getReader: () => ({
+    releaseLock: () => undefined,
+    read: async () => {
+      let next = lines.next();
+      while (!next.done && next.value instanceof Promise) {
+        await next.value;
+        next = lines.next();
+      }
+      return next.done ? { done: true } : { done: false, value: new TextEncoder().encode(encodeNdjsonLine(next.value)) };
+    },
+  }) } };
+}
 
 describe('GlobalReferenceEditor (#318)', () => {
   it('round-trips mixed and adjacent references as the original plain string', () => {
@@ -173,9 +191,9 @@ describe('GlobalReferenceEditor (#318)', () => {
 
   it.each(['file', 'folder'])('keeps a selected remote %s readable and valid after search closes', async kind => {
     const originalFetch = global.fetch;
-    global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ items: [
+    global.fetch = jest.fn(async () => fileSearchAnswer([{ items: [
       { path: '/workspace/report', name: 'report', isDirectory: kind === 'folder' },
-    ] }) })) as unknown as typeof fetch;
+    ], more: false, done: true }])) as unknown as typeof fetch;
     try {
       const editorRef = createRef<GlobalReferenceEditorRef>();
       const onChange = jest.fn();
@@ -188,6 +206,36 @@ describe('GlobalReferenceEditor (#318)', () => {
       expect(screen.getByText(`@${kind}[report].name`)).toBeInTheDocument();
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       expect(document.querySelector('[aria-invalid="true"]')).toBeNull();
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it('keeps the highlight on its file while better matches of a running search arrive', async () => {
+    const originalFetch = global.fetch;
+    const file = (name: string) => ({ path: `/workspace/${name}`, name, isDirectory: false });
+    let goOn: () => void = () => undefined;
+    global.fetch = jest.fn(async () => fileSearchAnswer([
+      { items: [file('my-report'), file('old-report')], more: false, done: false },
+      new Promise<void>(resolve => { goOn = resolve; }),
+      { items: [file('report'), file('my-report'), file('old-report')], more: true, done: true },
+    ])) as unknown as typeof fetch;
+    try {
+      const editorRef = createRef<GlobalReferenceEditorRef>();
+      render(<GlobalReferenceEditor ref={editorRef} value="" onChange={jest.fn()}
+        suggestions={[]} enhancedHitlist ariaLabel="Test editor" />);
+      fireEvent.mouseDown(document.querySelector('.global-reference-editor') as HTMLElement);
+      act(() => { for (const character of '@file:report') editorRef.current?.insertText(character); });
+      await screen.findByRole('option', { name: /old-report/ });
+      expect(screen.getByText('Searching…')).toBeInTheDocument();
+      const textbox = screen.getByRole('textbox');
+      Object.defineProperty(textbox, 'isContentEditable', { value: true });
+      fireEvent.keyDown(textbox, { key: 'ArrowDown' });
+      expect(screen.getByRole('option', { name: /old-report/ })).toHaveAttribute('aria-selected', 'true');
+      await act(async () => goOn());
+      await screen.findByRole('option', { name: /^report/ });
+      expect(screen.getByRole('option', { name: /old-report/ })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByText('More files match. Type more letters to find them.')).toBeInTheDocument();
     } finally {
       global.fetch = originalFetch;
     }
