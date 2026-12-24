@@ -144,8 +144,8 @@ export function featureFixtureConfigurations(initialConnections, fixtureUrl) {
   }]));
 }
 
-/** `seed` gets the empty data folder before FLUJO starts. With `firstVisit` nobody has read the note about daily activity yet. */
-export async function createFeatureBrowserEnvironment({ applicationRoot = '', port = 0, initialConnections = 'seeded', seed, firstVisit = false } = {}) {
+/** `seed` gets the empty data folder before FLUJO starts. */
+export async function createFeatureBrowserEnvironment({ applicationRoot = '', port = 0, initialConnections = 'seeded', seed } = {}) {
   if (!applicationRoot) throw new Error('Set FEATURE_BROWSER_APP_DIR to the coordinator-selected compiled candidate.');
   if (!Number.isInteger(port) || (port !== 0 && (port < 1024 || port > 65535))) throw new Error('Invalid feature browser port.');
   if (!['seeded', 'ui'].includes(initialConnections)) throw new Error('Expected seeded or ui initial connections.');
@@ -225,8 +225,6 @@ export async function createFeatureBrowserEnvironment({ applicationRoot = '', po
     }
     if (!ready) throw new Error('Owned disposable candidate did not become API-ready.');
     await configureServers(featureFixtureConfigurations(initialConnections, fixture.url));
-    // FLUJO shows it once, in the first page that asks. Which check that would be depends on nothing but luck.
-    if (!firstVisit) await request('/api/telemetry/daily-active', {}, 60000);
     await fs.writeFile(path.join(dataDir, 'environment-start.json'), JSON.stringify(snapshot(), null, 2));
     return { ...candidate, dataDir, baseURL, fixture, request, configureServers, verifyServerSelection, snapshot, close };
   } catch (error) {

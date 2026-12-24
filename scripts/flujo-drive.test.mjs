@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  FOLDER_UNKNOWN, HOST_INSTANCE_VARIABLES, SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, dataFolderVerdict, defaultDriveHome, evidencePath, instanceEnv, isAlive, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, runStep, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
+  FOLDER_UNKNOWN, HOST_INSTANCE_VARIABLES, dataFolderVerdict, defaultDriveHome, evidencePath, instanceEnv, isAlive, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, runStep, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 import {
   MEMORY_SHARE, buildFreshness, buildInProgress, distDir, fileStat, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
@@ -16,20 +16,6 @@ import { claimDataDir, writeNote } from './flujo-drive-seed.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./flujo-drive.mjs', import.meta.url));
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-
-test('every run closes the activity-sharing notice whenever it covers the page', async () => {
-  const clicked = [];
-  const notice = { getByRole: (role, { name }) => ({ click: async () => { clicked.push(`${role}:${name}`); } }) };
-  let registered;
-  const page = {
-    getByRole: (role) => ({ filter: ({ hasText }) => ({ role, hasText }) }),
-    addLocatorHandler: async (locator, handler) => { registered = { locator, handler }; },
-  };
-  await closeSharingNoticeWhenShown(page);
-  assert.deepEqual(registered.locator, { role: 'alert', hasText: SHARING_NOTICE_TEXT });
-  await registered.handler(notice);
-  assert.deepEqual(clicked, ['button:Close']);
-});
 
 test('arguments split into command, positional values and options', () => {
   assert.deepEqual(parseArgs(['click', '/flows', '--role', 'button', '--name', 'New agent', '--full', '--viewport=360x800']), {

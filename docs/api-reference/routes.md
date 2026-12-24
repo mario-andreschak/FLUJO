@@ -231,6 +231,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/storage-usage` | GET, POST | [source](../../src/app/api/storage-usage/route.ts) |
 | `/api/team-copy` | GET, POST | [source](../../src/app/api/team-copy/route.ts) |
 | `/api/telemetry/daily-active` | GET, POST | [source](../../src/app/api/telemetry/daily-active/route.ts) |
+| `/api/telemetry/daily-active/notice` | GET, POST | [source](../../src/app/api/telemetry/daily-active/notice/route.ts) |
 | `/api/tickets` | DELETE, GET, POST | [source](../../src/app/api/tickets/route.ts) |
 | `/api/tickets/{id}` | DELETE, GET, PATCH | [source](../../src/app/api/tickets/[id]/route.ts) |
 | `/api/tool-result-limit` | GET, PATCH | [source](../../src/app/api/tool-result-limit/route.ts) |
@@ -290,7 +291,9 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/chat/conversations/{conversationId}/resources/{resourceId}/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route.ts) |
 | `/v1/chat/conversations/{conversationId}/respond` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/respond/route.ts) |
 | `/v1/chat/conversations/{conversationId}/revert` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/revert/route.ts) |
+| `/v1/chat/conversations/{conversationId}/save-as-agent` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/save-as-agent/route.ts) |
 | `/v1/chat/conversations/{conversationId}/search` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/search/route.ts) |
+| `/v1/chat/conversations/{conversationId}/setup` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/setup/route.ts) |
 | `/v1/chat/conversations/{conversationId}/truncate` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/truncate/route.ts) |
 | `/v1/chat/conversations/{conversationId}/ultracode` | GET, PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/ultracode/route.ts) |
 | `/v1/chat/conversations/{conversationId}/wire-preview` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/wire-preview/route.ts) |

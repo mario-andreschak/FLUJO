@@ -14,7 +14,7 @@ const response = (body: unknown, ok = true) => ({ ok, json: async () => body }) 
 beforeEach(() => { mockFetch = jest.fn().mockResolvedValue(response(plan)); global.fetch = mockFetch; });
 afterEach(() => { global.fetch = savedFetch; });
 function fill() {
-  fireEvent.change(screen.getByLabelText('settings.migration.source'), { target: { value: 'source-private-passphrase' } });
+  fireEvent.change(screen.getByLabelText('settings.encryption.currentPassword'), { target: { value: 'source-private-passphrase' } });
   fireEvent.change(screen.getByLabelText('encryption.recovery.passphrase'), { target: { value: 'recovery-private-passphrase' } });
   fireEvent.change(screen.getByLabelText('settings.migration.confirmPassphrase'), { target: { value: 'recovery-private-passphrase' } });
 }
@@ -39,7 +39,7 @@ test('passphrase mismatch prevents requests', () => {
 test('editing a private input invalidates the reviewed plan and confirmation', async () => {
   await preflight();
   fireEvent.click(screen.getByLabelText('settings.migration.confirm'));
-  fireEvent.change(screen.getByLabelText('settings.migration.source'), { target: { value: 'changed' } });
+  fireEvent.change(screen.getByLabelText('settings.encryption.currentPassword'), { target: { value: 'changed' } });
   expect(screen.queryByRole('button', { name: 'settings.migration.migrate' })).not.toBeInTheDocument();
   expect(mockFetch).toHaveBeenCalledTimes(1);
 });
@@ -52,7 +52,7 @@ test('confirmed migration binds the reviewed plan, clears secrets and signals lo
   fireEvent.click(screen.getByRole('button', { name: 'settings.migration.migrate' }));
   await screen.findByText('settings.migration.done');
   expect(JSON.parse(mockFetch.mock.calls[1][1].body)).toMatchObject({ action: 'migrate', planToken: plan.planToken, confirmMigration: true });
-  expect(screen.getByLabelText('settings.migration.source')).toHaveValue('');
+  expect(screen.getByLabelText('settings.encryption.currentPassword')).toHaveValue('');
   expect(screen.getByLabelText('encryption.recovery.passphrase')).toHaveValue('');
   expect(screen.getByLabelText('settings.migration.confirmPassphrase')).toHaveValue('');
   expect(locked).toHaveBeenCalledTimes(1); expect(storage).not.toHaveBeenCalled();
@@ -93,7 +93,7 @@ test.each([response({ error: 'private-server-secret' }, false), response({ ...pl
   fireEvent.click(screen.getByRole('button', { name: 'settings.migration.preflight' }));
   await screen.findByText('settings.migration.failed');
   expect(screen.queryByText('private-server-secret')).not.toBeInTheDocument();
-  expect(screen.getByLabelText('settings.migration.source')).toHaveValue('');
+  expect(screen.getByLabelText('settings.encryption.currentPassword')).toHaveValue('');
   expect(screen.getByLabelText('encryption.recovery.passphrase')).toHaveValue('');
 });
 test('cancelling an admitted mutation aborts and requests fresh lock state without retry', async () => {

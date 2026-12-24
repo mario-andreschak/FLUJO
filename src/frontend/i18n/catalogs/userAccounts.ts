@@ -128,8 +128,6 @@ export const userAccountsMessageRows = {
   "settings.users.team.roleOf": ["Role of {name} in {team}", "Rol de {name} en {team}", "Rolle von {name} in {team}", "Rôle de {name} dans {team}", "Ruolo di {name} in {team}", "Função de {name} em {team}", "{name} 在 {team} 中的角色"],
   "settings.users.team.invited": ["Invited, has not answered yet", "Invitado, aún no ha respondido", "Eingeladen, hat noch nicht geantwortet", "Invité, n’a pas encore répondu", "Invitato, non ha ancora risposto", "Convidado, ainda não respondeu", "已邀请，尚未回复"],
   "settings.users.team.inTeam": ["In the team", "En el equipo", "Im Team", "Dans l’équipe", "Nel team", "Na equipe", "已在团队中"],
-  "settings.users.team.removeQuestion": ["Remove {name} from {team}?", "¿Quitar a {name} de {team}?", "{name} aus {team} entfernen?", "Retirer {name} de {team} ?", "Rimuovere {name} da {team}?", "Remover {name} de {team}?", "要将 {name} 从 {team} 中移除吗？"],
-  "settings.users.team.yesRemove": ["Yes, remove", "Sí, quitar", "Ja, entfernen", "Oui, retirer", "Sì, rimuovi", "Sim, remover", "是，移除"],
   "settings.users.team.removeLabel": ["Remove {name} from {team}", "Quitar a {name} de {team}", "{name} aus {team} entfernen", "Retirer {name} de {team}", "Rimuovi {name} da {team}", "Remover {name} de {team}", "将 {name} 从 {team} 中移除"],
   "settings.users.team.remove": ["Remove", "Quitar", "Entfernen", "Retirer", "Rimuovi", "Remover", "移除"],
   "settings.users.team.removed": ["Removed {name} from {team}.", "Se quitó a {name} de {team}.", "{name} wurde aus {team} entfernt.", "{name} a été retiré de {team}.", "{name} è stato rimosso da {team}.", "{name} foi removido de {team}.", "已将 {name} 从 {team} 中移除。"],

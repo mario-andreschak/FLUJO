@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findPages, pageRoutes } from './check-feature-map.mjs';
-import { closeSharingNoticeWhenShown, evidencePath, isAlive, loadChromium, main as drive, parseArgs, readState } from './flujo-drive.mjs';
+import { evidencePath, isAlive, loadChromium, main as drive, parseArgs, readState } from './flujo-drive.mjs';
 import { readNote, seedRequest, startChat } from './flujo-drive-seed.mjs';
 import { measureLayout, slowestRequests, watchPage } from './lots-of-data/watch-page.mjs';
 
@@ -79,7 +79,6 @@ async function onPage({ browser, baseUrl, server, screen, route }, work) {
   const page = await context.newPage();
   const seen = { requests: 0, bytes: 0, pageErrors: [] };
   try {
-    await closeSharingNoticeWhenShown(page);
     await page.addInitScript(watchPage);
     page.on('pageerror', (error) => seen.pageErrors.push(error.message));
     page.on('response', (response) => { if (response.status() >= 400) seen.pageErrors.push(`${response.status()} from ${new URL(response.url()).pathname}`); });

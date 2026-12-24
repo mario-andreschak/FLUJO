@@ -3,7 +3,7 @@ import { appendAsOne } from '@/backend/execution/flow/conversationLog';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import type { StorageKey } from '@/shared/types/storage';
@@ -31,12 +31,14 @@ async function POST_handler(
   return withConversationExecutionLock(conversationId, async () => {
     const state = await loadConversationState(conversationId);
     if (!state) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-    if (isPersonaOwnedConversationState(state)) {
+    if (isAnsweredByPersona(state)) {
       return NextResponse.json(
         { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
         { status: 409 },
       );
     }
+    const notThisComputer = isPersonaOwnedConversationState(state) ? assertLocalRequest(request, { strictLoopback: true }) : null;
+    if (notThisComputer) return notThisComputer;
     const messages = shownMessages(state);
     const index = messages.findIndex(message => message.id === messageId);
     if (index < 0) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });

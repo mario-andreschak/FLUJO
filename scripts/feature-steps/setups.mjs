@@ -167,6 +167,14 @@ const appNames = async (baseUrl) => {
   return (Array.isArray(servers) ? servers : servers?.servers ?? []).map((server) => server.name);
 };
 
+const WITH_AI = {
+  provides: 'the local stand-in model, which the built-in FLUJO agent adopts as its AI',
+  async before({ baseUrl, stub }) {
+    await connectStubModel({ baseUrl, stub });
+    return {};
+  },
+};
+
 export const SETUPS = {
   'improve-agents-journey.json': {
     provides: 'an AI stand-in that can improve instructions, a local app "greeter" and an agent "Shop helper" with three answered chats that used it',
@@ -242,13 +250,9 @@ export const SETUPS = {
       expect(helper?.data.properties.boundServer === 'notes-app', `"Notes helper" should still use notes-app, not ${helper?.data.properties.boundServer}`);
     },
   },
-  'agents-system-prompt-run.json': {
-    provides: 'the local stand-in model, which the built-in FLUJO agent adopts as its AI',
-    async before({ baseUrl, stub }) {
-      await connectStubModel({ baseUrl, stub });
-      return {};
-    },
-  },
+  'help-page.json': WITH_AI,
+  'help-ask.json': WITH_AI,
+  'agents-system-prompt-run.json': WITH_AI,
   'agents-code-mode-run.json': {
     provides: 'the stand-in model, a local app "hello-app" and an agent "Code mode helper" whose AI step has code mode on',
     async before({ baseUrl, stub, root }) {

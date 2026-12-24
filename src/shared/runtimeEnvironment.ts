@@ -4,27 +4,27 @@ export type RuntimeEnvironmentCategory =
   | 'access'
   | 'integration';
 
-export interface RuntimeEnvironmentDefinition {
-  name: string;
+export interface RuntimeEnvironmentDefinition<Name extends string = string> {
+  name: Name;
   category: RuntimeEnvironmentCategory;
   description: string;
   sensitive?: boolean;
 }
 
-function definitions(
+function definitions<Name extends string>(
   category: RuntimeEnvironmentCategory,
-  entries: Record<string, string>,
-): RuntimeEnvironmentDefinition[] {
-  return Object.entries(entries).map(([name, description]) => ({ name, category, description }));
+  entries: Record<Name, string>,
+): RuntimeEnvironmentDefinition<Name>[] {
+  return (Object.keys(entries) as Name[]).map((name) => ({ name, category, description: entries[name] }));
 }
 
 /**
  * Where and how FLUJO runs, set by whoever installs or hosts it and edited in
- * Settings > Runtime environment. Only deployment and security boundaries
+ * Settings, "How FLUJO is started". Only deployment and security boundaries
  * belong here (#1449); every other variable FLUJO reads is listed with its
  * reason in `src/shared/environmentAllowlist.ts`.
  */
-export const RUNTIME_ENVIRONMENT_DEFINITIONS: RuntimeEnvironmentDefinition[] = [
+export const RUNTIME_ENVIRONMENT_DEFINITIONS = [
   ...definitions('runtime', {
     FLUJO_PORT: 'Main HTTP port (default 4200).',
     FLUJO_DATA_DIR: 'Installation data root. Changing it also changes where this settings file is read from.',
@@ -38,7 +38,7 @@ export const RUNTIME_ENVIRONMENT_DEFINITIONS: RuntimeEnvironmentDefinition[] = [
   ...definitions('mcpApps', {
     FLUJO_MCP_APP_SANDBOX_PORT: 'MCP Apps sandbox listener port (default 4201).',
     FLUJO_MCP_APP_SANDBOX_HOST: 'Explicit MCP Apps sandbox bind address.',
-    FLUJO_MCP_APP_SANDBOX_PUBLIC_URL: 'Address for app views behind https; supports an {app} hostname label. Also under Network access. Works without a restart.',
+    FLUJO_MCP_APP_SANDBOX_PUBLIC_URL: 'Address for app views behind https; supports an {app} hostname label. Also in Settings under "Who can open FLUJO". Works without a restart.',
     FLUJO_MCP_APP_HOST_ORIGINS: 'Comma-separated exact HTTP(S) origins allowed to embed the sandbox.',
     FLUJO_MCP_APP_ORIGIN_NAMESPACE: 'Deployment namespace for isolating derived MCP App origins.',
   }),
@@ -60,7 +60,9 @@ export const RUNTIME_ENVIRONMENT_DEFINITIONS: RuntimeEnvironmentDefinition[] = [
   sensitive: definition.name === 'GITHUB_TOKEN',
 }));
 
-export const RUNTIME_ENVIRONMENT_NAMES = new Set(
+export type RuntimeEnvironmentName = typeof RUNTIME_ENVIRONMENT_DEFINITIONS[number]['name'];
+
+export const RUNTIME_ENVIRONMENT_NAMES: ReadonlySet<string> = new Set(
   RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => name),
 );
 

@@ -10,7 +10,7 @@ const mockStates = new Map<string, SharedState>();
 const mockDisk = new Map<string, string>();
 jest.mock('@/backend/execution/flow/conversationStateRegistry', () => ({ getConversationStates: () => mockStates }));
 jest.mock('@/backend/execution/flow/persistConversationState', () => ({
-  persistConversationState: async (key: string, state: unknown) => { mockDisk.set(key.replace('conversations/', ''), JSON.stringify(state)); },
+  persistConversationAtRest: async (id: string, state: unknown) => { mockDisk.set(id, JSON.stringify(state)); },
 }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({
   loadConversationState: async (id: string) => {

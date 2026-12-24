@@ -1,0 +1,14 @@
+[
+  {"do": "wait-for", "role": "heading", "name": "Help", "timeout": 120000},
+  {"do": "wait-for", "role": "textbox", "name": "Ask FLUJO"},
+  {"do": "click", "role": "button", "name": "Connect an AI model"},
+  {"do": "shot", "out": "help/guide.png"},
+  {"do": "click", "role": "button", "name": "A report about this FLUJO, to send along"},
+  {"do": "click", "role": "button", "name": "Create report"},
+  {"do": "expect-state", "role": "textbox", "name": "Report (read it before you share it)", "state": "filled", "timeout": 60000},
+  {"do": "shot", "out": "help/report.png"},
+  {"do": "click", "role": "button", "name": "Use FLUJO from other programs"},
+  {"do": "click", "role": "link", "name": "All addresses (API)"},
+  {"do": "wait-for", "role": "heading", "name": "Addresses for other programs (API)", "timeout": 60000},
+  {"do": "shot", "out": "help/addresses.png"}
+]

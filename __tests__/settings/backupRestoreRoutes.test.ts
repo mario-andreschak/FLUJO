@@ -97,6 +97,7 @@ const personaConversationMarkers = [
   ['archived evidence', { personaArchived: true }],
   ['frozen instruction context', { personaInstructionContext: { personaId: 'persona_instruction' } }],
   ['legacy Persona summary', { personaOwned: true }],
+  ['answers of an agent with memory that somebody else followed', { flowId: 'quick-chat', memoryAgents: ['persona_before'] }],
 ] as const;
 
 const callBackup = (selections: unknown) => {
@@ -705,10 +706,23 @@ describe('backup → restore round-trip', () => {
     expect((await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['chatHistory'])).status).toBe(200);
     const [, history] = saveItemMock.mock.calls.find(([key]) => key === StorageKey.CHAT_HISTORY)!;
     for (const chat of [conversationFiles.get('persona-state'), history[0]]) {
-      expect(chat).toMatchObject({ personaArchived: true });
+      if ('memoryAgents' in marker) {
+        expect(chat).toMatchObject({ flowId: 'quick-chat', memoryAgents: [''] });
+        expect(chat).not.toHaveProperty('personaArchived');
+      } else expect(chat).toMatchObject({ personaArchived: true });
       expect(chat).not.toHaveProperty('personaTargetId');
       expect(chat).not.toHaveProperty('personaInstructionContext');
     }
+  });
+
+  it('brings a chat back without the agent with memory that was to answer next', async () => {
+    const zip = new JSZip();
+    zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['chatHistory'] }));
+    zip.file('storage/conversations/soon.json', JSON.stringify({
+      conversationId: 'soon', messages: [], status: 'completed', flowId: 'quick-chat', nextSetup: { fields: { personaTargetId: 'persona_next' } },
+    }));
+    expect((await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['chatHistory'])).status).toBe(200);
+    expect(conversationFiles.get('soon')).toEqual({ conversationId: 'soon', messages: [], status: 'completed', flowId: 'quick-chat' });
   });
 
   it('leaves a chat with an agent that is still there as it is', async () => {
