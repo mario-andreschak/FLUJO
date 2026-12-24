@@ -121,7 +121,7 @@ describe('an agent with memory that somebody changes', () => {
 
   it('keeps what two windows did to different parts of one note', () => fresh(async ({ id }) => {
     const [from, until] = [Date.UTC(2027, 0, 1), Date.UTC(2027, 5, 1)];
-    const seen = await rememberMemory({ personaId: id, kind: 'semantic', scope: 'persona', confidence: 1, importance: 0.5, content: 'The shop opens at nine', sourceRefs: [{ kind: 'user_statement', id: 'typed' }] });
+    const seen = await rememberMemory({ personaId: id, kind: 'semantic', scope: 'persona', trust: 'explicit_user', confidence: 1, importance: 0.5, content: 'The shop opens at nine', sourceRefs: [{ kind: 'user_statement', id: 'typed' }] });
     const correct = (change: object) => correctMemory(id, seen.id, {
       content: seen.content, sourceRefs: seen.sourceRefs, ...change,
     });
