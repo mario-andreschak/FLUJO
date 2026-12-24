@@ -16,6 +16,7 @@ import { deleteMeeting, getMeeting, saveMeeting } from '@/backend/services/meeti
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MeetingToolAction } from '@/shared/types/meeting';
+import { translate } from '@/frontend/i18n';
 import { waitUntil } from '../helpers/waitFor';
 
 const runFlowMock = jest.fn<Promise<FlowRunResult>, [FlowRunInput]>();
@@ -607,13 +608,15 @@ describe('MeetingEngine', () => {
       })),
     ]);
 
-    await expect(meetingEngine.start(meeting.id)).rejects.toThrow('FLUJO was restarted during this round, so not everybody could answer. Press Continue to go on.');
+    await expect(meetingEngine.start(meeting.id)).rejects.toThrow('FLUJO was restarted during this round, so not everybody could answer. Press "Continue meeting" to go on.');
 
     expect(runFlowMock).not.toHaveBeenCalled();
     expect(await getMeeting(meeting.id)).toMatchObject({
       status: 'error',
       roundNumber: 1,
       activeRound: { id: roundId, status: 'error' },
+      error: translate('en', 'meetings.error.roundCutOff'),
+      errorCode: 'round-cut-off',
     });
     const events = await readMeetingEvents(meeting.id);
     expect(events.filter((event) => event.type === 'round:started')).toHaveLength(1);

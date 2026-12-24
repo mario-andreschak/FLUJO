@@ -280,15 +280,23 @@ describe('a linked machine in a meeting', () => {
     }, 60_000);
 
     it.each([
-      ['is there again but broke the line', async () => new Response('{}'), /connection to Build Box ended before its answer arrived/],
-      ['is no longer linked', async () => { throw FleetError.of('NOT_LINKED', 'These machines are not linked.'); }, /connection to Build Box ended before its answer arrived/],
-    ])('says why there is no answer when the machine %s', async (_what, there, why) => {
+      ['is there but breaks the line again and again', 2, async () => new Response('{}')],
+      ['is no longer linked', 1, async () => { throw FleetError.of('NOT_LINKED', 'These machines are not linked.'); }],
+    ])('says why there is no answer when the machine %s', async (_what, times, there) => {
+      const why = /connection to Build Box ended before its answer arrived/;
       fleetFetch.mockImplementation(there);
       patientFetch.mockImplementation(async () => switchedOffAfter(''));
       const { id } = await askBuilder();
       await meetingEngine.runToCompletion(id);
       expect((await eventsOf(id, 'participant:error')).map((event) => event.error)).toEqual([expect.stringMatching(why)]);
-      expect(patientFetch).toHaveBeenCalledTimes(1);
+      expect(patientFetch).toHaveBeenCalledTimes(times);
+    }, 60_000);
+
+    it('is asked again at once when only the line broke', async () => {
+      patientFetch.mockImplementationOnce(async () => switchedOffAfter('First we')).mockImplementation(async () => answered('Use blue-green.'));
+      const { id } = await askBuilder();
+      await meetingEngine.runToCompletion(id);
+      expect((await eventsOf(id, 'participant:spoke')).map((event) => event.content)).toEqual(['Use blue-green.']);
     }, 60_000);
   });
 

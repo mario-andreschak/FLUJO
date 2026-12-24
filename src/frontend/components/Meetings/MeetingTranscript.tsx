@@ -34,6 +34,7 @@ import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { MeetingEvent, MeetingMotionKind, MeetingRecord } from '@/shared/types/meeting';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTranscriptVisibleEvent } from './meetingTranscriptProjection';
+import { meetingErrorText } from './meetingWords';
 import { ChatMarkdownContent } from '@/frontend/components/Chat/ChatMarkdown';
 import FleetRunNote, { FLEET_NOTICES_SAID_ONCE } from '@/frontend/components/Chat/FleetRunNote';
 import { useLater } from '@/frontend/hooks/timing';
@@ -84,15 +85,15 @@ function eventParticipantIds(event: MeetingEvent): string[] {
   return [];
 }
 
-function eventAnnouncement(event: MeetingEvent): string {
+function eventAnnouncement(event: MeetingEvent, t: ReturnType<typeof useI18n>['t']): string {
   switch (event.type) {
     case 'participant:spoke': return `${event.participantName}: ${event.content}`;
-    case 'participant:error': return `${event.participantName}: ${event.error}`;
+    case 'participant:error': return `${event.participantName}: ${meetingErrorText(event, t)}`;
     case 'private-note': return `Private note: ${event.content}`;
     case 'moderator:intervention': return `You: ${event.content}`;
     case 'meeting:resumed': return `Meeting continued: ${event.direction ?? ''}`;
     case 'motion:opened': return `Motion: ${event.motion.proposal ?? event.motion.kind}`;
-    case 'meeting:error': return event.error;
+    case 'meeting:error': return meetingErrorText(event, t);
     default: return event.type.replaceAll(':', ' ');
   }
 }
@@ -108,11 +109,11 @@ function SystemEvent({ event }: { event: MeetingEvent }) {
     case 'meeting:resumed': text = event.direction || t('meetings.transcript.resumed'); icon = <ActionIcon.Resume fontSize="small" />; color = 'primary'; break;
     case 'meeting:completed': text = event.reason || t('meetings.transcript.completed'); icon = <CheckCircleRounded fontSize="small" />; color = 'success'; break;
     case 'meeting:cancelled': text = event.reason || t('meetings.transcript.cancelled'); icon = <PauseCircleOutlineRounded fontSize="small" />; color = 'warning'; break;
-    case 'meeting:error': text = event.error; icon = <ErrorOutlineRounded fontSize="small" />; color = 'error'; break;
+    case 'meeting:error': text = meetingErrorText(event, t); icon = <ErrorOutlineRounded fontSize="small" />; color = 'error'; break;
     case 'participant:joined': text = t('meetings.transcript.participantJoined', { name: event.participantName }); color = 'primary'; break;
     case 'participant:silent': text = event.reason ? t('meetings.transcript.silentReason', { name: event.participantName, reason: event.reason }) : t('meetings.transcript.silent', { name: event.participantName }); break;
     case 'participant:left': text = t('meetings.transcript.left', { name: event.participantName }); color = 'warning'; break;
-    case 'participant:error': text = t('meetings.transcript.agentError', { name: event.participantName, error: event.error }); color = 'error'; break;
+    case 'participant:error': text = t('meetings.transcript.agentError', { name: event.participantName, error: meetingErrorText(event, t) }); color = 'error'; break;
     case 'motion:opened': text = event.motion.proposal || event.motion.reason || t('meetings.transcript.motion', { kind: t(MOTION_KIND_KEYS[event.motion.kind]) }); icon = <HowToVoteRounded fontSize="small" />; color = 'secondary'; break;
     case 'vote:cast': text = t('meetings.transcript.voteCast', { choice: t(`meetings.motion.${event.choice}`) }); icon = <HowToVoteRounded fontSize="small" />; color = 'secondary'; break;
     case 'motion:resolved': text = t('meetings.transcript.motionResult', { outcome: t(`meetings.motion.outcome.${event.outcome}`) }); icon = <HowToVoteRounded fontSize="small" />; color = event.outcome === 'accepted' ? 'success' : 'warning'; break;
@@ -457,7 +458,7 @@ export default function MeetingTranscript({ meeting, events }: MeetingTranscript
 
       {live && newest && (
         <Box role="status" aria-live="polite" aria-atomic="true" sx={{ position: 'absolute', width: '1px', height: '1px', p: 0, m: -1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}>
-          {eventAnnouncement(newest.event)}
+          {eventAnnouncement(newest.event, t)}
         </Box>
       )}
 

@@ -9,7 +9,10 @@ import {
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { describeToolEffects } from '@/backend/execution/flow/recoveryCheckpoint';
+import { isHandoffToolCall } from '@/backend/execution/flow/stagedHandoff';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
+import { INTERRUPTED_TOOL_RESULT_CONTENT } from '@/backend/execution/flow/conversationLog';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
 import { flowService } from '@/backend/services/flow';
 import {
@@ -30,11 +33,13 @@ import {
   saveMeeting,
 } from '@/backend/services/meetings/store';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { requireFunctionToolCalls } from '@/shared/types/openai';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type {
   CreateMeetingInput,
   CreateMeetingParticipantInput,
+  MeetingErrorCode,
   MeetingEvent,
   MeetingMotion,
   MeetingParticipant,
@@ -54,9 +59,11 @@ import { resolveParticipantModel, type ParticipantModel } from './participantTar
 import {
   participantTurnOutcome,
   runModelParticipantTurn,
+  turnBeforeRestart,
   type ParticipantTurnOutcome,
 } from './remoteAndModelParticipants';
 import { getStartNodeId } from '@/utils/shared/getStartNode';
+import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import {
@@ -371,6 +378,20 @@ function startMeetingIntentHeartbeat(
     isLost: (error) => error instanceof MeetingStartIntentLostError,
     onLost: (error) => handle.abortController.abort(error),
   });
+}
+
+const ANSWER_CUT_OFF = 'FLUJO was restarted before this answer came. Ask again.';
+const ROUND_CUT_OFF = 'FLUJO was restarted during this round, so not everybody could answer. Press "Continue meeting" to go on.';
+const WAITING_FOR_GUESTS = 'Waiting until everybody who was invited is free.';
+const ERROR_CODES: Readonly<Record<string, MeetingErrorCode>> = {
+  [ANSWER_CUT_OFF]: 'answer-cut-off',
+  [ROUND_CUT_OFF]: 'round-cut-off',
+  [WAITING_FOR_GUESTS]: 'waiting-for-guests',
+};
+
+/** An error as it is saved: the English text, and what the page needs to say it in the reader's language. */
+function savedError(error: string): { error: string; errorCode: MeetingErrorCode | undefined } {
+  return { error, errorCode: ERROR_CODES[error] };
 }
 
 function errorMessage(error: unknown): string {
@@ -777,9 +798,11 @@ async function runParticipantTurn(
           );
         }
       }
-      const previousMessages = existing?.messages ?? [];
+      const before = turnBeforeRestart(existing, contextMessageId(round, participant), { participantId: participant.id, turnId });
+      if (before.answer) return before.answer;
+      const previousMessages = before.messages;
       const previousIds = new Set(previousMessages.map((message) => message.id));
-      const turnMessages = await buildTurnMessages(
+      const turnMessages = before.isAsked ? [] : await buildTurnMessages(
         meeting,
         participant,
         round,
@@ -880,7 +903,7 @@ function errorEvent(
     participantId: participant.id,
     participantName: participant.name,
     turnId: outcome.turnId,
-    error: outcome.error,
+    ...savedError(outcome.error),
     ...(outcome.fleetRun ? { fleetRun: outcome.fleetRun } : {}),
     eventId: `${round.id}:${participant.id}:error`,
   };
@@ -970,7 +993,7 @@ function projectCommittedRound(
           candidate.id === event.participantId);
         if (participant) {
           participant.status = 'error';
-          participant.error = event.error;
+          Object.assign(participant, savedError(event.error));
         }
         break;
       }
@@ -1062,8 +1085,6 @@ function projectUncommittedRoundStart(
   return orphanedStart;
 }
 
-const FLUJO_WAS_RESTARTED = 'FLUJO was restarted during this round, so not everybody could answer. Press Continue to go on.';
-
 function answersOf(round: MeetingRound, events: readonly MeetingEvent[]): Map<string, ParticipantTurnOutcome> {
   const outcomes = new Map<string, ParticipantTurnOutcome>();
   for (const event of events) {
@@ -1087,8 +1108,27 @@ async function stillWorksElsewhere(seat: MeetingParticipant): Promise<boolean> {
 }
 
 /**
- * Whether a round FLUJO was restarted in can be brought to its end: a second opinion always, with the answers that are
- * there, and a meeting when an outside agent still works on one. Nobody else is asked twice without being told to.
+ * Whether a guest can go on with a question FLUJO was restarted in without doing anything twice. It sees what its tools
+ * already answered. A call that was cut off may have had its effect, unless the tool only reads or may be repeated. The
+ * steps of an agent begin again, so none of them may have changed anything. What a Persona did, FLUJO reads only with
+ * its next turn.
+ */
+async function canGoOnByItself(seat: MeetingParticipant, round: MeetingRound): Promise<boolean> {
+  if (seat.personaId) return false;
+  const saved = await loadConversationState(seat.conversationId);
+  if (!saved) return true;
+  const messages = saved.messages.slice(saved.messages.findIndex(({ id }) => id === contextMessageId(round, seat)) + 1);
+  const answered = new Set(messages.flatMap((message) => (
+    message.role === 'tool' && message.content !== INTERRUPTED_TOOL_RESULT_CONTENT ? [message.tool_call_id] : []
+  )));
+  const calls = messages.flatMap((message) => (message.role === 'assistant' ? requireFunctionToolCalls(message.tool_calls) : []))
+    .filter((call) => !isHandoffToolCall(call) && (seat.flowId || !answered.has(call.id)));
+  return describeToolEffects(saved, calls).every(({ idempotent }) => idempotent);
+}
+
+/**
+ * Whether a round FLUJO was restarted in can be brought to its end: a second opinion always, and a meeting when an
+ * outside agent still works on an answer. Nobody else in a meeting is asked twice without being told to.
  */
 async function canFinishRound(meeting: MeetingRecord, events: readonly MeetingEvent[]): Promise<boolean> {
   const round = meeting.activeRound;
@@ -1174,7 +1214,8 @@ function projectTerminalEvent(
   meeting.phase = 'completed';
   meeting.completedAt = terminal.timestamp;
   meeting.lastEventSeq = Math.max(meeting.lastEventSeq, terminal.seq);
-  meeting.error = terminal.type === 'meeting:error' ? terminal.error : undefined;
+  meeting.error = undefined;
+  if (terminal.type === 'meeting:error') Object.assign(meeting, savedError(terminal.error));
   if (meeting.activeRound?.status === 'running') {
     meeting.activeRound.status = terminal.type === 'meeting:completed'
       ? 'completed'
@@ -1283,7 +1324,7 @@ export class MeetingEngine {
     );
   }
 
-  async create(input: CreateMeetingInput): Promise<MeetingRecord> {
+  async create(input: CreateMeetingInput, { startsByItself = false } = {}): Promise<MeetingRecord> {
     // Validate/normalize the request before deriving a filesystem lock id. When
     // the caller omitted an id, carry this generated id into the eventual
     // persisted constructor so the admission lock protects the exact record.
@@ -1337,6 +1378,7 @@ export class MeetingEngine {
         let meeting = await createMeeting(creationInput, personaBehaviorRevisionPins, {
           startedByMachine: linkedMachineCaller(),
           participantModels,
+          startsByItself,
         });
         const event = await meetingEventBus.emit(meeting.id, {
           type: 'meeting:created',
@@ -1437,6 +1479,7 @@ export class MeetingEngine {
         ) + 1;
         const attemptId = meetingPersonaReservationAttemptId(candidate, generation);
         candidate.runsForMachine = handle.workOfMachine;
+        candidate.startsByItself = undefined;
         candidate.personaReservationGeneration = generation;
         candidate.personaReservationIntent = {
           generation,
@@ -1494,7 +1537,7 @@ export class MeetingEngine {
               if (!waiting || waiting.status === 'cancelled') return;
               assertOwnedStartIntent(waiting, handle);
               waiting.status = 'paused';
-              waiting.error = 'Waiting until everybody who was invited is free.';
+              Object.assign(waiting, savedError(WAITING_FOR_GUESTS));
               hasWaited = true;
               initializeRun(await saveMeeting(waiting));
             });
@@ -1543,7 +1586,7 @@ export class MeetingEngine {
           projectUncommittedRoundStart(current, persistedEvents);
           if (current.activeRound?.status === 'running' && !handle.unfinishedRound) {
             await saveMeeting(await this.endCutOffRound(current));
-            throw new Error(FLUJO_WAS_RESTARTED);
+            throw new Error(ROUND_CUT_OFF);
           }
         }
 
@@ -1653,7 +1696,7 @@ export class MeetingEngine {
   private async saveWhyItDidNotStart(meetingId: string, error: unknown): Promise<void> {
     await withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
-      if (meeting?.status === 'paused') await saveMeeting({ ...meeting, error: errorMessage(error) });
+      if (meeting?.status === 'paused' || meeting?.status === 'draft') await saveMeeting({ ...meeting, ...savedError(errorMessage(error)) });
     }).catch((failure) => log.warn('Could not save why a meeting did not start', { meetingId, error: failure }));
   }
 
@@ -1728,7 +1771,7 @@ export class MeetingEngine {
   ): Promise<MeetingRecord> {
     const normalizedDirection = direction?.trim();
     const key = runtimeKey(meetingId);
-    await this.reconcileInterrupted(meetingId);
+    await this.reconcileInterrupted(meetingId, { startsWaiting: false });
     const ending = await withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);
@@ -1825,7 +1868,7 @@ export class MeetingEngine {
         controlsMode: 'none',
         ...(input.ultracode ? { ultracode: input.ultracode } : {}),
       },
-    });
+    }, { startsByItself: input.autoStart !== false && !input.ultrateam });
     if (input.ultrateam) {
       try {
         await this.commissionTeam(created.id, input.ultrateam);
@@ -2059,28 +2102,29 @@ export class MeetingEngine {
   private async endCutOffRound(meeting: MeetingRecord): Promise<MeetingRecord> {
     const now = Date.now();
     if (meeting.activeRound?.status === 'running') {
-      meeting.activeRound = { ...meeting.activeRound, status: 'error', error: FLUJO_WAS_RESTARTED, completedAt: now };
+      meeting.activeRound = { ...meeting.activeRound, status: 'error', error: ROUND_CUT_OFF, completedAt: now };
     }
     for (const participant of meeting.participants) {
       if (participant.status === 'running' || participant.status === 'waiting') participant.status = 'idle';
       participant.unreachable = undefined;
     }
-    Object.assign(meeting, { status: 'error', phase: 'completed', error: FLUJO_WAS_RESTARTED, completedAt: now });
+    Object.assign(meeting, { status: 'error', phase: 'completed', completedAt: now, ...savedError(ROUND_CUT_OFF) });
     await this.emit(meeting, {
       type: 'meeting:error',
       audience: 'public',
-      error: FLUJO_WAS_RESTARTED,
+      ...savedError(ROUND_CUT_OFF),
       eventId: `${meeting.id}:interrupted:${meeting.activeRound?.id ?? 'startup'}`,
     });
     return meeting;
   }
 
   /**
-   * Heals a meeting that was running when FLUJO was stopped. A second opinion comes to its end with the answers that
-   * are there; so does a round in which an outside agent still works. Any other meeting ends its round and waits for
-   * the person: its participants may already have done something, so nobody is asked twice by itself.
+   * Heals a meeting FLUJO was stopped in. One that was about to start, or waited until everybody is free, starts, unless
+   * the caller starts it itself (`startsWaiting: false`). A second opinion comes to its end; so does a round in which an
+   * outside agent still works. Any other meeting ends its round and waits for the person: its participants may already
+   * have done something, so nobody is asked twice by itself.
    */
-  async reconcileInterrupted(meetingId: string): Promise<MeetingRecord | null> {
+  async reconcileInterrupted(meetingId: string, { startsWaiting = true } = {}): Promise<MeetingRecord | null> {
     if (this.isRunning(meetingId)) return getMeeting(meetingId);
     let staleAttempt: { meeting: MeetingRecord; attemptId: string } | undefined;
     let canGoOn = false;
@@ -2107,6 +2151,8 @@ export class MeetingEngine {
         return saveMeeting(meeting);
       }
       if (meeting.status !== 'running') {
+        canGoOn = startsWaiting && (meeting.status === 'draft' || meeting.status === 'paused')
+          && Boolean(intent || meeting.startsByItself);
         return intent ? saveMeeting(meeting) : meeting;
       }
       if (projectCommittedRound(meeting, events)) {
@@ -2117,7 +2163,7 @@ export class MeetingEngine {
         await this.emit(meeting, {
           type: 'meeting:paused',
           audience: 'public',
-          reason: 'FLUJO was restarted after this round. Press Continue to go on.',
+          reason: 'FLUJO was restarted after this round. Press "Continue meeting" to go on.',
           eventId: `${meeting.id}:recovered:${meeting.activeRound!.id}`,
         });
         return saveMeeting(meeting);
@@ -2130,14 +2176,20 @@ export class MeetingEngine {
       await cancelMeetingPersonaReservations(staleAttempt.meeting, staleAttempt.attemptId);
     }
     if (!reconciled) return reconciled;
-    if (canGoOn) await this.start(meetingId);
+    if (canGoOn) {
+      await this.start(meetingId).catch(async (error) => {
+        log.warn('A meeting could not go on after a restart', { meetingId, error });
+        await this.saveWhyItDidNotStart(meetingId, error);
+      });
+    }
     await startAcceptedTeams(meetingId);
     await this.bringAnswersToChat(meetingId);
     return getMeeting(meetingId);
   }
 
-  /** Heals the meetings that were running when FLUJO was stopped, and brings answers that are still due to their chats. */
+  /** Heals the meetings FLUJO was stopped in, and brings answers that are still due to their chats. */
   async healMeetings(): Promise<void> {
+    if (await isEncryptionLocked()) return;
     for (const meetingId of await meetingsToHeal()) {
       if (this.isRunning(meetingId)) continue;
       await this.reconcileInterrupted(meetingId).catch((error) =>
@@ -2176,7 +2228,7 @@ export class MeetingEngine {
     if (handle.unfinishedRound) {
       await this.finishRound(meeting, handle.unfinishedRound, handle);
       meeting = (await getMeeting(meeting.id)) ?? meeting;
-      if (meeting.mode !== 'consult' && !handle.cancelRequested) throw new Error(FLUJO_WAS_RESTARTED);
+      if (meeting.mode !== 'consult' && !handle.cancelRequested) throw new Error(ROUND_CUT_OFF);
     }
     let terminationReason = 'Maximum rounds reached.';
     const previousEvents = await readMeetingEvents(meeting.id);
@@ -2461,8 +2513,8 @@ export class MeetingEngine {
       durableParticipant.unreachable = undefined;
       participant.status = durableParticipant.status;
       if (error) {
-        durableParticipant.error = error;
-        participant.error = error;
+        Object.assign(durableParticipant, savedError(error));
+        Object.assign(participant, savedError(error));
         // Surface a failed turn while slower peers are still researching. The
         // round commit uses this same event id, so replay remains idempotent.
         await this.emit(durable, errorEvent(round, participant, { ...outcome, error }));
@@ -2560,23 +2612,24 @@ export class MeetingEngine {
     return outcome;
   }
 
-  /** Brings the round FLUJO was restarted in to its end: with the answers that came, and the ones still being written elsewhere. */
+  /** Brings the round FLUJO was restarted in to its end: whoever has not answered yet goes on, where nothing can happen twice. */
   private async finishRound(meeting: MeetingRecord, round: MeetingRound, handle: RuntimeHandle): Promise<RoundOutcome> {
     const events = await readMeetingEvents(meeting.id);
     const answered = answersOf(round, events);
     const seats = meeting.participants.filter((participant) => round.eligibleParticipantIds.includes(participant.id));
-    const outcomes = await Promise.all(seats.map(async (seat): Promise<ParticipantTurnOutcome> => {
+    const outcomes = await mapWithConcurrency(seats, meeting.policy.concurrencyLimit, async (seat): Promise<ParticipantTurnOutcome> => {
       const given = answered.get(seat.id);
       if (given) return given;
-      if (await stillWorksElsewhere(seat)) return this.takeTurn(meeting, seat, round, events, handle);
+      const goesOn = meeting.mode === 'consult' ? await canGoOnByItself(seat, round) : await stillWorksElsewhere(seat);
+      if (goesOn) return this.takeTurn(meeting, seat, round, events, handle);
       return {
         participantId: seat.id,
         turnId: round.participantTurnIds[seat.id],
         content: '',
         actions: [],
-        error: `FLUJO was restarted before ${seat.name} answered. Ask again.`,
+        error: ANSWER_CUT_OFF,
       };
-    }));
+    });
     return this.commitRound(meeting, round, outcomes, handle);
   }
 
@@ -2620,7 +2673,7 @@ export class MeetingEngine {
         if (outcome.error) {
           errorCount += 1;
           participant.status = 'error';
-          participant.error = outcome.error;
+          Object.assign(participant, savedError(outcome.error));
           stagedEvents.push(errorEvent(round, participant, { ...outcome, error: outcome.error }));
           continue;
         }
@@ -2871,7 +2924,7 @@ export class MeetingEngine {
       const message = errorMessage(error);
       meeting.status = 'error';
       meeting.phase = 'completed';
-      meeting.error = message;
+      Object.assign(meeting, savedError(message));
       meeting.completedAt = Date.now();
       meeting.personaReservationIntent = undefined;
       if (meeting.activeRound?.status === 'running') {
@@ -2885,7 +2938,7 @@ export class MeetingEngine {
       const event = await this.emit(meeting, {
         type: 'meeting:error',
         audience: 'public',
-        error: message,
+        ...savedError(message),
         eventId: `${meeting.id}:error:${randomUUID()}`,
       });
       meeting.lastEventSeq = event.seq;

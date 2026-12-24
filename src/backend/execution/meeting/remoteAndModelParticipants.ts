@@ -9,7 +9,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { finalAnswerOfTurn } from '@/backend/execution/flow/finishAnswer';
 import { runFlow, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
+import type { FlowExecutionAuthority, SharedState } from '@/backend/execution/flow/types';
 import { modelService } from '@/backend/services/model';
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
 import type { FleetRunInfo, FleetRunNotice } from '@/shared/fleetModels';
@@ -64,7 +64,7 @@ const NO_ANSWER: Partial<Record<FleetRunNotice, (machine: string) => string>> = 
  * half an answer for a whole one.
  */
 export function participantTurnOutcome(
-  result: FlowRunResult,
+  result: Pick<FlowRunResult, 'status' | 'messages' | 'sharedState' | 'usage' | 'error'>,
   previousIds: ReadonlySet<string>,
   seat: { participantId: string; turnId: string },
 ): ParticipantTurnOutcome {
@@ -88,6 +88,26 @@ export function participantTurnOutcome(
   if (!reason) return outcome;
   if (!outcome.content && !outcome.media?.length && !actions.length) return { ...outcome, error: reason };
   return { ...outcome, content: [outcome.content, `[This answer is not finished: ${reason}]`].filter(Boolean).join('\n\n') };
+}
+
+/**
+ * What the conversation of a guest holds when its turn begins. After a restart the question can be there already
+ * (`isAsked`), and so can the whole answer the meeting did not get any more. Half an answer at the end is written anew.
+ */
+export function turnBeforeRestart(
+  saved: SharedState | undefined,
+  contextMessageId: string,
+  seat: { participantId: string; turnId: string },
+): { messages: FlujoChatMessage[]; isAsked: boolean; answer?: ParticipantTurnOutcome } {
+  const messages = saved?.messages ?? [];
+  const asked = messages.findIndex(({ id }) => id === contextMessageId);
+  if (!saved || asked < 0) return { messages, isAsked: false };
+  if (saved.status === 'completed') {
+    const before = new Set(messages.slice(0, asked + 1).map(({ id }) => id));
+    return { messages, isAsked: true, answer: participantTurnOutcome({ status: 'completed', messages, sharedState: saved }, before, seat) };
+  }
+  const last = messages.findLastIndex((message, index) => index === asked || message.role !== 'assistant' || Boolean(message.tool_calls?.length));
+  return { messages: messages.slice(0, last + 1), isAsked: true };
 }
 
 /**
@@ -159,20 +179,23 @@ export async function withLivenessChecks<T>(
 const MACHINE_CHECK_MS = 30_000;
 
 /**
- * Whether a linked machine is away and may come back; any answer counts as there. A machine that is no longer linked
- * is not away: waiting does not bring it back. `wake` wakes a machine that sleeps when it has nothing to do.
+ * Whether a linked machine is there (any answer counts), away and may come back, or lost, such as one that is no longer
+ * linked: waiting does not bring that one back. `wake` wakes a machine that sleeps when it has nothing to do.
  */
-async function machineIsAway(machineId: string, wake = false): Promise<boolean> {
+async function stateOfMachine(machineId: string, wake = false): Promise<'there' | 'away' | 'lost'> {
   try {
     const answer = await fleetFetch(machineId, '/v1/models', { background: !wake, timeoutMs: MACHINE_CHECK_MS });
     await answer.body?.cancel();
-    return false;
+    return 'there';
   } catch (error) {
-    return isPassingProblem(problemFrom(error));
+    return isPassingProblem(problemFrom(error)) ? 'away' : 'lost';
   }
 }
 
-/** Runs a turn on a linked machine. When the machine goes away before it has answered, it is asked again once it is back. */
+/**
+ * Runs a turn on a linked machine. When the machine goes away before it has answered, it is asked again once it is back;
+ * when only the line broke, it is asked once more at once.
+ */
 async function runOnMachine(
   machineId: string,
   run: () => Promise<FlowRunResult>,
@@ -180,15 +203,22 @@ async function runOnMachine(
   report: (reachable: boolean) => void,
 ): Promise<FlowRunResult> {
   let tries = 0;
+  let askedAgainWhileThere = false;
   for (;;) {
     const result = await run();
-    const lost = result.status === 'error' || result.messages.findLast((message) => message.fleetRun)?.fleetRun?.notice === 'cut-off';
-    if (!lost || signal.aborted || !(await machineIsAway(machineId))) return result;
+    const cutOff = result.messages.findLast((message) => message.fleetRun)?.fleetRun?.notice === 'cut-off';
+    if (!(cutOff || result.status === 'error') || signal.aborted) return result;
+    const state = await stateOfMachine(machineId);
+    if (state !== 'away') {
+      if (state === 'lost' || !cutOff || askedAgainWhileThere) return result;
+      askedAgainWhileThere = true;
+      continue;
+    }
     report(false);
     do {
       tries += 1;
       await pause(tryAgainMs(tries), undefined, { signal, ref: false });
-    } while (await machineIsAway(machineId, true));
+    } while (await stateOfMachine(machineId, true) === 'away');
     report(true);
   }
 }
@@ -229,9 +259,11 @@ export async function runModelParticipantTurn(params: {
     }
   }
 
-  const previousMessages = existing?.messages ?? [];
+  const before = turnBeforeRestart(existing, contextMessageId, { participantId: participant.id, turnId });
+  if (before.answer) return before.answer;
+  const previousMessages = before.messages;
   const previousIds = new Set(previousMessages.map((message) => message.id));
-  const turnMessages = previousIds.has(contextMessageId) ? [] : await buildMessages(startNodeId, previousIds);
+  const turnMessages = before.isAsked ? [] : await buildMessages(startNodeId, previousIds);
   const run = (signal: AbortSignal) => runFlow({
     flowDefinition: flow,
     conversationId: participant.conversationId,
@@ -259,7 +291,7 @@ export async function runModelParticipantTurn(params: {
     meetingTurn: { turnId, roundId: round.id, actions: [] },
   });
   const { fleet, a2a } = participant;
-  const isThere = fleet ? async () => !(await machineIsAway(fleet.machineId)) : a2a ? () => a2aPeerIsThere(a2a.peerId) : undefined;
+  const isThere = fleet ? async () => await stateOfMachine(fleet.machineId) !== 'away' : a2a ? () => a2aPeerIsThere(a2a.peerId) : undefined;
   const result = isThere
     ? await withLivenessChecks({
         conversationId: participant.conversationId,

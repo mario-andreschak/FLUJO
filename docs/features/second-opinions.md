@@ -22,7 +22,7 @@ chat's AI reads them with your next message; they never start an answer by thems
 | On the line | What it does |
 |---|---|
 | **Show** | Opens the answers. For somebody who could not answer you see why |
-| **Ask again** | Asks the same ones again, with a new question if you like |
+| **Ask again** | Asks the same ones again, with a new question if you like. They know the chat as it was when you first asked, so write what is new |
 | **Stop** | Ends it. Answers that arrived stay |
 | **...** → **Open as meeting** | Goes on as a full [meeting](../feature-map/meetings.md). When only one was asked, the chat's own AI joins |
 | **...** → **Start an AI team** | Lets a team [do the job](#a-team-that-works-for-a-meeting) |
@@ -30,7 +30,15 @@ chat's AI reads them with your next message; they never start an answer by thems
 
 There is no time limit. FLUJO waits until everybody has answered or you press **Stop**. When
 a machine or an outside agent cannot be reached, the line says so and FLUJO keeps trying.
-After a restart of FLUJO it goes on by itself.
+
+After a restart of FLUJO it goes on by itself: answers that arrived stay, and whoever had not
+answered yet is asked again. Three guests wait for your **Ask again** instead, because they
+may already have changed something and must not do it twice:
+
+- an AI that was using a tool that changes something when FLUJO ended;
+- an agent that had already used such a tool for this answer;
+- an agent with memory that was already answering. One that was still busy with something else
+  is asked as soon as it is free.
 
 ## What they read
 

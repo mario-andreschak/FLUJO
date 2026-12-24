@@ -630,6 +630,7 @@ export function sanitizeMeetingForApi(meeting: MeetingRecord): MeetingRecord {
 /** What the coordinator adds to a request: who started the meeting, and each seat's saved model or agent (by seat order). */
 export interface MeetingAdmission {
   startedByMachine?: string;
+  startsByItself?: boolean;
   participantModels?: ReadonlyArray<Pick<MeetingParticipant, 'modelId' | 'fleet' | 'a2a'> | undefined>;
 }
 
@@ -640,6 +641,7 @@ export async function createMeeting(
 ): Promise<MeetingRecord> {
   const record = createMeetingRecord(input);
   if (admission.startedByMachine) record.startedByMachine = admission.startedByMachine;
+  if (admission.startsByItself) record.startsByItself = true;
   record.participants.forEach((participant, index) => Object.assign(participant, admission.participantModels?.[index]));
   const pinnedPersonaIds = new Set<string>();
   for (const participant of record.participants) {
@@ -697,7 +699,11 @@ const globals = globalThis as typeof globalThis & { __flujoMeetingNotes?: Map<st
 
 function noteOf(meeting: MeetingRecord): MeetingNote {
   const chat = meeting.origin?.conversationId;
-  return { ...(chat ? { chat } : {}), needsCare: meeting.status === 'running' || Boolean(chat && (meeting.mirroredSeq ?? -1) < meeting.lastEventSeq) };
+  return {
+    ...(chat ? { chat } : {}),
+    needsCare: meeting.status === 'running' || Boolean(meeting.personaReservationIntent || meeting.startsByItself)
+      || Boolean(chat && (meeting.mirroredSeq ?? -1) < meeting.lastEventSeq),
+  };
 }
 
 /** Read from the files once, then kept up to date by every save and removal. */
@@ -724,7 +730,7 @@ export async function meetingsOfChat(conversationId: string): Promise<MeetingRec
   return meetings.filter((meeting): meeting is MeetingRecord => meeting !== null).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** The meetings that say they run, and those with answers their chat does not have yet. */
+/** The meetings that say they run or are about to start, and those with answers their chat does not have yet. */
 export async function meetingsToHeal(): Promise<string[]> {
   return [...await meetingNotes()].filter(([, note]) => note.needsCare).map(([id]) => id);
 }

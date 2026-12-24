@@ -2,6 +2,7 @@ import type { CreateMeetingParticipantInput } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { runsElsewhere } from '@/shared/a2aModels';
+import { writesOnlyText } from '@/shared/mcpModelRiskAssessment';
 import { isSmallModel } from '@/shared/types/model/guidance';
 import { providerGroupOf } from '@/shared/types/model/providerGroups';
 import { getProviderProfile } from '@/shared/types/model/provider';
@@ -38,7 +39,7 @@ export function bestOtherModel(models: readonly Model[], answeringId: string | u
     runsElsewhere(model), !model.favorite, isSmallModel(model), Boolean(answering && companyOf(model) === companyOf(answering)),
   ].map(Number);
   return models
-    .filter((model) => model.name !== answering?.name && !model.fallbackPolicy && model.supportsTools !== false)
+    .filter((model) => model.name !== answering?.name && !model.fallbackPolicy && model.supportsTools !== false && writesOnlyText(model))
     .toSorted((a, b) => {
       const [left, right] = [drawbacks(a), drawbacks(b)];
       const differs = left.findIndex((value, index) => value !== right[index]);

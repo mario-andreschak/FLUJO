@@ -35,6 +35,7 @@ import { POST as consultRoute } from '@/app/v1/meetings/consult/route';
 import { GET as listRoute, POST as createRoute } from '@/app/v1/meetings/route';
 import { PATCH as changeRoute } from '@/app/v1/meetings/[meetingId]/route';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { emptyConversationTrash, moveConversationToTrash } from '@/backend/execution/flow/conversationTrash';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
@@ -122,6 +123,12 @@ describe('what the guests get to read', () => {
     expect(openingPrompt).not.toContain('later');
   });
 
+  it('is as much as fits of a chat that is one long message', async () => {
+    await saveChat([{ id: 'only', content: 'x'.repeat(1_000) }]);
+    const { openingPrompt } = await buildConsultPromptFromConversation(CHAT, { maxCharacters: 400 });
+    expect(/x+/.exec(openingPrompt.split('[User]')[1])![0].length).toBeGreaterThan(380);
+  });
+
   it('is nothing at all when the chosen message is not in the chat', async () => {
     await saveChat([{ id: 'first' }]);
     await expect(meetingEngine.createConsult({ conversationId: CHAT, upToMessageId: 'elsewhere', participants: [{ name: 'One', flowId: 'flow-one' }] }))
@@ -191,6 +198,7 @@ describe('another AI, when nobody is named', () => {
     ['never one that cannot use tools, unless it is another program', [claude, ai('text', { supportsTools: false })], 'claude', undefined],
     ['the first of a fallback list counts as the one that answers', [ai('list', { fallbackPolicy: { modelIds: ['gpt'] } } as never), gpt, claude], 'list', 'claude'],
     ['somebody, when nobody has answered yet', [gpt], undefined, 'gpt'],
+    ['one that writes, not one that draws', [gpt, ai('image', { name: 'anthropic/draws', outputModalities: ['image'] }), ai('small', { name: 'claude-haiku' })], 'gpt', 'small'],
   ])('is %s', (_what, models, answering, expected) => {
     expect(bestOtherModel(models, answering)?.id).toBe(expected);
   });
@@ -257,6 +265,18 @@ describe('the answers', () => {
     await busy;
     await mirrorAnswersToOriginChat(id);
     expect(await savedAnswers()).toEqual(['One', 'Two']);
+  });
+
+  it('wait for a chat that is in the trash, and are due no longer once it is gone for good', async () => {
+    await saveChat([{ id: 'first' }]);
+    const id = await answersThatAreDue();
+    await moveConversationToTrash(CHAT, Date.now());
+    forget();
+    await mirrorAnswersToOriginChat(id);
+    expect(await isDue(id)).toBe(true);
+    await emptyConversationTrash(() => true);
+    await mirrorAnswersToOriginChat(id);
+    expect(await isDue(id)).toBe(false);
   });
 
   it('wait for the next turn of a Persona, also over a restart, and arrive once', async () => {

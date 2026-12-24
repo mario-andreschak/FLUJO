@@ -3,6 +3,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import ChatConsultCard from '@/frontend/components/Chat/ChatConsultCard';
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
 import type { MeetingEvent, MeetingParticipant, MeetingRecord } from '@/shared/types/meeting';
 
 const mockPush = jest.fn();
@@ -21,8 +23,9 @@ jest.mock('@/frontend/services/meetings', () => ({
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
 const guest = (id: string, name: string, over: Partial<MeetingParticipant> = {}) => ({ id, name, modelId: id, status: 'idle', ...over }) as unknown as MeetingParticipant;
 const guests = [guest('g1', 'Careful'), guest('g2', 'Fast', { fleet: { machineId: MACHINE, machineName: 'Fly.io 1', target: 'model-fast', targetKind: 'model' } })];
+let saves = 0;
 const meeting = (over: Partial<MeetingRecord> = {}) => ({
-  id: 'consult-1', title: 'Second opinion', mode: 'consult', status: 'completed', roundNumber: 1, participants: guests, policy: {}, motions: [], createdAt: Date.UTC(2026, 11, 22, 12), ...over,
+  id: 'consult-1', title: 'Second opinion', mode: 'consult', status: 'completed', roundNumber: 1, participants: guests, policy: {}, motions: [], createdAt: Date.UTC(2026, 11, 22, 12), updatedAt: (saves += 1), ...over,
 }) as unknown as MeetingRecord;
 let seq = 0;
 const event = (body: Record<string, unknown>) => ({ eventId: `e${(seq += 1)}`, seq, timestamp: seq, meetingId: 'consult-1', ...body }) as unknown as MeetingEvent;
@@ -30,8 +33,12 @@ const round = (number: number) => event({ type: 'round:started', round: { id: `r
 const spoke = (participantId: string, content: string, fleetRun?: unknown) => event({ type: 'participant:spoke', participantId, content, ...(fleetRun ? { fleetRun } : {}) });
 const failed = (participantId: string, error: string, fleetRun?: unknown) => event({ type: 'participant:error', participantId, error, ...(fleetRun ? { fleetRun } : {}) });
 
+/** The list says of each one that it was saved since the last look. */
+const list = (...records: MeetingRecord[]) => mockMeetings.listForConversation.mockImplementation(async () => (
+  records.map((record) => ({ ...record, updatedAt: (saves += 1) }))
+));
 function serve(record: MeetingRecord, events: MeetingEvent[]) {
-  mockMeetings.listForConversation.mockResolvedValue([record]);
+  list(record);
   mockMeetings.get.mockResolvedValue({ meeting: record, events });
 }
 const show = () => render(<ChatConsultCard conversationId="chat-1" refreshKey="1" />);
@@ -65,6 +72,20 @@ it('shows the guest that failed with its reason next to the answer that arrived'
   expect(screen.getByRole('status')).toHaveTextContent('1 of 2 answered');
   press('Show');
   expect(within(screen.getByRole('group', { name: 'Fast' })).getByText(/Fly\.io 1 did not answer\./)).toBeInTheDocument();
+});
+
+it('says in the reader\'s language what FLUJO saved in English', async () => {
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
+  serve(meeting({ status: 'paused', participants: [guests[0]], error: 'Saved.', errorCode: 'waiting-for-guests' }), [
+    round(1), event({ type: 'participant:error', participantId: 'g1', error: 'Saved.', errorCode: 'answer-cut-off' }),
+  ]);
+  render(<I18nProvider><ChatConsultCard conversationId="chat-1" refreshKey="1" /></I18nProvider>);
+  await screen.findByRole('region', { name: /^Zweitmeinung/ });
+  press('Anzeigen');
+  expect(screen.getByText('Wartet, bis alle Eingeladenen frei sind.')).toBeInTheDocument();
+  expect(screen.getByText(/bevor diese Antwort kam/)).toBeInTheDocument();
+  expect(screen.queryByText(/Saved\./)).not.toBeInTheDocument();
+  localStorage.clear();
 });
 
 it('says when nobody answered', async () => {
@@ -219,6 +240,17 @@ describe('reads that take their time', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Answer from Careful and Fast');
   });
 
+  it('reads one again only when it was saved since', async () => {
+    mockMeetings.listForConversation.mockResolvedValue([running]);
+    mockMeetings.get.mockResolvedValue({ meeting: running, events: [round(1)] });
+    render(chat('chat-1'));
+    await wait(3 * POLL_MS);
+    expect(mockMeetings.get).toHaveBeenCalledTimes(1);
+    serve(meeting(), done);
+    await wait(POLL_MS);
+    expect(screen.getByRole('status')).toHaveTextContent('Answer from Careful and Fast');
+  });
+
   it('is not held up for good by a read that never ends', async () => {
     serve(running, [round(1)]);
     render(chat('chat-1'));
@@ -248,7 +280,7 @@ describe('reads that take their time', () => {
     const before = async (id: string) => (id === first.id
       ? { meeting: first, events: [round(1), spoke('g1', 'Kept.')] }
       : { meeting: second, events: [round(1)] });
-    mockMeetings.listForConversation.mockResolvedValue([first, second]);
+    list(first, second);
     mockMeetings.get.mockImplementation(before);
     render(chat('chat-1'));
     await wait(0);

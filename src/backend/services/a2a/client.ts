@@ -90,17 +90,24 @@ function resultOf(text: string): unknown {
 /** The JSON-RPC results of an event stream, one by one. */
 async function* streamedResults(response: Response): AsyncGenerator<Record<string, unknown>> {
   let buffer = '';
+  let lookedAt = 0;
   const resultIn = (frame: string) => {
     const data = frame.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n');
     return data ? resultOf(data) as Record<string, unknown> : undefined;
   };
   for await (const piece of textPieces(response)) {
     buffer += piece;
-    for (let end = /\r?\n\r?\n/.exec(buffer); end; end = /\r?\n\r?\n/.exec(buffer)) {
-      const result = resultIn(buffer.slice(0, end.index));
-      buffer = buffer.slice(end.index + end[0].length);
+    const frameEnd = /\r?\n\r?\n/g;
+    frameEnd.lastIndex = lookedAt;
+    let start = 0;
+    for (let end = frameEnd.exec(buffer); end; end = frameEnd.exec(buffer)) {
+      const result = resultIn(buffer.slice(start, end.index));
+      start = frameEnd.lastIndex;
       if (result) yield result;
     }
+    buffer = buffer.slice(start);
+    // The end of a frame can itself be cut in two: at most three of its four characters are here.
+    lookedAt = Math.max(0, buffer.length - 3);
   }
   const last = buffer.trim() ? resultIn(buffer) : undefined;
   if (last) yield last;

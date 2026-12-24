@@ -77,7 +77,7 @@ export function agentsMayStartTeams(meeting: { ultracode?: 'off' | 'on' } | unde
 }
 
 export const TEAMS_NOT_SWITCHED_ON =
-  'The agents of this meeting cannot start an Ultrateam, because the person did not switch that on for it. The person can start one with "Commission Ultrateam".';
+  'The agents of this meeting cannot start an AI team, because the person did not switch that on for it. The person can start one with "Start an AI team".';
 
 /**
  * Fixed tool definitions. Returning fresh objects prevents a caller from

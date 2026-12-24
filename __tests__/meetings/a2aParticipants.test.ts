@@ -26,13 +26,14 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { meetingEngine } from '@/backend/execution/meeting';
-import { MeetingEngine } from '@/backend/execution/meeting/MeetingEngine';
+import type { MeetingEngine } from '@/backend/execution/meeting/MeetingEngine';
 import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
 import { deleteA2APeer, refreshA2APeer } from '@/backend/services/a2a/peers';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
-import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
+import { getMeeting } from '@/backend/services/meetings/store';
 import { startA2AAgent, type A2AAgentStandIn } from '../helpers/a2aAgent';
+import { afterPowerLoss } from '../helpers/powerLoss';
 import { waitUntil } from '../helpers/waitFor';
 
 const BRIEF = 'Is this safe?';
@@ -71,28 +72,15 @@ async function eventsOf<T extends MeetingEvent['type']>(id: string, type: T): Pr
 const seat = async (id: string, index = 0) => (await getMeeting(id))!.participants[index];
 const answersInTheChat = async () => (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage).map((message) => String(message.content));
 
-/** The computer lost power now: a little later FLUJO starts again with the files as they were, and nothing in memory. */
-async function afterPowerLoss(id: string): Promise<MeetingEngine> {
-  const copy = `${dataDir}-later-${copies.length}`;
-  copies.push(copy);
-  await waitUntil(() => fs.cp(dataDir, copy, { recursive: true }).then(() => true, (error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') throw error;
-    return false;
-  }));
-  const conversationIds = [CHAT, ...(await getMeeting(id))!.participants.map(({ conversationId }) => conversationId)];
+/** The power goes, and the agents know nothing of a Stop that comes after it. */
+async function powerLoss(id: string): Promise<MeetingEngine> {
+  copies.push(`${dataDir}-later-${copies.length}`);
   auditor.forgetsTasks = true;
   second.forgetsTasks = true;
-  await meetingEngine.cancel(id);
-  await waitUntil(() => !meetingEngine.isRunning(id));
+  const restarted = await afterPowerLoss(id, copies[copies.length - 1]);
   auditor.forgetsTasks = false;
   second.forgetsTasks = false;
-  for (const conversationId of conversationIds) FlowExecutor.conversationStates.delete(conversationId);
-  delete (globalThis as { __flujoMeetingNotes?: unknown }).__flujoMeetingNotes;
-  process.env.FLUJO_DATA_DIR = copy;
-  const meeting = (await getMeeting(id))!;
-  Object.assign(meeting.personaReservationIntent!, { createdAt: 1, updatedAt: 1, expiresAt: 2 });
-  await saveMeeting(meeting);
-  return new MeetingEngine({ isolateProcessRuntime: true });
+  return restarted;
 }
 
 beforeEach(async () => {
@@ -181,10 +169,11 @@ describe('a power loss while an outside agent works', () => {
     void meetingEngine.start(id);
     await waitUntil(async () => (await answersInTheChat()).length === 1 && isWaitingForA2AAnswer((await seat(id)).conversationId));
 
-    const restarted = await afterPowerLoss(id);
+    const restarted = await powerLoss(id);
     await restarted.healMeetings();
     auditor.finish('Worth the wait.');
-    await waitUntil(async () => (await getMeeting(id))!.status === 'completed');
+    await waitUntil(() => !restarted.isRunning(id));
+    expect((await getMeeting(id))!.status).toBe('completed');
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Second answer 1.'), expect.stringContaining('Worth the wait.')]);
     expect([auditor.asked.length, second.asked.length]).toEqual([1, 1]);
   }, 60_000);
@@ -194,11 +183,12 @@ describe('a power loss while an outside agent works', () => {
     const id = await newConsult();
     void meetingEngine.start(id);
     await waitUntil(async () => isWaitingForA2AAnswer((await seat(id)).conversationId));
-    const restarted = await afterPowerLoss(id);
+    const restarted = await powerLoss(id);
     auditor.forgetsTasks = true;
     auditor.think = () => ({ answer: 'Asked anew.' });
     await restarted.healMeetings();
-    await waitUntil(async () => (await getMeeting(id))!.status === 'completed');
+    await waitUntil(() => !restarted.isRunning(id));
+    expect((await getMeeting(id))!.status).toBe('completed');
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Asked anew.')]);
     expect(auditor.asked).toHaveLength(2);
   }, 60_000);

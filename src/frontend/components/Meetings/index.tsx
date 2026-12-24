@@ -25,6 +25,7 @@ import PageHeader from '@/frontend/components/shared/PageHeader';
 import MeetingList from './MeetingList';
 import MeetingView from './MeetingView';
 import MeetingWizard from './MeetingWizard';
+import { meetingTitle } from './meetingWords';
 import {
   meetingFollowupSummary,
   meetingLogAttachment,
@@ -327,7 +328,7 @@ function MeetingsPage() {
       <PageHeader
         maxWidth={1440}
         icon={GroupsRounded}
-        title={selectedMeeting?.title ?? t('meetings.title')}
+        title={selectedMeeting ? meetingTitle(selectedMeeting, t) : t('meetings.title')}
         description={selectedMeeting ? t('meetings.detailDescription') : t('meetings.description')}
         badge={<Chip size="small" color="warning" variant="outlined" label={t('meetings.experimental')} />}
         actions={(

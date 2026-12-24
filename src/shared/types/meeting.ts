@@ -57,6 +57,12 @@ export interface MeetingChatOrigin {
 
 export type MeetingMode = 'meeting' | 'consult';
 
+/** The title of a second opinion that was asked without a question. */
+export const SECOND_OPINION_TITLE = 'Second opinion';
+
+/** What stands behind a saved English `error`, so the page can say it in the reader's language. */
+export type MeetingErrorCode = 'answer-cut-off' | 'round-cut-off' | 'waiting-for-guests';
+
 export interface MeetingParticipant {
   id: string;
   name: string;
@@ -99,6 +105,7 @@ export interface MeetingParticipant {
   /** Stable id of the participant's most recently scheduled turn. */
   lastTurnId?: string;
   error?: string;
+  errorCode?: MeetingErrorCode;
   /** Its machine or program does not answer at the moment; FLUJO keeps trying. */
   unreachable?: true;
 }
@@ -208,6 +215,8 @@ export interface MeetingRecord {
   startedByMachine?: string;
   /** Internal: the linked machine whose call set the current run of this machine's own meeting going. */
   runsForMachine?: string;
+  /** Internal: whoever made this draft wanted it to start at once, so FLUJO starts it when a restart came first. */
+  startsByItself?: true;
   /** Internal: the last event whose answer is saved in the origin chat. */
   mirroredSeq?: number;
   status: MeetingStatus;
@@ -232,6 +241,7 @@ export interface MeetingRecord {
   startedAt?: number;
   completedAt?: number;
   error?: string;
+  errorCode?: MeetingErrorCode;
 }
 
 export interface CreateMeetingParticipantInput {
@@ -397,6 +407,7 @@ export interface MeetingCancelledEvent extends MeetingEventBase {
 export interface MeetingErrorEvent extends MeetingEventBase {
   type: 'meeting:error';
   error: string;
+  errorCode?: MeetingErrorCode;
 }
 
 export interface MeetingRoundStartedEvent extends MeetingEventBase {
@@ -450,6 +461,7 @@ export interface MeetingParticipantErrorEvent extends MeetingParticipantEventBas
   type: 'participant:error';
   turnId?: string;
   error: string;
+  errorCode?: MeetingErrorCode;
   fleetRun?: FleetRunInfo;
 }
 

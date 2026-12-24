@@ -27,6 +27,7 @@ import {
 import type { MeetingSummary } from '@/shared/types/meeting';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MeetingStatusChip from './MeetingStatusChip';
+import { meetingTitle } from './meetingWords';
 
 interface MeetingListProps {
   meetings: MeetingSummary[];
@@ -139,7 +140,7 @@ export default function MeetingList({ meetings: all, loading, onSelect, onCreate
                   </Typography>
                 </Stack>
                 <Box sx={{ flex: 1 }}>
-                  <Typography variant="h6" sx={{ fontWeight: 760, letterSpacing: '-0.02em' }}>{meeting.title}</Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 760, letterSpacing: '-0.02em' }}>{meetingTitle(meeting, t)}</Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.6 }}>
                     {t('meetings.list.roundSummary', { current: meeting.roundNumber, total: meeting.participantCount })}
                   </Typography>

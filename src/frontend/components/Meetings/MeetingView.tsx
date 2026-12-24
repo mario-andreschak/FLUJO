@@ -47,6 +47,7 @@ import { countDiscussionRounds, isTranscriptVisibleEvent } from './meetingTransc
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { meetingParticipantSourceLabel } from './meetingParticipantPresentation';
+import { MeetingErrorAlert, meetingTitle } from './meetingWords';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface MeetingViewProps {
@@ -123,13 +124,13 @@ export default function MeetingView({
       </Stack>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-      {meeting.error && <Alert severity="error" sx={{ mb: 2 }}>{meeting.error}</Alert>}
+      <MeetingErrorAlert meeting={meeting} sx={{ mb: 2 }} />
 
       <Paper variant="outlined" sx={{ mb: 2, overflow: 'hidden', background: `linear-gradient(120deg, ${alpha(theme.palette.primary.main, 0.08)}, transparent 55%, ${alpha(theme.palette.secondary.main, 0.05)}), ${alpha(theme.palette.background.paper, 0.96)}`, backdropFilter: 'blur(16px)' }}>
         <Box sx={{ p: { xs: 2, sm: 2.5 } }}>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ justifyContent: "space-between", alignItems: { xs: 'flex-start', md: 'center' } }}>
             <Box sx={{ minWidth: 0 }}>
-              <Typography variant="h5" sx={{ fontWeight: 790, letterSpacing: '-0.03em' }}>{meeting.title}</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 790, letterSpacing: '-0.03em' }}>{meetingTitle(meeting, t)}</Typography>
               <Typography id={briefId} variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 760, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: briefExpanded ? undefined : 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{meeting.openingPrompt}</Typography>
               <Button size="small" aria-expanded={briefExpanded} aria-controls={briefId} onClick={() => setBriefExpanded(value => !value)} sx={{ mt: 0.5 }}>
                 {t(briefExpanded ? 'meetings.brief.collapse' : 'meetings.brief.expand')}
@@ -183,7 +184,7 @@ export default function MeetingView({
       <CommissionTeamDialog
         open={teamDialogOpen}
         meeting={meeting}
-        suggestedGoal={meeting.title}
+        suggestedGoal={meetingTitle(meeting, t)}
         onClose={() => setTeamDialogOpen(false)}
         onStarted={onRefresh}
       />

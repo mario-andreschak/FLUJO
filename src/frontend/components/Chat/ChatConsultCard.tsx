@@ -18,6 +18,7 @@ import { useFreshRead, useOnScreen } from '@/frontend/hooks/useFreshRead';
 import { meetingsService } from '@/frontend/services/meetings';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { meetingParticipantSourceLabel } from '@/frontend/components/Meetings/meetingParticipantPresentation';
+import { MeetingErrorAlert, meetingErrorText, meetingTitle } from '@/frontend/components/Meetings/meetingWords';
 import MeetingTeams, { CommissionTeamDialog } from '@/frontend/components/Meetings/MeetingTeams';
 import { shortGoalText } from './chatGoalText';
 import { ChatMarkdownContent } from './ChatMarkdown';
@@ -52,7 +53,7 @@ const GuestAnswer: React.FC<{ guest: MeetingParticipant; outcome: GuestOutcome }
       {outcome.kind === 'failed' && (
         <Stack direction="row" spacing={0.75} sx={{ alignItems: 'flex-start', color: 'error.main' }}>
           <ErrorOutlineRounded fontSize="small" aria-hidden />
-          <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{t('chat.consult.guestFailed', { error: outcome.reason })}</Typography>
+          <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{t('chat.consult.guestFailed', { error: meetingErrorText(outcome, t) })}</Typography>
         </Stack>
       )}
       {(outcome.kind === 'answered' || outcome.kind === 'failed') && outcome.fleetRun && <FleetRunNote run={outcome.fleetRun} showNotice />}
@@ -178,14 +179,14 @@ const Consult: React.FC<{
       {failure && <Alert severity="warning" sx={{ my: 0.5 }} onClose={() => setFailure(null)}>{t('chat.remote.failed', { error: failure })}</Alert>}
       {!active && asksAgain && (
         <Stack component="form" onSubmit={(event: React.FormEvent) => { event.preventDefault(); askAgain(); }} direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ py: 0.75, alignItems: { sm: 'flex-end' } }}>
-          <TextField autoFocus size="small" fullWidth multiline maxRows={6} label={t('chat.consult.askPlaceholder')} value={question} onChange={(event) => write(event.target.value)} disabled={busy} />
+          <TextField autoFocus size="small" fullWidth multiline maxRows={6} label={t('chat.consult.askPlaceholder')} helperText={t('chat.consult.askAgainHelp')} value={question} onChange={(event) => write(event.target.value)} disabled={busy} />
           <Button type="submit" size="small" variant="contained" disabled={busy} sx={{ flexShrink: 0 }}>{t('chat.consult.start')}</Button>
         </Stack>
       )}
       <Collapse in={open} id={bodyId}>
         <Stack spacing={1.5} sx={{ py: 1, pl: { sm: 3.5 } }}>
           {meeting.origin?.ask && <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{meeting.origin.ask}</Typography>}
-          {meeting.error && <Alert severity="error">{meeting.error}</Alert>}
+          <MeetingErrorAlert meeting={meeting} />
           {meeting.participants.map((guest) => (
             <GuestAnswer key={guest.id} guest={guest} outcome={round.outcomes.get(guest.id) ?? { kind: 'waiting' }} />
           ))}
@@ -195,7 +196,7 @@ const Consult: React.FC<{
       <CommissionTeamDialog
         open={teamOpen}
         meeting={meeting}
-        suggestedGoal={question.trim() || meeting.origin?.ask || meeting.title}
+        suggestedGoal={question.trim() || meeting.origin?.ask || meetingTitle(meeting, t)}
         onClose={() => setTeamOpen(false)}
         onStarted={(teamId) => {
           setStartedTeam(teamId);
@@ -230,7 +231,10 @@ const ConsultsOfChat: React.FC<ChatConsultCardProps> = ({ conversationId, refres
         .toSorted((left, right) => right.createdAt - left.createdAt)
         .filter((meeting, index) => drafts.current.has(meeting.id) || isActive(meeting)
           || (!meeting.origin?.putAway && (index === 0 || Boolean(meeting.teamIds?.length))));
-      const details = await Promise.allSettled(summaries.map((summary) => meetingsService.get(summary.id)));
+      const details = await Promise.allSettled(summaries.map(async ({ id, updatedAt }) => {
+        const known = lastGood.current.get(id);
+        return known && known.meeting.updatedAt === updatedAt ? known : meetingsService.get(id);
+      }));
       return summaries.map(({ id }, index) => ({ id, detail: details[index] }));
     },
     (reads) => {

@@ -1,10 +1,11 @@
 import type { FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { CreateMeetingParticipantInput, MeetingEvent, MeetingRecord } from '@/shared/types/meeting';
+import { SECOND_OPINION_TITLE, type CreateMeetingParticipantInput, type MeetingEvent, type MeetingRecord } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { appendRawForState, savedMessageId } from '@/backend/execution/flow/conversationLog';
+import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { withoutDisabledMessages } from '@/backend/execution/flow/disabledMessages';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
@@ -82,6 +83,7 @@ const cutTo = (text: string, characters: number) => (text.length <= characters
 function chatWithin(messages: FlujoChatMessage[], summary: string, maxCharacters: number): string {
   const lines = messages.map(lineOf).filter(Boolean);
   if (lines.join('\n\n').length <= maxCharacters) return lines.join('\n\n');
+  if (lines.length === 1) return cutTo(lines[0], maxCharacters);
   const share = Math.floor(maxCharacters / 4);
   const beginning = [cutTo(lines[0], share), summary && `[Summary of the older part]\n${cutTo(summary, share)}`].filter(Boolean).join('\n\n');
   let left = maxCharacters - beginning.length;
@@ -120,9 +122,9 @@ export async function buildConsultPromptFromConversation(
   const quickModelId = getQuickChatModelId(state.flowSnapshot);
   return {
     // Never the chat's name: it is made of words of its messages, also of one that is disabled or that a split left behind.
-    title: (ask || 'Second opinion').slice(0, 160),
+    title: (ask || SECOND_OPINION_TITLE).slice(0, 160),
     openingPrompt: [
-      'Conversation context:',
+      'Conversation context (what tools answered in it is not included):',
       transcript || '(No prior messages in the conversation yet.)',
       goal && `The goal of this chat:\n${goal.text}`,
       `Question / Request:\n${ask || DEFAULT_ASK}`,
@@ -151,7 +153,7 @@ const BUSY_CHAT_WAIT_MS = 5_000;
 
 /**
  * Adds messages to a chat without giving it a turn. `saved`: the chat has them. `waiting`: they are still due, because
- * its running agent only saves them at its next step or the chat stays busy. `gone`: there is no such chat.
+ * its running agent only saves them at its next step or the chat stays busy. `gone`: there is no such chat, also not in the trash.
  */
 async function appendPassiveMessagesToChat(
   conversationId: string,
@@ -187,8 +189,8 @@ async function appendPassiveMessagesToChat(
   if (chat !== 'free') return handOver(missingFrom(chat));
 
   return withConversationExecutionLock(conversationId, async () => {
-    const state = await loadConversationState(conversationId);
-    if (!state) return 'gone';
+    const state = await loadConversationState(conversationId, { throwOnReadError: true });
+    if (!state) return (await deletedConversations()).has(conversationId) ? 'waiting' : 'gone';
     const missing = missingFrom(state);
     if (isPersonaOwnedConversationState(state) || state.executionExtensionOwned) return handOver(missing);
     if (missing.length === 0) return 'saved';
@@ -251,7 +253,7 @@ export async function mirrorAnswersToOriginChat(
     .map((event) => chatEntryOf(meeting, event))
     .filter((entry): entry is PassiveChatAgentEntry => entry !== undefined);
   if (events.length === 0) return;
-  if (entries.length > 0 && await appendPassiveMessagesToChat(meeting.origin.conversationId, entries, busyChatWaitMs) !== 'saved') return;
+  if (entries.length > 0 && await appendPassiveMessagesToChat(meeting.origin.conversationId, entries, busyChatWaitMs) === 'waiting') return;
   const savedUpTo = events[events.length - 1].seq;
   await withMeetingControlLock(meetingId, async () => {
     const latest = await getMeeting(meetingId);
