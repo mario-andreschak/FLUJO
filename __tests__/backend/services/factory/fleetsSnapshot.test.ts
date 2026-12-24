@@ -127,14 +127,18 @@ test('goes on reading while something arrives, and stops when the server falls s
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   try {
     const answering = (silent: boolean) => jest.fn(async (_url: string, init?: RequestInit) => new Response(new ReadableStream({
-      async start(controller) {
-        init!.signal!.addEventListener('abort', () => controller.error(new Error('aborted')));
-        for (const part of JSON.stringify(answer()).match(/[^]{1,3000}/g)!) {
-          await new Promise(done => setTimeout(done, silent ? 9_000 : 5_000));
-          if (init!.signal!.aborted) return;
-          controller.enqueue(new TextEncoder().encode(part));
-        }
-        controller.close();
+      start(controller) {
+        const parts = JSON.stringify(answer()).match(/[^]{1,3000}/g)!;
+        const sending = setInterval(() => {
+          controller.enqueue(new TextEncoder().encode(parts.shift()));
+          if (parts.length) return;
+          clearInterval(sending);
+          controller.close();
+        }, silent ? 9_000 : 5_000);
+        init!.signal!.addEventListener('abort', () => {
+          clearInterval(sending);
+          controller.error(new Error('aborted'));
+        });
       },
     }))) as unknown as typeof fetch;
     const slow = readFactoryFleets(config, answering(false));

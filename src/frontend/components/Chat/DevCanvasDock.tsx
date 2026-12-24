@@ -714,7 +714,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                     },
                   }}
                 >
-                  {isResting(e.key) && <BedtimeOutlinedIcon titleAccess={t('chat.canvas.resting')} sx={{ fontSize: 14, color: 'text.secondary' }} />}
+                  {isResting(e.key) && <BedtimeOutlinedIcon titleAccess={t('chat.canvas.resting')} fontSize="inherit" color="action" />}
                   <Badge color="primary" variant="dot" invisible={!e.unread}>
                     <Typography variant="caption" sx={{ fontWeight: isActive ? 600 : 400 }}>
                       {shortResource(e.uri)}
