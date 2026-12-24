@@ -9,8 +9,10 @@
  * the transcript.
  *
  * THE LOAD-BEARING INVARIANT: never reparent a live `<iframe>`. Every docked app
- * is mounted ONCE (as a `McpAppFrame docked` host) and kept mounted for the life
- * of its tab. Tab switching, N-up split and collapse are **pure CSS** (show/hide
+ * is mounted ONCE (as a `McpAppFrame docked` host) and kept mounted while it runs.
+ * Only when more apps are open than the memory of this device holds, the ones nobody
+ * looked at for the longest time rest: their frame ends, their tab stays, and they
+ * start again with their last result when a person comes back to them. Tab switching, N-up split and collapse are **pure CSS** (show/hide
  * via `visible` / `display`), never a DOM move — a reparent reloads the iframe,
  * losing app state and dropping the postMessage bridge. Do not "optimize" this by
  * conditionally unmounting inactive hosts.
@@ -20,6 +22,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Typography, Tooltip, IconButton, Badge, useMediaQuery, useTheme } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import WidgetsIcon from '@mui/icons-material/Widgets';
+import BedtimeOutlinedIcon from '@mui/icons-material/BedtimeOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import FullscreenIcon from '@mui/icons-material/Fullscreen';
 import FullscreenExitIcon from '@mui/icons-material/FullscreenExit';
@@ -34,7 +37,7 @@ import type {
 } from '@modelcontextprotocol/ext-apps/app-bridge';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import McpAppFrame from './McpAppFrame';
-import type { CanvasAppEntry } from './canvasState';
+import { appsKeptRunning, appsToRest, type CanvasAppEntry } from './canvasState';
 import {
   clampFloatingPosition,
   constrainFloatingRect,
@@ -210,6 +213,26 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
     return activeKey ? [activeKey] : [];
   }, [activeSplit, activeKey]);
   const visibleSet = useMemo(() => new Set(visibleKeys), [visibleKeys]);
+
+  const teardowns = useRef(new Map<string, () => Promise<void>>());
+  const endingApps = useRef(new Set<string>());
+  /** For each app that rested once: whether it does now, and how often it did, so that it starts anew. */
+  const [rests, setRests] = useState<ReadonlyMap<string, { resting: boolean; times: number }>>(new Map());
+  const isResting = (key: string) => rests.get(key)?.resting === true;
+  if ([...rests].some(([key, { resting }]) => !liveKeys.has(key) || (resting && visibleSet.has(key)))) {
+    setRests((previous) => new Map([...previous].filter(([key]) => liveKeys.has(key))
+      .map(([key, rest]) => [key, visibleSet.has(key) ? { ...rest, resting: false } : rest])));
+  }
+  useEffect(() => {
+    const running = entries.filter(({ key }) => !rests.get(key)?.resting && !endingApps.current.has(key));
+    for (const key of appsToRest(running, visibleSet, appsKeptRunning())) {
+      endingApps.current.add(key);
+      void (teardowns.current.get(key)?.() ?? Promise.resolve()).finally(() => {
+        endingApps.current.delete(key);
+        setRests((previous) => new Map(previous).set(key, { resting: true, times: (previous.get(key)?.times ?? 0) + 1 }));
+      });
+    }
+  }, [entries, rests, visibleSet]);
   const fullscreenAvailable = useMemo(
     () => canFullscreenCanvas(visibleKeys, appModesByKey),
     [appModesByKey, visibleKeys],
@@ -661,7 +684,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                   borderColor: isActive ? 'primary.main' : 'divider',
                   bgcolor: isActive ? 'action.selected' : 'transparent',
                 }}
-                title={`${e.serverName} — ${e.uri}`}
+                title={isResting(e.key) ? t('chat.canvas.resting') : `${e.serverName} — ${e.uri}`}
               >
                 <Box
                   component="button"
@@ -691,6 +714,7 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                     },
                   }}
                 >
+                  {isResting(e.key) && <BedtimeOutlinedIcon titleAccess={t('chat.canvas.resting')} sx={{ fontSize: 14, color: 'text.secondary' }} />}
                   <Badge color="primary" variant="dot" invisible={!e.unread}>
                     <Typography variant="caption" sx={{ fontWeight: isActive ? 600 : 400 }}>
                       {shortResource(e.uri)}
@@ -853,7 +877,8 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                 bgcolor: theme.palette.mode === 'dark' ? '#111' : '#fff',
               }}
             >
-              <McpAppFrame
+              {!isResting(e.key) && <McpAppFrame
+                key={rests.get(e.key)?.times ?? 0}
                 docked
                 visible={isVisible}
                 conversationId={conversationId}
@@ -883,9 +908,11 @@ const DevCanvasDock: React.FC<DevCanvasDockProps> = ({
                 onRequestDisplayMode={(mode, modes) => requestDisplayMode(e.key, mode, modes)}
                 onRequestClose={() => onCloseTab(e.key)}
                 onRegisterTeardown={(appKey, callback) => {
+                  if (callback) teardowns.current.set(e.key, callback);
+                  else teardowns.current.delete(e.key);
                   onRegisterTeardown?.(ownerId, appKey, callback);
                 }}
-              />
+              />}
             </Box>
           );
         })}

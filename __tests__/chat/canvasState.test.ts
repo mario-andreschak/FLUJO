@@ -9,18 +9,17 @@
  */
 
 import {
-  DEFAULT_CANVAS_TAB_CAP,
+  appsKeptRunning,
+  appsToRest,
   canvasKey,
   canvasEntries,
   emptyCanvasState,
   openCanvasApp,
   updateCanvasApp,
-  syncCanvasAppResult,
   setActiveCanvasTab,
   markRead,
   closeCanvasApp,
   hasUnread,
-  enforceCap,
   shouldOpenCanvasApp,
   type CanvasState,
 } from '@/frontend/components/Chat/canvasState';
@@ -31,7 +30,7 @@ const open = (
   uri: string,
   now: number,
   extra: Record<string, unknown> = {},
-) => openCanvasApp(state, { serverName, uri, ...extra }, now).state;
+) => openCanvasApp(state, { serverName, uri, ...extra }, now);
 
 describe('canvasKey', () => {
   it('derives identity from serverName + uri (no server-specific fields)', () => {
@@ -49,12 +48,11 @@ describe('canvasKey', () => {
 
 describe('openCanvasApp', () => {
   it('adds a new entry, focuses it, and marks it read', () => {
-    const { state, evicted } = openCanvasApp(
+    const state = openCanvasApp(
       emptyCanvasState,
       { serverName: 'fs', uri: 'ui://a', toolName: 'write_file', resultContent: '{"content":[]}' },
       100,
     );
-    expect(evicted).toEqual([]);
     expect(state.activeKey).toBe('fs::ui://a');
     const e = state.entries['fs::ui://a'];
     expect(e.unread).toBe(false);
@@ -65,10 +63,10 @@ describe('openCanvasApp', () => {
 
   it('re-opening an existing key refreshes payload without duplicating', () => {
     const s = open(emptyCanvasState, 'fs', 'ui://a', 1, { resultContent: 'v1' });
-    const r = openCanvasApp(s, { serverName: 'fs', uri: 'ui://a', resultContent: 'v2' }, 5);
-    expect(r.state.order).toEqual(['fs::ui://a']);
-    expect(r.state.entries['fs::ui://a'].latestResultContent).toBe('v2');
-    expect(r.state.activeKey).toBe('fs::ui://a');
+    const again = openCanvasApp(s, { serverName: 'fs', uri: 'ui://a', resultContent: 'v2' }, 5);
+    expect(again.order).toEqual(['fs::ui://a']);
+    expect(again.entries['fs::ui://a'].latestResultContent).toBe('v2');
+    expect(again.activeKey).toBe('fs::ui://a');
   });
 });
 
@@ -99,40 +97,6 @@ describe('updateCanvasApp (live re-feed)', () => {
   });
 });
 
-describe('syncCanvasAppResult (issue #331)', () => {
-  it.each(['flujo', 'filesystem', 'bash', 'browser', 'github'])(
-    'keeps an app from %s behind the explicit click-to-mount consent gate',
-    (serverName) => {
-      const result = syncCanvasAppResult(
-        emptyCanvasState,
-        { serverName, uri: 'ui://app', resultContent: 'untrusted' },
-        10,
-      );
-
-      expect(result.state).toBe(emptyCanvasState);
-      expect(result.evicted).toEqual([]);
-    },
-  );
-
-  it('re-feeds an external app after the user has explicitly opened it', () => {
-    let state = open(
-      emptyCanvasState,
-      'github',
-      'ui://github/app',
-      1,
-      { resultContent: 'old' },
-    );
-
-    state = syncCanvasAppResult(
-      state,
-      { serverName: 'github', uri: 'ui://github/app', resultContent: 'new' },
-      20,
-    ).state;
-
-    expect(state.entries['github::ui://github/app'].latestResultContent).toBe('new');
-  });
-});
-
 describe('setActiveCanvasTab / markRead', () => {
   it('activating a tab clears its unread badge and bumps recency', () => {
     let s = open(emptyCanvasState, 'fs', 'ui://a', 1);
@@ -155,42 +119,26 @@ describe('setActiveCanvasTab / markRead', () => {
   });
 });
 
-describe('cap + LRU eviction', () => {
-  it('has a default cap of 16', () => {
-    expect(DEFAULT_CANVAS_TAB_CAP).toBe(16);
+describe('how many apps run at once', () => {
+  it('grows with the memory of the device, and every app keeps its tab', () => {
+    let s = emptyCanvasState;
+    for (let index = 0; index < 100; index++) s = open(s, 'fs', `ui://app/${index}`, index);
+    expect(s.order).toHaveLength(100);
+    expect(appsKeptRunning()).toBe(16);
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { deviceMemory: 32 } });
+    expect(appsKeptRunning()).toBe(64);
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: undefined });
   });
 
-  it('evicts the least-recently-active tab when the cap is exceeded', () => {
-    let s: CanvasState = emptyCanvasState;
-    // Open 3 tabs at increasing times; cap = 2 → the oldest (a) is evicted.
-    s = open(s, 'fs', 'ui://a', 1);
-    s = open(s, 'fs', 'ui://b', 2);
-    const r = openCanvasApp(s, { serverName: 'fs', uri: 'ui://c' }, 3, 2);
-    expect(r.evicted).toEqual(['fs::ui://a']);
-    expect(r.state.order).toEqual(['fs::ui://b', 'fs::ui://c']);
-    expect(r.state.entries['fs::ui://a']).toBeUndefined();
-    expect(r.state.activeKey).toBe('fs::ui://c');
-  });
-
-  it('never evicts the just-opened (protected) tab even if it is newest', () => {
-    let s: CanvasState = emptyCanvasState;
-    s = open(s, 'fs', 'ui://a', 100); // most recent by time but will be background
-    s = open(s, 'fs', 'ui://b', 50, {}); // note: earlier timestamp
-    // cap 1 → only one may survive; the just-opened 'b' is protected.
-    const r = enforceCap(s, 1, 'fs::ui://b');
-    expect(r.state.order).toEqual(['fs::ui://b']);
-    expect(r.evicted).toEqual(['fs::ui://a']);
-  });
-
-  it('LRU picks the smallest lastActiveAt across mixed activity', () => {
-    let s: CanvasState = emptyCanvasState;
-    s = open(s, 'fs', 'ui://a', 10);
+  it('lets the apps nobody looked at for the longest time rest, and never a visible one', () => {
+    let s = open(emptyCanvasState, 'fs', 'ui://a', 10);
     s = open(s, 'fs', 'ui://b', 20);
     s = open(s, 'fs', 'ui://c', 30);
-    // Touch 'a' so it is no longer the oldest; now 'b' is the LRU victim.
     s = setActiveCanvasTab(s, 'fs::ui://a', 40);
-    const r = openCanvasApp(s, { serverName: 'fs', uri: 'ui://d' }, 50, 3);
-    expect(r.evicted).toEqual(['fs::ui://b']);
+    const apps = Object.values(s.entries);
+    expect(appsToRest(apps, new Set(['fs::ui://a']), 3)).toEqual([]);
+    expect(appsToRest(apps, new Set(['fs::ui://a']), 2)).toEqual(['fs::ui://b']);
+    expect(appsToRest(apps, new Set(['fs::ui://b']), 1)).toEqual(['fs::ui://c', 'fs::ui://a']);
   });
 });
 

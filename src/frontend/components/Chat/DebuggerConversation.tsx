@@ -36,6 +36,8 @@ interface DebuggerConversationProps {
   modelInput: ModelInputSnapshot;
   /** Owning conversation/step id — used only to key the ChatMessages render window. */
   conversationId?: string;
+  /** The chat its messages are in. */
+  chatId?: string;
   source?: 'historical-request' | 'current-preview';
   warnings?: WirePreviewWarning[];
 }
@@ -43,6 +45,7 @@ interface DebuggerConversationProps {
 const DebuggerConversation: React.FC<DebuggerConversationProps> = ({
   modelInput,
   conversationId,
+  chatId,
   source = 'historical-request',
   warnings = [],
 }) => {
@@ -119,8 +122,6 @@ const DebuggerConversation: React.FC<DebuggerConversationProps> = ({
         <ToggleButton value="annotated">{t('chat.debug.fullHistory')}</ToggleButton>
       </ToggleButtonGroup>
 
-      {/* Content-capped preview note (WIRE_CONTENT_MAX): so truncation isn't
-          mistaken for stripping. */}
       <Box>
         {view === 'wire' ? (
           wireBody.length === 0 ? (
@@ -135,7 +136,7 @@ const DebuggerConversation: React.FC<DebuggerConversationProps> = ({
             />
           )
         ) : (
-          <AnnotatedHistory provenance={provenance} />
+          <AnnotatedHistory provenance={provenance} conversationId={chatId} />
         )}
       </Box>
     </Box>

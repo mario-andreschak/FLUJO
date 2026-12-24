@@ -1,4 +1,4 @@
-/** Shared debugger wire snapshot and current-preview DTOs. Types only. */
+/** Shared debugger wire snapshot and current-preview DTOs. */
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ContextCompactionDiagnostic } from '@/shared/types/contextCompaction';
@@ -26,6 +26,9 @@ export type WireStatus =
   | 'emergency-stripped'
   | 'content-truncated';
 
+/** So many characters of a message stand in its provenance entry. The page reads a longer message from the chat. */
+export const PROVENANCE_PREVIEW_LENGTH = 300;
+
 /** Per-message provenance in a ModelInputSnapshot (see WireStatus). Carries only
  *  a short content preview, never the full payload, so the snapshot stays bounded. */
 export interface ModelInputProvenanceEntry {
@@ -52,8 +55,7 @@ export interface ModelInputProvenanceEntry {
 export interface ModelInputSnapshot {
   /** The resolved system text the model saw (null for none). */
   systemMessage: { content: string } | null;
-  /** The exact final wire conversation (post-strip), for rich rendering. Content
-   *  is per-message capped to keep the trace roughly constant size per step. */
+  /** The exact final wire conversation (post-strip), for rich rendering. */
   wireMessages: FlujoChatMessage[];
   /** One entry per message in the node's full threaded history. */
   provenance: ModelInputProvenanceEntry[];

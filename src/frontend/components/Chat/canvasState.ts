@@ -3,7 +3,7 @@
  *
  * Pure, framework-free state helpers for the conversation-level canvas (the
  * docked surface rendered by `DevCanvasDock`). Kept side-effect-free and
- * framework-agnostic so the tab/LRU/cap logic is exhaustively unit-testable in
+ * framework-agnostic so the tab and memory logic is exhaustively unit-testable in
  * isolation (see `__tests__/chat/canvasState.test.ts`), mirroring the pattern of
  * `toolCallPairing.ts`.
  *
@@ -12,9 +12,11 @@
  * feed the SAME live tab (`updateCanvasApp`); they never spawn a second entry.
  */
 
-
-/** Default number of concurrently-live canvas tabs before LRU eviction. */
-export const DEFAULT_CANVAS_TAB_CAP = 16;
+/** Apps that keep running behind the visible one: sixteen, and more where the browser says it has the room. */
+export function appsKeptRunning(): number {
+  const gigabytes = (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory ?? 0;
+  return Math.max(16, gigabytes * 2);
+}
 
 /**
  * Cross-conversation consent scope granted for a canvas app. The security
@@ -46,7 +48,7 @@ export interface CanvasAppEntry {
   latestToolUpdateId?: string | number;
   /** True when new data arrived while this tab was NOT active (badge). */
   unread: boolean;
-  /** Drives LRU eviction; bumped whenever the tab is activated. */
+  /** The app that was not looked at for the longest time is the first to rest. */
   lastActiveAt: number;
   /**
    * Bumped on every live re-feed so a memoized child (McpAppFrame host) can
@@ -121,13 +123,6 @@ export interface CanvasAppInput {
   updateId?: string | number;
 }
 
-/** Result of a mutation that may evict tabs (LRU cap enforcement). */
-export interface CanvasMutationResult {
-  state: CanvasState;
-  /** Keys of tabs evicted by cap enforcement (caller must tear down bridges). */
-  evicted: string[];
-}
-
 /** Sorted membership list in stable tab order. */
 export function canvasEntries(state: CanvasState): CanvasAppEntry[] {
   return state.order
@@ -140,61 +135,29 @@ export function hasUnread(state: CanvasState): boolean {
   return canvasEntries(state).some((e) => e.unread);
 }
 
-/**
- * Enforce the live-tab cap by evicting least-recently-active tabs. The
- * `protectKey` (typically the just-activated tab) is never evicted. Returns the
- * trimmed state plus the evicted keys so the caller can tear down their bridges
- * and LOG the eviction (issue requirement — never silently drop).
- */
-export function enforceCap(
-  state: CanvasState,
-  cap: number = DEFAULT_CANVAS_TAB_CAP,
-  protectKey?: string,
-): CanvasMutationResult {
-  const limit = Math.max(1, Math.floor(cap));
-  if (state.order.length <= limit) return { state, evicted: [] };
-
-  const entries = { ...state.entries };
-  let order = [...state.order];
-  const evicted: string[] = [];
-
-  while (order.length > limit) {
-    // Least-recently-active evictable key (never the protected/active tab).
-    let victim: string | null = null;
-    let victimAt = Infinity;
-    for (const k of order) {
-      if (k === protectKey) continue;
-      const at = entries[k]?.lastActiveAt ?? 0;
-      if (at < victimAt) {
-        victimAt = at;
-        victim = k;
-      }
-    }
-    if (!victim) break; // only the protected tab left — cannot evict further
-    delete entries[victim];
-    order = order.filter((k) => k !== victim);
-    evicted.push(victim);
-  }
-
-  let activeKey = state.activeKey;
-  if (activeKey && !entries[activeKey]) {
-    activeKey = order.length ? order[order.length - 1] : null;
-  }
-  return { state: { entries, order, activeKey }, evicted };
+/** The running apps that have to rest so that no more than `limit` hold memory. A visible one never does. */
+export function appsToRest(
+  running: readonly CanvasAppEntry[],
+  visible: ReadonlySet<string>,
+  limit: number,
+): string[] {
+  return running
+    .filter(({ key }) => !visible.has(key))
+    .sort((left, right) => left.lastActiveAt - right.lastActiveAt)
+    .slice(0, Math.max(0, running.length - limit))
+    .map(({ key }) => key);
 }
 
 /**
  * Open (or re-open) a canvas app and FOCUS it. This is the click-to-mount
  * consent action for every server. It adds the entry if new, refreshes its payload, marks
- * it read, bumps its recency, and enforces the tab cap while protecting the
- * just-opened tab.
+ * it read and bumps its recency.
  */
 export function openCanvasApp(
   state: CanvasState,
   input: CanvasAppInput,
   now: number = Date.now(),
-  cap: number = DEFAULT_CANVAS_TAB_CAP,
-): CanvasMutationResult {
+): CanvasState {
   const key = input.instanceKey ?? canvasKey(input.serverName, input.uri);
   const existing = state.entries[key];
   const entry: CanvasAppEntry = {
@@ -229,8 +192,7 @@ export function openCanvasApp(
   };
   const entries = { ...state.entries, [key]: entry };
   const order = existing ? state.order : [...state.order, key];
-  const opened: CanvasState = { entries, order, activeKey: key };
-  return enforceCap(opened, cap, key);
+  return { entries, order, activeKey: key };
 }
 
 /**
@@ -278,26 +240,6 @@ export function updateCanvasApp(
     lastActiveAt: isActive ? now : existing.lastActiveAt,
   };
   return { ...state, entries: { ...state.entries, [key]: entry } };
-}
-
-/**
- * Route an observed tool result into the canvas.
- *
- * Every app uses the same click-to-mount consent gate. Results are ignored until
- * the user explicitly opens an app; later results then re-feed its existing
- * bridge without granting trust based on the server name.
- */
-export function syncCanvasAppResult(
-  state: CanvasState,
-  input: CanvasAppInput,
-  now: number = Date.now(),
-  _cap: number = DEFAULT_CANVAS_TAB_CAP,
-): CanvasMutationResult {
-  const key = input.instanceKey ?? canvasKey(input.serverName, input.uri);
-  if (state.entries[key]) {
-    return { state: updateCanvasApp(state, input, now), evicted: [] };
-  }
-  return { state, evicted: [] };
 }
 
 /** Focus a tab: mark it read and bump its recency (LRU). No-op if absent. */
