@@ -19,6 +19,7 @@ import {
 import ScienceIcon from '@mui/icons-material/Science';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import { providerMark, providerGroupOf, PROVIDER_GROUP_COLORS } from '@/shared/types/model/providerGroups';
+import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import UsedByChip from '@/frontend/components/shared/UsedByChip';
 import type { WhereUsedRef } from '@/utils/shared/whereUsed';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
@@ -283,6 +284,7 @@ export const ModelCard = ({
         />
       )}
       {usedBy && <Box sx={{ mt: 1 }}><UsedByChip refs={usedBy} label="model" /></Box>}
+      {!selectable && <Box sx={{ mt: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind="model" itemId={model.id} /></Box>}
     </CardContent>
   );
 

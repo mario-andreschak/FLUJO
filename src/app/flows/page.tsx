@@ -38,6 +38,7 @@ import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { navigateWorkspaceRoute } from '@/frontend/utils/workspaceNavigation';
 import CopyLinkButton from '@/frontend/components/shared/CopyLinkButton';
+import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import FlowDashboard from '@/frontend/components/Flow/FlowDashboard';
 import type { QuickModelChangeResult } from '@/frontend/components/Flow/FlowDashboard/QuickChangeModelsDialog';
 import { Flow } from '@/frontend/types/flow/flow';
@@ -179,6 +180,13 @@ const FlowsPage = () => {
       severity
     });
   }, []);
+
+  const reloadFlows = useCallback(() => {
+    void flowService.loadFlows({ refresh: true }).then(setFlows).catch((error: unknown) => {
+      log.warn('Could not reload agents', error);
+    });
+  }, []);
+  useAfterMachineChangeUndone('agent', reloadFlows);
 
   // Load flows on component mount and when selected flow changes
   useEffect(() => {
@@ -485,11 +493,7 @@ const FlowsPage = () => {
     log.debug('Flow deleted successfully');
     setFlows(prevFlows => prevFlows.filter(f => f.id !== flowId));
     // Agents that called the deleted one now call the replacement.
-    if (summary?.flows.length) {
-      void flowService.loadFlows({ refresh: true }).then(setFlows).catch((error: unknown) => {
-        log.warn('Could not reload agents after a delete', error);
-      });
-    }
+    if (summary?.flows.length) reloadFlows();
 
     if (selectedFlow === flowId) {
       log.debug('Clearing selected flow as it was deleted');

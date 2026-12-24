@@ -10,6 +10,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { StorageKey } from '@/shared/types/storage';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
+import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
 import { flowService } from '@/backend/services/flow/index';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
@@ -127,14 +128,14 @@ async function POST_handler(
     // the next step consumes that saved action without invoking the model again.
     // Non-model nodes still advance through their graph transition in one step.
     log.info(`Executing debug step via processChatCompletion`, { requestId, conversationId, currentNodeId: sharedState.currentNodeId });
-    const response = await processChatCompletion(
+    const response = await continueLinkedWork(sharedState, () => processChatCompletion(
       simulatedRequestData,
       true, // flujo
       requireApprovalOf(sharedState.requireApproval),
       false, // flujodebug param ignored on resume (debugMode already set in state)
       conversationId,
       false // continueDebug: false → single step then pause
-    );
+    ));
 
     log.info(`Debug step finished. Returning response.`, { requestId, conversationId, status: response.status });
     return response;

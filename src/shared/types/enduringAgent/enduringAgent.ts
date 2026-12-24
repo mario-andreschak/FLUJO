@@ -1231,6 +1231,8 @@ export interface PersonaMailboxItem {
   source: PersonaActivitySource;
   /** Trusted Role slot selected when the item is admitted to the mailbox. */
   behaviorSlotKey?: string;
+  /** The linked machine whose work this is; only input of the same origin joins the work it starts (#1926). */
+  linkedMachine?: string;
   relationKey?: string;
   /** Adapter-requested related-work behavior; persisted for idempotency comparison. */
   relatedAction?: PersonaMailboxRelatedAction;

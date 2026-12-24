@@ -154,7 +154,11 @@ const FlowVersionHistoryDialog: React.FC<FlowVersionHistoryDialogProps> = ({
                             {index === 0 && <Chip label={t('flows.history.mostRecent')} size="small" />}
                           </Box>
                         }
-                        secondary={`${tp('flows.history.node', v.nodeCount)} · ${tp('flows.history.edge', v.edgeCount)}`}
+                        secondary={[
+                          tp('flows.history.node', v.nodeCount),
+                          tp('flows.history.edge', v.edgeCount),
+                          ...(v.changedBy ? [t('flows.history.savedBy', { name: v.changedBy.name })] : []),
+                        ].join(' · ')}
                       />
                     </ListItemButton>
                     <Divider component="li" />

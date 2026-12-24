@@ -10,6 +10,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { StorageKey } from '@/shared/types/storage';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService'; // Import the main service
+import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser'; // Import request type
 import { flowService } from '@/backend/services/flow/index'; // Import flowService
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
@@ -163,14 +164,14 @@ async function POST_handler(
         requireApproval: useRequireApproval,
         continueDebug: true
     });
-    const response = await processChatCompletion(
+    const response = await continueLinkedWork(sharedState, () => processChatCompletion(
       simulatedRequestData,
       true, // flujo flag (always true for flow execution)
       useRequireApproval, // Use the original setting from the state
       false, // flujodebug param is only consulted for NEW states; ignored on resume
       conversationId, // Pass the conversation ID to ensure state is used
       true // continueDebug: do not single-step any legacy state during detach
-    );
+    ));
 
     log.info(`Debug continue execution finished. Returning response.`, { requestId, conversationId, status: response.status });
 
