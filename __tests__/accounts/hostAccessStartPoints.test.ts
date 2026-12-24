@@ -41,6 +41,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'src/backend/services/security/windowsPrivateAuthority.ts': 'sets private file permissions on FLUJO\'s own files',
   'src/backend/services/ollama/capability.ts': 'fixed `nvidia-smi` probe for model suggestions',
   'src/backend/services/snapshot/openSnapshotFolder.ts': 'only reachable from /api/snapshots/open-folder, a host route',
+  'src/backend/services/ultrateam/testPrograms.ts': 'lists programs and ends what a team\'s test left running, with Windows\' own fixed tools',
   'src/utils/process/killProcessTree.ts': 'stops FLUJO\'s own child processes',
   'src/utils/process/settleChildProcess.ts': 'ends FLUJO\'s own stuck child processes',
   'src/utils/encryption/systemKeyStore.ts': 'keeps FLUJO\'s own encryption key in the system key store with the system\'s fixed tools '
