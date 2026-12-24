@@ -13,6 +13,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { modelService } from '@/backend/services/model';
 import { discoverAvatarConnections } from './connectionDiscovery';
+import { avatarVoiceKey } from './voiceConnection';
 import { readAvatarWorkModel } from './workModel';
 
 const CLIENT = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
@@ -31,8 +32,7 @@ interface Session {
   controllers: Set<AbortController>; revokeListeners: Map<AbortSignal, () => void>;
 }
 const sessions = new Map<string, Session>();
-const config = () => ({ openrouterKey: process.env.FLUJO_AVATAR_OPENROUTER_KEY || process.env.OPENROUTER_API_KEY || '', openrouterSttModel: 'openai/whisper-large-v3' });
-export function avatarVoiceAvailable() { return Boolean(config().openrouterKey); }
+export async function avatarVoiceAvailable() { return Boolean(await avatarVoiceKey()); }
 
 const interrupted = () => new PublicError(499, 'voice_interrupted', 'Voice stopped.');
 const revoked = () => new PublicError(403, 'voice_access_revoked', 'Voice session ended.');
@@ -246,7 +246,8 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       await checkResult();
       return new Response(new Uint8Array(audio), { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' } });
     }
-    if (!avatarVoiceAvailable()) throw new PublicError(503, 'voice_unconfigured', 'Voice is unavailable. You can type and connect your work AI.');
+    const config = { openrouterKey: await abortable(avatarVoiceKey(), owned.signal), openrouterSttModel: 'openai/whisper-large-v3' }; await check();
+    if (!config.openrouterKey) throw new PublicError(503, 'voice_unconfigured', 'Voice is unavailable. You can type and connect your work AI.');
     if (action === 'native-result-receipt') {
       if (Object.keys(body).some(key => !['conversationId', 'messageId', 'locale', 'expectedResultDigest'].includes(key)) || !['es', 'pt', 'en'].includes(String(body.locale))
         || (body.expectedResultDigest !== undefined && (typeof body.expectedResultDigest !== 'string' || !/^[a-f0-9]{64}$/.test(body.expectedResultDigest)))) throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded result.');
@@ -274,7 +275,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
         if (!('audio' in value)) throw new PublicError(400, 'invalid_voice_request', 'Send a WAV recording.');
         started = session.ledger.begin(value, owner, owned);
         const turn = session.ledger.claimObserver({ audio: value.audio, format: 'wav', locale: value.locale, turnId: started.turn.id }, owned);
-        const result = await abortable(transcribe({ audio: value.audio, format: 'wav', language: value.locale }, config(), scopedFetch, owned.signal), owned.signal); await check();
+        const result = await abortable(transcribe({ audio: value.audio, format: 'wav', language: value.locale }, config, scopedFetch, owned.signal), owned.signal); await check();
         if (!session.ledger.observed(turn, result.text)) throw new PublicError(409, 'native_turn_ended', 'This recording is no longer current.');
         return Response.json(result);
       } finally { if (started) session.ledger.finish(started.turn, null); clearTimeout(timer); release(); }
@@ -285,7 +286,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
       try {
         const value = validateTranscription({ audio: body.audio, format: body.format });
         turn = session.ledger.claimObserver(body, owned);
-        const result = await abortable(transcribe({ ...value, language: body.locale }, config(), scopedFetch, owned.signal), owned.signal); await check();
+        const result = await abortable(transcribe({ ...value, language: body.locale }, config, scopedFetch, owned.signal), owned.signal); await check();
         if (!session.ledger.observed(turn, result.text)) throw new PublicError(409, 'native_turn_ended', 'This recording is no longer current.');
         return Response.json(result);
       } finally { if (turn) session.ledger.observerFailed(turn); clearTimeout(timer); release(); }
@@ -321,7 +322,7 @@ async function handleVoice(request: Request, action: string, trusted?: TrustedAv
         catch (error) { owned.abort(); throw error; }
       };
       streaming = true;
-      void streamNativeTurn(value, config(), scopedFetch, owned.signal, emit, { turnId: started.turn.id, history: result || selected?.ready ? [] : started.history, backendResult: result, setupFacts,
+      void streamNativeTurn(value, config, scopedFetch, owned.signal, emit, { turnId: started.turn.id, history: result || selected?.ready ? [] : started.history, backendResult: result, setupFacts,
         onQualifiedResult: async (qualified: unknown) => { await checkResult(); currentSession.ledger.qualify(started.turn, qualified); } }).then(async outcome => {
         await checkResult(); currentSession.ledger.finish(started.turn, outcome); await writer.close().catch(() => {});
       }).catch(async error => {

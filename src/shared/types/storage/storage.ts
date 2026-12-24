@@ -8,6 +8,8 @@ export enum StorageKey {
   MODELS = 'models',
   /** Avatar presentation preference; execution remains in the existing runtimes. */
   AVATAR_WORLD = 'avatar_world',
+  /** The saved OpenRouter model whose connection the World voice uses. */
+  AVATAR_VOICE = 'avatar_voice',
   FLOWS = 'flows',
   TICKETS = 'tickets',
   /** Starts of automations that still have to run, one file each. */
