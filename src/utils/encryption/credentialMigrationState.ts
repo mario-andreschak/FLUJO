@@ -1,9 +1,10 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 
 export const MIGRATION_PENDING_FILE = '.credential-migration.pending';
-export const CREDENTIAL_STORE_NAMES = ['models', 'mcp_servers', 'global_env_vars', 'registry_account', 'encryption_key'] as const;
+const LOCKED_STORES = [...CREDENTIAL_STORES, StorageKey.ENCRYPTION_KEY];
 export class CredentialMigrationPendingError extends Error {
   constructor() { super('Credential migration is pending. Resume or roll back using its recovery passphrase.'); this.name = 'CredentialMigrationPendingError'; }
 }
@@ -18,5 +19,5 @@ export async function assertCredentialMigrationReady() {
 }
 export async function assertCredentialStoreReady(file: string) {
   const basename = path.basename(file);
-  if (CREDENTIAL_STORE_NAMES.some(key => basename === `${key}.json`)) await assertCredentialMigrationReady();
+  if (LOCKED_STORES.some(key => basename === `${key}.json`)) await assertCredentialMigrationReady();
 }

@@ -20,7 +20,9 @@ import { BIG_TUTORIAL_EVENT, isBigTutorialEvent } from '@/frontend/components/To
 
 interface FlowSelectorProps {
   selectedFlowId: string | null;
-  onSelectFlow: (flowId: string) => void;
+  /** Selected Agents when several can be picked. */
+  selectedFlowIds?: ReadonlySet<string>;
+  onSelectFlow: (flowId: string, flowName?: string) => void;
   disabled?: boolean; // Add disabled prop
   /** Hide the internal "Select Agent" subtitle when the host already renders a heading. */
   hideLabel?: boolean;
@@ -38,6 +40,7 @@ interface FlowSelectorProps {
 
 const FlowSelector: React.FC<FlowSelectorProps> = ({
   selectedFlowId,
+  selectedFlowIds,
   onSelectFlow,
   disabled = false, // Default to false
   hideLabel = false,
@@ -81,7 +84,7 @@ const FlowSelector: React.FC<FlowSelectorProps> = ({
   };
 
   const handleSelect = (flowId: string) => {
-    onSelectFlow(flowId);
+    onSelectFlow(flowId, flows.find((flow) => flow.id === flowId)?.name);
     setPickerOpen(false);
   };
 
@@ -122,7 +125,7 @@ const FlowSelector: React.FC<FlowSelectorProps> = ({
   const renderFlowCard = (flow: Flow) => (
     <FlowCard
       flow={flow}
-      selected={flow.id === selectedFlowId}
+      selected={flow.id === selectedFlowId || (selectedFlowIds?.has(flow.id) ?? false)}
       onSelect={handleSelect}
       onToggleFavorite={handleToggleFavorite}
       pickerMode
