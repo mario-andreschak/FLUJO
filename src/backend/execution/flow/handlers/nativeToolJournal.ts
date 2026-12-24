@@ -74,13 +74,9 @@ async function readJson<T>(file: string): Promise<T | undefined> {
   }
 }
 
-// Broker responses allow 1 MiB plus a 64 KiB transcript. JSON escaping and
-// receipt identity need headroom; invocation/hold metadata keeps its 64 KiB cap.
-const MAX_TERMINAL_TOOL_RECEIPT_BYTES = 2 * 1024 * 1024;
-
-async function readTerminalJson<T>(file: string, maximum = 64 * 1024): Promise<T | undefined> {
+async function readTerminalJson<T>(file: string): Promise<T | undefined> {
   let bytes;
-  try { bytes = await readNativeHeldFile(file, maximum); }
+  try { bytes = await readNativeHeldFile(file); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
@@ -201,7 +197,7 @@ export async function readNativeInvocationTerminalEvidence(
     const directory = path.join(root(workspace), 'tools', id);
     const hasTools = await assertTerminalDirectory(path.join(root(workspace), 'tools'), true);
     const names = hasTools && await assertTerminalDirectory(directory, true) ? await fs.readdir(directory) : [];
-    if (names.length > 512 || names.some(name => !/^[a-f0-9]{64}\.json$/.test(name))) {
+    if (names.some(name => !/^[a-f0-9]{64}\.json$/.test(name))) {
       throw new Error('Native terminal tool receipts are incomplete.');
     }
     // Retiring a failed goal-round reservation never resolves this original
@@ -214,7 +210,7 @@ export async function readNativeInvocationTerminalEvidence(
     }
     let effectsResolved = true;
     for (const name of names) {
-      const tool = await readTerminalJson<ToolReceipt>(path.join(directory, name), MAX_TERMINAL_TOOL_RECEIPT_BYTES);
+      const tool = await readTerminalJson<ToolReceipt>(path.join(directory, name));
       if (!tool || tool.invocationId !== id || tool.conversationId !== owner.conversationId
         || tool.state !== 'terminal') effectsResolved = false;
     }

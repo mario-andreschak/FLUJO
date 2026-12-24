@@ -130,8 +130,9 @@ returns a result.
 FLUJO can create a short report about your setup on your own computer. It is
 never sent anywhere by FLUJO.
 
-1. Open **Settings → Privacy & usage**.
-2. Under **Diagnostic report**, choose **Create report**.
+1. Open **Help**.
+2. Under **Report a problem**, open **A report about this FLUJO, to send along**
+   and choose **Create report**.
 3. Read the report. It lists versions, your operating system, how many AI
    connections, apps, agents and automations you have, their states, and how
    many runs, tool calls and errors happened in the last seven days.
@@ -150,7 +151,7 @@ would be a bug we need to fix.
   it stops you from working.
 - Do not send screenshots of private work, logs, API keys or exported
   workspaces.
-- FLUJO has a **Report a bug** button that opens a public GitHub issue. Only use
+- FLUJO has a **Report a problem** button that opens a public GitHub issue. Only use
   it for things you are happy to show publicly, and read the text before you
   send it.
 

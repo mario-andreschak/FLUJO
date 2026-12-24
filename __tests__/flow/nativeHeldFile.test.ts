@@ -17,21 +17,22 @@ afterEach(async () => {
 });
 
 test('returns exact admitted bytes and retains the regular single-link source', async () => {
-  expect((await readNativeHeldFile(file, 64)).toString()).toBe('{"owned":true}');
+  expect((await readNativeHeldFile(file)).toString()).toBe('{"owned":true}');
   expect((await fs.stat(file)).nlink).toBe(1);
 });
 test('reads a file below a folder that is addressed by its Windows short name', async () => {
   answerWithExpandedPaths();
-  expect((await readNativeHeldFile(file, 64)).toString()).toBe('{"owned":true}');
+  expect((await readNativeHeldFile(file)).toString()).toBe('{"owned":true}');
 });
-test('refuses oversized records before reading and preserves their bytes', async () => {
-  await expect(readNativeHeldFile(file, 4)).rejects.toThrow();
-  expect(await fs.readFile(file, 'utf8')).toBe('{"owned":true}');
+test('reads a record of any size', async () => {
+  const long = 'x'.repeat(5 * 1024 * 1024);
+  await fs.writeFile(file, long);
+  expect((await readNativeHeldFile(file)).toString()).toBe(long);
 });
 test('refuses hard-linked records without changing either name', async () => {
   const other = path.join(directory, 'foreign.json');
   await fs.link(file, other);
-  await expect(readNativeHeldFile(file, 64)).rejects.toThrow();
+  await expect(readNativeHeldFile(file)).rejects.toThrow();
   expect(await fs.readFile(other, 'utf8')).toBe('{"owned":true}');
 });
 test('refuses a named replacement after opening while leaving the foreign replacement intact', async () => {
@@ -42,7 +43,7 @@ test('refuses a named replacement after opening while leaving the foreign replac
     await fs.writeFile(file, '{"foreign":true}', { mode: 0o600 });
     return handle;
   });
-  await expect(readNativeHeldFile(file, 64)).rejects.toThrow();
+  await expect(readNativeHeldFile(file)).rejects.toThrow();
   expect(await fs.readFile(file, 'utf8')).toBe('{"foreign":true}');
 });
 test('refuses content changed through the held file and clears the rejected read buffer', async () => {
@@ -59,7 +60,7 @@ test('refuses content changed through the held file and clears the rejected read
     });
     return handle;
   });
-  await expect(readNativeHeldFile(file, 64)).rejects.toThrow();
+  await expect(readNativeHeldFile(file)).rejects.toThrow();
   expect(buffer?.every(value => value === 0)).toBe(true);
   expect(await fs.readFile(file, 'utf8')).toBe('{"owned":true}changed');
 });

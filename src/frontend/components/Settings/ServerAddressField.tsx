@@ -1,9 +1,14 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
-import { Field } from '@/frontend/components/ui';
+import React from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import WhenRead from '@/frontend/components/shared/WhenRead';
+import { useReading } from '@/frontend/hooks/useReading';
+import { request, RequestError } from '@/frontend/utils/request';
 import { isSetByAdministrator, type LiveAddressName } from '@/shared/runtimeEnvironment';
+import { TextRow } from './SavedRow';
+
+type Values = Record<'active' | 'configured', Record<string, string>>;
 
 interface ServerAddressFieldProps {
   name: LiveAddressName;
@@ -13,67 +18,41 @@ interface ServerAddressFieldProps {
   onSaved?: () => void;
 }
 
-/** One address FLUJO uses, saved when the field is left and used at once. */
+/** One address FLUJO uses. It counts at once, without a restart. */
 export default function ServerAddressField({ name, label, help, placeholder, onSaved }: ServerAddressFieldProps) {
   const { t } = useI18n();
-  const [value, setValue] = useState('');
-  const [saved, setSaved] = useState<string | null>(null);
-  const [setByAdministrator, setSetByAdministrator] = useState(false);
-  const [note, setNote] = useState<'saved' | 'invalid' | 'unusableForAppViews' | 'failed' | null>(null);
+  const reading = useReading<Values>('/api/runtime-environment');
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/runtime-environment', { cache: 'no-store', signal: controller.signal })
-      .then(async response => {
-        if (!response.ok) return;
-        const { active, configured } = await response.json() as Record<'active' | 'configured', Record<string, string>>;
-        setValue(active[name] ?? '');
-        setSaved(active[name] ?? '');
-        setSetByAdministrator(isSetByAdministrator(name, active, configured));
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [name]);
-
-  if (saved === null) return null;
-
-  const save = async () => {
-    const address = value.trim();
-    if (address === saved) return;
+  const save = async (typed: string) => {
+    const address = typed.trim();
     try {
-      const response = await fetch('/api/runtime-environment', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, value: address, page: window.location.origin }),
-      });
-      if (!response.ok) {
-        const { error } = await response.json() as { error?: string };
-        setNote(error === 'invalid' || error === 'unusableForAppViews' ? error : 'failed');
-        return;
-      }
-      setSaved(address);
-      setNote('saved');
-      onSaved?.();
-    } catch {
-      setNote('failed');
+      await request('/api/runtime-environment', 'PATCH', { name, value: address, page: window.location.origin });
+    } catch (cause) {
+      const reason = cause instanceof RequestError ? cause.message : undefined;
+      if (reason !== 'invalid' && reason !== 'unusableForAppViews') throw cause;
+      throw new RequestError(t(`settings.address.${reason}`), 400);
     }
+    reading.show(({ active, configured }) => ({ active: { ...active, [name]: address }, configured: { ...configured, [name]: address } }));
+    onSaved?.();
   };
 
-  const said = note ? t(`settings.address.${note}`) : undefined;
-  const hasProblem = note !== null && note !== 'saved';
-
   return (
-    <Field
-      label={label}
-      placeholder={placeholder}
-      value={value}
-      disabled={setByAdministrator}
-      error={hasProblem ? said : undefined}
-      help={setByAdministrator ? t('settings.setByAdministrator') : hasProblem ? help : said ?? help}
-      onChange={event => { setValue(event.target.value); setNote(null); }}
-      onBlur={() => void save()}
-      onKeyDown={event => { if (event.key === 'Enter') void save(); }}
-      slotProps={{ htmlInput: { inputMode: 'url', spellCheck: false } }}
-    />
+    <WhenRead from={reading}>
+      {({ active, configured }) => {
+        const isFixed = isSetByAdministrator(name, active, configured);
+        return (
+          <TextRow
+            name={name}
+            label={label}
+            description={isFixed ? t('settings.setByAdministrator') : help}
+            placeholder={placeholder}
+            disabled={isFixed}
+            inputMode="url"
+            stored={active[name] ?? ''}
+            save={save}
+          />
+        );
+      }}
+    </WhenRead>
   );
 }

@@ -53,7 +53,7 @@ export async function unrestrictedHostRoots(): Promise<Root[]> {
   return [{ uri: pathToFileURL(fallback).href, name: fallback }];
 }
 
-/** The saved "Folder access" choice (Settings → Folder access). */
+/** Which folders apps may use, as chosen in Settings. */
 export async function loadMcpFolderAccess(): Promise<McpFolderAccess> {
   try {
     const { loadItem } = await import('@/utils/storage/backend');

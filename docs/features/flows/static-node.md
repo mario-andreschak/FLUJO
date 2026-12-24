@@ -359,7 +359,6 @@ runs three times:
 | `injectOnce: true` on a node that is not on a loop | Authoring validation reports `static-injectonce-without-loop` (warning); the flow still runs, the setting simply has no effect. | Remove the setting, or connect the node so it can actually be re-entered. |
 | `injectOnce` is not a boolean | FlowSpec compilation warns `static-invalid-injectonce` and ignores the value; the runtime treats anything other than `true` as "append". | Use `true` or `false`. |
 | Malformed imported FlowSpec entry | The compiler drops it and warns `static-invalid-entry`. | Use only the schema shown above. |
-| More than 200 entries | The compiler caps the list and warns `static-too-many-entries`. | Keep the list focused. |
 | Unknown entry kind | Runtime throws `Static node <nodeId>: unknown entry kind.` | Use `message` or `toolCall`. |
 | Real call has no server | The modal disables Save; FlowSpec compilation warns and safely downgrades it to a mock. | Select an MCP server. |
 | Real call lacks connected/enabled MCP wiring | Runtime fails explicitly instead of silently using the wrong tool. | Re-save the Static node to reconcile its MCP attachments, or repair the graph/tool allowlist. |

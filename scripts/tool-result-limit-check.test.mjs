@@ -41,7 +41,7 @@ test('leaves every other request to the first-use journey\'s stand-in', () => {
   assert.ok(!other.tool_calls || other.tool_calls[0].function.name !== 'filesystem__read_text_file');
 });
 
-test('checks the default, a whole result, the Settings slider, a moved result, the step\'s own choice, and that the size stays', () => {
+test('checks the default, a whole result, the setting, a moved result, the step\'s own choice, and that the size stays', () => {
   assert.deepEqual(STAGES.map((stage) => stage.id), [
     'default-off', 'connect-ai', 'big-result-whole-by-default', 'settings-limit', 'big-result-moved', 'step-keeps-full', 'settings-after-reload',
   ]);

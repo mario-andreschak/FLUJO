@@ -3,7 +3,8 @@ import isEqual from 'lodash/isEqual';
 import { promises as fs } from 'node:fs';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { createLogger } from '@/utils/logger';
-import { loadItem, saveItem } from '@/utils/storage/backend';
+import { diskSpace } from '@/backend/services/storageCare/diskSpace';
+import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage/storage';
 import {
   DEFAULT_SNAPSHOT_RETENTION_POLICY,
@@ -31,6 +32,7 @@ import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMut
 const log = createLogger('backend/services/snapshot/SnapshotStore');
 const REPOSITORY_ID = /^[a-f0-9]{16}$/i;
 const MIN_CAPTURE_FREE_BYTES = 64 * 1024 * 1024;
+const SHARE_OF_THE_DISK = 1 / 20;
 /** States that are kept for as long as something needs them, not by their number or age. */
 export const LOOK_REFS = 'refs/flujo/looks/';
 
@@ -231,15 +233,27 @@ export class SnapshotStore {
   }
 
   async policy(): Promise<SnapshotRetentionPolicy> {
+    return await this.savedPolicy() ?? await this.automaticPolicy();
+  }
+
+  /** The policy somebody saved, which counts instead of the automatic one. */
+  async savedPolicy(): Promise<SnapshotRetentionPolicy | undefined> {
     try {
       const saved = await loadItem<unknown>(StorageKey.SNAPSHOT_RETENTION_POLICY, undefined);
-      return isSnapshotRetentionPolicy(saved)
-        ? saved
-        : { ...DEFAULT_SNAPSHOT_RETENTION_POLICY };
+      return isSnapshotRetentionPolicy(saved) ? saved : undefined;
     } catch (error: unknown) {
       log.warn('Could not load snapshot retention policy', { error });
-      return { ...DEFAULT_SNAPSHOT_RETENTION_POLICY };
+      return undefined;
     }
+  }
+
+  private async automaticPolicy(): Promise<SnapshotRetentionPolicy> {
+    const share = await diskSpace().then(({ total }) => Math.floor(total * SHARE_OF_THE_DISK), () => 0);
+    return { ...DEFAULT_SNAPSHOT_RETENTION_POLICY, maxBytes: Math.max(DEFAULT_SNAPSHOT_RETENTION_POLICY.maxBytes, share) };
+  }
+
+  async forgetSavedPolicy(): Promise<void> {
+    await clearItem(StorageKey.SNAPSHOT_RETENTION_POLICY);
   }
 
   async updatePolicy(policy: SnapshotRetentionPolicy): Promise<SnapshotRetentionPolicy> {
@@ -508,7 +522,7 @@ export class SnapshotStore {
       await fs.rm(snapshotRoot(), { recursive: true, force: true });
       lastCleanupAt = new Date().toISOString();
       return { deleted: true, reclaimedBytes };
-    }, { failIfBusy: true });
+    });
   }
 
   /**

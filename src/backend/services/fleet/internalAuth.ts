@@ -195,7 +195,7 @@ export async function fleetAccountPrincipal(principal: FleetPrincipal): Promise<
     .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))[0];
   if (!admin) {
     throw FleetError.of('PEER_REFUSED', 'This FLUJO has accounts switched on but no active admin, so linked machines cannot act here.', {
-      action: 'Make one person an admin again in Settings, Accounts.',
+      action: 'Make one person an admin again in Settings, People.',
     });
   }
   return { multiUser: true, principal: { kind: 'session', userId: admin.id, sessionId: `fleet:${principal.peerId}`, generation: admin.generation } };

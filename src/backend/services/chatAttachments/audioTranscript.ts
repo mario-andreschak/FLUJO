@@ -18,7 +18,7 @@ const log = createLogger('backend/services/chatAttachments/audioTranscript');
 /**
  * Transcripts of sound files added to a chat, for models that cannot listen
  * (#1224). They use the same transcription model as the voice button
- * (Settings → Speech). When none is chosen there, a configured model whose
+ * (Settings, "Speaking instead of typing"). When none is chosen there, a configured model whose
  * name says it transcribes (whisper-1, gpt-4o-mini-transcribe, …) is used.
  * A conversation re-sends its sound file on every turn, so transcripts are
  * kept for the most recent files; a failure is not kept, so the next message

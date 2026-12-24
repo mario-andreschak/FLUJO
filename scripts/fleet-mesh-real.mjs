@@ -157,14 +157,13 @@ async function steps(a, b, c, ids, stub) {
 
 /** What a person sees: C's panel on B's Fleet page, and the switch on A's own panel. */
 async function photographs(a, b) {
-  const { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } = await import('./flujo-drive.mjs');
+  const { gotoWithRetry, loadChromium, settle } = await import('./flujo-drive.mjs');
   const log = (line) => console.log(`  ${line}`);
   const browser = await loadChromium();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', colorScheme: 'dark' });
     const open = async (instance) => {
       const page = await context.newPage();
-      await closeSharingNoticeWhenShown(page);
       await gotoWithRetry(page, `${instance.baseUrl}/fleet`, log);
       await settle(page, log);
       await page.getByTestId('fleet-page').waitFor({ timeout: WAIT });

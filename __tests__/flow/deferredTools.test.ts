@@ -177,20 +177,36 @@ describe('catalog', () => {
 
 describe('searchDeferredTools', () => {
   it('ranks tools by name words, then server, then description', () => {
-    expect(searchDeferredTools(small, { query: 'create issue' })[0].originalName).toBe('create_issue');
-    expect(searchDeferredTools(small, { query: 'file' }).map((tool) => tool.originalName)).toEqual(['read_file']);
-    expect(searchDeferredTools(small, { query: 'github' }).map((tool) => tool.originalName))
+    expect(searchDeferredTools(small, { query: 'create issue' }).tools[0].originalName).toBe('create_issue');
+    expect(searchDeferredTools(small, { query: 'file' }).tools.map((tool) => tool.originalName)).toEqual(['read_file']);
+    expect(searchDeferredTools(small, { query: 'github' }).tools.map((tool) => tool.originalName))
       .toEqual(['create_issue', 'list_issues']);
   });
 
   it('loads exact names first, by model-facing or MCP name', () => {
     const found = searchDeferredTools(small, { names: ['read_file', 'MCP_LIST_ISSUES_GITHUB'], query: 'create' });
-    expect(found.map((tool) => tool.originalName)).toEqual(['read_file', 'list_issues', 'create_issue']);
+    expect(found.tools.map((tool) => tool.originalName)).toEqual(['read_file', 'list_issues', 'create_issue']);
   });
 
   it('returns nothing for unknown words and respects the limit', () => {
-    expect(searchDeferredTools(small, { query: 'zebra' })).toEqual([]);
-    expect(searchDeferredTools(large, { query: 'thing', limit: 3 })).toHaveLength(3);
+    expect(searchDeferredTools(small, { query: 'zebra' })).toEqual({ tools: [], total: 0 });
+    expect(searchDeferredTools(large, { query: 'thing', limit: 3 }).tools).toHaveLength(3);
+  });
+
+  it('reaches every match page by page', () => {
+    const many = Array.from({ length: 90 }, (_, index) => ({ ...small[0], name: `mcp_thing_${index}_big`, originalName: `thing_${index}` }));
+    const seen = new Set<string>();
+    for (let offset = 0; offset < 90; offset += 40) {
+      const { tools, total } = searchDeferredTools(many, { query: 'thing', limit: 40, offset });
+      expect(total).toBe(90);
+      for (const tool of tools) seen.add(tool.name);
+    }
+    expect(seen.size).toBe(90);
+  });
+
+  it('loads every tool that is named, however many', () => {
+    const many = Array.from({ length: 60 }, (_, index) => ({ ...small[0], name: `mcp_thing_${index}_big`, originalName: `thing_${index}` }));
+    expect(searchDeferredTools(many, { names: many.map((tool) => tool.name) }).tools).toHaveLength(60);
   });
 });
 

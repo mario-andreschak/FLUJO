@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Checkbox, FormControlLabel, Paper, TextField, Typography } from '@mui/material';
+import { Alert, Box, Checkbox, FormControlLabel, TextField } from '@mui/material';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, isValidWorkspaceName, onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 
 export default function CredentialTransferSettings() {
   const { t } = useI18n();
@@ -61,11 +63,7 @@ export default function CredentialTransferSettings() {
       } else {
         const blob = await response.blob();
         if (!current()) return;
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = url; anchor.download = 'flujo-credentials.flujo-transfer';
-        document.body.appendChild(anchor);
-        try { anchor.click(); } finally { anchor.remove(); URL.revokeObjectURL(url); }
+        saveAsFile(blob, 'flujo-credentials.flujo-transfer');
       }
     } catch {
       if (current() && !controller.signal.aborted) setMessage({ error: true, text: t('settings.credentialTransfer.failed') });
@@ -75,29 +73,28 @@ export default function CredentialTransferSettings() {
   };
   const ready = confirmed && recipientPassphrase.length >= 16 && !busy;
 
-  return <Paper sx={{ p: 3, mb: 3 }}>
-    <Typography variant="h6" gutterBottom>{t('settings.credentialTransfer.title')}</Typography>
+  return <>
     <Alert severity="warning" sx={{ mb: 2 }}>{t('settings.credentialTransfer.warning')}</Alert>
     {message && <Alert severity={message.error ? 'error' : 'success'} sx={{ mb: 2 }}>{message.text}</Alert>}
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 2, maxWidth: 560, '& > button': { alignSelf: 'flex-start', ml: -1.5 } }}>
       <TextField type="password" autoComplete="new-password" disabled={busy}
-        label={t('settings.credentialTransfer.recipientPassphrase')} value={recipientPassphrase}
+        label={t('settings.credentialTransfer.recipientPassphrase')} helperText={t('encryption.recovery.minLength')} value={recipientPassphrase}
         onChange={event => setRecipientPassphrase(event.target.value)} />
       <FormControlLabel control={<Checkbox checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />}
         label={t('settings.credentialTransfer.confirm')} />
-      <Button variant="outlined" disabled={!ready} onClick={() => void run(false)}>{t('settings.credentialTransfer.export')}</Button>
-      <Button variant="outlined" disabled={busy} onClick={() => inputRef.current?.click()}>
+      <QuietButton disabled={!ready} onClick={() => void run(false)}>{t('settings.credentialTransfer.export')}</QuietButton>
+      <QuietButton disabled={busy} onClick={() => inputRef.current?.click()}>
         {file ? file.name : t('settings.backup.selectFile')}
-      </Button>
+      </QuietButton>
       <input ref={inputRef} hidden type="file" accept=".flujo-transfer" onChange={event => { setFile(event.target.files?.[0] ?? null); setMessage(null); }} />
       <TextField disabled={busy} label={t('settings.credentialTransfer.workspace')} value={destination}
         onChange={event => setDestination(event.target.value)} />
       <TextField type="password" autoComplete="new-password" disabled={busy}
-        label={t('settings.credentialTransfer.localPassphrase')} value={localPassphrase}
+        label={t('settings.credentialTransfer.localPassphrase')} helperText={t('settings.credentialTransfer.localPassphraseHelp')} value={localPassphrase}
         onChange={event => setLocalPassphrase(event.target.value)} />
-      <Button variant="contained" disabled={!ready || !file || !isValidWorkspaceName(destination)
+      <QuietButton disabled={!ready || !file || !isValidWorkspaceName(destination)
           || localPassphrase.length < 12 || localPassphrase === recipientPassphrase}
-        onClick={() => void run(true)}>{t('settings.credentialTransfer.restore')}</Button>
+        onClick={() => void run(true)}>{t('settings.credentialTransfer.restore')}</QuietButton>
     </Box>
-  </Paper>;
+  </>;
 }

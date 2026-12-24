@@ -18,7 +18,7 @@ export const valuesMessageRows = {
   ],
   'values.needed': ['The app needs this.', 'La app necesita esto.', 'Die App braucht das.', 'L’application en a besoin.', 'L’app ne ha bisogno.', 'O app precisa disto.', '应用需要此项。'],
   'values.more': ['More for {name}', 'Más para {name}', 'Mehr für {name}', 'Plus pour {name}', 'Altro per {name}', 'Mais para {name}', '{name} 的更多操作'],
-  'values.shared': ['Shared value {name}', 'Valor compartido {name}', 'Gemeinsamer Wert {name}', 'Valeur partagée {name}', 'Valore condiviso {name}', 'Valor compartilhado {name}', '共享值 {name}'],
+  'values.shared': ['Shared value {name}', 'Valor compartido {name}', 'Geteilter Wert {name}', 'Valeur partagée {name}', 'Valore condiviso {name}', 'Valor compartilhado {name}', '共享值 {name}'],
   'values.typeOne': ['Type a value', 'Escribir un valor', 'Einen Wert eingeben', 'Saisir une valeur', 'Scrivi un valore', 'Digitar um valor', '输入一个值'],
   'values.showOpenly': ['Show it openly', 'Mostrar el valor', 'Offen anzeigen', 'Afficher en clair', 'Mostra in chiaro', 'Mostrar o valor', '明文显示'],
   'values.keepSecret': ['Keep it secret', 'Mantener en secreto', 'Geheim halten', 'Garder secret', 'Tieni segreto', 'Manter em segredo', '保密'],

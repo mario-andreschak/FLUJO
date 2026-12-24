@@ -23,23 +23,27 @@ describe('automatic numbers', () => {
     });
   });
 
-  it('grow with memory and processors, helpers up to 16 like Claude Code', () => {
+  it('grow with memory and processors, as far as the machine goes', () => {
     expect(automaticAgentCapacity({ totalMemoryBytes: 32 * GiB, processors: 8 })).toEqual({
       maxRuns: 128, maxWorkspaceRuns: 64, maxWorkspaceStreams: 32, maxHelpers: 16, stallMinutes: 20,
     });
     expect(automaticAgentCapacity({ totalMemoryBytes: 16 * GiB, processors: 2 }).maxHelpers).toBe(4);
-    expect(automaticAgentCapacity({ totalMemoryBytes: 1024 * GiB, processors: 128 })).toMatchObject({ maxRuns: 1024, maxHelpers: 16 });
+    expect(automaticAgentCapacity({ totalMemoryBytes: 1024 * GiB, processors: 128 })).toEqual({
+      maxRuns: 4096, maxWorkspaceRuns: 2048, maxWorkspaceStreams: 1024, maxHelpers: 256, stallMinutes: 20,
+    });
   });
 
-  it('let saved choices win and ignore out-of-range saved values', () => {
+  it('let any saved whole number win and ignore the rest', () => {
     const facts = { totalMemoryBytes: 32 * GiB, processors: 8 };
     expect(effectiveAgentCapacity({ maxHelpers: 3, maxWorkspaceStreams: 40 }, facts)).toMatchObject({ maxHelpers: 3, maxWorkspaceStreams: 40, maxProcessStreams: 160 });
+    expect(effectiveAgentCapacity({ maxHelpers: 5_000, stallMinutes: 100_000 }, facts)).toMatchObject({ maxHelpers: 5_000, stallMinutes: 100_000 });
     expect(effectiveAgentCapacity({ maxHelpers: 0, maxRuns: 1.5 }, facts)).toMatchObject({ maxHelpers: 16, maxRuns: 128 });
   });
 });
 
 describe('patches from Settings', () => {
-  it('accept whole numbers in range and null for automatic', () => {
+  it('accept whole numbers of any size and null for automatic', () => {
+    expect(validateAgentCapacityPatch({ maxHelpers: 5_000, maxRuns: 1_000_000 })).toMatchObject({ ok: true });
     expect(validateAgentCapacityPatch({ maxHelpers: 8, stallMinutes: null })).toEqual({ ok: true, patch: { maxHelpers: 8, stallMinutes: null } });
     expect(applyAgentCapacityPatch({ maxHelpers: 2, stallMinutes: 5 }, { maxHelpers: 8, stallMinutes: null })).toEqual({ maxHelpers: 8 });
   });
@@ -50,7 +54,7 @@ describe('patches from Settings', () => {
     expect(applyAgentCapacityPatch({ workflowSize: 'small', maxHelpers: 3 }, { workflowSize: null })).toEqual({ maxHelpers: 3 });
   });
 
-  it('refuse unknown fields and numbers out of range with the field name', () => {
+  it('refuse unknown fields and numbers below 1 with the field name', () => {
     expect(validateAgentCapacityPatch({ maxHelpers: 0 })).toMatchObject({ ok: false, field: 'maxHelpers' });
     expect(validateAgentCapacityPatch({ maxHelpers: '4' })).toMatchObject({ ok: false, field: 'maxHelpers' });
     expect(validateAgentCapacityPatch({ fixedHeap: 1 })).toMatchObject({ ok: false });

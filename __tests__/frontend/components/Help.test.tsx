@@ -1,0 +1,93 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import Help from '@/frontend/components/Help';
+
+const mockRouter = { push: jest.fn(), replace: jest.fn() };
+jest.mock('next/navigation', () => ({ useRouter: () => mockRouter, usePathname: () => '/docs' }));
+const mockCreate = jest.fn();
+jest.mock('@/frontend/services/chat', () => ({ chatService: { createConversation: (...sent: unknown[]) => mockCreate(...sent) } }));
+const mockModels = jest.fn();
+jest.mock('@/frontend/services/model', () => ({ modelService: { tryLoadModels: () => mockModels() } }));
+jest.mock('@/frontend/components/BugReport/BugReportButton', () => ({ __esModule: true, default: () => <button>Report a problem</button> }));
+const mockTour = {
+  startTour: jest.fn(), canStartTour: true, startBigTutorial: jest.fn(), resumeBigTutorial: jest.fn(), restartBigTutorial: jest.fn(),
+  bigTutorialProgress: { status: 'not-started' }, isBigTutorialActive: false,
+};
+jest.mock('@/frontend/contexts/TourContext', () => ({ useTour: () => mockTour }));
+
+const originalFetch = global.fetch;
+const answers = jest.fn();
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockCreate.mockResolvedValue({});
+  mockModels.mockResolvedValue([{ id: 'one', name: 'One', supportsTools: true }]);
+  answers.mockResolvedValue({ ok: true });
+  global.fetch = answers as never;
+  window.location.hash = '';
+});
+afterAll(() => { global.fetch = originalFetch; });
+
+const ask = (text: string) => {
+  const box = screen.getByRole('textbox', { name: 'Ask FLUJO' });
+  fireEvent.change(box, { target: { value: text } });
+  return act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
+};
+
+it('starts a chat with the helper of FLUJO and opens it', async () => {
+  render(<Help />);
+  expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
+  await ask(' How do I add an app? ');
+  const [chat] = mockCreate.mock.calls[0];
+  expect(chat).toMatchObject({ title: 'How do I add an app?', flowId: 'default-agent-flujo' });
+  const [address, sent] = answers.mock.calls[0];
+  expect(address).toBe('/v1/chat/completions');
+  expect(JSON.parse(sent.body)).toMatchObject({
+    messages: [{ role: 'user', content: 'How do I add an app?' }], metadata: { conversationId: chat.id, appendMessages: 'true' },
+  });
+  expect(mockRouter.push).toHaveBeenCalledWith(`/chat?conversation=${chat.id}`);
+});
+
+it('keeps the question when it did not get through', async () => {
+  answers.mockResolvedValueOnce({ ok: false, status: 503 });
+  render(<Help />);
+  await ask('How do I add an app?');
+  expect(screen.getByRole('alert')).toHaveTextContent('It is still here');
+  expect(screen.getByRole('textbox', { name: 'Ask FLUJO' })).toHaveValue('How do I add an app?');
+  expect(screen.getByRole('button', { name: 'Ask' })).toBeEnabled();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ask' })); });
+  expect(mockCreate).toHaveBeenCalledTimes(1);
+  expect(mockRouter.push).toHaveBeenCalledTimes(1);
+});
+
+it('leads to adding an AI model while none can answer', async () => {
+  mockModels.mockResolvedValue([{ id: 'one', name: 'One', supportsTools: false }]);
+  render(<Help />);
+  expect(await screen.findByText(/FLUJO needs an AI model that thinks/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Add an AI model' })).toHaveAttribute('href', '/models?add=1');
+  expect(screen.queryByRole('textbox', { name: 'Ask FLUJO' })).not.toBeInTheDocument();
+});
+
+it('has five guides for the first week that lead to the page they are about', () => {
+  render(<Help />);
+  const guides = { 'Connect an AI model': '/models?add=1', 'Start a chat': '/chat', 'Connect an app': '/mcp', 'Make an agent': '/flows', 'Let it run by itself': '/automation/triggers' };
+  for (const [name, href] of Object.entries(guides)) {
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(screen.getAllByRole('link').some((link) => link.getAttribute('href') === href)).toBe(true);
+  }
+});
+
+it('starts the tour', () => {
+  render(<Help />);
+  fireEvent.click(screen.getByRole('button', { name: 'Start the tour' }));
+  expect(mockTour.startTour).toHaveBeenCalledTimes(1);
+});
+
+it('leads links to the old list of addresses to their new place, and leaves its own parts alone', () => {
+  window.location.hash = '#tour';
+  const { unmount } = render(<Help />);
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+  unmount();
+  window.location.hash = '#flows';
+  render(<Help />);
+  expect(mockRouter.replace).toHaveBeenCalledWith('/docs/api#flows');
+});

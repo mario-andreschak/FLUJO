@@ -14,6 +14,7 @@ import { simpleGit, type SimpleGit } from 'simple-git';
 import { isSafeBranchName } from '@/utils/git/validation';
 import { sameFilesystemPath } from '@/utils/workspace';
 import { realpath } from '@/utils/realpath';
+import { runInWriteChain } from '@/utils/storage/backend';
 import { rememberBranches } from './projectBranches';
 
 /**
@@ -133,10 +134,14 @@ async function hasRepositoryAbove(dir: string): Promise<boolean> {
   return isHere || (parent !== dir && await hasRepositoryAbove(parent));
 }
 
+async function isInRepository(dir: string): Promise<boolean> {
+  const folder = await realpath(dir).catch(() => null);
+  return folder !== null && (await fs.stat(folder)).isDirectory() && hasRepositoryAbove(folder);
+}
+
 /** Top level of the repository containing `dir`, or null when it is not one. Fails when Git cannot say it. */
 export async function resolveRepoRoot(dir: string): Promise<string | null> {
-  const folder = await realpath(dir).catch(() => null);
-  if (!folder || !(await fs.stat(folder)).isDirectory() || !(await hasRepositoryAbove(folder))) return null;
+  if (!(await isInRepository(dir))) return null;
   try {
     const top = (await git(dir).revparse(['--show-toplevel'])).trim();
     return top ? path.resolve(top) : null;
@@ -189,6 +194,11 @@ async function listBranches(repo: SimpleGit): Promise<{ branches: string[]; remo
 
 /** Git state of a project folder, or null when the folder is not a repository. */
 export async function readProjectGit(dir: string): Promise<ProjectGitStatus | null> {
+  // One folder after the other: while Git starts, everything else FLUJO does waits.
+  return await isInRepository(dir) ? runInWriteChain('project-git', () => readRepository(dir)) : null;
+}
+
+async function readRepository(dir: string): Promise<ProjectGitStatus | null> {
   const repoRoot = await resolveRepoRoot(dir);
   if (!repoRoot) return null;
   const repo = git(repoRoot);

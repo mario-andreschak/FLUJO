@@ -1,40 +1,43 @@
-# Help (API documentation)
+# Help
 
-Routes: `/docs`
+Routes: `/docs`, `/docs/api`
 
-Help gathers FLUJO's built-in help. The "Help" entry opens a small menu: "API reference" goes to the API documentation page, "Tutorials" starts the guided tour, and "FLUJO help" links to online guides for AI models, Apps, Agents, Talk, Automations and Improve agents. The API documentation page is a searchable reference for developers who connect other tools to FLUJO: it shows the base address of this installation, groups of endpoints with their method, path, parameters and an example answer, and offers the whole reference as a downloadable OpenAPI file.
+One page for a person who is stuck or new. At the top a question goes to FLUJO's own helper, who answers in a chat. Below stand five short guides for the first week, the tour, reporting a problem, what is new, and folded at the end what developers need. The searchable list of every address other programs can use has its own page, `/docs/api`.
 
 ## Sub-features
 
-- `help-menu`: the "Help" menu with "API reference", "Tutorials" and the "FLUJO help" list of online guides (they open in a new browser tab).
-- `help-tour`: "Tutorials" starts the guided tour of the app.
-- `help-api-reference`: heading "API documentation" with "Base URL" and the address of this FLUJO.
-- `help-api-search`: a search box ("Search endpoints by path, method, or description…") that filters the endpoint list; no match shows "No endpoints match …".
-- `help-api-contents`: "Jump to a group" lists every group shown, with its number of endpoints; each one jumps to that group. It follows the search box.
-- `help-api-groups`: endpoint groups such as "Chat — OpenAI compatible", "Conversations and execution", "Models", "Agents", "Automation — triggers", "MCP servers", "Environment and secrets", "Storage and backup" and "System and updates".
+- `help-ask`: "Ask FLUJO": a message box. "Ask" or Enter starts a new chat with FLUJO's own helper and opens it; Shift+Enter makes a new line. When it does not get through, the question stays. Without an AI model that can use tools the box is not there; the page says so and leads to "Add an AI model".
+- `help-guides`: "Your first week" with "Connect an AI model", "Start a chat", "Connect an app", "Make an agent" and "Let it run by itself", folded. Each leads to its page and to more reading on GitHub.
+- `help-tour`: "Tour" with "A walk through FLUJO" (the guided tour, also the one that opens by itself on the first start) and "Learn by doing", which remembers where the person stopped.
+- `help-problem`: "Report a problem": the button of the same name opens a form that shows everything before it goes out.
+- `help-diagnostic-report`: under it, folded, "A report about this FLUJO, to send along" → "Create report" shows a read-only "Report (read it before you share it)" with "Copy" and "Save as file". It holds versions, counts and error counts only and is never sent (`GET /api/diagnostics/report`). Its "Runs" line splits every run into finished, failed, stopped, paused (waiting for an approval or the debugger), ended at a limit and unfinished, so the parts add up to the total. Testers in the user pilot share it by hand (`docs/pilots/product-fit/tester-guide.md`).
+- `help-news`: "What is new" leads to the changes in each version.
+- `help-developers`: "For developers" → folded "Use FLUJO from other programs": the base address and "All addresses (API)".
+- `help-api-reference`: `/docs/api`, heading "Addresses for other programs (API)", with "Base URL" and the address of this FLUJO.
+- `help-api-search`: a search box ("Search endpoints by path, method, or description…") that filters the list; no match shows "No endpoints match …".
+- `help-api-contents`: "Jump to a group" lists every group shown, with its number of addresses; each one jumps to that group. It follows the search box.
+- `help-api-groups`: groups such as "Chat — OpenAI compatible", "Conversations and execution", "Models", "Agents", "Automation — triggers" and "MCP servers".
 - `help-openapi-download`: "Download OpenAPI 3.1 (JSON)" saves `flujo-openapi.json`.
 - `help-workspace-header`: when a workspace other than the default is selected, "Current workspace: …" shows the header to send with requests.
 
 ## How to get to it (user POV)
 
-- On a wide window, choose "More" in the top navigation, then the "Help" tab in the row below it (`data-tour="nav-docs"`); the tab opens the menu, then choose "API reference".
-- On a window 1199 px wide or narrower, choose "Open navigation menu", then "API reference" under "More" (goes straight to the page); "Tutorials" sits just above it.
-- Open `http://127.0.0.1:<port>/docs` directly.
+- Choose "More" in the top navigation, then the "Help" tab in the row below it (`data-tour="nav-docs"`), or "Open navigation menu" and "Help" in a narrow window.
+- Open `http://127.0.0.1:<port>/docs`. `#ask`, `#guides`, `#tour`, `#problem`, `#news` and `#developers` go to a part; links to a group of the old list (`/docs#flows`) lead to `/docs/api#flows`.
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill. Nothing else needs to exist; the page is not experimental.
+Preconditions: a throwaway instance from the verify-flujo skill. Both files need an AI model that can use tools; without one the page shows "Add an AI model" in place of the box.
 
-- **Open the page**: `node scripts/flujo-drive.mjs open /docs` → heading "API documentation" and group headings such as "Models" and "Agents".
-- **Read the reference**: `node scripts/flujo-drive.mjs text /docs` → the base address and every endpoint card.
-- **Open the Help menu**: use `steps /automation/triggers --file <steps.json>`: click tab "Help", then `aria` → a menu named "Help" with "API reference", "Tutorials" and "FLUJO help".
-- **Start the tour**: in the same kind of run, click tab "Help", then click menu item "Tutorials" → the guided tour appears.
-- **Proof**: an ARIA snapshot and a screenshot of the API documentation page.
+- **Walk the page**: `node scripts/flujo-drive.mjs steps /docs --file docs/feature-map/steps/help-page.json` → opens a guide, creates the report and goes to the list of addresses.
+- **Ask a question**: `node scripts/flujo-drive.mjs steps /docs --file docs/feature-map/steps/help-ask.json` → a chat opens with the question in it and FLUJO answers there. Needs an AI model.
+- **Start the tour**: `steps /docs`: click button "Start the tour" → the guided tour appears.
+- **Read the reference**: `node scripts/flujo-drive.mjs text /docs/api` → the base address and every address with its group.
+- **Proof**: an ARIA snapshot and a screenshot of the page.
 
 ## Gotchas
 
-- The row with the "Help" tab only appears while a page from the "More" group is open (for example `/automation/triggers`) and the window is at least 900 px wide. Below 1200 px the top bar itself collapses into "Open navigation menu", but that row stays.
-- The navigation drawer has no "Help" menu: its "API reference" entry is a plain link to `/docs`.
-- The search box has placeholder text but no field label, so `fill --label` cannot find it.
+- The row with the "Help" tab only appears while a page from the "More" group is open and the window is at least 900 px wide.
 - "Download OpenAPI 3.1 (JSON)" starts a browser download; a screenshot will not show it.
-- "FLUJO help" entries are links to the project on GitHub and need internet.
+- "Read more (English)" and "Changes in each version (English)" are links to the project on GitHub and need internet.
+- The report needs FLUJO unlocked; while it waits for the password, "Create report" shows a warning instead. A part that cannot be read in five seconds is listed under "Could not read" and is tried again on the next "Create report".

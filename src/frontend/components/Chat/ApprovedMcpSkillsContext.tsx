@@ -11,7 +11,6 @@ import {
 } from '@mui/material';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import {
-  MCP_SKILLS_MAX_SELECTED_PER_TURN,
   mcpSkillCacheKey,
   type McpLoadedSkill,
 } from '@/shared/types/mcp';
@@ -88,10 +87,6 @@ const ApprovedMcpSkillsContext: React.FC<ApprovedMcpSkillsContextProps> = ({
                   <Checkbox
                     size="small"
                     checked={selectedKeys.has(key)}
-                    disabled={
-                      !selectedKeys.has(key) &&
-                      selectedKeys.size >= MCP_SKILLS_MAX_SELECTED_PER_TURN
-                    }
                     onChange={(event) => {
                       const next = new Set(selectedKeys);
                       if (event.target.checked) next.add(key);

@@ -69,8 +69,11 @@ Verification is not approval. Reading a generic resource, including
 session and are scoped to one workspace and conversation. A changed manifest
 digest invalidates both approval and the UI's session-memory selection and
 requires another explicit load. When a user selects a loaded Skill for a turn,
-FLUJO reloads and verifies it server-side, then inserts a bounded, clearly
-marked untrusted data message into that turn's model wire context. It is never
+FLUJO reloads and verifies it server-side, then inserts a clearly marked
+untrusted data message into that turn's model wire context. Any number of Skills
+can be selected. Every `SKILL.md` is in the message whole; other files are too, up
+to a quarter of the AI's context window, and the rest are kept as files of the chat
+that the AI opens with `read_resource`. The message is never
 copied into durable chat history or trusted Persona instructions.
 
 ## Proxy and standalone behavior
