@@ -5,21 +5,18 @@ import { ItemRow, MoreMenu, QuietButton, StatusLabel } from '@/frontend/componen
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import type { FlowNode } from '@/shared/types/flow';
-import { VALUELESS_CONDITION_KINDS, isEdgeCondition } from '@/utils/shared/edgeConditions';
 import AddStep from './AddStep';
 import { useAgentEditor } from './editor';
 import type { ListItem, Way } from './stepTree';
 import { stepProblem, stepSummary } from './stepSummary';
 import { stepName } from './stepWords';
 import { useStepActions } from './useStepActions';
+import { ruleInWords } from './wayWords';
 
 /** When this way is taken, in words. */
 export function wayTitle({ edge, answer }: Pick<Way, 'edge' | 'answer'>, from: FlowNode, t: Translator): string {
   if (answer) return t(`agentEdit.answer.${answer}`);
-  const rule = (edge.data as { condition?: unknown } | undefined)?.condition;
-  if (!isEdgeCondition(rule)) return t(from.data.type === 'process' ? 'agentEdit.way.ai' : 'agentEdit.way.otherwise');
-  const words = [rule.variable, t(`agentEdit.way.${rule.kind}`), ...(VALUELESS_CONDITION_KINDS.includes(rule.kind) ? [] : [`“${rule.value ?? ''}”`])].filter(Boolean).join(' ');
-  return rule.negate ? t('agentEdit.way.not', { rule: words }) : words;
+  return ruleInWords((edge.data as { condition?: unknown } | undefined)?.condition, t) ?? t(from.data.type === 'process' ? 'agentEdit.way.ai' : 'agentEdit.way.otherwise');
 }
 
 export default function StepList({ items, selected }: { items: readonly ListItem[]; selected?: string }) {
@@ -65,7 +62,7 @@ function Items({ items, selected, way, before }: { items: readonly ListItem[]; s
 }
 
 function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean }) {
-  const { t } = useI18n();
+  const { t, formatList } = useI18n();
   const editor = useAgentEditor();
   const actionsFor = useStepActions();
   const problem = stepProblem(step, editor, t);
@@ -77,7 +74,7 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
         selected={isSelected}
         onSelect={() => editor.open(step.id)}
         primary={<Box component="span" sx={{ fontWeight: 570 }}>{name}</Box>}
-        secondary={stepSummary(step, editor, t) || undefined}
+        secondary={stepSummary(step, editor, { t, formatList }) || undefined}
         state={problem && <StatusLabel state="needs-you" label={problem} />}
         trailing={<MoreMenu label={t('agentEdit.moreFor', { name })} items={actionsFor(step)} />}
       />

@@ -6,8 +6,8 @@ import { Fold, ItemRow, LongList, QuietButton, Sheet } from '@/frontend/componen
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
 import { localizePersonaFlow } from '@/frontend/utils/personaFlowLabels';
-import { personaFlowBuilderUrl, personaReturnPath } from '@/frontend/utils/personaFlowNavigation';
 import type { BehaviorBinding, PersonaBehaviorFlowCard, PersonaFlowCard } from '@/shared/types/enduringAgent';
+import { agentPageAddress } from '@/frontend/components/Agents/useAgentsAddress';
 import { useAgentPage } from '../AgentContext';
 import SavedField from '../SavedField';
 import type { CompositionChanges } from './useComposition';
@@ -55,7 +55,7 @@ function Versions({ binding, changes }: { binding: BehaviorBinding; changes: Com
 
 function Details({ shown: { card, ability, binding }, changes }: { shown: Shown; changes: CompositionChanges }) {
   const { t } = useI18n();
-  const { id, detail } = useAgentPage();
+  const { detail } = useAgentPage();
   const flow = card.flow ? localizePersonaFlow(card.flow as Flow, detail.persona, t) : null;
   return (
     <Stack useFlexGap spacing={2.5}>
@@ -74,7 +74,7 @@ function Details({ shown: { card, ability, binding }, changes }: { shown: Shown;
         <Typography sx={{ fontWeight: 570 }}>{flow?.name ?? t('agentPage.setup.agentMissing')}</Typography>
         {flow?.description ? <Typography color="textSecondary">{flow.description}</Typography> : null}
         {flow ? (
-          <QuietButton sx={{ ml: -1.5 }} href={personaFlowBuilderUrl(card.effectiveFlowRef, personaReturnPath(id))}>{t('agentPage.setup.openSteps')}</QuietButton>
+          <QuietButton sx={{ ml: -1.5 }} href={agentPageAddress(card.effectiveFlowRef)}>{t('agentPage.setup.openSteps')}</QuietButton>
         ) : null}
       </Stack>
       {card.readiness.state === 'invalid' ? (

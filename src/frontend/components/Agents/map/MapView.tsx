@@ -1,21 +1,19 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import { Box, useMediaQuery, useTheme } from '@mui/material';
 import {
-  ConnectionLineType, ConnectionMode, MarkerType, Panel, ReactFlow, ReactFlowProvider, useReactFlow, useReactFlowStoreApi,
+  ConnectionLineType, ConnectionMode, Panel, ReactFlow, ReactFlowProvider, useReactFlow, useReactFlowStoreApi,
   type Edge, type OnConnectEnd,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { QuietButton, type MoreMenuItem } from '@/frontend/components/ui';
-import { EDGE_WAYPOINT_EVENT, type EdgeWaypointEventDetail } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomEdges/FlowEdgeBase';
 import { CanvasControls } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/components/CanvasControls';
+import { MapEditingContext, type MapEditing, type Side } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/mapEditing';
 import { edgeTypes, nodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { isConnectionAllowed } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/edgeUtils';
 import { computeAutoLayout } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/autoLayout';
 import { directConfigurationTargetFor, shouldOpenNodePicker } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/nodePickerGate';
-import { FLOW_QUICK_CONNECT_EVENT, type FlowQuickConnectEventDetail } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes';
-import { FlowNamesContext } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/flowNamesContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -23,6 +21,7 @@ import type { FlowNode, NodeType } from '@/shared/types/flow';
 import { validTargetTypesFor } from '@/utils/shared/connectionRules';
 import AddStep from '../steps/AddStep';
 import { useAgentEditor } from '../steps/editor';
+import { stepText } from '../steps/stepSummary';
 import { useStepActions } from '../steps/useStepActions';
 import { copySteps, hasCopiedSteps, pasteSteps } from './mapClipboard';
 import { addConnected, canGoBothWays, connectSteps, hasItsOnlyWay, placeBeside, removeFromMap, setBothWays, type Origin } from './mapEdits';
@@ -45,18 +44,16 @@ export default function MapView({ shown }: { shown?: string }) {
 }
 
 function TheMap({ shown }: { shown?: string }) {
-  const { t } = useI18n();
+  const { t, formatList } = useI18n();
   const theme = useTheme();
   const isSmall = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
-  const editor = useAgentEditor();
-  const { agent, change, open, agents } = editor;
+  const { agent, change, open, models, apps, agents } = useAgentEditor();
   const actionsFor = useStepActions();
   const steps = useMapSteps({ agent, change, shown });
   const { screenToFlowPosition, fitView } = useReactFlow();
   const store = useReactFlowStoreApi<FlowNode, Edge>();
   const onNextFrame = useAnimationFrame();
   const [menu, setMenu] = useState<OpenMenu>();
-  const names = useMemo(() => new Map(agents?.map(({ id, name }) => [id, name])), [agents]);
 
   const follow = (type: NodeType, origin: Origin, position: MapPoint) => {
     const { agent: next, step } = addConnected(agent, type, origin, position);
@@ -77,27 +74,38 @@ function TheMap({ shown }: { shown?: string }) {
     steps.select(ids);
   };
 
-  const events = useLatest({
-    connect: ({ nodeId, handleId, side, clientX, clientY }: FlowQuickConnectEventDetail) => {
-      const node = agent.nodes.find(({ id }) => id === nodeId);
-      if (node && !hasItsOnlyWay(agent, nodeId)) askWhatFollows({ nodeId, handleId }, placeBeside(node, side), { x: clientX, y: clientY });
+  const doing = useLatest({
+    addFrom: (origin: Origin, side: Side, at: MapPoint) => {
+      const node = agent.nodes.find(({ id }) => id === origin.nodeId);
+      if (node) askWhatFollows(origin, placeBeside(node, side), at);
     },
-    bend: ({ edgeId, waypoints }: EdgeWaypointEventDetail) => change(current => ({ ...current, edges: current.edges.map(edge => {
+    bend: (edgeId: string, waypoints: MapPoint[] | null) => change(current => ({ ...current, edges: current.edges.map(edge => {
       if (edge.id !== edgeId) return edge;
       const { waypoint: _old, ...data } = edge.data ?? {};
       return { ...edge, data: { ...data, waypoints: waypoints ?? undefined } };
     }) }), `bend:${edgeId}`),
   });
-  useEffect(() => {
-    const onConnect = (event: Event) => events.current.connect((event as CustomEvent<FlowQuickConnectEventDetail>).detail);
-    const onBend = (event: Event) => events.current.bend((event as CustomEvent<EdgeWaypointEventDetail>).detail);
-    document.addEventListener(FLOW_QUICK_CONNECT_EVENT, onConnect);
-    document.addEventListener(EDGE_WAYPOINT_EVENT, onBend);
-    return () => {
-      document.removeEventListener(FLOW_QUICK_CONNECT_EVENT, onConnect);
-      document.removeEventListener(EDGE_WAYPOINT_EVENT, onBend);
-    };
-  }, [events]);
+  const spoken = useMemo(() => ({
+    'node.a11yDescription.default': t('agentEdit.map.step.help'),
+    'node.a11yDescription.keyboardDisabled': t('agentEdit.map.step.help'),
+    'node.a11yDescription.ariaLiveMessage': () => t('agentEdit.map.step.moved'),
+    'edge.a11yDescription.default': t('agentEdit.map.way.help'),
+    'controls.ariaLabel': t('agentEdit.map.view'),
+    'controls.zoomIn.ariaLabel': t('agentEdit.map.larger'),
+    'controls.zoomOut.ariaLabel': t('agentEdit.map.smaller'),
+    'controls.fitView.ariaLabel': t('agentEdit.map.all'),
+    'minimap.ariaLabel': t('agentEdit.map.overview'),
+    'handle.ariaLabel': t('agentEdit.map.handle'),
+  }), [t]);
+  const onMap = useMemo((): MapEditing => ({
+    textOf: id => {
+      const step = agent.nodes.find(node => node.id === id);
+      return step && stepText(step, { agent, models, apps, agents }, { t, formatList });
+    },
+    canAddFrom: id => !hasItsOnlyWay(agent, id),
+    addFrom: (...asked) => doing.current.addFrom(...asked),
+    bend: (...asked) => doing.current.bend(...asked),
+  }), [agent, models, apps, agents, t, formatList, doing]);
 
   const onConnectEnd: OnConnectEnd = (event, { fromNode, fromHandle, toHandle }) => {
     if (!fromNode || !fromHandle?.id || !shouldOpenNodePicker({
@@ -106,6 +114,21 @@ function TheMap({ shown }: { shown?: string }) {
     })) return;
     const { clientX: x, clientY: y } = 'changedTouches' in event ? event.changedTouches[0] : event;
     askWhatFollows({ nodeId: fromNode.id, handleId: fromHandle.id }, screenToFlowPosition({ x, y }), { x, y });
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    const focused = event.target as Element;
+    if ((event.key === 'Enter' || event.key === ' ') && focused.matches('.react-flow__node, .react-flow__edge')) open(focused.getAttribute('data-id') ?? undefined);
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if ((key === 'c' || key === 'x') && copySteps(agent, steps.chosenSteps)) {
+      event.preventDefault();
+      if (key === 'x') remove(steps.chosenSteps, steps.chosenWays);
+    }
+    if (key === 'v') {
+      event.preventDefault();
+      paste();
+    }
   };
 
   const openMenu = (event: { preventDefault: () => void; clientX: number; clientY: number }, what: { kind: 'step' | 'way'; id: string } | { kind: 'map' } | { kind: 'several' }) => {
@@ -139,15 +162,18 @@ function TheMap({ shown }: { shown?: string }) {
   };
 
   return (
-    <FlowNamesContext value={names}>
+    <MapEditingContext value={onMap}>
       <Box sx={{ height: '100%', minHeight: 440, border: 1, borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden', bgcolor: 'background.paper' }}>
         <ReactFlow<FlowNode, Edge>
           aria-label={t('agentEdit.map')}
+          ariaLabelConfig={spoken}
+          defaultMarkerColor={theme.palette.text.secondary}
+          forceColorMode={theme.palette.mode}
           nodes={steps.nodes}
           edges={steps.edges}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
-          defaultEdgeOptions={{ type: 'custom', markerEnd: { type: MarkerType.ArrowClosed, width: 20, height: 20 } }}
+          defaultEdgeOptions={{ type: 'custom' }}
           connectionLineType={ConnectionLineType.SmoothStep}
           connectionMode={ConnectionMode.Loose}
           connectionRadius={isSmall ? 44 : 30}
@@ -171,18 +197,7 @@ function TheMap({ shown }: { shown?: string }) {
           onEdgeContextMenu={(event, edge) => openMenu(event, { kind: 'way', id: edge.id })}
           onPaneContextMenu={event => openMenu(event, { kind: 'map' })}
           onSelectionContextMenu={event => openMenu(event, { kind: 'several' })}
-          onKeyDown={event => {
-            if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-            const key = event.key.toLowerCase();
-            if ((key === 'c' || key === 'x') && copySteps(agent, steps.chosenSteps)) {
-              event.preventDefault();
-              if (key === 'x') remove(steps.chosenSteps, steps.chosenWays);
-            }
-            if (key === 'v') {
-              event.preventDefault();
-              paste();
-            }
-          }}
+          onKeyDown={onKeyDown}
           fitView
           fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
           minZoom={0.1}
@@ -204,6 +219,6 @@ function TheMap({ shown }: { shown?: string }) {
         </ReactFlow>
       </Box>
       <MapMenu at={menu?.at} label={t(menu?.kind === 'follow' ? 'agentEdit.addStep' : 'agentEdit.actions')} items={itemsOf(menu)} onClose={() => setMenu(undefined)} />
-    </FlowNamesContext>
+    </MapEditingContext>
   );
 }

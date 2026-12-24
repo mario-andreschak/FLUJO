@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { Edge, EdgeChangeset, NodeChangeset } from '@xyflow/react';
+import { MarkerType, type Edge, type EdgeChangeset, type NodeChangeset } from '@xyflow/react';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 
 interface Look {
@@ -8,6 +8,8 @@ interface Look {
   /** Where the step is while it is being dragged. */
   position?: { x: number; y: number };
 }
+
+const ARROW = { type: MarkerType.ArrowClosed, width: 18, height: 18 };
 
 const OF_THE_VIEW = new Set(['selected', 'dragging', 'measured', 'width', 'height', 'positionAbsolute', 'resizing']);
 
@@ -33,6 +35,8 @@ export function useMapSteps({ agent, change, shown }: {
   const nodes = useMemo(() => agent.nodes.map(node => ({ ...withoutView(node), type: node.data.type, ...looks.get(node.id) })), [agent.nodes, looks]);
   const edges = useMemo(() => agent.edges.filter(edge => edge.source && edge.target && edge.sourceHandle && edge.targetHandle).map(edge => ({
     ...withoutView(edge),
+    markerEnd: ARROW,
+    markerStart: edge.markerStart && ARROW,
     selected: looks.get(edge.id)?.selected === true,
     ...((edge.data as { edgeType?: string } | undefined)?.edgeType === 'resource' ? { type: 'resourceEdge' } : {}),
   })), [agent.edges, looks]);

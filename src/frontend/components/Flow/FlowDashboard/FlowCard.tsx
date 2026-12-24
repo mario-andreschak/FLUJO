@@ -25,8 +25,7 @@ import StarBorderIcon from '@mui/icons-material/StarBorder';
 import ChatIcon from '@mui/icons-material/Chat';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlined';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
-import { Flow, NodeType } from '@/frontend/types/flow/flow';
-import { getNodeColor } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes';
+import { Flow } from '@/frontend/types/flow/flow';
 import { FlowValidationResult } from '@/utils/shared/flowValidation';
 import { getFlowCardMetrics } from '@/utils/shared/flowCardMetrics';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
@@ -231,8 +230,7 @@ const FlowCard = ({
   };
   
   // Render a faithful mini-map of the flow: real node positions/edges scaled to
-  // fit, using the same per-type colors as the FlowBuilder canvas so the preview
-  // matches what the user sees when editing.
+  // fit.
   const renderFlowPreview = () => {
     if (flow.nodes.length === 0) {
       return (
@@ -296,8 +294,6 @@ const FlowCard = ({
           {flow.nodes.map((node) => {
             const x = node.position?.x ?? 0;
             const y = node.position?.y ?? 0;
-            const type = (node.data?.type ?? 'process') as NodeType;
-            const color = getNodeColor(type, theme);
             return (
               <g key={node.id}>
                 <title>{node.data?.label ?? ''}</title>
@@ -307,8 +303,7 @@ const FlowCard = ({
                   width={NODE_W}
                   height={NODE_H}
                   rx={12}
-                  fill={color}
-                  opacity={0.85}
+                  fill={theme.palette.text.disabled}
                   stroke={theme.palette.background.paper}
                   strokeWidth={2}
                   vectorEffect="non-scaling-stroke"

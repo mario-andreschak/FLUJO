@@ -17,43 +17,9 @@ import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/material';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import { ReactFlow, ReactFlowProvider, type Edge, type Node } from '@xyflow/react';
-import {
-  StartNode,
-  ProcessNode,
-  FinishNode,
-  MCPNode,
-  SubflowNode,
-  ResourceNode,
-  SignalNode,
-  TriggerNode,
-  StaticNode,
-  HumanNode,
-} from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes';
-import { CustomEdge, MCPEdge, ResourceEdge } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomEdges';
+import { edgeTypes, nodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PackageFlowInfo } from '@/shared/types/package/install';
-
-// Every builder node type must be registered — an unregistered type falls back
-// to React Flow's default node, which lacks the named handles the edges
-// reference and would silently drop them.
-const nodeTypes = {
-  start: StartNode,
-  process: ProcessNode,
-  finish: FinishNode,
-  mcp: MCPNode,
-  subflow: SubflowNode,
-  resource: ResourceNode,
-  signal: SignalNode,
-  trigger: TriggerNode,
-  static: StaticNode,
-  human: HumanNode,
-};
-
-const edgeTypes = {
-  custom: CustomEdge,
-  mcpEdge: MCPEdge,
-  resourceEdge: ResourceEdge,
-};
 
 /** Hard cap: past this a package graph is outlined textually, never rendered. */
 const MAX_PREVIEW_NODES = 400;

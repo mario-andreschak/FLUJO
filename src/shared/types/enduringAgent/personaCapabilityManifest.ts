@@ -105,15 +105,15 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       area: 'setup',
       label: 'Create or manage a Persona',
       entryPoints: [
-        'src/frontend/components/Personas/PersonasGallery.tsx',
-        'src/frontend/components/Personas/PersonaCreationWizard.tsx',
+        'src/frontend/components/Agents/list/ListPage.tsx',
+        'src/frontend/components/Agents/create/MakeMemoryAgent.tsx',
         'src/frontend/components/AgentWithMemory/setup/About.tsx',
         'src/frontend/components/AgentWithMemory/setup/OnItsOwn.tsx',
         'src/frontend/components/AgentWithMemory/EarlierVersions.tsx',
       ],
     },
     availability: 'always',
-    recovery: 'Resume an unfinished Persona from the gallery or remove its saved draft.',
+    recovery: 'Go on with an unfinished Persona from the list of agents or delete it.',
   },
   {
     id: 'goals-and-work',
@@ -207,16 +207,16 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       label: 'What it can do',
       entryPoints: [
         'src/frontend/components/AgentWithMemory/CanDo.tsx',
-        'src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/PersonaAbilities.tsx',
+        'src/frontend/components/Agents/steps/forms/AbilityOptions.tsx',
       ],
     },
     availability: 'configurable',
-    recovery: 'Turn individual abilities off in the Persona abilities section of its Flow.',
+    recovery: 'Turn individual abilities off in the options of its AI step.',
   },
   {
     id: 'behaviors',
     name: 'Use specialist Behaviors',
-    description: 'Call the Persona\'s selected Behavior Flows while keeping their setup editable in Flow Builder.',
+    description: 'Call the Persona\'s selected Behavior Flows while keeping their setup editable on their own pages.',
     backendOperations: [
       'behaviors.add',
       'behaviors.replace',
