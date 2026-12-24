@@ -27,6 +27,8 @@ const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
   StorageKey.FLOWS,
   StorageKey.REGISTRY_ACCOUNT,
   StorageKey.PLANNED_EXECUTIONS,
+  StorageKey.SCHEDULER_STARTS,
+  StorageKey.TRASH,
   StorageKey.PENDING_APPROVALS,
   StorageKey.HUMAN_TASKS,
   StorageKey.PACKAGE_INSTALLS,

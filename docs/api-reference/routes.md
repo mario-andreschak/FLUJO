@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 318.
+Route files: 321.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -219,6 +219,9 @@ Route files: 318.
 | `/api/tickets/{id}` | DELETE, GET, PATCH | [source](../../src/app/api/tickets/[id]/route.ts) |
 | `/api/tool-result-limit` | GET, PATCH | [source](../../src/app/api/tool-result-limit/route.ts) |
 | `/api/transcription` | POST | [source](../../src/app/api/transcription/route.ts) |
+| `/api/trash` | GET | [source](../../src/app/api/trash/route.ts) |
+| `/api/trash/{id}` | DELETE | [source](../../src/app/api/trash/[id]/route.ts) |
+| `/api/trash/{id}/restore` | POST | [source](../../src/app/api/trash/[id]/restore/route.ts) |
 | `/api/ultrateam` | GET, POST | [source](../../src/app/api/ultrateam/route.ts) |
 | `/api/ultrateam/models` | GET | [source](../../src/app/api/ultrateam/models/route.ts) |
 | `/api/ultrateam/remote/turn` | DELETE, POST | [source](../../src/app/api/ultrateam/remote/turn/route.ts) |

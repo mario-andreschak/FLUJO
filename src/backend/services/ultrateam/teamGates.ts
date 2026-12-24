@@ -1,0 +1,333 @@
+import { createHash, randomUUID } from 'node:crypto';
+import path from 'node:path';
+import type { FactoryTeam, FactoryTeamMember } from 'flujo-factory/team';
+import type { VerificationGate } from 'flujo-factory/workflows';
+import { createLogger } from '@/utils/logger';
+import { bindToCurrentWorkspace } from '@/utils/workspace';
+import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { findParentStep } from '@/backend/execution/flow/helperAgents/helperFlow';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { createLiveToolApproval, requireApprovalOf, ToolApprovalUnavailableError, ToolApprovalWaitExpiredError } from '@/backend/execution/flow/toolApprovalGate';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { flowService } from '@/backend/services/flow';
+import { findProgramWithoutShell } from '@/backend/services/fleet/programCheck';
+import { mcpService } from '@/backend/services/mcp';
+import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
+import type { UltrateamViewTask } from '@/shared/types/ultrateam';
+import { loadUltrateam } from './teamStore';
+import { endRunner, endTestPrograms, programsOfRunner, type RunningProgram } from './testPrograms';
+import { recordTestResult, runnerOf } from './testRuns';
+
+/**
+ * Runs the tests a team's lead declared for a task (FACTORY calls them gates), once the reviewer accepted the hand-in
+ * (#1965). Only the board's supervisor may run them, and FLUJO is that supervisor: no member can. FACTORY runs each one
+ * on a fresh copy of the handed-in files and keeps the result, so a run outlives a restart of FLUJO.
+ */
+
+const log = createLogger('backend/services/ultrateam/teamGates');
+
+const LOOK_MS = 1_000;
+const RETRY_BASE_MS = 30_000;
+const RETRY_MAX_MS = 10 * 60_000;
+/** Runs without a result before the lead hears about it. */
+const LOST_RUNS_BEFORE_NOTE = 2;
+/** The end of a failed test's output in the builder's message; the whole output stays on the board. */
+const OUTPUT_CHARACTERS = 6_000;
+
+type Gate = VerificationGate;
+interface GateResult { runId: string; outcome: string; reason?: string | null; diagnosticsRef: string }
+export interface GatedTask {
+  taskId: string;
+  assignee: string;
+  status: string;
+  gates?: Gate[];
+  candidate?: { id: string; source?: { kind?: string } } | null;
+  verifications?: GateResult[];
+}
+interface RunState { status: string; result?: GateResult }
+type Answer = 'yes' | 'no' | 'nobody to ask';
+interface DueGate { task: GatedTask; gate: Gate; key: string; chat: SharedState; asks: boolean }
+
+function commandLine(gate: Gate): string {
+  return [gate.command === '$node' ? 'node' : gate.command, ...gate.args].join(' ');
+}
+
+/** The stable start of the names of a gate's runs on one hand-in. */
+function runNames(candidateId: string, gateId: string): string {
+  return `tests-${createHash('sha256').update(JSON.stringify([candidateId, gateId])).digest('hex').slice(0, 24)}`;
+}
+
+/**
+ * How to write a test's command. Tests start without a shell and without the project's installed packages, so what
+ * works in a terminal (`npm test`) may not start here.
+ */
+export const TEST_COMMANDS = 'A test starts without a shell and sees only the handed-in files (no node_modules): use the command "$node" (Node.js itself) with args such as ["--test","page.test.mjs"], not npm or npx, which do not start this way on Windows.';
+
+/** The program a test names when it cannot be started on this computer. One inside the handed-in files is theirs to bring. */
+async function missingProgram(command: string): Promise<string | undefined> {
+  if (command === '$node' || (/[\\/]/.test(command) && !path.isAbsolute(command))) return undefined;
+  return await findProgramWithoutShell(command) ? undefined : command;
+}
+
+/** Why a member's call about tests cannot work, in words it can act on; undefined when it can. */
+export async function unusableTests(toolName: string, args: Record<string, unknown>): Promise<string | undefined> {
+  if (toolName === 'factory_verification' && args.action !== 'capture') {
+    return 'FLUJO runs a task\'s tests by itself once the reviewer accepted the hand-in. You need not start them: you are woken when there is something to do for you.';
+  }
+  const given = toolName === 'factory_assign' ? args : toolName === 'factory_workflow' && args.action === 'create' ? args.input : undefined;
+  const gates = given && typeof given === 'object' ? (given as { gates?: unknown }).gates : undefined;
+  if (!Array.isArray(gates)) return undefined;
+  const advice: string[] = [];
+  for (const gate of gates as Array<Partial<Gate> | null>) {
+    if (gate && gate.timeoutMs === undefined) advice.push(`Give the test "${gate.id}" a timeoutMs (the longest it may take, in milliseconds), so the task goes on when the test hangs.`);
+    const missing = typeof gate?.command === 'string' && await missingProgram(gate.command);
+    if (missing) advice.push(`The test "${gate!.id}" cannot start: there is no program "${missing}" on this computer that starts without a shell. ${TEST_COMMANDS}`);
+  }
+  return advice.length ? `The task was not given out. ${advice.join(' ')}` : undefined;
+}
+
+/** Tests run on handed-in files, so work with tests cannot be handed in as a Git commit. */
+export async function unusableHandIn(handle: Pick<FactoryTeamMember, 'call'>, toolName: string, args: Record<string, unknown>): Promise<string | undefined> {
+  if (toolName !== 'factory_workflow' || args.action !== 'submit') return undefined;
+  const source = (args.input as { source?: { kind?: string } } | undefined)?.source;
+  if (!source || source.kind === 'workspace') return undefined;
+  const task = await handle.call('factory_workflow', { action: 'get', taskId: args.taskId }) as GatedTask;
+  return task.gates?.length ? 'This task has tests, and FLUJO runs them on the files you hand in, not on a Git commit. Hand in with factory_submit_workspace instead.' : undefined;
+}
+
+/** Whether the chat's own agent can run commands unasked: then its team's tests give it nothing it does not have. */
+async function runsCommands(chat: SharedState): Promise<boolean> {
+  const flow = chat.flowSnapshot ?? await flowService.getFlow(chat.flowId) ?? undefined;
+  const configs = await mcpService.loadServerConfigs();
+  if (!Array.isArray(configs)) return false;
+  const commandTool: Record<string, string> = { bash: 'run', flujo: 'call_mcp_tool' };
+  const step = findParentStep(flow, [chat.currentNodeId]);
+  const rules = flow?.nodes?.find((node) => node.id === step?.nodeId)?.data.properties as { requireApprovalFor?: string[]; requireApprovalForWrites?: boolean } | undefined;
+  if (rules?.requireApprovalForWrites) return false;
+  return (step?.servers ?? []).some((server) => {
+    const config = configs.find((candidate) => candidate.name === server.name);
+    const tool = config?.transport === 'stdio' ? commandTool[shippedDescriptorForConfig(config)?.defaultName ?? ''] : undefined;
+    return tool !== undefined && (!server.tools || server.tools.includes(tool)) && !rules?.requireApprovalFor?.includes(tool);
+  });
+}
+
+export class TeamGates {
+  private readonly ended = new AbortController();
+  private readonly root: FactoryTeamMember;
+  private due = false;
+  private looking = false;
+  /** The tasks whose tests are being worked on. Each has one test at a time, and no task waits for another. */
+  private readonly busy = new Map<string, 'waiting' | 'asking' | 'running'>();
+  /** The person's answers, by hand-in and test: a yes also covers a run that has to start again. */
+  private readonly answers = new Map<string, Answer>();
+  private readonly lost = new Map<string, { times: number; notBefore: number }>();
+
+  constructor(private readonly teamId: string, private readonly team: FactoryTeam, private readonly chatWasStopped: () => Promise<unknown>) {
+    this.root = team.member('root', { allowedScopes: ['development', 'publication', 'release', 'live'] });
+  }
+
+  /** Runs what is waiting. Safe to call any number of times. */
+  readonly look = bindToCurrentWorkspace((): void => {
+    this.due = true;
+    if (this.looking) return;
+    this.looking = true;
+    void this.startDue()
+      .catch((error) => log.warn('Could not run a team\'s tests; the next sweep tries again', { teamId: this.teamId, error }));
+  });
+
+  /** The person set the team going again: tests they did not allow are asked about once more. */
+  lookAgain(): void {
+    for (const [key, answer] of this.answers) if (answer !== 'yes') this.answers.delete(key);
+    this.look();
+  }
+
+  stop(): void {
+    this.ended.abort();
+  }
+
+  /** What happens right now with the tests of a task that waits for them. */
+  stateOf(task: GatedTask): NonNullable<UltrateamViewTask['tests']> {
+    return this.busy.get(task.taskId)
+      ?? (task.gates?.some((gate) => this.answers.get(runNames(task.candidate!.id, gate.id)) === 'no') ? 'declined' : 'waiting');
+  }
+
+  private async startDue(): Promise<void> {
+    try {
+      while (this.due && !this.ended.signal.aborted) {
+        this.due = false;
+        for (const next of await this.next()) void this.work(next);
+      }
+    } finally { this.looking = false; }
+  }
+
+  private async work(due: DueGate): Promise<void> {
+    const { taskId } = due.task;
+    this.busy.set(taskId, 'waiting');
+    try {
+      await this.settle(due);
+    } catch (error) {
+      log.warn('Could not run a test of a team; the next sweep tries again', { teamId: this.teamId, taskId, gate: due.gate.id, error });
+      return;
+    } finally {
+      this.busy.delete(taskId);
+    }
+    this.look();
+  }
+
+  private async working(): Promise<{ conversationId: string; lead: string } | undefined> {
+    const record = await loadUltrateam(this.teamId);
+    if (record?.status !== 'working') return undefined;
+    return { conversationId: record.conversationId, lead: record.members.find((member) => member.role === 'lead')!.name };
+  }
+
+  /** The next test of every task that waits for one and has none under way. */
+  private async next(): Promise<DueGate[]> {
+    const busy = new Set(this.busy.keys());
+    const team = await this.working();
+    if (!team) return [];
+    const { tasks } = await this.root.call('factory_workflow', { action: 'list' }) as { tasks: GatedTask[] };
+    const waiting = tasks.filter((task) => task.status === 'verification' && task.candidate && !busy.has(task.taskId)).flatMap((task) => (task.gates ?? []).map((gate) => ({
+      task, gate, key: runNames(task.candidate!.id, gate.id),
+    }))).filter(({ task, key }) => !task.verifications?.some((result) => result.runId.startsWith(key)) && Date.now() >= (this.lost.get(key)?.notBefore ?? 0));
+    if (waiting.length === 0) return [];
+    if ((await this.root.call('factory_status') as { control?: { status?: string } }).control?.status === 'paused') return [];
+    const chat = getConversationStates().get(team.conversationId) ?? await loadConversationState(team.conversationId);
+    if (!chat) return [];
+    const asksForAll = approvalSettingNow(team.conversationId, requireApprovalOf(chat.requireApproval)) || !await runsCommands(chat);
+    const due = waiting.map((found) => ({ ...found, chat, asks: asksForAll || found.gate.scope !== 'development' }))
+      .filter(({ key, asks }) => !asks || (this.answers.get(key) ?? 'yes') === 'yes');
+    return due.filter(({ task }, index) => due.findIndex((other) => other.task === task) === index);
+  }
+
+  private async settle(due: DueGate): Promise<void> {
+    const { task, gate, key } = due;
+    const times = (this.lost.get(key)?.times ?? 0) + 1;
+    if (task.candidate!.source && task.candidate!.source.kind !== 'workspace') {
+      await this.tellBuilder(task, gate, recordTestResult(this.team.database, task.candidate!.id, gate, {
+        runId: `${key}-0`, outcome: 'failed', reason: 'FLUJO runs tests on handed-in files, and this hand-in is a Git commit. Hand in the files with factory_submit_workspace.',
+      }));
+      return;
+    }
+    const missing = await missingProgram(gate.command);
+    if (missing) {
+      await this.tryLater(due, times, 1, `The test "${gate.id}" of ${task.taskId} cannot start: there is no program "${missing}" on this computer that starts without a shell. The builder cannot change that, and neither can you: a test stays as it was given out. Tell the person (recipient root): FLUJO runs the test by itself once that program is installed. If it cannot be installed, the team has to be started again with another test. ${TEST_COMMANDS}`);
+      return;
+    }
+    if (due.asks && !this.answers.has(key) && !await this.wasStarted(key)) {
+      this.busy.set(task.taskId, 'asking');
+      await this.ask(due);
+      return;
+    }
+    this.busy.set(task.taskId, 'running');
+    let state: RunState | undefined;
+    let problem: string | undefined;
+    try {
+      state = await this.run(task, gate, `${key}-${times}`);
+    } catch (error) {
+      problem = error instanceof Error ? error.message : String(error);
+    }
+    if (this.ended.signal.aborted) return;
+    if (state?.result) {
+      this.lost.delete(key);
+      if (state.result.outcome !== 'passed') await this.tellBuilder(task, gate, state.result);
+      return;
+    }
+    log.warn('A team\'s test ended without a result; it is started again', { teamId: this.teamId, taskId: task.taskId, gate: gate.id, times, problem });
+    await this.tryLater(due, times, LOST_RUNS_BEFORE_NOTE, `The test "${gate.id}" of ${task.taskId} ended ${times} times without a result${problem ? `: ${problem}` : '. The program that runs it stopped before it was done.'} FLUJO keeps starting it again by itself, and ${task.taskId} waits for it. You need not do anything; tell the person (recipient root) if the team cannot go on without it.`);
+  }
+
+  /** The test waits for its next try, longer each time. The lead hears of it once, at the `tellAt`-th time. */
+  private async tryLater({ task, key }: DueGate, times: number, tellAt: number, text: string): Promise<void> {
+    const team = await this.working();
+    if (!team) return;
+    this.lost.set(key, { times, notBefore: times < tellAt ? 0 : Date.now() + Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (times - tellAt)) });
+    if (times === tellAt) await this.tell(team.lead, task.taskId, text, `${key}-waits`);
+  }
+
+  /** After a restart a test may have been started already: the person allowed it then. */
+  private async wasStarted(key: string): Promise<boolean> {
+    return this.root.call('factory_verification', { action: 'reconcile', runId: `${key}-1` }).then(() => true, () => false);
+  }
+
+  private async ask({ task, gate, key, chat }: DueGate): Promise<void> {
+    const conversationId = chat.approvalConversationId ?? chat.conversationId!;
+    const approve = createLiveToolApproval({ conversationId, requireApproval: true, onApprovalRequired: chat.onApprovalRequired, signal: this.ended.signal })!;
+    let answer: Answer;
+    try {
+      const allowed = await approve({ id: `${key}-${randomUUID()}`, name: 'run_tests', args: { task: task.taskId, command: commandLine(gate), ...(gate.scope === 'development' ? {} : { scope: gate.scope }) } });
+      answer = allowed ? 'yes' : 'no';
+    } catch (error) {
+      if (error instanceof ToolApprovalWaitExpiredError || this.ended.signal.aborted) return;
+      if (!(error instanceof ToolApprovalUnavailableError)) throw error;
+      answer = 'nobody to ask';
+    }
+    if (answer !== 'yes' && getConversationStates().get(chat.conversationId!)?.isCancelled) {
+      await this.chatWasStopped();
+      return;
+    }
+    this.answers.set(key, answer);
+    if (answer === 'yes') return;
+    const team = await this.working();
+    if (team) await this.tell(team.lead, task.taskId, `${answer === 'no' ? `The person did not allow the test "${gate.id}" (${commandLine(gate)})` : `The test "${gate.id}" (${commandLine(gate)}) needs the person's OK, and nobody can be asked in this chat`}, so ${task.taskId} cannot be accepted yet. FLUJO asks again when the team is paused and resumed. Tell the person (recipient root) what the test is for.`);
+  }
+
+  private async run(task: GatedTask, gate: Gate, runId: string): Promise<RunState> {
+    const { database } = this.team;
+    const reconcile = () => this.root.call('factory_verification', { action: 'reconcile', runId }) as Promise<RunState>;
+    const lookUntil = async (state: RunState, end: number, eachTime = async () => {}): Promise<RunState> => {
+      let now = state;
+      while (now.status === 'running' && Date.now() < end && !this.ended.signal.aborted) {
+        await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+        now = await reconcile();
+        if (now.status === 'running') await eachTime();
+      }
+      // The program may have written its result and ended between the two checks FACTORY makes.
+      return now.status === 'unknown' ? reconcile() : now;
+    };
+    const started = await this.root.call('factory_verification', { action: 'start', candidateId: task.candidate!.id, gateId: gate.id, runId }) as RunState;
+    const runner = runnerOf(database, runId);
+    let programs: RunningProgram[] | null = [];
+    const state = await lookUntil(started, gate.timeoutMs ? Date.now() + 2 * gate.timeoutMs + RETRY_BASE_MS : Infinity, async () => {
+      if (runner && programs?.length === 0) programs = await programsOfRunner(runner).catch((error) => { log.warn('Could not list the programs of a test', { runId, error }); return null; });
+    });
+    if (!runner || this.ended.signal.aborted) return state;
+    if (state.result || state.status === 'running') await endTestPrograms(runner, programs).catch((error) => log.warn('Could not end the programs a test left behind', { runId, error }));
+    if (state.status !== 'running') return state;
+    const late = await lookUntil(await reconcile(), Date.now() + RETRY_BASE_MS);
+    if (late.result || this.ended.signal.aborted) return late;
+    await endRunner(runner);
+    const reason = `The test, or a program it started, still ran after its time limit of ${gate.timeoutMs} ms, so FLUJO ended it. A test has to end what it starts, for example a server.`;
+    return { status: 'completed', result: recordTestResult(database, task.candidate!.id, gate, { runId, outcome: 'timed_out', reason }) };
+  }
+
+  private async tellBuilder(task: GatedTask, gate: Gate, result: GateResult): Promise<void> {
+    const output = await this.readOutput(result.diagnosticsRef).catch(() => '');
+    const shown = output.length > OUTPUT_CHARACTERS ? `…${output.slice(-OUTPUT_CHARACTERS)}` : output;
+    await this.tell(task.assignee, task.taskId, [
+      `The reviewer accepted ${task.taskId}, but its test "${gate.id}" ${result.outcome === 'timed_out' ? 'took too long and was stopped' : 'failed'}: ${commandLine(gate)}. ${result.reason ?? ''}`.trim(),
+      ...(shown ? [`Its output:\n${shown}`, `The whole output: factory_artifact {action:"read", ref:"${result.diagnosticsRef}"} (base64).`] : []),
+      'Fix it and hand in again. The test sees only the files you hand in.',
+    ].join('\n\n'));
+  }
+
+  private async readOutput(ref: string): Promise<string> {
+    const parts: Buffer[] = [];
+    let offset = 0;
+    for (let done = false; !done;) {
+      const chunk = await this.root.call('factory_artifact', { action: 'read', ref, offset }) as { data: string; done: boolean };
+      const bytes = Buffer.from(chunk.data, 'base64');
+      parts.push(bytes);
+      offset += bytes.length;
+      done = chunk.done || bytes.length === 0;
+    }
+    const { stdout, stderr, error } = JSON.parse(Buffer.concat(parts).toString('utf8')) as { stdout?: string; stderr?: string; error?: string };
+    return [stdout, stderr, error].map((text) => text?.trim()).filter(Boolean).join('\n');
+  }
+
+  /** With a `messageId`, the same news after a restart of FLUJO is not told again. */
+  private async tell(recipient: string, taskId: string, text: string, messageId?: string): Promise<void> {
+    await this.root.call('factory_message', { recipient, taskId, kind: 'progress', text, ...(messageId ? { messageId } : {}) })
+      .catch((error) => log.warn('Could not tell a team member about its tests', { teamId: this.teamId, recipient, taskId, error }));
+  }
+}

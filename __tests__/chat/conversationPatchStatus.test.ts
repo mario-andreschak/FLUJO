@@ -300,9 +300,9 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     }
   });
 
-  it('brings back the card of a tool call a running agent waits on, and drops it once answered (#1284)', async () => {
+  it.each(['running', 'completed'] as const)('brings back the card of a tool call an agent or team waits on in a %s chat, and drops it once answered (#1284, #1965)', async (status) => {
     const conversationId = 'conv-live-tool';
-    seedConversation(conversationId, 'running');
+    seedConversation(conversationId, status);
     const decision = waitForLiveToolDecision(conversationId, { id: 'sdk-1', type: 'function', function: { name: 'send_email', arguments: '{"to":"a@b.c"}' } });
     const read = async () => (await GET(new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}`, {
       headers: { host: 'localhost', origin: 'http://localhost' },

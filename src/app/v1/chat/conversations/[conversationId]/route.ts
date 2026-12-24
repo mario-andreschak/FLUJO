@@ -235,7 +235,8 @@ async function GET_handler(
       // A tool deadline can finish the run before its input mailbox expires.
       // Do not restore that orphaned prompt after the terminal stream closes.
       const inputClosed = sharedState.personaArchived || ['completed', 'error', 'capped'].includes(sharedState.status ?? '');
-      const liveToolCalls = inputClosed ? [] : listPendingToolCalls(conversationId);
+      // A tool decision is taken back when its own wait ends, and a team goes on asking after the chat's run is over (#1965).
+      const liveToolCalls = sharedState.personaArchived ? [] : listPendingToolCalls(conversationId);
       return NextResponse.json({ ...conversationData, pendingInputs: {
         questions: inputClosed ? [] : listPendingQuestions(conversationId),
         elicitations: inputClosed ? [] : listPendingElicitations(conversationId),
