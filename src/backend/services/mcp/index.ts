@@ -1,6 +1,6 @@
 import { AppStates, liveClient, scopedRegistry } from './serviceRegistries';
 import { readServerStatus, type ServerStatusHost } from './serverStatus';
-import { countTools, currentToolCount, lastToolCount, rememberToolCount } from './toolCounts';
+import { rememberToolCount, toolCountFor } from './toolCounts';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import { tellChange } from '@/utils/workspaceChanges';
 import * as serviceSkills from './serviceSkills';
@@ -2305,24 +2305,10 @@ export class MCPService {
       const status = await readServerStatus(host, name);
       return [name, {
         ...status,
-        ...this.toolCountFor(name, status.status),
+        ...toolCountFor(name, status.status, this.getClientGeneration(name), () => this.listServerTools(name)),
         resourceListVersion: this.getResourceListVersion(name),
       }] as const;
     })));
-  }
-
-  /** Counts the tools of a running app in the background; the next look at the status has them. */
-  private toolCountFor(name: string, status: string): { toolCount?: number; countingTools?: true } {
-    if (status !== 'connected') {
-      const toolCount = lastToolCount(name);
-      return toolCount === undefined ? {} : { toolCount };
-    }
-    const generation = this.getClientGeneration(name);
-    const counted = currentToolCount(name, generation);
-    if (typeof counted === 'number') return { toolCount: counted };
-    if (counted === null) return {};
-    countTools(name, generation, () => this.listServerTools(name));
-    return { countingTools: true };
   }
 
   private statusHost(getServerConfig: (name: string) => Promise<MCPServerConfig | null>): ServerStatusHost {

@@ -21,7 +21,7 @@ export function rememberToolCount(serverName: string, generation: number, count:
 }
 
 /** Lists the tools of an app in the background, which remembers their number. An app is asked once at a time. */
-export function countTools(serverName: string, generation: number, list: () => Promise<unknown>): void {
+function countTools(serverName: string, generation: number, list: () => Promise<unknown>): void {
   const counting = scopedRegistry('countingTools', (global.__mcp_counting_tools ??= new Set<string>()));
   if (counting.has(serverName)) return;
   counting.add(serverName);
@@ -32,12 +32,17 @@ export function countTools(serverName: string, generation: number, list: () => P
 }
 
 /** The tools counted on this connection of the app. */
-export function currentToolCount(serverName: string, generation: number): number | null | undefined {
+function currentToolCount(serverName: string, generation: number): number | null | undefined {
   const known = counts().get(serverName);
   return known?.generation === generation ? known.count : undefined;
 }
 
-/** The tools counted the last time the app ran. */
-export function lastToolCount(serverName: string): number | undefined {
-  return counts().get(serverName)?.count ?? undefined;
+/** What the page says about the tools of an app. A running app is asked in the background; the next look has their number. */
+export function toolCountFor(serverName: string, status: string, generation: number, list: () => Promise<unknown>): { toolCount?: number; countingTools?: true } {
+  const counted = status === 'connected' ? currentToolCount(serverName, generation) : counts().get(serverName)?.count ?? null;
+  if (counted === undefined) {
+    countTools(serverName, generation, list);
+    return { countingTools: true };
+  }
+  return counted === null ? {} : { toolCount: counted };
 }
