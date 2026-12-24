@@ -17,7 +17,8 @@ const live = async () => [...(await server.index.openConversationIndex()).ids()]
 const deleted = async () => [...(await server.trash.deletedConversations()).keys()].sort();
 
 const PARTS = (id: string) => [
-  ['conversations', `${id}.json`], ['conversation-summaries', `${id}.json`], ['conversation-logs', `${id}.jsonl`],
+  ['conversations', `${id}.json`], ['conversation-summaries', `${id}.json`], ['conversation-messages', id, '0-first.json'],
+  ['conversation-logs', `${id}.jsonl`],
   ['chat-projects', `${id}.json`], ['model-turns', id, 'turn.json'], ['run-resources', id, 'picture.png'],
 ].map(parts => inDb(...parts));
 
@@ -100,7 +101,7 @@ it('answers the same request the same way again', async () => {
 });
 
 describe('when the process ends in the middle', () => {
-  const ALL_MOVES = 6;
+  const ALL_MOVES = 7;
   const afterEachMove = Array.from({ length: ALL_MOVES + 1 }, (_none, moves) => moves);
 
   it.each(afterEachMove)('a deletion leaves the chat either there or in the trash, and never loses a part (%i moves)', async (moves) => {

@@ -1,0 +1,45 @@
+import { randomUUID } from 'node:crypto';
+import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { StorageKey } from '@/shared/types/storage';
+import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
+import { appendAsOne, deleteConversationLog } from './conversationLog';
+import { persistConversationState } from './persistConversationState';
+import { eventsOfShownMessages, isInModelContext, shownMessages } from './shownMessages';
+import type { SharedState } from './types';
+
+/** So many messages go into the log at a time. Other chats go on in between. */
+const MESSAGES_AT_ONCE = 1000;
+
+/** Copies `part` of what a chat shows into a new chat. The copy exists once its last file is written. */
+export async function copyConversation(source: Readonly<SharedState>, part: readonly FlujoChatMessage[], title?: string): Promise<string> {
+  const conversationId = randomUUID();
+  const now = Date.now();
+  const copy: SharedState = {
+    conversationId,
+    title: title ?? source.title ?? DEFAULT_CONVERSATION_TITLE,
+    flowId: source.flowId,
+    ...await copyQuickChatSetup(source.flowId, conversationId),
+    requireApproval: source.requireApproval,
+    trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
+    messages: [],
+    status: 'completed',
+    source: 'chat',
+    currentNodeId: part.findLast(message => message.processNodeId)?.processNodeId,
+    lastUserMessageAt: part.findLast(message => message.role === 'user')?.timestamp,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const rules = source.messages.filter(message => message.role === 'system');
+  try {
+    for (let at = 0; at < part.length; at += MESSAGES_AT_ONCE) {
+      await appendAsOne(copy, eventsOfShownMessages(part.slice(at, at + MESSAGES_AT_ONCE)));
+    }
+    copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
+    await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);
+  } catch (error) {
+    await deleteConversationLog(conversationId);
+    throw error;
+  }
+  return conversationId;
+}

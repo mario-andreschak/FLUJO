@@ -150,27 +150,26 @@ export const macRowsMatrix = (withMac) => {
 const MAC_AND_WINDOWS = macRowsMatrix(['macos-latest', 'windows-latest']);
 const LINUX_AND_MAC = macRowsMatrix(['ubuntu-latest', 'macos-latest']);
 
-const ANTIGRAVITY_INSTALL ="node -e \"require('./bin/antigravity-runtime.cjs').resolveBinary().then(binary => console.log(binary))\"";
 const ANTIGRAVITY_SUITE = 'node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/antigravityCliIntegration.test.ts';
 
 /**
  * The official Antigravity CLI runs against the local stand-in model on macOS
- * and Windows (the main test job covers Linux), installed by FLUJO's own
- * installer, with nothing optional.
+ * and Windows (the main test job covers Linux), with nothing optional. It is
+ * the release in agy-checked-release.json: a job that names another one, or
+ * installs Google's newest, would turn red on the day Google releases it.
  */
 export function assertAntigravityPlatformJob(workflow) {
   const job = workflow?.jobs?.['antigravity-cli'];
   const matrix = job?.strategy?.matrix;
   const steps = job?.steps ?? [];
   const install = steps.findIndex(step => step.run === 'npm ci --include=dev');
-  const cli = steps.findIndex(step => step.run === ANTIGRAVITY_INSTALL);
   const suite = steps.findIndex(step => step.run === ANTIGRAVITY_SUITE);
   if (!job || job.name !== 'Antigravity CLI (${{ matrix.os }})' || job['runs-on'] !== '${{ matrix.os }}'
       || job.if !== undefined || job['continue-on-error'] || job.strategy['fail-fast'] !== false
       || Object.keys(matrix ?? {}).join() !== 'os' || matrix.os !== MAC_AND_WINDOWS
-      || install < 0 || cli <= install || suite <= cli
+      || install < 0 || suite <= install || JSON.stringify([workflow.env, job]).includes('FLUJO_TEST_AGY')
       || steps.some(step => step.if !== undefined || step['continue-on-error'])) {
-    throw new Error('The broad qualification must run the official Antigravity CLI suite on macOS and Windows after installing the CLI the way FLUJO does, with nothing optional.');
+    throw new Error('The broad qualification must run the official Antigravity CLI suite on macOS and Windows with the checked release, with nothing optional.');
   }
 }
 
