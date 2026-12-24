@@ -64,13 +64,10 @@ async function GET_handler(
   const awaitedParams = await params; // Await the params object
   const conversationId = awaitedParams.conversationId; // Access conversationId from awaited params
   const requestId = `conv-get-${Date.now()}`;
-  const rawMessageLimit = request.nextUrl.searchParams.get('messageLimit');
-  const messageLimit = rawMessageLimit === null
-    ? undefined
-    : /^\d+$/.test(rawMessageLimit) ? Number(rawMessageLimit) : NaN;
-  if (messageLimit !== undefined && (!Number.isSafeInteger(messageLimit) || messageLimit <= 0)) {
-    return NextResponse.json({ error: 'Invalid messageLimit' }, { status: 400 });
-  }
+  const parsedMessageLimit = Number.parseInt(request.nextUrl.searchParams.get('messageLimit') ?? '', 10);
+  const messageLimit = Number.isFinite(parsedMessageLimit)
+    ? Math.min(Math.max(1, parsedMessageLimit), Number.MAX_SAFE_INTEGER)
+    : undefined;
   log.info('Handling GET request for conversation state', { requestId, conversationId });
 
   if (!conversationId) { // Check using the variable

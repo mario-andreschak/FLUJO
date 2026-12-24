@@ -344,6 +344,17 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     });
   });
 
+  it.each([['abc', 600], ['0', 1], ['550', 550]])('answers messageLimit=%s with %i of 600 messages', async (limit, count) => {
+    seedConversation('conv-limit', 'completed');
+    stored['conversations/conv-limit'].messages = Array.from({ length: 600 }, (_, index) =>
+      ({ id: `message-${index}`, role: 'user', content: 'text', timestamp: index })) as SharedState['messages'];
+    const response = await GET(new NextRequest(
+      `http://localhost/v1/chat/conversations/conv-limit?messageLimit=${limit}`,
+      { headers: { host: 'localhost', origin: 'http://localhost' } },
+    ), { params: Promise.resolve({ conversationId: 'conv-limit' }) });
+    expect((await response.json()).messages).toHaveLength(count);
+  });
+
   it('returns a message page around an exact message id', async () => {
     seedConversation('conv-pages', 'completed');
     stored['conversations/conv-pages'].messages = Array.from({ length: 7 }, (_, index) => ({
