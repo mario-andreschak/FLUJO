@@ -107,6 +107,14 @@ describe('chatService REST methods', () => {
     expect(result).toEqual(page);
   });
 
+  it('searchChats: asks the search of the chats, with the chats of helpers on their own', async () => {
+    const answer = { hits: [], indexed: 0.5 };
+    fetchMock.mockResolvedValue(makeResponse(200, answer));
+    const { signal } = new AbortController();
+    expect(await chatService.searchChats({ q: 'two words', limit: 50, source: 'schedule', signal })).toEqual(answer);
+    expect(fetchMock).toHaveBeenLastCalledWith('/v1/chat/conversations/search?q=two+words&view=all&helpers=own&limit=50&source=schedule', { signal });
+  });
+
   it('listConversationPage: forwards an abort signal without serializing it into the URL', async () => {
     fetchMock.mockResolvedValueOnce(makeResponse(200, {
       items: [], total: 0, hasMore: false,

@@ -75,12 +75,12 @@ jobs:
           docker run --rm --network none --read-only --no-healthcheck \
             --tmpfs /tmp:rw,exec,nosuid,nodev,size=536870912 \
             --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
-            "$image_id" node scripts/smoke-cloud-worker.mjs --production \
+            "$image_id" node scripts/smoke-cloud-worker.mjs \
             2>&1 | tee "$RUNNER_TEMP/worker-image-snapshot-v2.log"
           docker run --rm --network none --read-only --no-healthcheck \
             --tmpfs /tmp:rw,exec,nosuid,nodev,size=536870912 \
             --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
-            "$image_id" node scripts/smoke-cloud-worker.mjs --production --snapshot-v1 \
+            "$image_id" node scripts/smoke-cloud-worker.mjs --snapshot-v1 \
             2>&1 | tee "$RUNNER_TEMP/worker-image-snapshot-v1.log"
           node --input-type=module <<'NODE'
           import fs from 'node:fs';

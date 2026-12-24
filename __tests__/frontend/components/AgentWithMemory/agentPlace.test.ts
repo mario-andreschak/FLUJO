@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { agentHref, agentPlace } from '@/frontend/components/AgentWithMemory/agentPlace';
 
 const place = (query: string) => agentPlace(new URLSearchParams(query));

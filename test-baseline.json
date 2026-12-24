@@ -6,13 +6,18 @@
     "Update minima only after a reviewed passing gate. Do not approve a new skip solely to silence a regression.",
     "2026-10-21: Moe explicitly separated Enduring Agents from release gates. Minima redistributed from passing exact-main CI39697783988 (b9591085), retaining every completed assertion and exact conditional skip in its owning stage.",
     "2026-12-24: minima raised to just below run 51467590416, which executed 1574 suites and 18140 tests in ci and 28 and 441 in isolated. The small distance leaves room for removing a few tests; more than that needs a lower number in the same change.",
-    "requiredSuites are the critical regressions: each must run and pass in the joined results of its stage. A quarantine never excuses one. scripts/verify-local.mjs runs the same list on a computer."
+    "requiredSuites are the critical regressions: each must run and pass in the joined results of its stage. A quarantine never excuses one. scripts/verify-local.mjs runs the same list on a computer.",
+    "maxTimePercent is the share of the time of all tests that one file and one test may take (docs/corrections/no-test-takes-more-than-its-share.md). From 39 whole runs on GitHub of December 23 and 24, 2026: apart from the files made quicker since, the most was 3.3 for a file and 1.2 for a test, and the same file took up to three times its usual share. It only goes down: npm run lint:ratchet compares it with the base."
   ],
   "stages": {
     "ci": {
       "description": "npm run test:ci — both Jest projects, release-isolated suites and the separate Enduring Agents workflow excluded.",
       "minSuites": 1560,
       "minTests": 18000,
+      "maxTimePercent": {
+        "file": 6,
+        "test": 2
+      },
       "requiredSuites": [
         "__tests__/settings/backupRestoreRoutes.test.ts",
         "__tests__/settings/backupStrictStorage.test.ts",
@@ -21,7 +26,7 @@
         "__tests__/workspace/workspaceRouteWrapper.test.ts",
         "__tests__/flow/conversationLogReadAdmission.test.ts",
         "__tests__/flow/conversationSnapshotAdmission.test.ts",
-        "__tests__/flow/modelTurnArchiveWriteBudget.test.ts",
+        "__tests__/flow/modelTurnArchive.test.ts",
         "__tests__/mcp/toolDiscoveryPagination.test.ts",
         "__tests__/mcp/storedTransportAdmission.test.ts",
         "__tests__/mcp/tasksGenerationsProtocol.test.ts",

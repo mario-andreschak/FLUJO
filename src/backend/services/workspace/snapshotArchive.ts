@@ -311,6 +311,8 @@ export async function captureWorkspaceSnapshot(
       // Original receipts, payloads and host bindings are runtime authority.
       'db/native-tool-journal', 'db/native-session-payloads',
       'db/native-session-origins',
+      // A copy of what the chats hold. It is made again where the snapshot goes.
+      'db/search',
       // Deleted and earlier versions of AI models and apps, with their keys.
       'db/trash', 'db/machine-changes',
     ];
