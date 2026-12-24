@@ -11,7 +11,7 @@
 
 const callToolMock = jest.fn();
 jest.mock('@/backend/services/mcp', () => ({
-  mcpService: { callTool: (...args: unknown[]) => callToolMock(...args) },
+  mcpService: { callTool: (...args: unknown[]) => callToolMock(...args), isMcpAppAccessEnabled: async () => true },
 }));
 
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
@@ -73,6 +73,17 @@ describe('ModelHandler.processToolCalls events', () => {
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({
       type: 'tool:result', toolCallId: 'call1', isError: true,
     }));
+  });
+
+  it('opens no app view for a call the person did not allow', async () => {
+    callToolMock.mockResolvedValueOnce({ success: false, error: 'Not now', errorType: 'not-allowed' })
+      .mockResolvedValueOnce({ success: false, error: 'boom' });
+    const result = await ModelHandler.processToolCalls({
+      toolCalls: [toolCall('refused', 'mcp_srv_abc123', {}), toolCall('failed', 'mcp_srv_abc123', {})],
+      toolNameMap: { mcp_srv_abc123: { server: 'srv', tool: 'long_op', uiResourceUri: 'ui://srv/view' } },
+    });
+    const views = result.success ? result.value.toolCallMessages.map(message => [(message as { tool_call_id?: string }).tool_call_id, Boolean(message.ui)]) : [];
+    expect(Object.fromEntries(views)).toEqual({ refused: false, failed: true });
   });
 
   it('passes the MCP node\'s configured toolTimeout through to mcpService', async () => {

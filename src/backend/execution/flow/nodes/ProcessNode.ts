@@ -702,6 +702,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
         const mcpResult = await traceSpan('prep.mcpTools', () => ToolHandler.processMCPNodes({
           mcpNodes,
+          conversationId: sharedState.conversationId,
           contextWindow: admission.model.contextWindow,
           signal: sharedState.abortSignal,
           executionExtensionContext,

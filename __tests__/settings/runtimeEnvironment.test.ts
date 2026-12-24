@@ -12,9 +12,15 @@ jest.mock('@/utils/paths', () => ({
   getInstallMode: () => 'git',
 }));
 
+jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
+
+import { NextRequest } from 'next/server';
+import { getExposureMode } from '@/utils/http/exposureMode';
+import { PATCH } from '@/app/api/runtime-environment/route';
 import {
   readRuntimeEnvironmentFile,
   runtimeEnvironmentFile,
+  saveLiveAddress,
   writeRuntimeEnvironmentFile,
 } from '@/backend/services/runtimeEnvironment';
 
@@ -70,6 +76,64 @@ describe('runtime environment settings file', () => {
     await expect(writeRuntimeEnvironmentFile({ PATH: 'nope' })).rejects.toThrow(
       'Unsupported environment variable: PATH',
     );
+  });
+
+  describe('an address changed in the app', () => {
+    const before = process.env.FLUJO_OLLAMA_URL;
+    beforeEach(() => { delete process.env.FLUJO_OLLAMA_URL; });
+    afterEach(() => {
+      if (before === undefined) delete process.env.FLUJO_OLLAMA_URL;
+      else process.env.FLUJO_OLLAMA_URL = before;
+    });
+
+    it('works at once, survives a restart and leaves the other values alone', async () => {
+      await writeRuntimeEnvironmentFile({ FLUJO_PORT: '4310' });
+      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', ' http://box:11434 ')).resolves.toBe('saved');
+      expect(process.env.FLUJO_OLLAMA_URL).toBe('http://box:11434');
+      await expect(readRuntimeEnvironmentFile()).resolves.toMatchObject({
+        configured: { FLUJO_PORT: '4310', FLUJO_OLLAMA_URL: 'http://box:11434' },
+      });
+      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', '')).resolves.toBe('saved');
+      expect(process.env.FLUJO_OLLAMA_URL).toBeUndefined();
+    });
+
+    it('never replaces the address the administrator gave', async () => {
+      process.env.FLUJO_OLLAMA_URL = 'http://admin:11434';
+      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', 'http://box:11434')).resolves.toBe('set-by-administrator');
+      await writeRuntimeEnvironmentFile({ FLUJO_OLLAMA_URL: 'http://box:11434' });
+      expect(process.env.FLUJO_OLLAMA_URL).toBe('http://admin:11434');
+    });
+
+    it.each(['box:11434', 'file:///etc/passwd', 'http://name:secret@box'])('refuses %s', async (value) => {
+      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', value)).resolves.toBe('invalid');
+      expect(process.env.FLUJO_OLLAMA_URL).toBeUndefined();
+    });
+  });
+
+  it('does not save an address app views cannot use from the page it was entered on', async () => {
+    const name = 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL';
+    const mode = process.env.FLUJO_EXPOSURE_MODE;
+    delete process.env.FLUJO_EXPOSURE_MODE;
+    const save = (value: string) => PATCH(new NextRequest('http://localhost:4200/api/runtime-environment', {
+      method: 'PATCH', headers: { host: 'localhost:4200' },
+      body: JSON.stringify({ name, value, page: 'https://flujo.example.test' }),
+    }));
+    try {
+      for (const value of ['https://flujo.example.test', 'https://example.test/{app}', 'http://apps.example.test']) {
+        const refused = await save(value);
+        expect([refused.status, await refused.json()]).toEqual([400, { error: 'unusableForAppViews' }]);
+      }
+      expect(process.env[name]).toBeUndefined();
+      expect((await save('https://apps.example.test')).status).toBe(200);
+      expect(process.env[name]).toBe('https://apps.example.test');
+      expect(getExposureMode()).toBe('localhost');
+      expect((await save('')).status).toBe(200);
+      expect(process.env[name]).toBeUndefined();
+    } finally {
+      delete process.env[name];
+      if (mode === undefined) delete process.env.FLUJO_EXPOSURE_MODE;
+      else process.env.FLUJO_EXPOSURE_MODE = mode;
+    }
   });
 
   it('loads .env.local before launcher-level values are read', async () => {

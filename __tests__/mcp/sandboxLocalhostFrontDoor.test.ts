@@ -242,41 +242,47 @@ describe('Localhost behind a trusted front door with explicit settings', () => {
   });
 });
 
-describe('Localhost chosen on the Settings page ignores leftover hosted settings', () => {
-  it('keeps the local address, refuses a URL-carried key and says why', async () => {
+describe('Localhost chosen on the Settings page uses the address that can be entered there and ignores leftover dashboard origins', () => {
+  it('hands out the address through the front door, serves it and says what it ignores', async () => {
     const env = await frontDoorEnv({ [SOURCE_ENV]: 'settings' });
     const sandbox = loadSandboxModule(env);
     const port = Number(env[PORT_ENV]);
     const app = await sandbox.ensureSandboxForOriginKey(APP);
 
-    expect(sandbox.deriveSandboxPublicUrl(DASHBOARD, 4201, APP))
+    expect(sandbox.deriveSandboxPublicUrl(DASHBOARD, 4201, APP)).toBe(`${SHARED_SANDBOX}?originKey=${APP}`);
+    expect(sandbox.deriveSandboxPublicUrl('http://localhost:4200', 4201, APP))
       .toBe(`http://${APP}.localhost:4201/sandbox.html`);
     expect(sandbox.getConfiguredSandboxHostOrigins()).toEqual([]);
+    sandbox.registerSandboxHostOrigin(DASHBOARD);
     expect((await get(port, `/sandbox.html?originKey=${APP}&token=${app!.token}`, {
+      host: `127.0.0.1:${port}`,
+      referer: `${DASHBOARD}/`,
+    })).status).toBe(200);
+    expect((await get(port, `/sandbox.html?originKey=${OTHER_APP}&token=${app!.token}`, {
       host: `127.0.0.1:${port}`,
       referer: `${DASHBOARD}/`,
     })).status).toBe(403);
 
     const description = sandbox.describeSandboxEndpointConfiguration();
     expect(description?.level).toBe('warn');
+    expect(description?.message).toContain(`requests through the front door use shared address ${SHARED_SANDBOX}`);
     expect(description?.message).toContain(
-      `ignoring ${PUBLIC_URL_ENV} and ${HOST_ORIGINS_ENV} because Localhost was chosen on the Settings page`,
+      `Ignoring ${HOST_ORIGINS_ENV} because Localhost was chosen on the Settings page`,
     );
     expect(description?.message).toContain('set FLUJO_EXPOSURE_MODE=localhost where FLUJO is started');
   });
 
-  it('also ignores them when the launcher fell back to safe Localhost mode', () => {
+  it('does the same when the launcher fell back to safe Localhost mode', () => {
     const sandbox = loadSandboxModule({
       [EXPOSURE_ENV]: 'localhost',
       [SOURCE_ENV]: 'default',
       [PUBLIC_URL_ENV]: SHARED_SANDBOX,
-      [HOST_ORIGINS_ENV]: undefined,
+      [HOST_ORIGINS_ENV]: DASHBOARD,
     });
 
-    expect(sandbox.deriveSandboxPublicUrl(DASHBOARD, 4201, APP))
-      .toBe(`http://${APP}.localhost:4201/sandbox.html`);
+    expect(sandbox.deriveSandboxPublicUrl(DASHBOARD, 4201, APP)).toBe(`${SHARED_SANDBOX}?originKey=${APP}`);
     expect(sandbox.describeSandboxEndpointConfiguration()?.message).toContain(
-      `ignoring ${PUBLIC_URL_ENV} because the saved network setting could not be read`,
+      `Ignoring ${HOST_ORIGINS_ENV} because the saved network setting could not be read`,
     );
   });
 });
