@@ -28,6 +28,8 @@ export interface RetentionPolicy<T> {
   compact: (record: T, compactedAt: number) => T;
   /** True when the compacted form is schema-valid and kept the record's identity. */
   isValidCompaction: (record: T, compacted: T) => boolean;
+  /** Put the whole records away, readable for as long as their owner exists. Runs before any save. */
+  putAway: (records: readonly { record: T; projected: T }[]) => Promise<void>;
   /** Persist one schema-valid compacted record. */
   save: (record: T) => Promise<unknown>;
   /** Cap writes per collection and Persona sweep. */
@@ -176,8 +178,9 @@ export function planRetention<T extends { id: string }>(
 }
 
 /**
- * Execute a plan. Without a grant nothing is written. With one, the grant is
- * re-checked before every write. A record that fails to save is reported and,
+ * Execute a plan. Without a grant nothing is written. With one, the whole
+ * records are put away first; when that fails, none of them is made short.
+ * The grant is re-checked before every write. A record that fails to save is reported and,
  * unless `stopAfterFailure` says otherwise, the rest are still written: each
  * record file is replaced whole, so a failed save leaves it old or cleaned up.
  */
@@ -201,6 +204,20 @@ export async function executeRetentionPlan<T extends { id: string }>(
     return result;
   }
   assertPersonaRuntimeRetentionWriteGrant(grant);
+
+  if (plan.candidates.length > 0 && await grant.authorize()) {
+    try {
+      await policy.putAway(plan.candidates);
+    } catch (error) {
+      const [first, ...untried] = plan.candidates.map(({ record }) => record);
+      result.failed = 1;
+      result.failedIds = [first.id];
+      result.stopped = untried.length;
+      result.untriedIds = untried.map(({ id }) => id);
+      options.onWriteFailure?.(first, error);
+      return result;
+    }
+  }
 
   for (const [index, candidate] of plan.candidates.entries()) {
     if (!await grant.authorize()) {

@@ -17,6 +17,7 @@ import {
   savePersonaActivity,
   savePersonaLease,
 } from '@/backend/services/enduringAgents/store';
+import { readWholeRecord } from '@/backend/services/enduringAgents/wholeRecords';
 import {
   loadCollectionItem,
   saveCollectionItem,
@@ -194,6 +195,7 @@ describe('guarded Persona lease-history pruning', () => {
         retainedUnverifiable: 0,
       });
       await expect(getPersonaLeaseRecord(expired.id)).resolves.toBeNull();
+      await expect(readWholeRecord(personaId, 'leases', expired.id, expired.acquiredAt)).resolves.toEqual(expired);
       await expect(getPersonaLeaseRecord(released.id)).resolves.toEqual(released);
       await expect(getPersonaLeaseRecord(active.id)).resolves.toEqual(active);
     });

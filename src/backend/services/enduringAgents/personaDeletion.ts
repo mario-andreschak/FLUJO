@@ -55,6 +55,7 @@ import { deletePersonaHome, inspectPersonaHome } from './namespaces';
 import { listPersonaFlowDispatches } from './personaDispatcher';
 import { withPersonaRuntimeLock } from './runtimeLock';
 import { deletePersonaRuntimeEvents } from './runtimeEvents';
+import { deleteWholeRecords } from './wholeRecords';
 import { deletePersonaEmbeddings, countPersonaEmbeddings } from './memoryEmbeddingStore';
 import { forgetVersions } from './personaVersions';
 import {
@@ -475,6 +476,7 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
     )),
     deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.leases, personaId),
     deletePersonaRuntimeEvents(personaId),
+    deleteWholeRecords(personaId),
     deletePersonaHome(personaId),
     forgetVersions('persona', personaId),
     ...workItems.map(({ id }) => forgetVersions('persona-task', id)),
