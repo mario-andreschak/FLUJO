@@ -90,7 +90,7 @@ async function itemsByName(items: readonly FleetCopyItem[], catalog: Catalog): P
   const named: Partial<Record<FleetCopyItemKind, Named[]>> = {
     model: catalog.models.map(model => ({ id: model.id, names: [model.displayName, model.name] })),
     'mcp-server': catalog.servers.map(server => ({ id: server.name, names: [server.name] })),
-    flow: (await flowService.loadFlows()).map(flow => ({ id: flow.id, names: [flow.name] })),
+    flow: (await flowService.loadFlows()).filter(flow => !flow.personaOwnership).map(flow => ({ id: flow.id, names: [flow.name] })),
     persona: (await listPersonas()).map(persona => ({ id: persona.id, names: [persona.name] })),
   };
   return items.map(({ kind, id }) => ({ kind, id: named[kind] ? idByName(kind, id, named[kind]) : id }));

@@ -1,5 +1,5 @@
 import { made } from '@/frontend/components/Fleet/api';
-import { adapterOf } from '@/frontend/components/Fleet/CopyPicker';
+import { adapterOf, loadLocalItems } from '@/frontend/components/Fleet/CopyPicker';
 import { noticeText } from '@/frontend/components/Fleet/CopyDialog';
 import {
   BUILDING_PREFIX, FAILED_VISIBLE_MS, buildingMachine, buildingPollNeeded, isBuilding, liveCreations, withBuilding,
@@ -220,6 +220,16 @@ describe('map motion', () => {
 });
 
 describe('copying and using things', () => {
+  it('offers an agent with memory once, not the parts it is made of (#1916)', async () => {
+    const answers: Record<string, unknown> = {
+      '/v1/personas': [{ id: 'persona-ada', name: 'Ada', provisioningState: 'ready' }],
+      '/api/flow': [{ id: 'flow-review', name: 'Code reviewer' }, { id: 'flow-core', name: 'Ada Core', personaOwnership: { personaId: 'persona-ada', kind: 'core' } }],
+    };
+    global.fetch = jest.fn(async (url: string) => ({ ok: true, json: async () => answers[url] ?? [] })) as never;
+    const { agents, personas } = await loadLocalItems();
+    expect([agents, personas].map((list) => list.map((entry) => entry.label))).toEqual([['Code reviewer'], ['Ada']]);
+  });
+
   const items: LocalItems = {
     models: [{ item: { kind: 'model', id: 'mdl-gpt' }, label: 'GPT 6.1', hint: 'codex-cli' }, { item: { kind: 'model', id: 'mdl-agy' }, label: 'Gemini', hint: 'antigravity-cli' }],
     agents: [{ item: { kind: 'flow', id: 'flow-review' }, label: 'Code reviewer' }],

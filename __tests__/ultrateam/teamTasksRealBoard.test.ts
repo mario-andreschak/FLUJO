@@ -11,7 +11,7 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   ...jest.requireActual('@/backend/services/ultrateam/teamStore'), loadUltrateam: async () => record,
 }));
 jest.mock('@/backend/services/ultrateam/teamRunner', () => ({
-  withUltrateamBoard: (_teamId: string, use: (board: FactoryTeam) => unknown) => use(team),
+  withUltrateamBoard: (_teamId: string, change: (board: FactoryTeam) => unknown) => change(team),
 }));
 
 import { addUltrateamTask, messageUltrateamLead } from '@/backend/services/ultrateam/teamMembers';
@@ -46,8 +46,8 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
   });
 
   it('may say the same twice, and in any script', async () => {
-    for (const text of ['Fix it', 'Fix it', '修复登录页面', '修复登录页面']) await addUltrateamTask('team-1', { name: 'ana', text });
-    for (const taskId of ['fix-it', 'fix-it-2', 'task', 'task-2']) expect(await get(taskId)).toMatchObject({ assignee: 'ana' });
+    for (const text of ['Fix it', 'Fix it', '修复登录页面', '修复登录页面', 'Übersetze das Menü']) await addUltrateamTask('team-1', { name: 'ana', text });
+    for (const taskId of ['fix-it', 'fix-it-2', 'task', 'task-2', 'ubersetze-das-menu']) expect(await get(taskId)).toMatchObject({ assignee: 'ana' });
   });
 
   it('join a paused team, which stays paused', async () => {

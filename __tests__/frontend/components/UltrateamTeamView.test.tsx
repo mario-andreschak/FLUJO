@@ -144,14 +144,14 @@ describe('the team view', () => {
     it('adds a task for a builder', async () => {
       await openBoard(teamView({ tasks: [job('doing'), ...teamView().tasks] as UltrateamView['tasks'] }));
       fireEvent.click(screen.getByRole('button', { name: '+ Add task' }));
-      const dialog = await screen.findByRole('dialog', { name: 'Add a task to the team’s work' });
-      fireEvent.change(within(dialog).getByLabelText('What should be done?'), { target: { value: ' Check the spelling. ' } });
-      fireEvent.mouseDown(within(dialog).getByRole('combobox'));
+      const form = await screen.findByRole('region', { name: 'Add task' });
+      fireEvent.change(within(form).getByLabelText('What should be done?'), { target: { value: ' Check the spelling. ' } });
+      fireEvent.mouseDown(within(form).getByRole('combobox'));
       expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['ana', 'bea']);
       fireEvent.click(screen.getByRole('option', { name: 'bea' }));
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+      fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
       await waitFor(() => expect(sent()).toEqual([{ action: 'add-task', name: 'bea', text: 'Check the spelling.' }]));
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Add task' })).toBeNull());
     });
 
     it('offers no new task once the lead handed in the whole job', async () => {

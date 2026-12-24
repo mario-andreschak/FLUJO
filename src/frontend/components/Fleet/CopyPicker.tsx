@@ -120,7 +120,7 @@ export async function loadLocalItems(): Promise<LocalItems> {
     }),
     agents: (flows ?? []).filter(isRecord).flatMap((flow) => {
       const id = text(flow.id);
-      return id ? [{ item: { kind: 'flow' as const, id }, label: text(flow.name) ?? id }] : [];
+      return id && !flow.personaOwnership ? [{ item: { kind: 'flow' as const, id }, label: text(flow.name) ?? id }] : [];
     }),
     personas: (personas ?? []).filter(isRecord).flatMap((persona) => {
       const id = text(persona.id);

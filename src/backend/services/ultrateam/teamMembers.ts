@@ -255,7 +255,7 @@ function textOf(value: unknown, what: string): string {
 
 /** A short name for a task out of its own words, as the lead gives them ("fix-the-login-page"). */
 function taskIdFor(text: string, taken: ReadonlySet<string>): string {
-  const words = text.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(0, 5).join('-').slice(0, 40).replace(/-$/, '') || 'task';
+  const words = text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(0, 5).join('-').slice(0, 40).replace(/-$/, '') || 'task';
   let id = words;
   for (let next = 2; taken.has(id); next += 1) id = `${words}-${next}`;
   return id;
@@ -277,7 +277,7 @@ export async function addUltrateamTask(teamId: string, input: { name?: unknown; 
     const taskId = taskIdFor(problem, new Set(tasks.map((task) => task.taskId)));
     try {
       await board.call('factory_assign', {
-        taskId, assignee: member.name, problem, acceptance: `This is done in full: ${problem}`, parentTask: ULTRATEAM_GOAL_TASK,
+        taskId, assignee: member.name, problem, acceptance: problem, parentTask: ULTRATEAM_GOAL_TASK,
         verificationPolicy: { mode: 'review-only', reason: 'The person added this task; the team\'s reviewer judges the work against it.' },
       });
     } catch (error) {

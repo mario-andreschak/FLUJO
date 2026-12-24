@@ -17,7 +17,7 @@ export const LeadMessage: React.FC<{ act: Act; busy: boolean; taskId?: string }>
     if (await act({ action: 'message', text: text.trim(), ...(taskId ? { taskId } : {}) })) { setText(''); setSent(true); }
   };
   return (
-    <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', mt: 1 }}>
+    <Stack direction={taskId ? 'column' : 'row'} spacing={taskId ? 0 : 1} sx={{ alignItems: taskId ? 'flex-end' : 'flex-start', mt: taskId ? 2 : 1 }}>
       <TextField size="small" fullWidth multiline maxRows={4} label={t(taskId ? 'ultrateam.task.tellLead' : 'ultrateam.view.messageLead')} value={text}
         onChange={(event) => { setText(event.target.value); setSent(false); }} helperText={sent ? t('ultrateam.view.sent') : ' '} />
       <Button variant="outlined" disabled={busy || !text.trim()} onClick={() => { void send(); }} sx={{ mt: 0.25 }}>{t('ultrateam.view.send')}</Button>

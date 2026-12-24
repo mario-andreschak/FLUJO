@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import {
-  Box, Button, Chip, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper, Stack, TextField, Typography,
-} from '@mui/material';
+import { Box, Button, Chip, Collapse, MenuItem, Paper, Stack, Typography } from '@mui/material';
+import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { ULTRATEAM_GOAL_TASK, type UltrateamView, type UltrateamViewTask } from '@/shared/types/ultrateam';
@@ -76,7 +75,7 @@ const TaskDetails: React.FC<{ task: UltrateamViewTask; children?: React.ReactNod
   );
 };
 
-const AddTaskDialog: React.FC<{ builders: string[]; onClose: () => void; act: Act; busy: boolean }> = ({ builders, onClose, act, busy }) => {
+const AddTask: React.FC<{ builders: string[]; onClose: () => void; act: Act; busy: boolean }> = ({ builders, onClose, act, busy }) => {
   const { t } = useI18n();
   const [text, setText] = useState('');
   const [name, setName] = useState(builders[0] ?? '');
@@ -84,20 +83,18 @@ const AddTaskDialog: React.FC<{ builders: string[]; onClose: () => void; act: Ac
     if (await act({ action: 'add-task', name, text: text.trim() })) onClose();
   };
   return (
-    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="ultrateam-add-task">
-      <DialogTitle id="ultrateam-add-task">{t('ultrateam.task.addTitle')}</DialogTitle>
-      <DialogContent>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>{t('ultrateam.task.addHint')}</Typography>
-        <TextField autoFocus fullWidth margin="dense" multiline minRows={3} label={t('ultrateam.task.what')} value={text} onChange={(event) => setText(event.target.value)} />
-        <TextField select fullWidth size="small" margin="dense" label={t('ultrateam.task.who')} value={name} onChange={(event) => setName(event.target.value)}>
+    <Paper variant="outlined" component="section" aria-label={t('ultrateam.task.add')} sx={{ p: 1.5, mb: 1, borderRadius: 2 }}>
+      <Stack spacing={1.5}>
+        <Field autoFocus size="small" multiline minRows={2} label={t('ultrateam.task.what')} help={t('ultrateam.task.addHint')} value={text} onChange={(event) => setText(event.target.value)} />
+        <Field select size="small" label={t('ultrateam.task.who')} value={name} onChange={(event) => setName(event.target.value)}>
           {builders.map((builder) => <MenuItem key={builder} value={builder}>{builder}</MenuItem>)}
-        </TextField>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{t('ultrateam.member.cancel')}</Button>
-        <Button variant="contained" disabled={busy || !text.trim() || !name} onClick={() => { void add(); }}>{t('ultrateam.member.addConfirm')}</Button>
-      </DialogActions>
-    </Dialog>
+        </Field>
+        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+          <Button onClick={onClose}>{t('ultrateam.member.cancel')}</Button>
+          <Button variant="contained" disabled={busy || !text.trim() || !name} onClick={() => { void add(); }}>{t('ultrateam.member.addConfirm')}</Button>
+        </Stack>
+      </Stack>
+    </Paper>
   );
 };
 
@@ -111,8 +108,9 @@ export const BoardTab: React.FC<{ team: UltrateamView; act: Act; busy: boolean }
   const builders = team.members.filter((member) => member.role === 'builder' && member.state !== 'retired').map((member) => member.name);
   return (
     <>
-      {takesTasks && <Button variant="outlined" size="small" onClick={() => setAdding(true)} sx={{ mb: 1 }}>+ {t('ultrateam.task.add')}</Button>}
-      {adding && <AddTaskDialog builders={builders} onClose={() => setAdding(false)} act={act} busy={busy} />}
+      {takesTasks && (adding
+        ? <AddTask builders={builders} onClose={() => setAdding(false)} act={act} busy={busy} />
+        : <Button variant="outlined" size="small" onClick={() => setAdding(true)} sx={{ mb: 1 }}>+ {t('ultrateam.task.add')}</Button>)}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1 }}>
         {COLUMNS.map((column) => {
           const tasks = team.tasks.filter((task) => task.column === column.id);
