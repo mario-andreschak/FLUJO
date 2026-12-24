@@ -24,7 +24,7 @@ import { contentOf, forgetMachineChanges, getMachineChange, machineChangeView, t
 
 /** Where a step is drawn, and what only FLUJO reads. */
 const NOT_SHOWN: ReadonlySet<string> = new Set([
-  'id', 'position', 'positionAbsolute', 'measured', 'width', 'height', 'selected', 'dragging', 'schemaVersion',
+  'id', 'position', 'positionAbsolute', 'measured', 'width', 'height', 'selected', 'dragging', 'schemaVersion', 'metadata',
 ]);
 
 type Leaf = { value: unknown; shown: string };

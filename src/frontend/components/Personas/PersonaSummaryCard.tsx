@@ -26,6 +26,7 @@ import type { PersonaSummary } from '@/frontend/services/personas/summary';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 
 import { personaCapabilities } from './personaCapabilities';
+import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 
 function statusColor(
@@ -91,6 +92,7 @@ export default function PersonaSummaryCard({
               label={t(`personas.status.${summary.status}`)}
               sx={{ mt: 1, maxWidth: '100%' }}
             />
+            <Box sx={{ mt: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind="persona" itemId={summary.id} /></Box>
           </Box>
         </Stack>
         <Typography

@@ -1,0 +1,144 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import {
+  Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography,
+} from '@mui/material';
+import type { FleetProblem, MachineChangeDetail, MachineChangeValue, MachineChangeView } from '@/shared/types/fleet';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useLatest } from '@/frontend/hooks/useLatest';
+import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
+import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
+import UndoRounded from '@mui/icons-material/UndoRounded';
+import { changeLine, changeTime, differingLines, fieldName, valueText } from './changeWords';
+import { machineChangeUndone, refreshMachineChanges } from './machineChanges';
+
+const TEXT_BOX = {
+  m: 0, p: 1, borderRadius: 1.5, bgcolor: 'action.hover', fontFamily: 'var(--font-geist-mono), ui-monospace, monospace',
+  fontSize: '0.78rem', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 320, overflow: 'auto',
+} as const;
+
+function ValueDifference({ value }: { value: MachineChangeValue }) {
+  const { t } = useI18n();
+  const shown = differingLines(value);
+  const title = [value.step, fieldName(value.field, t)].filter(Boolean).join(' · ');
+  return (
+    <Box role="group" aria-label={title}>
+      <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.5, overflowWrap: 'anywhere' }}>{title}</Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1 }}>
+        {([['machineChange.before', shown.before], ['machineChange.now', shown.after]] as const).map(([label, text]) => (
+          <Box key={label} sx={{ minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary">{t(label)}</Typography>
+            <Box component="pre" sx={TEXT_BOX}>{valueText(text, t)}</Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
+function lineColor(line: string): string {
+  if (/^(diff |index |--- |\+\+\+ |@@)/.test(line)) return 'text.secondary';
+  if (line.startsWith('+')) return 'success.main';
+  return line.startsWith('-') ? 'error.main' : 'text.primary';
+}
+
+function PatchText({ patch }: { patch: string }) {
+  return (
+    <Box component="pre" sx={{ ...TEXT_BOX, maxHeight: '50vh' }}>
+      {patch.split('\n').map((line, index) => (
+        <Box key={index} component="span" sx={{ display: 'block', color: lineColor(line) }}>{line || ' '}</Box>
+      ))}
+    </Box>
+  );
+}
+
+/** What another machine's work changed in one item, with one click to take it back (#1926). */
+export default function MachineChangeDialog({ change, onClose, onNotice }: {
+  change: MachineChangeView;
+  onClose: () => void;
+  onNotice?: (text: string) => void;
+}) {
+  const { t, formatDate } = useI18n();
+  const translate = useLatest(t);
+  const [detail, setDetail] = useState<MachineChangeDetail | null>(null);
+  const [problem, setProblem] = useState<{ during: 'read' | 'undo' | 'keep'; problem: FleetProblem } | null>(null);
+  const [busy, setBusy] = useState<'undo' | 'keep' | null>(null);
+  const [round, setRound] = useState(0);
+  const latestAt = change.by.at(-1)?.at;
+
+  useEffect(() => {
+    let current = true;
+    void fleetRequest<MachineChangeDetail>(FLEET_API.change(change.id), {}, translate.current).then((result) => {
+      if (!current) return;
+      if (result.ok) {
+        setDetail(result.data);
+        setProblem(null);
+      } else {
+        setProblem({ during: 'read', problem: result.problem });
+      }
+    });
+    return () => { current = false; };
+  }, [change.id, latestAt, round, translate]);
+
+  const settle = async (action: 'undo' | 'keep') => {
+    setBusy(action);
+    setProblem(null);
+    const result = await fleetRequest<{ ok: true }>(FLEET_API.change(change.id), { method: 'POST', body: { action } }, t);
+    setBusy(null);
+    if (!result.ok) {
+      setProblem({ during: action, problem: result.problem });
+      return;
+    }
+    if (action === 'undo') machineChangeUndone(change.kind);
+    onNotice?.(t(action === 'undo' ? 'machineChange.undone' : 'machineChange.kept', { name: change.name }));
+    onClose();
+    void refreshMachineChanges();
+  };
+
+  const nothingToSee = detail && detail.values.length === 0 && !detail.patch;
+  return (
+    <Dialog open onClose={busy ? undefined : onClose} maxWidth="md" fullWidth aria-labelledby="machine-change-title">
+      <DialogTitle id="machine-change-title" sx={{ overflowWrap: 'anywhere' }}>{t(`machineChange.item.${change.kind}`, { name: change.name })}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2}>
+          <Box>
+            <Typography>{changeLine(change, t, formatDate)}</Typography>
+            {change.by.length > 1 && (
+              <Typography variant="body2" color="text.secondary">
+                {t('machineChange.alsoBy', { names: change.by.slice(0, -1).map(entry => `${entry.name} (${changeTime(entry.at, formatDate)})`).join(', ') })}
+              </Typography>
+            )}
+            {change.kind === 'files' && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{change.itemId}</Typography>}
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t(`machineChange.explain.${change.what}`)}</Typography>
+          </Box>
+          {problem && (
+            <FleetProblemAlert
+              problem={problem.problem}
+              heading={t(`machineChange.failed.${problem.during}`)}
+              onRetry={problem.during === 'read' ? () => setRound(value => value + 1) : undefined}
+            />
+          )}
+          {!detail && !problem && <CircularProgress size={26} aria-label={t('common.loading')} sx={{ alignSelf: 'center' }} />}
+          {detail && !detail.canUndo && <Alert severity="warning" variant="outlined">{t('machineChange.noEarlierState')}</Alert>}
+          {detail?.values.map(value => <ValueDifference key={`${value.step ?? ''}:${value.field}`} value={value} />)}
+          {detail?.patch && <PatchText patch={detail.patch} />}
+          {nothingToSee && detail.canUndo && <Typography variant="body2" color="text.secondary">{t('machineChange.nothingVisible')}</Typography>}
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
+        <Button onClick={onClose} disabled={busy !== null} sx={{ mr: 'auto' }}>{t('common.close')}</Button>
+        <Button onClick={() => void settle('keep')} loading={busy === 'keep'} disabled={busy !== null}>{t('machineChange.keep')}</Button>
+        <Button
+          variant="contained"
+          startIcon={<UndoRounded />}
+          onClick={() => void settle('undo')}
+          loading={busy === 'undo'}
+          disabled={busy !== null || !detail?.canUndo}
+        >
+          {t('machineChange.undo')}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}

@@ -72,6 +72,7 @@ import LayersClearIcon from '@mui/icons-material/LayersClear';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import AppsIcon from '@mui/icons-material/Apps';
 import HubRoundedIcon from '@mui/icons-material/HubRounded';
+import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import CollapsibleCardSection from '@/frontend/components/shared/CollapsibleCardSection';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import {
@@ -127,6 +128,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     setServerFavorite,
     saveEnv
   } = useServerStatus();
+  useAfterMachineChangeUndone('app', () => { void loadServers(); });
   // #1230: drop a .mcpb file on this page, or pick it from the Import menu.
   const bundleInstaller = useMcpBundleInstaller({ onInstalled: () => { void loadServers(); } });
 

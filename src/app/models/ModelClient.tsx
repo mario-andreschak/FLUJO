@@ -24,6 +24,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
 import { v4 as uuidv4 } from 'uuid';
 
+import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import ModelList from '@/frontend/components/models/list/ModelList';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import ModelModal from '@/frontend/components/models/modal';
@@ -112,6 +113,10 @@ export default function ModelClient() {
   // closing prefer `router.back()` (a clean history stack) over `router.push`
   // while still falling back safely for a direct deep link.
   const modalPushedByUsRef = useRef(false);
+
+  useAfterMachineChangeUndone('model', () => {
+    void getModelService().loadModels().then(setModels).catch((loadError: unknown) => log.warn('Could not reload the models after an undo', loadError));
+  });
 
   useAskFlujoPage({
     scopeId: 'models:dashboard',
