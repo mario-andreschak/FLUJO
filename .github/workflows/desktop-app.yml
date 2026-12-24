@@ -2,8 +2,10 @@
 # On a release tag it carries the flujo-ai package from npm and attaches the apps to that release. Started by hand on a
 # branch, it carries a build of that branch and publishes nothing:
 #   gh workflow run desktop-app.yml --ref <branch>
-# installer.yml starts it once the release has its Windows installer. A release never waits for it: when an app cannot
-# be built, the release stays complete without it and this run opens an issue.
+# The release run starts it together with the installer and the Docker image, as soon as the tag is there. The apps are
+# built meanwhile and attached once the installer run has created the GitHub release (keep-links waits for that). A
+# release never waits for it: when an app cannot be built, the release stays complete without it and this run opens an
+# issue.
 name: Desktop app
 
 on:
@@ -137,7 +139,7 @@ jobs:
     # it offers the app of the release before, which then updates itself.
     if: ${{ github.repository == 'mario-andreschak/FLUJO' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 330
     permissions:
       contents: write
       actions: read
@@ -154,6 +156,8 @@ jobs:
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
       - name: Recheck exact main verification before attaching release files
         run: node scripts/require-release-verification.mjs installer
+      - name: Wait until the installer run has created the release
+        run: node scripts/wait-for-github-release.mjs
       - name: Attach the apps of the release before
         run: |
           set -euo pipefail

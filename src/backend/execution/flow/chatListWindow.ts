@@ -99,7 +99,7 @@ export async function followChatList(
   }
   say({ type: 'hello', data: { life: serverLife, pingEvery: PING_EVERY_MS, from: { list: first?.data.from ?? version } } });
   if (first) say(first);
-  const pings = setInterval(() => say({ type: 'ping', data: {} }), PING_EVERY_MS);
+  const pings = setInterval(() => say({ type: 'ping', data: { from: { list: version } } }), PING_EVERY_MS);
   session.onCleanup(() => clearInterval(pings));
   telling = false;
   if (waiting.size > 0) tellSoon();

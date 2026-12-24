@@ -35,7 +35,7 @@ A filter that is not understood is refused, never ignored: the same reading of a
 
 `chatListWindow.ts` follows the list for one window. Every change has a number. The numbers start from the clock, so they are not given twice after a crash, and `hello` names the life of the server, so a window knows when its copy belongs to another one.
 
-A window that says how far its copy goes gets what it missed, each chat once. Changes that come together are told together, and only the changed chats are made into rows. When something cannot be told, the window is asked to read the list again; nothing is left out in silence.
+A window that says how far its copy goes gets what it missed, each chat once. Changes that come together are told together, and only the changed chats are made into rows. When something cannot be told, the window is asked to read the list again; nothing is left out in silence. Every `ping` says up to which number the window was told, so a word that got lost on the way is noticed too.
 
 ## Deleting
 

@@ -22,50 +22,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  artifact-smoke:
-    if: ${{ !inputs.clean_windows }}
-    name: MCP artifact validation (Windows)
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: '22.23.4'
-          cache: npm
-      - name: Verify exact official Node runtime
-        run: node scripts/verify-ci-node.mjs 22.23.4 --record
-      - name: Install production build dependencies
-        run: npm ci --include=dev
-
-      - name: Build production artifacts
-        run: npm run build
-
-      # Separate native commands so a later success cannot mask an earlier
-      # nonzero exit code in PowerShell.
-      - name: Verify browser installer helpers
-        run: node --test mcp-servers/browser/scripts/install-browser.test.mjs
-
-      - name: Exercise MCP process boundaries
-        run: npm run test:mcp-process-boundary
-
-      - name: Validate MCP release artifacts
-        run: npm run validate:mcp-release
-
-      - name: Verify the packaged Antigravity CLI
-        run: node --test scripts/antigravity-cli-artifact.test.mjs
-
-      # A clean consumer install is intentionally expensive on hosted Windows.
-      # Keep it as a release/manual gate instead of paying that cost on every
-      # pull request and push to main.
-      - name: Exercise packed consumer artifacts
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-        run: |
-          npm run smoke:mcp-artifacts
-
   powershell-tests:
     if: ${{ !inputs.clean_windows }}
     name: Installer decisions (Pester)
@@ -100,9 +56,9 @@ jobs:
         shell: pwsh
         run: ./tests/installer-native.test.ps1
 
-  # The bootstrapper compiles from source and does not consume artifact-smoke
-  # output, so compilation and installed acceptance run alongside the Windows MCP
-  # artifact validation. Signing and publication still require all of them.
+  # The packed MCP packages were installed and started on Windows by the full
+  # check that every release is cut after (mcp-artifact-smoke in verify-full.yml),
+  # so this workflow checks only what is new here: the installer.
   installer-build:
     name: Compile flujo-setup.exe
     needs: [powershell-tests, unix-installer-tests]
@@ -190,7 +146,7 @@ jobs:
 
   installer-attest:
     if: ${{ github.repository == 'mario-andreschak/FLUJO' && startsWith(github.ref, 'refs/tags/v') }}
-    needs: [installer-build, artifact-smoke, installer-acceptance]
+    needs: [installer-build, installer-acceptance]
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
@@ -447,33 +403,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  start-desktop-app:
-    name: Start the desktop app build
-    # The desktop app (desktop-app.yml) carries the released package, so it is built once the release is complete. It has
-    # a run of its own: a release never waits for it and never turns red because of it.
-    needs: installer-publish
-    if: github.repository == 'mario-andreschak/FLUJO' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Start it on this tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for attempt in 1 2 3; do
-            gh workflow run desktop-app.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" && exit 0
-            sleep $((20 * attempt))
-          done
-          echo "::warning::Could not start the desktop app build. Start \"Desktop app\" by hand on the tag $GITHUB_REF_NAME."
-
   wake-release-supervisor:
     name: Wake the release supervisor
     # The supervisor takes the next step of the release as soon as this run ends, however it ended. Runs started with
     # the built-in token start no workflow_run follow-ups, and GitHub runs the supervisor's schedule late, so this job
     # starts it. It never fails, so it never makes the run red.
-    needs: [artifact-smoke, powershell-tests, installer-build, installer-attest, installer-publish, installer-acceptance, unix-installer-tests, clean-windows, start-desktop-app]
+    needs: [powershell-tests, installer-build, installer-attest, installer-publish, installer-acceptance, unix-installer-tests, clean-windows]
     if: always() && github.repository == 'mario-andreschak/FLUJO'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
