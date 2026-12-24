@@ -30,7 +30,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. With no model i
 
 ## Gotchas
 
-- The World hides FLUJO's usual navigation bar, so menu-based steps do not work here.
+- In the World the left column shows only its icons until someone makes it wide, and FLUJO remembers that for the World alone. Without a column beside the page, the menu button stands before the name of the World.
 - The World follows the app language, and its language setting changes the language of the whole app.
 - "Connect and verify" saves a model and runs a real test against the provider. A Claude choice asks for a token; never paste a real one in a test run.
 - Sending text before any AI is connected opens the connect dialog instead of sending (or starts voice, when voice is available).

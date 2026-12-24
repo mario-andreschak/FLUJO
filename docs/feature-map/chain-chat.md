@@ -17,8 +17,7 @@ Chain Chat is an experimental, read-only map of a conversation family. One main 
 
 ## How to get to it (user POV)
 
-- On a window 1200 px wide or wider, choose `More` in the top navigation, then the `Experimental` tab, then `Chain Chat` (`data-tour="nav-chain-chat"`).
-- On narrower screens, choose `Open navigation menu`, then `Chain Chat` under the "Experimental" heading.
+- Choose "More for the chat list" beside the search in the left column, then "Connected chats".
 - Open `http://127.0.0.1:<port>/chain-chat`.
 
 ## Driving it with flujo-drive

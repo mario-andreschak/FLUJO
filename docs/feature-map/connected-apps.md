@@ -26,7 +26,7 @@ Here the user gives agents extra abilities by connecting apps (MCP tool servers)
 
 ## How to get to it (user POV)
 
-- Choose "Connected Apps" in the top navigation (`data-tour="nav-mcp"`).
+- Choose "Apps" in the left column (`data-tour="nav-mcp"`).
 - Choose the "Connected Apps" link on the home page's "Connected Apps are optional" card.
 - Open `http://127.0.0.1:<port>/mcp`; add `?server=<name>` to open one server's details directly.
 
