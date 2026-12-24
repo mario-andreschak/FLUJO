@@ -23,6 +23,8 @@ export interface ConversationListItem {
   updatedAt: number;
   lastUserMessageAt?: number | null;
   status?: ChatRunStatus;
+  /** The work that is going on, by the id of its `ChatRun`. */
+  run?: string;
   recovery?: RecoveryRecord;
   source?: 'chat' | 'api' | 'schedule' | 'subflow' | 'meeting' | null;
   plannedExecutionId?: string | null;
@@ -167,6 +169,12 @@ export interface ChatListAnswer {
   version: number;
 }
 
+export interface DeleteAnswer extends ChangeAnswer {
+  deleted: string[];
+  /** Chats that could not be deleted. When that is every chat, the request is refused. */
+  kept: Array<{ id: string; reason: string }>;
+}
+
 export interface ChatHelper extends ConversationListItem {
   children: ChatHelper[];
 }
@@ -223,6 +231,16 @@ export interface ChatRun {
   steps: StepLine[];
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
+}
+
+/**
+ * The work a person wants to end: the one they saw when they pressed Stop. When it is over the server does nothing and
+ * gives the same answer, so Stop asked twice, or late, never ends work that began later.
+ */
+export interface StopChat {
+  run?: string;
+  /** Messages whose work may not be known yet. The run that works on one of them ends; one that waits goes on waiting. */
+  messages: string[];
 }
 
 export interface FileReference {
@@ -337,7 +355,8 @@ export type ChatPageWord =
    * nothing counts on from the life before. A stream that is silent for two pings is broken.
    */
   | { type: 'hello'; data: { life: string; pingEvery: number; from: Positions } }
-  | { type: 'ping'; data: Record<string, never> }
+  /** Everything up to the numbers in `from` was said on this stream. A copy that is behind them missed a word. */
+  | { type: 'ping'; data: { from: Positions } }
   | {
       type: 'list';
       data: {
