@@ -1288,6 +1288,7 @@ export const flowMessageRows = {
   'flows.human.outputVariable': ['Result name', 'Nombre del resultado', 'Name des Ergebnisses', 'Nom du résultat', 'Nome del risultato', 'Nome do resultado', '结果名称'],
   'flows.human.outputVariableHelp': ['Later steps read the answer with ${var:{name}.value}.', 'Los pasos siguientes leen la respuesta con ${var:{name}.value}.', 'Spätere Schritte lesen die Antwort mit ${var:{name}.value}.', 'Les étapes suivantes lisent la réponse avec ${var:{name}.value}.', 'I passaggi successivi leggono la risposta con ${var:{name}.value}.', 'As etapas seguintes leem a resposta com ${var:{name}.value}.', '后续步骤用 ${var:{name}.value} 读取答案。'],
   'flows.human.waitFor': ['Wait up to', 'Esperar hasta', 'Höchstens warten', 'Attendre jusqu’à', 'Attendi fino a', 'Esperar até', '最长等待'],
+  'flows.human.waitForHelp': ['Empty: waits until somebody answers.', 'Vacío: espera hasta que alguien responda.', 'Leer: wartet, bis jemand antwortet.', 'Vide : attend que quelqu’un réponde.', 'Vuoto: attende finché qualcuno risponde.', 'Vazio: espera até alguém responder.', '留空：一直等到有人回答。'],
   'flows.human.waitUnit': ['Unit', 'Unidad', 'Einheit', 'Unité', 'Unità', 'Unidade', '单位'],
   'flows.human.unit.days': ['Days', 'Días', 'Tage', 'Jours', 'Giorni', 'Dias', '天'],
   'flows.human.unit.hours': ['Hours', 'Horas', 'Stunden', 'Heures', 'Ore', 'Horas', '小时'],

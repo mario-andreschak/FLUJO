@@ -3632,7 +3632,7 @@ export class SchedulerService {
         usage: result.usage,
         error: isFailFast
           ? result.error?.message ?? 'Tool approval required'
-          : 'Awaiting tool approval',
+          : pendingToolCalls.length > 0 ? 'Awaiting tool approval' : 'Waiting for an answer',
         ...(isFailFast ? { reason: { kind: 'had-to-ask' as const } } : {}),
         pendingApproval: {
           tool: pendingToolCalls[0]?.name ?? result.error?.details?.name,

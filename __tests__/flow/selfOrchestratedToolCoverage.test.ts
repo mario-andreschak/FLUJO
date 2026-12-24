@@ -80,5 +80,5 @@ it('runs wait_tool_call through the hand-back registry, which answers for a call
     input: {} as never, tools, conversationId: 'conv-hand-back', toolNameMap: {}, mcpNodes: [], durableContext: {} as never,
     requestToolApproval: (async () => true) as never,
   } as never);
-  await expect(localToolExecutors!.wait_tool_call({ toolCallId: 'gone' })).rejects.toThrow(/No running tool call .*gone/);
+  await expect(localToolExecutors!.wait_tool_call({ toolCallId: 'gone' }, { toolCallId: 'call' })).rejects.toThrow(/No running tool call .*gone/);
 });

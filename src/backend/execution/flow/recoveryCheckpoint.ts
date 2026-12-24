@@ -17,6 +17,7 @@ import type { SharedState } from './types';
 import { appendRawForState, flushConversationLog, recoverMessagesFromLog } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { mayDeferConversationSave } from './lowLatencySaves';
+import { hasAllAnswers, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
 import { parseRetryAfterMs } from './retryAfter';
 import { traceSpan } from './turnTrace';
 import { createLogger } from '@/utils/logger';
@@ -350,17 +351,23 @@ export async function commitRecoveryTransition(
 }
 
 /** A storage-loaded running record owned by another process is a durable crash
- * signal. Legacy records without owner metadata are left untouched. */
-export function isInterruptedRun(state: Pick<SharedState, 'status' | 'recovery'>): boolean {
-  return state.status === 'running' && !!state.recovery?.ownerId && state.recovery.ownerId !== RECOVERY_OWNER_ID;
+ * signal, also one that had its answers and did not go on yet. Legacy records without owner metadata are left untouched. */
+export function isInterruptedRun(state: Omit<SharedState, 'messages'>): boolean {
+  return (state.status === 'running' || hasAllAnswers(state)) && !!state.recovery?.ownerId && state.recovery.ownerId !== RECOVERY_OWNER_ID;
 }
 
+/** A run that waited for a person keeps waiting; any other one was interrupted. */
 export async function reconcileInterruptedRecovery(
   storageKey: StorageKey,
   state: SharedState,
 ): Promise<boolean> {
   if (!isInterruptedRun(state)) return false;
   await recoverMessagesFromLog(state);
+  if (isWaitingForPerson(state)) {
+    parkWaitingChat(state);
+    await commitRecoveryTransition(storageKey, state, 'paused');
+    return true;
+  }
   state.status = 'error';
   state.isCancelled = false;
   state.lastResponse = {
