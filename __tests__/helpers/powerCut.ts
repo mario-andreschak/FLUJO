@@ -5,7 +5,7 @@ const CHANGES = ['rename', 'unlink', 'rm', 'mkdir', 'writeFile', 'appendFile'] a
 
 /**
  * A write is there for the next reader at once; waiting until the disk itself has it only matters when the computer
- * loses its power, and `powerCutAt` ends the process alone. Thousands of such waits took most of the time on a busy disk.
+ * loses its power, which no test does. Hundreds of such waits took most of the time of a test on a busy disk.
  */
 export async function writesDoNotWaitForTheDisk(): Promise<void> {
   const handle = await fs.open(__filename);
