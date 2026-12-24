@@ -132,7 +132,10 @@ jest.mock('@/frontend/components/Chat/ChatInput', () => ({
 jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/DebuggerPendingPanel', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/DevCanvasDock', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/frontend/components/Chat/LiveRunIndicator', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/LiveRunIndicator', () => ({
+  __esModule: true,
+  default: ({ awaitingApproval }: { awaitingApproval?: boolean }) => <output aria-label="Run">{awaitingApproval ? 'waits for you' : 'works'}</output>,
+}));
 jest.mock('@/frontend/components/Chat/TodoDock', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/ConversationStats', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/QuickChatDialog', () => ({ __esModule: true, default: () => null }));
@@ -292,6 +295,19 @@ describe('a run whose end this page never heard about', () => {
       expect(mockRename).not.toHaveBeenCalled();
     } finally { view.unmount(); }
   });
+});
+
+it('says that a running chat waits for the person as long as its question is open', async () => {
+  serverReports({ ...running, pendingInputs: { questions: [{ questionId: 'question-1', questions: [] }], elicitations: [], nextSeq: 5 } } as never);
+  const view = render(<Chat />);
+  try {
+    expect(await screen.findByRole('button', { name: 'Answer question-1' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Run')).toHaveTextContent('waits for you');
+    await act(async () => latestStream().onEvent({
+      type: 'run:question_resolved', conversationId: CONVERSATION_ID, seq: 9, timestamp: 4, questionId: 'question-1', action: 'answer',
+    } as Parameters<EventStreamHandlers['onEvent']>[0]));
+    expect(screen.getByLabelText('Run')).toHaveTextContent('works');
+  } finally { view.unmount(); }
 });
 
 describe('a chat whose run ended while it waited for the person', () => {

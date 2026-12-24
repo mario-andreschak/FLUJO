@@ -113,6 +113,9 @@ jest.mock('@/backend/services/model', () => ({
     resolveAndDecryptApiKey: async () => 'loopback-fixture-key',
   },
 }));
+jest.mock('@/backend/execution/flow/chatName', () => ({
+  ...jest.requireActual('@/backend/execution/flow/chatName'), nameChatByItsAi: () => undefined,
+}));
 jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
   validateFlowForRun: async () => ({ isRunnable: true, issues: [] }),
   validateFlowObjectForRun: async () => ({ isRunnable: true, issues: [] }),
