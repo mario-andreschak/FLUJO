@@ -126,12 +126,12 @@ export const BoardTab: React.FC<TaskChangesProps> = ({ team, act, busy, machines
               {tasks.map((task) => {
                 const open = openTask === task.taskId;
                 return (
-                  <Paper key={task.taskId} variant="outlined" sx={{ p: 0.75, mt: 0.75, borderRadius: 1.5, overflowWrap: 'anywhere' }}>
-                    <Box sx={{ float: 'right' }}>{changes.menu(task)}</Box>
+                  <Paper key={task.taskId} variant="outlined" sx={{ position: 'relative', p: 0.75, mt: 0.75, borderRadius: 1.5, overflowWrap: 'anywhere' }}>
+                    <Box sx={{ position: 'absolute', top: 0, right: 0 }}>{changes.menu(task)}</Box>
                     <Box component="button" type="button" aria-expanded={open} aria-label={`${t('ultrateam.task.details')}: ${taskName(task.taskId, t)}`}
                       onClick={() => setOpenTask(open ? null : task.taskId)}
                       sx={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
-                      <Typography variant="caption" sx={{ display: 'block', fontWeight: 700 }}>{taskName(task.taskId, t)}</Typography>
+                      <Typography variant="caption" sx={{ display: 'flex', alignItems: 'center', minHeight: 28, pr: 4.5, fontWeight: 700 }}>{taskName(task.taskId, t)}</Typography>
                       <Typography variant="body2" sx={{ display: 'block' }}>{task.title}</Typography>
                       <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', mt: 0.5 }}>
                         <Chip size="small" variant="outlined" label={task.assignee ? t('ultrateam.task.by', { name: task.assignee }) : t('ultrateam.task.nobody')} />

@@ -5,6 +5,7 @@ import { Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, Icon
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useInterval } from '@/frontend/hooks/timing';
 import type { FleetMachineView } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
@@ -208,6 +209,7 @@ export function UltrateamTeamDialog({ open, onClose, ...props }: Omit<UltrateamT
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" aria-labelledby={titleId(props.teamId)}>
       <DialogContent>{open && <UltrateamTeamView {...props} onClose={onClose} />}</DialogContent>
+      {open && <div ref={offerToastPlace} />}
     </Dialog>
   );
 }

@@ -26,7 +26,7 @@ jest.mock('@xyflow/react', () => ({
   Position: { Top: 'top', Bottom: 'bottom' },
 }));
 
-import { UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
+import { UltrateamTeamDialog, UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 import { GraphTab } from '@/frontend/components/Ultrateam/GraphTab';
 import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
 import UltrateamCard from '@/frontend/components/Chat/UltrateamCard';
@@ -203,6 +203,14 @@ describe('the team view', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Taken back: 1' }));
       fireEvent.click(await screen.findByRole('button', { name: 'Bring back' }));
       await waitFor(() => expect(sent()[1]).toEqual({ action: 'change-task', taskId: 'part-1', takenBack: false }));
+    });
+
+    it('offers Undo inside the dialog, where the keyboard and a screen reader reach it', async () => {
+      routes[`/api/ultrateam/${TEAM}`] = () => ({ body: { team: withJob() } });
+      render(<UltrateamTeamDialog open onClose={() => undefined} teamId={TEAM} initialTab="board" />);
+      await screen.findByText('Write part one');
+      await choose('Write part one', 'Take back');
+      expect(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Undo' })).toBeTruthy();
     });
 
     it('makes a new task from one that is done, and Undo takes the new one back', async () => {
