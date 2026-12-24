@@ -23,6 +23,8 @@ export const LABEL = 'nightly-full-check';
 export const TITLE = 'Nightly full check fails on main';
 /** The job in verify-full.yml that passes only when every check it needs passed. Only a run in which it passed closes the issue. */
 export const GATE_JOB = 'verification';
+/** The job in verify-full.yml that fails while an open security alert is neither fixed nor has a written reason. */
+export const ALERTS_JOB = 'Open security alerts (npm run check:security-response)';
 /** How long the report waits for the run it was handed to finish: its last job hands it over a few seconds before the end. */
 export const FINISH_WAIT_MS = 20 * 60_000;
 /**
@@ -35,13 +37,15 @@ const FAILED = ['failure', 'timed_out', 'startup_failure'];
 const bullets = (names) => names.map((name) => `- ${name}`).join('\n');
 
 function failedBody({ failed, noMachine, unread, runUrl, commit }) {
+  const alerts = failed.includes(ALERTS_JOB);
   const jobs = unread ? `- (GitHub did not say which: ${unread})` : failed.length ? bullets(failed) : '- (the run failed before any job finished)';
   return [
     `The nightly full check (\`verify-full.yml\`) failed on main at ${commit}.`, '',
     'Failed jobs:', jobs, '',
     ...(noMachine.length ? ['GitHub also had no machine free for these jobs, so they never started and no FLUJO code ran in them:', bullets(noMachine), ''] : []),
-    `Run, logs and evidence: ${runUrl}`, '',
-    'Fix it before the next release: the release runs the same check on its tag.',
+    `Run, logs and evidence: ${runUrl}`,
+    ...(alerts ? ['', `The log of the security alerts job says which alerts need a fix or a written reason. What to do: ${runUrl.split('/actions/')[0]}/blob/main/docs/security/vulnerability-response.md`] : []),
+    ...(alerts && failed.length === 1 ? [] : ['', `Fix ${alerts ? 'the other failed jobs' : 'it'} before the next release: the release runs the same check on its tag.`]),
   ].join('\n');
 }
 
@@ -63,7 +67,8 @@ function noMachineBody({ attempt, noMachine, rerunFailed, runUrl, commit }) {
  * What to do with the one tracking issue. A cancelled run (a newer run on main replaced it) changes nothing. A passing run
  * closes the issue only when its verification job passed, so a run whose checks were skipped never counts as passed. A
  * run whose only trouble is that GitHub found no machine for some jobs runs those again, until it has used its attempts
- * or a rerun did not work; then the issue says that no FLUJO code failed.
+ * or a rerun did not work; then the issue says that no FLUJO code failed. Open security alerts do not hold that rerun back:
+ * they stay open until somebody handles them, and the last attempt reports them.
  * @param {{ conclusion: string, attempt?: number, verified?: boolean, failed: string[], noMachine?: string[], unread?: string,
  *   rerunFailed?: string, runUrl: string, sha: string, open?: { number: number } }} input
  */
@@ -75,7 +80,8 @@ export function planReport({ conclusion, attempt = 1, verified = false, failed, 
   }
   if (!FAILED.includes(conclusion)) return { type: 'none' };
   const onlyNoMachine = !unread && onlyLackedMachine({ failed, noMachine });
-  if (onlyNoMachine && !rerunFailed && attempt < NO_MACHINE_ATTEMPTS) return { type: 'rerun', attempt };
+  const rerunHelps = !unread && onlyLackedMachine({ failed: failed.filter((name) => name !== ALERTS_JOB), noMachine });
+  if (rerunHelps && !rerunFailed && attempt < NO_MACHINE_ATTEMPTS) return { type: 'rerun', attempt };
   const body = onlyNoMachine ? noMachineBody({ attempt, noMachine, rerunFailed, runUrl, commit }) : failedBody({ failed, noMachine, unread, runUrl, commit });
   return open ? { type: 'comment', number: open.number, body } : { type: 'create', title: TITLE, body };
 }
