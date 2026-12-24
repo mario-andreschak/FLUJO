@@ -1,0 +1,43 @@
+# A FLUJO at rest does nothing
+
+A FLUJO in which nothing happens reads no file and answers no request that asks "anything new?". It stays that way with
+thousands of finished chats, teams and workflows and with several open windows. Four rules make it so.
+
+## Pages are told what changed
+
+Each window that can be seen has one stream, `GET /v1/chat/stream`. `changes=only` says which parts of the workspace
+changed, for example `personas` or `automations`; `changes=too` says it next to the words of the chat list. The words
+never carry the content: a page then reads its part again. A sign of life every 15 seconds is all that is sent at rest.
+
+- The parts are listed in `src/shared/types/changes.ts`. `utils/workspaceChanges.ts` knows which stored things belong to
+  which part, so an ordinary save needs no extra call. What is not saved, such as the state of a run, says `tellChange`.
+- A page uses `useUpToDate(['personas'], refresh)`. A hidden window has no stream. When it is seen again, the first word
+  says for how long each part has been the same, and only parts that changed meanwhile are read.
+- When the stream breaks or is silent for two signs of life, the window tries again with longer and longer pauses and
+  lets its pages read with every try, so they stay right without it.
+
+A page may still ask on a timer while something it shows is running and has no event of its own, and stops when that ends.
+
+## Lists come from small indexes
+
+`utils/storage/collectionIndex.ts` keeps, for a collection of files, the few facts a list or a regular check needs. A save
+or a deletion changes the entry with the thing itself. The index is made from the files when it is first needed, and
+again when it is missing. The chats have their own: [Conversation list](./conversation-list-index.md).
+
+## Regular checks look at open work only
+
+Goals, workflows, teams and questions to people are checked every minute from these indexes, so finished ones cost
+nothing. The improvement worker sets one timer for the time the next work is due. Fleet's checks use `lookRegularly`:
+after a look that found nothing to look after they rest until a Fleet file is written.
+
+## One asks for all
+
+Cloud machines and linked FLUJOs cannot tell us what changed. `services/fleet/watching.ts` asks them once for all open
+Fleet windows, only while one is open, and with pauses that grow from 30 seconds to 5 minutes while the answers stay the
+same.
+
+## Checking it
+
+`npm run journey:at-rest` fills a throwaway FLUJO with 10,000 chats, 200 personas with 1,000 records each, 500 finished
+teams and workflows and 50 meetings, opens four windows and counts for ten minutes what is read and asked. It prints
+where each read came from.

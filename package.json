@@ -112,6 +112,7 @@
     "journey:chat-model": "node scripts/first-journey/chat-model-check.mjs",
     "journey:ultracode": "node scripts/first-journey/ultracode-check.mjs",
     "journey:team": "node scripts/team-journey/run.mjs",
+    "journey:at-rest": "node scripts/at-rest-acceptance.mjs",
     "release:sweep": "node scripts/release-sweep/run.mjs",
     "release:sweep:issues": "node scripts/release-sweep/report-issues.mjs",
     "test": "node scripts/run-local-jest.cjs",

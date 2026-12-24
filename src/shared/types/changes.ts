@@ -17,6 +17,3 @@ export type ChangeWord =
   /** The first word: for how long (ms) each part has certainly been the same. */
   | { type: 'unchanged'; data: Record<ChangeTopic, number> }
   | { type: 'changed'; data: { topics: ChangeTopic[] } };
-
-/** `only`: nothing about chats, for a page without a chat list. `too`: also changes, on the one stream of the chat page. */
-export type FollowedChanges = 'only' | 'too';
