@@ -769,7 +769,7 @@ export function isUltrateamLive(teamId: string): boolean {
 
 /** Picks up every working or paused team of the current workspace (after a restart, or a runner that ended). */
 export async function sweepUltrateams(): Promise<void> {
-  for (const record of await listUltrateams()) {
+  for (const record of await listUltrateams((team) => team.open)) {
     try {
       if (record.outbox?.length) await flushTeamOutbox(record);
       if (['working', 'paused'].includes(record.status)) await ensureUltrateamRunning(record);

@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import {
   assertSafeCollectionId,
-  listCollectionItems,
   loadCollectionItem,
   runInWriteChain,
   saveCollectionItem,
 } from '@/utils/storage/backend';
+import { collectionIndex } from '@/utils/storage/collectionIndex';
 import type {
   WorkflowHelperState,
   WorkflowHelperView,
@@ -120,12 +120,18 @@ export async function saveWorkflowRun(record: WorkflowRunRecord): Promise<void> 
   await runInWriteChain(`workflow-run:${record.runId}`, () => saveCollectionItem(COLLECTION, record.runId, { ...record, updatedAt: Date.now() }));
 }
 
-export async function listWorkflowRuns(options: { conversationId?: string } = {}): Promise<WorkflowRunRecord[]> {
+export type WorkflowRunIndexEntry = Pick<WorkflowRunRecord, 'conversationId' | 'status' | 'ownerId'>;
+
+const runIndex = collectionIndex<WorkflowRunRecord, WorkflowRunIndexEntry>(COLLECTION, (run) => run?.version === 1
+  ? { conversationId: run.conversationId, status: run.status, ownerId: run.ownerId }
+  : undefined);
+
+/** Reads only the runs that `wanted` asks for: a finished run of another chat stays closed. */
+export async function listWorkflowRuns(wanted: (run: WorkflowRunIndexEntry) => boolean): Promise<WorkflowRunRecord[]> {
   try {
-    const all = await listCollectionItems<WorkflowRunRecord>(COLLECTION);
-    return all
-      .filter((run) => run && run.version === 1 && (!options.conversationId || run.conversationId === options.conversationId))
-      .sort((a, b) => b.createdAt - a.createdAt);
+    const ids = [...await runIndex()].filter(([, run]) => wanted(run)).map(([runId]) => runId);
+    const runs = await Promise.all(ids.map(loadWorkflowRun));
+    return runs.filter((run) => run !== null).sort((a, b) => b.createdAt - a.createdAt);
   } catch (error) {
     log.warn('Could not list workflow runs', error);
     return [];

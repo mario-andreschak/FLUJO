@@ -5,7 +5,8 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { isHumanTaskOpen } from '@/backend/execution/flow/humanTask';
 import { continueHumanTask } from './continueHumanTask';
 import {
-  listHumanTaskEntries,
+  finishedLongAgo,
+  listRememberedHumanTaskEntries,
   pruneHumanTaskEntries,
   syncHumanTaskEntry,
   updateHumanTaskEntry,
@@ -43,7 +44,7 @@ async function repairEntry(entry: HumanTaskIndexEntry, now: Date): Promise<boole
  * Steps are handled one after another, so a sweep never floods FLUJO; anything it
  * leaves is picked up by the next one.
  *
- * The minute sweep only opens steps that are due. The start-up sweep (`full`) opens
+ * The minute sweep only opens steps that are due, and reads nothing when there are none. The start-up sweep (`full`) opens
  * every waiting step once, because FLUJO may have stopped right after an answer was
  * saved and before the list said so.
  */
@@ -54,13 +55,14 @@ export async function sweepHumanTasks(
   const report: HumanTaskSweepReport = { continued: 0, repaired: 0, busy: 0 };
   const workspace = getCurrentWorkspace();
   if (running.has(workspace)) return report;
-  if (await isEncryptionLocked()) return report;
+  const entries = await listRememberedHumanTaskEntries();
+  const due = entries.filter((entry) => entry.status === 'decided'
+    || (entry.status === 'waiting' && (options.full === true || now.getTime() >= Date.parse(entry.expiresAt))));
+  const outdated = entries.some((entry) => finishedLongAgo(entry, now.getTime()));
+  if ((due.length === 0 && !outdated) || await isEncryptionLocked()) return report;
   running.add(workspace);
   try {
-    for (const entry of await listHumanTaskEntries()) {
-      if (entry.status !== 'waiting' && entry.status !== 'decided') continue;
-      const due = options.full === true || entry.status === 'decided' || now.getTime() >= Date.parse(entry.expiresAt);
-      if (!due) continue;
+    for (const entry of due) {
       try {
         const result = await continueHumanTask(entry.conversationId, { requestId: entry.requestId, expire: true, now });
         if (result.status === 'continued' || result.status === 'dispatched') report.continued += 1;
@@ -71,7 +73,7 @@ export async function sweepHumanTasks(
         log.warn('Could not continue a Human step; the next sweep tries again', { requestId: entry.requestId, error });
       }
     }
-    await pruneHumanTaskEntries(now);
+    if (outdated) await pruneHumanTaskEntries(now);
   } finally {
     running.delete(workspace);
   }

@@ -7,8 +7,10 @@ import {
 } from '@/shared/types/enduringAgent';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
+import { onStoredChange } from '@/utils/storage/storedChanges';
 import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { workspaceMutationStatus } from '@/backend/services/workspace/workspaceMutationGate';
+import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { PersonaDomainConflictError } from './domainMutation';
 import { stableEnduringAgentId } from './ids';
 import { appendPersonaRuntimeEvent } from './runtimeEvents';
@@ -215,22 +217,44 @@ function roundPrompt(root: PersonaWorkItem, task: PersonaWorkItem, records: Pers
 
 interface GoalWorkspaceRuntime {
   workspaceId: string;
+  /** The Personas whose goals may have something to do; the others are not looked at. */
   personaIds: Set<string>;
+  /** Added since the current pass read them, so that pass cannot take them off the list. */
+  added: Set<string>;
   timer?: PersonaRuntimeTimer;
   running?: Promise<void>;
   stopped: boolean;
 }
 
 declare global {
-  var __flujo_persona_goal_runtimes_v1: Map<string, GoalWorkspaceRuntime> | undefined;
+  var __flujo_persona_goal_runtimes_v2: Map<string, GoalWorkspaceRuntime> | undefined;
+  var __flujo_persona_goal_changes: (() => void) | undefined;
 }
-const runtimes = global.__flujo_persona_goal_runtimes_v1 ??= new Map<string, GoalWorkspaceRuntime>();
+const runtimes = global.__flujo_persona_goal_runtimes_v2 ??= new Map<string, GoalWorkspaceRuntime>();
+
+function goalNeedsWork(item: PersonaWorkItem | undefined): boolean {
+  return Boolean(item?.goal && (item.goal.state === 'active' || item.goal.pendingControlId));
+}
+
+function watchGoalPersona(current: GoalWorkspaceRuntime, personaId: string): void {
+  current.personaIds.add(personaId);
+  current.added.add(personaId);
+}
+
+global.__flujo_persona_goal_changes ??= onStoredChange(({ workspace, collection, value }) => {
+  if (collection !== ENDURING_AGENT_COLLECTIONS.workItems) return;
+  const item = value as PersonaWorkItem | undefined;
+  const current = runtimes.get(workspace);
+  if (!current || !item || !goalNeedsWork(item)) return;
+  watchGoalPersona(current, item.personaId);
+  if (!current.timer && !current.running) arm(current);
+});
 
 function runtime(): GoalWorkspaceRuntime {
   const workspaceId = getCurrentWorkspace();
   let current = runtimes.get(workspaceId);
   if (!current) {
-    current = { workspaceId, personaIds: new Set(), stopped: false };
+    current = { workspaceId, personaIds: new Set(), added: new Set(), stopped: false };
     runtimes.set(workspaceId, current);
   }
   return current;
@@ -575,7 +599,7 @@ function arm(current: GoalWorkspaceRuntime, delay = POLL_MS): void {
 /** Register a newly created/changed goal without holding the caller's mutation lock. */
 export function notifyPersonaGoalChanged(personaId: string): void {
   const current = runtime();
-  current.personaIds.add(personaId);
+  watchGoalPersona(current, personaId);
   if (current.stopped) return;
   arm(current, 1);
 }
@@ -584,18 +608,25 @@ export function notifyPersonaGoalChanged(personaId: string): void {
 export function reconcilePersonaGoals(personaId?: string): Promise<void> {
   const current = runtime();
   if (current.stopped) return Promise.resolve();
-  if (personaId) current.personaIds.add(personaId);
+  if (personaId) watchGoalPersona(current, personaId);
   if (current.running) return current.running;
+  if (current.personaIds.size === 0) return Promise.resolve();
   current.running = runWithWorkspace(current.workspaceId, async () => {
     if (await isEncryptionLocked() || workspaceMutationStatus().blocked) return;
     for (const id of current.personaIds) {
       if (current.stopped) break;
-      try { await advancePersona(id); }
-      catch (error) {
+      try {
+        current.added.delete(id);
+        if ((await listPersonaWorkItems(id)).some(goalNeedsWork)) await advancePersona(id);
+        else if (!current.added.has(id)) current.personaIds.delete(id);
+      } catch (error) {
         log.warn(`Could not advance ongoing goals for ${id}:`, error);
       }
     }
-  }).finally(() => { current.running = undefined; arm(current); });
+  }).finally(() => {
+    current.running = undefined;
+    if (current.personaIds.size > 0) arm(current);
+  });
   return current.running;
 }
 
@@ -603,7 +634,7 @@ export function reconcilePersonaGoals(personaId?: string): Promise<void> {
 export async function startPersonaGoalRuntime(): Promise<void> {
   const current = runtime();
   current.stopped = false;
-  for (const persona of await listPersonasStrict()) current.personaIds.add(persona.id);
+  for (const persona of await listPersonasStrict()) watchGoalPersona(current, persona.id);
   await reconcilePersonaGoals();
 }
 

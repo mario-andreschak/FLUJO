@@ -9,12 +9,17 @@ jest.mock('@/utils/storage/backend', () => {
   const actual = jest.requireActual('@/utils/storage/backend');
   return {
     ...actual,
-    saveCollectionItem: jest.fn(async (collection: string, id: string, value: unknown) => { items.set(`${collection}/${id}`, JSON.stringify(value)); }),
+    saveCollectionItem: jest.fn(async (collection: string, id: string, value: unknown) => {
+      items.set(`${collection}/${id}`, JSON.stringify(value));
+      jest.requireActual('@/utils/storage/storedChanges').tellStoredChange(collection, id, value);
+    }),
     loadCollectionItem: jest.fn(async (collection: string, id: string, fallback: unknown) => {
       const hit = items.get(`${collection}/${id}`);
       return hit === undefined ? fallback : JSON.parse(hit);
     }),
-    listCollectionItems: jest.fn(async (collection: string) => [...items.entries()].filter(([key]) => key.startsWith(`${collection}/`)).map(([, value]) => JSON.parse(value))),
+    async* readCollectionItems(collection: string) {
+      for (const [key, value] of items) if (key.startsWith(`${collection}/`)) yield { id: key.slice(collection.length + 1), item: JSON.parse(value) };
+    },
   };
 });
 const tasks = new Map<string, Record<string, unknown>>();
