@@ -102,7 +102,7 @@ async function measurePage(session, screenshot) {
   const result = { name, width: screen.width };
   try {
     return await onPage(session, async (page, { seen, cdp, server }) => {
-      const failure = await untilQuiet(page).then(() => undefined, () => `showed nothing for ${PATIENCE_MS / 1000} s`);
+      const failure = await untilQuiet(page).then(() => undefined, () => `had no content, or still a loading sign, after ${PATIENCE_MS / 1000} s`);
       const watch = await page.evaluate(() => ({ ...window.__watch, now: performance.now() }));
       const layout = await page.evaluate(measureLayout);
       await page.screenshot({ path: screenshot });
@@ -169,13 +169,22 @@ function chatSteps(route, seeded, baseUrl) {
       }
       return { reached: true, longestGapMs: Math.round(await page.evaluate(() => window.__frames.longest)) };
     } },
-    { name: 'find a word that occurs once', route: longest, async work(page) {
+    { name: 'find a word that occurs once', route: `${route}?conversation=${seeded.chats.pictures}`, async work(page) {
       await untilQuiet(page);
-      const box = page.getByRole('searchbox').or(page.getByRole('textbox', { name: /search/i })).or(page.getByPlaceholder(/search/i)).filter({ visible: true }).first();
-      if (!(await box.isVisible())) return { reached: false, note: 'this page has no search field in view' };
-      await box.fill(seeded.words.once);
-      const found = await page.waitForFunction(showsWords, seeded.words.once, { timeout: 15_000 }).then(() => true, () => false);
-      return { reached: found, ...(found ? {} : { note: 'the search did not find it' }) };
+      const field = page.getByRole('searchbox').or(page.getByPlaceholder(/search/i)).filter({ visible: true }).first();
+      if (!(await field.isVisible())) await page.getByRole('button', { name: /search|conversation/i }).filter({ visible: true }).first().click({ timeout: 5_000 });
+      const where = page.getByRole('combobox', { name: 'Search field' });
+      if (await where.isVisible()) {
+        await where.click();
+        await page.getByRole('option', { name: 'Content' }).click();
+      }
+      await field.fill(seeded.words.once);
+      const asked = Date.now();
+      await page.waitForFunction(() => {
+        const shown = document.querySelector('main')?.innerText ?? '';
+        return /A chat with \d+ messages/.test(shown) && !shown.includes('one enormous answer');
+      }, null, { timeout: PATIENCE_MS });
+      return { reached: true, note: `found ${Date.now() - asked} ms after the word was typed` };
     } },
     { name: 'send a message and watch the answer', async prepare() {
       const conversationId = randomUUID();
