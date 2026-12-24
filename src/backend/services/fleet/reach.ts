@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import type { FleetProblem, FleetReachPartState, FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { checkToldAddresses, noticeBacklog, sendAddressNotices } from './addressNotices';
+import { encryptedHomeAddress } from './addressKinds';
 import { addressView, advertisedAddressViews, onAdvertisedChange, setAdvertisedAddresses } from './advertised';
 import { cloudflaredMissing, findCloudflared, TunnelSupervisor, type Spawner, type TunnelStatus } from './cloudflared';
 import { fleetProblem, problemFrom } from './errors';
-import { thisMachineAddresses } from './identity';
+import { thisMachineAddresses, thisMachineCertificate } from './identity';
 import { networkAddresses, PREFERRED_PORTS, startProtocolListener, type ProtocolListener } from './listener';
 import { localOrigin } from './localOrigin';
 import { changeReach, readReach, saveReachPatch, settingsView, tunnelToken, type ReachFile } from './reachStore';
@@ -128,6 +129,7 @@ async function ensureListener(state: ReachState, file: ReachFile): Promise<Proto
       host,
       ports,
       origin: state.deps.origin,
+      certificate: thisMachineCertificate,
       onError: error => {
         log.warn('The fleet listener stopped', error);
         state.listenerView = { state: 'restarting', problem: fleetProblem('PEER_UNREACHABLE', 'The fleet listener stopped.', { detail: error.message }) };
@@ -345,7 +347,7 @@ export async function reachView(): Promise<FleetReachView> {
   const file = await readReach();
   const backlog = await noticeBacklog().catch(error => ({ pending: 0, problem: problemFrom(error) }));
   const fromSetting = thisMachineAddresses().map(address => addressView(address, 'setting'));
-  const advertised = advertisedAddressViews().map(entry => addressView(entry.address, entry.source));
+  const advertised = advertisedAddressViews().map(entry => addressView(entry.source === 'network' ? encryptedHomeAddress(entry.address) : entry.address, entry.source));
   const listener = state.listener;
   return {
     settings: settingsView(file),

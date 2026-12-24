@@ -1,4 +1,4 @@
-import type { FleetCardPower, FleetReachAddressView } from '@/shared/types/fleet';
+import type { FleetCardPower, FleetMachineCard, FleetReachAddressView } from '@/shared/types/fleet';
 import { byAddressKind, fleetAddressKind } from './addressKinds';
 import { installState } from './store';
 
@@ -39,6 +39,12 @@ export function advertisedAddressViews(): Array<{ address: string; source: Sourc
 
 export function samePower(a: FleetCardPower | undefined, b: FleetCardPower | undefined): boolean {
   return a?.mode === b?.mode && a?.idleMinutes === b?.idleMinutes;
+}
+
+/** Whether two cards of one machine say the same about reaching it: its addresses and when it sleeps. */
+export function sameOffer(a: FleetMachineCard, b: FleetMachineCard): boolean {
+  const same = (left: readonly string[] = [], right: readonly string[] = []) => left.join(' ') === right.join(' ');
+  return same(a.addresses, b.addresses) && same(a.encryptedAddresses, b.encryptedAddresses) && samePower(a.power, b.power);
 }
 
 /** How the card says this machine runs; only a machine that sleeps when idle says so. */

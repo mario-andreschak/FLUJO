@@ -7,10 +7,11 @@ import { createLogger } from '@/utils/logger';
 import {
   FLEET_PROTOCOL_VERSION, type FleetMachineCard, type FleetMachineKind, type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
-import { byAddressKind, isLoopbackHost, isPrivateNetworkHost } from './addressKinds';
-import { advertisedAddresses, advertisedPower } from './advertised';
+import { byAddressKind, encryptedHomeAddress, isLoopbackHost, isPrivateNetworkHost } from './addressKinds';
+import { advertisedAddresses, advertisedAddressViews, advertisedPower } from './advertised';
 import { FleetError, isFleetError } from './errors';
 import { base32, canonicalJson, fromBase64Url, sha256 } from './encoding';
+import { machineCertificate, type MachineCertificate } from './machineCertificate';
 import { FleetKeysWaitingError, openFleetSecret, sealFleetSecret } from './sealing';
 import { fleetFile, inFleetQueue, readFleetFile, writeFleetFile, writePrivateFile } from './store';
 import { FINGERPRINT_WORDS } from './words';
@@ -167,6 +168,12 @@ export async function thisMachinePublicKey(): Promise<string> {
   return (await loadIdentity()).publicKey;
 }
 
+/** What this machine shows callers on the home network who call it encrypted. */
+export async function thisMachineCertificate(): Promise<MachineCertificate> {
+  const identity = await loadIdentity();
+  return machineCertificate(identity.publicKey, identity.privateKey);
+}
+
 /** Signs `data` with this machine's key; base64url. */
 export async function signAsThisMachine(data: string | Uint8Array): Promise<string> {
   const identity = await loadIdentity();
@@ -190,6 +197,8 @@ export function isValidCard(card: unknown, signature: unknown): card is FleetMac
   if (value.protocol !== FLEET_PROTOCOL_VERSION || typeof value.publicKey !== 'string' || typeof value.machineId !== 'string'
     || typeof value.name !== 'string' || typeof value.kind !== 'string' || !Array.isArray(value.addresses)
     || value.addresses.some(address => typeof address !== 'string') || typeof value.issuedAt !== 'string') return false;
+  if (value.encryptedAddresses !== undefined
+    && (!Array.isArray(value.encryptedAddresses) || value.encryptedAddresses.some(address => typeof address !== 'string'))) return false;
   try {
     if (machineIdFor(value.publicKey) !== value.machineId) return false;
   } catch {
@@ -244,6 +253,7 @@ export function thisMachineAddresses(env: NodeJS.ProcessEnv = process.env): stri
 
 function cardFields(identity: LoadedIdentity): Omit<FleetMachineCard, 'issuedAt'> {
   const power = advertisedPower();
+  const encrypted = advertisedAddressViews().filter(entry => entry.source === 'network').map(entry => encryptedHomeAddress(entry.address));
   return {
     protocol: FLEET_PROTOCOL_VERSION,
     machineId: identity.machineId,
@@ -253,6 +263,7 @@ function cardFields(identity: LoadedIdentity): Omit<FleetMachineCard, 'issuedAt'
     flujoVersion: packageJson.version,
     platform: `${process.platform}-${process.arch}`,
     addresses: byAddressKind([...new Set([...thisMachineAddresses(), ...advertisedAddresses()])]),
+    ...(encrypted.length > 0 ? { encryptedAddresses: encrypted } : {}),
     ...(power ? { power } : {}),
   };
 }
