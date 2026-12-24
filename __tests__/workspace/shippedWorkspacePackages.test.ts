@@ -457,7 +457,7 @@ describe('workspace copies of shipped application packages', () => {
   it('keeps launch and data paths in the renamed workspace without rewriting package code', async () => {
     await createWorkspace('before-rename');
     const config = runWithWorkspace('before-rename', () => createShippedServerConfig(SHIPPED_MCP_SERVERS[1]));
-    await renameWorkspace('before-rename', 'after-rename');
+    await renameWorkspace('before-rename', 'after-rename', async () => undefined);
     await runWithWorkspace('after-rename', async () => {
       const owner = installBundledFixtureOwner();
       try {

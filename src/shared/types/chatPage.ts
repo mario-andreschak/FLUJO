@@ -2,6 +2,7 @@
  * What the chat page and the server say to each other. The words, the numbers and what happens after a gap or a
  * restart are explained in docs/architecture/chat-page-state.md.
  */
+import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { ExecutionEvent, RecoveryRecord } from './execution/events';
 
@@ -139,7 +140,7 @@ export function isInChatList(row: ConversationListItem, query: ChatListQuery): b
   if (query.machine !== undefined && row.machine !== query.machine) return false;
   if (query.from !== undefined && chatTimeOf(row) < query.from) return false;
   if (query.to !== undefined && chatTimeOf(row) > query.to) return false;
-  return !query.q || row.title.toLocaleLowerCase().includes(query.q.toLocaleLowerCase());
+  return !query.q || holdsWords(row.title, searchWords(query.q));
 }
 
 /**
@@ -167,6 +168,36 @@ export interface ChatListAnswer {
   nextCursor?: string;
   total: number;
   version: number;
+}
+
+/** A place in the talk where the words stand that somebody looked for. */
+export interface ChatHit {
+  messageId: string;
+  role: FlujoChatMessage['role'];
+  at: number;
+  /** A sentence around the words. */
+  text: string;
+}
+
+export interface ChatFindAnswer {
+  /** Newest first. Without words to look for: the messages of the person. */
+  hits: ChatHit[];
+  /** Below 1 while the server still reads older messages of this chat. */
+  indexed?: number;
+}
+
+export interface FoundChat {
+  chat: ConversationListItem;
+  /** Without it the title has the words. `chat`: the chat the message stands in, this one or one of its helpers. */
+  hit?: ChatHit & { chat: string };
+}
+
+export interface ChatSearchAnswer {
+  /** Chats with the words in their title, then chats in which somebody said them. Both the newest first, each chat once. */
+  hits: FoundChat[];
+  nextCursor?: string;
+  /** Below 1 while the server still reads older chats: there may be more. */
+  indexed?: number;
 }
 
 export interface DeleteAnswer extends ChangeAnswer {

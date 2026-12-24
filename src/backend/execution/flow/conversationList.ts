@@ -95,11 +95,14 @@ function chatsOf(
   };
 }
 
-/** The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas. */
-export async function openChats(personas: boolean): Promise<Chats> {
+/**
+ * The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas.
+ * `asked`: the chats the caller asks for, when it is not all of them.
+ */
+export async function openChats(personas: boolean, asked?: string[]): Promise<Chats> {
   const index = await openConversationIndex();
   const chats = chatsOf(index, personas);
-  await chats.learn(index.ids());
+  await chats.learn(asked ?? index.ids());
   return chats;
 }
 

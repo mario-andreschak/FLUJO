@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { closeConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { createLogger } from '@/utils/logger';
 import {
   DEFAULT_WORKSPACE,
@@ -226,7 +227,7 @@ export async function PATCH(request: Request) {
     if (Object.prototype.hasOwnProperty.call(body, 'roots')) assertWorkspaceRoots(body.roots);
     const renamed = currentName === newName
       ? (await listWorkspaces()).find(workspace => workspace.name === currentName)
-      : await renameWorkspace(currentName, newName);
+      : await renameWorkspace(currentName, newName, closeConversationSearch);
     if (!renamed) {
       throw new WorkspaceMutationError(
         'WORKSPACE_NOT_FOUND',

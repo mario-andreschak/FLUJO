@@ -39,7 +39,7 @@ describe('workspace path safety', () => {
 
   it.each([
     ['deleted', async () => { await deleteWorkspace('customer'); }],
-    ['renamed', async () => { await renameWorkspace('customer', 'former-customer'); }],
+    ['renamed', async () => { await renameWorkspace('customer', 'former-customer', async () => undefined); }],
   ])('a new workspace never sees the saved values of a %s one with the same name', async (_change, vacate) => {
     const inCustomer = <T>(task: () => Promise<T>) => runWithWorkspace('customer', task);
     await createWorkspace('customer');
@@ -129,7 +129,7 @@ describe('workspace path safety', () => {
     expect(created).toMatchObject({ name: 'research', isDefault: false });
     await fs.writeFile(path.join(dataRoot, 'workspaces', 'research', 'userdata', 'note.txt'), 'kept');
 
-    const renamed = await renameWorkspace('research', 'planning');
+    const renamed = await renameWorkspace('research', 'planning', async () => undefined);
     expect(renamed).toMatchObject({ name: 'planning', isDefault: false });
     await expect(
       fs.readFile(path.join(dataRoot, 'workspaces', 'planning', 'userdata', 'note.txt'), 'utf8'),
@@ -225,7 +225,7 @@ describe('workspace path safety', () => {
     expect(updated.roots).toEqual([first, second]);
     await expect(loadWorkspaceRoots('research')).resolves.toEqual([first, second]);
 
-    const renamed = await renameWorkspace('research', 'planning');
+    const renamed = await renameWorkspace('research', 'planning', async () => undefined);
     expect(renamed.roots).toEqual([first, second]);
     await expect(updateWorkspaceRoots('planning', ['relative/path'])).rejects.toMatchObject({
       code: 'WORKSPACE_INVALID_ROOTS',
@@ -236,10 +236,10 @@ describe('workspace path safety', () => {
     await ensureWorkspaceDirs(DEFAULT_WORKSPACE);
     await ensureWorkspaceDirs('research');
 
-    await expect(renameWorkspace(DEFAULT_WORKSPACE, 'renamed-default')).rejects.toMatchObject({
+    await expect(renameWorkspace(DEFAULT_WORKSPACE, 'renamed-default', async () => undefined)).rejects.toMatchObject({
       code: 'DEFAULT_WORKSPACE_PROTECTED',
     });
-    await expect(renameWorkspace('research', DEFAULT_WORKSPACE)).rejects.toMatchObject({
+    await expect(renameWorkspace('research', DEFAULT_WORKSPACE, async () => undefined)).rejects.toMatchObject({
       code: 'DEFAULT_WORKSPACE_PROTECTED',
     });
     await expect(deleteWorkspace(DEFAULT_WORKSPACE)).rejects.toMatchObject({
@@ -255,7 +255,7 @@ describe('workspace path safety', () => {
     await expect(createWorkspace('research')).rejects.toMatchObject({
       code: 'WORKSPACE_ALREADY_EXISTS',
     });
-    await expect(renameWorkspace('planning', 'RESEARCH')).rejects.toMatchObject({
+    await expect(renameWorkspace('planning', 'RESEARCH', async () => undefined)).rejects.toMatchObject({
       code: 'WORKSPACE_ALREADY_EXISTS',
     });
   });

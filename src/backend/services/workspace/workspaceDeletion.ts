@@ -1,4 +1,5 @@
 // Deleting a workspace: stop its Persona goals and tool servers, then remove its files.
+import { closeConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { removeWorkspace } from '@/utils/workspace';
 import { stopAndDrainPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { mcpService } from '@/backend/services/mcp';
@@ -19,4 +20,5 @@ async function stopWorkspaceRuntime(): Promise<void> {
   if (unconfirmed.size > 0) {
     throw new Error(`Cannot delete workspace while ${unconfirmed.size} MCP server(s) remain open.`);
   }
+  await closeConversationSearch();
 }

@@ -191,6 +191,8 @@ describe('portable workspace capture', () => {
     await put('db/codex-runtime/state_5.sqlite', Buffer.from('SQLite format 3\0synthetic'));
     await put('db/codex-runtime/state_5.sqlite-wal', 'synthetic wal');
     await put('db/codex-runtime/auth.json', 'stale auth');
+    await put('db/search/chats.sqlite', Buffer.from('SQLite format 3\0everything that was said'));
+    await put('db/search/chats.sqlite-wal', 'and what was said last');
     const nativePrivatePaths = [
       'db/native-tool-journal/calls/original.json',
       'db/native-session-payloads/original/payload.json',
@@ -216,6 +218,7 @@ describe('portable workspace capture', () => {
     expect(captured.manifest.runtime.codexAuth).toBe('none');
     expect(mockBuildPlan).toHaveBeenCalledWith([expect.objectContaining({ name: 'test-server', env: { API_KEY: 'encrypted:synthetic' } })], workspace);
     expect(captured.zip.file('db/codex-runtime/state_5.sqlite')).toBeNull();
+    expect(captured.manifest.files.filter(file => file.path.startsWith('db/search/'))).toEqual([]);
     for (const name of nativePrivatePaths) {
       expect(captured.zip.file(name)).toBeNull();
       expect(captured.manifest.files.some(file => file.path === name)).toBe(false);

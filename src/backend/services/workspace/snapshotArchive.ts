@@ -313,6 +313,8 @@ export async function captureWorkspaceSnapshot(
       // Original receipts, payloads and host bindings are runtime authority.
       'db/native-tool-journal', 'db/native-session-payloads',
       'db/native-session-origins',
+      // A copy of what the chats hold. It is made again where the snapshot goes.
+      'db/search',
     ];
     const skipRuntimePath = (entryPath: string): boolean =>
       excludedRuntimePaths.some(prefix => entryPath === prefix || entryPath.startsWith(`${prefix}/`))

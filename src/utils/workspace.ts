@@ -768,15 +768,23 @@ async function createWorkspaceWithinNamespaceLock(workspace: string): Promise<Wo
   return workspaceInfo(name);
 }
 
-/** Rename a non-default workspace without moving it outside the namespace root. */
+/**
+ * Rename a non-default workspace without moving it outside the namespace root.
+ * `closeFiles` runs inside that workspace first: Windows moves no folder with an open file in it.
+ */
 export async function renameWorkspace(
   workspace: string,
   newName: string,
+  closeFiles: () => Promise<void>,
 ): Promise<WorkspaceInfo> {
-  return withWorkspaceNamespaceMutation(() => renameWorkspaceWithinNamespaceLock(workspace, newName));
+  return withWorkspaceNamespaceMutation(() => renameWorkspaceWithinNamespaceLock(workspace, newName, closeFiles));
 }
 
-async function renameWorkspaceWithinNamespaceLock(workspace: string, newName: string): Promise<WorkspaceInfo> {
+async function renameWorkspaceWithinNamespaceLock(
+  workspace: string,
+  newName: string,
+  closeFiles: () => Promise<void>,
+): Promise<WorkspaceInfo> {
   const current = assertValidWorkspaceName(workspace);
   const next = assertValidWorkspaceName(newName);
   if (current === DEFAULT_WORKSPACE || next === DEFAULT_WORKSPACE) {
@@ -805,6 +813,7 @@ async function renameWorkspaceWithinNamespaceLock(workspace: string, newName: st
     );
   }
 
+  await runWithWorkspace(current, closeFiles);
   try {
     await fs.rename(source, getWorkspaceDir(next));
   } catch (error) {
