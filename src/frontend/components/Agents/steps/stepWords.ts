@@ -9,7 +9,7 @@ const GIVEN_NAMES = new Set(['', 'Process Node', 'Human step', 'Subflow Node', '
 
 const kindOf = (type: string): Kind => KINDS.find(kind => kind === type) ?? 'process';
 
-export const kindName = (type: NodeType | string, t: Translator) => t(`agentPage.kind.${kindOf(type)}`);
+export const kindName = (type: NodeType | string, t: Translator) => t(`agentEdit.kind.${kindOf(type)}`);
 
 export function stepName(step: FlowNode, t: Translator): string {
   const label = step.data.label?.trim() ?? '';

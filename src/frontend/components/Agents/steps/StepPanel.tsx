@@ -57,7 +57,7 @@ function StepSettings({ step }: { step: FlowNode }) {
       {hasName ? <NameField step={step} /> : <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{stepName(step, t)}</Typography>}
       <Form step={step} />
       {Options && (
-        <Fold title={t('agentPage.moreOptions')} open={showsOptions} onToggle={setShowsOptions}>
+        <Fold title={t('agentEdit.moreOptions')} open={showsOptions} onToggle={setShowsOptions}>
           <Box sx={{ pt: 2 }}><Options step={step} /></Box>
         </Fold>
       )}
@@ -67,7 +67,7 @@ function StepSettings({ step }: { step: FlowNode }) {
 
 function BackTo({ name, onClick }: { name: string; onClick: () => void }) {
   const { t } = useI18n();
-  return <QuietButton startIcon={<ArrowBackRounded fontSize="small" />} onClick={onClick} sx={{ alignSelf: 'flex-start', textAlign: 'left' }}>{t('agentPage.backTo', { name })}</QuietButton>;
+  return <QuietButton startIcon={<ArrowBackRounded fontSize="small" />} onClick={onClick} sx={{ alignSelf: 'flex-start', textAlign: 'left' }}>{t('agentEdit.backTo', { name })}</QuietButton>;
 }
 
 function NameField({ step }: { step: FlowNode }) {
@@ -76,7 +76,7 @@ function NameField({ step }: { step: FlowNode }) {
   const [typed, setTyped] = useState<string>();
   return (
     <Field
-      label={t('agentPage.name')}
+      label={t('agentEdit.name')}
       value={typed ?? (hasOwnName(step) ? step.data.label : '')}
       placeholder={kindName(step.data.type, t)}
       onChange={event => {
@@ -96,7 +96,7 @@ function WaySettings({ edgeId }: { edgeId: string }) {
   return (
     <Stack spacing={2.5}>
       {from && <BackTo name={stepName(from, t)} onClick={() => open(from.id)} />}
-      {from && to && <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{t('agentPage.way.title', { from: stepName(from, t), to: stepName(to, t) })}</Typography>}
+      {from && to && <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{t('agentEdit.way.title', { from: stepName(from, t), to: stepName(to, t) })}</Typography>}
       <WayForm edge={edge} />
     </Stack>
   );

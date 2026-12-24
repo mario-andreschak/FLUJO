@@ -14,10 +14,10 @@ export default function FixedPerson({ entry, onChange }: { entry: PersonEntry; o
       <Choice
         label={t('flows.human.onReject')}
         value={entry.onReject ?? 'stop'}
-        options={[{ value: 'stop', label: t('flows.human.choiceStop') }, { value: 'continue', label: t('agentPage.person.goOn') }]}
+        options={[{ value: 'stop', label: t('flows.human.choiceStop') }, { value: 'continue', label: t('agentEdit.person.goOn') }]}
         onChange={onReject => onChange({ onReject })}
       />
-      <SavedName label={t('agentPage.saved.variable')} help={t('agentPage.fixed.person.saved')} value={entry.captureVariable} onChange={captureVariable => onChange({ captureVariable })} />
+      <SavedName label={t('agentEdit.saved.variable')} help={t('agentEdit.fixed.person.saved')} value={entry.captureVariable} onChange={captureVariable => onChange({ captureVariable })} />
     </Stack>
   );
 }

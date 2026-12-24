@@ -48,14 +48,14 @@ export default function AppForm({ step }: { step: FlowNode }) {
   return (
     <Stack spacing={2.5}>
       {(!app || step.data.properties?.nameIsCustom) && (
-        <Field select label={t('agentPage.app.which')} value={app ? server : ''} error={apps && !app ? t(server ? 'agentPage.app.gone' : 'agentPage.app.choose') : undefined} onChange={event => void choose(event.target.value)}>
+        <Field select label={t('agentEdit.app.which')} value={app ? server : ''} error={apps && !app ? t(server ? 'agentEdit.app.gone' : 'agentEdit.app.choose') : undefined} onChange={event => void choose(event.target.value)}>
           {apps?.map(item => <MenuItem key={item.name} value={item.name}>{appLabel(item)}</MenuItem>)}
         </Field>
       )}
       {app && (app.disabled || error) && (
         <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-          <StatusLabel state="needs-you" label={t(app.disabled ? 'agentPage.app.isOff' : 'agentPage.app.noTools')} detail={app.disabled ? undefined : error ?? undefined} />
-          <QuietButton loading={isStarting} onClick={() => void start()}>{t(app.disabled ? 'agentPage.app.switchOn' : 'common.tryAgain')}</QuietButton>
+          <StatusLabel state="needs-you" label={t(app.disabled ? 'agentEdit.app.isOff' : 'agentEdit.app.noTools')} detail={app.disabled ? undefined : error ?? undefined} />
+          <QuietButton loading={isStarting} onClick={() => void start()}>{t(app.disabled ? 'agentEdit.app.switchOn' : 'common.tryAgain')}</QuietButton>
         </Stack>
       )}
       {app && !app.disabled && !error && (isLoading && !tools.length
@@ -76,10 +76,10 @@ export function AppOptions({ step }: { step: FlowNode }) {
   return (
     <Stack spacing={4}>
       <NumberValue
-        label={t('agentPage.app.timeout')}
-        help={t('agentPage.app.timeout.help')}
-        wrong={t('agentPage.wholeNumber')}
-        placeholder={t('agentPage.app.timeout.none')}
+        label={t('agentEdit.app.timeout')}
+        help={t('agentEdit.app.timeout.help')}
+        wrong={t('agentEdit.wholeNumber')}
+        placeholder={t('agentEdit.app.timeout.none')}
         value={timeout}
         onChange={seconds => set({ toolTimeout: seconds })}
       />
@@ -88,8 +88,8 @@ export function AppOptions({ step }: { step: FlowNode }) {
         tools={tools.filter(({ name }) => enabled.includes(name))}
         value={values.toolParameterPresets as MCPToolParameterPresets | undefined}
         workspaceRoots={roots}
-        title={t('agentPage.app.presets')}
-        description={t('agentPage.app.presets.help')}
+        title={t('agentEdit.app.presets')}
+        description={t('agentEdit.app.presets.help')}
         onChange={next => set({ toolParameterPresets: Object.keys(next).length ? next : undefined })}
       />
     </Stack>

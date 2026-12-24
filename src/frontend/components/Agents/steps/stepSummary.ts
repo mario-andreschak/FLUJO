@@ -21,7 +21,7 @@ export function stepSummary(step: FlowNode, { agent, models, apps, agents }: Age
     ];
     return [model ? nameOfModel(model) : hasOwnName(step) ? kindName(type, t) : '', ...names].filter(Boolean).join(' · ');
   }
-  if (type === 'human') return t('agentPage.kind.human.about');
+  if (type === 'human') return t('agentEdit.kind.human.about');
   if (type === 'subflow') return agents?.find(({ id }) => id === properties.subflowId)?.name ?? '';
   return hasOwnName(step) ? kindName(type, t) : '';
 }
@@ -30,13 +30,13 @@ export function stepSummary(step: FlowNode, { agent, models, apps, agents }: Age
 export function stepProblem(step: FlowNode, { agent, models, apps, agents }: AgentEditor, t: Translator): string | undefined {
   const { properties = {}, type } = step.data;
   if (type === 'process') {
-    if (models && !models.some(({ id }) => id === properties.boundModel) && (!properties.boundModel || !models.length)) return t('agentPage.model.needed');
+    if (models && !models.some(({ id }) => id === properties.boundModel) && (!properties.boundModel || !models.length)) return t('agentEdit.model.needed');
     const missing = apps && appsOf(agent, step.id).find(node => !apps.some(({ name }) => name === node.data.properties?.boundServer));
-    if (missing) return t('agentPage.apps.missingOne', { name: stepName(missing, t) });
+    if (missing) return t('agentEdit.apps.missingOne', { name: stepName(missing, t) });
   }
-  if (type === 'human' && humanStepIssues(properties as HumanStepProperties).length) return t('agentPage.person.unfinished');
-  if (type === 'subflow' && agents && !agents.some(({ id }) => id === properties.subflowId)) return t('agentPage.helper.choose');
-  if (type === 'signal' && !properties.topic) return t('agentPage.signal.name.needed');
-  if (type === 'static' && Array.isArray(properties.entries) && (properties.entries as FixedEntry[]).some(isUnfinished)) return t('agentPage.fixed.unfinished');
+  if (type === 'human' && humanStepIssues(properties as HumanStepProperties).length) return t('agentEdit.person.unfinished');
+  if (type === 'subflow' && agents && !agents.some(({ id }) => id === properties.subflowId)) return t('agentEdit.helper.choose');
+  if (type === 'signal' && !properties.topic) return t('agentEdit.signal.name.needed');
+  if (type === 'static' && Array.isArray(properties.entries) && (properties.entries as FixedEntry[]).some(isUnfinished)) return t('agentEdit.fixed.unfinished');
   return undefined;
 }

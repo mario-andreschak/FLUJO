@@ -56,12 +56,12 @@ export default function PersonStepForm({ step }: { step: FlowNode }) {
             value={review?.source ?? 'last-assistant'}
             options={[
               { value: 'last-assistant', label: t('flows.human.reviewLastAnswer') },
-              { value: 'variable', label: t('agentPage.person.savedAnswer') },
+              { value: 'variable', label: t('agentEdit.person.savedAnswer') },
             ]}
             onChange={source => setReview({ source })}
           />
           {review?.source === 'variable' && (
-            <SavedName label={t('agentPage.saved.name')} value={review.variable} onChange={variable => setReview({ variable: variable ?? '' })} />
+            <SavedName label={t('agentEdit.saved.name')} value={review.variable} onChange={variable => setReview({ variable: variable ?? '' })} />
           )}
         </>
       )}
@@ -77,11 +77,11 @@ export function PersonStepOptions({ step }: { step: FlowNode }) {
   const name = person.outputVariable ?? DEFAULT_HUMAN_OUTPUT_VARIABLE;
   const choices = [
     { value: 'stop', label: t('flows.human.choiceStop') },
-    { value: 'continue', label: t('agentPage.person.goOn') },
+    { value: 'continue', label: t('agentEdit.person.goOn') },
   ] as const;
   return (
     <Stack spacing={4}>
-      <Group title={t('agentPage.person.time')}>
+      <Group title={t('agentEdit.person.time')}>
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
           <NumberValue
             label={t('flows.human.waitFor')}
@@ -99,7 +99,7 @@ export function PersonStepOptions({ step }: { step: FlowNode }) {
           </Field>
         </Stack>
       </Group>
-      <Group title={t('agentPage.person.otherwise')}>
+      <Group title={t('agentEdit.person.otherwise')}>
         <Choice<HumanNoChoice> label={t('flows.human.onReject')} value={person.onReject ?? 'stop'} options={choices} onChange={next => set({ onReject: next === 'stop' ? undefined : next })} />
         {person.onReject !== 'continue' && (
           <Field label={t('flows.human.rejectedText')} value={person.rejectedText ?? ''} placeholder={t('flows.human.rejectedTextDefault')} onChange={event => set({ rejectedText: event.target.value || undefined })} />
@@ -109,9 +109,9 @@ export function PersonStepOptions({ step }: { step: FlowNode }) {
           <Field label={t('flows.human.timedOutText')} value={person.timedOutText ?? ''} placeholder={t('flows.human.timedOutTextDefault')} onChange={event => set({ timedOutText: event.target.value || undefined })} />
         )}
       </Group>
-      <Group title={t('agentPage.saved.title')}>
+      <Group title={t('agentEdit.saved.title')}>
         <SavedName
-          label={t('agentPage.saved.name')}
+          label={t('agentEdit.saved.name')}
           help={t('flows.human.outputVariableHelp', { name })}
           placeholder={DEFAULT_HUMAN_OUTPUT_VARIABLE}
           value={person.outputVariable}

@@ -32,7 +32,7 @@ export default function AiStepOptions({ step }: { step: FlowNode }) {
       <Tools step={step} />
       <InstructionParts step={step} />
       <SavedAnswer step={step} />
-      <AbilityOptions step={step} title={t('agentPage.abilities')} />
+      <AbilityOptions step={step} title={t('agentEdit.abilities')} />
     </Stack>
   );
 }
@@ -42,14 +42,14 @@ function InputAndOutput({ step }: { step: FlowNode }) {
   const { values, set } = useStep(step);
   const input = values.inputMode === 'latest-message' || values.inputMode === 'isolated' ? values.inputMode : 'full-history';
   return (
-    <Group title={t('agentPage.io')}>
+    <Group title={t('agentEdit.io')}>
       <Choice
-        label={t('agentPage.input')}
+        label={t('agentEdit.input')}
         value={input}
         options={[
-          { value: 'full-history', label: t('agentPage.input.all') },
-          { value: 'latest-message', label: t('agentPage.input.latest') },
-          { value: 'isolated', label: t('agentPage.input.own') },
+          { value: 'full-history', label: t('agentEdit.input.all') },
+          { value: 'latest-message', label: t('agentEdit.input.latest') },
+          { value: 'isolated', label: t('agentEdit.input.own') },
         ]}
         onChange={next => set({ inputMode: next === 'full-history' ? undefined : next })}
       />
@@ -57,25 +57,25 @@ function InputAndOutput({ step }: { step: FlowNode }) {
         <>
           <InstructionsField
             step={step}
-            label={t('agentPage.input.ownText')}
+            label={t('agentEdit.input.ownText')}
             minRows={3}
             value={typeof values.isolatedPrompt === 'string' ? values.isolatedPrompt : ''}
             onChange={isolatedPrompt => set({ isolatedPrompt })}
           />
           <Toggle
-            label={t('agentPage.input.callerMay')}
-            help={t('agentPage.input.callerMay.help')}
+            label={t('agentEdit.input.callerMay')}
+            help={t('agentEdit.input.callerMay.help')}
             checked={values.allowCallerPrompt !== false}
             onChange={isOn => set({ allowCallerPrompt: isOn ? undefined : false })}
           />
         </>
       )}
       <Choice
-        label={t('agentPage.output')}
+        label={t('agentEdit.output')}
         value={values.outputMode === 'latest-message' ? 'latest-message' : 'full-conversation'}
         options={[
-          { value: 'full-conversation', label: t('agentPage.output.all') },
-          { value: 'latest-message', label: t('agentPage.output.answer') },
+          { value: 'full-conversation', label: t('agentEdit.output.all') },
+          { value: 'latest-message', label: t('agentEdit.output.answer') },
         ]}
         onChange={next => set({ outputMode: next === 'full-conversation' ? undefined : next })}
       />
@@ -91,37 +91,37 @@ function Thinking({ step }: { step: FlowNode }) {
   const levels: string[] = (model && getConversationModelCapabilities(model, models).effortLevels) ?? [];
   const chosen = typeof values.reasoningEffort === 'string' ? values.reasoningEffort : '';
   return (
-    <Group title={t('agentPage.thinking')}>
+    <Group title={t('agentEdit.thinking')}>
       {(levels.length > 0 || chosen) && (
         <Choice
-          label={t('agentPage.effort')}
+          label={t('agentEdit.effort')}
           value={chosen}
           options={['', ...new Set([...levels, ...(chosen ? [chosen] : [])])].map(level => ({
-            value: level, label: level ? MODEL_LEVEL_LABELS[level] ? t(MODEL_LEVEL_LABELS[level]) : level : t('agentPage.asModel'),
+            value: level, label: level ? MODEL_LEVEL_LABELS[level] ? t(MODEL_LEVEL_LABELS[level]) : level : t('agentEdit.asModel'),
           }))}
           onChange={level => set({ reasoningEffort: level || undefined })}
         />
       )}
       <Choice
-        label={t('agentPage.workflows')}
-        help={t('agentPage.workflows.help')}
+        label={t('agentEdit.workflows')}
+        help={t('agentEdit.workflows.help')}
         value={normalizeUltracodeSetting(values.ultracode)}
-        options={ULTRACODE_SETTINGS.map(value => ({ value, label: t(`agentPage.workflows.${value}`) }))}
+        options={ULTRACODE_SETTINGS.map(value => ({ value, label: t(`agentEdit.workflows.${value}`) }))}
         onChange={next => set({ ultracode: next === 'off' ? undefined : next })}
       />
       <NumberValue
-        label={t('agentPage.maxTurns')}
-        help={t('agentPage.maxTurns.help')}
-        wrong={t('agentPage.wholeNumber')}
-        placeholder={t('agentPage.asModel')}
+        label={t('agentEdit.maxTurns')}
+        help={t('agentEdit.maxTurns.help')}
+        wrong={t('agentEdit.wholeNumber')}
+        placeholder={t('agentEdit.asModel')}
         value={number(values.maxTurns)}
         onChange={maxTurns => set({ maxTurns })}
       />
       <NumberValue
-        label={t('agentPage.maxTokens')}
-        help={t('agentPage.maxTokens.help')}
-        wrong={t('agentPage.wholeNumber')}
-        placeholder={t('agentPage.asModel')}
+        label={t('agentEdit.maxTokens')}
+        help={t('agentEdit.maxTokens.help')}
+        wrong={t('agentEdit.wholeNumber')}
+        placeholder={t('agentEdit.asModel')}
         value={number(values.maxTokens)}
         onChange={maxTokens => set({ maxTokens })}
       />
@@ -135,45 +135,45 @@ function Tools({ step }: { step: FlowNode }) {
   const limit = normalizeStepToolResultLimit(values.toolResultLimit);
   const sizes = { min: formatNumber(TOOL_RESULT_CUSTOM_MIN_KB), max: formatNumber(TOOL_RESULT_CUSTOM_MAX_KB) };
   return (
-    <Group title={t('agentPage.tools')}>
+    <Group title={t('agentEdit.tools')}>
       <Toggle
-        label={t('agentPage.askFirst')}
+        label={t('agentEdit.askFirst')}
         checked={values.requireApprovalForWrites === true}
         onChange={isOn => set({ requireApprovalForWrites: isOn || undefined })}
       />
       <Toggle
-        label={t('agentPage.checklist')}
+        label={t('agentEdit.checklist')}
         checked={values.enableTodoTool === true}
         onChange={isOn => set({ enableTodoTool: isOn || undefined })}
       />
       <Choice
-        label={t('agentPage.toolLoading')}
-        help={t('agentPage.toolLoading.help')}
+        label={t('agentEdit.toolLoading')}
+        help={t('agentEdit.toolLoading.help')}
         value={normalizeToolLoadingMode(values.toolLoading)}
-        options={(['auto', 'on-demand', 'up-front'] as const).map(value => ({ value, label: t(`agentPage.toolLoading.${value}`) }))}
+        options={(['auto', 'on-demand', 'up-front'] as const).map(value => ({ value, label: t(`agentEdit.toolLoading.${value}`) }))}
         onChange={next => set({ toolLoading: next === 'auto' ? undefined : next })}
       />
       <Choice
-        label={t('agentPage.scripts')}
-        help={t('agentPage.scripts.help')}
+        label={t('agentEdit.scripts')}
+        help={t('agentEdit.scripts.help')}
         value={normalizeCodeModeSetting(values.codeMode)}
-        options={(['auto', 'on', 'off'] as const).map(value => ({ value, label: t(`agentPage.scripts.${value}`) }))}
+        options={(['auto', 'on', 'off'] as const).map(value => ({ value, label: t(`agentEdit.scripts.${value}`) }))}
         onChange={next => set({ codeMode: next === 'auto' ? undefined : next })}
       />
       <Choice
-        label={t('agentPage.resultSize')}
-        help={t(limit?.mode === 'off' ? 'agentPage.resultSize.offHelp' : 'agentPage.resultSize.help')}
+        label={t('agentEdit.resultSize')}
+        help={t(limit?.mode === 'off' ? 'agentEdit.resultSize.offHelp' : 'agentEdit.resultSize.help')}
         value={limit?.mode ?? 'workspace'}
-        options={(['workspace', 'auto', 'custom', 'off'] as const).map(value => ({ value, label: t(`agentPage.resultSize.${value}`) }))}
+        options={(['workspace', 'auto', 'custom', 'off'] as const).map(value => ({ value, label: t(`agentEdit.resultSize.${value}`) }))}
         onChange={next => set({
           toolResultLimit: next === 'workspace' ? undefined : next === 'custom' ? { mode: 'custom', maxBytes: FIRST_OWN_SIZE_KB * KB } : { mode: next },
         })}
       />
       {limit?.mode === 'custom' && (
         <NumberValue
-          label={t('agentPage.resultSize.own')}
-          help={t('agentPage.resultSize.ownHelp', sizes)}
-          wrong={t('agentPage.numberFromTo', sizes)}
+          label={t('agentEdit.resultSize.own')}
+          help={t('agentEdit.resultSize.ownHelp', sizes)}
+          wrong={t('agentEdit.numberFromTo', sizes)}
           isRequired
           min={TOOL_RESULT_CUSTOM_MIN_KB}
           max={TOOL_RESULT_CUSTOM_MAX_KB}

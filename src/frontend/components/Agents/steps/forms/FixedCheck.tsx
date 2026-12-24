@@ -22,13 +22,13 @@ export default function FixedCheck({ entry, onChange }: { entry: CheckEntry; onC
   const ask = (patch: Partial<DecisionQuestion>) => onChange({ question: { ...question, ...patch } });
   return (
     <Stack spacing={2}>
-      <Field label={t('flows.static.decisionInstructions')} multiline value={question.instructions} error={question.instructions.trim() ? undefined : t('agentPage.fixed.check.needed')} onChange={event => ask({ instructions: event.target.value })} />
+      <Field label={t('flows.static.decisionInstructions')} multiline value={question.instructions} error={question.instructions.trim() ? undefined : t('agentEdit.fixed.check.needed')} onChange={event => ask({ instructions: event.target.value })} />
       <Field
         select
-        label={t('agentPage.model')}
+        label={t('agentEdit.model')}
         value={models?.some(({ id }) => id === entry.boundModel) ? entry.boundModel : NOTHING}
-        error={models && !models.some(({ id }) => id === entry.boundModel) ? t('agentPage.model.needed') : undefined}
-        help={t('agentPage.fixed.check.model')}
+        error={models && !models.some(({ id }) => id === entry.boundModel) ? t('agentEdit.model.needed') : undefined}
+        help={t('agentEdit.fixed.check.model')}
         onChange={event => onChange({ boundModel: event.target.value })}
       >
         {models?.map(model => <MenuItem key={model.id} value={model.id}>{nameOfModel(model)}</MenuItem>)}
@@ -56,15 +56,15 @@ export default function FixedCheck({ entry, onChange }: { entry: CheckEntry; onC
       <Choice<EdgeConditionTarget>
         label={t('flows.static.decisionTarget')}
         value={entry.target ?? 'last-user'}
-        options={(['last-user', 'last-assistant', 'last-message', 'variable'] as const).map(value => ({ value, label: t(`agentPage.way.look.${value}`) }))}
+        options={(['last-user', 'last-assistant', 'last-message', 'variable'] as const).map(value => ({ value, label: t(`agentEdit.way.look.${value}`) }))}
         onChange={target => onChange({ target })}
       />
-      {entry.target === 'variable' && <SavedName label={t('agentPage.saved.name')} value={entry.variable} onChange={variable => onChange({ variable })} />}
-      <SavedName label={t('agentPage.saved.variable')} help={t('agentPage.fixed.check.saved')} value={entry.captureVariable} onChange={captureVariable => onChange({ captureVariable: captureVariable ?? 'check' })} />
+      {entry.target === 'variable' && <SavedName label={t('agentEdit.saved.name')} value={entry.variable} onChange={variable => onChange({ variable })} />}
+      <SavedName label={t('agentEdit.saved.variable')} help={t('agentEdit.fixed.check.saved')} value={entry.captureVariable} onChange={captureVariable => onChange({ captureVariable: captureVariable ?? 'check' })} />
       <Choice
-        label={t('agentPage.fixed.check.onFailure')}
+        label={t('agentEdit.fixed.check.onFailure')}
         value={entry.onFailure ?? 'fail'}
-        options={[{ value: 'fail', label: t('agentPage.fixed.onError.stop') }, { value: 'continue', label: t('agentPage.fixed.onError.goOn') }]}
+        options={[{ value: 'fail', label: t('agentEdit.fixed.onError.stop') }, { value: 'continue', label: t('agentEdit.fixed.onError.goOn') }]}
         onChange={onFailure => onChange({ onFailure, ...(onFailure === 'fail' ? { failureValue: undefined } : {}) })}
       />
       {entry.onFailure === 'continue' && (

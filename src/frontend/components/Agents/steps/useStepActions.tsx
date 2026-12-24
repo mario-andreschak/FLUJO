@@ -27,12 +27,12 @@ export function useStepActions(): (step: FlowNode) => MoreMenuItem[] {
   return step => [
     ...(neighbourOf(agent, step.id, -1) ? [{ key: 'up', label: t('flows.human.moveUp'), onSelect: () => change(current => moveStep(current, step.id, -1)) }] : []),
     ...(neighbourOf(agent, step.id, 1) ? [{ key: 'down', label: t('flows.human.moveDown'), onSelect: () => change(current => moveStep(current, step.id, 1)) }] : []),
-    { key: 'copy', label: t('agentPage.duplicate'), onSelect: () => {
+    { key: 'copy', label: t('agentEdit.duplicate'), onSelect: () => {
       const { agent: next, copy } = copyStep(agent, step.id);
       change(() => next);
       open(copy?.id);
     } },
-    ...(canBeAgent(step) ? [{ key: 'agent', label: t('agentPage.makeAgent'), onSelect: () => void makeAgent(step) }] : []),
-    { key: 'remove', label: t('agentPage.remove'), onSelect: () => change(current => removeSteps(current, [step.id])) },
+    ...(canBeAgent(step) ? [{ key: 'agent', label: t('agentEdit.makeAgent'), onSelect: () => void makeAgent(step) }] : []),
+    { key: 'remove', label: t('agentEdit.remove'), onSelect: () => change(current => removeSteps(current, [step.id])) },
   ];
 }

@@ -29,16 +29,16 @@ export default function InstructionParts({ step }: { step: FlowNode }) {
     }
   };
   return (
-    <Group title={t('agentPage.parts')}>
-      <Toggle label={t('agentPage.parts.model')} checked={values.excludeModelPrompt !== true} onChange={isOn => set({ excludeModelPrompt: isOn ? undefined : true })} />
-      <Toggle label={t('agentPage.parts.start')} checked={values.excludeStartNodePrompt !== true} onChange={isOn => set({ excludeStartNodePrompt: isOn ? undefined : true })} />
-      <Toggle label={t('agentPage.parts.flujo')} help={t('agentPage.parts.flujo.help')} checked={values.excludeSystemPrompt !== true} onChange={isOn => set({ excludeSystemPrompt: isOn ? undefined : true })} />
+    <Group title={t('agentEdit.parts')}>
+      <Toggle label={t('agentEdit.parts.model')} checked={values.excludeModelPrompt !== true} onChange={isOn => set({ excludeModelPrompt: isOn ? undefined : true })} />
+      <Toggle label={t('agentEdit.parts.start')} checked={values.excludeStartNodePrompt !== true} onChange={isOn => set({ excludeStartNodePrompt: isOn ? undefined : true })} />
+      <Toggle label={t('agentEdit.parts.flujo')} help={t('agentEdit.parts.flujo.help')} checked={values.excludeSystemPrompt !== true} onChange={isOn => set({ excludeSystemPrompt: isOn ? undefined : true })} />
       {values.excludeSystemPrompt !== true && (
         <FormGroup sx={{ pl: 1.5 }}>
           {FLUJO_SYSTEM_PROMPT_SECTION_IDS.map(id => (
             <FormControlLabel
               key={id}
-              label={t(`agentPage.parts.flujo.${id}`)}
+              label={t(`agentEdit.parts.flujo.${id}`)}
               control={(
                 <Checkbox size="small" checked={!leftOut.includes(id)} onChange={(_event, isOn) => {
                   const next = FLUJO_SYSTEM_PROMPT_SECTION_IDS.filter(item => item === id ? !isOn : leftOut.includes(item));
@@ -50,14 +50,14 @@ export default function InstructionParts({ step }: { step: FlowNode }) {
         </FormGroup>
       )}
       <Toggle
-        label={t('agentPage.parts.fresh')}
-        help={t('agentPage.parts.fresh.help')}
+        label={t('agentEdit.parts.fresh')}
+        help={t('agentEdit.parts.fresh.help')}
         checked={values.systemPromptPolicy === 'per-turn'}
         onChange={isOn => set({ systemPromptPolicy: isOn ? 'per-turn' : undefined })}
       />
-      <Fold title={t('agentPage.preview')} open={preview !== undefined} onToggle={() => preview ? setPreview(undefined) : void show()}>
+      <Fold title={t('agentEdit.preview')} open={preview !== undefined} onToggle={() => preview ? setPreview(undefined) : void show()}>
         {preview === 'loading' && <Typography color="textSecondary">{t('common.loading')}</Typography>}
-        {preview === 'failed' && <><Typography color="error" sx={{ mb: 1 }}>{t('agentPage.preview.failed')}</Typography><QuietButton onClick={() => void show()}>{t('common.tryAgain')}</QuietButton></>}
+        {preview === 'failed' && <><Typography color="error" sx={{ mb: 1 }}>{t('agentEdit.preview.failed')}</Typography><QuietButton onClick={() => void show()}>{t('common.tryAgain')}</QuietButton></>}
         {typeof preview === 'object' && <Typography component="pre" variant="body2" sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit' }}>{preview.text}</Typography>}
       </Fold>
     </Group>

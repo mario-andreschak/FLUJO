@@ -7,6 +7,7 @@ export const harnessMessageRows = {
   'harness.show': ['Show', 'Mostrar', 'Anzeigen', 'Afficher', 'Mostra', 'Mostrar', '显示'],
   'harness.showOlder': ['Show older ones', 'Mostrar anteriores', 'Ältere anzeigen', 'Afficher les plus anciens', 'Mostra i meno recenti', 'Mostrar mais antigos', '显示更早的'],
   'harness.target': ['Agent and step', 'Agente y paso', 'Agent und Schritt', 'Agent et étape', 'Agente e passaggio', 'Agente e etapa', '智能体和步骤'],
+  'harness.stepNotReady': ['Write instructions for this step first. Then FLUJO can test and improve them.', 'Escribe primero instrucciones para este paso. Después FLUJO puede probarlas y mejorarlas.', 'Schreib zuerst Anweisungen für diesen Schritt. Dann kann FLUJO sie testen und verbessern.', 'Écrivez d’abord des consignes pour cette étape. Ensuite, FLUJO pourra les tester et les améliorer.', 'Scrivi prima le istruzioni per questo passaggio. Poi FLUJO può provarle e migliorarle.', 'Escreva primeiro instruções para esta etapa. Depois o FLUJO pode testá-las e melhorá-las.', '请先为此步骤编写指令，之后 FLUJO 就能测试并改进它们。'],
   'harness.scratch': ['No agent, only instructions', 'Sin agente, solo instrucciones', 'Kein Agent, nur Anweisungen', 'Pas d’agent, seulement des consignes', 'Nessun agente, solo istruzioni', 'Sem agente, só instruções', '不选智能体，仅使用指令'],
   'harness.history': ['All tests', 'Todas las pruebas', 'Alle Tests', 'Tous les tests', 'Tutti i test', 'Todos os testes', '所有测试'],
 

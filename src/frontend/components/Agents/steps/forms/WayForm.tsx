@@ -37,9 +37,9 @@ export default function WayForm({ edge }: { edge: Edge }) {
   return (
     <Stack spacing={2.5}>
       <Choice<EdgeConditionKind | 'otherwise'>
-        label={t('agentPage.way.when')}
+        label={t('agentEdit.way.when')}
         value={rule?.kind ?? 'otherwise'}
-        options={(['otherwise', ...EDGE_CONDITION_KINDS] as const).map(value => ({ value, label: t(`agentPage.way.${value}`) }))}
+        options={(['otherwise', ...EDGE_CONDITION_KINDS] as const).map(value => ({ value, label: t(`agentEdit.way.${value}`) }))}
         onChange={kind => {
           if (kind === 'otherwise') store(undefined);
           else if (rule) set({ kind, value: VALUELESS_CONDITION_KINDS.includes(kind) ? undefined : rule.value });
@@ -51,34 +51,34 @@ export default function WayForm({ edge }: { edge: Edge }) {
           {needsValue && (
             <CheckedField<string>
               key={rule.kind}
-              label={t('agentPage.way.value')}
-              help={rule.value ? undefined : t('agentPage.way.value.needed')}
-              wrong={t('agentPage.way.pattern.wrong')}
+              label={t('agentEdit.way.value')}
+              help={rule.value ? undefined : t('agentEdit.way.value.needed')}
+              wrong={t('agentEdit.way.pattern.wrong')}
               shown={rule.value ?? ''}
               read={value => rule.kind !== 'regex' || isRegexCompilable(value) ? value : null}
               onChange={value => set({ value })}
             />
           )}
           <Choice<EdgeConditionTarget>
-            label={t('agentPage.way.look')}
+            label={t('agentEdit.way.look')}
             value={target}
-            options={EDGE_CONDITION_TARGETS.map(value => ({ value, label: t(`agentPage.way.look.${value}`) }))}
+            options={EDGE_CONDITION_TARGETS.map(value => ({ value, label: t(`agentEdit.way.look.${value}`) }))}
             onChange={next => set({ target: next === usual ? undefined : next, ...(next === 'variable' ? {} : { variable: undefined, from: undefined }) })}
           />
           {target === 'variable' && (
             <>
-              <Field label={t('agentPage.saved.name')} help={t('agentPage.way.name.help')} value={rule.variable ?? ''} onChange={event => set({ variable: event.target.value.trim() })} />
+              <Field label={t('agentEdit.saved.name')} help={t('agentEdit.way.name.help')} value={rule.variable ?? ''} onChange={event => set({ variable: event.target.value.trim() })} />
               <Choice<VariableSource | ''>
-                label={t('agentPage.way.source')}
+                label={t('agentEdit.way.source')}
                 value={typeof rule.from === 'string' ? rule.from : ''}
-                options={[{ value: '', label: t('agentPage.way.source.any') }, ...VARIABLE_SOURCES.map(value => ({ value, label: t(`agentPage.way.source.${value}`) }))]}
+                options={[{ value: '', label: t('agentEdit.way.source.any') }, ...VARIABLE_SOURCES.map(value => ({ value, label: t(`agentEdit.way.source.${value}`) }))]}
                 onChange={from => set({ from: from || undefined })}
               />
             </>
           )}
           <FormGroup>
-            {needsValue && <FormControlLabel label={t('agentPage.way.ignoreCase')} control={<Checkbox checked={rule.ignoreCase === true} onChange={(_event, isOn) => set({ ignoreCase: isOn || undefined })} />} />}
-            <FormControlLabel label={t('agentPage.way.negate')} control={<Checkbox checked={rule.negate === true} onChange={(_event, isOn) => set({ negate: isOn || undefined })} />} />
+            {needsValue && <FormControlLabel label={t('agentEdit.way.ignoreCase')} control={<Checkbox checked={rule.ignoreCase === true} onChange={(_event, isOn) => set({ ignoreCase: isOn || undefined })} />} />}
+            <FormControlLabel label={t('agentEdit.way.negate')} control={<Checkbox checked={rule.negate === true} onChange={(_event, isOn) => set({ negate: isOn || undefined })} />} />
           </FormGroup>
         </>
       )}

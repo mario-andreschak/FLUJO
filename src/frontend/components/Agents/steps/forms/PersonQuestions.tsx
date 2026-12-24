@@ -53,7 +53,7 @@ export default function PersonQuestions({ questions, onChange }: { questions: re
                       <CheckedField<string[]>
                         label={t('flows.human.fieldOptions')}
                         help={t('flows.human.fieldOptionsHelp')}
-                        wrong={t('agentPage.person.choicesNeeded')}
+                        wrong={t('agentEdit.person.choicesNeeded')}
                         multiline
                         minRows={2}
                         shown={(question.options ?? []).join('\n')}
@@ -65,7 +65,7 @@ export default function PersonQuestions({ questions, onChange }: { questions: re
                       <CheckedField<{ number: number | undefined }>
                         key={end}
                         label={t(end === 'min' ? 'flows.human.fieldMin' : 'flows.human.fieldMax')}
-                        wrong={t('agentPage.person.numberNeeded')}
+                        wrong={t('agentEdit.person.numberNeeded')}
                         shown={question[end] === undefined ? '' : String(question[end])}
                         read={text => {
                           const number = text.trim() ? Number(text) : undefined;
@@ -77,7 +77,7 @@ export default function PersonQuestions({ questions, onChange }: { questions: re
                     <CheckedField<string>
                       label={t('flows.human.fieldName')}
                       help={t('flows.human.fieldNameHelp')}
-                      wrong={t('agentPage.saved.wrongName')}
+                      wrong={t('agentEdit.saved.wrongName')}
                       shown={name}
                       read={text => isFine({ name: text.trim(), type: 'text' }) && !questions.some((other, at) => at !== index && other.name === text.trim()) ? text.trim() : null}
                       onChange={next => replace(index, { name: next })}
@@ -85,9 +85,9 @@ export default function PersonQuestions({ questions, onChange }: { questions: re
                     <Toggle label={t('flows.human.fieldRequired')} checked={question.required === true} onChange={isOn => replace(index, { required: isOn || undefined })} />
                   </Stack>
                 </Fold>
-                {(isTwice || !isFine(question)) && open !== index && <FormHelperText error>{t('agentPage.person.questionUnfinished')}</FormHelperText>}
+                {(isTwice || !isFine(question)) && open !== index && <FormHelperText error>{t('agentEdit.person.questionUnfinished')}</FormHelperText>}
               </Box>
-              <MoreMenu label={t('agentPage.moreFor', { name: title })} items={[
+              <MoreMenu label={t('agentEdit.moreFor', { name: title })} items={[
                 ...(index > 0 ? [{ key: 'up', label: t('flows.human.moveUp'), onSelect: () => onChange(moved(questions, index, index - 1)) }] : []),
                 ...(index < questions.length - 1 ? [{ key: 'down', label: t('flows.human.moveDown'), onSelect: () => onChange(moved(questions, index, index + 1)) }] : []),
                 { key: 'remove', label: t('flows.human.removeField'), onSelect: () => { setOpen(undefined); onChange(questions.filter((_, at) => at !== index)); } },

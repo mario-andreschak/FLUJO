@@ -38,23 +38,23 @@ export default function FileForm({ step }: { step: FlowNode }) {
   return (
     <Stack spacing={2.5}>
       <Choice
-        label={t('agentPage.file.from')}
+        label={t('agentEdit.file.from')}
         value={isFromApp ? 'mcp' : 'run'}
-        options={[{ value: 'run', label: t('agentPage.file.from.step') }, { value: 'mcp', label: t('agentPage.file.from.app') }]}
+        options={[{ value: 'run', label: t('agentEdit.file.from.step') }, { value: 'mcp', label: t('agentEdit.file.from.app') }]}
         onChange={scope => set({ scope })}
       />
-      {!isFromApp && <SavedName label={t('agentPage.saved.name')} help={t('agentPage.file.name.help')} value={text(values.runName)} onChange={runName => set({ runName })} />}
+      {!isFromApp && <SavedName label={t('agentEdit.saved.name')} help={t('agentEdit.file.name.help')} value={text(values.runName)} onChange={runName => set({ runName })} />}
       {isFromApp && (
-        <Field select label={t('agentPage.fixed.app')} value={apps?.some(({ name }) => name === server) ? server : ''} error={server ? undefined : t('agentPage.fixed.app.needed')} onChange={event => set({ boundServer: event.target.value, uri: undefined })}>
+        <Field select label={t('agentEdit.fixed.app')} value={apps?.some(({ name }) => name === server) ? server : ''} error={server ? undefined : t('agentEdit.fixed.app.needed')} onChange={event => set({ boundServer: event.target.value, uri: undefined })}>
           {apps?.map(app => <MenuItem key={app.name} value={app.name}>{appLabel(app)}</MenuItem>)}
         </Field>
       )}
       {files.length > 0 && (
-        <Field select label={t('agentPage.file.which')} value={files.some(file => file.uri === uri) ? uri : ''} onChange={event => set({ uri: event.target.value })}>
+        <Field select label={t('agentEdit.file.which')} value={files.some(file => file.uri === uri) ? uri : ''} onChange={event => set({ uri: event.target.value })}>
           {files.map(file => <MenuItem key={file.uri} value={file.uri} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{file.name}</MenuItem>)}
         </Field>
       )}
-      {server && <Field label={t('agentPage.file.address')} help={t('agentPage.file.address.help')} value={uri} onChange={event => set({ uri: event.target.value || undefined })} />}
+      {server && <Field label={t('agentEdit.file.address')} help={t('agentEdit.file.address.help')} value={uri} onChange={event => set({ uri: event.target.value || undefined })} />}
     </Stack>
   );
 }

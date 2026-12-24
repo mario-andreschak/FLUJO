@@ -13,12 +13,12 @@ const text = (value: unknown) => typeof value === 'string' ? value : '';
 export function StartForm({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { values, set } = useStep(step);
-  return <InstructionsField label={t('agentPage.whole')} help={t('agentPage.whole.help')} value={text(values.promptTemplate)} onChange={promptTemplate => set({ promptTemplate })} />;
+  return <InstructionsField label={t('agentEdit.whole')} help={t('agentEdit.whole.help')} value={text(values.promptTemplate)} onChange={promptTemplate => set({ promptTemplate })} />;
 }
 
 export function FinishForm() {
   const { t } = useI18n();
-  return <Typography color="textSecondary">{t('agentPage.finish.help')}</Typography>;
+  return <Typography color="textSecondary">{t('agentEdit.finish.help')}</Typography>;
 }
 
 /** Tells automations that something happened, and goes on. */
@@ -29,16 +29,16 @@ export function SignalForm({ step }: { step: FlowNode }) {
   return (
     <Stack spacing={2.5}>
       <Field
-        label={t('agentPage.signal.name')}
-        help={t('agentPage.signal.name.help')}
-        placeholder={t('agentPage.signal.name.example')}
-        error={name.trim() ? undefined : t('agentPage.signal.name.needed')}
+        label={t('agentEdit.signal.name')}
+        help={t('agentEdit.signal.name.help')}
+        placeholder={t('agentEdit.signal.name.example')}
+        error={name.trim() ? undefined : t('agentEdit.signal.name.needed')}
         value={name}
         onChange={event => changeData(data => ({ ...data, label: event.target.value.trim() || 'Signal Node', properties: { ...data.properties, topic: event.target.value } }), 'topic')}
       />
       <Field
-        label={t('agentPage.signal.text')}
-        help={t('agentPage.signal.text.help')}
+        label={t('agentEdit.signal.text')}
+        help={t('agentEdit.signal.text.help')}
         multiline
         minRows={2}
         value={text(values.payloadTemplate)}

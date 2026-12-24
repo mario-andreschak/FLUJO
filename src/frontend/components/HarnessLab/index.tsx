@@ -20,13 +20,17 @@ const REFRESH_MS = 2_000;
 const LIST_REFRESH_MS = 10_000;
 const card = { p: { xs: 2, md: 3 } };
 
-function optionFromAddress(targets: TargetOption[]): TargetOption | undefined {
+/** One AI step of one agent, for the page of that agent. */
+export interface ImprovedStep { flowId: string; nodeId: string }
+
+function startOption(targets: TargetOption[], { flowId, nodeId }: Partial<ImprovedStep>): TargetOption | undefined {
+  if (nodeId) return targets.find(({ target }) => target.kind === 'flow' && target.flowId === flowId && target.nodeId === nodeId);
   const query = new URLSearchParams(window.location.search);
   return targets.find(({ target }) => target.kind === 'flow' ? target.flowId === query.get('flowId')
     : target.personaId === query.get('personaId') && (!query.get('behaviorId') || target.behaviorId === query.get('behaviorId')));
 }
 
-export default function ImproveAgents() {
+export default function ImproveAgents({ flowId, nodeId }: Partial<ImprovedStep>) {
   const { t, formatDate } = useI18n();
   const [workspace] = useState(getSelectedWorkspace);
   const [models, setModels] = useState<ModelOption[]>([]);
@@ -42,6 +46,8 @@ export default function ImproveAgents() {
   const [problem, setProblem] = useState<Problem>();
   const [deleting, setDeleting] = useState<{ id: string; name: string }>();
   const older = useRef(false);
+  /** On the page of an agent only the tests of its step are shown. */
+  const onlyOf = useRef<string | undefined>(undefined);
   const option = targets.find(item => item.id === selected);
 
   const loadProfiles = useCallback((signal?: AbortSignal) =>
@@ -50,7 +56,7 @@ export default function ImproveAgents() {
       return data;
     }), [workspace]);
   const loadRuns = useCallback((signal?: AbortSignal) =>
-    harnessRequest<HarnessRunPage & { models: ModelOption[] }>(workspace, '', { signal }).then(data => {
+    harnessRequest<HarnessRunPage & { models: ModelOption[] }>(workspace, onlyOf.current ? `?${new URLSearchParams({ profileId: onlyOf.current })}` : '', { signal }).then(data => {
       setModels(data.models);
       // The newest page comes first again; pages that were asked for stay below it.
       setRuns(shown => [...data.runs, ...shown.filter(row => data.runs.length > 0 && row.createdAt < data.runs.at(-1)!.createdAt)]);
@@ -60,14 +66,16 @@ export default function ImproveAgents() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void Promise.all([loadRuns(controller.signal), loadProfiles(controller.signal)]).then(([list, data]) => {
-      const start = optionFromAddress(data.targets);
+    void loadProfiles(controller.signal).then(async data => {
+      const start = startOption(data.targets, { flowId, nodeId });
+      if (nodeId) onlyOf.current = start?.id;
+      const list = await loadRuns(controller.signal);
       setSelected(start?.id ?? '');
       setDraft(newDraft(start, list.models));
     }).catch(cause => { if (!controller.signal.aborted) setProblem(problemOf(cause)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [loadRuns, loadProfiles]);
+  }, [loadRuns, loadProfiles, flowId, nodeId]);
 
   const working = run?.status === 'pending' && !run.paused;
   useInterval(() => {
@@ -113,20 +121,20 @@ export default function ImproveAgents() {
   });
 
   return <Box sx={{ minHeight: '100%' }}>
-    <PageHeader titleKey="harness.title" descriptionKey="harness.description" maxWidth={1250} icon={AutoFixHighRounded} />
-    <Stack spacing={3} sx={{ p: { xs: 2, md: 3 }, maxWidth: 1250, mx: 'auto' }}>
+    {!nodeId && <PageHeader titleKey="harness.title" descriptionKey="harness.description" maxWidth={1250} icon={AutoFixHighRounded} />}
+    <Stack spacing={3} sx={nodeId ? undefined : { p: { xs: 2, md: 3 }, maxWidth: 1250, mx: 'auto' }}>
       {problem && <ProblemNote problem={problem} onClose={() => setProblem(undefined)} />}
-      {loading ? <CircularProgress aria-label={t('common.loading')} /> : <>
+      {loading ? <CircularProgress aria-label={t('common.loading')} /> : nodeId && !option ? <Typography color="textSecondary">{t('harness.stepNotReady')}</Typography> : <>
         <Paper variant="outlined" sx={card}>
           <Stack spacing={2}>
-            <TextField select label={t('harness.target')} value={option ? selected : ''} disabled={busy} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
+            {!nodeId && <TextField select label={t('harness.target')} value={option ? selected : ''} disabled={busy} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
               onChange={event => {
                 setSelected(event.target.value); setRun(undefined);
                 setDraft(newDraft(targets.find(item => item.id === event.target.value), models));
               }}>
               <MenuItem value="">{t('harness.scratch')}</MenuItem>
               {targets.map(item => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}
-            </TextField>
+            </TextField>}
             {option && <TargetVersions key={option.id} option={option} profile={profiles.find(item => item.id === selected)} models={models} busy={busy}
               onChange={action => void change(action)} onExperiment={id => void open(id)} />}
           </Stack>
@@ -160,7 +168,7 @@ export default function ImproveAgents() {
             </Box>)}
           </Stack>
           {next && <Button disabled={busy} onClick={() => void perform(async () => {
-            const page = await harnessRequest<HarnessRunPage>(workspace, `?${new URLSearchParams({ cursor: next })}`);
+            const page = await harnessRequest<HarnessRunPage>(workspace, `?${new URLSearchParams({ cursor: next, ...(onlyOf.current ? { profileId: onlyOf.current } : {}) })}`);
             older.current = true;
             setRuns(shown => [...shown, ...page.runs]); setNext(page.next);
           })}>{t('harness.showOlder')}</Button>}

@@ -22,8 +22,8 @@ export function KindLabel({ type }: { type: NodeType }) {
   const { t } = useI18n();
   return (
     <span>
-      <Typography component="span" sx={{ display: 'block' }}>{t(`agentPage.kind.${type}`)}</Typography>
-      <Typography component="span" variant="body2" color="textSecondary" sx={{ display: 'block' }}>{t(`agentPage.kind.${type}.about`)}</Typography>
+      <Typography component="span" sx={{ display: 'block' }}>{t(`agentEdit.kind.${type}`)}</Typography>
+      <Typography component="span" variant="body2" color="textSecondary" sx={{ display: 'block' }}>{t(`agentEdit.kind.${type}.about`)}</Typography>
     </span>
   );
 }

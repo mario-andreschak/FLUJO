@@ -27,15 +27,15 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
   const store = (next: FixedEntry[]) => set({ entries: next });
 
   const titleOf = (entry: FixedEntry) => {
-    if (entry.kind === 'message') return t(`agentPage.fixed.message.${entry.role}`);
-    if (entry.kind !== 'toolCall') return t(`agentPage.fixed.${entry.kind}`);
+    if (entry.kind === 'message') return t(`agentEdit.fixed.message.${entry.role}`);
+    if (entry.kind !== 'toolCall') return t(`agentEdit.fixed.${entry.kind}`);
     const app = apps?.find(({ name }) => name === entry.serverName);
-    return [app ? appLabel(app) : entry.serverName, entry.toolName].filter(Boolean).join(' · ') || t('agentPage.fixed.toolCall');
+    return [app ? appLabel(app) : entry.serverName, entry.toolName].filter(Boolean).join(' · ') || t('agentEdit.fixed.toolCall');
   };
 
   return (
     <Stack spacing={1.5}>
-      <Typography color="textSecondary">{t('agentPage.fixed.help')}</Typography>
+      <Typography color="textSecondary">{t('agentEdit.fixed.help')}</Typography>
       {entries.map((entry, index) => {
         const title = titleOf(entry);
         const change = (patch: Partial<FixedEntry>) => store(entries.map((item, at) => at === index ? { ...item, ...patch } as FixedEntry : item));
@@ -50,19 +50,19 @@ export default function FixedStepForm({ step }: { step: FlowNode }) {
                   {entry.kind === 'humanGate' && <FixedPerson entry={entry} onChange={change} />}
                 </Box>
               </Fold>
-              {open !== index && isUnfinished(entry) && <FormHelperText error>{t('agentPage.fixed.unfinished')}</FormHelperText>}
+              {open !== index && isUnfinished(entry) && <FormHelperText error>{t('agentEdit.fixed.unfinished')}</FormHelperText>}
             </Box>
-            <MoreMenu label={t('agentPage.moreFor', { name: title })} items={[
+            <MoreMenu label={t('agentEdit.moreFor', { name: title })} items={[
               ...(index > 0 ? [{ key: 'up', label: t('flows.human.moveUp'), onSelect: () => { setOpen(undefined); store(moved(entries, index, index - 1)); } }] : []),
               ...(index < entries.length - 1 ? [{ key: 'down', label: t('flows.human.moveDown'), onSelect: () => { setOpen(undefined); store(moved(entries, index, index + 1)); } }] : []),
-              { key: 'remove', label: t('agentPage.remove'), onSelect: () => { setOpen(undefined); store(entries.filter((_, at) => at !== index)); } },
+              { key: 'remove', label: t('agentEdit.remove'), onSelect: () => { setOpen(undefined); store(entries.filter((_, at) => at !== index)); } },
             ]} />
           </Box>
         );
       })}
       <Stack direction="row" useFlexGap spacing={0.5} sx={{ flexWrap: 'wrap' }}>
         {KINDS.map(kind => (
-          <QuietButton key={kind} onClick={() => { store([...entries, NEW_ENTRIES[kind]]); setOpen(entries.length); }}>{t(`agentPage.fixed.add.${kind}`)}</QuietButton>
+          <QuietButton key={kind} onClick={() => { store([...entries, NEW_ENTRIES[kind]]); setOpen(entries.length); }}>{t(`agentEdit.fixed.add.${kind}`)}</QuietButton>
         ))}
       </Stack>
     </Stack>
@@ -75,27 +75,27 @@ export function FixedStepOptions({ step }: { step: FlowNode }) {
   const rules = Array.isArray(values.rules) ? values.rules as DecisionRule[] : [];
   return (
     <Stack spacing={4}>
-      <Group title={t('agentPage.fixed.result')}>
+      <Group title={t('agentEdit.fixed.result')}>
         <Toggle
-          label={t('agentPage.fixed.once')}
-          help={t('agentPage.fixed.once.help')}
+          label={t('agentEdit.fixed.once')}
+          help={t('agentEdit.fixed.once.help')}
           checked={values.injectOnce === true}
           onChange={isOn => set({ injectOnce: isOn || undefined })}
         />
         <Field
-          label={t('agentPage.fixed.output')}
-          help={t('agentPage.fixed.output.help')}
+          label={t('agentEdit.fixed.output')}
+          help={t('agentEdit.fixed.output.help')}
           placeholder={'${var:name}'}
           multiline
           value={typeof values.outputTemplate === 'string' ? values.outputTemplate : ''}
           onChange={event => set({ outputTemplate: event.target.value || undefined })}
         />
       </Group>
-      <Group title={t('agentPage.fixed.rules')}>
+      <Group title={t('agentEdit.fixed.rules')}>
         <CheckedField<{ rules: DecisionRule[] | undefined }>
-          label={t('agentPage.fixed.rules.label')}
-          help={t('agentPage.fixed.rules.help')}
-          wrong={t('agentPage.fixed.rules.wrong')}
+          label={t('agentEdit.fixed.rules.label')}
+          help={t('agentEdit.fixed.rules.help')}
+          wrong={t('agentEdit.fixed.rules.wrong')}
           placeholder={'[{ "id": "default", "outcome": "continue" }]'}
           multiline
           minRows={3}
@@ -113,8 +113,8 @@ export function FixedStepOptions({ step }: { step: FlowNode }) {
           onChange={next => set({ rules: next.rules })}
         />
         <SavedName
-          label={t('agentPage.fixed.decision')}
-          help={t('agentPage.fixed.decision.help')}
+          label={t('agentEdit.fixed.decision')}
+          help={t('agentEdit.fixed.decision.help')}
           placeholder="decision"
           value={typeof values.decisionVariable === 'string' ? values.decisionVariable : undefined}
           onChange={decisionVariable => set({ decisionVariable })}

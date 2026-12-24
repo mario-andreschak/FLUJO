@@ -16,8 +16,8 @@ export default function AiStepForm({ step }: { step: FlowNode }) {
     <Stack spacing={2.5}>
       <InstructionsField
         step={step}
-        label={t('agentPage.instructions')}
-        placeholder={t('agentPage.instructions.example')}
+        label={t('agentEdit.instructions')}
+        placeholder={t('agentEdit.instructions.example')}
         value={typeof values.promptTemplate === 'string' ? values.promptTemplate : ''}
         onChange={promptTemplate => set({ promptTemplate })}
       />

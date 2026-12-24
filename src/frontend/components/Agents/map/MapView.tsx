@@ -109,7 +109,7 @@ function TheMap({ shown }: { shown?: string }) {
     setMenu({ ...what, at: { x: event.clientX, y: event.clientY } });
   };
   const itemsOf = (current: OpenMenu | undefined): MoreMenuItem[] => {
-    const pasteItem = hasCopiedSteps() ? [{ key: 'paste', label: t('agentPage.paste'), onSelect: paste }] : [];
+    const pasteItem = hasCopiedSteps() ? [{ key: 'paste', label: t('agentEdit.paste'), onSelect: paste }] : [];
     if (!current) return [];
     if (current.kind === 'follow') {
       const type = agent.nodes.find(({ id }) => id === current.origin.nodeId)?.data.type as NodeType | undefined;
@@ -118,27 +118,27 @@ function TheMap({ shown }: { shown?: string }) {
     }
     if (current.kind === 'map') return pasteItem;
     if (current.kind === 'several') return [
-      { key: 'copy', label: t('agentPage.copy'), onSelect: () => { copySteps(agent, steps.chosenSteps); } },
-      { key: 'remove', label: t('agentPage.remove'), onSelect: () => remove(steps.chosenSteps, steps.chosenWays) },
+      { key: 'copy', label: t('agentEdit.copy'), onSelect: () => { copySteps(agent, steps.chosenSteps); } },
+      { key: 'remove', label: t('agentEdit.remove'), onSelect: () => remove(steps.chosenSteps, steps.chosenWays) },
     ];
     if (current.kind === 'way') {
       const edge = agent.edges.find(({ id }) => id === current.id);
       const isBoth = (edge?.data as { bidirectional?: boolean } | undefined)?.bidirectional === true;
       return edge ? [
-        ...(canGoBothWays(agent, edge) ? [{ key: 'both', label: t(isBoth ? 'agentPage.way.oneWay' : 'agentPage.way.bothWays'), onSelect: () => change(now => setBothWays(now, edge.id, !isBoth)) }] : []),
-        { key: 'remove', label: t('agentPage.remove'), onSelect: () => remove([], [edge.id]) },
+        ...(canGoBothWays(agent, edge) ? [{ key: 'both', label: t(isBoth ? 'agentEdit.way.oneWay' : 'agentEdit.way.bothWays'), onSelect: () => change(now => setBothWays(now, edge.id, !isBoth)) }] : []),
+        { key: 'remove', label: t('agentEdit.remove'), onSelect: () => remove([], [edge.id]) },
       ] : [];
     }
     const step = agent.nodes.find(({ id }) => id === current.id);
     if (!step || step.data.type === 'start') return pasteItem;
-    return [{ key: 'copy-step', label: t('agentPage.copy'), onSelect: () => { copySteps(agent, [step.id]); } }, ...pasteItem, ...actionsFor(step)];
+    return [{ key: 'copy-step', label: t('agentEdit.copy'), onSelect: () => { copySteps(agent, [step.id]); } }, ...pasteItem, ...actionsFor(step)];
   };
 
   return (
     <FlowNamesContext value={names}>
       <Box sx={{ height: '100%', minHeight: 440, border: 1, borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden', bgcolor: 'background.paper' }}>
         <ReactFlow<FlowNode, Edge>
-          aria-label={t('agentPage.map')}
+          aria-label={t('agentEdit.map')}
           nodes={steps.nodes}
           edges={steps.edges}
           nodeTypes={nodeTypes}
@@ -194,12 +194,12 @@ function TheMap({ shown }: { shown?: string }) {
               <QuietButton onClick={() => {
                 change(current => ({ ...current, nodes: computeAutoLayout(current.nodes, current.edges) }));
                 requestAnimationFrame(() => void fitView({ maxZoom: 1, padding: 0.2 }));
-              }}>{t('agentPage.tidyUp')}</QuietButton>
+              }}>{t('agentEdit.tidyUp')}</QuietButton>
             </Box>
           </Panel>
         </ReactFlow>
       </Box>
-      <MapMenu at={menu?.at} label={t(menu?.kind === 'follow' ? 'agentPage.addStep' : 'agentPage.actions')} items={itemsOf(menu)} onClose={() => setMenu(undefined)} />
+      <MapMenu at={menu?.at} label={t(menu?.kind === 'follow' ? 'agentEdit.addStep' : 'agentEdit.actions')} items={itemsOf(menu)} onClose={() => setMenu(undefined)} />
     </FlowNamesContext>
   );
 }

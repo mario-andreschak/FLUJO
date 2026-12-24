@@ -39,28 +39,28 @@ export default function HelperForm({ step }: { step: FlowNode }) {
       <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
         <Field
           select
-          label={t('agentPage.helper.which')}
+          label={t('agentEdit.helper.which')}
           value={chosen?.id ?? ''}
-          error={agents && !chosen ? t(values.subflowId ? 'agentPage.helper.gone' : 'agentPage.helper.choose') : undefined}
+          error={agents && !chosen ? t(values.subflowId ? 'agentEdit.helper.gone' : 'agentEdit.helper.choose') : undefined}
           onChange={event => choose(event.target.value)}
         >
           {agents?.filter(({ id }) => id !== agent.id).map(({ id, name }) => <MenuItem key={id} value={id} sx={{ whiteSpace: 'normal' }}>{name}</MenuItem>)}
         </Field>
-        {chosen && <QuietButton onClick={() => openAgent(chosen.id)}>{t('agentPage.helper.open', { name: chosen.name })}</QuietButton>}
+        {chosen && <QuietButton onClick={() => openAgent(chosen.id)}>{t('agentEdit.helper.open', { name: chosen.name })}</QuietButton>}
       </Stack>
-      {hasOldCopies(values) && <Typography variant="body2" color="textSecondary">{t('agentPage.helper.oldCopies')}</Typography>}
+      {hasOldCopies(values) && <Typography variant="body2" color="textSecondary">{t('agentEdit.helper.oldCopies')}</Typography>}
       <Choice<Input>
-        label={t('agentPage.helper.gets')}
+        label={t('agentEdit.helper.gets')}
         value={input}
         options={[
-          { value: 'full-history', label: t('agentPage.input.all') },
-          { value: 'latest-message', label: t('agentPage.input.latest') },
-          { value: 'isolated', label: t('agentPage.helper.gets.task') },
+          { value: 'full-history', label: t('agentEdit.input.all') },
+          { value: 'latest-message', label: t('agentEdit.input.latest') },
+          { value: 'isolated', label: t('agentEdit.helper.gets.task') },
         ]}
         onChange={inputMode => set({ inputMode })}
       />
       {input === 'isolated' && (
-        <InstructionsField label={t('agentPage.helper.task')} minRows={3} value={text(values.promptTemplate)} onChange={promptTemplate => set({ promptTemplate })} />
+        <InstructionsField label={t('agentEdit.helper.task')} minRows={3} value={text(values.promptTemplate)} onChange={promptTemplate => set({ promptTemplate })} />
       )}
     </Stack>
   );
@@ -78,40 +78,40 @@ export function HelperOptions({ step }: { step: FlowNode }) {
   const amounts = { min: 1, max: MOST_AT_ONCE };
   return (
     <Stack spacing={4}>
-      <Group title={t('agentPage.helper.work')}>
+      <Group title={t('agentEdit.helper.work')}>
         {inputOf(values) === 'isolated' && (
-          <Toggle label={t('agentPage.input.callerMay')} help={t('agentPage.input.callerMay.help')} checked={values.allowCallerPrompt !== false} onChange={isOn => set({ allowCallerPrompt: isOn ? undefined : false })} />
+          <Toggle label={t('agentEdit.input.callerMay')} help={t('agentEdit.input.callerMay.help')} checked={values.allowCallerPrompt !== false} onChange={isOn => set({ allowCallerPrompt: isOn ? undefined : false })} />
         )}
         <NumberValue
-          label={t('agentPage.helper.atOnce')}
-          help={t('agentPage.helper.atOnce.help')}
-          wrong={t('agentPage.numberFromTo', amounts)}
+          label={t('agentEdit.helper.atOnce')}
+          help={t('agentEdit.helper.atOnce.help')}
+          wrong={t('agentEdit.numberFromTo', amounts)}
           placeholder={String(DEFAULT_AT_ONCE)}
           max={MOST_AT_ONCE}
           value={typeof values.concurrencyLimit === 'number' ? values.concurrencyLimit : undefined}
           onChange={concurrencyLimit => set({ concurrencyLimit })}
         />
         <Choice
-          label={t('agentPage.helper.shows')}
+          label={t('agentEdit.helper.shows')}
           value={values.outputMode === 'final-only' ? 'final-only' : 'steps'}
-          options={[{ value: 'steps', label: t('agentPage.helper.shows.all') }, { value: 'final-only', label: t('agentPage.output.answer') }]}
+          options={[{ value: 'steps', label: t('agentEdit.helper.shows.all') }, { value: 'final-only', label: t('agentEdit.output.answer') }]}
           onChange={next => set({ outputMode: next === 'steps' ? undefined : next })}
         />
-        <Toggle label={t('agentPage.helper.saves')} help={t('agentPage.helper.saves.help')} checked={savesChat} onChange={isOn => set({ saveConversation: isOn ? undefined : false, ...(isOn ? {} : { sessionScope: undefined }) })} />
+        <Toggle label={t('agentEdit.helper.saves')} help={t('agentEdit.helper.saves.help')} checked={savesChat} onChange={isOn => set({ saveConversation: isOn ? undefined : false, ...(isOn ? {} : { sessionScope: undefined }) })} />
       </Group>
       {savesChat && (
-        <Group title={t('agentPage.helper.memory')}>
+        <Group title={t('agentEdit.helper.memory')}>
           <Choice<Memory>
-            label={t('agentPage.helper.memory.label')}
+            label={t('agentEdit.helper.memory.label')}
             value={memory}
-            options={(['per-visit', 'per-run', 'per-key'] as const).map(value => ({ value, label: t(`agentPage.helper.memory.${value}`) }))}
+            options={(['per-visit', 'per-run', 'per-key'] as const).map(value => ({ value, label: t(`agentEdit.helper.memory.${value}`) }))}
             onChange={next => set({ sessionScope: next === 'per-visit' ? undefined : next })}
           />
           {memory === 'per-key' && (
             <CheckedField<{ key: string | undefined }>
-              label={t('agentPage.helper.key')}
-              help={t('agentPage.helper.key.help')}
-              wrong={t('agentPage.helper.key.wrong')}
+              label={t('agentEdit.helper.key')}
+              help={t('agentEdit.helper.key.help')}
+              wrong={t('agentEdit.helper.key.wrong')}
               shown={text(values.sessionKey)}
               read={key => !key.trim() ? { key: undefined } : SESSION_KEY.test(key.trim()) ? { key: key.trim() } : null}
               onChange={({ key }) => set({ sessionKey: key })}
@@ -120,15 +120,15 @@ export function HelperOptions({ step }: { step: FlowNode }) {
           {memory !== 'per-visit' && (
             <>
               <Choice
-                label={t('agentPage.helper.earlier')}
+                label={t('agentEdit.helper.earlier')}
                 value={values.sessionInputMode === 'summary' ? 'summary' : 'resume'}
-                options={[{ value: 'resume', label: t('agentPage.helper.earlier.all') }, { value: 'summary', label: t('agentPage.helper.earlier.summary') }]}
+                options={[{ value: 'resume', label: t('agentEdit.helper.earlier.all') }, { value: 'summary', label: t('agentEdit.helper.earlier.summary') }]}
                 onChange={next => set({ sessionInputMode: next === 'resume' ? undefined : next })}
               />
               <NumberValue
-                label={t('agentPage.helper.turns')}
-                wrong={t('agentPage.wholeNumber')}
-                placeholder={t('agentPage.helper.turns.all')}
+                label={t('agentEdit.helper.turns')}
+                wrong={t('agentEdit.wholeNumber')}
+                placeholder={t('agentEdit.helper.turns.all')}
                 value={typeof values.sessionTurnCap === 'number' ? values.sessionTurnCap : undefined}
                 onChange={sessionTurnCap => set({ sessionTurnCap })}
               />

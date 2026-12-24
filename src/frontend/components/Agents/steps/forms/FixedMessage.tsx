@@ -16,18 +16,18 @@ export default function FixedMessage({ entry, onChange }: { entry: MessageEntry;
   return (
     <Stack spacing={2}>
       <Choice
-        label={t('agentPage.fixed.from')}
+        label={t('agentEdit.fixed.from')}
         value={entry.role}
-        options={(['user', 'assistant', 'system'] as const).map(value => ({ value, label: t(`agentPage.fixed.from.${value}`) }))}
+        options={(['user', 'assistant', 'system'] as const).map(value => ({ value, label: t(`agentEdit.fixed.from.${value}`) }))}
         onChange={role => onChange({ role })}
       />
-      <InstructionsField label={t('agentPage.fixed.text')} minRows={3} value={entry.content} onChange={content => onChange({ content })} />
+      <InstructionsField label={t('agentEdit.fixed.text')} minRows={3} value={entry.content} onChange={content => onChange({ content })} />
       <Stack direction="row" useFlexGap spacing={0.75} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
         {files.map(file => (
           <Chip key={file.id} label={file.originalName || file.type} onDelete={() => onChange({ attachments: files.filter(({ id }) => id !== file.id) })} sx={{ height: 'auto', '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere' } }} />
         ))}
-        <QuietButton onClick={() => picker.current?.click()}>{t('agentPage.fixed.attach')}</QuietButton>
-        <input ref={picker} type="file" hidden multiple aria-label={t('agentPage.fixed.attach')} onChange={event => {
+        <QuietButton onClick={() => picker.current?.click()}>{t('agentEdit.fixed.attach')}</QuietButton>
+        <input ref={picker} type="file" hidden multiple aria-label={t('agentEdit.fixed.attach')} onChange={event => {
           const picked = [...event.target.files ?? []];
           event.target.value = '';
           if (picked.length) void attach(picked);

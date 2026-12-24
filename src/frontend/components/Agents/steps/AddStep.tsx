@@ -27,15 +27,15 @@ export default function AddStep({ place, between }: { place?: Place; between?: s
   return (
     <>
       {between ? (
-        <Tooltip title={t('agentPage.addStep')}>
-          <IconButton size="small" aria-haspopup="menu" aria-label={t('agentPage.addStepAfter', { name: between })} onClick={event => setAnchor(event.currentTarget)}><AddRounded fontSize="small" /></IconButton>
+        <Tooltip title={t('agentEdit.addStep')}>
+          <IconButton size="small" aria-haspopup="menu" aria-label={t('agentEdit.addStepAfter', { name: between })} onClick={event => setAnchor(event.currentTarget)}><AddRounded fontSize="small" /></IconButton>
         </Tooltip>
-      ) : <QuietButton startIcon={<AddRounded />} aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>{t('agentPage.addStep')}</QuietButton>}
-      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': t('agentPage.addStep') }, paper: { sx: { maxWidth: 'min(360px, calc(100vw - 32px))' } } }}>
+      ) : <QuietButton startIcon={<AddRounded />} aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>{t('agentEdit.addStep')}</QuietButton>}
+      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': t('agentEdit.addStep') }, paper: { sx: { maxWidth: 'min(360px, calc(100vw - 32px))' } } }}>
         {ADDABLE_STEPS.map(type => (
           <MenuItem key={type} onClick={() => add(type)} sx={{ display: 'block', whiteSpace: 'normal' }}>
-            <Typography component="div">{t(`agentPage.kind.${type}`)}</Typography>
-            <Typography component="div" variant="body2" color="textSecondary">{t(`agentPage.kind.${type}.about`)}</Typography>
+            <Typography component="div">{t(`agentEdit.kind.${type}`)}</Typography>
+            <Typography component="div" variant="body2" color="textSecondary">{t(`agentEdit.kind.${type}.about`)}</Typography>
           </MenuItem>
         ))}
       </Menu>

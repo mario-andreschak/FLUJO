@@ -116,7 +116,7 @@ export function SavedName({ value, onChange, ...field }: {
   return (
     <CheckedField<{ name: string | undefined }>
       {...field}
-      wrong={t('agentPage.saved.wrongName')}
+      wrong={t('agentEdit.saved.wrongName')}
       shown={value ?? ''}
       read={text => !text.trim() ? { name: undefined } : isValidRunVarName(text.trim()) ? { name: text.trim() } : null}
       onChange={({ name }) => onChange(name)}

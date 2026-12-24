@@ -44,8 +44,8 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
             <Button variant="text" color="inherit" onClick={() => onOpen(id)} sx={{ minWidth: 0, minHeight: 34, py: 0.25, pl: 1.25, pr: 0.5, textAlign: 'left', fontWeight: 'fontWeightRegular', overflowWrap: 'anywhere' }}>
               <span>{name}{problem && <Typography component="span" variant="body2" color="warning.main" sx={{ display: 'block' }}>{problem}</Typography>}</span>
             </Button>
-            <Tooltip title={t('agentPage.remove')}>
-              <IconButton size="small" aria-label={t('agentPage.removeOne', { name })} onClick={() => onRemove(id)}><CloseRounded fontSize="small" /></IconButton>
+            <Tooltip title={t('agentEdit.remove')}>
+              <IconButton size="small" aria-label={t('agentEdit.removeOne', { name })} onClick={() => onRemove(id)}><CloseRounded fontSize="small" /></IconButton>
             </Tooltip>
           </Box>
         ))}
@@ -70,9 +70,9 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
               type="search"
               autoFocus
               value={search}
-              placeholder={t('agentPage.searchMenu')}
+              placeholder={t('agentEdit.searchMenu')}
               onChange={event => setSearch(event.target.value)}
-              slotProps={{ htmlInput: { 'aria-label': t('agentPage.searchMenu') }, input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> } }}
+              slotProps={{ htmlInput: { 'aria-label': t('agentEdit.searchMenu') }, input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> } }}
             />
           </Box>
         )}
@@ -82,7 +82,7 @@ export function Attached({ label, help, items, onOpen, onRemove, addLabel, addab
             {about && <Typography component="div" variant="body2" color="textSecondary">{about}</Typography>}
           </MenuItem>
         ))}
-        {!found?.length && <MenuItem disabled sx={{ whiteSpace: 'normal' }}>{addable ? wanted ? t('agentPage.nothingFound') : emptyMenu : t('common.loading')}</MenuItem>}
+        {!found?.length && <MenuItem disabled sx={{ whiteSpace: 'normal' }}>{addable ? wanted ? t('agentEdit.nothingFound') : emptyMenu : t('common.loading')}</MenuItem>}
       </Menu>
     </Box>
   );
@@ -107,23 +107,23 @@ export function StepApps({ step }: { step: FlowNode }) {
   };
   return (
     <Attached
-      label={t('agentPage.apps')}
+      label={t('agentEdit.apps')}
       items={used.map(node => {
         const app = serverOf(node);
         const isMissing = apps !== undefined && !app;
         return {
           id: node.id,
           name: app ? appLabel(app) : stepName(node, t),
-          problem: isMissing ? t('agentPage.apps.missing') : app?.disabled ? t('agentPage.apps.off') : undefined,
+          problem: isMissing ? t('agentEdit.apps.missing') : app?.disabled ? t('agentEdit.apps.off') : undefined,
         };
       })}
       onOpen={open}
       onRemove={id => change(current => detach(current, step.id, id))}
-      addLabel={t('agentPage.apps.add')}
+      addLabel={t('agentEdit.apps.add')}
       addable={apps?.filter(({ name }) => !used.some(node => node.data.properties?.boundServer === name))
         .map(app => ({ id: app.name, name: appLabel(app) })).toSorted((left, right) => left.name.localeCompare(right.name))}
       onAdd={server => void add(server)}
-      emptyMenu={t('agentPage.apps.none')}
+      emptyMenu={t('agentEdit.apps.none')}
     />
   );
 }
@@ -135,8 +135,8 @@ export function StepFiles({ step }: { step: FlowNode }) {
   const files = filesOf(agent, step.id);
   if (!files.length) return null;
   return (
-    <Box role="group" aria-label={t('agentPage.files')}>
-      <FormLabel component="div" sx={{ mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{t('agentPage.files')}</FormLabel>
+    <Box role="group" aria-label={t('agentEdit.files')}>
+      <FormLabel component="div" sx={{ mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{t('agentEdit.files')}</FormLabel>
       <Stack direction="row" useFlexGap spacing={0.75} sx={{ flexWrap: 'wrap' }}>
         {files.map(file => <Button key={file.id} variant="outlined" onClick={() => open(file.id)} sx={{ overflowWrap: 'anywhere' }}>{stepName(file, t)}</Button>)}
       </Stack>
@@ -150,22 +150,22 @@ export function StepHelpers({ step }: { step: FlowNode }) {
   const used = helpersOf(agent, step.id);
   return (
     <Attached
-      label={t('agentPage.helpers')}
-      help={used.length ? undefined : t('agentPage.helpers.help')}
+      label={t('agentEdit.helpers')}
+      help={used.length ? undefined : t('agentEdit.helpers.help')}
       items={used.map(node => {
         const helper = agents?.find(({ id }) => id === node.data.properties?.subflowId);
-        return { id: node.id, name: helper?.name ?? stepName(node, t), problem: agents && !helper ? t('agentPage.helpers.missing') : undefined };
+        return { id: node.id, name: helper?.name ?? stepName(node, t), problem: agents && !helper ? t('agentEdit.helpers.missing') : undefined };
       })}
       onOpen={open}
       onRemove={id => change(current => detach(current, step.id, id))}
-      addLabel={t('agentPage.helpers.add')}
+      addLabel={t('agentEdit.helpers.add')}
       addable={agents?.filter(({ id }) => id !== agent.id && !used.some(node => node.data.properties?.subflowId === id))
         .map(({ id, name, description }) => ({ id, name, about: description }))}
       onAdd={id => {
         const helper = agents?.find(item => item.id === id);
         if (helper) change(current => addHelper(current, step.id, helper));
       }}
-      emptyMenu={t('agentPage.helpers.none')}
+      emptyMenu={t('agentEdit.helpers.none')}
     />
   );
 }

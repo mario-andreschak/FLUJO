@@ -28,10 +28,10 @@ export default function AbilityOptions({ step, title }: { step: FlowNode; title:
   return (
     <Group title={title}>
       <Choice
-        label={t('agentPage.abilities.label')}
-        help={t('agentPage.abilities.help')}
+        label={t('agentEdit.abilities.label')}
+        help={t('agentEdit.abilities.help')}
         value={known ?? 'own'}
-        options={([...(Object.keys(SETS) as (keyof typeof SETS)[]), ...(known ? [] : ['own' as const])]).map(value => ({ value, label: t(`agentPage.abilities.${value}`) }))}
+        options={([...(Object.keys(SETS) as (keyof typeof SETS)[]), ...(known ? [] : ['own' as const])]).map(value => ({ value, label: t(`agentEdit.abilities.${value}`) }))}
         onChange={next => { if (next !== 'own') store(SETS[next]); }}
       />
       {chosen.length > 0 && (
@@ -39,11 +39,11 @@ export default function AbilityOptions({ step, title }: { step: FlowNode; title:
           {PERSONA_NATIVE_ABILITY_IDS.map(id => (
             <FormControlLabel
               key={id}
-              label={t(`agentPage.ability.${id}`)}
+              label={t(`agentEdit.ability.${id}`)}
               control={<Checkbox size="small" checked={chosen.includes(id)} onChange={(_event, isOn) => store(PERSONA_NATIVE_ABILITY_IDS.filter(item => item === id ? isOn : chosen.includes(item)))} />}
             />
           ))}
-          {chosen.includes('forget') && <FormHelperText>{t('agentPage.ability.forget.help')}</FormHelperText>}
+          {chosen.includes('forget') && <FormHelperText>{t('agentEdit.ability.forget.help')}</FormHelperText>}
         </FormGroup>
       )}
     </Group>

@@ -15,11 +15,11 @@ import { useStepActions } from './useStepActions';
 
 /** When this way is taken, in words. */
 export function wayTitle({ edge, answer }: Pick<Way, 'edge' | 'answer'>, from: FlowNode, t: Translator): string {
-  if (answer) return t(`agentPage.answer.${answer}`);
+  if (answer) return t(`agentEdit.answer.${answer}`);
   const rule = (edge.data as { condition?: unknown } | undefined)?.condition;
-  if (!isEdgeCondition(rule)) return t(from.data.type === 'process' ? 'agentPage.way.ai' : 'agentPage.way.otherwise');
-  const words = [rule.variable, t(`agentPage.way.${rule.kind}`), ...(VALUELESS_CONDITION_KINDS.includes(rule.kind) ? [] : [`“${rule.value ?? ''}”`])].filter(Boolean).join(' ');
-  return rule.negate ? t('agentPage.way.not', { rule: words }) : words;
+  if (!isEdgeCondition(rule)) return t(from.data.type === 'process' ? 'agentEdit.way.ai' : 'agentEdit.way.otherwise');
+  const words = [rule.variable, t(`agentEdit.way.${rule.kind}`), ...(VALUELESS_CONDITION_KINDS.includes(rule.kind) ? [] : [`“${rule.value ?? ''}”`])].filter(Boolean).join(' ');
+  return rule.negate ? t('agentEdit.way.not', { rule: words }) : words;
 }
 
 export default function StepList({ items, selected }: { items: readonly ListItem[]; selected?: string }) {
@@ -79,7 +79,7 @@ function StepCard({ step, isSelected }: { step: FlowNode; isSelected: boolean })
         primary={<Box component="span" sx={{ fontWeight: 570 }}>{name}</Box>}
         secondary={stepSummary(step, editor, t) || undefined}
         state={problem && <StatusLabel state="needs-you" label={problem} />}
-        trailing={<MoreMenu label={t('agentPage.moreFor', { name })} items={actionsFor(step)} />}
+        trailing={<MoreMenu label={t('agentEdit.moreFor', { name })} items={actionsFor(step)} />}
       />
     </Paper>
   );
@@ -96,7 +96,7 @@ function Between({ name, after }: { name: string; after: string }) {
 function BackTo({ to }: { to: FlowNode }) {
   const { t } = useI18n();
   const { open } = useAgentEditor();
-  return <QuietButton onClick={() => open(to.id)} sx={{ textAlign: 'left' }}>{t('agentPage.goesBackTo', { name: stepName(to, t) })}</QuietButton>;
+  return <QuietButton onClick={() => open(to.id)} sx={{ textAlign: 'left' }}>{t('agentEdit.goesBackTo', { name: stepName(to, t) })}</QuietButton>;
 }
 
 function WayGroup({ way, from, selected }: { way: Way; from: FlowNode; selected?: string }) {

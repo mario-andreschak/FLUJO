@@ -25,11 +25,11 @@ export default function ToolChoices({ tools, chosen, onChange }: {
   const count = names.filter(name => chosen.includes(name)).length;
   const toggle = (name: string, isOn: boolean) => onChange(isOn ? [...chosen, name] : chosen.filter(item => item !== name));
   return (
-    <Box role="group" aria-label={t('agentPage.app.tools')}>
+    <Box role="group" aria-label={t('agentEdit.app.tools')}>
       <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.5, mb: 1 }}>
-        <Typography component="h4" variant="subtitle2" sx={{ flex: 1, minWidth: 140 }}>{t('agentPage.app.toolsCount', { count, all: tools.length })}</Typography>
-        {count < names.length && <QuietButton onClick={() => onChange([...new Set([...chosen, ...names])])}>{t('agentPage.app.all')}</QuietButton>}
-        {count > 0 && <QuietButton onClick={() => onChange([])}>{t('agentPage.app.none')}</QuietButton>}
+        <Typography component="h4" variant="subtitle2" sx={{ flex: 1, minWidth: 140 }}>{t('agentEdit.app.toolsCount', { count, all: tools.length })}</Typography>
+        {count < names.length && <QuietButton onClick={() => onChange([...new Set([...chosen, ...names])])}>{t('agentEdit.app.all')}</QuietButton>}
+        {count > 0 && <QuietButton onClick={() => onChange([])}>{t('agentEdit.app.none')}</QuietButton>}
       </Stack>
       {tools.length > LONG_LIST && (
         <TextField
@@ -38,8 +38,8 @@ export default function ToolChoices({ tools, chosen, onChange }: {
           type="search"
           value={search}
           onChange={event => setSearch(event.target.value)}
-          placeholder={t('agentPage.app.searchTools')}
-          slotProps={{ htmlInput: { 'aria-label': t('agentPage.app.searchTools') }, input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> } }}
+          placeholder={t('agentEdit.app.searchTools')}
+          slotProps={{ htmlInput: { 'aria-label': t('agentEdit.app.searchTools') }, input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> } }}
           sx={{ mb: 1.5 }}
         />
       )}
@@ -48,8 +48,8 @@ export default function ToolChoices({ tools, chosen, onChange }: {
           const items = found.filter(tool => getMCPToolSection(tool) === section);
           if (!items.length) return null;
           return (
-            <Box key={section} role="group" aria-label={t(`agentPage.app.${section}`)}>
-              <Typography variant="body2" color="textSecondary" sx={{ mb: 0.5 }}>{t(`agentPage.app.${section}`)}</Typography>
+            <Box key={section} role="group" aria-label={t(`agentEdit.app.${section}`)}>
+              <Typography variant="body2" color="textSecondary" sx={{ mb: 0.5 }}>{t(`agentEdit.app.${section}`)}</Typography>
               <GrowingList items={items}>
                 {tool => (
                   <FormControlLabel
@@ -68,7 +68,7 @@ export default function ToolChoices({ tools, chosen, onChange }: {
             </Box>
           );
         })}
-        {!found.length && <Typography color="textSecondary">{t(tools.length ? 'agentPage.nothingFound' : 'agentPage.app.hasNoTools')}</Typography>}
+        {!found.length && <Typography color="textSecondary">{t(tools.length ? 'agentEdit.nothingFound' : 'agentEdit.app.hasNoTools')}</Typography>}
       </Stack>
     </Box>
   );

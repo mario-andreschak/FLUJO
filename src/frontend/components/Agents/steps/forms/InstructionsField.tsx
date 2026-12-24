@@ -42,7 +42,7 @@ export default function InstructionsField({ step, label, help, value, onChange, 
         minRows={minRows}
         ariaLabel={label}
       />
-      <FormHelperText>{help ?? t('agentPage.instructions.help')}</FormHelperText>
+      <FormHelperText>{help ?? t('agentEdit.instructions.help')}</FormHelperText>
     </Box>
   );
 }

@@ -29,9 +29,9 @@ export default function AutomationForm({ step }: { step: FlowNode }) {
   return (
     <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
       <Typography color="textSecondary">
-        {automation ? `${automation.name}: ${describeTrigger(automation.trigger, t)}` : t(id && !found ? 'common.loading' : 'agentPage.automation.none')}
+        {automation ? `${automation.name}: ${describeTrigger(automation.trigger, t)}` : t(id && !found ? 'common.loading' : 'agentEdit.automation.none')}
       </Typography>
-      <Button variant="outlined" component={Link} href={withWorkspaceUrl('/automation/triggers')}>{t('agentPage.automation.open')}</Button>
+      <Button variant="outlined" component={Link} href={withWorkspaceUrl('/automation/triggers')}>{t('agentEdit.automation.open')}</Button>
     </Stack>
   );
 }

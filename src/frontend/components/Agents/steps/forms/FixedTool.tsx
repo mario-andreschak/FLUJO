@@ -24,9 +24,9 @@ export default function FixedTool({ entry, onChange }: { entry: ToolEntry; onCha
     <Stack spacing={2}>
       <Field
         select
-        label={t('agentPage.fixed.app')}
+        label={t('agentEdit.fixed.app')}
         value={apps ? server : ''}
-        error={server ? undefined : t('agentPage.fixed.app.needed')}
+        error={server ? undefined : t('agentEdit.fixed.app.needed')}
         onChange={event => onChange({ serverName: event.target.value, toolName: '', argumentsJson: '{}', result: '' })}
       >
         {server && !apps?.some(({ name }) => name === server) && <MenuItem value={server}>{server}</MenuItem>}
@@ -35,10 +35,10 @@ export default function FixedTool({ entry, onChange }: { entry: ToolEntry; onCha
       {server && (
         <Field
           select
-          label={t('agentPage.fixed.tool')}
+          label={t('agentEdit.fixed.tool')}
           value={entry.toolName}
           help={isLoading ? t('common.loading') : tool?.description}
-          error={error ? t('agentPage.app.noTools') : !isLoading && !entry.toolName ? t('agentPage.fixed.tool.needed') : undefined}
+          error={error ? t('agentEdit.app.noTools') : !isLoading && !entry.toolName ? t('agentEdit.fixed.tool.needed') : undefined}
           onChange={event => onChange({ toolName: event.target.value, argumentsJson: '{}', result: '' })}
         >
           {entry.toolName && !tool && <MenuItem value={entry.toolName}>{entry.toolName}</MenuItem>}
@@ -46,17 +46,17 @@ export default function FixedTool({ entry, onChange }: { entry: ToolEntry; onCha
         </Field>
       )}
       {tool && values && (
-        <Box role="group" aria-label={t('agentPage.fixed.values')}>
-          <Typography component="h5" variant="subtitle2" sx={{ mb: 1 }}>{t('agentPage.fixed.values')}</Typography>
+        <Box role="group" aria-label={t('agentEdit.fixed.values')}>
+          <Typography component="h5" variant="subtitle2" sx={{ mb: 1 }}>{t('agentEdit.fixed.values')}</Typography>
           <SchemaParamsForm schema={tool.inputSchema as Record<string, unknown>} values={values} onChange={next => onChange({ argumentsJson: JSON.stringify(next, null, 2) })} />
         </Box>
       )}
       {entry.toolName && (
-        <Fold title={t('agentPage.fixed.raw')} open={showsRaw || !values} onToggle={setShowsRaw}>
+        <Fold title={t('agentEdit.fixed.raw')} open={showsRaw || !values} onToggle={setShowsRaw}>
           <CheckedField<string>
-            label={t('agentPage.fixed.raw')}
-            help={t('agentPage.fixed.raw.help')}
-            wrong={t('agentPage.fixed.raw.wrong')}
+            label={t('agentEdit.fixed.raw')}
+            help={t('agentEdit.fixed.raw.help')}
+            wrong={t('agentEdit.fixed.raw.wrong')}
             multiline
             minRows={3}
             mono
@@ -67,13 +67,13 @@ export default function FixedTool({ entry, onChange }: { entry: ToolEntry; onCha
         </Fold>
       )}
       <Choice
-        label={t('agentPage.fixed.when')}
+        label={t('agentEdit.fixed.when')}
         value={isReal ? 'real' : 'mock'}
-        options={[{ value: 'real', label: t('agentPage.fixed.when.real') }, { value: 'mock', label: t('agentPage.fixed.when.mock') }]}
+        options={[{ value: 'real', label: t('agentEdit.fixed.when.real') }, { value: 'mock', label: t('agentEdit.fixed.when.mock') }]}
         onChange={executionMode => onChange({ executionMode, ...(executionMode === 'mock' ? { onError: undefined } : {}) })}
       />
       {isReal ? <RealCall entry={entry} onChange={onChange} /> : <FixedResult entry={entry} onChange={onChange} />}
-      <SavedName label={t('agentPage.fixed.saveResult')} help={t('agentPage.saved.variable.help')} value={entry.captureVariable} onChange={captureVariable => onChange({ captureVariable })} />
+      <SavedName label={t('agentEdit.fixed.saveResult')} help={t('agentEdit.saved.variable.help')} value={entry.captureVariable} onChange={captureVariable => onChange({ captureVariable })} />
       {entry.captureVariable && (
         <Choice
           label={t('flows.human.reviewFormat')}
@@ -91,9 +91,9 @@ function RealCall({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Par
   return (
     <>
       <Choice
-        label={t('agentPage.fixed.onError')}
+        label={t('agentEdit.fixed.onError')}
         value={entry.onError ?? 'continue'}
-        options={[{ value: 'continue', label: t('agentPage.fixed.onError.goOn') }, { value: 'fail', label: t('agentPage.fixed.onError.stop') }]}
+        options={[{ value: 'continue', label: t('agentEdit.fixed.onError.goOn') }, { value: 'fail', label: t('agentEdit.fixed.onError.stop') }]}
         onChange={onError => onChange({ onError })}
       />
       <Toggle label={t('flows.static.requireApproval')} checked={entry.requireApproval === true} onChange={isOn => onChange({ requireApproval: isOn || undefined })} />
@@ -101,7 +101,7 @@ function RealCall({ entry, onChange }: { entry: ToolEntry; onChange: (patch: Par
         <Choice
           label={t('flows.human.onReject')}
           value={entry.onReject ?? 'stop'}
-          options={[{ value: 'stop', label: t('flows.human.choiceStop') }, { value: 'continue', label: t('agentPage.person.goOn') }]}
+          options={[{ value: 'stop', label: t('flows.human.choiceStop') }, { value: 'continue', label: t('agentEdit.person.goOn') }]}
           onChange={onReject => onChange({ onReject })}
         />
       )}
@@ -117,20 +117,20 @@ function FixedResult({ entry, onChange }: { entry: ToolEntry; onChange: (patch: 
     setState('calling');
     try {
       const answer = await mcpService.callTool(entry.serverName!, entry.toolName, readArguments(entry.argumentsJson) ?? {});
-      if (answer.error || answer.success === false) setState({ problem: answer.error || t('agentPage.fixed.callFailed') });
+      if (answer.error || answer.success === false) setState({ problem: answer.error || t('agentEdit.fixed.callFailed') });
       else {
         onChange({ result: JSON.stringify(answer.data ?? answer, null, 2) });
         setState(undefined);
       }
     } catch (cause) {
-      setState({ problem: cause instanceof Error ? cause.message : t('agentPage.fixed.callFailed') });
+      setState({ problem: cause instanceof Error ? cause.message : t('agentEdit.fixed.callFailed') });
     }
   };
   return (
     <Box>
-      <Field label={t('agentPage.fixed.fixedResult')} multiline minRows={3} value={entry.result} onChange={event => onChange({ result: event.target.value })} />
+      <Field label={t('agentEdit.fixed.fixedResult')} multiline minRows={3} value={entry.result} onChange={event => onChange({ result: event.target.value })} />
       {entry.serverName && entry.toolName && (
-        <QuietButton sx={{ mt: 1 }} loading={state === 'calling'} onClick={() => void call()}>{t('agentPage.fixed.callOnce')}</QuietButton>
+        <QuietButton sx={{ mt: 1 }} loading={state === 'calling'} onClick={() => void call()}>{t('agentEdit.fixed.callOnce')}</QuietButton>
       )}
       {typeof state === 'object' && <FormHelperText error>{state.problem}</FormHelperText>}
     </Box>

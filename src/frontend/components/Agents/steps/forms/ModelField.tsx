@@ -36,26 +36,26 @@ export default function ModelField({ step }: { step: FlowNode }) {
   if (models && !models.length) {
     return (
       <Field
-        label={t('agentPage.model')}
+        label={t('agentEdit.model')}
         value=""
-        placeholder={t('agentPage.model.none')}
-        error={t('agentPage.model.needed')}
-        slotProps={{ input: { readOnly: true, endAdornment: <QuietButton onClick={connectAi} sx={{ flexShrink: 0 }}>{t('agentPage.model.connect')}</QuietButton> } }}
+        placeholder={t('agentEdit.model.none')}
+        error={t('agentEdit.model.needed')}
+        slotProps={{ input: { readOnly: true, endAdornment: <QuietButton onClick={connectAi} sx={{ flexShrink: 0 }}>{t('agentEdit.model.connect')}</QuietButton> } }}
       />
     );
   }
   return (
     <Field
       select
-      label={t('agentPage.model')}
+      label={t('agentEdit.model')}
       value={chosen?.id ?? ''}
-      error={models && !chosen ? standIn ? undefined : t('agentPage.model.needed') : undefined}
-      help={standIn && t('agentPage.model.standIn', { name: nameOfModel(standIn) })}
+      error={models && !chosen ? standIn ? undefined : t('agentEdit.model.needed') : undefined}
+      help={standIn && t('agentEdit.model.standIn', { name: nameOfModel(standIn) })}
       onChange={event => event.target.value === CONNECT ? connectAi() : choose(event.target.value)}
-      slotProps={{ select: { displayEmpty: true, renderValue: () => chosen ? nameOfModel(chosen) : t(models ? 'agentPage.model.choose' : 'common.loading') } }}
+      slotProps={{ select: { displayEmpty: true, renderValue: () => chosen ? nameOfModel(chosen) : t(models ? 'agentEdit.model.choose' : 'common.loading') } }}
     >
       {models?.map(model => <MenuItem key={model.id} value={model.id} sx={{ whiteSpace: 'normal' }}>{nameOfModel(model)}</MenuItem>)}
-      <MenuItem value={CONNECT} divider={false} sx={{ color: 'primary.main', whiteSpace: 'normal' }}>{t('agentPage.model.another')}</MenuItem>
+      <MenuItem value={CONNECT} divider={false} sx={{ color: 'primary.main', whiteSpace: 'normal' }}>{t('agentEdit.model.another')}</MenuItem>
     </Field>
   );
 }
