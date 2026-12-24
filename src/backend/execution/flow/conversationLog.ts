@@ -845,6 +845,7 @@ export function repairDanglingToolCalls(
         role: 'tool',
         tool_call_id: tc.id!,
         content,
+        toolFailed: true,
         timestamp: Date.now(),
         ...(m.processNodeId !== undefined ? { processNodeId: m.processNodeId } : {}),
         ...(m.depth !== undefined ? { depth: m.depth } : {}),

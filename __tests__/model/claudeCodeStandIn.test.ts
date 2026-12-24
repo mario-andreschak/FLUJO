@@ -230,6 +230,12 @@ describe('#1092: answers, calls a tool once and continues, through the bundled C
     expect(done.answer).toContain('ships today');
   });
 
+  it('saves a call as failed when the tool says so in plain text', async () => {
+    callToolMock.mockResolvedValue({ success: true, data: { isError: true, content: [{ type: 'text', text: 'No order A-1.' }] } });
+    const done = await turn([{ role: 'user', content: 'Look up order A-1, please.' }], withOrderTool);
+    expect((done.result.transcript as FlujoChatMessage[]).find(message => message.role === 'tool')).toMatchObject({ toolFailed: true });
+  });
+
   it('answers each call once when the schema drops an extra argument or refuses the arguments', async () => {
     const inputs = [
       [{ order_id: 'A-1', note: 'first' }, { order_id: 'A-1', note: 'second' }],

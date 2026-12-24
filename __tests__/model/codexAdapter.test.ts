@@ -1060,7 +1060,7 @@ describe('CodexAdapter — tool bridging', () => {
     expect(approve).toHaveBeenCalledTimes(1);
     expect(callToolMock).not.toHaveBeenCalled();
     expect(sdkResult).toMatchObject({ isError: true, content: [{ type: 'text', text: expect.stringContaining('re-registered') }] });
-    expect(transcript?.filter(message => message.role === 'tool')).toHaveLength(1);
+    expect(transcript?.filter(message => message.role === 'tool')).toEqual([expect.objectContaining({ toolFailed: true })]);
   });
 
   it('checks MCP identity again after the asynchronous dispatch fence', async () => {
@@ -1189,6 +1189,21 @@ describe('CodexAdapter — tool bridging', () => {
     const roles = transcript!.map(m => m.role);
     // assistant(tool_call) + tool(result) + final assistant answer.
     expect(roles).toEqual(['assistant', 'tool', 'assistant']);
+  });
+
+  it.each([
+    [{ success: true, data: { isError: true, content: [{ type: 'text', text: 'No such list.' }] } }, true],
+    [{ success: false, error: 'offline' }, true],
+    [{ success: true, data: { content: [{ type: 'text', text: '{"error":"none"}' }] } }, undefined],
+  ])('saves whether the tool failed %#', async (outcome, toolFailed) => {
+    callToolMock.mockResolvedValueOnce(outcome);
+    runStreamedMock.mockImplementationOnce(async () => ({ events: (async function* () {
+      await capturedBridgeTools[0].handler({ q: 'x' });
+      yield turnCompleted({ input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 });
+    })() }));
+    const { transcript } = await new CodexAdapter().createCompletion(baseInput({
+      tools: [mcpTool], toolNameMap: { mcp_hashed_name: { server: 'my-server', tool: 'list_things' } } }));
+    expect(transcript!.find(message => message.role === 'tool')?.toolFailed).toBe(toolFailed);
   });
 
   it('a finished answer counts although a tool call has no answer, and the next turn is told so', async () => {

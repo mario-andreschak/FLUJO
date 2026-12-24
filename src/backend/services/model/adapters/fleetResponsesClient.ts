@@ -21,7 +21,7 @@ export interface FleetResponseEvents {
   /** Tool steps the other machine started together. */
   onStepCalls(calls: FleetStepCall[]): void;
   /** `dropped`: how many characters of the result stayed on the other machine. */
-  onStepResult(id: string, output: string, dropped?: number): void;
+  onStepResult(id: string, output: string, failed: boolean, dropped?: number): void;
 }
 
 /** A call of a tool this machine offered. */
@@ -173,7 +173,8 @@ class FleetResponseReader {
       if (!id || this.finished.has(id) || (item.status !== 'completed' && item.status !== 'failed')) return;
       this.finished.add(id);
       const error = isObject(item.error) ? text(item.error.content) || text(item.error.message) : text(item.error);
-      this.events.onStepResult(id, item.status === 'failed' ? `Error: ${error || 'the tool failed.'}` : text(item.output),
+      this.events.onStepResult(id, text(item.output) || (item.status === 'failed' ? `Error: ${error || 'the tool failed.'}` : ''),
+        item.status === 'failed',
         typeof item.flujo_dropped === 'number' ? item.flujo_dropped : undefined);
     } else if (item.type === 'function_call') {
       const callId = text(item.call_id);

@@ -704,7 +704,7 @@ type ToolCallStatus = 'pending' | 'done' | 'error';
 /** Classify a tool result: pending (none yet), error (MCP `isError` / an `error` field), else done. */
 function toolCallStatus(result?: ChatMessage): ToolCallStatus {
   if (!result) return 'pending';
-  if (result.ui?.isError) return 'error';
+  if (result.toolFailed || result.ui?.isError) return 'error';
   if (typeof result.content === 'string' && result.content.length <= LARGE_TOOL_RESULT_CHARS) {
     try {
       const parsed = JSON.parse(result.content);

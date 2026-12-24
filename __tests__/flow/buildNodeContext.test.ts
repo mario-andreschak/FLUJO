@@ -431,6 +431,7 @@ describe('toApiMessages (provider boundary — OpenAI-spec fields only)', () => 
       timestamp: 2,
       processNodeId: 'node-1',
       disabled: false,
+      toolFailed: true,
     } as FlujoChatMessage;
     const messages = [sys('NODE', 'node-sys'), user('q', 'u1'), assistantWithBookkeeping, toolWithBookkeeping];
 

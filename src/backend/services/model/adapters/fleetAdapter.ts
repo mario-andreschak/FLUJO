@@ -285,7 +285,7 @@ class FleetTurn {
     })));
   }
 
-  result(toolCallId: string, content: string, shown: Pick<FlujoChatMessage, 'ui' | 'fleetText'> = {}): void {
+  result(toolCallId: string, content: string, shown: Pick<FlujoChatMessage, 'ui' | 'fleetText' | 'toolFailed'> = {}): void {
     this.unanswered.delete(toolCallId);
     this.record({
       id: `${this.namespace}_result_${toolCallId}`, timestamp: this.nextMessageTime(), role: 'tool', tool_call_id: toolCallId, content,
@@ -293,10 +293,10 @@ class FleetTurn {
     });
   }
 
-  machineResult(toolCallId: string, content: string, dropped?: number): void {
+  machineResult(toolCallId: string, content: string, failed: boolean, dropped?: number): void {
     if (!this.unanswered.has(toolCallId)) return;
     const fleetText: FleetResultText | undefined = dropped ? { code: 'result-shortened', machineName: this.machineName, dropped } : undefined;
-    this.result(toolCallId, content, fleetText ? { fleetText } : {});
+    this.result(toolCallId, content, { ...(fleetText ? { fleetText } : {}), ...(failed ? { toolFailed: true } : {}) });
   }
 
   /** Results that stayed on the other machine get a note, so every step has a result here. */
@@ -378,7 +378,7 @@ export class FleetAdapter implements CompletionAdapter {
         const outcome = await readFleetResponse(response, {
           onText: text => turn.text(text),
           onStepCalls: calls => turn.machineSteps(calls),
-          onStepResult: (id, output, dropped) => turn.machineResult(id, output, dropped),
+          onStepResult: (id, output, failed, dropped) => turn.machineResult(id, output, failed, dropped),
         }, { stopUnmarked: needsMark });
         if (outcome.unmarked) throw this.needsUpdate(machine);
         return outcome;
@@ -483,7 +483,7 @@ export class FleetAdapter implements CompletionAdapter {
     for (const call of calls) {
       const outcome = await runCallerTool(input, call, runSignal);
       if (outcome.handoff) handoffs.push({ id: call.callId, ...outcome.handoff });
-      else turn.result(call.callId, outcome.recorded, outcome.ui ? { ui: outcome.ui } : {});
+      else turn.result(call.callId, outcome.recorded, { ...(outcome.ui ? { ui: outcome.ui } : {}), ...(outcome.failed ? { toolFailed: true } : {}) });
       outputs.push({ type: 'function_call_output', call_id: call.callId, output: outcome.output });
     }
     return outputs;
