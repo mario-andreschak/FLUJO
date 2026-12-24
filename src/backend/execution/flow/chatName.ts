@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isPlanNearlyUsedUp } from '@/backend/services/model/allowance';
-import { admitCatalogModel, isModelCatalogEditWaiting, withModelCatalogLease } from '@/backend/services/model/catalogAdmission';
+import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { Model } from '@/shared/types/model/model';
@@ -64,22 +64,20 @@ async function askForName(conversationId: string, modelId: string, runId: string
   if (!waitsForItsName(state)) return undefined;
   const message = startOf(firstWordsOf(state));
   const answer = startOf(state.lastResponse);
-  return withModelCatalogLease(async () => {
-    const admission = await admitCatalogModel(modelId);
-    const { model } = admission;
-    if (resolveModelAdapter(model.provider, model.adapter) === 'fleet' || await isPlanNearlyUsedUp(model)) return undefined;
-    const line = `TEXT-${randomUUID()}`;
-    const reply = await ModelHandler.askOnce(admission, {
-      system: CHAT_NAME_INSTRUCTION,
-      user: `First message:\n${line}\n${message}\n${line}\n\nAnswer:\n${line}\n${answer}\n${line}`,
-      answerTokens: 200,
-      modelOverrides: thinkingLittle(model),
-      runId,
-      shouldAbort: () => isConversationDeleted(conversationId) || !!runningConversation(conversationId) || isModelCatalogEditWaiting([modelId]),
-    });
-    if (!reply.success) throw new Error(reply.error.message);
-    return reply.value.content ?? '';
-  }, { modelIds: [modelId] });
+  const admission = await admitCatalogModel(modelId);
+  const { model } = admission;
+  if (resolveModelAdapter(model.provider, model.adapter) === 'fleet' || await isPlanNearlyUsedUp(model)) return undefined;
+  const line = `TEXT-${randomUUID()}`;
+  const reply = await ModelHandler.askOnce(admission, {
+    system: CHAT_NAME_INSTRUCTION,
+    user: `First message:\n${line}\n${message}\n${line}\n\nAnswer:\n${line}\n${answer}\n${line}`,
+    answerTokens: 200,
+    modelOverrides: thinkingLittle(model),
+    runId,
+    shouldAbort: () => isConversationDeleted(conversationId) || !!runningConversation(conversationId),
+  });
+  if (!reply.success) throw new Error(reply.error.message);
+  return reply.value.content ?? '';
 }
 
 async function giveName(conversationId: string, reply: string | undefined): Promise<void> {

@@ -8,6 +8,8 @@ import type { SharedItemKind } from '@/frontend/services/sharedItems';
 
 export interface CopyTarget {
   readonly workspace: string;
+  /** What people call it. */
+  readonly shownName: string;
   readonly ownerType: 'user' | 'team' | null;
   readonly teamName?: string;
   /** The person's own workspace. */
@@ -71,6 +73,7 @@ export async function listCopyTargets(signal?: AbortSignal): Promise<CopyTarget[
   return body.targets.flatMap(item => isRecord(item) && typeof item.workspace === 'string'
     ? [{
       workspace: item.workspace,
+      shownName: typeof item.shownName === 'string' ? item.shownName : item.workspace,
       ownerType: item.ownerType === 'team' || item.ownerType === 'user' ? item.ownerType : null,
       ...(typeof item.teamName === 'string' ? { teamName: item.teamName } : {}),
       mine: item.mine === true,

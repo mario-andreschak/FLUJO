@@ -114,7 +114,7 @@ describe('copy route with multi-user mode on', () => {
   };
 
   it('lists only the other workspaces the person may change', async () => {
-    expect(await targets('anna', 'anna-ws')).toEqual([{ workspace: 'sales-ws', ownerType: 'team', teamName: 'Sales', mine: false }]);
+    expect(await targets('anna', 'anna-ws')).toEqual([{ workspace: 'sales-ws', shownName: 'sales-ws', ownerType: 'team', teamName: 'Sales', mine: false }]);
     expect((await targets('ben', 'sales-ws')).map(item => item.workspace)).toEqual(['ben-ws']);
     expect(await targets('cleo', 'cleo-ws')).toEqual([]);
   });

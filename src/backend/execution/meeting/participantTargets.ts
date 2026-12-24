@@ -1,3 +1,5 @@
+import { theOneMeant } from '@/shared/apiNames';
+import { modelsMeantBy } from '@/shared/types/model/apiName';
 import type { CreateMeetingParticipantInput, MeetingParticipant, MeetingRecord } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
 import { fleetMachineOf, isFleetModel } from '@/shared/fleetModels';
@@ -59,10 +61,7 @@ export async function resolveParticipantModel(participant: CreateMeetingParticip
   }
   const wanted = participant.modelId?.trim();
   if (!wanted) return undefined;
-  const folded = wanted.toLowerCase();
-  const models = await modelService.loadModels();
-  const model = models.find((item) => item.id === wanted)
-    ?? models.find((item) => item.displayName?.toLowerCase() === folded || item.name?.toLowerCase() === folded);
+  const model = theOneMeant(wanted, modelsMeantBy(wanted, await modelService.loadModels()));
   if (!model) throw new Error(`Participant model ${wanted} was not found.`);
   return modelSeat(model);
 }

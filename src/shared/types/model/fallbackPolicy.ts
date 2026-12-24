@@ -27,12 +27,12 @@ export interface ModelRouteReceipt {
 }
 
 /** Also reject old or hand-authored policies that reference an owner credential. */
-export function hasOwnerBoundFallbackMember(model: Model, models: Model[]): boolean {
+export function hasOwnerBoundFallbackMember(model: Model, models: readonly Model[]): boolean {
   return Boolean(model.fallbackPolicy?.modelIds.some(id =>
     models.some(member => member.id === id && isOwnerCredentialBoundModel(member))));
 }
 
-export function validateFallbackPolicy(model: Model, models: Model[]): string | undefined {
+export function validateFallbackPolicy(model: Model, models: readonly Model[]): string | undefined {
   if (model.fallbackPolicy === undefined) return undefined;
   if (typeof model.id !== 'string' || !model.id.trim()) return 'Policy model ID is required';
   const policy = model.fallbackPolicy;

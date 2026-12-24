@@ -230,7 +230,8 @@ GET /v1/chat/conversations?workspace=research    # the "research" workspace
 | syntactically invalid name | `400` |
 | valid name, no such workspace | `404` (workspaces are never created implicitly) |
 
-Workspace names are **identifiers, not paths**. They must match
+A workspace's `name` is the name of its folder and its id in requests; it never
+changes. It is an **identifier, not a path** and must match
 `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`, which excludes `.`, `..`, separators, drive
 letters, UNC prefixes, whitespace, control characters and percent-encoding. The
 resolved directory is additionally containment-checked against `workspaces/`.
@@ -244,11 +245,16 @@ deterministic color per workspace:
 {
   "workspaces": [
     { "name": "default-workspace", "color": "#6656E8", "isDefault": true },
-    { "name": "research", "color": "#2E9E5B", "isDefault": false }
+    { "name": "research", "color": "#2E9E5B", "isDefault": false },
+    { "name": "research-2", "title": "Research", "color": "#C2410C", "isDefault": false }
   ],
   "defaultWorkspace": "default-workspace"
 }
 ```
+
+`title` is the name a person gave the workspace, when it is not the folder's
+name. It may be any text, and two workspaces may have the same one; lists then
+show the folder's name beside it ("Research (research-2)").
 
 ### UI
 
@@ -270,10 +276,12 @@ there after its own reloads too (remembered per tab in `sessionStorage` under
 
 Use the **Workspaces** menu to create, edit or delete a workspace. The API supports
 `POST /api/workspaces` with `{"name":"research"}`, `PATCH` with
-`{"name":"research","newName":"research-next"}`, and `DELETE` with
+`{"name":"research","title":"Our research"}`, and `DELETE` with
 `{"name":"research"}`. Creation prepares workspace directories and independent
 copies of the shipped MCP packages. Editing can also update the workspace's
-shared folder roots. The default workspace cannot be renamed or deleted;
+shared folder roots (`roots`; leave out `title` to change only these). FLUJO makes a free folder name from the given one, and a
+rename changes only the title, so it works for every workspace, also while
+something runs in it. The default workspace cannot be deleted;
 deleting another workspace permanently removes its files. Creating or switching
 workspaces reloads the UI, and deleting the selected workspace returns it to the
 default workspace.
