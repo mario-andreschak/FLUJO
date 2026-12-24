@@ -80,7 +80,7 @@ const saysItCannotTell = (error: unknown): boolean => error instanceof FleetErro
   && (error.problem.code === 'SCOPE_DENIED' || (error.problem.code === 'PEER_REFUSED' && /^40[34]:/.test(error.problem.detail ?? '')));
 
 /** Whether the machine answered. */
-async function readMatters(link: FleetLinkRecord, asked: AskedMachine): Promise<boolean> {
+async function readMatters(link: FleetLinkRecord, asked: AskedMachine, at: number): Promise<boolean> {
   const { machineId } = link;
   const { state } = await describeManaged(link);
   if (state && ASLEEP.has(state)) {
@@ -89,7 +89,7 @@ async function readMatters(link: FleetLinkRecord, asked: AskedMachine): Promise<
   }
   try {
     const { matters } = await fleetJson<MattersAnswer>(machineId, LIST_PATH, { background: true });
-    if (!asked.isOutdated) await machineSaid(machineId, Array.isArray(matters) ? matters.filter(isMatter).map(inItsWorkspace) : [], asked.askedAt);
+    if (!asked.isOutdated) await machineSaid(machineId, Array.isArray(matters) ? matters.filter(isMatter).map(inItsWorkspace) : [], at);
     return true;
   } catch (error) {
     if (saysItCannotTell(error)) {
@@ -150,7 +150,8 @@ function askLater(machineId: string, asked: AskedMachine, pauseMs: number): void
 }
 
 async function askNow(machineId: string, asked: AskedMachine): Promise<void> {
-  asked.askedAt = Date.now();
+  const at = Date.now();
+  asked.askedAt = at;
   asked.isOutdated = false;
   const link = await readActiveLink(machineId);
   if (!link) {
@@ -159,7 +160,7 @@ async function askNow(machineId: string, asked: AskedMachine): Promise<void> {
   }
   await sendKeptAnswers(machineId);
   if (asked.cannotTell !== abilityOf(link)) {
-    const hasAnswered = await readMatters(link, asked);
+    const hasAnswered = await readMatters(link, asked, at);
     asked.pauseMs = hasAnswered ? ASK_EVERY_MS : Math.min(LONGEST_PAUSE_MS, asked.pauseMs * 2);
   }
   asked.hasAnswers = (await keptAnswers(machineId)).length > 0;

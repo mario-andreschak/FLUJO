@@ -148,6 +148,17 @@ it('says from when a list is that was read before the last window closed', async
   expect(known.machine!.knownAt).toBeLessThan(later - 7 * 60 * 60_000);
 });
 
+it('knows from when a list is, also when the machine is said to be back while it is asked', async () => {
+  await setLinks([link(1)]);
+  mockFleetJson.mockImplementationOnce(async () => {
+    recordFleetEvent({ kind: 'machine.reachable', machineId: machineId(1), text: 'back' });
+    return says(matter('q'));
+  });
+  await list();
+  await waitUntil(async () => (await ids()).length === 1, { waitingFor: 'the list of the machine' });
+  expect((await list()).matters[0].machine).not.toHaveProperty('knownAt');
+});
+
 it('does not list a second time what a chat here asks for an agent of that machine', async () => {
   await setLinks([link(1)]);
   const approval = (id: string): Matter => ({ ...matter(id), kind: 'approval', actions: ['approve', 'reject'] });
