@@ -10,7 +10,6 @@ import InstructionsField from './InstructionsField';
 import SavedAnswer from './SavedAnswer';
 import { CheckedField, Choice, Group, NumberValue, Toggle } from './parts';
 
-const MOST_AT_ONCE = 16;
 const DEFAULT_AT_ONCE = 4;
 const SESSION_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -75,7 +74,6 @@ export function HelperOptions({ step }: { step: FlowNode }) {
   const { values, set } = useStep(step);
   const memory: Memory = values.sessionScope === 'per-run' || values.sessionScope === 'per-key' ? values.sessionScope : 'per-visit';
   const savesChat = values.saveConversation !== false;
-  const amounts = { min: 1, max: MOST_AT_ONCE };
   return (
     <Stack spacing={4}>
       <Group title={t('agentEdit.helper.work')}>
@@ -85,9 +83,8 @@ export function HelperOptions({ step }: { step: FlowNode }) {
         <NumberValue
           label={t('agentEdit.helper.atOnce')}
           help={t('agentEdit.helper.atOnce.help')}
-          wrong={t('agentEdit.numberFromTo', amounts)}
+          wrong={t('agentEdit.wholeNumber')}
           placeholder={String(DEFAULT_AT_ONCE)}
-          max={MOST_AT_ONCE}
           value={typeof values.concurrencyLimit === 'number' ? values.concurrencyLimit : undefined}
           onChange={concurrencyLimit => set({ concurrencyLimit })}
         />

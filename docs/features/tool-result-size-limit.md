@@ -15,32 +15,30 @@ stored result with their line numbers and character ranges.
 
 ## Where to find it
 
-**Settings → Running and limits → Context management → Move large tool
-results to a resource.**
+**Settings → Running and limits → What the AI gets to read → Shorten long
+results of tools.**
 
-A slider with these stops:
-
-| Stop | What it does |
+| Choice | What it does |
 |---|---|
-| Off | The default. Every result goes to the model whole, except the safety case below. |
-| Automatic (based on the model) | A result may use a fiftieth of the model's context window, never less than 16 KB and never more than 64 KB. That is 16 KB for a 200,000-token model and 64 KB for a 1-million-token model. |
+| Never | The default. Every result goes to the model whole, except the safety case below. |
+| As it suits the AI model | A result may use a fiftieth of the model's context window, never less than 16 KB and never more than 64 KB. That is 16 KB for a 200,000-token model and 64 KB for a 1-million-token model. |
 | 32 KB, 64 KB, 128 KB, 256 KB, 512 KB, 1 MB | Results larger than this are moved. |
 
 The size alone decides; there is no line limit to set. A line limit saved in
 FLUJO 3.51 or before (other than the 10,000 every workspace had) is still used
-wherever a size limit is, and shown below the slider with the button **Let
+wherever a size limit is, and shown below with the button **Let
 FLUJO decide**, which removes it.
 
-The slider saves when you let go of it (or with each arrow key). The next tool
-call uses the new setting; runs already waiting for a tool are not changed. A size set through the API that is
-none of the stops (any whole number of kilobytes from 1 to 102,400) gets a stop
-of its own, so opening Settings never changes it.
+The choice is saved at once. The next tool call uses it; runs already waiting
+for a tool are not changed. A size set through the API that is none of these
+(any whole number of kilobytes from 1 to 102,400) is offered too, so opening
+Settings never changes it.
 
 ### Settings saved by an older version
 
 The versions released in early December 2026 had the limit on by default,
 with the automatic size. A workspace that never changed the switch is now at
-**Off**. A choice made on
+**Never**. A choice made on
 purpose stays: a switch turned on by hand, and a custom size picked while the
 limit was on by default. From the next save on, FLUJO writes the switch down,
 so a later change of the default cannot flip it.
@@ -55,15 +53,15 @@ tools**:
 | Choice | What it does |
 |---|---|
 | As in Settings | The default. The step follows Settings → Running and limits. |
-| What fits the AI model | The automatic size for the step model's context window (16 KB to 64 KB), even when the workspace slider is at Off. |
+| What fits the AI model | The automatic size for the step model's context window (16 KB to 64 KB), even when the workspace is at Never. |
 | Up to a size of your own | **Size in kilobytes**, a whole number from 1 to 102,400. Another number is not saved, and the field says so. |
-| Always in full | Results stay in the conversation, even when the workspace slider is set to a size. The safety net below still applies. |
+| Always in full | Results stay in the conversation, even when the workspace has a size. The safety net below still applies. |
 
 The choice is saved with the agent (the step's `toolResultLimit`), so it
 travels with copies, packages and exports. In an agent description (FlowSpec) the same choice is
 `"toolResultLimit": "auto"`, `"off"` or a whole number of kilobytes.
 
-## Safety net, even at Off
+## Safety net, even at Never
 
 A single result may never take more than **half of the model's context
 window**: it would leave no room for the rest of the conversation and the

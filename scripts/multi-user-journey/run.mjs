@@ -15,7 +15,7 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { checkMultiUser } from '../check-multi-user.mjs';
-import { EVIDENCE_DIR, closeSharingNoticeWhenShown, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
+import { EVIDENCE_DIR, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
 import { SAVED, newAgentSteps } from '../first-journey/build-agent.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 
@@ -67,7 +67,7 @@ export function teamStages(people) {
   const buildAgent = (inPlace, name, text) => [goto(inPlace('/flows?new=agent')), ...newAgentSteps({ name, instructions: text })];
   return [
     { id: 'anna-turns-on-sign-in', who: 'anna', title: 'Anna turns on sign-in for several people in Settings', steps: [
-      goto('/settings'), click('button', 'Users and sign-in'),
+      goto('/settings?section=users'),
       fill('Your sign-in name', anna.name), fill('Display name', anna.display), fill('Password', anna.password), fill('Repeat password', anna.password),
       click('button', 'Turn on sign-in'), see(`Signed in as`),
     ] },
@@ -129,15 +129,14 @@ export function teamStages(people) {
       goto(inTeam('/flows')), waitFor('link', people.benFlow),
     ] },
     { id: 'anna-removes-ben', who: 'anna', title: 'Anna removes Ben from the team; his next visit to the team workspace is refused', steps: [
-      goto('/settings'), click('button', 'Users and sign-in'), waitFor('region', `Team ${team}`, { exact: true }),
+      goto('/settings?section=users'), waitFor('region', `Team ${team}`, { exact: true }),
       click('button', `Remove ${ben.name} from ${team}`, { within: teamSection }),
-      click('button', 'Yes, remove', { within: teamSection }),
     ] },
     { id: 'ben-is-cut-off', who: 'ben', title: 'Ben no longer reaches the team workspace', steps: [
       { do: 'goto', route: inTeam('/flows'), deadEnd: true }, see(`The workspace “${workspace}” in this link was not found`),
     ] },
     { id: 'anna-turns-off-sign-in', who: 'anna', title: 'Anna turns sign-in for several people off again', steps: [
-      goto('/settings'), click('button', 'Users and sign-in'), click('button', 'Turn off sign-in for several people'), click('button', 'Yes, turn it off'),
+      goto('/settings?section=users'), click('button', 'Turn off sign-in for several people'), click('button', 'Yes, turn it off'),
       see('Sign-in is off'),
     ] },
   ];
@@ -147,7 +146,6 @@ async function newPerson(browser, viewport, report, who) {
   const context = await browser.newContext({ viewport, locale: 'en-US' });
   await context.addInitScript(() => { try { localStorage.setItem('flujo.locale', 'en'); } catch { /* storage blocked */ } });
   const page = await context.newPage();
-  await closeSharingNoticeWhenShown(page);
   page.on('pageerror', (error) => report.problems.push(`${who}: page error: ${error.message.split('\n')[0]}`));
   page.on('console', (message) => { if (message.type() === 'error') report.problems.push(`${who}: console error: ${message.text().slice(0, 300)}`); });
   return { context, page };

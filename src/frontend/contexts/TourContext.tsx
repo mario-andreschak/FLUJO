@@ -120,20 +120,9 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [bigTutorialBusy, setBigTutorialBusy] = useState(false);
   const [bigTutorialError, setBigTutorialError] = useState<string | null>(null);
   const [bigTutorialRunStatus, setBigTutorialRunStatus] = useState<'running' | 'completed' | 'error' | null>(null);
-  const bigPersistenceQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const tourPersistenceQueueRef = useRef<Promise<void>>(Promise.resolve());
 
-  // Dismissal, replay and completion writes share their order, including when
-  // a Home dismissal is still saving as the user replays from another entry.
   const persistTourSettings = useCallback((update: (current: Settings) => Settings) => {
-    tourPersistenceQueueRef.current = tourPersistenceQueueRef.current.then(async () => {
-      const current = settingsRef.current;
-      const nextSettings = update(current);
-      if (nextSettings === current) return;
-      await updateSettings(nextSettings);
-      // The next queued write may run before React commits the storage update.
-      if (settingsRef.current === current) settingsRef.current = nextSettings;
-    }).catch((error) => log.warn('Failed to persist guided tour settings', error));
+    updateSettings(update).catch((error) => log.warn('Failed to persist guided tour settings', error));
   }, [updateSettings]);
 
   const persistCompleted = useCallback(() => {
@@ -155,29 +144,17 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }));
   }, [persistTourSettings]);
 
-  const persistBigProgress = useCallback((progress: TutorialProgress) => {
-    const pending = bigPersistenceQueueRef.current.then(async () => {
-      const current = settingsRef.current;
-      const nextSettings = {
-        ...current,
-        onboarding: {
-          ...(current.onboarding ?? {}),
-          completed: current.onboarding?.completed ?? true,
-          tutorials: {
-            ...(current.onboarding?.tutorials ?? {}),
-            bigTutorialStage1: progress,
-          },
-        },
-      };
-      settingsRef.current = nextSettings;
-      await updateSettings(nextSettings);
-    });
-    const settled = pending.catch((error) => {
-      log.warn('Failed to persist Stage 1 tutorial progress', error);
-    });
-    bigPersistenceQueueRef.current = settled;
-    return settled;
-  }, [updateSettings]);
+  const persistBigProgress = useCallback((progress: TutorialProgress) => updateSettings((current) => ({
+    ...current,
+    onboarding: {
+      ...(current.onboarding ?? {}),
+      completed: current.onboarding?.completed ?? true,
+      tutorials: {
+        ...(current.onboarding?.tutorials ?? {}),
+        bigTutorialStage1: progress,
+      },
+    },
+  })).catch((error) => log.warn('Failed to persist Stage 1 tutorial progress', error)), [updateSettings]);
 
   const commitBigProgress = useCallback(async (progress: TutorialProgress) => {
     bigProgressRef.current = progress;
@@ -517,7 +494,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
       applyTourStart();
       setAutoStartedTour(true);
     }
-    // The long hands-on tutorial is opt-in from Settings > Onboarding. Only
+    // The long hands-on tutorial is opt-in from Help. Only
     // restore a tutorial that the user explicitly started and left active.
     const stored = settings.onboarding?.tutorials?.bigTutorialStage1;
     if (stored?.status === 'active') {

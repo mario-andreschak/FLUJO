@@ -41,7 +41,7 @@ describe('transcripts of chat sound files (#1224)', () => {
     transcriptionCreateMock.mockReset().mockResolvedValue({ text: ' The beans need water. ' });
   });
 
-  it('uses the transcription model from Settings > Speech and sends the sound with its type', async () => {
+  it('uses the transcription model from Settings and sends the sound with its type', async () => {
     const bytes = await sound('sample.mp3');
     await expect(transcribeChatAudio({ bytes, mimeType: 'audio/mpeg', name: 'memo.mp3' }))
       .resolves.toEqual({ kind: 'text', text: 'The beans need water.' });

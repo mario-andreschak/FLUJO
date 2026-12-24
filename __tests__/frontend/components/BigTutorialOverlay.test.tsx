@@ -107,7 +107,7 @@ describe('BigTutorialOverlay', () => {
     render(<BigTutorialOverlay />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Restart from beginning' }));
-    const dialog = screen.getByRole('dialog', { name: 'Restart Stage 1?' });
+    const dialog = screen.getByRole('dialog', { name: 'Start again from the beginning?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Restart tutorial' }));
 
     expect(mockRestartBigTutorial).toHaveBeenCalledTimes(1);

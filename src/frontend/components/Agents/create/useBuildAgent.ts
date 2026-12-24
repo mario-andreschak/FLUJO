@@ -3,7 +3,7 @@ import { flowService } from '@/frontend/services/flow';
 import { startVisualGeneration } from '@/frontend/services/flow/visualGeneration';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { Flow } from '@/shared/types/flow';
-import { MAX_VISUAL_GENERATION_DEPTH, type VisualGenerationEvent } from '@/shared/types/flow/visualGeneration';
+import { DEFAULT_VISUAL_GENERATION_DEPTH, type VisualGenerationEvent } from '@/shared/types/flow/visualGeneration';
 
 export interface AgentWish {
   text: string;
@@ -33,7 +33,7 @@ export function useBuildAgent(onBuilt: (agent: Flow) => void) {
     setBuilding({ isBusy: true, steps: [] });
     try {
       const { flow, flows, rootFlowId } = await startVisualGeneration({
-        description: text, modelId, maxDepth: MAX_VISUAL_GENERATION_DEPTH, allowInstall: mayInstall,
+        description: text, modelId, maxDepth: DEFAULT_VISUAL_GENERATION_DEPTH, allowInstall: mayInstall,
       }, follow, stopper.signal);
       for (const agent of [...flows.filter(({ id }) => id !== rootFlowId), flow]) {
         const saved = await flowService.addFlow(agent);

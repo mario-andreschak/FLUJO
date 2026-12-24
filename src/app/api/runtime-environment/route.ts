@@ -2,10 +2,10 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { isLiveAddressName, RUNTIME_ENVIRONMENT_DEFINITIONS } from '@/shared/runtimeEnvironment';
+import { RUNTIME_ENVIRONMENT_DEFINITIONS, RUNTIME_ENVIRONMENT_NAMES } from '@/shared/runtimeEnvironment';
 import {
   readRuntimeEnvironmentFile,
-  saveLiveAddress,
+  saveRuntimeValue,
   writeRuntimeEnvironmentFile,
 } from '@/backend/services/runtimeEnvironment';
 import { isUsableSandboxAddress, SANDBOX_PUBLIC_URL_ENV } from '@/backend/mcpApps/sandboxServer';
@@ -72,7 +72,7 @@ export async function PUT(request: NextRequest) {
   }
 }
 
-/** Change one address that FLUJO reads on every use, without a restart. */
+/** Change one value. An address that FLUJO reads on every use works without a restart. */
 export async function PATCH(request: NextRequest) {
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
@@ -82,14 +82,16 @@ export async function PATCH(request: NextRequest) {
   const jsonBody = await readJsonBody(request);
   if (!jsonBody.ok) return jsonBody.response;
   const { name, value, page } = (jsonBody.value ?? {}) as { name?: unknown; value?: unknown; page?: unknown };
-  if (!isLiveAddressName(name) || typeof value !== 'string') {
-    return NextResponse.json({ error: 'name must be an address that can change while FLUJO runs' }, { status: 400 });
+  if (typeof name !== 'string' || !RUNTIME_ENVIRONMENT_NAMES.has(name) || typeof value !== 'string') {
+    return NextResponse.json({ error: 'name must be a value of the runtime environment, and value its text' }, { status: 400 });
   }
+  const isMaskedSecret = value === '********' && RUNTIME_ENVIRONMENT_DEFINITIONS.some((definition) => definition.name === name && definition.sensitive);
+  if (isMaskedSecret) return NextResponse.json({ success: true });
   const pageOrigin = typeof page === 'string' && URL.canParse(page) ? page : requestOrigin(request);
   if (name === SANDBOX_PUBLIC_URL_ENV && value.trim() && !isUsableSandboxAddress(value, pageOrigin)) {
     return NextResponse.json({ error: 'unusableForAppViews' }, { status: 400 });
   }
-  const result = await saveLiveAddress(name, value);
+  const result = await saveRuntimeValue(name, value);
   if (result === 'saved') return NextResponse.json({ success: true });
   return NextResponse.json({ error: result }, { status: result === 'invalid' ? 400 : 409 });
 }
