@@ -21,7 +21,7 @@ type RouteContext = { params: Promise<{ personaId: string; proposalId: string }>
 
 const PromoteImprovementInputSchema = z.object({
   confirmation: z.literal('PROMOTE'),
-  migrationNotes: z.string().trim().min(1).max(10_000),
+  migrationNotes: z.string().trim().min(1),
 }).strict();
 
 async function POST_handler(request: NextRequest, { params }: RouteContext) {

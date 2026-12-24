@@ -1,7 +1,7 @@
 import path from 'path';
 import { realpathSync } from 'fs';
 import { watch } from 'chokidar';
-import { FileWatchEvent, FileWatchTriggerConfig } from '@/shared/types/plannedExecution';
+import { AutomationReason, FileWatchEvent, FileWatchTriggerConfig } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
 import { ArmedTrigger } from './types';
 
@@ -58,7 +58,7 @@ export function globToRegExp(glob: string): RegExp {
 export function armFileWatch(
   config: FileWatchTriggerConfig,
   onFire: (payload: FileWatchFire) => void | Promise<void>,
-  onError: (message: string) => void
+  onError: (message: string, reason?: AutomationReason) => void
 ): ArmedTrigger {
   const debounceMs = config.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const wanted = new Set<FileWatchEvent>(config.events);
@@ -118,7 +118,7 @@ export function armFileWatch(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to persist file-watch batch for ${root}: ${message}`);
-      onError(message);
+      onError(message, { kind: 'tries-again' });
     } finally {
       flushing = false;
       if (!disposed && pending.length > 0) scheduleFlush();

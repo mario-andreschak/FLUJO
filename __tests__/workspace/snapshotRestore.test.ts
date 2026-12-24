@@ -148,7 +148,7 @@ describe('worker snapshot restore', () => {
     await expect(restoreConfiguredWorkerSnapshot()).rejects.toThrow('SHA-256');
     await archive();
     process.env.FLUJO_SNAPSHOT_MAX_FILE_BYTES = '4';
-    await expect(restoreConfiguredWorkerSnapshot()).rejects.toThrow('size limit');
+    await expect(restoreConfiguredWorkerSnapshot()).rejects.toThrow('FLUJO_SNAPSHOT_MAX_BYTES');
   });
 
   it.each(['valid', 'wrong-key', 'tamper', 'wrong-digest'])('restores the production encrypted writer with %s integrity', async (scenario) => {

@@ -23,19 +23,28 @@ The endpoints require both:
 - `Authorization: Bearer <token>`.
 
 The token is never returned by an endpoint or stored in an archive. Snapshot
-archives are staged in an owner-only temporary directory and removed by
-`finalize`, `abort`, expiry, or a failed integrity check.
+archives are staged in an owner-only folder of the data directory
+(`snapshots-in-progress`) and removed by `finalize`, `abort`, expiry, or a failed
+integrity check. What a stopped FLUJO left there is removed within an hour of the
+next start.
 
-Optional limits:
+A workspace of any size can be copied:
 
-- A snapshot session lasts 15 minutes. This is fixed; only tests change it.
-- `FLUJO_SNAPSHOT_MAX_FILE_BYTES` defaults to 256 MiB per file.
-- `FLUJO_SNAPSHOT_MAX_BYTES` defaults to 1 GiB of uncompressed workspace data.
-- The managed write pause is bounded to 30 seconds, including draining current
-  writers. This is fixed; only tests change it. Cancellation
-  releases the pause immediately; it does not wait for filesystem I/O to finish.
+- Ask for it with `"envelopeVersion": 3` in the body of `begin`. Without it the
+  archive has version 2, which programs with fixed limits read: 256 MiB per file
+  and 1 GiB together. A larger workspace then says that version 3 is needed.
+- FLUJO copies the workspace while everybody goes on working and repeats this for
+  what changed meanwhile. Writers wait only for the last, small rest. When running
+  writes do not end within 30 seconds, new ones go ahead and FLUJO tries again.
+- A session lives for as long as somebody asks for its status or downloads it, and
+  15 minutes longer. A second `begin` waits for its turn.
+- For a while the copy needs up to twice the size of the workspace on the disk. When
+  that is not free, the error code is `DISK_FULL` and the message says how much is
+  missing.
+- `FLUJO_SNAPSHOT_MAX_FILE_BYTES` and `FLUJO_SNAPSHOT_MAX_BYTES` are for an operator
+  who wants a limit, on the source or on the worker.
 
-A limit or unsafe filesystem entry fails the snapshot closed.
+An unsafe filesystem entry fails the snapshot closed.
 
 ## API
 
@@ -45,8 +54,10 @@ Every request accepts the normal `?workspace=<name>` selector or
 1. `GET /api/snapshot/info` reports capability and the active session.
 2. `POST /api/snapshot/begin` starts capture and returns `202` with a session ID.
 3. `GET /api/snapshot/status?sessionId=<id>` is polled until `state` is `ready`.
+   `bytesStaged`, `bytesTotal` and `bytesPacked` say how far it is.
 4. `GET /api/snapshot/download?sessionId=<id>` returns the ZIP. Verify the
-   `X-Flujo-Snapshot-Sha256` header before restore.
+   `X-Flujo-Snapshot-Sha256` header before restore. A download that broke off goes on
+   with `Range: bytes=<received>-`.
 5. `POST /api/snapshot/finalize?sessionId=<id>` removes a successfully transferred archive.
 6. `POST /api/snapshot/abort?sessionId=<id>` abandons the operation and removes staged data.
 
@@ -57,8 +68,8 @@ Required missing/disabled dependencies and dynamic subflow selection fail clearl
 Without this selection, all configured servers are considered. This is dependency
 selection, not a data-export filter: other workspace records are still preserved.
 
-Responses use `Cache-Control: no-store`. Download re-hashes the staged archive
-before returning bytes.
+Responses use `Cache-Control: no-store`. A download checks before every piece
+that the staged archive is still the one that was written, and breaks off when it is not.
 
 ## Snapshot contents and coherence
 

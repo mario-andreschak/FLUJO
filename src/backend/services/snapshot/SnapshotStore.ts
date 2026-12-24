@@ -471,25 +471,24 @@ export class SnapshotStore {
         }
       }
 
-      // Enforce the workspace byte ceiling by expiring oldest remaining refs one
-      // at a time, those something still needs last. Each pass compacts before
-      // re-accounting actual on-disk bytes.
+      // Too much on the disk: the oldest tenth goes at a time, what something still needs last, until the rest fits.
       let current = await this.usage();
       while (policy.enabled && current.onDiskBytes > policy.maxBytes) {
-        let oldest: { repository: SnapshotRepositoryUsage; capture: CaptureRef } | undefined;
         const lastToGo = (capture: CaptureRef) => (needed.has(capture.sha) ? now : 0) + capture.createdAt;
+        const spare: { repositoryId: string; capture: CaptureRef }[] = [];
         for (const repository of current.repositories) {
           if (repository.health !== 'healthy' || !REPOSITORY_ID.test(repository.id)) continue;
           const refs = await captureRefs(
             path.join(snapshotRoot(), repository.id, 'git'),
           ).catch(() => []);
-          if (refs.length <= 1) continue;
-          const capture = refs.reduce((first, item) => lastToGo(item) < lastToGo(first) ? item : first);
-          if (!oldest || lastToGo(capture) < lastToGo(oldest.capture)) {
-            oldest = { repository, capture };
-          }
+          refs.sort((left, right) => lastToGo(left) - lastToGo(right));
+          spare.push(...refs.slice(0, -1).map(capture => ({ repositoryId: repository.id, capture })));
         }
-        if (!oldest) {
+        const notNeeded = spare.filter(({ capture }) => !needed.has(capture.sha));
+        const oldest = (notNeeded.length ? notNeeded : spare)
+          .sort((left, right) => lastToGo(left.capture) - lastToGo(right.capture));
+        oldest.length = Math.ceil(oldest.length / 10);
+        if (!oldest.length) {
           const victim = [...current.repositories]
             .filter(repository => REPOSITORY_ID.test(repository.id))
             .sort((left, right) => (
@@ -499,9 +498,9 @@ export class SnapshotStore {
           await fs.rm(path.join(snapshotRoot(), victim.id), { recursive: true, force: true });
           if (!deletedRepositoryIds.includes(victim.id)) deletedRepositoryIds.push(victim.id);
         } else {
-          const gitDir = path.join(snapshotRoot(), oldest.repository.id, 'git');
-          await gitForSnapshot(gitDir).raw(['update-ref', '-d', oldest.capture.ref]);
-          await compactRepository(gitDir);
+          const gitDirOf = (repositoryId: string) => path.join(snapshotRoot(), repositoryId, 'git');
+          for (const { repositoryId, capture } of oldest) await gitForSnapshot(gitDirOf(repositoryId)).raw(['update-ref', '-d', capture.ref]);
+          for (const repositoryId of new Set(oldest.map(item => item.repositoryId))) await compactRepository(gitDirOf(repositoryId));
         }
         current = await this.usage();
       }

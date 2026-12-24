@@ -589,32 +589,6 @@ function drawLockworks(context: CanvasRenderingContext2D, palette: RiverPalette,
   context.restore();
 }
 
-function drawObservatory(context: CanvasRenderingContext2D, palette: RiverPalette, accent: string, time: number) {
-  context.fillStyle = palette.structureDark;
-  roundedRect(context, -73, -52, 146, 53, 10);
-  context.fill();
-  context.fillStyle = palette.structure;
-  context.beginPath();
-  context.arc(0, -53, 62, Math.PI, TAU);
-  context.lineTo(62, -52);
-  context.lineTo(-62, -52);
-  context.closePath();
-  context.fill();
-  context.strokeStyle = accent;
-  context.lineWidth = 3;
-  context.beginPath();
-  context.arc(0, -53, 41, Math.PI + 0.3, TAU - 0.3);
-  context.stroke();
-  for (let ring = 0; ring < 3; ring += 1) {
-    const radius = 72 + ((time * 0.025 + ring * 32) % 85);
-    context.strokeStyle = rgba(accent, Math.max(0, 0.35 - (radius - 72) / 260));
-    context.lineWidth = 2;
-    context.beginPath();
-    context.arc(0, -53, radius, Math.PI * 1.12, Math.PI * 1.88);
-    context.stroke();
-  }
-}
-
 function drawMarket(context: CanvasRenderingContext2D, palette: RiverPalette, accent: string, time: number) {
   const stalls = [-72, 0, 72];
   stalls.forEach((x, index) => {
@@ -739,7 +713,6 @@ const LANDMARK_DRAWERS: Record<LandmarkKind, (
   workshop: drawWorkshop,
   cove: drawCove,
   lockworks: drawLockworks,
-  observatory: drawObservatory,
   market: drawMarket,
   gauge: drawGauge,
   archive: drawArchive,

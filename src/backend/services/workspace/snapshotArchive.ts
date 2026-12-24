@@ -1,17 +1,21 @@
 import { promises as fs, type Stats, type BigIntStats } from 'node:fs';
 import { readPlainFile, PlainFileReadError } from '@/utils/readPlainFile';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { Readable } from 'node:stream';
-import { getSnapshotLimits } from './snapshotTransfer';
-import { SnapshotInput } from './snapshotInput';
+import { once } from 'node:events';
+import { PassThrough, Readable } from 'node:stream';
+import { ANY_SIZE_VERSION, getOperatorLimits, getSnapshotLimits, type EnvelopeVersion } from './snapshotTransfer';
+import { createSnapshotFolder, SnapshotInput } from './snapshotInput';
 import { writeSnapshotStream } from './snapshotStreaming';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { WORKSPACE_SUBTREES, runWithWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { WORKSPACE_LAYOUT_VERSION } from './layoutVersion';
 import { WORKER_SNAPSHOT_FORMAT_VERSION } from './workerCompatibility';
-import { addFolderToZipLinkSafe, assertLinkFreeFileParent } from './backupRestoreFs';
+import { addFolderToZipLinkSafe, assertLinkFreeFileParent, sameFileIdentity } from './backupRestoreFs';
+import { ZipWriter } from '@/backend/utils/zip/zipWriter';
+import { DIRECTORY_TYPE, FILE_TYPE } from '@/backend/utils/zip/zipFormat';
+import { diskSpace } from '@/backend/services/storageCare/diskSpace';
+import { storedFiles } from '@/backend/services/storageCare/files';
 import { buildWorkspaceMcpTransferPlan, pinWorkspaceMcpTransferPlan, selectWorkspaceFlowDependencies, type WorkspaceMcpTransferPlan } from '@/backend/services/packages/workspaceMcpTransfer';
 import { isCredentialMigrationPending } from '@/utils/encryption/credentialMigrationState';
 import { getOperatorWorkerBootstrapKey, getSystemKeyWorkerBootstrapKey } from '@/utils/encryption/secure';
@@ -81,7 +85,8 @@ export interface WorkspaceArchiveResult {
   plaintextSha256: string;
   encrypted: boolean;
   recipientKeyUsed?: boolean;
-  encryptionVersion?: 0 | 1 | 2;
+  encryptionVersion?: 0 | 1 | EnvelopeVersion;
+  identity?: BigIntStats;
   size: number;
   files: number;
   bytes: number;
@@ -89,7 +94,7 @@ export interface WorkspaceArchiveResult {
 
 export class SnapshotArchiveError extends Error {
   constructor(
-    readonly code: 'UNSAFE_ENTRY' | 'SIZE_LIMIT' | 'WORKSPACE_UNAVAILABLE' | 'CREDENTIALS_UNAVAILABLE' | 'MCP_UNSUPPORTED',
+    readonly code: 'UNSAFE_ENTRY' | 'SIZE_LIMIT' | 'DISK_FULL' | 'WORKSPACE_UNAVAILABLE' | 'CREDENTIALS_UNAVAILABLE' | 'MCP_UNSUPPORTED',
     message: string,
   ) {
     super(message);
@@ -97,8 +102,103 @@ export class SnapshotArchiveError extends Error {
   }
 }
 
+const excludedRuntimePaths = [
+  'mcp-servers', 'db/codex-runtime', 'db/antigravity-cli-runtime', 'db/antigravity-acp', 'userdata/mcp-runtime',
+  'browser-profile', 'bash-utils', 'db/worker-bootstrap-secrets.json',
+  // Original receipts, payloads and host bindings are runtime authority.
+  'db/native-tool-journal', 'db/native-session-payloads',
+  'db/native-session-origins',
+  // A copy of what the chats hold. It is made again where the snapshot goes.
+  'db/search',
+  // Deleted and earlier versions of AI models and apps, with their keys.
+  'db/trash', 'db/machine-changes',
+];
+const skipRuntimePath = (entryPath: string): boolean =>
+  excludedRuntimePaths.some(prefix => entryPath === prefix || entryPath.startsWith(`${prefix}/`))
+    || /^db\/codex-private-[^/]*(?:\/|$)/i.test(entryPath);
+const skippedDirectories = new Set(['node_modules', '.venv', '__pycache__']);
+
+interface CopiedFile { stats: BigIntStats; copiedAt: number; position: number; size: number; sha256: string; database: boolean }
+
+/** File contents that were copied while everybody went on working. */
+export interface SnapshotCopy { store: SnapshotInput; files: Map<string, CopiedFile> }
+
+const SQLITE = Buffer.from('SQLite format 3\0');
+/** A file changed this shortly before it was copied may have changed again with the same time stamp. */
+const SETTLED_MS = 2_000;
+/** What changes while this much is copied is little enough to hold writers up for. */
+const SHORT_PASS_BYTES = 64 * 1024 ** 2;
+
+async function copyIntoStore(store: SnapshotInput, chunks: AsyncIterable<Buffer>, stats: BigIntStats, signal?: AbortSignal): Promise<CopiedFile> {
+  const copiedAt = Date.now();
+  const position = store.size;
+  const size = Number(stats.size);
+  const hash = createHash('sha256');
+  let prefix = Buffer.alloc(0);
+  for await (const chunk of chunks) {
+    signal?.throwIfAborted();
+    if (prefix.length < SQLITE.length) prefix = Buffer.concat([prefix, chunk.subarray(0, SQLITE.length - prefix.length)]);
+    hash.update(chunk);
+    await store.append(chunk);
+  }
+  if (store.size - position !== size) throw new SnapshotArchiveError('UNSAFE_ENTRY', 'Snapshot member changed while being captured.');
+  return { stats, copiedAt, position, size, sha256: hash.digest('hex'), database: prefix.equals(SQLITE) };
+}
+
+/**
+ * Copies the files of a workspace while it is in use, again and again as long as each round finds
+ * clearly less that changed. What is left for the moment in which writers wait is then short,
+ * however large the workspace is.
+ */
+export async function copyWorkspaceAhead(workspace: string, options: { signal?: AbortSignal; onProgress?: (copied: number, total: number) => void } = {}): Promise<SnapshotCopy> {
+  const { signal, onProgress } = options;
+  const root = getWorkspaceDataDir(workspace);
+  let total = 0;
+  for await (const file of storedFiles(root, { skip: name => skipRuntimePath(name) || !(WORKSPACE_SUBTREES as readonly string[]).includes(name.split('/')[0]), leaveOutUnreadable: true })) {
+    signal?.throwIfAborted();
+    total += file.size;
+  }
+  const { free } = await diskSpace();
+  if (total > free / 2) {
+    throw new SnapshotArchiveError('DISK_FULL', `A copy of this workspace needs up to ${gigabytes(2 * total)} GB for a while, and ${gigabytes(free)} GB are free on this disk. Free some space and start again.`);
+  }
+  const store = await SnapshotInput.create();
+  const files = new Map<string, CopiedFile>();
+  let done = 0;
+  try {
+    for (let earlier = Infinity; ;) {
+      let copied = 0;
+      for (const subtree of WORKSPACE_SUBTREES) {
+        if (skipRuntimePath(subtree) || !await fs.lstat(path.join(root, subtree)).then(stats => stats.isDirectory(), () => false)) continue;
+        await addFolderToZipLinkSafe(new JSZip(), path.join(root, subtree), subtree, root, undefined, {
+          maxFileBytes: Infinity, skippedDirectories, skipPath: skipRuntimePath, signal, allowHardLinks: true,
+          onFileStream: async (name, chunks, stats) => {
+            if (stillTheCopied(files.get(name), stats)) return;
+            const file = await copyIntoStore(store, chunks, stats, signal);
+            files.set(name, file);
+            copied += file.size;
+            done += file.size;
+            onProgress?.(Math.min(done, total), total);
+          },
+        });
+      }
+      if (copied <= SHORT_PASS_BYTES || copied > earlier / 2) return { store, files };
+      earlier = copied;
+    }
+  } catch (error) {
+    await store.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+const gigabytes = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
+
+function stillTheCopied(file: CopiedFile | undefined, stats: BigIntStats): file is CopiedFile {
+  return !!file && sameFileIdentity(file.stats, stats) && Number(stats.ctimeMs) < file.copiedAt - SETTLED_MS;
+}
+
 const captureStores = new WeakMap<CapturedWorkspaceSnapshot, { store: SnapshotInput; members: Map<string, { position: number; size: number; file: JSZip.JSZipObject }> }>();
-const captureKeys = new WeakMap<CapturedWorkspaceSnapshot, { key: Buffer | null; recipientKeyUsed: boolean }>();
+const captureKeys = new WeakMap<CapturedWorkspaceSnapshot, { key: Buffer | null; recipientKeyUsed: boolean; version: EnvelopeVersion }>();
 export function resolveSnapshotKey(recipientKey?: string): Buffer | null {
   if (recipientKey !== undefined && typeof recipientKey !== 'string') throw new SnapshotArchiveError('CREDENTIALS_UNAVAILABLE', 'Configure a canonical base64 32-byte worker snapshot encryption key.');
   const value = recipientKey ?? process.env.FLUJO_WORKER_SNAPSHOT_KEY;
@@ -204,6 +304,8 @@ async function addWorkspaceMetadata(
  * spool ranges. The caller holds the workspace mutation boundary during this phase;
  * compression and archive persistence happen after the boundary is released.
  */
+const tooLargeForReader = () => new SnapshotArchiveError('SIZE_LIMIT', 'This workspace is larger than the program that asked for the copy can read. It can ask for a copy of any size with "envelopeVersion": 3.');
+
 /** The files people added to chats, which may have any size, by their path in the archive. */
 async function chatFilesOfPeople(root: string): Promise<Map<string, LeftOutChatFile>> {
   const files = new Map<string, LeftOutChatFile>();
@@ -223,9 +325,9 @@ async function chatFilesOfPeople(root: string): Promise<Map<string, LeftOutChatF
 export async function captureWorkspaceSnapshot(
   workspace: string,
   generation: number,
-  options: { signal?: AbortSignal; flowIds?: string[]; recipientKey?: string } = {},
+  options: { signal?: AbortSignal; flowIds?: string[]; recipientKey?: string; envelopeVersion?: EnvelopeVersion; ahead?: SnapshotCopy } = {},
 ): Promise<CapturedWorkspaceSnapshot> {
-  const { signal } = options;
+  const { signal, envelopeVersion = 2 } = options;
   signal?.throwIfAborted();
   if (await isCredentialMigrationPending(workspace)) {
     throw new SnapshotArchiveError('CREDENTIALS_UNAVAILABLE', 'Resume or roll back credential migration before creating a worker snapshot.');
@@ -251,31 +353,28 @@ export async function captureWorkspaceSnapshot(
   // before admission; a direct capture must not archive its lock file either.
   await retireIdleWorkspaceWriterRegistration(workspace);
 
-  const limits = getSnapshotLimits();
+  const limits = envelopeVersion === ANY_SIZE_VERSION ? getOperatorLimits() : getSnapshotLimits();
   const maxFileBytes = limits.maxFileBytes;
   const maxSnapshotBytes = limits.maxUncompressedBytes;
   const files: SnapshotManifestFile[] = [];
   let totalBytes = 0;
   const zip = new JSZip();
   let store: SnapshotInput;
-  try { store = await SnapshotInput.create(); } catch (error) { encryptionKey?.fill(0); throw error; }
+  try { store = options.ahead?.store ?? await SnapshotInput.create(); } catch (error) { encryptionKey?.fill(0); throw error; }
   const members = new Map<string, { position: number; size: number; file: JSZip.JSZipObject }>();
   try {
 
     const recordFile = (archivePath: string, content: Buffer, stats?: BigIntStats): void => {
       signal?.throwIfAborted();
-      if (content.byteLength > maxFileBytes) throw new SnapshotArchiveError('SIZE_LIMIT', 'Snapshot member exceeds the configured file limit.');
+      if (content.byteLength > maxFileBytes) throw tooLargeForReader();
       // FLUJO's JSON state is portable. Opaque live databases in user data need
       // their owner's online-backup contract; do not silently produce a bad copy.
-      if (content.subarray(0, 16).equals(Buffer.from('SQLite format 3\0'))) {
+      if (content.subarray(0, 16).equals(SQLITE)) {
         throw new SnapshotArchiveError('UNSAFE_ENTRY', `Live SQLite state is not portable: ${archivePath}. Export it with its owning tool first.`);
       }
       totalBytes += content.byteLength;
       if (totalBytes > maxSnapshotBytes) {
-        throw new SnapshotArchiveError(
-          'SIZE_LIMIT',
-          'Workspace snapshot exceeds the configured total size limit.',
-        );
+        throw tooLargeForReader();
       }
       files.push({
         path: archivePath,
@@ -290,13 +389,13 @@ export async function captureWorkspaceSnapshot(
     let metadataPrefix = Buffer.alloc(0);
     await addWorkspaceMetadata(zip, root, recordFile, maxFileBytes, signal, {
       consume: async chunk => {
-        if (store.size + chunk.length > maxSnapshotBytes) throw new SnapshotArchiveError('SIZE_LIMIT', 'Workspace snapshot exceeds the configured total size limit.');
+        if (store.size - metadataPosition + chunk.length > maxSnapshotBytes) throw tooLargeForReader();
         if (metadataPrefix.length < 16) metadataPrefix = Buffer.concat([metadataPrefix, chunk.subarray(0, 16 - metadataPrefix.length)]);
         metadataHash.update(chunk);
         await store.append(chunk);
       },
       complete: stats => {
-        if (metadataPrefix.equals(Buffer.from('SQLite format 3\0'))) throw new SnapshotArchiveError('UNSAFE_ENTRY', 'Live SQLite state is not portable: .workspace.json. Export it with its owning tool first.');
+        if (metadataPrefix.equals(SQLITE)) throw new SnapshotArchiveError('UNSAFE_ENTRY', 'Live SQLite state is not portable: .workspace.json. Export it with its owning tool first.');
         const size = Number(stats.size);
         totalBytes += size;
         files.push({ path: WORKSPACE_METADATA_FILE, size, sha256: metadataHash.digest('hex'), mode: 0o600 });
@@ -304,21 +403,6 @@ export async function captureWorkspaceSnapshot(
         members.set(WORKSPACE_METADATA_FILE, { position: metadataPosition, size, file: zip.file(WORKSPACE_METADATA_FILE)! });
       },
     });
-
-    const excludedRuntimePaths = [
-      'mcp-servers', 'db/codex-runtime', 'db/antigravity-cli-runtime', 'db/antigravity-acp', 'userdata/mcp-runtime',
-      'browser-profile', 'bash-utils', 'db/worker-bootstrap-secrets.json',
-      // Original receipts, payloads and host bindings are runtime authority.
-      'db/native-tool-journal', 'db/native-session-payloads',
-      'db/native-session-origins',
-      // A copy of what the chats hold. It is made again where the snapshot goes.
-      'db/search',
-      // Deleted and earlier versions of AI models and apps, with their keys.
-      'db/trash', 'db/machine-changes',
-    ];
-    const skipRuntimePath = (entryPath: string): boolean =>
-      excludedRuntimePaths.some(prefix => entryPath === prefix || entryPath.startsWith(`${prefix}/`))
-        || /^db\/codex-private-[^/]*(?:\/|$)/i.test(entryPath);
 
     const chatFiles = await chatFilesOfPeople(root);
     /** The payload and the second name it may have for programs that need a file extension. */
@@ -330,34 +414,24 @@ export async function captureWorkspaceSnapshot(
       subtree,
       root,
       (entryPath, reason) => {
-        throw new SnapshotArchiveError(
-          reason.includes('size limit') ? 'SIZE_LIMIT' : 'UNSAFE_ENTRY',
-          `Cannot safely snapshot ${entryPath}: ${reason}`,
-        );
+        if (reason.includes('size limit')) throw tooLargeForReader();
+        throw new SnapshotArchiveError('UNSAFE_ENTRY', `Cannot safely snapshot ${entryPath}: ${reason}`);
       },
       {
         maxFileBytes,
-        skippedDirectories: new Set(['node_modules', '.venv', '__pycache__']),
+        skippedDirectories,
         skipPath,
         signal,
         preserveMode: true,
         allowHardLinks: true,
         onFileStream: async (archivePath, chunks, stats) => {
           const size = Number(stats.size);
-          if (totalBytes + size > maxSnapshotBytes) throw new SnapshotArchiveError('SIZE_LIMIT', 'Workspace snapshot exceeds the configured total size limit.');
-          const position = store.size;
-          const hash = createHash('sha256');
-          let prefix = Buffer.alloc(0);
-          for await (const chunk of chunks) {
-            signal?.throwIfAborted();
-            if (prefix.length < 16) prefix = Buffer.concat([prefix, chunk.subarray(0, 16 - prefix.length)]);
-            hash.update(chunk);
-            await store.append(chunk);
-          }
-          if (store.size - position !== size) throw new SnapshotArchiveError('UNSAFE_ENTRY', 'Snapshot member changed while being captured.');
-          if (refusesDatabases && prefix.equals(Buffer.from('SQLite format 3\0'))) throw new SnapshotArchiveError('UNSAFE_ENTRY', `Live SQLite state is not portable: ${archivePath}. Export it with its owning tool first.`);
+          if (totalBytes + size > maxSnapshotBytes) throw tooLargeForReader();
+          const ahead = options.ahead?.files.get(archivePath);
+          const { position, sha256, database } = stillTheCopied(ahead, stats) ? ahead : await copyIntoStore(store, chunks, stats, signal);
+          if (refusesDatabases && database) throw new SnapshotArchiveError('UNSAFE_ENTRY', `Live SQLite state is not portable: ${archivePath}. Export it with its owning tool first.`);
           totalBytes += size;
-          files.push({ path: archivePath, size, sha256: hash.digest('hex'), mode: 0o600 | Number(stats.mode & BigInt(0o100)) });
+          files.push({ path: archivePath, size, sha256, mode: 0o600 | Number(stats.mode & BigInt(0o100)) });
           zip.file(archivePath, Buffer.alloc(0), { unixPermissions: Number(stats.mode & BigInt(0o100777)) });
           members.set(archivePath, { position, size, file: zip.file(archivePath)! });
         },
@@ -528,7 +602,7 @@ export async function captureWorkspaceSnapshot(
       ...(leftOutChatFiles.length > 0 ? { leftOutChatFiles } : {}),
     };
     const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2));
-    if (manifestBytes.length > limits.maxManifestBytes || Object.keys(zip.files).length + 1 > limits.maxMembers) throw new SnapshotArchiveError('SIZE_LIMIT', 'Snapshot manifest or member count exceeds the restore limit.');
+    if (manifestBytes.length > limits.maxManifestBytes || Object.keys(zip.files).length + 1 > limits.maxMembers) throw tooLargeForReader();
     zip.file('snapshot-manifest.json', manifestBytes);
 
     let disposed = false;
@@ -542,7 +616,7 @@ export async function captureWorkspaceSnapshot(
     captureStores.set(captured, { store, members });
     zip.generateInternalStream = ((options: Parameters<JSZip['generateInternalStream']>[0]) =>
       zipForCapturedSnapshot(captured).generateInternalStream(options)) as typeof zip.generateInternalStream;
-    captureKeys.set(captured, { key: encryptionKey, recipientKeyUsed: options.recipientKey !== undefined });
+    captureKeys.set(captured, { key: encryptionKey, recipientKeyUsed: options.recipientKey !== undefined, version: envelopeVersion });
     return captured;
   } catch (error) {
     encryptionKey?.fill(0);
@@ -567,13 +641,46 @@ function zipForCapturedSnapshot(captured: CapturedWorkspaceSnapshot): JSZip {
   return zip;
 }
 
+/** The archive as a stream: one member after the other, each read only when it is its turn. */
+function packSnapshot(captured: CapturedWorkspaceSnapshot, onProgress?: (packed: number) => void): Readable {
+  const stored = captureStores.get(captured);
+  const archive = new PassThrough({ highWaterMark: 1024 ** 2 });
+  let position = 0;
+  let packed = 0;
+  const zip = new ZipWriter({
+    get position() { return position; },
+    async write(bytes) {
+      position += bytes.length;
+      if (!archive.write(bytes)) await once(archive, 'drain', { signal: closed.signal });
+    },
+  });
+  const closed = new AbortController();
+  archive.once('close', () => closed.abort());
+  void (async () => {
+    for (const [name, file] of Object.entries(captured.zip.files)) {
+      const mode = file.unixPermissions === null || file.unixPermissions === undefined ? undefined : Number(file.unixPermissions);
+      const modified = file.date;
+      const member = stored?.members.get(name);
+      if (file.dir) await zip.folder(name, { mode: mode ?? DIRECTORY_TYPE | 0o775, modified });
+      else if (stored && member?.file === file) {
+        await zip.file(name, stored.store.range(member.position, member.size), { size: member.size, mode: mode ?? FILE_TYPE | 0o664, modified });
+        onProgress?.(packed += member.size);
+      } else await zip.file(name, await file.async('nodebuffer'), { mode: mode ?? FILE_TYPE | 0o664, modified });
+    }
+    await zip.finish();
+    archive.end();
+  })().catch((error: Error) => archive.destroy(error));
+  return archive;
+}
+
 export async function writeWorkspaceSnapshotArchive(
   captured: CapturedWorkspaceSnapshot,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; onProgress?: (packed: number) => void } = {},
 ): Promise<WorkspaceArchiveResult> {
-  const { signal } = options;
+  const { signal, onProgress } = options;
   signal?.throwIfAborted();
   const capture = captureKeys.get(captured);
+  const version = capture?.version ?? 2;
   const key = capture?.recipientKeyUsed ? Buffer.from(capture.key!) : resolveSnapshotKey();
   try {
     if (captureKeys.has(captured)) {
@@ -584,8 +691,8 @@ export async function writeWorkspaceSnapshotArchive(
       }
     }
     const paths = Object.keys(captured.zip.files);
-    if (paths.length > getSnapshotLimits().maxMembers) {
-      throw new SnapshotArchiveError('SIZE_LIMIT', 'Snapshot exceeds the archive member limit.');
+    if (version !== ANY_SIZE_VERSION && paths.length > getSnapshotLimits().maxMembers) {
+      throw tooLargeForReader();
     }
     const allowedRuntime = new Set(['db/codex-runtime/', 'db/codex-runtime/auth.json', `db/codex-runtime/${CODEX_AUTH_SOURCE_FILE}`]);
     if (paths.some(name => /^db\/codex-private-/i.test(name))
@@ -597,20 +704,11 @@ export async function writeWorkspaceSnapshotArchive(
     if (await isCredentialMigrationPending(captured.manifest.workspace)) {
       throw new SnapshotArchiveError('CREDENTIALS_UNAVAILABLE', 'Resume or roll back credential migration before creating a worker snapshot.');
     }
-    const stagingDir = await fs.mkdtemp(path.join(tmpdir(), 'flujo-hot-clone-'));
-    await fs.chmod(stagingDir, 0o700).catch(() => undefined);
+    const stagingDir = await createSnapshotFolder('flujo-hot-clone');
     const archivePath = path.join(stagingDir, 'workspace.snapshot.zip');
 
     try {
-      const zip = zipForCapturedSnapshot(captured);
-      const source = zip.generateNodeStream({
-        type: 'nodebuffer',
-        streamFiles: true,
-        compression: 'DEFLATE',
-        compressionOptions: { level: 6 },
-        platform: 'UNIX',
-      }, () => signal?.throwIfAborted());
-      const persisted = await writeSnapshotStream(new Readable({ highWaterMark: 64 * 1024 }).wrap(source as Readable), archivePath, key, signal);
+      const persisted = await writeSnapshotStream(packSnapshot(captured, onProgress), archivePath, key, signal, version);
       await fs.chmod(archivePath, 0o600).catch(() => undefined);
       signal?.throwIfAborted();
 
@@ -620,7 +718,8 @@ export async function writeWorkspaceSnapshotArchive(
         sha256: persisted.sha256,
         plaintextSha256: persisted.plaintextSha256,
         encrypted: Boolean(key),
-        encryptionVersion: key ? 2 : 0,
+        encryptionVersion: key ? version : 0,
+        identity: await fs.lstat(archivePath, { bigint: true }),
         recipientKeyUsed: capture?.recipientKeyUsed ?? false,
         size: persisted.size,
         files: captured.files,

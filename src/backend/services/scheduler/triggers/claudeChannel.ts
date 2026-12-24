@@ -1,4 +1,5 @@
 import type { McpInboundEvent } from '@/backend/services/mcp/inboundEvents';
+import type { AutomationReason } from '@/shared/types/plannedExecution';
 import { createHeldEventQueue, type HeldDeliveryOutcome } from './heldEventQueue';
 import { armMcpEvent } from './mcpEvent';
 import type { ArmedTrigger } from './types';
@@ -24,7 +25,7 @@ export interface ClaudeChannelDeps {
   /** Listen for this server's messages; returns the way to stop listening. */
   listen: (listener: (event: McpInboundEvent) => void) => () => void;
   deliver: (batch: McpInboundEvent[]) => Promise<ChannelDeliveryOutcome>;
-  onError: (message: string) => void;
+  onError: (message: string, reason?: AutomationReason) => void;
   onSuccess: () => void;
   now?: () => number;
   /** Wait for more of a burst before starting work. */

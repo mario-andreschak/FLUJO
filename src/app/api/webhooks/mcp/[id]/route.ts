@@ -31,7 +31,7 @@ async function POST_handler(request: NextRequest, { params }: { params: Promise<
       loadState: loadExecutionState,
       updateState: (executionId, update) => updateExecutionState(executionId, update),
       steer: steerEventWithRuntime,
-      onNotice: (executionId, message) => scheduler.reportTriggerNotice(executionId, message),
+      onNotice: (executionId, message, reason) => scheduler.reportTriggerNotice(executionId, message, reason),
       onBackgroundError: (message, error) => log.warn(`${message} for ${id}:`, error),
     }, {
       id,

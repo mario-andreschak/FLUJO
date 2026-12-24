@@ -49,7 +49,7 @@ test('reads the fleets from the local fleet view server with the bearer and pass
   expect(a.working).toBe(1);
   expect(a.board.counts).toEqual({ todo: 1, doing: 1, review: 0, done: 552 });
   expect(a.board.tasks[0]).toEqual({ taskId: 'velita-1', title: 'Fix velita-1', assignee: 'm0-a1', reviewer: 'm0-a2', status: 'running', column: 'doing', checklist: '2 of 5 done', round: 2 });
-  expect(a.board.tasks[1].title).toHaveLength(300);
+  expect(a.board.tasks[1].title).toHaveLength(5000);
   expect(a.board.tasks[1].column).toBe('todo');
   expect(a.machines[1]).toEqual({ name: 'm1', state: 'stopped', failing: true });
   expect(a.messages[0].text).toBe('handing in velita-1');
@@ -102,6 +102,52 @@ test('with a control token and the server\'s control door, passes on the control
   const readOnly = await readFactoryFleets(config, jest.fn(async () => Response.json(body)) as unknown as typeof fetch);
   expect(readOnly.control).toBe(false);
   expect(readOnly.fleets[0].controls).toBeUndefined();
+});
+
+test('passes on every fleet, member, task and message of a large installation, whole', async () => {
+  const body = answer();
+  const [fleet] = body.fleets as Array<ReturnType<typeof answer>['fleets'][number] & Record<string, any>>;
+  const times = <T,>(count: number, make: (index: number) => T) => Array.from({ length: count }, (_, index) => make(index));
+  fleet.fleet!.goal = 'g'.repeat(50_000);
+  fleet.members = times(3_000, index => ({ ...fleet.members[0], name: `m0-a${index}` }));
+  fleet.board.tasks = times(3_000, index => ({ ...fleet.board.tasks[0], taskId: `velita-${index}` }));
+  fleet.messages = times(3_000, index => ({ ...fleet.messages[0], messageId: `msg-${index}`, text: `${index} ${'x'.repeat(3_000)}` }));
+  fleet.operator.problems = times(40, index => `Problem ${index}`);
+  body.fleets = [...times(100, index => ({ schemaVersion: 1, fleetId: `small-${index}`, state: 'resting' })), fleet] as typeof body.fleets;
+
+  const read = await readFactoryFleets(config, jest.fn(async () => Response.json(body)) as unknown as typeof fetch);
+  expect(read.fleets).toHaveLength(101);
+  const large = read.fleets[100];
+  expect([large.members, large.board.tasks, large.messages, large.operator.problems].map(({ length }) => length)).toEqual([3_000, 3_000, 3_000, 40]);
+  expect(large.fleet.goal).toHaveLength(50_000);
+  expect(large.messages[2_999].text).toBe(`2999 ${'x'.repeat(3_000)}`);
+});
+
+test('goes on reading while something arrives, and stops when the server falls silent', async () => {
+  jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+  try {
+    const answering = (silent: boolean) => jest.fn(async (_url: string, init?: RequestInit) => new Response(new ReadableStream({
+      start(controller) {
+        const parts = JSON.stringify(answer()).match(/[^]{1,3000}/g)!;
+        const sending = setInterval(() => {
+          controller.enqueue(new TextEncoder().encode(parts.shift()));
+          if (parts.length) return;
+          clearInterval(sending);
+          controller.close();
+        }, silent ? 9_000 : 5_000);
+        init!.signal!.addEventListener('abort', () => {
+          clearInterval(sending);
+          controller.error(new Error('aborted'));
+        });
+      },
+    }))) as unknown as typeof fetch;
+    const slow = readFactoryFleets(config, answering(false));
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect((await slow).fleets).toHaveLength(3);
+    const silent = expect(readFactoryFleets(config, answering(true))).rejects.toThrow('FACTORY_SOURCE_UNAVAILABLE');
+    await jest.advanceTimersByTimeAsync(60_000);
+    await silent;
+  } finally { jest.useRealTimers(); }
 });
 
 test('refuses an answer that is not a fleet view', async () => {

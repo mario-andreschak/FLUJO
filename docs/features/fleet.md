@@ -1324,6 +1324,9 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   addresses checked; any other machine gets its failed addresses checked
   first, so one lost call never sends the next one through (and wakes)
   another machine.
+- A check counts for every call whose try began before it ended. When many
+  machines are away, the calls that look for them in the same moment check each
+  address once, not once for every way to every machine.
 - Relays are tried in this order: up to three machines that keep an open line
   here, then up to three machines with an address (in both, the one that passed
   the call on last time first),
@@ -2126,7 +2129,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `PATCH /api/fleet/this` | `{ name }` | `FleetThisMachine` (renames this FLUJO) | #1883 |
 | `GET /api/fleet/introductions` | | `FleetIntroductionsView {enabled}` ("Introduce my machines to each other" under This FLUJO; also in `FleetOverview.introductions`) | #1945 |
 | `PATCH /api/fleet/introductions` | `{ enabled }` | `FleetIntroductionsView` | #1945 |
-| `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves` for FACTORY) | `FleetOpenResult` | #1884 |
+| `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves?view=teams` for FACTORY) | `FleetOpenResult` | #1884 |
 | `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only. Wakes a machine that sleeps when idle; with `?wake=0` a sleeping one is sent nothing and the call fails | #1884, #1912 |
 | `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
@@ -2222,7 +2225,7 @@ on any machine); the page calls the team and FACTORY routes above directly.
   details"; activity lines are written per event kind.
 - "Open team" opens a team on this machine in the team view
   (`UltrateamTeamDialog`, loaded through `Fleet/teamView.ts`), and a FACTORY
-  fleet here on Waves. A team on another machine is paused, resumed and
+  fleet here under Automations → Teams at work. A team on another machine is paused, resumed and
   stopped through that machine and opened there at its chat; a FACTORY fleet
   on another machine is only shown, its controls stay on that machine.
 - A Fleet model's answer in a chat shows the tool steps the other machine took

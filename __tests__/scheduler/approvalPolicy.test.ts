@@ -218,6 +218,7 @@ describe('headless approval policy (#115) — scheduler', () => {
     expect(args.onApprovalRequired).toBe('fail');
 
     expect(record.status).toBe('needs_approval');
+    expect(record.reason).toEqual({ kind: 'had-to-ask' });
     expect(record.pendingApproval?.tool).toBe('send_email');
     // A fail-fast run is terminal and not resumable → no inbox entry.
     expect(Object.keys(readInbox())).toHaveLength(0);
@@ -240,6 +241,7 @@ describe('headless approval policy (#115) — scheduler', () => {
     expect(args.mode).toBe('conversation');
 
     expect(record.status).toBe('needs_approval');
+    expect(record).not.toHaveProperty('reason');
     expect(record.pendingApproval?.pendingToolCalls).toEqual([{ id: 'call_1', name: 'send_email' }]);
 
     // Durable inbox entry keyed by the run's conversationId.

@@ -17,7 +17,7 @@ import { isConversationDeleted } from './cancellation';
 import { resultOfLostCall } from './pendingInputs';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
-import { conversationLogFiles, holdsMessagesOf, listConversationFileMetadata, loadConversationFileMetadata, withSavedMessages } from './conversationFiles';
+import { conversationLogFiles, holdsMessagesOf, loadConversationFileMetadata, withSavedMessages, type ConversationMetadata } from './conversationFiles';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { scanConversationLogSequence, scanConversationLogSequenceAsync, requireAllocatableSequence, getConversationSequenceScanDiagnostics } from './conversationLogSequence';
 import { publishConversation, publishConversationBatch, flushConversationPublication, conversationPublicationSnapshotCommits, retryConversationPublication,
@@ -965,19 +965,14 @@ export async function withLoggedMessages(state: Readonly<SharedState>): Promise<
 }
 
 /**
- * Every saved chat in one piece, with what only its log holds. `complete` is false when messages of
+ * A saved chat in one piece, with what only its log holds. `complete` is false when messages of
  * a lost file are not in the log either.
  */
-export async function listWholeConversations(): Promise<Array<{ id: string; item: SharedState; complete: boolean }>> {
-  const whole = [];
-  for (const { id, item } of await listConversationFileMetadata<SharedState>()) {
-    const state = await withSavedMessages<unknown>(id, item) as SharedState;
-    if (!item?.messageSegments) { whole.push({ id, item: state, complete: true }); continue; }
-    const { missing = [] } = chatHistory(state);
-    await recoverMessagesFromLog(state);
-    whole.push({ id, item: state, complete: missing.length === 0 || holdsMessagesOf(missing, shownMessages(state)) });
-  }
-  return whole;
+export async function wholeConversation(id: string, saved: ConversationMetadata<SharedState>): Promise<{ item: SharedState; complete: boolean }> {
+  const item = await withSavedMessages<unknown>(id, saved) as SharedState;
+  const { missing = [] } = chatHistory(item);
+  await recoverMessagesFromLog(item);
+  return { item, complete: missing.length === 0 || holdsMessagesOf(missing, shownMessages(item)) };
 }
 
 /** Everything the chat shows, with what was logged since `state` was saved. `state` stays as it is. */

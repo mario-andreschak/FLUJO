@@ -28,6 +28,7 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
   const drafts = new Map<string, ChatDraft>();
   const writing = new Set<string>();
   const unsaved = new Set<string>();
+  const heardBeforeReading: ChatDraft[] = [];
   let savedOnesAreRead = false;
 
   const keep = (draft: ChatDraft) => {
@@ -54,6 +55,8 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     }
     writing.delete(chat);
   };
+
+  const isNewerThan = (draft: ChatDraft, other: ChatDraft | undefined) => draft.updatedAt > (other?.updatedAt ?? 0);
 
   const later = (chat: string) => Math.max(Date.now(), (drafts.get(chat)?.updatedAt ?? 0) + 1);
 
@@ -158,10 +161,15 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       if (commands?.length) change(chat, {});
       return at;
     },
-    /** What was in the boxes last time. Something typed before it was read stands behind it. */
+    /**
+     * What was in the boxes last time, or what another window wrote into them meanwhile. Something typed here before
+     * it was read stands behind it.
+     */
     takeSaved(saved: readonly ChatDraft[]) {
       savedOnesAreRead = true;
-      for (const draft of saved) {
+      const newest = new Map(saved.map(draft => [draft.chat, draft]));
+      for (const draft of heardBeforeReading.splice(0)) if (isNewerThan(draft, newest.get(draft.chat))) newest.set(draft.chat, draft);
+      for (const draft of newest.values()) {
         const { chat } = draft;
         if (draft.commands?.length || drafts.has(chat)) putInFront(chat, { ...draft, words: withCommands(draft) });
         else {
@@ -173,7 +181,8 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     },
     /** Another window changed a draft: the newest one counts. */
     takeNews(draft: ChatDraft) {
-      if (draft.updatedAt > (drafts.get(draft.chat)?.updatedAt ?? 0)) keep(draft);
+      if (!savedOnesAreRead) heardBeforeReading.push(draft);
+      else if (isNewerThan(draft, drafts.get(draft.chat))) keep(draft);
     },
     /** Writes what is not on the device yet, without waiting for a write under way. */
     flush() {

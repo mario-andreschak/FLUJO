@@ -86,7 +86,7 @@ const ROUTES: Readonly<Record<WorkspaceAction, ReadonlyArray<readonly [method: s
   read: [['GET', '/api/flow'], ['GET', '/api/flow/guessed-flow-id'], ['GET', '/v1/chat/conversations/guessed-chat'], ['GET', '/api/history?kind=flow&id=f1']],
   edit: [['POST', '/api/flow'], ['PUT', '/api/model/guessed-model'], ['DELETE', '/api/flow/guessed-flow-id'], ['POST', '/api/edit-locks']],
   run: [['POST', '/v1/chat/completions'], ['POST', '/api/planned-executions/p1/run'], ['POST', '/api/mcp/servers/bash/tools/run']],
-  admin: [['POST', '/api/backup'], ['POST', '/api/credential-transfer'], ['POST', '/api/restore']],
+  admin: [['POST', '/api/backup'], ['POST', '/api/backups'], ['POST', '/api/credential-transfer'], ['POST', '/api/restore']],
 };
 
 const DENIAL_CODE = { 'view-only': 'TEAM_VIEW_ONLY', 'workspace-admin-required': 'WORKSPACE_ADMIN_REQUIRED' } as const;
@@ -286,6 +286,8 @@ describe('three-role team matrix', () => {
     });
   });
 
+  const UNKNOWN_BACKUP = '3f0c2b1a-5d6e-4f70-8a91-b2c3d4e5f601';
+
   describe('team keys work in runs but stay hidden from members and viewers', () => {
     it('only the team owner (or an admin) sees secrets in plain text or sets the workspace password', async () => {
       const { GET: envRoute } = await import('@/app/api/env/route');
@@ -299,6 +301,18 @@ describe('three-role team matrix', () => {
       expect((await reveal('admin')).status).toBe(200);
       expect((await envRoute(request('GET', '/api/env?includeSecrets=false', 'ben'))).status).toBe(200);
       await expectOutcome(await reveal('cleo'), 'not-found', 'cleo reveals');
+
+      const { GET: backupsRoute } = await import('@/app/api/backups/route');
+      const { GET: backupFileRoute } = await import('@/app/api/backups/[backupId]/file/route');
+      const file = (person: Person) => backupFileRoute(
+        request('GET', `/api/backups/${UNKNOWN_BACKUP}/file`, person),
+        { params: Promise.resolve({ backupId: UNKNOWN_BACKUP }) },
+      );
+      for (const person of ['ben', 'vera'] as const) {
+        expect([person, (await backupsRoute(request('GET', '/api/backups', person))).status, (await file(person)).status])
+          .toEqual([person, 403, 403]);
+      }
+      expect([(await backupsRoute(request('GET', '/api/backups', 'anna'))).status, (await file('anna')).status]).toEqual([200, 404]);
 
       const encryption = (person: Person, body: Record<string, unknown>) => encryptionRoute(new NextRequest(
         `http://${HOST}/api/encryption/secure?workspace=sales-ws`,

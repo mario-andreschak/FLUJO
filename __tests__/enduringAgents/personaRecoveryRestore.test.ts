@@ -4,11 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
-import { planPersonaRecoveryRestore } from '@/backend/services/enduringAgents/personaRecoveryPlan';
-import { previewPersonaRecovery, removeAbandonedPersonaRecoveries, restorePersonaRecovery, type PersonaRecoveryRestoreCheckpoint } from '@/backend/services/enduringAgents/personaRecoveryRestore';
-import { validatePersonaRecoveryArchive } from '@/backend/services/enduringAgents/personaRecoveryArchive';
-import { decodePersonaRecoveryZip } from '@/backend/services/enduringAgents/personaRecoveryZip';
+import { removeAbandonedPersonaRecoveries, type PersonaRecoveryRestoreCheckpoint } from '@/backend/services/enduringAgents/personaRecoveryRestore';
 import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
 import { ENDURING_AGENT_COLLECTIONS as c } from '@/backend/services/enduringAgents/collections';
 import { enqueuePersonaMailboxItem, claimNextPersonaActivity } from '@/backend/services/enduringAgents/activityRuntime';
@@ -27,6 +23,9 @@ import {
   getWorkspaceDir, getWorkspacesDir, listWorkspaces, runWithWorkspace, workspaceExists,
 } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
+import {
+  capturePersonaRecovery, decodePersonaRecoveryZip, planPersonaRecoveryRestore, previewPersonaRecovery, restorePersonaRecovery, validatePersonaRecoveryArchive,
+} from './fixtures/recoveryArchive';
 
 jest.setTimeout(120_000);
 let sequence = 0;
@@ -85,7 +84,7 @@ describe('frozen Persona recovery publication', () => {
       await expect(fs.access(path.join(getWorkspaceDataDir(), 'db/conversation-summaries/recovery_conversation.json'))).rejects.toThrow();
       expect((await getPersona(persona.id))?.lifecycleState).toBe('disabled');
       const recaptured = await capturePersonaRecovery();
-      const archive = validatePersonaRecoveryArchive(decodePersonaRecoveryZip(recaptured.bytes));
+      const archive = await validatePersonaRecoveryArchive(await decodePersonaRecoveryZip(recaptured.bytes));
       expect(archive.manifest.counts.recoverySourceArchives).toBe(1);
       expect(archive.files.find(file => file.path === 'evidence/recovery-source.zip')?.bytes).toEqual(capture.bytes);
     });
@@ -103,13 +102,13 @@ describe('frozen Persona recovery publication', () => {
   }));
   it('preserves identity, Memory and immutable bytes, clears authority, pauses goals and keeps source evidence', async () => fresh(async () => {
     const { persona, goal, destination, capture } = await fixture();
-    const plan = planPersonaRecoveryRestore(capture.bytes, destination);
+    const plan = await planPersonaRecoveryRestore(capture.bytes, destination);
     expect(plan.preview.changes).toMatchObject({ personas_disabled_and_learning_locked: 1, goals_paused: 1, conversations_made_read_only: 1 });
     expect(plan.preview.requiredAppNames).toContain('Original App');
     expect(await restorePersonaRecovery(capture.bytes, destination)).toEqual({ workspace: destination, kept: [] });
     expect(await workspaceExists(destination)).toBe(true);
     expect((await fs.readdir(getWorkspaceDir(destination))).filter((name) => name.startsWith('.'))).toEqual(['.workspace.json']);
-    const immutable = decodePersonaRecoveryZip(capture.bytes).find((file) => file.path.startsWith(`records/${c.behaviorRevisions}/`))!;
+    const immutable = (await decodePersonaRecoveryZip(capture.bytes)).find((file) => file.path.startsWith(`records/${c.behaviorRevisions}/`))!;
     expect(await fs.readFile(path.join(getWorkspaceDir(destination), 'db', ...immutable.path.split('/').slice(1)))).toEqual(immutable.bytes);
     expect(hash(await fs.readFile(path.join(getWorkspaceDir(destination), 'db/persona-recovery/source.zip')))).toBe(hash(capture.bytes));
     await runWithWorkspace(destination, async () => {
@@ -134,7 +133,7 @@ describe('frozen Persona recovery publication', () => {
       // A subsequent recovery retains the original private/queue evidence as an
       // opaque archive, while only the frozen current graph is executable data.
       const next = await capturePersonaRecovery();
-      const inspected = validatePersonaRecoveryArchive(decodePersonaRecoveryZip(next.bytes));
+      const inspected = await validatePersonaRecoveryArchive(await decodePersonaRecoveryZip(next.bytes));
       expect(inspected.manifest.counts.recoverySourceArchives).toBe(1);
       expect(inspected.files.find((file) => file.path === 'evidence/recovery-source.zip')?.bytes).toEqual(capture.bytes);
     });

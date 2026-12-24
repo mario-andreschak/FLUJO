@@ -111,6 +111,10 @@ Invoke-WebRequest "http://127.0.0.1:$env:FLUJO_PORT/api/backup" -Method Post -Co
   -Body '{"selections":["flows","chatHistory","settings","globalEnvVars"]}' -OutFile $env:FLUJO_BACKUP
 ```
 
+A backup with many gigabytes of chats and files is better made in "Settings" →
+"Storage and backup": it goes on after an interruption, and the page says where
+the file lies on this computer.
+
 ## 6. Stop
 
 <!-- operator-step: stop -->
