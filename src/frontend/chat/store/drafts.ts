@@ -6,15 +6,10 @@ import { detailOf, type Asking } from './asking';
 import type { Core } from './core';
 import type { DeviceStorage } from './deviceStorage';
 import { withNames, withWords } from './mentions';
-import { isEmptyDraft, type ChatDraft, type DraftFile } from './state';
+import { isEmptyDraft, type ChatDraft, type DraftFile, type WrittenBefore } from './state';
 import type { Uploads } from './uploads';
 
-export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'mentions' | 'files' | 'skills' | 'setup'>>;
-
-/** What was written somewhere else, with its text as it is sent. */
-export interface WrittenBefore extends Pick<DraftChange, 'files' | 'skills' | 'setup'> {
-  words: string;
-}
+export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'mentions' | 'files' | 'skills' | 'setup' | 'typed'>>;
 
 const gap = '\n\n';
 const joinTexts = (...texts: string[]) => texts.filter(Boolean).join(gap);
@@ -68,13 +63,14 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
   };
 
   /** Both are wanted: nothing the person wrote is overwritten. */
-  const putInFront = (chat: string, { words, files = [], skills = [], setup }: WrittenBefore) => {
+  const putInFront = (chat: string, { words, files = [], skills = [], setup, typed }: WrittenBefore) => {
     const draft = drafts.get(chat);
     change(chat, {
       ...withNames(joinTexts(words, wordsOf(draft))),
       files: [...files, ...draft?.files ?? []],
       skills: uniqBy([...skills, ...draft?.skills ?? []], 'key'),
       setup: setup || draft?.setup ? { ...setup, ...draft?.setup } : undefined,
+      typed: draft?.typed ?? typed,
     });
     for (const file of files) uploads.bring(file).catch(() => undefined);
   };
@@ -145,9 +141,13 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       if (!draft) return;
       change(draft.chat, { files: draft.files.map(file => file.id === fileId ? { ...file, reference } : file) });
     },
-    /** This device may have something else for this box. */
+    /** This device may have something else for this chat. */
     saveAgain(chat: string) {
-      if (drafts.has(chat)) change(chat, {});
+      for (const box of drafts.keys()) if (box === chat || box.startsWith(`${chat}/`)) change(box, {});
+    },
+    /** What was typed into cards that nobody can answer any more. */
+    forgetTyped(isOver: (box: string) => boolean) {
+      for (const [box, { typed }] of drafts) if (typed !== undefined && isOver(box)) change(box, { typed: undefined });
     },
     /** The text goes out as a message, and the device keeps it there from now on. Returns the time of the message. */
     empty(chat: string): number {

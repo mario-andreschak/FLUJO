@@ -48,6 +48,7 @@ describe('stepLineOf', () => {
     ['FLUJO', 'flujo-browser__browser_click', { ref: 'e1' }, 'Used the browser'],
     ['FLUJO', 'question', { questions: [] }, 'Asked you'],
     ['FLUJO', 'run_workflow', { script: 'x' }, 'Ran a workflow'],
+    ['FLUJO', 'team_start', { goal: 'x' }, 'Started an AI team'],
     ['FLUJO', 'run_tool_script', { code: 'x' }, 'Ran a script'],
     ['FLUJO', 'call_subflow_test_reader', { prompt: 'x' }, 'Asked helper test reader'],
     ['FLUJO', 'handoff_to_write_it_up', {}, 'Went on to write it up'],

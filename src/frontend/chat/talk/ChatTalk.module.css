@@ -1,0 +1,24 @@
+.talk {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.column {
+  min-height: 0;
+  flex: 1;
+}
+
+.notice {
+  display: flex;
+  max-width: 808px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto;
+  padding: 4px 12px 4px 24px;
+}
+
+.notice > :first-child {
+  flex: 1;
+}

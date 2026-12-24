@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useMemo, useState, type ReactNode } from 'react';
+import partition from 'lodash/partition';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDuration } from '@/frontend/hooks/useDuration';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -11,7 +12,7 @@ import { saysSomething } from './messageContent';
 import { FoldLine, LastSteps, Steps, useUnfold } from './Steps';
 import { useTalk } from './talkContext';
 import { answersOf, canFold, idsToOpen, stepsOf } from './turns';
-import type { TalkPart, TalkTurn } from './types';
+import type { TalkPart, TalkSlot, TalkTurn } from './types';
 import styles from './ReadingColumn.module.css';
 
 /** The turn was opened, or a block of it while the agent worked. */
@@ -71,6 +72,19 @@ interface TurnViewProps {
   mark?: { messageId: string; element: ReactNode };
 }
 
+/** Cards that need nobody are lines of a list. */
+const lines = new Set<TalkSlot['kind']>(['answered', 'workflow', 'team', 'checklist', 'summary']);
+
+function isLine(part: TalkPart): boolean {
+  return part.kind === 'slot' && lines.has(part.slot.kind);
+}
+
+/** The to-do list stands below the text that is being written, as it does when the text is finished. */
+function withText(parts: readonly TalkPart[], message: FlujoChatMessage): TalkPart[] {
+  const [lists, others] = partition(parts, part => part.kind === 'slot' && part.slot.kind === 'checklist');
+  return [...others, { kind: 'text', id: message.id, message }, ...lists];
+}
+
 export const TurnView = memo(function TurnView({
   turn, open, run, isStopping, isWaiting, isFollowing, own, mark,
 }: TurnViewProps) {
@@ -83,9 +97,7 @@ export const TurnView = memo(function TurnView({
   const steps = useMemo(() => stepsOf(turn), [turn]);
   const answers = useMemo(() => answersOf(turn.parts), [turn]);
   const isWriting = open !== undefined && saysSomething(open) && !turn.parts.some(part => part.id === open.id);
-  const parts: readonly TalkPart[] = isWriting
-    ? [...turn.parts, { kind: 'text', id: open.id, message: open }]
-    : turn.parts;
+  const parts: readonly TalkPart[] = isWriting ? withText(turn.parts, open) : turn.parts;
   const lastSteps = parts.findLast(part => part.kind === 'steps');
   const isBusy = isWriting || isWaiting || steps.some(step => step.state === 'working');
   const saysNow = run !== undefined && (isStopping || run.retryAt !== undefined || !isBusy);
@@ -102,7 +114,7 @@ export const TurnView = memo(function TurnView({
             {...part}
             idsToOpen={idsToOpen(turn, part)}
             isLast={part === lastSteps}
-            isThinking={saysNow && part === parts.at(-1)}
+            isThinking={saysNow && part === parts.findLast(({ kind }) => kind !== 'slot')}
           />;
     }
     const isAnswer = part.kind === 'text' && (isFolded ? !isInWork(part) : !turn.live && answers.has(part.id));
@@ -124,7 +136,7 @@ export const TurnView = memo(function TurnView({
         const shown = show(part);
         const isMessage = part.kind === 'text' || part.kind === 'note';
         return shown && (
-          <div key={part.id} role={isMessage ? undefined : 'listitem'} className={isMessage ? undefined : styles.work}>
+          <div key={part.id} role={isMessage ? undefined : 'listitem'} className={isMessage ? undefined : isLine(part) ? styles.line : styles.work}>
             {mark?.messageId === part.id && mark.element}
             {shown}
           </div>

@@ -5,8 +5,12 @@ import { SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { belongsToTalk, startsTurn, withFiles } from '@/shared/utils/talkTurns';
 import { isFailedToolResult } from '@/shared/utils/toolResult';
-import { mediaOf, saysSomething } from './messageContent';
-import type { StepGap, TalkGap, TalkHelper, TalkPart, TalkStep, TalkTurn } from './types';
+import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
+import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
+import { answeredIn, checklistIn, helpersIn, toolOf } from './toolMessages';
+import type {
+  ChecklistItem, SavedFile, StepGap, TalkGap, TalkPart, TalkSlot, TalkStep, TalkTurn,
+} from './types';
 
 /** The loaded messages of one turn. */
 interface Stretch {
@@ -74,28 +78,10 @@ function stretchesOf(pages: readonly MessagePage[]): Stretch[] {
   return stretches.filter(stretch => stretch.messages.length > 0);
 }
 
-function readHelpers({ content }: FlujoChatMessage): TalkHelper[] {
-  if (typeof content !== 'string') return [];
-  try {
-    const { lanes } = JSON.parse(content) as { lanes?: Array<Record<string, string | undefined>> };
-    return (lanes ?? []).flatMap(({ conversationId, laneTitle, subflowName }) =>
-      conversationId ? [{ chat: conversationId, name: laneTitle ?? subflowName }] : []);
-  } catch {
-    return [];
-  }
-}
-
-const knownHelpers = new WeakMap<FlujoChatMessage, TalkHelper[]>();
-
-/** Read once: the same message is asked again each time the talk grows. */
-function helpersIn(message: FlujoChatMessage): TalkHelper[] {
-  const helpers = knownHelpers.get(message) ?? readHelpers(message);
-  knownHelpers.set(message, helpers);
-  return helpers;
-}
-
 type StepBlock = { kind: 'steps'; id: string; steps: TalkStep[]; gaps?: StepGap[] };
 type WorkPart = Exclude<TalkPart, { kind: 'steps' }> | StepBlock;
+
+const workflowOf = ({ id }: TalkStep) => `workflow:${id}`;
 
 /** Collects what happened in one turn, in the order it happened. `done` steps stand before the first message. */
 function createWork(isLive: boolean, done: number) {
@@ -103,6 +89,9 @@ function createWork(isLive: boolean, done: number) {
   const steps = new Map<string, TalkStep>();
   const withoutResult = new Map<string, TalkStep[]>();
   const withHelpers: TalkStep[] = [];
+  const saved = new Map<string, SavedFile>();
+  let checklist: ChecklistItem[] = [];
+  let decided = 0;
   const unfinished: TalkStep['state'] = isLive ? 'working' : 'stopped';
   let count = done;
 
@@ -114,6 +103,18 @@ function createWork(isLive: boolean, done: number) {
     return block;
   };
 
+  /** One card for one thing. It stays where it is and shows what is new: the view of an app does not begin again. */
+  const addSlot = (slot: TalkSlot) => {
+    const shown = parts.findIndex(part => part.id === slot.id);
+    parts.splice(shown < 0 ? parts.length : shown, 1, { kind: 'slot', id: slot.id, slot });
+  };
+
+  /** Behind what was said and done, and before the line that says what is different from the next message on. */
+  const addAtEnd = (slot: TalkSlot) => {
+    const end = parts.findLastIndex(part => part.kind !== 'slot' || part.slot.kind !== 'setup') + 1;
+    parts.splice(end, 0, { kind: 'slot', id: slot.id, slot });
+  };
+
   const addStep = (step: TalkStep) => {
     let twins = 0;
     while (steps.has(twins ? `${step.id}#${twins}` : step.id)) twins += 1;
@@ -123,9 +124,22 @@ function createWork(isLive: boolean, done: number) {
     if (isHelperCall(added) || added.helpers.length) withHelpers.push(added);
     blockAtEnd(added.id).steps.push(added);
     if (added.toolName.endsWith('run_workflow')) {
-      parts.push({ kind: 'slot', id: `workflow:${added.id}`, slot: { kind: 'workflow', id: added.id, step: added } });
+      addSlot({ kind: 'workflow', id: workflowOf(added), step: added });
     }
     return added;
+  };
+
+  /** What the person decided is one line, not a step and a card. */
+  const replaceWithCard = (step: TalkStep, slot: TalkSlot) => {
+    const workflow = parts.findIndex(({ id }) => id === workflowOf(step));
+    if (workflow >= 0) parts.splice(workflow, 1);
+    const block = parts.find((part): part is StepBlock => part.kind === 'steps' && part.steps.includes(step))!;
+    const at = block.steps.indexOf(step);
+    block.steps.splice(at, 1);
+    block.gaps = block.gaps?.map(gap => gap.at > at ? { ...gap, at: gap.at - 1 } : gap);
+    if (!block.steps.length && !block.gaps) parts.splice(parts.indexOf(block), 1);
+    decided += 1;
+    addSlot(slot);
   };
 
   const addAnswer = (message: FlujoChatMessage) => {
@@ -143,18 +157,13 @@ function createWork(isLive: boolean, done: number) {
         helpers: conversationId ? [{ chat: conversationId, name }] : [],
       });
     }
-    if (saysSomething(message)) parts.push({ kind: 'text', id, message });
+    if (isSummary(message)) addSlot({ kind: 'summary', id, message });
+    else if (saysSomething(message)) parts.push({ kind: 'text', id, message });
+    const list = checklistIn(message);
+    if (list.length) checklist = list;
     for (const call of message.tool_calls ?? []) {
-      const target = message.mcpToolCalls?.[call.id];
       const step = addStep({
-        id: call.id,
-        messageId: id,
-        toolName: target?.toolName ?? call.function.name,
-        app: target?.serverName,
-        arguments: call.function.arguments,
-        startedAt: timestamp,
-        state: unfinished,
-        helpers: [],
+        ...toolOf(message, call), id: call.id, messageId: id, startedAt: timestamp, state: unfinished, helpers: [],
       });
       withoutResult.set(call.id, [...(withoutResult.get(call.id) ?? []), step]);
     }
@@ -165,13 +174,17 @@ function createWork(isLive: boolean, done: number) {
     if (!step) return;
     step.result = message;
     step.endedAt = message.timestamp;
-    step.state = isFailedToolResult(message) ? 'failed' : 'done';
+    const isDenied = textOf(message) === HUMAN_STEP_REJECTED_RESULT;
+    step.state = isDenied ? 'stopped' : isFailedToolResult(message) ? 'failed' : 'done';
     if (isHelperCall(step)) step.helpers = helpersIn(message);
+    const answered = answeredIn(message, step);
+    if (answered) replaceWithCard(step, { kind: 'answered', id: `answered:${step.id}`, step, answered });
+    const file = step.toolName.endsWith('write_resource') && savedFileOf(message);
+    if (file) saved.set(file.name, file);
+    const teamId = step.toolName.endsWith('team_start') && /"teamId"\s*:\s*"([^"]+)"/.exec(textOf(message))?.[1];
+    if (teamId) addSlot({ kind: 'team', id: `team:${teamId}`, teamId });
     if (message.ui) {
-      const id = `app:${message.ui.serverName}:${message.ui.uri}`;
-      const shown = parts.findIndex(part => part.id === id);
-      if (shown >= 0) parts.splice(shown, 1);
-      parts.push({ kind: 'slot', id, slot: { kind: 'app', id, message } });
+      addSlot({ kind: 'app', id: `app:${message.ui.serverName}:${message.ui.uri}`, message, step });
     }
   };
 
@@ -200,9 +213,21 @@ function createWork(isLive: boolean, done: number) {
     const block = blockAtEnd(`after ${gap.fromAbove!.messageId}`);
     block.gaps = [...(block.gaps ?? []), { ...gap, at: block.steps.length, steps: Math.max(0, begin.steps - count) }];
     count = begin.steps;
+    checklist = [];
   };
 
-  return { parts, addAnswer, addResult, addFact, addGap, passMissing, count: () => count };
+  /** What stands behind all of it when the end is there: the to-do list as the agent wrote it last, and the files. */
+  const finish = (key: string, files: TurnBegin['files']) => {
+    if (checklist.length) {
+      const items = checklist.map(item => item.state === 'now' && !isLive ? { ...item, state: 'open' as const } : item);
+      addAtEnd({ kind: 'checklist', id: `checklist:${key}`, items });
+    }
+    if ((files.length || saved.size) && !isLive) {
+      addAtEnd({ kind: 'files', id: `files:${key}`, files, saved: [...saved.values()] });
+    }
+  };
+
+  return { parts, addSlot, addAnswer, addResult, addFact, addGap, passMissing, finish, stepCount: () => count - decided };
 }
 
 function isHelperCall({ toolName }: TalkStep): boolean {
@@ -240,7 +265,8 @@ function workOf(
     gaps.filter(({ at }) => at === index).forEach(gap => work.addGap(gap.begin, gap.gap));
   messages.forEach((message, index) => {
     addGapsAt(index);
-    if (message.role === 'assistant') work.addAnswer(message);
+    if (message.setupChange) work.addSlot({ kind: 'setup', id: message.id, change: message.setupChange });
+    else if (message.role === 'assistant') work.addAnswer(message);
     else if (message.role === 'tool') work.addResult(message);
     else if (index > 0 || !startsTurn(message)) work.parts.push({ kind: 'note', id: message.id, message });
   });
@@ -254,11 +280,8 @@ function workOf(
   const files = [begin, ...gaps.map(gap => gap.begin)].map(done => done?.files)
     .concat(messages.map(message => message.changedFiles))
     .reduce<TurnBegin['files']>(withFiles, []);
-  if (files.length && hasEnd && !run) {
-    const id = `files:${key}`;
-    work.parts.push({ kind: 'slot', id, slot: { kind: 'files', id, files } });
-  }
-  return { parts: work.parts, stepCount: work.count(), files };
+  if (hasEnd) work.finish(key, files);
+  return { parts: work.parts, stepCount: work.stepCount(), files };
 }
 
 const stretches = new WeakMap<TalkTurn, Stretch>();
@@ -319,9 +342,10 @@ export function answersOf(parts: readonly TalkPart[]): ReadonlySet<string> {
   return new Set((after.length ? after : texts.slice(-1)).map(part => part.id));
 }
 
-/** Pictures, sound, files and cards stay to be seen when the work is folded into one line. */
+/** Pictures, sound, files, cards and what another AI said stay to be seen when the work is folded into one line. */
 export function canFold(part: TalkPart): boolean {
-  return part.kind === 'steps' || part.kind === 'note' || (part.kind === 'text' && mediaOf(part.message).length === 0);
+  if (part.kind === 'note') return !part.message.agentMessage;
+  return part.kind === 'steps' || (part.kind === 'text' && mediaOf(part.message).length === 0);
 }
 
 export function stepsOf(turn: TalkTurn): TalkStep[] {

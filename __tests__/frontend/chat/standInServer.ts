@@ -3,7 +3,9 @@
  * a real one: long lists and talks come in pages, waiting messages wait, a restart loses what was not saved yet, and
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
-import type { ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery } from '@/frontend/chat/api';
+import type {
+  ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery, RestoreMode, RevertPreview, SecondOpinion,
+} from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/store/state';
@@ -29,6 +31,8 @@ import {
   type StopChat,
 } from '@/shared/types/chatPage';
 import type { ExecutionEvent, TodoEventItem } from '@/shared/types/execution/events';
+import type { UltrateamView } from '@/shared/types/ultrateam';
+import type { WorkflowRunView } from '@/shared/types/workflow';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
 
 export class StandInApiError extends Error {
@@ -90,6 +94,13 @@ export class StandInServer {
   private readonly gotTexts = new Set<string>();
   /** While set, the agent works on for a while after the server was told to stop it. */
   stopsSlowly = false;
+  answerers: Array<ChatSetup['answerer']> = [standInSetup.answerer];
+  /** The files that change when somebody goes back. */
+  changedFiles: RevertPreview['files'] = [];
+  opinions = new Map<string, SecondOpinion[]>();
+  workflows = new Map<string, WorkflowRunView[]>();
+  teams = new Map<string, UltrateamView[]>();
+  private wentBack = new Map<string, { taken: FlujoChatMessage[]; head: string[]; isUndone?: true }>();
   /** While set, messages wait before the agent takes them, as when every place for work is taken. */
   isFull = false;
   /** What the server says the AI gets of a file. */
@@ -101,7 +112,10 @@ export class StandInServer {
   private listWords: Array<Kept<ListWord>> = [];
   private chats = new Map<string, ServerChat>();
   private matters = new Map<string, Matter>();
+  /** What the server says about an answer. Like the real one it does not repeat what the person typed into a form. */
   private answers = new Map<string, MatterAnswer>();
+  /** The answers that count, as they came. */
+  readonly given = new Map<string, MatterAnswer>();
   private files = new Map<string, FileReference>();
   private mattersVersion = 0;
   private mattersWords: Array<Kept<Extract<Word, { type: 'matters' }>>> = [];
@@ -210,6 +224,69 @@ export class StandInServer {
     chat.seq += 1;
     chat.savedSeq = chat.seq;
     this.sayChat(chatId, chat.seq, { type: 'chat-reset', data: { chat: chatId, from, seq: chat.seq } });
+  }
+
+  findInChat(chatId: string, words: string) {
+    const said = this.chat(chatId).messages.filter(({ role, content }) =>
+      words ? String(content).toLowerCase().includes(words.toLowerCase()) : role === 'user');
+    return {
+      hits: said.map(({ id, role, timestamp, content }) => ({
+        messageId: id, role, at: timestamp, text: String(content),
+      })).reverse(),
+    };
+  }
+
+  previewGoBack(chatId: string, messageId: string): RevertPreview {
+    const { messages, run } = this.chat(chatId);
+    if (run) throw new StandInApiError('Wait for the conversation to stop before restoring it', 409);
+    const from = messages.findIndex(({ id }) => id === messageId);
+    if (from < 0) throw new StandInApiError('This message is gone.', 404);
+    return {
+      messageId,
+      previewId: `${messageId}:${messages.length}`,
+      files: this.changedFiles,
+      diff: this.changedFiles.map(({ path }) => `--- ${path}`).join('\n'),
+      truncated: false,
+      fileRestoreAvailable: this.changedFiles.length > 0,
+      ...(this.changedFiles.length ? {} : { fileRestoreUnavailableReason: 'no-snapshotted-file-changes' as const }),
+      chatMessageCount: messages.length - from,
+    };
+  }
+
+  takeBack(chatId: string, messageId: string, previewId: string, mode: RestoreMode, operationId: string): void {
+    if (this.wentBack.has(operationId)) return;
+    const preview = this.previewGoBack(chatId, messageId);
+    if (preview.previewId !== previewId) throw new StandInApiError('The chat has changed. Look again.', 409);
+    const taken = mode === 'files-only' ? [] : this.chat(chatId).messages.slice(-preview.chatMessageCount);
+    if (taken.length) this.goBack(chatId, taken.length);
+    this.wentBack.set(operationId, { taken, head: this.chat(chatId).messages.map(({ id }) => id) });
+  }
+
+  undoGoBack(chatId: string, operationId: string): void {
+    const operation = this.wentBack.get(operationId);
+    if (!operation) throw new StandInApiError('Undo operation not found', 404);
+    if (operation.isUndone) return;
+    if (operation.taken.length && this.chat(chatId).messages.length !== operation.head.length) {
+      throw new StandInApiError('The chat went on after the restore, so it can no longer be undone', 410);
+    }
+    operation.isUndone = true;
+    operation.taken.forEach(message => this.addMessage(chatId, message));
+  }
+
+  branchChat(chatId: string, messageId: string, title: string, id: string): string {
+    if (this.chats.has(id)) return id;
+    const { messages, setup } = this.chat(chatId);
+    this.addChat({ id, title, setup, messages: copy(messages.slice(0, messages.findIndex(({ id }) => id === messageId) + 1)) });
+    return id;
+  }
+
+  leaveOut(chatId: string, messageId: string, disabled: boolean) {
+    const { messages } = this.chat(chatId);
+    const index = messages.findIndex(({ id }) => id === messageId);
+    if (index < 0) throw new StandInApiError('This message is gone.', 404);
+    messages[index] = { ...messages[index], disabled };
+    this.event(chatId, { type: 'message', message: copy(messages[index]) });
+    return { at: this.at(chatId) };
   }
 
   /** A message is no longer sent to the AI: its memory was shortened, or an answer broke off. It stays in the talk. */
@@ -521,7 +598,9 @@ export class StandInServer {
   answer(matterId: string, given: MatterAnswer) {
     const matter = this.matters.get(matterId);
     if (matter) {
-      this.answers.set(matterId, copy(given));
+      const { reason, content, value, ...heard } = copy(given);
+      this.given.set(matterId, copy(given));
+      this.answers.set(matterId, { ...heard, ...(matter.takesReason && reason ? { reason } : {}) });
       this.matters.delete(matterId);
       this.sayMatters([], [matterId]);
       const open = [...this.matters.values()].some(other => other.chat === matter.chat);
@@ -733,6 +812,8 @@ export class StandInNetwork {
   held: Array<() => void> | undefined;
   /** Set to an empty list, words of the stream stay there until `deliver`. */
   heldWords: ChatPageWord[] | undefined;
+  /** What stops each search that was made. */
+  readonly searches: Array<AbortSignal | undefined> = [];
   readonly lastRequests: Array<Parameters<ChatPageApi['stream']>[0]> = [];
   private refusals = new Map<Route, Error[]>();
   private lostAnswers = new Map<Route, number>();
@@ -803,6 +884,35 @@ export class StandInNetwork {
       copyChat: (id, messageId, title) => ask('copyChat', () => server.copyChat(id, messageId, title)),
       needsYou: () => ask('needsYou', () => server.needsYou()),
       answerMatter: (id, answer) => ask('answerMatter', () => server.answer(id, answer)),
+      findInChat: (id, words, signal) => {
+        this.searches.push(signal);
+        return ask('findInChat', () => server.findInChat(id, words));
+      },
+      previewGoBack: (id, messageId) => ask('previewGoBack', () => server.previewGoBack(id, messageId)),
+      goBack: (id, messageId, previewId, mode, operationId) => ask('goBack', () =>
+        server.takeBack(id, messageId, previewId, mode, operationId)),
+      undoGoBack: (id, operationId) => ask('undoGoBack', () => server.undoGoBack(id, operationId)),
+      branchChat: (id, messageId, title, branch) => ask('branchChat', () => server.branchChat(id, messageId, title, branch)),
+      leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
+      askAnotherAi: id => ask('askAnotherAi', () => {
+        server.opinions.set(id, [{ id: `opinion-${id}`, participantNames: ['Gemini'] }]);
+      }),
+      secondOpinions: id => ask('secondOpinions', () => server.opinions.get(id) ?? []),
+      stopSecondOpinion: id => ask('stopSecondOpinion', () => {
+        for (const [chat, asked] of server.opinions) server.opinions.set(chat, asked.filter(one => one.id !== id));
+      }),
+      workflows: id => ask('workflows', () => server.workflows.get(id) ?? []),
+      actOnWorkflow: (id, runId, action) => ask('actOnWorkflow', () => {
+        const run = server.workflows.get(id)?.find(one => one.runId === runId);
+        if (!run) throw new StandInApiError('This workflow is gone.', 404);
+        run.status = action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'running';
+      }),
+      teams: id => ask('teams', () => server.teams.get(id) ?? []),
+      actOnTeam: (teamId, { action }) => ask('actOnTeam', () => {
+        const team = [...server.teams.values()].flat().find(one => one.teamId === teamId);
+        if (team) team.status = action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'working';
+      }),
+      answerers: () => ask('answerers', () => server.answerers),
       stream: (request, handlers) => this.stream(request, handlers),
     };
   }
@@ -813,12 +923,13 @@ export class StandInNetwork {
     if (this.offline) throw new TypeError('Failed to fetch');
     const refusal = this.refusals.get(route)?.shift();
     if (refusal) throw refusal;
-    const answer = copy(work());
+    const answer = work();
+    const sent = answer === undefined ? answer : copy(answer);
     await this.leg();
     const lost = this.lostAnswers.get(route) ?? 0;
     if (lost) this.lostAnswers.set(route, lost - 1);
     if (this.offline || lost) throw new TypeError('Failed to fetch');
-    return answer;
+    return sent;
   }
 
   private leg(): Promise<void> {
@@ -875,7 +986,7 @@ export class StandInDevice {
       return work();
     };
     const tell = (news: DeviceNews) => {
-      for (const listener of this.windows) if (!listeners.has(listener)) listener(structuredClone(news));
+      for (const listener of this.windows) if (!listeners.has(listener)) listener(copy(news));
     };
     const dropFiles = (files: readonly DraftFile[] = []) => {
       const needed = new Set([...this.drafts.values(), ...this.unsent.values()]
@@ -894,7 +1005,7 @@ export class StandInDevice {
       dropFiles(files);
     };
     return {
-      readAll: () => later(() => structuredClone({
+      readAll: () => later(() => copy({
         drafts: [...this.drafts.values()],
         unsent: [...this.unsent.values()],
         places: [...this.places.values()],
@@ -908,13 +1019,13 @@ export class StandInDevice {
           this.writtenFiles.push(id);
         }
         if (isEmptyDraft(draft)) this.drafts.delete(draft.chat);
-        else this.drafts.set(draft.chat, structuredClone(draft));
+        else this.drafts.set(draft.chat, copy(draft));
         dropFiles(saved?.files);
         tell({ draft });
       }),
       readFile: id => later(() => this.files.get(id)),
       putUnsent: (message, draftOf, files) => later(() => {
-        this.unsent.set(message.clientId, structuredClone(message));
+        this.unsent.set(message.clientId, copy(message));
         for (const { id } of message.files ?? []) {
           const blob = files?.get(id);
           if (blob && !this.files.has(id)) this.files.set(id, blob);
@@ -933,7 +1044,7 @@ export class StandInDevice {
       }),
       forgetChats: (ids, deletedAt) => later(() => {
         for (const id of ids) {
-          dropDraft(id, deletedAt);
+          for (const box of [...this.drafts.keys()]) if (box === id || box.startsWith(`${id}/`)) dropDraft(box, deletedAt);
           this.places.delete(id);
           for (const message of [...this.unsent.values()]) {
             if (message.chat === id && message.createdAt < deletedAt) dropUnsent(message.clientId);

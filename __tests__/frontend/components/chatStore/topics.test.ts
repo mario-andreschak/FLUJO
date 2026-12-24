@@ -63,6 +63,22 @@ describe('what a part reads by itself', () => {
   });
 });
 
+describe('work beside the talk', () => {
+  it.each([
+    ['workflows', { type: 'workflow:update', runId: 'run', change: 'phase' }],
+    ['teams', { type: 'team:update', teamId: 'team' }],
+  ] as const)('%s are read again as soon as the server says that they moved', async (topic, facts) => {
+    const { server, page } = await openedChat();
+    const stop = page.store.followWork('a', topic);
+    await settle();
+    const read = page.network.count(topic);
+    server.event('a', facts);
+    await settle();
+    expect(page.network.count(topic)).toBe(read + 1);
+    stop();
+  });
+});
+
 describe('the to-do list', () => {
   it('comes with the chat and is always the newest one', async () => {
     const { server, page } = await openedChat();
