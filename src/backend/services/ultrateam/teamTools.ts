@@ -111,7 +111,7 @@ export function buildUltrateamTools(): ToolDefinition[] {
 
 async function sentMessage(team: UltrateamRecord, messageId: unknown): Promise<boolean> {
   const events = await recentUltrateamEvents(team.teamId).catch(() => []);
-  return events.some((event) => event.topic === 'message' && (event.messageId === messageId || event.groupId === messageId));
+  return events.some((event) => event.topic === 'message' && event.type === 'message_sent' && (event.messageId === messageId || event.groupId === messageId));
 }
 
 /** The team a call is about: the one it names, else the only one at work that its message or member belongs to. */

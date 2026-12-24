@@ -1,4 +1,3 @@
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
@@ -39,7 +38,6 @@ async function GET_handler(
     const resources = await listRunResources(conversationId);
     return NextResponse.json({ resources });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     // An unsafe id is a client error, not a server one.
     if (error instanceof Error && error.message.startsWith('Unsafe run-resource')) {
       return NextResponse.json({ error: 'Invalid conversationId' }, { status: 400 });

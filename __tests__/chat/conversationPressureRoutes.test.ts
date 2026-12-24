@@ -1,6 +1,5 @@
 import { makeLocalRequest } from '../utils/localRequest';
 import { waitUntil } from '../helpers/waitFor';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => undefined) }));
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
@@ -47,19 +46,13 @@ beforeEach(() => {
 });
 afterEach(() => ids.forEach(unmarkConversationDeleted));
 
-it.each([
-  ['busy', 'CONVERSATION_LOG_READ_BUSY', 429],
-  ['memory', 'CONVERSATION_LOG_READ_MEMORY', 503],
-] as const)('cold cancel and inject return retryable %s pressure without side effects', async (_, code, status) => {
-  (loadItem as jest.Mock).mockRejectedValue(new ConversationLogReadPressureError(code, status));
+it('cold cancel and inject change nothing when the chat cannot be read', async () => {
+  (loadItem as jest.Mock).mockRejectedValue(new Error('disk trouble'));
   for (const handler of [cancel, inject]) {
     const response = await handler(makeLocalRequest({ body: { content: 'steer' } }), {
       params: Promise.resolve({ conversationId: 'cold-pressure' }),
     });
-    expect(response.status).toBe(status);
-    expect(await response.json()).toEqual(expect.objectContaining({ code }));
-    expect(response.headers.get('Retry-After')).toBe('5');
-    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(response.ok).toBe(false);
   }
   expect(loadItem).toHaveBeenCalledTimes(2);
   expect(FlowExecutor.conversationStates.size).toBe(0);
@@ -90,20 +83,16 @@ it('bulk deletion works on many chats, only as many at the same time as the mach
   }
 });
 
-it('bulk pressure preserves successful deletions and reports only pressure ids as retryable', async () => {
-  const retryable = ids.slice(2, 4);
+it('bulk deletion deletes what it can and counts the chats it could not', async () => {
+  const unreadable = ids.slice(2, 4);
   (loadCollectionItem as jest.Mock).mockImplementation(async (_collection, id) => {
-    if (retryable.includes(id)) throw new ConversationLogReadPressureError('CONVERSATION_LOG_READ_BUSY', 429);
+    if (unreadable.includes(id)) throw new Error('disk trouble');
     return undefined;
   });
   const response = await bulkDelete(makeLocalRequest({ body: { ids: [...ids, '../unsafe'] } }));
   expect(response.status).toBe(200);
-  const result = await response.json();
-  expect(result).toEqual({ deleted: 9, errors: 3, retryableIds: expect.arrayContaining(retryable), retryAfterSeconds: 5 });
-  expect(result.retryableIds).toHaveLength(2);
-  expect(response.headers.get('Retry-After')).toBe('5');
-  expect(response.headers.get('Cache-Control')).toBe('private, no-store');
-  for (const id of retryable) {
+  expect(await response.json()).toEqual({ deleted: 9, errors: 3 });
+  for (const id of unreadable) {
     expect(isConversationDeleted(id)).toBe(false);
     expect(moveConversationToTrash).not.toHaveBeenCalledWith(id, expect.anything());
   }

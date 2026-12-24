@@ -1,4 +1,3 @@
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { StorageKey } from '@/shared/types/storage';
 import { assertSafeCollectionId, loadItem as loadItemBackend } from '@/utils/storage/backend';
@@ -17,8 +16,7 @@ export async function loadPersistedConversationState(conversationId: string): Pr
       `conversations/${conversationId}` as StorageKey,
       undefined as never,
     );
-  } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
+  } catch {
     // Keep the existing not-running boundary for unsafe ids and storage
     // failures. In particular, do not adopt a persisted legacy state into the
     // live map: only an executing local loop may drain the legacy inbox.

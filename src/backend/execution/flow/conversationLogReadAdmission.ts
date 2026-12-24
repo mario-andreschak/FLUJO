@@ -1,13 +1,6 @@
 import { getHeapStatistics } from 'node:v8';
 import { onePerProcessor, waitingLine } from '@/utils/waitingLine';
 
-export class ConversationLogReadPressureError extends Error {
-  constructor(readonly code: 'CONVERSATION_LOG_READ_BUSY' | 'CONVERSATION_LOG_READ_MEMORY', readonly status: 429 | 503) {
-    super(status === 429 ? 'Conversation history reads are busy. Retry shortly.' : 'Insufficient memory to safely load complete conversation history. Retry after active work finishes.');
-    this.name = 'ConversationLogReadPressureError';
-  }
-}
-
 /** How many histories a listing prepares at once; the line below decides how many of them are read. */
 export const CONVERSATION_LOG_READ_CONCURRENCY = onePerProcessor();
 /** UTF-16 text (2x) plus parsed objects and projection; measured well below this. */

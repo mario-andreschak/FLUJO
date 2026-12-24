@@ -7,7 +7,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { GET as timelineGet } from '@/app/v1/chat/conversations/[conversationId]/model-turns/route';
 import { withConversationLogEvents } from '@/backend/execution/flow/conversationLog';
-import { ConversationLogReadPressureError, getConversationLogReadAdmission, withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { getConversationLogReadAdmission, withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { GET as snapshotGet } from '@/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/route';
 import { GET as mediaGet } from '@/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/media/[mediaId]/route';
 
@@ -107,10 +107,10 @@ describe('canonical model-turn timeline admission', () => {
     expect(await response.json()).toEqual({ conversationId: 'conversation', turns: [{ ...turn, timestamp: 2, outcome: 'completed' }] });
     expect(getConversationLogReadAdmission()).toEqual({ active: 0, bytes: 0 });
   });
-  it('propagates canonical pressure to the common HTTP wrapper instead of an empty timeline', async () => {
-    const pressure = new ConversationLogReadPressureError('CONVERSATION_LOG_READ_MEMORY', 503);
-    jest.mocked(withConversationLogEvents).mockRejectedValueOnce(pressure);
-    await expect(invoke()).rejects.toBe(pressure);
+  it('reports a history that cannot be read instead of an empty timeline', async () => {
+    const failure = new Error('disk trouble');
+    jest.mocked(withConversationLogEvents).mockRejectedValueOnce(failure);
+    await expect(invoke()).rejects.toBe(failure);
   });
   it('keeps security and missing-state checks ahead of canonical read admission', async () => {
     jest.mocked(assertLocalRequest).mockReturnValueOnce(new NextResponse('forbidden', { status: 403 }));
