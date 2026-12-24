@@ -1,4 +1,5 @@
 import path from 'path';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
@@ -159,6 +160,7 @@ export async function mutateUltrateam(
     if (!next) return current;
     const saved = options.keepUpdatedAt ? next : { ...next, updatedAt: Date.now() };
     await teams.save(teamId, saved);
+    announceTeamChange(saved);
     return saved;
   });
   chains.set(key, run);
@@ -171,10 +173,16 @@ export async function mutateUltrateam(
 
 export async function createUltrateamRecord(record: UltrateamRecord): Promise<void> {
   await teams.save(record.teamId, record);
+  announceTeamChange(record);
 }
 
 export async function deleteUltrateamRecord(teamId: string): Promise<void> {
   await teams.delete(teamId);
+}
+
+/** The chat of the team shows it anew. */
+function announceTeamChange({ teamId, conversationId }: Pick<UltrateamRecord, 'teamId' | 'conversationId'>): void {
+  void executionEventBus.announce(conversationId, { type: 'team:update', teamId });
 }
 
 export function proposalOf(record: UltrateamRecord): UltrateamProposal {

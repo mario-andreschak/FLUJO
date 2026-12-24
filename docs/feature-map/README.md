@@ -192,7 +192,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Roles](roles.md): reusable job descriptions that Personas start from.
 - [Packages](packages.md): build, install and share bundles of agents, models and servers.
 - [Chain Chat](chain-chat.md): a read-only map of a conversation and the chats its sub-agents started.
-- [Statistics](statistics.md): how agents have been behaving: runs, success, tokens and time.
+- [Usage](statistics.md): what is left of each plan, what was spent, and what each AI, agent and app did.
 - [World](world.md): a full-screen, playful front door with an animated companion.
 - [Improve agents](improve-agents.md): test better instructions on examples, use them, go back.
 - [Help](help.md): ask FLUJO, short guides, the tour, reporting a problem, addresses for other programs.

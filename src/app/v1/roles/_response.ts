@@ -20,7 +20,6 @@ export function roleAdminErrorResponse(
     return NextResponse.json({
       error: error.message,
       code: error.code,
-      details: error.details,
     }, { status: 409 });
   }
   return null;

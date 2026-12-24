@@ -65,6 +65,8 @@ import { viewUltrateam } from '@/backend/services/ultrateam/teamView';
 import { isToolSetRegistered } from '@/backend/execution/flow/toolSets';
 import { clearPendingApprovals, listLiveApprovals, listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import type { ExecutionEvent } from '@/shared/types/execution/events';
 
 function record(teamId: string, change: (members: UltrateamRecord['members']) => UltrateamRecord['members'] = (members) => members): UltrateamRecord {
   return {
@@ -111,6 +113,20 @@ describe('the Ultrateam runner (#1706)', () => {
     expect(member('team-a', 'ana')).toMatchObject({ turns: 2, occupantTurns: 2, usage: { inputTokens: 20, outputTokens: 10 }, conversationModel: '', conversationMachineId: '' });
     await stopUltrateam('team-a');
     expect(isToolSetRegistered(ultrateamToolSetName('team-a', 'ana'))).toBe(false);
+  });
+
+  it('tells the chat whenever something happens on the board, so nobody has to ask again and again', async () => {
+    records.set('team-tells', record('team-tells'));
+    for (const name of ['ana', 'boss', 'rita']) board.waits.set(name, [{ reason: 'done', actions: [] }]);
+    await ensureUltrateamRunning(records.get('team-tells')!);
+    const heard: ExecutionEvent[] = [];
+    const forget = executionEventBus.subscribe('chat-1', event => heard.push(event));
+    const announce = jest.spyOn(executionEventBus, 'announce');
+    board.listeners.at(-1)!({ events: [{ topic: 'task', type: 'claimed', taskId: 'part-1' }] });
+    await Promise.all(announce.mock.results.map(({ value }) => value));
+    forget();
+    expect(heard).toEqual([expect.objectContaining({ type: 'team:update', teamId: 'team-tells', conversationId: 'chat-1' })]);
+    await stopUltrateam('team-tells');
   });
 
   it('gives the member\'s effort to its conversation on every turn, and clears it for a member without one (#1889)', async () => {

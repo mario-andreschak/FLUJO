@@ -39,6 +39,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => un
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { GET, PATCH, POST, DELETE } from '@/app/v1/chat/conversations/[conversationId]/goal/route';
 import { POST as CANCEL } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { loadChatGoal, mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
@@ -239,6 +240,25 @@ describe('goals in a chat with an agent', () => {
     // A reached goal starts no more turns.
     await expectNoNextGoalTurn(id, 'achieved');
     expect(requests).toHaveLength(2);
+  });
+
+  it('tells the open chat whenever the goal is another one', async () => {
+    const id = 'goal-tells';
+    let heard = 0;
+    const forget = executionEventBus.subscribe(id, ({ type }) => { if (type === 'goal:update') heard += 1; });
+    const announce = jest.spyOn(executionEventBus, 'announce');
+    const heardAfter = async (change: () => Promise<unknown>) => {
+      const before = heard;
+      await change();
+      await Promise.all(announce.mock.results.map(({ value }) => value));
+      return heard - before;
+    };
+    const goal = { id: 'g', conversationId: id, text: 'Tidy up', state: 'paused', createdAt: 1, updatedAt: 1, rounds: 0, quietRounds: 0, failedRounds: 0 } as ChatGoal;
+    expect(await heardAfter(() => mutateChatGoal(id, () => ({ goal, result: undefined })))).toBe(1);
+    expect(await heardAfter(() => mutateChatGoal(id, () => ({ result: undefined })))).toBe(0);
+    expect(await heardAfter(() => mutateChatGoal(id, () => ({ goal: null, result: undefined })))).toBe(1);
+    expect(await heardAfter(() => mutateChatGoal(id, () => ({ goal: null, result: undefined })))).toBe(0);
+    forget();
   });
 
   it('starts at once in a new chat with no messages', async () => {

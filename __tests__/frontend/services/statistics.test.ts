@@ -1,15 +1,14 @@
 import {
   buildStatisticsRankingUrl,
   buildStatisticsUrl,
-  createDefaultStatisticsFilters,
+  todayIn,
 } from '@/frontend/services/statistics';
 
 describe('statistics frontend service', () => {
-  it('starts with today and the six days before it, in the time zone of the person', () => {
+  it('knows which day it is for the person', () => {
     const lateInTheEvening = new Date('2026-07-30T23:30:00Z');
-    expect(createDefaultStatisticsFilters(lateInTheEvening, 'UTC').range).toEqual({ from: '2026-07-24', to: '2026-07-30' });
-    expect(createDefaultStatisticsFilters(lateInTheEvening, 'Europe/Berlin').range).toEqual({ from: '2026-07-25', to: '2026-07-31' });
-    expect(createDefaultStatisticsFilters(lateInTheEvening, 'America/Bogota').range).toEqual({ from: '2026-07-24', to: '2026-07-30' });
+    expect(todayIn('UTC', lateInTheEvening)).toBe('2026-07-30');
+    expect(todayIn('Europe/Berlin', lateInTheEvening)).toBe('2026-07-31');
   });
 
   it('asks for days in the time zone of the browser and for the rows after a cursor', () => {

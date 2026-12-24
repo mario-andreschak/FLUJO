@@ -22,19 +22,19 @@ const nothing = () => undefined;
 export function useSavedValue<T>(
   key: string,
   stored: T,
-  save: (value: T) => Promise<unknown>,
+  save: (value: T, before: T) => Promise<unknown>,
   ready: (value: T) => boolean = () => true,
   onlyWhenLeft = false,
 ): SavedValue<T> {
   const draft = useSyncExternalStore(unsavedValues.watch, () => unsavedValues.get(key), nothing) as UnsavedValue<T> | undefined;
-  const latest = useLatest({ save, ready });
+  const latest = useLatest({ save, ready, stored });
   const way = useMemo(() => ({
-    save: (value: T) => latest.current.save(value),
+    save: (value: T, before: T) => latest.current.save(value, before),
     ready: (value: T) => latest.current.ready(value),
     onlyWhenLeft,
   }), [latest, onlyWhenLeft]);
   useLayoutEffect(() => unsavedValues.show(key, way), [key, way]);
-  const change = useCallback((value: T) => unsavedValues.change(key, value, way), [key, way]);
+  const change = useCallback((value: T) => unsavedValues.change(key, value, way, latest.current.stored), [key, latest, way]);
   const flush = useCallback(() => unsavedValues.flush(key), [key]);
   return { value: draft ? draft.value : stored, change, flush, failure: draft?.failure ?? null };
 }

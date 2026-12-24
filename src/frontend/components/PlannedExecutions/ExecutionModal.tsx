@@ -322,9 +322,6 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
   const selectedBehavior = behaviorSlotKey
     ? personaComposition?.behaviorCards.find((card) => card.slotKey === behaviorSlotKey)
     : undefined;
-  const selectedPersonaUnavailable = selectedPersona
-    ? selectedPersona.provisioningState !== 'ready' || selectedPersona.lifecycleState === 'disabled'
-    : false;
   const selectedPersonaWorkReady = targetKind !== 'persona' || Boolean(
     personaId
     && personaComposition
@@ -412,7 +409,6 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
       !flowId
       || selectedMissing
       || selectedPersonaMissing
-      || selectedPersonaUnavailable
       || (targetKind === 'persona' && (
         loadingPersonaComposition
         || personaCompositionError
@@ -810,15 +806,11 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
                       : t('automations.modal.personaUnavailable')}
                   </MenuItem>
                 )}
-                {personas.map((persona) => {
-                  const unavailable = persona.provisioningState !== 'ready'
-                    || persona.lifecycleState === 'disabled';
-                  return (
-                    <MenuItem key={persona.id} value={persona.id} disabled={unavailable}>
-                      {persona.name}{unavailable ? ` — ${t('automations.modal.personaUnavailable')}` : ''}
-                    </MenuItem>
-                  );
-                })}
+                {personas.map((persona) => (
+                  <MenuItem key={persona.id} value={persona.id}>
+                    {persona.name}{persona.lifecycleState === 'disabled' ? ` — ${t('agentPage.state.off')}` : ''}
+                  </MenuItem>
+                ))}
               </Select>
               <FormHelperText>
                 {loadingPersonas
@@ -840,11 +832,6 @@ const ExecutionModal = ({ open, execution, onClose, onSaved }: ExecutionModalPro
             {selectedPersonaMissing && (
               <Alert severity="warning" sx={{ mt: 1 }}>
                 {t('automations.modal.personaMissing')}
-              </Alert>
-            )}
-            {selectedPersonaUnavailable && (
-              <Alert severity="warning" sx={{ mt: 1 }}>
-                {t('automations.modal.personaNotReady')}
               </Alert>
             )}
 

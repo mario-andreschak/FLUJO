@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 
 import {
-  PersonaDomainBusyError,
   PersonaDomainConflictError,
   PersonaDomainNotFoundError,
   PersonaRuntimeUnavailableError,
@@ -15,13 +14,11 @@ export function personaDomainErrorResponse(error: unknown): NextResponse | null 
   if (error instanceof PersonaDomainNotFoundError) {
     return NextResponse.json({ error: error.message }, { status: 404 });
   }
-  if (error instanceof PersonaDomainBusyError || error instanceof PersonaDomainConflictError) {
+  if (error instanceof PersonaDomainConflictError) {
     return NextResponse.json({
       error: error.message,
       code: error.code,
-      ...(error instanceof PersonaDomainConflictError && error.details
-        ? { details: error.details }
-        : {}),
+      ...(error.details ? { details: error.details } : {}),
     }, { status: 409 });
   }
   if (error instanceof PersonaRuntimeUnavailableError) {

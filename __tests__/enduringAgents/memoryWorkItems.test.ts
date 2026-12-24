@@ -27,11 +27,13 @@ import {
   synchronizeAssignedWorkItemFromActivity,
   unpinMemoryFromCore,
   updatePersonaActivityReferences,
+  restoreTaskVersion,
   updatePersonaWorkItem,
   type MemoryMaintenancePlan,
   type PersonaActivityClaim,
   type PersonaLeaseFence,
 } from '@/backend/services/enduringAgents';
+import { listVersions } from '@/backend/services/enduringAgents/personaVersions';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 import {
   getMemoryItem,
@@ -85,7 +87,7 @@ async function claimAssignment(personaId: string, key: string): Promise<PersonaA
 }
 
 describe('issue #415 phase 4 WorkItems', () => {
-  it('allows owner append during a live Activity without allowing edits to existing work', async () => {
+  it('takes new and changed tasks from the person while the agent works', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({ name: 'Queue owner', idempotencyKey: 'owner-append' });
       const original = await createPersonaWorkItem({ personaId: persona.id, title: 'Existing task' });
@@ -93,34 +95,30 @@ describe('issue #415 phase 4 WorkItems', () => {
       const queued = await createPersonaWorkItem({ personaId: persona.id, id: 'work_owner_append', title: 'New independent task' });
       expect(queued).toMatchObject({ status: 'open', personaId: persona.id });
       expect(queued.createdByActivityId).toBeUndefined();
-      await expect(createPersonaWorkItem({ personaId: persona.id, id: queued.id, title: 'Duplicate' }))
-        .rejects.toBeInstanceOf(PersonaDomainConflictError);
-      await expect(updatePersonaWorkItem(persona.id, original.id, { title: 'Unsafe edit' }))
-        .rejects.toMatchObject({ code: 'PERSONA_DOMAIN_BUSY' });
-      await expect(createPersonaWorkItem({ personaId: persona.id, title: 'Forged attribution', createdByActivityId: claim.activity.id }))
-        .rejects.toMatchObject({ code: 'PERSONA_DOMAIN_BUSY' });
-      expect(await getPersonaWorkItem(persona.id, original.id)).toEqual(original);
-      await expect(updatePersonaWorkItem(persona.id, original.id, { title: 'Said by the person' }, { whileWorking: true }))
+      await expect(updatePersonaWorkItem(persona.id, original.id, { title: 'Said by the person' }))
         .resolves.toMatchObject({ title: 'Said by the person' });
       await commitWithPersonaActivityLease(fenceForClaim(claim), async () => undefined);
     });
   });
 
-  it('reports an identifiable stale Task conflict without changing stored work', async () => {
+  it('saves the newest edit of a task and keeps the older text', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'stale-task-jim' });
       const task = await createPersonaWorkItem({ personaId: persona.id, title: 'Current task' });
-      await expect(updatePersonaWorkItem(persona.id, task.id, {
-        title: 'Stale edit', expectedUpdatedAt: task.updatedAt - 1,
-      })).rejects.toMatchObject({ code: 'PERSONA_WORK_ITEM_CHANGED' });
-      expect(await getPersonaWorkItem(persona.id, task.id)).toMatchObject({ title: task.title, updatedAt: task.updatedAt });
+      await updatePersonaWorkItem(persona.id, task.id, { title: 'Mine' });
       expect(await updatePersonaWorkItem(persona.id, task.id, {
-        title: 'Reviewed edit', expectedUpdatedAt: task.updatedAt,
-      })).toMatchObject({ title: 'Reviewed edit' });
+        title: 'From an older window', expectedUpdatedAt: task.updatedAt,
+      })).toMatchObject({ title: 'From an older window' });
+
+      const { versions } = await listVersions('persona-task', task.id);
+      expect(versions.map(({ fields }) => fields)).toEqual([
+        [{ field: 'title', text: 'Mine' }], [{ field: 'title', text: 'Current task' }],
+      ]);
+      expect(await restoreTaskVersion(persona.id, task.id, versions[1].id)).toMatchObject({ title: 'Current task' });
     });
   });
 
-  it('enforces durable dependencies, readiness, priorities, deadlines, and deletion safety', async () => {
+  it('orders tasks by readiness, priority and deadline, and says it when one still waits for another', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'work-jim' });
       const dependency = await createPersonaWorkItem({
@@ -138,9 +136,8 @@ describe('issue #415 phase 4 WorkItems', () => {
         dependencyIds: [dependency.id],
       });
 
-      await expect(updatePersonaWorkItem(persona.id, dependent.id, {
-        status: 'in_progress',
-      })).rejects.toBeInstanceOf(PersonaDomainConflictError);
+      await expect(updatePersonaWorkItem(persona.id, dependent.id, { status: 'in_progress' }))
+        .rejects.toBeInstanceOf(PersonaDomainConflictError);
 
       const completedDependency = await updatePersonaWorkItem(persona.id, dependency.id, {
         status: 'completed',
@@ -344,7 +341,7 @@ describe('issue #415 phase 4 MemoryKernel', () => {
     });
   });
 
-  it('rejects corrections of a replaced Memory even with its refreshed revision', async () => {
+  it('corrects the newest text when an editor still shows a replaced Memory', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'correction-race-jim' });
       const original = await rememberMemory({
@@ -357,20 +354,16 @@ describe('issue #415 phase 4 MemoryKernel', () => {
         sourceRefs: [{ kind: 'user_statement', id: 'review-replacement' }],
       });
       const superseded = await getMemoryItem(persona.id, original.id);
+      let newest = replacement;
       for (const expectedUpdatedAt of [original.updatedAt, superseded!.updatedAt, undefined]) {
-        await expect(correctMemory(persona.id, original.id, {
-          content: 'The stale editor says Wednesday.', expectedUpdatedAt,
-          sourceRefs: [{ kind: 'user_statement', id: 'stale-editor' }],
-        })).rejects.toMatchObject({ code: 'memory_changed' });
+        const corrected = await correctMemory(persona.id, original.id, {
+          content: `The review is on Wednesday, says ${expectedUpdatedAt}.`, expectedUpdatedAt,
+          sourceRefs: [{ kind: 'user_statement', id: 'older-editor' }],
+        });
+        expect(corrected.supersedes).toEqual([newest.id]);
+        newest = corrected;
       }
-      expect((await listMemoryItems(persona.id)).filter(item => item.status === 'active').map(item => item.id)).toEqual([replacement.id]);
-      expect(await listMemoryItems(persona.id)).toHaveLength(2);
-      const reviewed = await correctMemory(persona.id, replacement.id, {
-        content: 'The reviewed correction is Wednesday.', expectedUpdatedAt: replacement.updatedAt,
-        sourceRefs: [{ kind: 'user_statement', id: 'reviewed-editor' }],
-      });
-      expect(reviewed.supersedes).toEqual([replacement.id]);
-      expect((await listMemoryItems(persona.id)).filter(item => item.status === 'active').map(item => item.id)).toEqual([reviewed.id]);
+      expect((await listMemoryItems(persona.id)).filter(item => item.status === 'active').map(item => item.id)).toEqual([newest.id]);
     });
   });
 

@@ -243,7 +243,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
       id: 'pending_persona',
       personaId: PERSONA_ID,
     }));
-    expect(pending.error).toMatch(/not ready/i);
+    expect(pending.error).toBeUndefined();
 
     mockListBehaviorBindings.mockResolvedValueOnce([]);
     const missingSlot = await scheduler.create(scheduleInput({
@@ -359,7 +359,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
     release();
 
     await expect(creation).resolves.toEqual({
-      error: `Persona "${PERSONA_ID}" is not ready to accept work`,
+      error: `Persona "${PERSONA_ID}" is being deleted`,
     });
     expect(await scheduler.get('execution_create_delete_race')).toBeNull();
   });

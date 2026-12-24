@@ -71,7 +71,7 @@ export const MessagesTab: React.FC<{ team: UltrateamView; messages: MessageEvent
   );
   return (
     <Box>
-      <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
+      <Stack direction="row" useFlexGap spacing={1} sx={{ mb: 1, flexWrap: 'wrap' }}>
         <FormControl size="small" sx={{ minWidth: 160 }}>
           <InputLabel id="ultrateam-messages-member">{t('ultrateam.messages.filterMember')}</InputLabel>
           <Select labelId="ultrateam-messages-member" label={t('ultrateam.messages.filterMember')} value={member} onChange={(event) => setMember(String(event.target.value))}>
