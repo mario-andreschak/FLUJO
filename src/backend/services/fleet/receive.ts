@@ -72,7 +72,7 @@ export interface Delivery {
 
 /** Things a linked machine sent, once it may add things here. */
 export async function openDelivery(principal: FleetPrincipal | null, body: unknown): Promise<Delivery> {
-  if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can copy things here.');
+  if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a connected machine can copy things here.');
   if (!principal.scopes.includes('manage')) {
     throw FleetError.of('SCOPE_DENIED', 'That machine may not add things here.', {
       action: 'Allow "Change settings" for it on the page Machines here.',

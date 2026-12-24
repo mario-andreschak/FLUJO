@@ -136,7 +136,7 @@ function declined(link: FleetLinkRecord, reason: FleetIntroductionAnswer['reason
     return fleetProblem('PEER_REFUSED', `${linkName(link)} takes no introductions: they are switched off there.`, { action: `On ${linkName(link)}, open Machines and switch on "Introduce my machines to each other".` });
   }
   if (reason === 'busy') return fleetProblem('MACHINE_BUSY', `${linkName(link)} still has open introduction invites; FLUJO tries again in a minute.`);
-  return fleetProblem('PEER_REFUSED', 'The link between these two machines was removed by hand, so they are not linked again.', { action: 'Link them by hand if you want them linked.' });
+  return fleetProblem('PEER_REFUSED', 'These two machines were disconnected by hand, so they are not connected again.', { action: 'Connect them by hand if you want them connected.' });
 }
 
 async function settle(key: string, state: PairRecord['state'], now: number): Promise<void> {
@@ -193,7 +193,7 @@ async function introducePair(key: string, first: FleetLinkRecord, second: FleetL
         await forgetIfRemovedMeanwhile(inviter.machineId, joiner.machineId, now);
         recordFleetEvent({
           kind: 'machine.introduced', machineId: inviter.machineId, toMachineId: joiner.machineId,
-          text: `Introduced ${linkName(inviter)} and ${linkName(joiner)} to each other: they are linked directly now`,
+          text: `Introduced ${linkName(inviter)} and ${linkName(joiner)} to each other: they are connected directly now`,
         });
         return;
       }
@@ -471,7 +471,7 @@ export async function changeIntroductionSettings(value: Record<string, unknown>)
 
 function needManage(principal: FleetPrincipal | null): FleetPrincipal {
   if (!principal) {
-    throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can introduce this one.', { action: 'Link the machines on the page Machines first.' });
+    throw FleetError.of('SCOPE_DENIED', 'Only a connected machine can introduce this one.', { action: 'Connect the machines on the page Machines first.' });
   }
   if (!principal.scopes.includes('manage') && !principal.scopes.includes('impersonate')) {
     throw FleetError.of('SCOPE_DENIED', 'That machine may not change settings here.', { action: 'Allow "Change settings" for that machine on the page Machines.' });

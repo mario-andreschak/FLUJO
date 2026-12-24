@@ -62,8 +62,8 @@ describe('the activity list', () => {
   const label = (step: NonNullable<FleetEvent['step']>) => es(`fleet.cloud.step.${step}` as Parameters<Translator>[0]);
 
   it('keeps the server line in English and writes its own line elsewhere', () => {
-    const linked = event({ kind: 'machine.linked', machineId: IDS.laptop, text: 'Linked with Travel laptop' });
-    expect(eventLine(linked, 'Travel laptop', en, 'en', label)).toBe('Linked with Travel laptop');
+    const linked = event({ kind: 'machine.linked', machineId: IDS.laptop, text: 'Connected with Travel laptop' });
+    expect(eventLine(linked, 'Travel laptop', en, 'en', label)).toBe('Connected with Travel laptop');
     expect(eventLine(linked, 'Travel laptop', es, 'es', label)).toBe(es('fleet.activity.linked', { name: 'Travel laptop' }));
     const step = event({ kind: 'machine.step', creationId: 'cr-1', step: 'boot', text: 'Waiting for FLUJO' });
     expect(eventLine(step, 'Modal helper', es, 'es', label)).toBe(label('boot'));
@@ -94,7 +94,7 @@ describe('the activity list', () => {
   });
 
   it('splits a line around the machine name so the name can be a link', () => {
-    expect(splitOnName('Linked with Travel laptop today', 'Travel laptop')).toEqual({ before: 'Linked with ', name: 'Travel laptop', after: ' today' });
+    expect(splitOnName('Connected with Travel laptop today', 'Travel laptop')).toEqual({ before: 'Connected with ', name: 'Travel laptop', after: ' today' });
     expect(splitOnName('Nothing to see', 'Travel laptop')).toEqual({ before: '', name: null, after: 'Nothing to see' });
     expect(splitOnName('Nothing to see', null)).toEqual({ before: '', name: null, after: 'Nothing to see' });
   });

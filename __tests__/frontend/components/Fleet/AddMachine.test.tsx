@@ -49,7 +49,7 @@ describe('an invitation', () => {
   it('opens the machine that took it', async () => {
     const sheet = await showAdd('invite', {});
     await link(sheet);
-    FakeEventSource.push({ id: 'joined-1', at: new Date().toISOString(), kind: 'machine.linked', machineId: IDS.home, text: 'Linked with Home server' });
+    FakeEventSource.push({ id: 'joined-1', at: new Date().toISOString(), kind: 'machine.linked', machineId: IDS.home, text: 'Connected with Home server' });
     expect(await details('Home server')).toBeInTheDocument();
     expect(openedAt()).toBe(`?machine=${IDS.home}`);
   });

@@ -237,7 +237,7 @@ describe('pairing', () => {
     await b.run(() => updateLink(ids.a, link => ({ ...link, localName: 'Office laptop' })));
     await pair(b, a, ADDRESS.b);
     const linked = b.run(() => recentFleetEvents(500)).filter(event => event.kind === 'machine.linked' && event.machineId === ids.a);
-    expect(linked.at(-1)?.text).toBe('Linked with Office laptop');
+    expect(linked.at(-1)?.text).toBe('Connected with Office laptop');
   });
 });
 

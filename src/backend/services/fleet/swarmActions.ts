@@ -118,7 +118,7 @@ async function actOnFactoryFleet(fleet: string, request: FleetSwarmActionRequest
 
 async function actOnOtherMachine(swarmId: string, request: FleetSwarmActionRequest): Promise<FleetSwarmActionResult> {
   const link = await getLink(request.machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'That machine is not linked.', { detail: request.machineId, action: 'Link it on the page Machines first.' });
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'That machine is not connected.', { detail: request.machineId, action: 'Connect it on the page Machines first.' });
   const json = { method: 'POST', headers: { 'content-type': 'application/json' }, timeoutMs: REMOTE_TIMEOUT_MS };
   if (TEAM_ID.test(swarmId)) {
     const query = request.workspace ? `?workspace=${encodeURIComponent(request.workspace)}` : '';
@@ -146,7 +146,7 @@ export async function actOnSwarm(swarmId: string, request: FleetSwarmActionReque
   const here = request.machineId === await thisMachineId();
   const caller = linkedMachineCaller();
   if (!here && caller) {
-    throw FleetError.of('SCOPE_DENIED', 'A linked machine can only change the teams of the machine it calls.', {
+    throw FleetError.of('SCOPE_DENIED', 'A connected machine can only change the teams of the machine it calls.', {
       detail: `${caller} asked to change ${swarmId} on ${request.machineId}.`,
       action: 'Ask the machine that runs the team directly, or do it on the page Machines here.',
     });

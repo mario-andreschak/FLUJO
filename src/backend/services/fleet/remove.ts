@@ -29,7 +29,7 @@ const UNKNOWN_THERE = /needs the "impersonate" scope|^404:/;
 /** `POST /api/fleet/machines/[machineId]/remove`. */
 export async function removeFromMachine(machineId: string, request: FleetRemoveRequest): Promise<FleetRemoveResult> {
   const link = await getLink(machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the page Machines first.' });
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it on the page Machines first.' });
   const name = link.localName || link.card.name;
   if (!link.scopesHeld.includes('manage')) {
     throw FleetError.of('SCOPE_DENIED', `${name} does not allow this machine to delete things there.`, {

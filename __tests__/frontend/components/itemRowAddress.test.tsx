@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { ItemRow } from '@/frontend/components/ui';

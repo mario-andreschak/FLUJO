@@ -87,7 +87,7 @@ export default function WhatItHas({ machine, actions, there, onUseHere }: {
     return (
       <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
         <Typography variant="body2" color="textSecondary">{t('machines.has.asleep')}</Typography>
-        <QuietButton onClick={() => { void wake(); }}>{t('machines.has.wake')}</QuietButton>
+        <QuietButton sx={{ ml: -1.5 }} onClick={() => { void wake(); }}>{t('machines.has.wake')}</QuietButton>
       </Stack>
     );
   };

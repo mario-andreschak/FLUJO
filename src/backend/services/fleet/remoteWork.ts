@@ -28,7 +28,7 @@ const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 async function linked(machineId: string) {
   const link = await getLink(machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the page Machines first.' });
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it on the page Machines first.' });
   return link;
 }
 

@@ -146,7 +146,7 @@ export function receiveCopiedLogin(home: string, envelope: unknown): Promise<{ n
 /** `POST /api/fleet/logins/codex`: a linked machine sends the login it holds. Keeps only a newer one. */
 export function receiveLoginPush(principal: FleetPrincipal | null, envelope: unknown): Promise<FleetLoginPushResult> {
   return serial(async () => {
-    if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can send a login here.');
+    if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a connected machine can send a login here.');
     if (!principal.scopes.includes('logins')) {
       throw FleetError.of('SCOPE_DENIED', 'That machine may not send logins here.', {
         action: 'Allow "Copy logins" for it on the page Machines here.',

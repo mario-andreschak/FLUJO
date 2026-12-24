@@ -53,6 +53,11 @@ describe('the list', () => {
     expect(within(part).getByRole('link', { name: /Which day\?/ })).toHaveAttribute('href', chatAddress(`${IDS.home}~trip`));
   });
 
+  it('names only the day for a machine that has been away for longer', async () => {
+    showPage({ prepare: ({ overview }) => { Object.assign(overview.machines[1], { state: 'offline', lastSeenAt: '2026-05-13T00:00:00.000Z', problem: undefined }); } });
+    expect(await row('Home server')).toHaveTextContent(/since May 1[23], 2026$/);
+  });
+
   it('does not call a machine ready while it still reads what works there', async () => {
     showPage({ prepare: ({ overview }) => { overview.machines[1].stillReading = true; } });
     expect(await row('Home server')).toHaveTextContent(t('machines.state.asking'));

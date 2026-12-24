@@ -139,7 +139,7 @@ async function openIdentity(file: string, machine: MachineFile): Promise<LoadedI
     if (error instanceof FleetKeysWaitingError) throw error;
     throw FleetError.of('INTERNAL', 'This machine\'s key for other machines cannot be opened here.', {
       detail: isFleetError(error) ? error.problem.message : String(error),
-      action: `This happens when the data folder came from another computer. Move ${MACHINE_FILE} out of the fleet folder to give this FLUJO a new key, then link your machines again.`,
+      action: `This happens when the data folder came from another computer. Move ${MACHINE_FILE} out of the fleet folder to give this FLUJO a new key, then connect your machines again.`,
     });
   }
   const privateKey = createPrivateKey({ key: Buffer.from(der, 'base64'), format: 'der', type: 'pkcs8' });

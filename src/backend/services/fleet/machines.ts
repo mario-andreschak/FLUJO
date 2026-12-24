@@ -236,7 +236,7 @@ export function cleanCreateRequest(value: unknown): Omit<CreationRecord, 'creati
   if (typeof request.provider !== 'string' || !(FLEET_PROVIDERS as readonly string[]).includes(request.provider)) {
     throw FleetError.of('INVALID_REQUEST', 'Pick Docker, Modal, RunPod or Fly.io.');
   }
-  if (typeof request.accountId !== 'string' || !request.accountId) throw FleetError.of('INVALID_REQUEST', 'Pick a linked account.');
+  if (typeof request.accountId !== 'string' || !request.accountId) throw FleetError.of('INVALID_REQUEST', 'Pick a connected account.');
   const name = typeof request.name === 'string' ? request.name.trim() : '';
   if (!name || name.length > 60) throw FleetError.of('INVALID_REQUEST', 'Give the machine a name of up to 60 characters.');
   const size = cleanSize(request.size);
@@ -567,7 +567,7 @@ async function runCreation(creationId: string, resumed: { ref: FleetProviderMach
       const link = await linkNewMachine({ invite: buildFleetInviteLink({ address, machineId: card.machineId, code: join }), name: record.name, managed }, record.joinExpiresAt, signal, machineOutput);
       await changeManaged(link.machineId, () => ({ machineId: link.machineId, machineKey: record?.machineKey ?? '', sealedSeal: record?.sealedSeal ?? '', createdAt: new Date().toISOString() }));
       record = await changeCreation(creationId, (value) => ({ ...value, machineId: link.machineId }));
-      recordFleetEvent({ kind: 'machine.created', machineId: link.machineId, text: `"${record.name}" was made on ${PROVIDER_NAMES[record.provider]} and linked.` });
+      recordFleetEvent({ kind: 'machine.created', machineId: link.machineId, text: `"${record.name}" was made on ${PROVIDER_NAMES[record.provider]} and connected.` });
       powerEntry(link.machineId).state = 'online';
       powerEntry(link.machineId).stateAt = Date.now();
     }
@@ -584,7 +584,7 @@ async function runCreation(creationId: string, resumed: { ref: FleetProviderMach
     const current = record;
     if (current.machineId) {
       await changeCreation(creationId, (value) => ({ ...value, state: 'done', step: 'done', problem }));
-      stepEvent(current, 'done', `"${current.name}" is linked, but the last step failed.`, { problem, machineId: current.machineId });
+      stepEvent(current, 'done', `"${current.name}" is connected, but the last step failed.`, { problem, machineId: current.machineId });
       return;
     }
     stepEvent(current, current.step, problem.message, { problem });
@@ -845,7 +845,7 @@ function lockedAction<T>(machineId: string, task: () => Promise<T>): Promise<T> 
 
 async function managedLink(machineId: string): Promise<FleetLinkRecord & { managed: FleetProviderMachineRef }> {
   const link = await getLink(machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked here.');
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not connected here.');
   if (!link.managed) {
     throw FleetError.of('INVALID_REQUEST', `"${machineName(link)}" was not made by this FLUJO, so it cannot be woken, put to sleep, resized or deleted from here.`, {
       action: 'Open that FLUJO itself to change it.',

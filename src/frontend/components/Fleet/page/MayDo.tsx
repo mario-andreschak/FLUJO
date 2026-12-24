@@ -91,9 +91,10 @@ export function OthersMayUse({ page }: { page: PageParts }) {
   const isAllowed = (scope: FleetScope) => linked.some(({ scopesGranted }) => scopesGranted.includes(scope));
   const sharesModels = settings.modelAccess?.directModelCalls !== false;
   const offers = [
-    ...(isAllowed('models') ? [sharesModels ? tp('machines.offers.models', resources.models) : [], tp('machines.offers.agents', resources.agents)].flat() : []),
-    ...(isAllowed('tools') ? [tp('machines.offers.apps', resources.tools)] : []),
-  ];
+    isAllowed('models') && sharesModels && resources.models > 0 && tp('machines.offers.models', resources.models),
+    isAllowed('models') && resources.agents > 0 && tp('machines.offers.agents', resources.agents),
+    isAllowed('tools') && resources.tools > 0 && tp('machines.offers.apps', resources.tools),
+  ].filter((offer) => offer !== false);
   if (linked.length === 0) return null;
   return (
     <Section title={t('machines.offers.title')} action={<QuietButton onClick={() => setIsOpen(true)}>{t('machines.change')}</QuietButton>}>

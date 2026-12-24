@@ -82,7 +82,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, isUntitled = f
 export function UltrateamTeamDialog({ open, onClose, ...props }: UltrateamTeamViewProps & { open: boolean; onClose: () => void }) {
   const { t } = useI18n();
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" aria-label={t('ultrateam.card.label')}>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" slotProps={{ paper: { 'aria-label': t('ultrateam.card.label') } }}>
       <DialogContent>{open && <UltrateamTeamView {...props} onClose={onClose} />}</DialogContent>
     </Dialog>
   );

@@ -140,7 +140,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     code: 'PROVIDER_AUTH_REJECTED',
     message: 'RunPod refused this key.',
     detail: 'RunPod answered 401: {"errors":[{"message":"Unauthorized: invalid API key"}]}',
-    action: 'Make a new key with Read/Write access in RunPod and link it again.',
+    action: 'Make a new key with Read/Write access in RunPod and connect it again.',
     href: 'https://www.console.runpod.io/user/settings',
     at: ago(42),
   };

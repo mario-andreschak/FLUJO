@@ -452,7 +452,7 @@ reach that machine's other machines.
 - **Marked**: the link keeps `introducedBy {machineId, name, at}`; the page
   shows "Introduced by <name>" in the machine's details, under "About this
   machine" (`FleetMachineView.introducedBy`, the introducer named as this FLUJO
-  names it). The activity says "Linked with Y, introduced by I"
+  names it). "What happened" says "Connected with Y, introduced by I"
   on X and Y, and I records `machine.introduced`.
 - **When**: right after a link is made (`machine.linked`), every 2 minutes,
   and a moment after the page Machines reads `GET /api/fleet`, so machines linked
