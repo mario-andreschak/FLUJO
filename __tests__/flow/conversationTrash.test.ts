@@ -9,6 +9,7 @@ import { waitUntil } from '../helpers/waitFor';
 
 let server: ChatServer;
 const all = () => true;
+const aMomentLater = () => { const now = Date.now(); return waitUntil(() => Date.now() > now); };
 const remove = (...ids: string[]) => server.deletion.deleteConversations(ids, 'with-owner-rules');
 const restore = (...ids: string[]) => server.trash.restoreConversations(ids, all);
 const live = async () => [...(await server.index.openConversationIndex()).ids()].sort();
@@ -55,7 +56,6 @@ beforeEach(async () => {
   server = startServer();
 });
 afterEach(async () => {
-  jest.useRealTimers();
   jest.restoreAllMocks();
   await removeChatFolder();
 });
@@ -147,7 +147,7 @@ it('brings back only the helpers that were deleted together with the chat', asyn
   await saveChat(server, 'late', { parentConversationId: 'chat' });
   await saveChat(server, 'later', { parentConversationId: 'late' });
   await remove('early');
-  await new Promise(resolve => setTimeout(resolve, 5));
+  await aMomentLater();
   expect([...(await remove('chat')).deleted].sort()).toEqual(['chat', 'late', 'later']);
   await restore('chat');
   expect(await live()).toEqual(['chat', 'late', 'later']);
@@ -235,7 +235,7 @@ describe('a full disk', () => {
   it('lets the oldest trash go first', async () => {
     for (const id of ['oldest', 'older', 'now']) await saveChat(server, id);
     await remove('oldest');
-    await new Promise(resolve => setTimeout(resolve, 5));
+    await aMomentLater();
     await remove('older');
     full(async () => (await fs.readdir(inDb('trash'))).some(name => name.endsWith('-oldest')));
     expect((await remove('now')).kept.size).toBe(0);
@@ -285,20 +285,23 @@ describe('the thirty days', () => {
 
   it('are counted right although a timer cannot wait that long', async () => {
     await saveChat(server, 'chat');
-    await server.index.openConversationIndex();
-    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
-    const timeouts = jest.spyOn(global, 'setTimeout');
-    const settle = async () => { for (let turn = 0; turn < 200; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
+    const [timeout, now] = [setTimeout, Date.now];
+    const waits: Array<{ over: () => void; ms: number }> = [];
+    let passed = 0;
+    jest.spyOn(Date, 'now').mockImplementation(() => now() + passed);
+    jest.spyOn(global, 'setTimeout').mockImplementation(((over: () => void, ms = 0) => {
+      if (ms < DAY) return timeout(over, ms);
+      waits.push({ over, ms });
+      return { unref: () => {} };
+    }) as never);
+    const waitOver = () => { const wait = waits.pop()!; passed += wait.ms; wait.over(); return wait.ms; };
     await remove('chat');
-    await jest.advanceTimersByTimeAsync(29 * DAY);
-    await settle();
+    expect(waitOver()).toBeLessThan(2 ** 31);
+    await waitUntil(() => waits.length === 1);
     expect(await inTrash()).toEqual(['chat']);
-    await jest.advanceTimersByTimeAsync(2 * DAY);
-    while ((await inTrash()).length > 0) {
-      await jest.advanceTimersByTimeAsync(100);
-      await settle();
-    }
-    expect(Math.max(...timeouts.mock.calls.map(([, wait]) => wait ?? 0))).toBeLessThan(2 ** 31);
+    waitOver();
+    expect(Math.round(passed / DAY)).toBe(30);
+    await waitUntil(async () => (await inTrash()).length === 0);
   });
 
   it('do not hold up the start, and one folder that cannot be removed does not keep the others', async () => {

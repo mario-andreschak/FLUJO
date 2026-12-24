@@ -7,11 +7,11 @@ const warnings = jest.fn();
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ warn: (...args: unknown[]) => warnings(...args) }) }));
 jest.mock('@/utils/workspace', () => ({
   getWorkspaceDataDir: () => workspaceDir,
-  getWorkspaceDbDir: () => path.join(workspaceDir, 'db'),
   getCurrentWorkspace: () => 'default-workspace',
   bindToCurrentWorkspace: (task: unknown) => task,
   workspaceCacheKey: (...parts: string[]) => JSON.stringify([workspaceDir, ...parts]),
 }));
+jest.mock('@/backend/services/projects/projectStore', () => ({ getChatProject: async () => undefined }));
 jest.mock('@/utils/storage/backend', () => ({
   assertSafeCollectionId: (id: string) => {
     if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('unsafe id');

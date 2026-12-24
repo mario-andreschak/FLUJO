@@ -272,7 +272,7 @@ describe('the numbers of the changes', () => {
     for (let at = 0; at < 50; at += 1) server.index.touchConversationsInIndex(['chat']);
     const last = server.index.touchConversationsInIndex([]);
 
-    await new Promise(resolve => setTimeout(resolve, 60));
+    await waitUntil(() => Date.now() > last);
     server = startServer();
     expect(server.index.touchConversationsInIndex([])).toBeGreaterThan(last);
     expect(server.index.serverLife).not.toBe(life);
