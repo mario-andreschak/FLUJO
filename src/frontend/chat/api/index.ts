@@ -13,6 +13,7 @@ import type {
   ChatMarks,
   ChatPageStreamRequest,
   ChatPageWord,
+  ChatSearchAnswer,
   ChatSetup,
   ChatSnapshot,
   DeleteAnswer,
@@ -65,6 +66,8 @@ export type * from './talk';
 
 export interface ChatPageApi extends TalkApi {
   list(query: ListPageQuery): Promise<ChatListAnswer>;
+  /** Chats in which somebody said the words, or whose agent has them in its name. Not those with the words in their title. */
+  searchChats(query: ListPageQuery & { q: string }): Promise<ChatSearchAnswer>;
   filterChoices(): Promise<ChatFilterChoices>;
   helpers(chatId: string): Promise<ChatHelper[]>;
   openChat(chatId: string, query: Pick<MessagePageQuery, 'around' | 'limit'>): Promise<ChatSnapshot>;
@@ -190,6 +193,7 @@ export function createChatPageApi(): ChatPageApi {
   return {
     ...createTalkApi(ask, chat),
     list: query => ask(withQuery(`${chats}/list`, query)),
+    searchChats: query => ask(withQuery(`${chats}/search`, { ...query, without: 'title' })),
     filterChoices: () => ask(`${chats}/filters`),
     helpers: async chatId => (await ask<{ children: ChatHelper[] }>(`${chat(chatId)}/helpers`)).children,
     openChat: (chatId, query) => ask(withQuery(`${chat(chatId)}/open`, query)),

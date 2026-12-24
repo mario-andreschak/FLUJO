@@ -50,6 +50,8 @@ const routes = (api: Api, arrived: Map<string, number>): Array<[string, RegExp, 
   const exactly = (path: string) => new RegExp(`^${path}$`);
   return [
     ['GET', exactly('/v1/chat/conversations/list'), ({ query }) => api.list({ ...query, limit: 60 })],
+    ['GET', exactly('/v1/chat/conversations/search'), ({ query: { q, ...query } }) => api.searchChats({ ...query, q, limit: 60 })],
+    ['GET', exactly('/v1/chat/conversations/filters'), () => api.filterChoices()],
     ['GET', exactly('/api/needs-you'), () => api.needsYou()],
     ['POST', exactly('/api/needs-you/([^/]+)'), async ({ ids: [id], body }) => api.answerMatter(id, await body() as MatterAnswer)],
     ['GET', exactly(`${chat}/open`), ({ ids: [id], query }) => api.openChat(id, { around: query.around })],

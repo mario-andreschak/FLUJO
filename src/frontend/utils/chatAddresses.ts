@@ -14,9 +14,10 @@ export const DETAILS = 'details';
 /** The part of the details with all chats that belong together. */
 export const CONNECTED_CHATS = 'map';
 
-export function chatAddress(chatId?: string, details?: string): string {
+export function chatAddress(chatId?: string, { message, details }: { message?: string; details?: string } = {}): string {
   const query = new URLSearchParams({
     ...(chatId === undefined ? {} : { conversation: chatId }),
+    ...(message === undefined ? {} : { [AT_MESSAGE]: message }),
     ...(details === undefined ? {} : { [DETAILS]: details }),
   }).toString();
   return `${chatId === undefined ? START : CHATS}${query && `?${query}`}`;

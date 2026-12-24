@@ -129,7 +129,7 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
         {item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' }))}
         {item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' }))}
         {page(t('chat.list.menu.meetings'), '/meetings')}
-        {page(t('chat.list.menu.connected'), chatAddress(undefined, CONNECTED_CHATS))}
+        {page(t('chat.list.menu.connected'), chatAddress(undefined, { details: CONNECTED_CHATS }))}
         <Divider />
         {isTrash
           ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)

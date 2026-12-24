@@ -28,6 +28,7 @@ export type { DraftChange } from './drafts';
 export { freeName, withNames, withWords, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
 export { problemOf, type Waiting } from './asking';
+export { chatsWhereSaid } from './said';
 export { OTHER_NOT_TAKEN } from './talkActions';
 export type { ChangeOffer } from './undo';
 export type { WorkTopic } from './work';

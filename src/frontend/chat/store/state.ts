@@ -75,6 +75,26 @@ export interface ChatList {
   loaded: boolean;
 }
 
+/** Where in the chats somebody said what the person looks for. */
+export interface SaidPlace {
+  /** The chat itself or one of its helpers. */
+  chat: string;
+  /** Missing when only the agent of the chat has this name. */
+  message?: string;
+  /** A sentence around the words. */
+  text?: string;
+}
+
+/** Chats that a search finds although their title does not have the words. */
+export interface SaidInChats {
+  query: ChatListQuery;
+  /** By chat, in the order they are shown. */
+  places: ReadonlyMap<string, SaidPlace>;
+  more: boolean;
+  /** The server still reads older chats, so there may be more soon. */
+  isReading: boolean;
+}
+
 export interface DraftFile {
   id: string;
   name: string;
@@ -178,6 +198,8 @@ export function matterOfBox(box: string): string | undefined {
 export interface ChatPageState {
   rows: ReadonlyMap<string, ConversationListItem>;
   list: ChatList;
+  /** Missing while nobody searches, and until the first answer. */
+  said?: SaidInChats;
   chats: ReadonlyMap<string, ChatContent>;
   doing: ReadonlyMap<string, ChatDoing>;
   openedChat?: string;

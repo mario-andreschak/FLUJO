@@ -448,6 +448,72 @@ describe('the search', () => {
   });
 });
 
+describe('the search in what was said', () => {
+  const said = (server: StandInServer, chat: string, content: string) => server.addMessage(chat, { id: `in ${chat}`, content });
+
+  it('shows below the titles the chats in which somebody said it, with the sentence, and goes there', async () => {
+    const server = serverWith({ id: 'Lighthouse' }, { id: 'Holiday' }, { id: 'Trip' }, { id: 'Shopping' });
+    server.addChat({ id: 'Scout', title: 'Scout', parentConversationId: 'Trip' });
+    said(server, 'Lighthouse', 'The lighthouse is white.');
+    said(server, 'Holiday', 'We met near the lighthouse.');
+    said(server, 'Scout', 'I found a lighthouse.');
+    const { network } = await openPage(server);
+    network.held = [];
+    await searchFor('lighthouse');
+    expect(shownNames()).toEqual(['Lighthouse']);
+    act(() => network.release());
+    await pass();
+    expect(shownGroups()).toEqual({ Today: ['Lighthouse'], 'Said in the chat': ['Holiday', 'Trip'] });
+    expect(rowOf('Holiday')).toHaveTextContent('We met near the lighthouse.');
+    expect(screen.getByText('3 chats')).toBeInTheDocument();
+    fireEvent.click(linkOf('Trip'));
+    expect(window.location.search).toBe('?conversation=Scout&message=in+Scout');
+
+    await searchFor('');
+    expect(shownNames()).toHaveLength(4);
+    expect(rowOf('Holiday')).not.toHaveTextContent('We met');
+  });
+
+  it('finds chats by the name of their agent, and none that the filter leaves out', async () => {
+    const server = serverWith({ id: 'Old', archivedAt: 5 }, { id: 'New', agentName: 'Bookkeeper' });
+    said(server, 'Old', 'The bookkeeper was here.');
+    await openPage(server);
+    await searchFor('bookkeeper');
+    expect(shownNames().sort()).toEqual(['New', 'Old']);
+    expect(rowOf('New')).toHaveTextContent('Bookkeeper');
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+    await chooseMore('Archived chats');
+    await searchFor('bookkeeper');
+    expect(shownNames()).toEqual(['Old']);
+  });
+
+  it('says that older chats are still being read, looks again by itself, and never says too early that nothing fits', async () => {
+    const server = serverWith({ id: 'Holiday' });
+    server.indexed = 0.5;
+    await openPage(server);
+    await searchFor('lighthouse');
+    expect(screen.getByText(/still reading older chats/)).toBeInTheDocument();
+    expect(screen.queryByText('No chat fits.')).not.toBeInTheDocument();
+    said(server, 'Holiday', 'We met near the lighthouse.');
+    server.indexed = 1;
+    await pass(1_100);
+    expect(shownNames()).toEqual(['Holiday']);
+    expect(screen.queryByText(/still reading/)).not.toBeInTheDocument();
+  });
+
+  it('loads the next chats when somebody comes near the end, and all of them for whoever chooses all', async () => {
+    const server = serverWith(...Array.from({ length: 150 }, (_, index) => ({ id: `Chat ${index}`, createdAt: hoursAgo(1) - index })));
+    for (const id of server.wholeList()) said(server, id, 'A lighthouse.');
+    const { network } = await openPage(server);
+    await searchFor('lighthouse');
+    expect(screen.getByText(/^More than \d+ chats$/)).toBeInTheDocument();
+    expect(network.calls.searchChats).toBeLessThan(3);
+    fireEvent.keyDown(linkOf('Chat 0'), { key: 'a', ctrlKey: true });
+    await pass(aMoment);
+    expect(screen.getByText('150 chosen')).toBeInTheDocument();
+  });
+});
+
 it('a search says how many it found, also when a letter is typed and taken back', async () => {
   await openPage(serverWith({ id: 'Invoice March' }, { id: 'Invoice May' }, { id: 'Holiday' }));
   for (const [text, found] of [['invoice', '2 chats'], ['invoice mar', '1 chat'], ['invoice', '2 chats']]) {

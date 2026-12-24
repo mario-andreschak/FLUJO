@@ -58,6 +58,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
     if (title !== undefined) actions.rename(id, title);
   }, [actions]);
   const { list } = shown;
+  const isLooking = useChatStore(state => state.list.query.q !== undefined && (!state.said || state.said.isReading));
 
   return (
     <>
@@ -88,7 +89,7 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
             {...focus.handlers}
           >
             <FoundNote view={view} />
-            {!list.order.length && (list.loaded
+            {!shown.entries.length && (list.loaded && !isLooking
               ? <p className={styles.note}>{t(view.isWhole ? 'chat.list.empty' : 'chat.list.nothingFound')}</p>
               : view.isWhole && <p className={`${styles.note} ${styles.soon}`} role="status">{t('chat.list.reading')}</p>)}
             <ChatRows
@@ -96,9 +97,9 @@ export function ChatColumn({ view, ...place }: ChatColumnProps) {
               scroller={scroller}
               openedChat={place.openedChat}
               addressOf={place.addressOf}
-              onOpen={id => {
+              onOpen={(id, message) => {
                 frame?.done();
-                place.onOpen(id);
+                place.onOpen(id, message);
               }}
               choosing={choosing}
               menu={menu}

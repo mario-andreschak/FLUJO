@@ -6,6 +6,7 @@ import { useI18n, type I18nContextValue } from '@/frontend/contexts/I18nContext'
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { getSelectedWorkspace, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import type { ChatListQuery } from '@/shared/types/chatPage';
+import { chatsWhereSaid } from '../store';
 import { useChatActions } from '../store/react';
 
 /** More chats than this are asked about before they are deleted. Fewer go at once, with Undo. */
@@ -19,9 +20,9 @@ export type ListQuestion =
 export interface ListPlace {
   openedChat?: string;
   /** The address of a chat, or without one of the page for a new chat. */
-  addressOf: (chatId?: string) => string;
-  /** Opens a chat, or without one the page for a new chat. */
-  onOpen: (chatId?: string) => void;
+  addressOf: (chatId?: string, messageId?: string) => string;
+  /** Opens a chat, at a message when there is one, or without one the page for a new chat. */
+  onOpen: (chatId?: string, messageId?: string) => void;
 }
 
 /** What a person does with the chats of the list. `onDone` is called with the chats that were changed. */
@@ -130,8 +131,9 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
       async everyChat(): Promise<readonly string[]> {
         const { query } = store.getState().list;
         await store.showAll();
-        const { list } = store.getState();
-        return list.loaded && isEqual(list.query, query) ? list.order : [];
+        const state = store.getState();
+        const { list } = state;
+        return list.loaded && isEqual(list.query, query) ? [...list.order, ...chatsWhereSaid(state)] : [];
       },
     };
   }, [store, latest]);

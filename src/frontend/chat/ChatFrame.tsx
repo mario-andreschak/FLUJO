@@ -20,7 +20,7 @@ export interface ChatFrameProps {
   children: ReactNode;
 }
 
-const addressOf = (chatId?: string) => chatAddress(chatId);
+const addressOf = (chatId?: string, message?: string) => chatAddress(chatId, { message });
 
 /** The frame inside of a `ChatStoreProvider`. */
 export function FrameWithChats({ above, below, children }: ChatFrameProps) {
@@ -31,8 +31,8 @@ export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const waiting = useChatsThatNeedYou();
   useWindowTitle({ pathname, openedChat, waiting });
 
-  const open = useCallback((chatId?: string) => {
-    const address = chatAddress(chatId);
+  const open = useCallback((chatId?: string, message?: string) => {
+    const address = addressOf(chatId, message);
     const go = () => {
       const here = window.location;
       if (!isChatPage(here.pathname)) router.push(address);

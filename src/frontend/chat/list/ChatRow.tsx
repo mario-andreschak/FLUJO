@@ -55,6 +55,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const { t, tp } = i18n;
   const row = useChatStore(state => state.rows.get(id));
   const doing = useChatStore(state => state.doing.get(id));
+  const said = useChatStore(state => state.said?.places.get(id)?.text);
   const place = {
     top,
     height: placed.height,
@@ -64,7 +65,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
 
   const sign = signOf(row);
   const signText = doing ? t(doingName[doing]) : sign && t(signName[sign]);
-  const second = doing ? signText : secondLineOf(row, props.worthSaying, startOfToday, i18n);
+  const second = doing ? signText : said ?? secondLineOf(row, props.worthSaying, startOfToday, i18n);
   const helpers = row.helpers?.total ? tp('chat.list.helpers', row.helpers.total) : undefined;
   const nameId = `chat-${id}-name`;
   const className = [

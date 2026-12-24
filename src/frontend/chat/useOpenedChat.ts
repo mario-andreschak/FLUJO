@@ -28,7 +28,7 @@ export function useOpenedChat() {
     const answerer = named.chatId === undefined ? answererOfLink(params) : undefined;
     if (!answerer) return;
     changeDraft(NEW_CHAT, { setup: { answerer } });
-    window.history.replaceState(null, '', chatAddress(undefined, named.details));
+    window.history.replaceState(null, '', chatAddress(undefined, { details: named.details }));
   }, [params, changeDraft, named]);
 
   /** Shows a chat, or without one the page for a new chat. */
@@ -40,7 +40,7 @@ export function useOpenedChat() {
   const { details } = place;
   const becomes = useCallback((chatId?: string) => {
     setPlace({ chatId, details });
-    window.history.replaceState(null, '', chatAddress(chatId, details));
+    window.history.replaceState(null, '', chatAddress(chatId, { details }));
   }, [setPlace, details]);
 
   const wantsConnected = place.chatId === undefined && place.details === CONNECTED_CHATS;

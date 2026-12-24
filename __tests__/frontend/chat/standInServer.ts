@@ -20,6 +20,8 @@ import {
   type ChatHelper,
   type ChatListQuery,
   type ChatPageWord,
+  type ChatSearchAnswer,
+  type FoundChat,
   type ChatRun,
   type ChatSetup,
   type ChatSnapshot,
@@ -37,6 +39,7 @@ import {
 import type { ExecutionEvent, TodoEventItem } from '@/shared/types/execution/events';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
+import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
 
 export class StandInApiError extends Error {
@@ -615,6 +618,29 @@ export class StandInServer {
     return { at: { list: this.listVersion } };
   }
 
+  /** Below 1 while this server still reads older chats. */
+  indexed = 1;
+
+  searchChats({ q, limit = 60, cursor = '0', ...filter }: Parameters<ChatPageApi['searchChats']>[0]): ChatSearchAnswer {
+    const words = searchWords(q);
+    const found = [...this.rows.values()]
+      .filter(row => isInChatList(row, filter) && !holdsWords(row.title, words)).sort(compareChats)
+      .flatMap((chat): FoundChat[] => {
+        if (holdsWords(chat.agentName ?? '', words)) return [{ chat }];
+        for (const id of [chat.id, ...this.helpers(chat.id).map(helper => helper.id)]) {
+          const said = this.chats.get(id)?.messages.findLast(({ content }) => holdsWords(String(content), words));
+          if (said) return [{ chat, hit: { chat: id, messageId: said.id, role: said.role, at: said.timestamp, text: String(said.content) } }];
+        }
+        return [];
+      });
+    const end = Number(cursor) + limit;
+    return copy({
+      hits: found.slice(Number(cursor), end),
+      ...(end < found.length ? { nextCursor: String(end) } : {}),
+      ...(this.indexed < 1 ? { indexed: this.indexed } : {}),
+    });
+  }
+
   filterChoices(): ChatFilterChoices {
     const rows = [...this.wholeList({ view: 'all' }), ...this.wholeList({ view: 'deleted' })].map(id => this.row(id));
     const of = (read: (row: ConversationListItem) => string | undefined) =>
@@ -895,6 +921,7 @@ export class StandInNetwork {
     const ask = <Value>(route: Route, work: () => Value) => this.travel(route, work);
     return {
       list: query => ask('list', () => server.list(query)),
+      searchChats: query => ask('searchChats', () => server.searchChats(query)),
       filterChoices: () => ask('filterChoices', () => server.filterChoices()),
       helpers: id => ask('helpers', () => server.helpers(id)),
       openChat: (id, query) => ask('openChat', () => server.openChat(id, query)),

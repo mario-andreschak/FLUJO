@@ -13,6 +13,7 @@ export function groupNameOf(
     case 'needs-you': return t('chat.list.group.needsYou');
     case 'working': return t('chat.list.group.working');
     case 'pinned': return t('chat.list.group.pinned');
+    case 'said': return t('chat.list.group.said');
     case 'today': return t('chat.talk.today');
     case 'yesterday': return t('chat.talk.yesterday');
     case 'week': return t('chat.list.group.week');

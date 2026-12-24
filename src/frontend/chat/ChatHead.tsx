@@ -36,7 +36,7 @@ export function ChatHead({ chatId, onOpen, onFind, onOpenSetup, onExport }: {
   const row = useChatStore(({ rows }) => rows.get(chatId));
   const asker = useChatStore(({ rows }) => row?.parentConversationId && rows.get(row.parentConversationId));
   const folder = useChatStore(({ chats }) => chats.get(chatId)?.setup?.folder);
-  const { actions } = useListActions({ openedChat: chatId, addressOf: chatAddress, onOpen }, nothingMore);
+  const { actions } = useListActions({ openedChat: chatId, addressOf: id => chatAddress(id), onOpen }, nothingMore);
   const renames = useId();
   const [isRenaming, setRenaming] = useState(false);
   const [menuAt, setMenuAt] = useState<HTMLElement>();
