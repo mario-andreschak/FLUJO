@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Paper, TextField, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { PART_BYTES, uploadInParts } from '@/frontend/utils/uploadInParts';
 import { getSelectedWorkspace, isValidWorkspaceName, onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 
 export default function CredentialTransferSettings() {
@@ -42,9 +43,11 @@ export default function CredentialTransferSettings() {
       let body: BodyInit;
       const headers: Record<string, string> = {};
       if (restore) {
-        if (!file || !file.size || file.size > 32 * 1024 * 1024 + 56) throw new Error();
+        if (!file?.size) throw new Error();
         const form = new FormData();
-        form.set('file', file); form.set('recipientPassphrase', recipientPassphrase);
+        if (file.size <= PART_BYTES) form.set('file', file);
+        else form.set('uploadId', await uploadInParts(file, `&workspace=${encodeURIComponent(workspace)}`, { signal: controller.signal }));
+        form.set('recipientPassphrase', recipientPassphrase);
         form.set('localPassphrase', localPassphrase); form.set('workspace', destination);
         form.set('confirmCredentialTransfer', 'true'); body = form;
       } else {

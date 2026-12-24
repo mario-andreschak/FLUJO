@@ -54,6 +54,22 @@ test('restore sends fresh namespace and distinct local passphrase in multipart b
   expect(transferField()).toHaveValue(''); expect(localField()).toHaveValue('');
 });
 
+test('sends a large transfer in parts and names it in the request', async () => {
+  let received = 0;
+  fetchMock.mockImplementation(async (_url: string, init: RequestInit) => ({ ok: true, json: async () => (
+    init.method === 'PUT' ? { received: received += (init.body as Blob).size } : { workspace: 'new-workspace' }) }));
+  render(<CredentialTransferSettings />); prepare();
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File([new Uint8Array(40 * 1024 ** 2)], 'private.flujo-transfer')] } });
+  fireEvent.change(screen.getByLabelText('Unused destination workspace name'), { target: { value: 'new-workspace' } });
+  fireEvent.change(localField(), { target: { value: local } });
+  fireEvent.click(screen.getByRole('button', { name: 'Restore into new private workspace' }));
+  await screen.findByText(/Restored into new-workspace/);
+  const form = fetchMock.mock.lastCall![1].body as FormData;
+  expect(received).toBe(40 * 1024 ** 2);
+  expect(form.get('file')).toBeNull();
+  expect(fetchMock.mock.calls[0][0]).toContain(`/api/uploads/${form.get('uploadId')}?`);
+});
+
 test('workspace changes cancel a request, clear credentials and discard a late ciphertext download', async () => {
   let finish!: (value: unknown) => void;
   fetchMock.mockReturnValue(new Promise(resolve => { finish = resolve; }));

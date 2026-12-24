@@ -109,6 +109,16 @@ test('read-only preflight reports counts, then mixed stores migrate with encrypt
   for (const [store, original] of sourceBytes) expect(Buffer.from(journal.entries[store].before, 'base64')).toEqual(original);
 });
 
+test('protects stores far beyond the former 5 MB', async () => {
+  const description = 'x'.repeat(30 * 1024 ** 2);
+  const models = [...(await credentials).models, { id: 'large', description }];
+  await fs.writeFile(fileFor('models'), JSON.stringify(models), { mode: 0o600 });
+  const inventory = await preflightCredentialMigration(options);
+  expect(await migrateCredentials(options, inventory.planToken)).toMatchObject({ status: 'committed', stores: 5 });
+  expect((await readStore('models'))[4].description).toHaveLength(description.length);
+  expect(await isCredentialMigrationPending()).toBe(false);
+});
+
 test.each(['journal_written', 'record_written', 'before_commit'] as const)('interruption at %s stays locked and resumes deterministically', async step => {
   await pending(step);
   expect(await isEncryptionLocked()).toBe(true);
