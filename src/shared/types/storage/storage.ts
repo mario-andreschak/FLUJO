@@ -10,6 +10,10 @@ export enum StorageKey {
   AVATAR_WORLD = 'avatar_world',
   FLOWS = 'flows',
   TICKETS = 'tickets',
+  /** Starts of automations that still have to run, one file each. */
+  SCHEDULER_STARTS = 'scheduler-starts',
+  /** Deleted things that can still be brought back, one file each. */
+  TRASH = 'trash',
   CHAT_HISTORY = 'history',
   THEME = 'theme',
   // Visual generation is stored separately from light/dark for backwards
@@ -104,6 +108,8 @@ export enum StorageKey {
 export const StorageKeys = {
   MODELS: StorageKey.MODELS,
   FLOWS: StorageKey.FLOWS,
+  SCHEDULER_STARTS: StorageKey.SCHEDULER_STARTS,
+  TRASH: StorageKey.TRASH,
   CHAT_HISTORY: StorageKey.CHAT_HISTORY,
   THEME: StorageKey.THEME,
   THEME_STYLE: StorageKey.THEME_STYLE,

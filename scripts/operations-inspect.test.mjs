@@ -19,7 +19,7 @@ function snapshot() {
       mcpRecords: 'this-process-and-workspace', memory: 'this-process-all-workspaces', observationProcessId: 'self-reported-process-correlation-only',
       approvalAndHistory: 'unverified-durable-index', processExit: 'matching-runtime-generation-receipt' }, probes: [], truncated: false, rowLimit: 200,
     worker: { mode: 'worker', state: 'ready' }, scheduler: { started: true, pausedAtLastReconcile: false, pausedInStoredConfig: false,
-      armedTriggers: 0, runningRuns: 0, queue: { overlap: 0, exclusiveWaiting: 0, maxOverlapDepth: 0, blockedByExclusive: 0, capPerQueue: 50 } },
+      armedTriggers: 0, runningRuns: 0, queue: { overlap: 0, exclusiveWaiting: 0, maxOverlapDepth: 0, blockedByExclusive: 0 } },
     schedules: [], indexedApprovals: [], activeRuns: [], processes: [], memory: { rssBytes: 100, heapUsedBytes: 50, heapTotalBytes: 80 }, alerts: [] };
 }
 async function fixture(t, handler) {
