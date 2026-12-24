@@ -282,7 +282,7 @@ describe('easy agent creation deep link', () => {
   });
 
   it('refreshes a stale gallery before opening a new Persona Core and preserves the return link', async () => {
-    const returnTo = '/personas/frederik?area=setup&section=behaviors&workspace=default-workspace';
+    const returnTo = '/personas/frederik?area=setup&section=abilities&workspace=default-workspace';
     const url = '/flows?flow=new-persona-core&mode=edit&returnTo=' + encodeURIComponent(returnTo);
     window.history.replaceState({}, '', url);
     mockLoadFlows.mockImplementation((options?: { refresh?: boolean }) => Promise.resolve(
@@ -292,7 +292,7 @@ describe('easy agent creation deep link', () => {
     expect(await screen.findByTestId('flow-builder')).toHaveTextContent('Frederik Core');
     expect(mockPush).not.toHaveBeenCalled();
     expect(window.location.search).toContain('returnTo=');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Persona Setup' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the agent' }));
     expect(mockPush).toHaveBeenCalledWith(returnTo);
   });
 
@@ -305,7 +305,7 @@ describe('easy agent creation deep link', () => {
     render(<FlowsPage />);
     await screen.findByTestId('flow-builder');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Persona Setup' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the agent' }));
 
     expect(mockRequestNavigation).toHaveBeenCalledTimes(1);
     expect(mockPush).not.toHaveBeenCalled();

@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { Box, IconButton, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import QuietButton from './QuietButton';
+import { useToastPlace } from './toastPlace';
 
 const UNDO_TIME_MS = 10_000;
 
@@ -66,7 +68,8 @@ function Toast({ item, onDismiss }: { item: UndoToastItem; onDismiss: (id: strin
 }
 
 export default function UndoToast({ items, onDismiss }: UndoToastProps) {
-  return (
+  const place = useToastPlace();
+  return place && createPortal(
     <Box
       aria-live="polite"
       sx={{
@@ -82,6 +85,7 @@ export default function UndoToast({ items, onDismiss }: UndoToastProps) {
       }}
     >
       {items.map((item) => <Toast key={item.id} item={item} onDismiss={onDismiss} />)}
-    </Box>
+    </Box>,
+    place,
   );
 }

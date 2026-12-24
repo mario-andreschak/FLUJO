@@ -36,6 +36,7 @@ import {
   assertPersonaGoalDispatchCurrent,
   reconcilePersonaGoals,
   startPersonaGoalRuntime,
+  stopAndDrainPersonaGoalRuntime,
   stopPersonaGoalRuntime,
 } from '@/backend/services/enduringAgents/goalRuntime';
 import {
@@ -46,6 +47,7 @@ import {
   synchronizeAssignedWorkItemFromActivity,
   updatePersonaWorkItem,
 } from '@/backend/services/enduringAgents/workItems';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { isTaskInterrupted } from '@/backend/services/originalOwner/interrupted';
 import { mutateOriginalOwnerBook, originalOwnerFilename, originalOwnerTaskFilename } from '@/backend/services/originalOwner/store';
 import { _setPersonaRuntimeClockForTests, getPersonaFilesystemClock } from '@/backend/services/enduringAgents/runtimeClock';
@@ -715,10 +717,38 @@ describe('ongoing Persona goal runtime', () => {
       expect((await current(task)).goal!.pendingDispatchId).toBe(beforeStale.goal!.pendingDispatchId);
       await controlPersonaWorkItem(task.personaId, task.id, 'stop');
       expect((await current(task)).goal!.state).toBe('stopped');
+      await expect(updatePersonaWorkItem(task.personaId, task.id, { status: 'open' })).rejects.toThrow('cannot be reopened');
       expect([...dispatches.values()].every((item) => ['completed', 'cancelled'].includes(item.state))).toBe(true);
       stopPersonaGoalRuntime();
       notifyPersonaGoalChanged(task.personaId);
       await reconcilePersonaGoals();
+      expect(submitMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('keeps the last progress the Persona named when a round ends without a word about it', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      await reconcilePersonaGoals(task.personaId);
+      await finish(task, { summary: 'Twelve mails answered' });
+      now = (await current(task)).goal!.nextRunAt!;
+      await reconcilePersonaGoals();
+      await finish(task, { resolution: 'unknown', decisionSource: 'engine', summary: 'Completed without an outcome claim.' });
+      expect((await current(task)).goal!.progressSummary).toBe('Twelve mails answered');
+    });
+  });
+
+  it('works on a stopped goal again when somebody lets it go on', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      await reconcilePersonaGoals(task.personaId);
+      await controlPersonaWorkItem(task.personaId, task.id, 'stop');
+      expect((await current(task)).goal!.state).toBe('stopped');
+      now += 1_000;
+      await controlPersonaWorkItem(task.personaId, task.id, 'retry');
+      expect(await current(task)).toMatchObject({ status: 'open', goal: { state: 'active' } });
+      await stopAndDrainPersonaGoalRuntime();
+      await startPersonaGoalRuntime();
       expect(submitMock).toHaveBeenCalledTimes(2);
     });
   });
@@ -1010,18 +1040,20 @@ describe('ongoing Persona goal runtime', () => {
     });
   });
 
-  it('retains reserved goal records until they are stopped so startup can fence old deliveries', async () => {
+  it('deletes a goal and its reserved Task at once and brings both back paused', async () => {
     await inWorkspace(async () => {
       const { task } = await goal();
-      await expect(deletePersonaWorkItem(task.personaId, task.id)).rejects.toThrow('Stop this ongoing goal');
       const child = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Reserved child' });
       submitMock.mockRejectedValueOnce(new Error('Crash before durable dispatch creation'));
       await reconcilePersonaGoals(task.personaId);
-      expect(dispatches.size).toBe(0);
-      await expect(deletePersonaWorkItem(task.personaId, child.id)).rejects.toThrow('Stop this ongoing goal');
-      await controlPersonaWorkItem(task.personaId, task.id, 'stop');
-      await expect(deletePersonaWorkItem(task.personaId, child.id)).resolves.toBeUndefined();
-      await expect(deletePersonaWorkItem(task.personaId, task.id)).resolves.toBeUndefined();
+
+      const entry = await deletePersonaWorkItem(task.personaId, task.id);
+      expect(await getPersonaWorkItem(task.personaId, task.id)).toBeNull();
+      expect(await getPersonaWorkItem(task.personaId, child.id)).toBeNull();
+
+      await restoreDeletedEntity(entry.id);
+      expect((await current(task)).goal).toMatchObject({ state: 'paused' });
+      expect(await current(child)).toMatchObject({ parentGoalId: task.id });
     });
   });
 

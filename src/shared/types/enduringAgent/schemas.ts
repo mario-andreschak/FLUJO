@@ -637,6 +637,7 @@ export const UpdatePersonaCompositionInputSchema = z.object({
   expectedUpdatedAt: TimestampSchema,
   name: NonEmptyText(NAME_MAX_LENGTH).optional(),
   coreFlowRef: WorkspaceFlowRefSchema.nullable().optional(),
+  coreBinding: PersonaFlowBindingSchema.optional(),
   memoryRefs: UniqueIdsSchema.optional(),
   behaviors: z.array(UpdatePersonaBehaviorCompositionSchema).max(64)
     .refine((items) => new Set(items.map((item) => item.ref)).size === items.length,
@@ -1367,6 +1368,10 @@ export const ConflictResolutionAuditSchema = z.object({
   authority: z.literal('manual_api'),
   reason: NonEmptyText(10_000),
   resolvedAt: TimestampSchema,
+  before: z.object({
+    status: z.enum(['candidate', 'active']),
+    core: UniqueIdsSchema.max(2),
+  }).strict().optional(),
 }).strict().superRefine((audit, ctx) => {
   const expectedWinner = audit.action === 'keep_left'
     ? audit.memoryIds[0]
@@ -1388,6 +1393,8 @@ export const ResolveMemoryConflictInputSchema = z.object({
   reason: NonEmptyText(10_000),
   resolutionId: EnduringAgentIdSchema.optional(),
 }).strict();
+
+export const ReopenMemoryConflictInputSchema = z.object({ resolutionId: EnduringAgentIdSchema }).strict();
 
 export const MemoryItemSchema = z.object({
   schemaVersion: z.literal(ENDURING_AGENT_SCHEMA_VERSION),

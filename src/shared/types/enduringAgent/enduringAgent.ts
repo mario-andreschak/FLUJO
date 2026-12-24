@@ -500,6 +500,8 @@ export interface UpdatePersonaCompositionInput {
   expectedUpdatedAt: number;
   name?: string;
   coreFlowRef?: string | null;
+  /** Like coreFlowRef, and it can also go back to a copy this Persona owns. */
+  coreBinding?: PersonaFlowBinding;
   memoryRefs?: string[];
   behaviors?: UpdatePersonaBehaviorComposition[];
 }
@@ -1031,11 +1033,19 @@ export interface PersonaTaskSummary {
   blockerTitles: string[];
   /** Its last run was stopped or lost, and it waits for a person to say how it goes on. */
   interrupted?: true;
+  /** The person paused it; nothing is wrong with it. */
+  paused?: true;
   completedAt?: number;
   /** Bounded, user-facing result from the Task's latest Activity. */
   resultSummary?: string;
   recordLinks?: PersonaPresentationRecordLink[];
   expectedUpdatedAt: number;
+}
+
+/** What tidying the memory led to; the words for it are the client's. */
+export interface PersonaMemoryUpkeepResult {
+  status: 'saved' | 'no_proposals' | 'invalid_output' | 'rejected' | 'disabled';
+  createdCount: number;
 }
 
 export interface PersonaHistoryEntry {
@@ -1050,6 +1060,7 @@ export interface PersonaHistoryEntry {
   summaryKind?: PersonaActivityKind;
   /** Bounded, user-facing result; raw execution envelopes remain private. */
   resultSummary?: string;
+  memoryUpkeep?: PersonaMemoryUpkeepResult;
   recordLinks: PersonaPresentationRecordLink[];
   /** Safe diagnostics only. Control-plane ids, tokens, payloads, and errors are excluded. */
   advanced: {
@@ -1111,6 +1122,8 @@ export interface ConflictResolutionAudit {
   authority: 'manual_api';
   reason: string;
   resolvedAt: number;
+  /** What a decision that drops one note takes back: how the dropped one counted, and which of the two were always in mind. */
+  before?: { status: 'candidate' | 'active'; core: string[] };
 }
 
 export const MEMORY_SOURCE_KINDS = [
