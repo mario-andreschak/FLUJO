@@ -1062,27 +1062,40 @@ of this machine. The chat list, Start and the page Machines read that list; ther
 is no second one.
 
 - **Ids.** The machine's id and `~` stand in front of the ids of its matters,
-  chats and helpers (`machineInId` in `src/shared/types/chatPage.ts`). Such a
-  matter has `source: "machine"` and `machine`: its id and name.
+  chats and helpers (`machineInId` in `src/shared/types/chatPage.ts`), and
+  `@<workspace>~` behind it when the matter waits outside the default workspace
+  there (`placeThere` takes both off again). Such a matter has `machine`: its id
+  and name.
 - **Asking** (`askForMatters.ts`). While a window shows open matters, every linked
-  machine is asked by itself for `GET /api/needs-you?machines=none`, so a slow one
-  holds up no other: every 30 seconds, and up to 5 minutes apart while it is
-  silent. A cloud machine that sleeps is sent nothing. A machine on an older
+  machine is asked by itself for
+  `GET /api/needs-you?machines=none&workspaces=all`, so a slow one holds up no other: every 30 seconds, and up to 5 minutes apart while it is
+  silent, however often the list is read. A cloud machine that sleeps is sent
+  nothing. A machine on an older
   FLUJO, or one that does not let this FLUJO use its chats, is asked again when
   that changes.
 - **Away** (`machineMatters.ts`). The last list of each machine is kept, also over
-  a restart. While the machine does not answer, its matters carry `knownAt`, and
-  the page says from when they are. The list itself never waits for a machine.
+  a restart. While the machine does not answer, or was not asked for a while, its
+  matters carry `knownAt`, and the page says from when they are. The list itself never waits for a machine.
 - **Answering.** `POST /api/needs-you/{id}` passes the answer to the machine that
   asked, which wakes up for it when it is a cloud machine. The first answer
   counts. Who answers later is told `by`: the machine on which it was answered.
-  When the machine cannot be reached, the page keeps the answer and sends it again
-  while FLUJO is open.
+  When the machine cannot be reached, is locked or is too busy, this FLUJO keeps
+  the answer (status 202), tries again with the same pauses and at the next sign
+  of life, and goes on with it after a restart; no window has to stay open. Until
+  the machine has it, the matter stays in the list with `answeredAt`. When it came
+  too late, "What happened" on the page Machines says so (event `answer`).
 - **In the chats.** A chat of another machine is in the list only while something
   waits there. Its page shows the open cards and "Open it there"; it is not
   renamed, moved or written to from here.
-- **What is not in it.** The list has the workspace the other machine answers
-  linked machines with. What an agent with memory asks there is included only when
+- **Asked once.** When an agent of another machine works in a chat here, its
+  approval is asked in that chat. The same approval in the list of that machine is
+  left out, because the one here `standsFor` it.
+- **What travels and is kept.** The text of a question and the command of an
+  approval go from machine to machine over the link, which is not encrypted
+  between machines that reach each other by plain `http://` in the home network.
+  The last lists and the answers that wait are plain text in
+  `fleet/needs-you.json` in the data folder of the machine that shows them.
+- **What is not in it.** What an agent with memory asks there is included only when
   that machine lets linked machines act for the person.
 
 ### Swarms across machines

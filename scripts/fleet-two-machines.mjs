@@ -422,7 +422,7 @@ async function answersFromA(a, b, cardA, cardB) {
   const onB = (await waitFor('the step on B', () => matters(b), waiting, 60_000)).find?.((matter) => matter.chat === conversationId);
   if (!check('a step on B waits for the person', onB?.kind === 'task', json(onB))) return;
   const onA = (await waitFor('the step of B on A', () => matters(a), waiting, 90_000)).find?.((matter) => matter.chat.endsWith(conversationId));
-  if (!check('A lists it with the name of B', onA?.id === `${cardB.machineId}~${onB.id}` && onA.machine?.name === 'machine B', json(onA))) return;
+  if (!check('A lists it with the name of B and of the chat', onA?.id === `${cardB.machineId}~${onB.id}` && onA.machine?.name === 'machine B' && onA.chatTitle === 'Letter', json(onA))) return;
 
   const answer = { action: 'approve', digest: onB.options?.digest };
   const first = await patiently('answering on A', () => postJson(a, `/api/needs-you/${encodeURIComponent(onA.id)}`, answer, { owner: true }));
