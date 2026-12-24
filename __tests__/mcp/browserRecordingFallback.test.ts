@@ -22,12 +22,7 @@ describe('browser recording recovery', () => {
     process.env = { ...savedEnv };
   });
 
-  it('retries a failed encoder size and keeps a safe WebM when MP4 conversion is unavailable', async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-record-fallback-'));
-    process.env.FLUJO_DATA_DIR = root;
-    process.env.FLUJO_BROWSER_RECORD_DIR = path.join(root, 'recordings');
-    process.env.FLUJO_FFMPEG_PATH = path.join(root, 'missing-ffmpeg');
-
+  function mockRecordingBrowser() {
     let closed = false;
     let videoPath = '';
     const screencast = {
@@ -42,20 +37,64 @@ describe('browser recording recovery', () => {
       url: jest.fn(() => 'about:blank'),
       screencast,
     };
-    const context = {
+    const newContext = jest.fn().mockResolvedValue({
       close: jest.fn(async () => { closed = true; }),
       newPage: jest.fn(async () => page),
       route: jest.fn(async () => undefined),
-    };
-    const newContext = jest.fn()
-      .mockRejectedValueOnce(new Error('Chromium encoder rejected 1920x1080'))
-      .mockResolvedValueOnce(context);
+    });
     mockLaunchBrowser.mockResolvedValue({
       close: jest.fn(async () => undefined),
       isConnected: jest.fn(() => true),
       newContext,
       once: jest.fn(),
     });
+    return { newContext, screencast };
+  }
+
+  async function recordTo(outputPath: string) {
+    mockRecordingBrowser();
+    const { recordingId } = await startRecording({ resolution: '720p', audio: false }, new AbortController().signal);
+    return stopRecording({ recordingId, outputPath });
+  }
+
+  it('replaces an existing file, but never writes through a link that leaves the data folder', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-record-output-'));
+    const dataDir = path.join(root, 'data');
+    const outside = path.join(root, 'outside');
+    await fs.mkdir(dataDir);
+    await fs.mkdir(outside);
+    process.env.FLUJO_DATA_DIR = dataDir;
+    process.env.FLUJO_BROWSER_RECORD_DIR = path.join(dataDir, 'recordings');
+    try {
+      const existing = path.join(dataDir, 'demo.webm');
+      await fs.writeFile(existing, 'older take');
+      expect(await recordTo(existing)).toMatchObject({ success: true, outputPath: existing });
+      expect(await fs.readFile(existing, 'utf8')).toBe('WEBM_BYTES');
+      await shutdownBrowserRuntime();
+
+      const link = path.join(dataDir, 'linked');
+      await fs.symlink(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+      expect(await recordTo(path.join(link, 'new', 'demo.webm'))).toMatchObject({
+        success: true,
+        outputPath: expect.stringContaining(path.join(dataDir, 'recordings')),
+        warnings: expect.arrayContaining([expect.stringContaining('symlink or junction')]),
+      });
+      expect(await fs.readdir(outside)).toEqual([]);
+    } finally {
+      await shutdownAllRecordings();
+      await shutdownBrowserRuntime();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('retries a failed encoder size and keeps a safe WebM when MP4 conversion is unavailable', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-record-fallback-'));
+    process.env.FLUJO_DATA_DIR = root;
+    process.env.FLUJO_BROWSER_RECORD_DIR = path.join(root, 'recordings');
+    process.env.FLUJO_FFMPEG_PATH = path.join(root, 'missing-ffmpeg');
+
+    const { newContext, screencast } = mockRecordingBrowser();
+    newContext.mockRejectedValueOnce(new Error('Chromium encoder rejected 1920x1080'));
 
     try {
       const started = await startRecording(
