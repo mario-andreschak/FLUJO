@@ -12,13 +12,15 @@ goes through `showMeeting` or `showMeetingError`; the list keeps its own error.
 Ask FLUJO ends the session with an `AbortController` and deletes the
 conversation, which is what stops the running answer on the server. The agent
 list is read again when a change was saved while it was on its way: every method
-of the browser's `FlowService` that saves something calls `recordSavedChange`.
+of the browser's `FlowService` that saves something calls `recordSavedChange`,
+and the page Agents reads through `useFreshRead`, which never shows an older
+answer after a newer one.
 
 Enforced by:
 - `__tests__/frontend/components/MeetingsManager.test.tsx`
 - `__tests__/frontend/components/AskFlujoDock.test.tsx`
-- `__tests__/frontend/components/FlowVersionHistoryRace.test.tsx`
-- `__tests__/frontend/components/FlowsPageSaving.test.tsx`
+- `__tests__/frontend/agents/agentsPage.test.tsx`
 - `__tests__/frontend/services/flowRefresh.test.ts`
+- `useFreshRead` in `src/frontend/hooks/useFreshRead.ts`
 - `recordSavedChange` in `src/frontend/services/flow/index.ts`
 - `showMeeting` in `src/frontend/components/Meetings/index.tsx`

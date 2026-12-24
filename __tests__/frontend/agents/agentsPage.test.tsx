@@ -2,6 +2,7 @@
 
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import type { PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
 import { startAfresh, type navigationOfTheWindow } from '../models/aiModelsPage';
@@ -51,6 +52,14 @@ describe('the list', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     click(await screen.findByRole('button', { name: /^Undo/ }));
     await waitFor(() => expect(flujo.agents.map(({ name }) => name)).toContain('Read my mail'));
+  });
+
+  it('sends only the star, never the agent as the page read it', async () => {
+    const { flujo } = renderAgents({ agents: [report()] });
+    const label = jest.spyOn(flowService, 'setFlowLabels').mockResolvedValue({ success: true, flow: flujo.agents[0] });
+    click(await screen.findByRole('button', { name: 'More for Weekly report' }));
+    click(screen.getByRole('menuitem', { name: 'Add a star' }));
+    await waitFor(() => expect(label).toHaveBeenCalledWith('report', { favorite: true }));
   });
 
   it('makes only the rows a person can see, however many agents there are', async () => {
@@ -117,6 +126,24 @@ describe('the page of an agent', () => {
       ['start>a', 'a>b', 'a>c', 'b>c', 'c>a', 'b>a', 'c>end', 'b>end']), id: 'report', name: 'Weekly report' };
     renderAgents({ agents: [crossed], address: `${page}&view=list` });
     expect(await screen.findByRole('button', { name: 'Weekly report' })).toBeInTheDocument();
+  });
+
+  it('compares with the version that was chosen last, also when an earlier answer comes later', async () => {
+    renderAgents({ agents: [report()], address: `${page}&tab=versions` });
+    const versions = ['monday', 'friday'].map(versionId => ({ versionId, savedAt: '2026-12-21T08:00:00.000Z' }));
+    jest.spyOn(flowService, 'listFlowVersions').mockResolvedValue(versions as Awaited<ReturnType<typeof flowService.listFlowVersions>>);
+    const answers = new Map<string, () => void>();
+    jest.spyOn(flowService, 'getFlowVersion').mockImplementation((_agent, versionId) => new Promise(resolve => {
+      const values = [{ field: 'prompt', before: `Written on ${versionId}.`, after: 'Write it.' }];
+      answers.set(versionId, () => resolve({ versionId, flow: report(), values } as unknown as Awaited<ReturnType<typeof flowService.getFlowVersion>>));
+    }));
+    const [monday, friday] = await screen.findAllByRole('button', { name: 'Compare' });
+    click(monday);
+    click(friday);
+    await act(async () => { answers.get('friday')?.(); });
+    expect(await screen.findByText(/Written on friday\./)).toBeInTheDocument();
+    await act(async () => { answers.get('monday')?.(); });
+    expect(screen.queryByText(/Written on monday\./)).not.toBeInTheDocument();
   });
 
   it('brings an agent back that was deleted meanwhile', async () => {

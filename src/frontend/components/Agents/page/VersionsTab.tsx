@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { ItemRow, LongList, QuietButton, Sheet } from '@/frontend/components/ui';
@@ -16,22 +16,20 @@ export default function VersionsTab() {
   const { t, formatDate, formatList } = useI18n();
   const { agent, change, save } = useAgentEditor();
   const [versions, setVersions] = useState<FlowVersionSummary[]>();
+  const latest = useRef('');
   const [compared, setCompared] = useState<{ time: string; record: FlowVersionRecord | null }>();
   const { readNow } = useFreshRead(() => save().then(() => flowService.listFlowVersions(agent.id)), setVersions, () => undefined);
   useEffect(() => { void readNow(); }, [readNow, agent.updatedAt]);
 
   const timeOf = ({ madeAt, savedAt }: FlowVersionSummary) => formatDate(madeAt ?? savedAt, { dateStyle: 'medium', timeStyle: 'short' });
-  const compare = async (version: FlowVersionSummary) => {
-    setCompared({ time: timeOf(version), record: await flowService.getFlowVersion(agent.id, version.versionId) });
+  const look = async (version: FlowVersionSummary, onRead: (record: FlowVersionRecord | null) => void) => {
+    latest.current = version.versionId;
+    const record = await flowService.getFlowVersion(agent.id, version.versionId);
+    if (latest.current === version.versionId) onRead(record);
   };
   const bringIn = ({ flow: { name, description, nodes, edges } }: FlowVersionRecord) => {
     setCompared(undefined);
     change(({ description: _now, ...current }) => ({ ...current, name, ...(description ? { description } : {}), nodes, edges }));
-  };
-  const takeVersion = async (version: FlowVersionSummary) => {
-    const record = await flowService.getFlowVersion(agent.id, version.versionId);
-    if (record) bringIn(record);
-    else setCompared({ time: timeOf(version), record });
   };
   const words = ({ added, removed, changed, renamed, reconnected }: FlowDifference): string => [
     added.length > 0 && t('agentEdit.versions.added', { names: formatList(added) }),
@@ -55,8 +53,8 @@ export default function VersionsTab() {
               secondary={version.difference ? words(version.difference) : t('agentEdit.versions.first')}
               trailing={(
                 <>
-                  <QuietButton size="small" onClick={() => void compare(version)}>{t('agentEdit.versions.compare')}</QuietButton>
-                  <QuietButton size="small" onClick={() => void takeVersion(version)}>{t('agentEdit.versions.use')}</QuietButton>
+                  <QuietButton size="small" onClick={() => void look(version, record => setCompared({ time: timeOf(version), record }))}>{t('agentEdit.versions.compare')}</QuietButton>
+                  <QuietButton size="small" onClick={() => void look(version, record => record ? bringIn(record) : setCompared({ time: timeOf(version), record }))}>{t('agentEdit.versions.use')}</QuietButton>
                 </>
               )}
             />
