@@ -9,6 +9,7 @@
  * the old run is left where it was, as after a kill: what was saved is all that remains.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { promises as fs } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Flow, FlowNode } from '@/shared/types/flow';
@@ -136,6 +137,7 @@ function loadFlujo() {
   return {
     ...require('@/backend/execution/flow/runFlow') as typeof import('@/backend/execution/flow/runFlow'),
     ...require('@/backend/execution/flow/runAdmission') as typeof import('@/backend/execution/flow/runAdmission'),
+    ...require('@/backend/execution/flow/toolApprovalGate') as typeof import('@/backend/execution/flow/toolApprovalGate'),
     ...require('@/backend/execution/flow/conversationExecutionLock') as typeof import('@/backend/execution/flow/conversationExecutionLock'),
     ...require('@/backend/execution/flow/loadConversationState') as typeof import('@/backend/execution/flow/loadConversationState'),
     ...require('@/backend/execution/flow/conversationFiles') as typeof import('@/backend/execution/flow/conversationFiles'),
@@ -149,6 +151,9 @@ function loadFlujo() {
     ...require('@/backend/services/workspace/layoutReadiness') as typeof import('@/backend/services/workspace/layoutReadiness'),
     ...require('@/utils/storage/backend') as typeof import('@/utils/storage/backend'),
     cancel: require('@/app/v1/chat/conversations/[conversationId]/cancel/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/cancel/route'),
+    inject: require('@/app/v1/chat/conversations/[conversationId]/inject/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/inject/route'),
+    respond: require('@/app/v1/chat/conversations/[conversationId]/respond/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/respond/route'),
+    truncate: require('@/app/v1/chat/conversations/[conversationId]/truncate/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/truncate/route'),
     ...require('@/backend/services/scheduler/pendingApprovals') as typeof import('@/backend/services/scheduler/pendingApprovals'),
     approvals: require('@/app/api/approvals/route') as typeof import('@/app/api/approvals/route'),
     approval: require('@/app/api/approvals/[id]/route') as typeof import('@/app/api/approvals/[id]/route'),
@@ -283,10 +288,27 @@ const start = async (conversationId: string, flow: Flow, input: Record<string, u
   })));
 };
 /** What waits in the chats this case started. */
-const openMatters = async () => (await flujo.listOpenMatters()).matters.filter((matter) => chats.has(matter.chat));
-function requestFor(conversationId: string, method: string, path = '') {
+const openMatters = async () => (await flujo.listOpenMatters(true)).matters.filter((matter) => chats.has(matter.chat));
+function requestFor(conversationId: string, method: string, path = '', body?: unknown) {
   const { NextRequest } = require('next/server') as typeof import('next/server');
-  return new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}${path}`, { method, headers: { host: 'localhost' } });
+  return new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}${path}`, {
+    method, headers: { host: 'localhost', 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+async function send(route: 'inject' | 'respond' | 'truncate', conversationId: string, body: unknown) {
+  const response = await flujo[route].POST(requestFor(conversationId, 'POST', `/${route}`, body), { params: Promise.resolve({ conversationId }) });
+  return { status: response.status, body: await response.json() };
+}
+/** Nothing of this chat can be written from now on, until the returned function is called. */
+function fillDisk(conversationId: string): () => void {
+  const [open, rename] = [fs.open.bind(fs), fs.rename.bind(fs)];
+  const refuse = () => { throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }); };
+  const reads = (flags: string | number = 'r') => typeof flags === 'string' ? flags === 'r' : (flags & 3) === 0;
+  const spies = [
+    jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => String(to).includes(conversationId) ? refuse() : rename(from, to)),
+    jest.spyOn(fs, 'open').mockImplementation(async (file, flags, mode) => String(file).includes(conversationId) && !reads(flags) ? refuse() : open(file, flags, mode)),
+  ];
+  return () => spies.forEach((spy) => spy.mockRestore());
 }
 /** The chat as it is on disk; a read that meets a write is tried again. */
 async function savedChat(conversationId: string): Promise<SharedState | undefined> {
@@ -416,6 +438,118 @@ describe('a question of a chat', () => {
   });
 });
 
+describe('a message written instead of an answer', () => {
+  const next = { id: 'next', content: 'Forget it.' };
+
+  it('lets a running chat go on without the answer to its question, and is read next', async () => {
+    script = { 'Ask main.': [[question('Which colour?')]] };
+    const run = start('message-question', chatFlow('message-question', 'Ask main.'));
+    await matters();
+    expect(await send('inject', 'message-question', next)).toMatchObject({ status: 200, body: { status: 'queued' } });
+    expect((await run).status).toBe('completed');
+    const done = await finished('message-question');
+    expect(resultOf(done, 'Askmain_0_0')).toEqual(['The person did not answer and wrote a new message instead.']);
+    expect(JSON.stringify(requests.at(-1)!.messages)).toContain('Forget it.');
+    expect(await openMatters()).toEqual([]);
+  });
+
+  it('ends the approval an AI program waits for: the tool does not run', async () => {
+    let turns = 0;
+    mockProgram = async (turn) => {
+      turns += 1;
+      if (turns === 1) await turn.callTool('send_it', {}).catch(() => undefined);
+      return 'All done.';
+    };
+    const run = start('message-approval', chatFlow('message-approval', 'Ask main.', { step: { boundModel: 'Codex' } }), { requireApproval: true });
+    await matters();
+    expect((await send('inject', 'message-approval', next)).status).toBe(200);
+    expect((await run).status).toBe('completed');
+    expect(toolCalls('send_it')).toHaveLength(0);
+    expect((await finished('message-approval')).messages.map((message) => message.content)).toContain('Forget it.');
+    expect(await openMatters()).toEqual([]);
+  });
+});
+
+describe('a disk that is full when the answer comes', () => {
+  it('does not lose the answer to a question', async () => {
+    script = { 'Ask main.': [[question('Which colour?')]] };
+    void start('full-question', chatFlow('full-question', 'Ask main.'));
+    const [open] = await matters();
+    await restart();
+    await flujo.loadConversationState('full-question');
+    const makeRoom = fillDisk('full-question');
+    const given = await answer(open.id, pick('Red')).finally(makeRoom);
+    expect(given).toMatchObject({ input: { outcome: 'answered', answer: { value: [['Red']] } } });
+    expect(resultOf(await finished('full-question'), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);
+  });
+
+  it('asks again when the start of an approved tool cannot be saved, and then runs it once', async () => {
+    script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]] };
+    void start('full-approval', chatFlow('full-approval', 'Ask main.'), { requireApproval: true });
+    const [open] = await matters();
+    await restart();
+    await flujo.loadConversationState('full-approval');
+    const makeRoom = fillDisk('full-approval');
+    await expect(answer(open.id, { action: 'approve' }).finally(makeRoom)).rejects.toThrow();
+    expect(toolCalls('send_it')).toHaveLength(0);
+    expect((await matters()).map(({ id }) => id)).toEqual([open.id]);
+
+    await answer(open.id, { action: 'approve' });
+    expect(resultOf(await finished('full-approval'), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
+  it('goes on with an approved tool that ran, also when its end cannot be saved', async () => {
+    script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]] };
+    void start('full-after', chatFlow('full-after', 'Ask main.'), { requireApproval: true });
+    const [open] = await matters();
+    await restart();
+    let makeRoom: (() => void) | undefined;
+    mockCallTool.mockImplementation(async (server: string) => {
+      if (server === 'srv') makeRoom = fillDisk('full-after');
+      return { success: true, data: { content: [{ type: 'text', text: 'sent' }] } };
+    });
+    expect(await answer(open.id, { action: 'approve' })).toMatchObject({ input: { outcome: 'answered' } });
+    await waitUntil(() => flujo.getConversationStates().get('full-after')!.messages.some(({ role }) => role === 'tool'), { waitingFor: 'the result of the tool' })
+      .finally(() => makeRoom?.());
+    expect(resultOf(await finished('full-after'), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+});
+
+it('takes an approval at once, however long its tool runs, and shows that the chat works', async () => {
+  script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'send_it') }]] };
+  void start('slow-tool', chatFlow('slow-tool', 'Ask main.'), { requireApproval: true });
+  const [open] = await matters();
+  await restart();
+  let finish: () => void = () => undefined;
+  mockCallTool.mockImplementation(async (server: string) => {
+    if (server === 'srv') await new Promise<void>((resolve) => { finish = resolve; });
+    return { success: true, data: { content: [{ type: 'text', text: 'sent' }] } };
+  });
+  expect(await answer(open.id, { action: 'approve' })).toMatchObject({ input: { outcome: 'answered', answer: { action: 'approve' } } });
+  await waitUntil(() => toolCalls('send_it').length === 1);
+  expect(await openMatters()).toEqual([]);
+  const { status } = await (await flujo.conversation.GET(requestFor('slow-tool', 'GET'), { params: Promise.resolve({ conversationId: 'slow-tool' }) })).json();
+  expect(status).toBe('running');
+  finish();
+  expect(resultOf(await finished('slow-tool'), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
+});
+
+it('shows why an answered chat cannot go on, instead of waiting for nothing', async () => {
+  script = { 'Ask main.': [[question('Which colour?')]] };
+  void start('too-large', chatFlow('too-large', 'Ask main.'));
+  const [open] = await matters();
+  await restart();
+  process.env.FLUJO_RUN_ADMISSION_MAX_INPUT_BYTES = '1';
+  try {
+    await answer(open.id, pick('Red'));
+    expect((await finished('too-large', 'error')).lastError?.message).toContain('Reduce the input');
+  } finally {
+    delete process.env.FLUJO_RUN_ADMISSION_MAX_INPUT_BYTES;
+  }
+});
+
 describe('a helper that asks', () => {
   const helperFlow = () => chatFlow('helper', 'Ask helper.');
   beforeEach(() => {
@@ -465,6 +599,22 @@ describe('a helper that asks', () => {
     expect(requests.map(({ step }) => step)).toEqual(['Ask helper.', 'Ask helper.']);
   });
 
+  it('ends when the person takes its part out of the chat', async () => {
+    helperFlow();
+    const id = 'tool-helper-taken-out';
+    void start(id, chatFlow(id, 'Ask main.', {
+      nodes: [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step' })], edges: [edge('work', 'helper_step')],
+    }));
+    const [open] = await matters();
+    await restart();
+    const said = (await savedChat(id))!.messages.find((message) => message.role === 'user')!;
+    expect((await send('truncate', id, { messageId: said.id })).status).toBe(200);
+    expect(await matters(0)).toEqual([]);
+    expect(await savedChat(id)).toMatchObject({ status: 'completed', messages: [] });
+    await finished(open.helper!, 'error');
+    expect((await savedChat(id))!.pendingInputAnswers).toBeUndefined();
+  });
+
   it.each(['question', 'task'])('in a parallel step next to a Human step: the chat goes on with both answers, the %s first', async (first) => {
     helperFlow();
     mockFlows.set('review', {
@@ -507,6 +657,20 @@ describe('an approval', () => {
     const [first, second] = await Promise.all([answer(open.id, { action: 'approve' }), answer(open.id, { action: 'approve' })]);
     expect(second).toEqual({ input: { ...(first as { input: object }).input, repeat: true } });
     expect(resultOf(await finished('approval'), 'Askmain_0_0')).toEqual([expect.stringContaining('sent')]);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
+  it.each(['the list', 'the card in the chat'])('is there after the answer to a question, and its tool runs once from %s', async (from) => {
+    script = { 'Ask main.': [[question('Which colour?')], [{ name: flujo.encodeToolName('srv', 'send_it') }]] };
+    const id = from === 'the list' ? 'question-then-approval' : 'question-then-card';
+    void start(id, chatFlow(id, 'Ask main.', { step: { requireApprovalFor: ['send_it'] } }));
+    const [asked] = await matters();
+    await answer(asked.id, pick('Red'));
+    await waitUntil(async () => (await openMatters())[0]?.kind === 'approval', { waitingFor: 'the approval to be listed' });
+    const [open] = await openMatters();
+    if (from === 'the list') await answer(open.id, { action: 'approve' });
+    else expect((await send('respond', id, { action: 'approve', toolCallId: open.id.split('~')[1] })).status).toBe(200);
+    expect(resultOf(await finished(id), 'Askmain_1_0')).toEqual([expect.stringContaining('sent')]);
     expect(toolCalls('send_it')).toHaveLength(1);
   });
 
@@ -592,6 +756,30 @@ describe('a form of an app', () => {
     await answer(open.id, { action: 'submit', content: { name: 'Ada' } });
     expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual(result);
   });
+});
+
+it.each([
+  ['its form was answered', { action: 'submit', content: {} }, /answered the form/, () => flujo.createElicitationHandler({ name: 'srv' } as MCPServerConfig)(
+    { params: { message: 'Go on?', requestedSchema: { type: 'object', properties: {} } } })],
+  ['a call inside it was not allowed', { action: 'reject' }, /did not allow send_it/, (id: string) => flujo.waitForLiveToolDecision(
+    id, { id: 'inside', type: 'function', function: { name: 'send_it', arguments: '{}' } }, { forToolCallId: 'Askmain_0_0' })],
+])('tells the AI that a tool did not finish when FLUJO ends after %s', async (what, given, told, ask: (id: string) => Promise<unknown>) => {
+  const id = `gone-after-${what.replaceAll(' ', '-')}`;
+  script = { 'Ask main.': [[{ name: flujo.encodeToolName('srv', 'read_it') }]] };
+  let answered = false;
+  mockCallTool.mockImplementation(async (serverName: string, toolName: string) => serverName !== 'srv' ? { success: true } : flujo.withToolCallInFlight(serverName, { toolName }, async () => {
+    await ask(id);
+    answered = true;
+    return new Promise(() => undefined);
+  }));
+  void start(id, chatFlow(id, 'Ask main.'));
+  const [open] = await matters();
+  await answer(open.id, given);
+  await waitUntil(() => answered, { waitingFor: 'the tool to go on' });
+  await restart();
+  const [result] = resultOf((await flujo.loadConversationState(id))!, 'Askmain_0_0');
+  expect(result).toMatch(/interrupted/);
+  expect(result).toMatch(told);
 });
 
 describe.each(Object.keys(mockPrograms))('%s, which runs its own tool loop', (program) => {

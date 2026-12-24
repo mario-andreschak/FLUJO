@@ -1,16 +1,25 @@
 // Everything that waits for a person right now, from every chat, helper, Persona, meeting and automation.
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
+import { assertExecutionConversationAccess, assertExecutionStateAccess } from '@/backend/execution/extensions';
+import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/humanTask';
-import { loadConversationState, loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flow/pendingInputs';
+import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
-import { listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
-import { listPendingQuestions } from '@/backend/services/questionRegistry';
+import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
+import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
 import type { Matter, MatterAnswer, MattersAnswer } from '@/shared/types/chatPage';
+import { createLogger } from '@/utils/logger';
 import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
+
+const log = createLogger('backend/services/pendingInputs/openMatters');
+
+type WaitingChat = Readonly<Omit<SharedState, 'messages'>>;
 
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
@@ -49,16 +58,18 @@ export function approvalsOf(conversationId: string, state: Pick<SharedState, 'st
 }
 
 /** Calls an API model's chat holds for a person: they wait in `pendingToolCalls` alone until one is answered here. */
-function heldApprovals(state: Readonly<SharedState>): PendingApprovalInput[] {
-  if (state.status !== 'awaiting_tool_approval' || state.pendingInputs) return [];
-  const steps = new Set([state.humanTask?.toolCallId, ...delegatedHumanTasks(state).map((task) => task.toolCallId)]);
-  return (state.pendingToolCalls ?? []).filter((call) => !steps.has(call.id)).map((toolCall) => ({
+function heldApprovals(state: WaitingChat, askedAt = state.updatedAt ?? 0): PendingApprovalInput[] {
+  if (state.status !== 'awaiting_tool_approval') return [];
+  const listed = new Set([
+    state.humanTask?.toolCallId, ...delegatedHumanTasks(state).map((task) => task.toolCallId), ...(state.pendingInputs ?? []).map((input) => input.id),
+  ]);
+  return (state.pendingToolCalls ?? []).filter((call) => !listed.has(call.id)).map((toolCall) => ({
     kind: 'approval', id: toolCall.id, toolCallId: toolCall.id, toolCall, text: toolCall.function.name,
-    askedAt: state.updatedAt ?? 0, askedBy: { kind: 'model' },
+    askedAt, askedBy: { kind: 'model' },
   }));
 }
 
-function sourceOf(state: Readonly<SharedState>): Matter['source'] {
+function sourceOf(state: WaitingChat): Matter['source'] {
   if (state.meetingParticipant) return 'meeting';
   if (state.personaAttribution) return 'persona';
   return state.unattended || state.plannedExecutionId ? 'automation' : 'chat';
@@ -75,41 +86,88 @@ function detailsOf(input: PendingInput): Pick<Matter, 'actions' | 'options' | 's
     : { options: { app: input.serverName }, schema: input.requestedSchema ?? {}, actions: ['submit', 'decline', 'cancel'] };
 }
 
-function mattersOf(conversationId: string, state: Readonly<SharedState>): Matter[] {
-  const chat = (state.source === 'subflow' && (state.rootConversationId ?? state.parentConversationId)) || conversationId;
-  const common = {
-    source: sourceOf(state), chat, title: state.title ?? '', ...(chat !== conversationId ? { helper: conversationId } : {}),
-  };
-  const matters = [...(state.pendingInputs ?? []), ...heldApprovals(state)].filter((input) => !input.helper).map((input): Matter => ({
-    ...common, id: matterId(conversationId, input.id), kind: input.kind, text: input.text, askedAt: input.askedAt, ...detailsOf(input),
-  }));
+function matterOf(conversationId: string, state: WaitingChat | undefined, input: PendingInput): Matter {
+  return { ...placeOf(conversationId, state), id: matterId(conversationId, input.id), kind: input.kind, text: input.text, askedAt: input.askedAt, ...detailsOf(input) };
+}
+
+function placeOf(conversationId: string, state: WaitingChat | undefined): Pick<Matter, 'source' | 'chat' | 'title' | 'helper'> {
+  const chat = (state?.source === 'subflow' && (state.rootConversationId ?? state.parentConversationId)) || conversationId;
+  return { source: state ? sourceOf(state) : 'chat', chat, title: state?.title ?? '', ...(chat !== conversationId ? { helper: conversationId } : {}) };
+}
+
+function mattersOf(conversationId: string, state: WaitingChat, waitingSince?: number): Matter[] {
+  const matters = [...(state.pendingInputs ?? []), ...heldApprovals(state, waitingSince)].filter((input) => !input.helper).map((input) => matterOf(conversationId, state, input));
   const task = state.status === 'awaiting_tool_approval' && !state.humanTask?.decision ? state.humanTask : undefined;
   if (!task) return matters;
   return [...matters, {
-    ...common, id: matterId(conversationId, task.requestId), kind: 'task', title: task.title, text: task.prompt, askedAt: Date.parse(task.createdAt),
+    ...placeOf(conversationId, state), id: matterId(conversationId, task.requestId), kind: 'task', title: task.title, text: task.prompt, askedAt: Date.parse(task.createdAt),
     options: { ...humanTaskView(task), digest: task.digest }, actions: task.mode === 'approval' ? ['approve', 'reject'] : ['submit', 'decline'],
   }];
 }
 
-/** Work beside a chat (an Ultracode workflow) asks on the chat's card without a saved wait of its own. */
-function unsavedApprovals(known: ReadonlySet<string>): Matter[] {
-  return listLiveApprovals().filter((wait) => !known.has(wait.toolCall.id)).map((wait) => ({
-    id: matterId(wait.conversationId, wait.toolCall.id), kind: 'approval', source: 'chat', chat: wait.conversationId, title: '',
-    text: wait.toolCall.name, options: { tool: wait.toolCall.name }, actions: ['approve', 'reject'], askedAt: wait.createdAt,
-  }));
+/** What a run asks right now, also without a saved wait of its own: work beside a chat (an Ultracode workflow), a permission, a run that saves no chat. */
+function liveInputs(conversationId: string): PendingInput[] {
+  const askedBy = { kind: 'model' } as const;
+  return [
+    ...listPendingQuestions(conversationId).map(({ questionId, questions, createdAt }): PendingInput => ({
+      kind: 'question', id: questionId, askedAt: createdAt, askedBy, text: questions.map(({ prompt }) => prompt).join('\n'), questions,
+    })),
+    ...listPendingElicitations(conversationId).map(({ elicitationId, message, createdAt, ...form }): PendingInput => ({
+      kind: 'form', id: elicitationId, askedAt: createdAt, askedBy, text: message, ...form,
+    })),
+    ...listLiveApprovals().filter((wait) => wait.conversationId === conversationId).flatMap(({ toolCall: { id, name }, createdAt }): PendingInput[] => {
+      const toolCall = listPendingToolCalls(conversationId).find((call) => call.id === id);
+      return toolCall ? [{ kind: 'approval', id, askedAt: createdAt, askedBy, text: name, toolCall }] : [];
+    }),
+  ];
 }
 
-export async function listOpenMatters(): Promise<MattersAnswer> {
+/** What is known of a chat without its history. A chat that cannot be read does not hide the others. */
+async function waitingChat(id: string): Promise<WaitingChat | undefined> {
+  try {
+    await assertExecutionConversationAccess(id);
+    const state = getConversationStates().get(id) ?? await loadConversationFileMetadata<SharedState>(id);
+    await assertExecutionStateAccess(state, id);
+    return state;
+  } catch (error) {
+    log.warn('Could not read what a chat waits for', { conversationId: id, error });
+    return undefined;
+  }
+}
+
+/** Only the person at this computer sees and answers what a Persona asks. */
+export async function listOpenMatters(fromThisComputer: boolean): Promise<MattersAnswer> {
   const chats = await openConversationIndex();
   const { version } = chats;
   const matters: Matter[] = [];
   for (const id of [...chats.ids()]) {
-    const state = chats.get(id)?.waitingFor && await loadConversationStateReadOnly(id);
-    if (state) matters.push(...mattersOf(id, state));
+    const row = chats.get(id);
+    const state = row?.waitingFor && await waitingChat(id);
+    if (state && (fromThisComputer || !isPersonaOwnedConversationState(state))) matters.push(...mattersOf(id, state, row.waitingSince));
   }
   const known = new Set(matters.map((matter) => matter.id.slice(matter.id.indexOf('~') + 1)));
-  matters.push(...unsavedApprovals(known));
+  for (const id of new Set([...listLiveApprovals(), ...listAllPendingQuestions(), ...listAllPendingElicitations()].map((wait) => wait.conversationId))) {
+    const unsaved = liveInputs(id).filter((input) => !known.has(input.id));
+    const state = unsaved.length > 0 ? await waitingChat(id) : undefined;
+    if (!fromThisComputer && (!state || isPersonaOwnedConversationState(state))) continue;
+    matters.push(...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((saved) => saved.id === input.id) ?? input)));
+  }
   return { version, matters: matters.sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id)) };
+}
+
+/**
+ * A person wrote a new message instead of answering: the run that waits goes on without the answer and
+ * reads the message next. What work beside the chat asks stays open.
+ */
+export async function endWaitsForNewMessage(conversationId: string): Promise<void> {
+  const saved = (await loadConversationState(conversationId))?.pendingInputs ?? [];
+  const { questions, elicitations } = openCardsOf(conversationId, saved);
+  const without: Array<[string, PersonAnswer]> = [
+    ...questions.map(({ questionId }): [string, PersonAnswer] => [questionId, { kind: 'question', resolution: { action: 'cancel' } }]),
+    ...elicitations.map(({ elicitationId }): [string, PersonAnswer] => [elicitationId, { kind: 'form', result: { action: 'cancel' } }]),
+    ...saved.flatMap((input): Array<[string, PersonAnswer]> => input.kind === 'approval' ? [[input.id, { kind: 'approval', approved: false }]] : []),
+  ];
+  for (const [inputId, answer] of without) await answerPendingInput(conversationId, inputId, answer);
 }
 
 const ACCEPTS = new Set(['approve', 'submit', 'accept']);
@@ -134,7 +192,10 @@ export async function answerMatter(
 ): Promise<{ input: AnswerOutcome } | { task: HumanTaskAnswerResult } | undefined> {
   const [conversationId, inputId] = [id.slice(0, id.indexOf('~')), id.slice(id.indexOf('~') + 1)];
   if (!conversationId || !inputId) return { input: { outcome: 'not_waiting' } };
-  const state = await loadConversationState(conversationId);
+  const state = await loadConversationState(conversationId, { throwOnReadError: true });
+  if (!fromThisComputer && (state ? isPersonaOwnedConversationState(state) : liveInputs(conversationId).length > 0)) {
+    return { input: { outcome: 'refused', status: 403, error: 'Only the person at the computer that runs FLUJO can answer this.' } };
+  }
   if (state?.humanTask?.requestId === inputId || state?.humanTaskLog?.some((step) => step.requestId === inputId)) {
     const task = await answerHumanTask({
       requestId: inputId, conversationId, accept: ACCEPTS.has(answer.action), answer, channel: 'api', fromThisComputer,
@@ -144,7 +205,7 @@ export async function answerMatter(
   }
   if (state) {
     const held = heldApprovals(state);
-    if (held.some((input) => input.id === inputId)) state.pendingInputs = held;
+    if (held.some((input) => input.id === inputId)) state.pendingInputs = [...(state.pendingInputs ?? []), ...held];
   }
   const given = personAnswerFor(state?.pendingInputs?.find((input) => input.id === inputId), answer);
   return given && { input: await answerPendingInput(conversationId, inputId, given) };

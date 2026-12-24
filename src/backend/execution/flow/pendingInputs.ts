@@ -68,10 +68,15 @@ export interface PendingInputAnswer {
   value?: unknown;
   /** What the open tool call gets when the program that asked is gone. */
   toolResult: string;
+  /** The tool got the answer and went on with it, so its call has a result of its own. */
+  toolGoesOn?: true;
   answeredAt: number;
 }
 
-export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult'>;
+export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn'>;
+
+/** What a call gets that waited for a person who wrote a new message instead. */
+export const NEW_MESSAGE_RESULT = 'The person did not answer and wrote a new message instead.';
 
 export function isWaitingForPerson(state: Pick<SharedState, 'pendingInputs'> | undefined): boolean {
   return Boolean(state?.pendingInputs?.length);
@@ -168,6 +173,8 @@ export interface SettledInput {
   first: boolean;
   /** The chats this changed, for the caller to save. */
   changed: SharedState[];
+  /** Asks again, as if there had been no answer. */
+  takeBack: () => void;
 }
 
 /** Takes one matter off the chat that asked and every chat that waits for it. The first answer counts: a second one gets it back. */
@@ -177,16 +184,26 @@ export function settlePendingInput(
   resolution: PendingInputResolution,
 ): SettledInput | undefined {
   const answered = state.pendingInputAnswers?.find((answer) => answer.inputId === inputId);
-  if (answered) return { answer: answered, first: false, changed: [] };
+  if (answered) return { answer: answered, first: false, changed: [], takeBack: () => undefined };
   const input = state.pendingInputs?.find((open) => open.id === inputId);
   if (!input) return undefined;
   const answer: PendingInputAnswer = {
     inputId, kind: input.kind, ...(input.toolCallId ? { toolCallId: input.toolCallId } : {}), ...structuredClone(resolution), answeredAt: Date.now(),
   };
-  state.pendingInputAnswers = [...(state.pendingInputAnswers ?? []), answer];
+  const earlier = state.pendingInputAnswers;
+  state.pendingInputAnswers = [...(earlier ?? []), answer];
   const changed = [state, ...ancestorsOf(state).filter((parent) => parent.pendingInputs?.some((open) => open.id === inputId))];
-  for (const chat of changed) chat.pendingInputs = chat.pendingInputs!.filter((open) => open.id !== inputId);
-  return { answer, first: true, changed };
+  const before = changed.map((chat) => chat.pendingInputs!);
+  for (const chat of changed) {
+    const left = chat.pendingInputs!.filter((open) => open.id !== inputId);
+    // An empty list says that a parked chat has all its answers (hasAllAnswers).
+    chat.pendingInputs = left.length > 0 || chat.status === 'awaiting_tool_approval' ? left : undefined;
+  }
+  const takeBack = () => {
+    state.pendingInputAnswers = earlier;
+    changed.forEach((chat, index) => { chat.pendingInputs = before[index]; });
+  };
+  return { answer, first: true, changed, takeBack };
 }
 
 export async function savePendingInputAnswer(
@@ -214,31 +231,41 @@ export function answerOpenCall(state: SharedState, toolCallId: string | undefine
   return [result];
 }
 
-/** `lostCall` names a tool that waited in a program that is gone: only the AI can call it again. */
-export function approvalResult(approved: boolean, lostCall?: string): PendingInputResolution {
-  if (!approved) return { action: 'reject', toolResult: 'tool denied' };
+/** What a decision means for the open call. Once the program is gone, only the AI can make an allowed call again. */
+export function approvalResult(
+  approved: boolean, { toolCall, toolCallId }: Pick<PendingApprovalInput, 'toolCall' | 'toolCallId'>, programIsGone = false,
+): PendingInputResolution {
+  const { name } = toolCall.function;
+  const action = approved ? 'approve' : 'reject';
+  if (!approved && toolCall.id === toolCallId) return { action, toolResult: 'tool denied' };
+  if (!programIsGone) return { action, toolResult: `The person ${approved ? 'allowed' : 'did not allow'} ${name}.`, toolGoesOn: true };
   return {
-    action: 'approve',
-    toolResult: lostCall
-      ? `The person allowed ${lostCall}, but it did not run because FLUJO had to end this call while it waited. Make the same call again: nobody is asked a second time.`
-      : 'The person allowed this call.',
+    action,
+    toolResult: approved
+      ? `The person allowed ${name}, but it did not run because FLUJO had to end this call while it waited. Make the same call again: nobody is asked a second time.`
+      : `The person did not allow ${name}, so it did not run, and FLUJO had to end this call while it waited. Check what it already did before you call it again.`,
   };
+}
+
+function parsedArguments(args: string): unknown {
+  try { return JSON.parse(args || '{}'); } catch { return args; }
 }
 
 /** Whether a person allowed exactly this call before FLUJO was restarted. It passes once. */
 export async function useAllowedCall(state: SharedState, name: string, args: string): Promise<boolean> {
   const allowed = state.allowedCalls?.findIndex((call) =>
-    call.name === name && isDeepStrictEqual(JSON.parse(call.arguments || '{}'), JSON.parse(args || '{}'))) ?? -1;
+    call.name === name && isDeepStrictEqual(parsedArguments(call.arguments), parsedArguments(args))) ?? -1;
   if (allowed < 0) return false;
   state.allowedCalls = state.allowedCalls!.filter((_call, index) => index !== allowed);
   await save(state);
   return true;
 }
 
-/** The answer a person gave for this call, when the run ended before the call got it. */
-export function savedAnswerFor(state: Pick<SharedState, 'pendingInputAnswers'>, toolCallId: string): string | undefined {
-  return state.pendingInputAnswers?.findLast((answer) =>
-    answer.toolCallId === toolCallId && answer.action !== 'approve')?.toolResult;
+/** What a call gets whose run ended first: the person's answer to it, or `interrupted` when the tool had gone on with that answer. */
+export function resultOfLostCall(state: Pick<SharedState, 'pendingInputAnswers'>, toolCallId: string, interrupted: string): string {
+  const answers = (state.pendingInputAnswers ?? []).filter((answer) => answer.toolCallId === toolCallId);
+  const last = answers.at(-1);
+  return last && !last.toolGoesOn ? last.toolResult : [interrupted, ...answers.flatMap((answer) => answer.action === 'approve' ? [] : [answer.toolResult])].join('\n');
 }
 
 /**
@@ -278,6 +305,11 @@ export function parkWaitingChat(state: SharedState): void {
 /** A parked chat whose questions all have their answer, and whose run did not go on yet. */
 export function hasAllAnswers(state: Omit<SharedState, 'messages'>): boolean {
   return state.status === 'awaiting_tool_approval' && Boolean(state.pendingInputs) && !isWaitingForPerson(state) && !state.pendingToolCalls?.length;
+}
+
+/** What a person is told of a chat: an answered one goes on, also while its approved tool runs or it waits for a free place. */
+export function shownStatus(state: Omit<SharedState, 'messages'>): SharedState['status'] {
+  return hasAllAnswers(state) ? 'running' : state.status;
 }
 
 /** The run of an answered chat goes on, first with the helpers it called and waited for. */

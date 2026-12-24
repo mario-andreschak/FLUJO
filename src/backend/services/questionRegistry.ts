@@ -13,7 +13,8 @@ export type QuestionSpec = QuestionPrompt;
 /** How a pending question was resolved. */
 export type QuestionResolution =
   | { action: 'answer'; answers: string[][] }
-  | { action: 'decline' };
+  /** `cancel`: the person wrote a new message instead. */
+  | { action: 'decline' | 'cancel' };
 
 interface PendingQuestion {
   workspace: string;
@@ -133,12 +134,12 @@ export function resolvePendingQuestion(
   return settle(key, pending, { action: 'answer', answers: answers.map(selected => [...selected]) });
 }
 
-/** Decline a pending question (the user chose not to answer). */
-export function declinePendingQuestion(conversationId: string, questionId: string): boolean {
+/** End a pending question without an answer. */
+export function declinePendingQuestion(conversationId: string, questionId: string, action: 'decline' | 'cancel' = 'decline'): boolean {
   const key = keyOf(conversationId, questionId);
   const pending = registry.get(key);
   if (!pending) return false;
-  return settle(key, pending, { action: 'decline' });
+  return settle(key, pending, { action });
 }
 
 /** List the pending questions for one conversation (metadata + specs). */

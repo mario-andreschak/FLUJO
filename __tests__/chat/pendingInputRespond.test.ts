@@ -41,6 +41,7 @@ it('hands the answer to a restarted Persona through the Activity that owns its c
     goesOn = await input.prepare?.({ installExecutionAuthority: (state: SharedState) => {
       state.executionAuthority = { assertCurrent: async () => undefined, commitWhileCurrent: (commit: () => Promise<unknown>) => commit() } as SharedState['executionAuthority'];
     } } as never);
+    Object.assign(chat, { status: 'running', pendingInputs: undefined });
     return { id: 'dispatch-1', state: 'running' } as never;
   });
   try {
@@ -69,6 +70,18 @@ it('says that a chat whose run is gone still waits while one of its questions is
     chat.pendingInputAnswers = [];
     chat.isCancelled = true;
     await expect(answer('second')).resolves.toMatchObject({ status: 'running', answer: { inputId: 'second' } });
+  } finally {
+    loadConversationState.mockImplementation(async (conversationId: string) => ({ conversationId, status: 'running', messages: [] } as unknown as SharedState));
+  }
+});
+
+it('gives the first answer again to a late one, and says that the chat is finished', async () => {
+  const first = { inputId: 'first', kind: 'question', action: 'answer', value: [['A']], answeredAt: 1 };
+  loadConversationState.mockResolvedValue({ conversationId: 'input-one', status: 'completed', messages: [], pendingInputAnswers: [first] } as unknown as SharedState);
+  try {
+    const late = await respond('input-one', { action: 'question-answer', questionId: 'first', answers: [['B']] });
+    expect(late.status).toBe(200);
+    await expect(late.json()).resolves.toMatchObject({ answer: { value: [['A']] }, repeat: true, chat_status: 'completed' });
   } finally {
     loadConversationState.mockImplementation(async (conversationId: string) => ({ conversationId, status: 'running', messages: [] } as unknown as SharedState));
   }

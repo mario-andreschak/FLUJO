@@ -48,7 +48,7 @@ const answered = (answer: MatterAnswer) => Response.json({ at: { matters: touchC
 async function POST_handler(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const locked = await assertUnlocked({ openai: true });
   if (locked) return locked;
-  const notLocal = assertLocalRequest(request, { strictLoopback: true });
+  const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
@@ -56,7 +56,7 @@ async function POST_handler(request: Request, { params }: { params: Promise<{ id
   if (!answer) return Response.json({ error: 'Send a JSON object with an action and its answer.' }, { status: 400 });
   const { id } = await params;
   try {
-    const result = await answerMatter(id, answer, true);
+    const result = await answerMatter(id, answer, assertLocalRequest(request, { strictLoopback: true }) === null);
     if (!result) return Response.json({ error: 'This action does not fit what is asked.' }, { status: 400 });
     if ('task' in result) {
       const { task } = result;

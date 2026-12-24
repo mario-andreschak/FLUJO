@@ -372,6 +372,22 @@ describe('a chat whose run ended while it waited for the person', () => {
     } finally { view.unmount(); }
   });
 
+  it('shows the finished chat and says so when the answer came too late', async () => {
+    serverReports(waiting('question-1') as never);
+    send.mockImplementation(async () => {
+      serverReports(finished);
+      return { ok: true, json: async () => ({ status: 'running', conversation_id: CONVERSATION_ID, repeat: true, chat_status: 'completed' }) };
+    });
+    const view = render(<Chat />);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Answer question-1' }));
+      expect(await screen.findByText('This was already answered or stopped. What came first counts.')).toBeInTheDocument();
+      await waitFor(() => expect(chatStatus()).toBe('completed'));
+      expect(await screen.findByText(answer.content)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Answer/ })).toBeNull();
+    } finally { view.unmount(); }
+  });
+
   it('keeps the question when the answer did not arrive', async () => {
     serverReports(waiting('question-1') as never);
     send.mockRejectedValue(new Error('offline'));
