@@ -1,17 +1,49 @@
-# Chat persistence
+# How chats are saved
 
-A chat state file contains run metadata, `messages: []`, ordered message segment descriptors, and the durable log position covered by the save. Finished messages live in `db/conversation-messages/<conversation id>/` in files of at most 200 messages or 1 MB. One larger message occupies its own file.
+A chat has no size limit. Its files, all in the `db` folder of the workspace and
+all reached through `src/backend/execution/flow/conversationFiles.ts`:
+
+| File | Holds |
+| --- | --- |
+| `conversation-logs/<id>.jsonl` | Every event, one line each, only ever added to. The lasting truth. |
+| `conversation-messages/<id>/<n>-<name>.json` | The messages the chat shows, up to 200 or 1 MB in a file. A larger message has a file of its own. |
+| `conversations/<id>.json` | Everything else, the list of the message files, and how much of the log they hold. |
+| `conversation-summaries/<id>.json` | What the sidebar needs. |
+
+## Shown and given
+
+A chat shows more than its AI is given: the steps of nested flows, and messages
+that were left out of later requests. `SharedState.messages` is what the AI is
+given. The message files hold what the chat shows; a message the AI is not given
+is marked `outOfContext` or has a `depth`. `shownMessages.ts` brings the two
+together. System messages are never shown, so they are kept in the state file.
 
 ## Saving
 
-A save compares finished message objects with the last loaded layout. It writes changed segments under new generation names, atomically replaces the state file that names them, then removes segment generations the state no longer names. A crash before state replacement leaves the earlier complete generation readable. A crash after replacement leaves the later generation readable. Opening or saving the chat removes unreferenced files.
+Finished messages never change in place: they are frozen, and a change puts a new
+object in the list. So a save finds the message files that still fit by comparing
+objects. It writes the others under new names, replaces the state file, and then
+removes the files it no longer names. Adding a message writes one message file and
+the state file, however long the chat is.
 
-The append-only JSONL log remains the compatibility and crash-recovery copy. The state records the byte offset and sequence it covers, so recovery reads only later events. Complete 16 MB log parts are derived from the JSONL stream and can be rebuilt from it. Keeping the JSONL intact lets FLUJO 3.51.4 rebuild a segmented chat.
+A chat whose log does not hold all of its messages yet is saved in one piece, with
+the messages in the state file, as FLUJO 3.51.4 and older did.
 
-## Reading
+## Opening
 
-A running turn currently loads every message segment. This is the first loading step: moving old messages out of a running chat's memory is separate work.
+The state file says how much of the log the message files hold, so only what was
+logged after the last save is read and added. Without that number, or when a
+message file is missing, the whole log is read once.
 
-Read-only pages load the state descriptor and only the overlapping message segments. Segment descriptors carry a compact ID locator. It can produce extra candidates but cannot return a message without checking its exact ID. The last page needs only segment counts, so it does not inspect earlier segments. Legacy inline state and descriptors without a locator remain readable.
+A page is read from the message files it lies in. The list of files says how many
+messages each holds, and holds two bytes of every id, which is enough to find the
+file with a given message.
 
-The message page route accepts one of `before`, `after`, or `around`, plus any positive safe-integer `limit`. With no anchor it returns the last page. A live in-memory chat is paged from its newest state and includes `openMessage` while an answer is being written. `openMessage` is transient and is not saved as a finished message.
+A running chat keeps all of its messages in memory. `openMessage` is the text that
+is being written; it is part of answers but never saved.
+
+## Older FLUJO versions
+
+FLUJO 3.51.4 and older find an empty `messages` list in the state file and rebuild
+the chat from its log. What they save is read back here, and changes its shape with
+the next save.

@@ -50,3 +50,15 @@ export function upsertMessageById(
   }
   return messages;
 }
+
+/** A new list with every update in place of the message with its id, or at the end. */
+export function upsertMessagesById(messages: readonly FlujoChatMessage[], updates: readonly FlujoChatMessage[]): FlujoChatMessage[] {
+  const updated = [...messages];
+  const places = new Map(messages.map((message, index) => [message.id, index]));
+  for (const update of updates) {
+    const place = places.get(update.id) ?? updated.length;
+    places.set(update.id, place);
+    updated[place] = update;
+  }
+  return updated;
+}

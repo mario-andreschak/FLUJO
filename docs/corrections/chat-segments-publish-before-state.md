@@ -1,8 +1,13 @@
-# Chat segments publish before their state
+# A chat is whole wherever a save is cut off
 
-A chat save writes changed message segments under new names before it atomically replaces the state that names them. Only after that state replacement may old segment generations be removed. A crash at any boundary must leave either the earlier complete chat or the later complete chat readable, and the next save removes leftovers.
+New message files get new names and are written before the state file names them;
+files it no longer names are removed last. A rewrite of what the AI is given
+counts only when its last log line was written, and messages are taken out of a
+chat from the end, so a cut never leaves a hole. Keep that order when you change
+how chats are saved: the test ends the process at every single change to the disk
+and compares what is left with a simple list.
 
 Enforced by:
-- `__tests__/flow/conversationPublicationDurability.test.ts`
+- `__tests__/flow/chatFilesPowerCut.test.ts`
 - `docs/formal/ConversationWriteHealing.tla`
 - `npm run check:formal`

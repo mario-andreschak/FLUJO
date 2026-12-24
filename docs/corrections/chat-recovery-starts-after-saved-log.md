@@ -1,8 +1,11 @@
-# Chat recovery starts after the saved log position
+# After a restart a chat goes on from the log position it was saved with
 
-A saved chat records the durable byte position and event sequence it already covers. Recovery folds only the later log events over those saved messages. Chats without a position still use the complete legacy log, and inline messages written by an older FLUJO take precedence over stale segment metadata.
+The first message after a restart used to read the whole log for the next
+number, and recovery compared every logged message with every other one. A saved
+chat remembers how much of the log it holds, and only what comes after is read.
+Without that position (an older FLUJO, a lost message file) the log is read once
+from its start, in one pass.
 
 Enforced by:
-- `__tests__/flow/conversationLog.test.ts`
-- `__tests__/flow/conversationPublicationDurability.test.ts`
-- `src/backend/execution/flow/conversationLogPosition.ts`
+- `__tests__/flow/conversationLog.test.ts`, `__tests__/flow/chatFiles.test.ts`
+- `recoverMessagesFromLog` in `src/backend/execution/flow/conversationLog.ts`

@@ -1,10 +1,13 @@
-# Chat files are read and written only through the conversation files module
+# Chat files are opened, listed and removed only by `conversationFiles.ts`
 
-Segments, snapshots, logs and summaries form one crash-safe chat. Naming or
-opening one of their folders elsewhere lets backup, restore, deletion or
-recovery miss part of a chat when the format changes.
+A chat is a state file, a folder of message files, a log and a summary, saved
+so that a crash at any point leaves a whole chat. Code that names one of these
+folders, or loads a chat with `loadItem`, sees only a part: the state file of a
+long chat has an empty `messages` list. Ask the module instead. A chat read
+without its messages has a type of its own (`ConversationMetadata`), so it
+cannot be saved back as an empty chat.
 
 Enforced by:
 - `flujo/conversation-files-through-module`
 - `tooling/eslint-plugin-flujo/rules.test.mjs`
-- `conversationStateFiles` in `src/backend/execution/flow/conversationFiles.ts`
+- `ConversationMetadata` in `src/backend/execution/flow/conversationFiles.ts`

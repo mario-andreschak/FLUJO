@@ -6,6 +6,8 @@ const RAW_COLLECTION_CALLS = new Set([
   'loadCollectionItem',
   'saveCollectionItem',
 ]);
+const RAW_ITEM_CALLS = new Set(['clearItem', 'loadItem', 'loadItemForBackup', 'saveItem']);
+const CHAT_CODE = /\/src\/(?:backend\/execution|app\/v1\/chat|backend\/services\/subflowTasks)\//;
 const CHAT_FOLDERS = new Set([
   'conversation-logs',
   'conversation-messages',
@@ -28,6 +30,16 @@ function calleeName(node) {
     return node.property.name;
   }
   return undefined;
+}
+
+/** A key that is one of the named ones (`StorageKey.MODELS`) can never be a chat's. */
+function isNamedStorageKey(node) {
+  return node?.type === 'MemberExpression' && node.object.type === 'Identifier' && node.object.name === 'StorageKey';
+}
+
+function isChatKey(node) {
+  const key = node?.type === 'TSAsExpression' ? node.expression : node;
+  return key !== undefined && /^conversations\//.test(valueOf(key) ?? '');
 }
 
 function isWorkspaceConversationPath(node, value) {
@@ -55,6 +67,8 @@ export default {
   create(context) {
     const filename = context.getFilename().replaceAll('\\', '/');
     if (IMPLEMENTATION_FILES.some(suffix => filename.endsWith(suffix))) return {};
+    const isChatCode = CHAT_CODE.test(filename);
+    const rawItemCalls = new Set(RAW_ITEM_CALLS);
     const report = node => context.report({ node, messageId: 'throughModule' });
     const visitString = node => {
       const value = valueOf(node);
@@ -63,8 +77,13 @@ export default {
     return {
       Literal: visitString,
       TemplateLiteral: visitString,
+      ImportSpecifier(node) {
+        if (RAW_ITEM_CALLS.has(node.imported.name)) rawItemCalls.add(node.local.name);
+      },
       CallExpression(node) {
-        if (!RAW_COLLECTION_CALLS.has(calleeName(node.callee))) return;
+        const name = calleeName(node.callee), key = node.arguments[0];
+        if (rawItemCalls.has(name) && key && (isChatKey(key) || (isChatCode && !isNamedStorageKey(key)))) report(key);
+        if (!RAW_COLLECTION_CALLS.has(name)) return;
         if (valueOf(node.arguments[0]) === 'conversations') report(node.arguments[0]);
       },
     };
