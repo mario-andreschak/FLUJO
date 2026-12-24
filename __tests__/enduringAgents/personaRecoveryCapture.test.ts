@@ -10,12 +10,15 @@ import { snapshotBehaviorFlowDependencies } from '@/backend/services/enduringAge
 import { ENDURING_AGENT_COLLECTIONS as c } from '@/backend/services/enduringAgents/collections';
 import { claimNextPersonaActivity, completePersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
 import { createRoleVersion, getPersonaActivity, listMemoryItems, savePersonaActivity } from '@/backend/services/enduringAgents/store';
+import { conversationMessageFiles, loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { appendRawForState, projectMessages } from '@/backend/execution/flow/conversationLog';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { CONVERSATION_SUMMARY_VERSION } from '@/shared/types/conversationSummary';
 import { RoleVersionSchema } from '@/shared/types/enduringAgent';
 import { loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
+import { useLogsNextToChats } from '../helpers/chatOnDisk';
 import { buildTestRoleVersion, createPersonaFromRole } from './fixtures/personaFactory';
 
 jest.setTimeout(60_000);
@@ -48,6 +51,38 @@ async function fixture() {
 }
 
 describe('Persona recovery capture and complete manifest preflight', () => {
+  it('carries a chat that is saved in message files in one piece, with its log for a file that is gone', async () => fresh(async () => {
+    await fixture();
+    useLogsNextToChats();
+    const id = 'conversation_recovery';
+    const state = await loadConversationFile<SharedState>(id, undefined as never);
+    const added = Array.from({ length: 450 }, (_, index) => ({ id: `message_${index}`, role: 'user' as const, content: `text ${index}`, timestamp: 1 }));
+    state.messages.push(...added);
+    await appendRawForState(state, state.messages.map(message => ({ type: 'message', message })));
+    await saveConversationFile(id, state);
+    const names = await fs.readdir(conversationMessageFiles(id));
+    expect(names).toHaveLength(3);
+
+    const captured = async () => {
+      const files = decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes);
+      const text = (name: string) => files.find(file => file.path === name)!.bytes.toString();
+      return {
+        paths: files.map(file => file.path),
+        saved: JSON.parse(text(`conversations/${id}.json`)) as SharedState,
+        logged: projectMessages(text(`conversation-logs/${id}.jsonl`).trim().split('\n').map(line => JSON.parse(line))),
+      };
+    };
+    const whole = await captured();
+    expect(whole.saved.messages).toEqual(state.messages);
+    expect(whole.saved).not.toHaveProperty('messageSegments');
+    expect(whole.paths.filter(name => name.includes('conversation-messages'))).toEqual([]);
+
+    await fs.rm(path.join(conversationMessageFiles(id), names.find(name => name.startsWith('1-'))!));
+    const damaged = await captured();
+    expect(damaged.saved.messages).toHaveLength(251);
+    expect(damaged.logged).toEqual(state.messages);
+  }));
+
   it('captures a current production sidecar without changing its identity or bytes', async () => fresh(async () => {
     const { persona, root } = await fixture();
     const state = await loadCollectionItem<SharedState | null>('conversations', 'conversation_recovery', null);

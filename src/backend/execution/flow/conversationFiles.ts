@@ -497,7 +497,7 @@ export async function listConversationFileEntries<T>(): Promise<Array<{ id: stri
   return read;
 }
 
-/** A saved chat in one piece, as every FLUJO can read it together with its log. */
+/** A saved chat in one piece, as every FLUJO can read it together with its log, which also holds what a lost message file held. */
 export async function portableConversation(
   conversationId: string,
   saved: Record<string, unknown>,
@@ -508,8 +508,7 @@ export async function portableConversation(
   const shown: FlujoChatMessage[] = [];
   for (const { file } of segments) {
     const bytes = await readFile(path.posix.join('db', MESSAGE_FOLDER, conversationId, file));
-    if (!bytes) throw new Error(`Conversation ${conversationId} is missing the message file ${file}`);
-    shown.push(...JSON.parse(bytes.toString('utf8')) as FlujoChatMessage[]);
+    if (bytes) shown.push(...JSON.parse(bytes.toString('utf8')) as FlujoChatMessage[]);
   }
   return withoutSavedForm(withMessages(saved as SavedChat, shown));
 }
