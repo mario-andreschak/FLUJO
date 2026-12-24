@@ -29,7 +29,6 @@ import { isPersonaOwnedConversationState } from '@/backend/execution/flow/person
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { decodeListCursor, encodeListCursor, ListArgumentError } from './listQuery';
-import { isRunResourceIndexPressureError } from '@/backend/services/runResources/indexCache';
 
 const log = createLogger('backend/services/mcp/internalResources');
 
@@ -155,9 +154,7 @@ export async function internalListResources(cursor?: string): Promise<{
     log.error('internalListResources failed', error);
     return {
       resources: [],
-      error: isRunResourceIndexPressureError(error)
-        ? 'Resource index reads are busy. Retry after current reads finish.'
-        : 'Failed to list run resources.',
+      error: 'Failed to list run resources.',
     };
   }
 }

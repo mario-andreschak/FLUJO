@@ -23,10 +23,9 @@ import { copyChangingFile } from '@/utils/copyChangingFile';
 import { readPayloadProjection } from './readPayloadProjection';
 import { copyPayloadSnapshot, fingerprintPayloadSnapshot } from './copyPayloadSnapshot';
 import { prepareJsonPayload } from './jsonPayload';
-import { withRunResourceCopyAdmission } from './copyAdmission';
+import { waitingLine } from '@/utils/waitingLine';
 import { clearRunResourceIndexCache, invalidateRunResourceIndex, loadRunResourceIndex, publishRunResourceIndex } from './indexCache';
-export { getRunResourceCopyPressure } from './copyAdmission';
-export { getRunResourceIndexPressure, RunResourceIndexPressureError } from './indexCache';
+export { getRunResourceIndexPressure } from './indexCache';
 
 /**
  * Run-scoped resource store (Tier 3 data flow).
@@ -48,6 +47,7 @@ export { getRunResourceIndexPressure, RunResourceIndexPressureError } from './in
  */
 
 const log = createLogger('backend/services/runResources');
+const copies = waitingLine('run resources: copies');
 
 // Mutable so tests can point the store at a temp directory (same seam pattern
 // as conversationLog's _setConversationLogDirForTests).
@@ -660,7 +660,7 @@ export async function copyRunResourceToConversation(
   if (!parsed) return null;
   // Enter the workspace gate first: a copy blocked behind a snapshot must not
   // hold a slot needed by an already admitted mutation that the snapshot drains.
-  return withWorkspaceMutation(() => withRunResourceCopyAdmission(async () => {
+  return withWorkspaceMutation(() => copies.run(async () => {
     const entries = await loadIndex(parsed.conversationId);
     const source = entries.find(entry => entry.id === parsed.id);
     if (!source) return null;

@@ -2,150 +2,76 @@ import { constants, promises as fs } from 'fs';
 import { AsyncLocalStorage } from 'async_hooks';
 import { getHeapStatistics } from 'v8';
 import { createGunzip } from 'zlib';
+import { shareOfMemory, waitingLine, type RoomShare } from '@/utils/waitingLine';
 
 const READ_CHUNK_BYTES = 64 * 1024;
 
-/** Match existing media/cache byte ceilings and the resource-index read count. */
+const MIB = 1024 * 1024;
+const jsonBytes = shareOfMemory(1 / 4, 128 * MIB);
+
+/** What one inspection may hold in memory; it grows with the memory of the process. */
 export const MODEL_TURN_ARCHIVE_READ_LIMITS = Object.freeze({
-  concurrentReads: 4,
-  compressedSnapshotBytes: 32 * 1024 * 1024,
-  decodedSnapshotBytes: 64 * 1024 * 1024,
-  mediaBytes: 32 * 1024 * 1024,
-  jsonAllocationBytes: 128 * 1024 * 1024,
-  jsonHeapHeadroomBytes: 64 * 1024 * 1024,
+  compressedSnapshotBytes: jsonBytes / 4,
+  decodedSnapshotBytes: jsonBytes / 2,
+  jsonAllocationBytes: jsonBytes,
+  jsonHeapHeadroomBytes: 64 * MIB,
 });
 
-type ReadErrorCode = 'MODEL_TURN_ARCHIVE_READ_BUSY' | 'MODEL_TURN_ARCHIVE_READ_LIMIT';
+const line = waitingLine('model turn archive: reading', {
+  room: () => jsonBytes,
+});
 
 export class ModelTurnArchiveReadError extends Error {
-  readonly status: 413 | 429;
+  readonly code = 'MODEL_TURN_ARCHIVE_READ_LIMIT';
+  readonly status = 413;
 
-  constructor(readonly code: ReadErrorCode, message: string) {
+  constructor(message: string) {
     super(message);
     this.name = 'ModelTurnArchiveReadError';
-    this.status = code === 'MODEL_TURN_ARCHIVE_READ_BUSY' ? 429 : 413;
   }
 }
 
+/** What a read has asked for; its share of the room may have been set aside before it asked. */
+interface ReadRoom { share: RoomShare; needed: number }
 const runtime = globalThis as typeof globalThis & {
-  __flujoModelTurnArchiveReads?: { active: number; rejected: number; allocated?: number; cleanupFailures?: number; quarantined?: number };
-  __flujoModelTurnArchiveAllocationScope?: AsyncLocalStorage<{ bytes: number }>;
+  __flujoModelTurnArchiveRoom?: AsyncLocalStorage<ReadRoom>;
 };
-const admission = runtime.__flujoModelTurnArchiveReads ??= { active: 0, rejected: 0 };
-admission.allocated ??= 0;
-const allocationScope = runtime.__flujoModelTurnArchiveAllocationScope ??= new AsyncLocalStorage<{ bytes: number }>();
-
-export class ModelTurnArchiveCleanupError extends Error {
-  readonly code = 'MODEL_TURN_ARCHIVE_CLEANUP_FAILED';
-  constructor(readonly settled: Promise<void>, cause: unknown) {
-    super('Model-turn response resource cleanup failed.', { cause });
-  }
-}
-
-export function recordModelTurnArchiveCleanupFailure() {
-  admission.cleanupFailures = Math.min(Number.MAX_SAFE_INTEGER, (admission.cleanupFailures ?? 0) + 1);
-}
-
-/** A failed close retains its original admission; no new read may reuse it. */
-export function retryModelTurnArchiveCleanup(close: () => Promise<void>): Promise<void> {
-  admission.quarantined = (admission.quarantined ?? 0) + 1;
-  return new Promise<void>(resolve => {
-    let attempts = 0;
-    const retry = async () => {
-      try { await close(); admission.quarantined!--; resolve(); }
-      catch {
-        recordModelTurnArchiveCleanupFailure();
-        if (++attempts < 8) setTimeout(retry, 500).unref();
-        // At most four original admissions/handles remain quarantined if the
-        // bounded retry cannot close them. Never report their cleanup complete.
-      }
-    };
-    setTimeout(retry, 500).unref();
-  });
-}
+const roomOfThisRead = runtime.__flujoModelTurnArchiveRoom ??= new AsyncLocalStorage<ReadRoom>();
 
 function allocationLimit() {
-  return new ModelTurnArchiveReadError('MODEL_TURN_ARCHIVE_READ_LIMIT',
+  return new ModelTurnArchiveReadError(
     'Model-turn JSON exceeds available inspection allocation. The persisted archive is unchanged.');
 }
 
-function reserveJsonAllocation(scope: { bytes: number }, bytes: number) {
+function reserveJsonAllocation(room: ReadRoom, bytes: number) {
   const { heap_size_limit: heapLimit, used_heap_size: heapUsed } = getHeapStatistics();
-  if (scope.bytes + bytes > MODEL_TURN_ARCHIVE_READ_LIMITS.jsonAllocationBytes
-    || scope.bytes + bytes > heapLimit - heapUsed - MODEL_TURN_ARCHIVE_READ_LIMITS.jsonHeapHeadroomBytes) {
+  room.needed += bytes;
+  if (room.needed > MODEL_TURN_ARCHIVE_READ_LIMITS.jsonAllocationBytes
+    || room.needed > heapLimit - heapUsed - MODEL_TURN_ARCHIVE_READ_LIMITS.jsonHeapHeadroomBytes) {
     throw allocationLimit();
   }
-  if (admission.allocated! + bytes > MODEL_TURN_ARCHIVE_READ_LIMITS.jsonAllocationBytes) {
-    admission.rejected = Math.min(Number.MAX_SAFE_INTEGER, admission.rejected + 1);
-    throw new ModelTurnArchiveReadError('MODEL_TURN_ARCHIVE_READ_BUSY',
-      'Model-turn JSON allocation is busy. Retry after another archive inspection finishes.');
-  }
-  admission.allocated! += bytes;
-  scope.bytes += bytes;
+  if (room.needed > room.share.size) room.share.grow(room.needed - room.share.size);
 }
 
-function releaseJsonAllocation(scope: { bytes: number }) {
-  admission.allocated! -= scope.bytes;
-  scope.bytes = 0;
-}
-
-/** No waiting queue or workspace/id registry may retain rejected read closures. */
-export async function withModelTurnArchiveRead<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-  signal?.throwIfAborted();
-  if (admission.active >= MODEL_TURN_ARCHIVE_READ_LIMITS.concurrentReads) {
-    admission.rejected = Math.min(Number.MAX_SAFE_INTEGER, admission.rejected + 1);
-    throw new ModelTurnArchiveReadError(
-      'MODEL_TURN_ARCHIVE_READ_BUSY',
-      'Model-turn archive inspection is busy. Retry after another archive read finishes.',
-    );
-  }
-  admission.active += 1;
-  const scope = { bytes: 0 };
-  try {
-    const result = await allocationScope.run(scope, task);
+/** Waits for its turn; only the caller's signal ends the wait. A read that streams holds no history in memory. */
+export function withModelTurnArchiveRead<T>(task: () => Promise<T>, signal?: AbortSignal,
+  holds: 'whole history' | 'stream' = 'stream'): Promise<T> {
+  return line.run(async share => {
+    const result = await roomOfThisRead.run({ share, needed: 0 }, task);
     signal?.throwIfAborted();
     return result;
-  } finally {
-    releaseJsonAllocation(scope);
-    admission.active -= 1;
-  }
+  }, { signal, size: holds === 'whole history' ? jsonBytes / 2 : 0 });
 }
 
-/** Transfer readiness to the route while keeping admission until body cleanup. */
-export function withModelTurnArchiveResponse(
-  prepare: () => Promise<{ body: ReadableStream<Uint8Array>; completed: Promise<void> } | undefined>,
-  signal?: AbortSignal,
-): Promise<ReadableStream<Uint8Array> | undefined> {
-  let ready!: (body: ReadableStream<Uint8Array> | undefined) => void;
-  let refused!: (error: unknown) => void;
-  const response = new Promise<ReadableStream<Uint8Array> | undefined>((resolve, reject) => { ready = resolve; refused = reject; });
-  void withModelTurnArchiveRead(async () => {
-    let prepared;
-    try { prepared = await prepare(); }
-    catch (error) {
-      refused(error);
-      if (error instanceof ModelTurnArchiveCleanupError) await error.settled;
-      throw error;
-    }
-    ready(prepared?.body);
-    if (prepared) await prepared.completed;
-  }, signal).catch(refused);
-  return response;
-}
-
-/** Counters and declared limits only; never conversation ids, paths or payloads. */
+/** Counters only; never conversation ids, paths or payloads. */
 export function getModelTurnArchiveReadDiagnostics() {
-  return { activeReads: admission.active, rejectedReads: admission.rejected,
-    reservedJsonAllocationBytes: admission.allocated!, cleanupFailures: admission.cleanupFailures ?? 0,
-    quarantinedReads: admission.quarantined ?? 0, ...MODEL_TURN_ARCHIVE_READ_LIMITS };
+  const { working, waiting, used } = line.state;
+  return { activeReads: working, waitingReads: waiting, reservedJsonAllocationBytes: used };
 }
 
-/** One descriptor and one admitted allocation, including a growth sentinel. */
-export async function readBoundedModelTurnFile(file: string, maxBytes: number, signal?: AbortSignal): Promise<Buffer> {
+/** One descriptor and one allocation, including a growth sentinel. */
+export async function readBoundedModelTurnFile(file: string, maxBytes = Number.MAX_SAFE_INTEGER, signal?: AbortSignal): Promise<Buffer> {
   signal?.throwIfAborted();
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || maxBytes > MODEL_TURN_ARCHIVE_READ_LIMITS.decodedSnapshotBytes) {
-    throw new RangeError('Invalid model-turn archive file inspection limit.');
-  }
   const handle = await fs.open(file, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     signal?.throwIfAborted();
@@ -154,7 +80,6 @@ export async function readBoundedModelTurnFile(file: string, maxBytes: number, s
     if (!stat.isFile()) throw new Error('Model-turn archive is not a regular file.');
     if (!Number.isSafeInteger(stat.size) || stat.size < 0 || stat.size > maxBytes) {
       throw new ModelTurnArchiveReadError(
-        'MODEL_TURN_ARCHIVE_READ_LIMIT',
         `Model-turn archive file exceeds the ${maxBytes}-byte inspection limit. The persisted archive is unchanged.`,
       );
     }
@@ -207,8 +132,8 @@ export async function parseBoundedModelTurnJson<T>(
     throw new RangeError('Invalid model-turn snapshot inspection limits.');
   }
   if (compressed.length > limits.compressedBytes) throw allocationLimit();
-  const inherited = allocationScope.getStore();
-  const scope = inherited ?? { bytes: 0 };
+  const inherited = roomOfThisRead.getStore();
+  const room = inherited ?? { share: line.takeRoom(0), needed: 0 };
   // Without assuming GC, parsing retains the gunzip chunks, their
   // concatenation, the decoded source string and parsed value strings. Pure
   // ASCII decodes to one-byte strings (one byte per decoded byte each); any
@@ -221,7 +146,7 @@ export async function parseBoundedModelTurnJson<T>(
   const chunks: Buffer[] = [];
   const decoder = createGunzip({ chunkSize: READ_CHUNK_BYTES });
   try {
-    reserveJsonAllocation(scope, compressed.length * 2);
+    reserveJsonAllocation(room, compressed.length * 2);
     signal?.throwIfAborted();
     decoder.end(compressed);
     for await (const chunk of decoder) {
@@ -229,7 +154,6 @@ export async function parseBoundedModelTurnJson<T>(
       const bytes = chunk as Buffer;
       total += bytes.length;
       if (total > limits.decodedBytes) throw new ModelTurnArchiveReadError(
-        'MODEL_TURN_ARCHIVE_READ_LIMIT',
         `Model-turn snapshot exceeds the ${limits.decodedBytes}-byte decoded inspection limit. The persisted archive is unchanged.`,
       );
       let allocation = bytes.length * 4;
@@ -248,11 +172,11 @@ export async function parseBoundedModelTurnJson<T>(
           inScalar = false;
         } else if (!inScalar) { allocation += 64; inScalar = true; }
       }
-      reserveJsonAllocation(scope, allocation);
+      reserveJsonAllocation(room, allocation);
       chunks.push(bytes);
     }
     signal?.throwIfAborted();
-    if (nonAscii) reserveJsonAllocation(scope, total * 2);
+    if (nonAscii) reserveJsonAllocation(room, total * 2);
     return JSON.parse(Buffer.concat(chunks, total).toString('utf8')) as T;
   } catch (error) {
     signal?.throwIfAborted();
@@ -261,6 +185,6 @@ export async function parseBoundedModelTurnJson<T>(
     const closed = decoder.closed ? Promise.resolve() : new Promise<void>(resolve => decoder.once('close', resolve));
     decoder.destroy();
     await closed;
-    if (!inherited) releaseJsonAllocation(scope);
+    if (!inherited) room.share.release();
   }
 }
