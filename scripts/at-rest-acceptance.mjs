@@ -57,7 +57,8 @@ async function inParallel(jobs) {
 /** The saved work of a person who has used FLUJO for years. Everything is finished. */
 async function seedFinishedWork(dataDir, size = 1) {
   const amount = (full) => Math.max(1, Math.round(full * size));
-  const db = path.join(dataDir, 'db');
+  const workspace = path.join(dataDir, 'workspaces', 'default-workspace');
+  const db = path.join(workspace, 'db');
   const start = Date.now() - 40 * 86_400_000;
   const jobs = [];
   const folders = new Set();
@@ -125,7 +126,7 @@ async function seedFinishedWork(dataDir, size = 1) {
     const at = start + index * 60_000;
     const teamId = `team-rest-${String(index).padStart(4, '0')}`;
     const goal = `Goal ${index}`;
-    const boards = path.join(dataDir, 'ultrateam', teamId);
+    const boards = path.join(workspace, 'ultrateam', teamId);
     jobs.push(async () => {
       await mkdir(boards, { recursive: true });
       const board = new FactoryTeam(path.join(boards, 'board.sqlite'), { cwd: path.join(boards, 'work') });
@@ -173,7 +174,9 @@ async function seedFinishedWork(dataDir, size = 1) {
     jobs.push(() => writeFile(path.join(db, 'meeting-logs', `${id}.jsonl`), `${events.join('\n')}\n`));
     save('meetings', id, {
       version: 1, id, title: `Meeting ${index}`, openingPrompt: 'Talk.', status: 'completed', phase: 'completed',
-      participants: [{ id: 'p1', name: 'Ann', flowId: 'flow_rest', conversationId: `${id}-p1`, role: 'participant', status: 'idle', lastDeliveredSeq: 199 }],
+      participants: ['Ann', 'Bob'].map((name, place) => ({
+        id: `p${place + 1}`, name, flowId: 'flow_rest', conversationId: `${id}-p${place + 1}`, role: 'participant', status: 'idle', lastDeliveredSeq: 199,
+      })),
       policy: { roundMode: 'barrier', entryMode: 'start-each-round', maxRounds: 6, concurrencyLimit: 4, errorStrategy: 'collect-all', moderatorMode: 'none', finishThreshold: 'majority', allSilentBehavior: 'finish' },
       roundNumber: 1, motions: [], lastEventSeq: 199, createdAt: at, updatedAt: at + 1, completedAt: at + 1,
     });
