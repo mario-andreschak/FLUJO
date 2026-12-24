@@ -131,9 +131,9 @@ jobs:
       - run: npm install --global npm@11.21.0 --ignore-scripts
       - run: npm ci --include=dev
       # This verification builds and packs the exact version commit and smoke
-      # tests those same tarballs. The Jest suites are not repeated: verify-main,
+      # tests those same tarballs. Types, lint and tests are not repeated: verify-main,
       # attest, publish and finalize all require the exact-commit verify.yml run,
-      # including its test and test-isolated jobs.
+      # which ran them.
       - run: node scripts/npm-release.mjs prepare
         env:
           GH_TOKEN: ${{ github.token }}
