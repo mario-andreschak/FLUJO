@@ -32,11 +32,15 @@ export function hasOwnerBoundFallbackMember(model: Model, models: readonly Model
     models.some(member => member.id === id && isOwnerCredentialBoundModel(member))));
 }
 
-/** `withDeletedMembers`: a policy saved before some of its members were deleted goes on with the others. */
+export interface FallbackPolicyRules {
+  /** A policy saved before some of its members were deleted goes on with the others. */
+  withDeletedMembers?: boolean;
+}
+
 export function validateFallbackPolicy(
   model: Model,
   models: readonly Model[],
-  { withDeletedMembers = false }: { withDeletedMembers?: boolean } = {},
+  { withDeletedMembers = false }: FallbackPolicyRules = {},
 ): string | undefined {
   if (model.fallbackPolicy === undefined) return undefined;
   if (typeof model.id !== 'string' || !model.id.trim()) return 'Policy model ID is required';

@@ -16,18 +16,20 @@ import { UltrateamActionError } from './teamErrors';
 import {
   ensureUltrateamRunning, giveSeatFreshAgent, occupantTurnsOf, releaseMember, startUltrateam, stopMemberLoop, stopOutsideWorker, stopUltrateam, withUltrateamBoard,
 } from './teamRunner';
-import { loadUltrateam, mutateUltrateam, type UltrateamMemberRecord, type UltrateamRecord } from './teamStore';
+import { loadUltrateam, mutateUltrateam, ULTRATEAM_GOAL_TASK, type UltrateamMemberRecord, type UltrateamRecord } from './teamStore';
 
 /**
  * Changing a team while it works (#1870, #1880, #1889): add a builder, give a
  * member another AI, effort, machine or instructions, give a member's seat a
- * fresh agent, let a member leave, message the lead, and start a team without a
+ * fresh agent, let a member leave, add a task, message the lead, and start a team without a
  * chat command. Used by the team API and the chat's team tools.
  */
 
 const log = createLogger('backend/services/ultrateam/teamMembers');
 const MESSAGE_LIMIT = 20_000;
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** The team's job takes further parts until the lead hands it in. */
+const OPEN_FOR_PARTS = new Set(['ready', 'running', 'revision_required']);
 const CLOSED_TASK = new Set(['accepted', 'delivered', 'cancelled']);
 
 async function liveRecord(teamId: string): Promise<UltrateamRecord> {
@@ -249,13 +251,56 @@ export async function retireUltrateamMember(teamId: string, name: unknown): Prom
   return marked;
 }
 
-/** A message from the person to the team's lead. */
-export async function messageUltrateamLead(teamId: string, text: unknown): Promise<unknown> {
+function textOf(value: unknown, what: string): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > MESSAGE_LIMIT) throw new UltrateamActionError(`text is ${what}, at most ${MESSAGE_LIMIT} characters.`);
+  return value.trim();
+}
+
+/** A short name for a task out of its own words, as the lead gives them ("fix-the-login-page"). */
+function taskIdFor(text: string, taken: ReadonlySet<string>): string {
+  const words = text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(' ').slice(0, 5).join('-').slice(0, 40).replace(/-$/, '') || 'task';
+  let id = words;
+  for (let next = 2; taken.has(id); next += 1) id = `${words}-${next}`;
+  return id;
+}
+
+/** Gives a builder a task of the person's own, as a further part of the team's job; the lead hears of it (#1918). */
+export async function addUltrateamTask(teamId: string, input: { name?: unknown; text?: unknown }): Promise<void> {
   const record = await liveRecord(teamId);
-  if (typeof text !== 'string' || !text.trim() || text.length > MESSAGE_LIMIT) throw new UltrateamActionError(`text is the message, at most ${MESSAGE_LIMIT} characters.`);
+  const member = memberOf(record, input.name);
+  if (member.role !== 'builder') throw new UltrateamActionError(`${member.name} does not build. Give the task to a builder.`, 409);
+  if (member.retired) throw new UltrateamActionError(`${member.name} left the team.`, 409);
+  if (member.stopped) throw new UltrateamActionError(`${member.name} was stopped and takes no new work. Replace it first, or give the task to another builder.`, 409);
+  const problem = textOf(input.text, 'what should be done');
+  await onOpenBoard(teamId, async (team) => {
+    const board = team.supervisor();
+    const { tasks = [] }: { tasks?: Array<{ taskId: string; status: string }> } = await board.call('factory_workflow', { action: 'list' });
+    if (!OPEN_FOR_PARTS.has(tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK)?.status ?? '')) {
+      throw new UltrateamActionError('The lead already handed in the whole job, so no part can be added now. Tell the lead what is missing.', 409);
+    }
+    const taskId = taskIdFor(problem, new Set(tasks.map((task) => task.taskId)));
+    try {
+      await board.call('factory_assign', {
+        taskId, assignee: member.name, problem, acceptance: problem, parentTask: ULTRATEAM_GOAL_TASK,
+        verificationPolicy: { mode: 'review-only', reason: 'The person added this task; the team\'s reviewer judges the work against it.' },
+      });
+    } catch (error) {
+      throw new UltrateamActionError(`The task could not be added: ${error instanceof Error ? error.message : String(error)}`, 409);
+    }
+  });
+  await tellLead(record, `The person added a task for ${member.name}: ${problem}\nIt is on the board as a part of the team's job. Put its result together with the other parts.`);
+}
+
+/** A message from the person to the team's lead, about one task when `taskId` is given. */
+export async function messageUltrateamLead(teamId: string, text: unknown, taskId?: unknown): Promise<unknown> {
+  const record = await liveRecord(teamId);
+  const message = textOf(text, 'the message');
+  const about = stringChange(taskId, 'taskId', 128);
   const lead = record.members.find((member) => member.role === 'lead')!;
   try {
-    return await onOpenBoard(teamId, (team) => team.supervisor().call('factory_message', { recipient: lead.name, text: text.trim() }));
+    return await onOpenBoard(teamId, (team) => team.supervisor().call('factory_message', {
+      recipient: lead.name, text: message, ...(about.set && about.value ? { taskId: about.value } : {}),
+    }));
   } catch (error) {
     throw new UltrateamActionError(`The message did not reach the lead: ${error instanceof Error ? error.message : String(error)}`, 409);
   }

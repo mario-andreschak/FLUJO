@@ -355,7 +355,7 @@ describe('standalone stdio MCP packages', () => {
     });
     try {
       const listed = await client.listTools();
-      expect(listed.tools.map((tool) => tool.name)).toEqual(['list_flows', 'fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_power', 'a2a_agents', 'a2a_invoke']);
+      expect(listed.tools.map((tool) => tool.name)).toEqual(['list_flows', 'fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_copy', 'fleet_remove', 'fleet_power', 'a2a_agents', 'a2a_invoke']);
       const called = await client.callTool({ name: 'list_flows', arguments: {} });
       expect(called.content).toEqual([{ type: 'text', text: 'pong' }]);
     } finally {
