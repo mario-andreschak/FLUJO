@@ -68,7 +68,7 @@ node scripts/run-local-jest.cjs __tests__/workspace/pathSafety.test.ts --runInBa
 Several files at once, using two worker processes:
 
 ```sh
-node scripts/run-local-jest.cjs __tests__/frontend/components/PersonaGoalCard.test.tsx __tests__/scripts/localTestDependencies.test.ts --maxWorkers=2
+node scripts/run-local-jest.cjs __tests__/frontend/components/uiParts.test.tsx __tests__/scripts/localTestDependencies.test.ts --maxWorkers=2
 ```
 
 Script tests that use Node's own test runner:
@@ -96,7 +96,7 @@ Good to know:
   change (`.flujo-test-runs` in your temp or home folder), because FLUJO
   refuses approval files in shared folders. The runner deletes it at the end.
 - Times measured on November 25, 2026, including start-up: `pathSafety.test.ts`
-  about 40 seconds, `PersonaGoalCard.test.tsx` about 30 seconds, the two-file
+  about 40 seconds, `uiParts.test.tsx` about 30 seconds, the two-file
   example 20 seconds, the four recovery suites 100 seconds.
 
 To check a change in the running app the way a user would, see the

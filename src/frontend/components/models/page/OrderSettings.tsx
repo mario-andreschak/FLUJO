@@ -96,7 +96,7 @@ export default function OrderSettings({ model, models, isOpen, onOpen, onChange 
         </Field>
       )}
       <Fold title={t('aiModels.details.technical')} open={isOpen} onToggle={onOpen}>
-        <Stack spacing={2} sx={{ pt: 1 }}>
+        <Stack spacing={2}>
           <div role="group" aria-label={t('aiModels.order.when')}>
             <Typography component="h4" sx={{ fontWeight: 570 }}>{t('aiModels.order.when')}</Typography>
             <Typography variant="body2" color="textSecondary">{t('aiModels.order.whenHelp')}</Typography>

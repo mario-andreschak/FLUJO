@@ -794,6 +794,23 @@ export function rejectBehaviorProposal(
   });
 }
 
+/** Undo for a refused or taken-back change: it waits for the person's word again. */
+export function reopenBehaviorProposal(proposalId: string, input: ApproveBehaviorProposalInput): Promise<BehaviorProposal> {
+  return mutateProposal(proposalId, (proposal) => {
+    if (proposal.status !== 'rejected' && proposal.status !== 'rolled_back') return proposal;
+    const { approval: _approval, activatedRevisionId: _activated, rollbackRevisionId: _rollback, ...kept } = proposal;
+    const clean = proposal.validation.errorCount === 0 && proposal.evalResults.length > 0
+      && proposal.evalResults.every(({ passed }) => passed);
+    const now = Date.now();
+    return {
+      ...kept,
+      status: clean ? 'awaiting_approval' : 'validation_failed',
+      auditTrail: [...proposal.auditTrail, auditEvent('reopened', input.actor, input.reason, now)],
+      updatedAt: now,
+    };
+  });
+}
+
 async function revisionForProposal(proposal: BehaviorProposal, persona: Persona) {
   const existing = (await listBehaviorRevisions(proposal.personaId)).find(
     (revision) => revision.behaviorId === proposal.behaviorId

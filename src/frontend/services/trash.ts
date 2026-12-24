@@ -7,8 +7,9 @@ async function request(path: string, init?: RequestInit): Promise<unknown> {
 }
 
 export const trashService = {
-  async list(kind: string): Promise<TrashEntry[]> {
-    const entries = await request(`?kind=${encodeURIComponent(kind)}`);
+  /** With `ownerId`, only what belonged to that one thing. */
+  async list(kind: string, ownerId?: string): Promise<TrashEntry[]> {
+    const entries = await request(`?${new URLSearchParams({ kind, ...(ownerId ? { ownerId } : {}) })}`);
     return Array.isArray(entries) ? entries : [];
   },
   async restore(id: string): Promise<void> {
