@@ -9,14 +9,11 @@ import type { McpbUserConfigValue } from './mcpb';
 // Constants
 export const SERVER_DIR_PREFIX = 'mcp-servers';
 
-/**
- * Default timeout for an MCP tool call made from a flow, in seconds (5 minutes).
- * An MCP node can override it via `properties.toolTimeout`; TOOL_CALL_TIMEOUT_INFINITE
- * (-1) disables the timeout entirely. Server progress notifications reset the timer
- * (see backend/services/mcp/tools.ts), so a finite timeout only kills silent calls.
- */
-export const DEFAULT_TOOL_CALL_TIMEOUT_SECONDS = 300;
+/** No time limit is the default for an MCP tool call. */
 export const TOOL_CALL_TIMEOUT_INFINITE = -1;
+export const DEFAULT_TOOL_CALL_TIMEOUT_SECONDS = TOOL_CALL_TIMEOUT_INFINITE;
+/** Initial value when a person chooses to add a finite timeout. */
+export const SUGGESTED_TOOL_CALL_TIMEOUT_SECONDS = 300;
 
 // Types
 export type EnvVarValue = string | { 

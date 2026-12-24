@@ -17,7 +17,10 @@
  * flow (one save wins, the other is a visible conflict that names the first),
  * the change history names both and restores, the edit note shows the other
  * person, a copy from a personal workspace arrives without its key, a viewer
- * can look but not change or run, and removing a member cuts them off.
+ * can look but not change or run, and removing a member cuts them off. A
+ * member without host access cannot add a local app or change what it starts,
+ * but can switch it, rename it and delete it, and an automation belongs to the
+ * person who last changed it.
  *
  * With --browser-steps <folder> it also writes two flujo-drive step files
  * (Ben signs in and lands in his own workspace; Ben opens Anna's workspace
@@ -303,6 +306,38 @@ async function checkTeamJourney({ call, check, admin, anna, ben, people, annaWs,
     && !JSON.stringify(copy.json).includes(secret), { copied, copy: copy.status });
   const intoOthers = await call('POST', `/api/team-copy?workspace=${benWs}`, { cookie: ben, body: { kind: 'flow', id: personalFlow, targetWorkspace: annaWs } });
   check('copy: Ben cannot copy into Anna\'s personal workspace', intoOthers.status === 404, intoOthers);
+
+  const app = `check-app-${suffix}`;
+  const localApp = { name: app, transport: 'stdio', command: 'node', args: ['--version'], env: { MODE: 'safe' }, disabled: true };
+  const changeApp = (cookie, name, body) => call('PUT', inTeam(`/api/mcp/servers/${name}`), { cookie, body });
+  const refusedForHost = answer => answer.status === 403 && answer.json?.code === 'HOST_ACCESS_REQUIRED';
+  const benAdds = await call('POST', inTeam('/api/mcp/servers'), { cookie: ben, body: localApp });
+  check('host access: Ben cannot add a local app', refusedForHost(benAdds), benAdds);
+  const adminAdds = await call('POST', inTeam('/api/mcp/servers'), { cookie: admin, body: localApp });
+  check('host access: an admin can', adminAdds.status === 201, adminAdds);
+  for (const [what, body] of [['command', { command: 'sh' }], ['arguments', { args: ['-e', '1'] }], ['environment', { env: { MODE: 'other' } }], ['folder', { cwd: '..' }]]) {
+    const refused = await changeApp(ben, app, body);
+    check(`host access: Ben cannot change the ${what} of a local app`, refusedForHost(refused), refused);
+  }
+  const switched = await changeApp(ben, app, { disabled: false });
+  const switchedOff = await changeApp(ben, app, { disabled: true });
+  check('host access: Ben can switch it on and off', switched.status === 200 && switchedOff.status === 200, { switched, switchedOff });
+  const renamedApp = await changeApp(ben, app, { name: `${app}-2` });
+  check('host access: Ben can rename it', renamedApp.status === 200 && renamedApp.json?.command === 'node', renamedApp);
+  const deletedApp = await call('DELETE', inTeam(`/api/mcp/servers/${app}-2`), { cookie: ben });
+  check('host access: Ben can delete it', deletedApp.status === 200, deletedApp);
+
+  const automation = await call('POST', inTeam('/api/planned-executions'), { cookie: anna, body: {
+    name: 'Check automation', enabled: false, flowId, prompt: 'Check', trigger: { type: 'schedule', cron: '0 9 * * *' }, startedBy: benId } });
+  const automationId = automation.json?.execution?.id ?? automation.json?.id;
+  const automationNow = async () => ((await call('GET', inTeam('/api/planned-executions'), { cookie: anna })).json?.executions ?? [])
+    .find(entry => entry.execution.id === automationId);
+  check('automation: it belongs to Anna, who set it up, whatever the request says', (await automationNow())?.execution.startedBy === annaId, automation);
+  await call('PATCH', inTeam(`/api/planned-executions/${automationId}`), { cookie: ben, body: { folder: 'Reports' } });
+  check('automation: moving it to a folder does not hand it to Ben', (await automationNow())?.execution.startedBy === annaId, await automationNow());
+  await call('PATCH', inTeam(`/api/planned-executions/${automationId}`), { cookie: ben, body: { prompt: 'Changed' } });
+  const taken = await automationNow();
+  check('automation: changing it makes it Ben\'s', taken?.execution.startedBy === benId && !taken?.needsStarter, taken);
 
   await call('PATCH', '/api/accounts/teams', { cookie: anna, body: { teamId, member: { userId: benId, role: 'viewer' } } });
   const viewerRead = await call('GET', inTeam(`/api/flow/${flowId}`), { cookie: ben });

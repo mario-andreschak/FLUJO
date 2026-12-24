@@ -10,11 +10,17 @@ import remarkGfm from 'remark-gfm';
 const html = text => renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: [remarkGfm] }, text));
 let input = '';
 for await (const chunk of process.stdin) input += chunk;
+const rendered = {
+  markdown: ({ text }) => html(text),
+  code: ({ pieces }) => renderToStaticMarkup(createElement('pre', null, createElement('code', null, pieces.join('')))),
+  list: ({ pieces, start }) => pieces.map(html).join('').replace(/\\n<\\/(ul|ol)><\\1[^>]*>/g, '')
+    .replace(/^<ol[^>]*>/, start === 1 ? '<ol>' : '<ol start="' + start + '">'),
+  table: ({ pieces }) => pieces.map(html).join('').replace(/<\\/tbody><\\/table><table><thead>.*?<\\/thead><tbody>/gs, ''),
+};
+const plain = text => text.replace(/<code class="[^"]*">/g, '<code>');
 console.log(JSON.stringify(JSON.parse(input).map(({ whole, blocks }) => ({
-  whole: html(whole).replace(/<code class="[^"]*">/g, '<code>'),
-  blocks: blocks.map(block => block.kind === 'markdown'
-    ? html(block.text).replace(/<code class="[^"]*">/g, '<code>')
-    : renderToStaticMarkup(createElement('pre', null, createElement('code', null, block.pieces.join(''))))).join('\\n'),
+  whole: plain(html(whole)),
+  blocks: plain(blocks.map(block => rendered[block.kind](block)).join('\\n')),
 }))));
 `;
 
@@ -49,7 +55,41 @@ const fragments = [
   '```\nnever closed\n\nstill code',
 ];
 
+const many = (line: (at: number) => string, count = 130) => Array.from({ length: count }, (_, at) => line(at)).join('\n');
+const longBlocks: Array<[kind: string, text: string]> = [
+  ['list', many(at => `- item ${at}`)],
+  ['list', many(at => `${at + 7}. item\n    - inside\n      goes on`, 90)],
+  ['list', many(at => `* item\n\n  \`\`\`\n  - code ${at}\n\n  \`\`\``, 90)],
+  ['table', `| a | b |\n| :-- | --- |\n${many(at => `| ${at} | **two** |`)}`],
+  ['markdown', `${many(at => `- item ${at}`)}\n# and words behind it`],
+  ['markdown', `${many(at => `- item ${at}`)}\n* another list`],
+  ['markdown', `${many(at => `- item ${at}`)}\n- - -`],
+  ['markdown', many(at => `${at + 1}. item\n   - beside it from 10 on`, 90)],
+  ['markdown', `| a | b |\n| --- | --- |\n${many(at => `| ${at} | two |`)}\n# and words behind it`],
+];
+
 describe('blocksOf', () => {
+  it('cuts long lists and tables into pieces that read the same, and leaves alone what is not one of them', () => {
+    const texts = longBlocks.map(([, text]) => text);
+    rendered(texts).forEach(({ whole, blocks }, index) => {
+      expect(blocksOf(texts[index]).map(({ kind }) => kind)).toEqual([longBlocks[index][0]]);
+      expect(blocks).toBe(whole);
+    });
+  });
+
+  it.each(longBlocks.slice(0, 4))('changes only the last piece while a long %s grows', (kind, text) => {
+    const lines = text.split('\n');
+    let before: string[] = [];
+    for (let end = lines.slice(0, 50).join('\n').length; end <= text.length; end += 1) {
+      const [block] = blocksOf(text.slice(0, end));
+      expect([text.slice(end - 20, end), block.kind]).toEqual([text.slice(end - 20, end), kind]);
+      const pieces = 'pieces' in block ? block.pieces : [];
+      expect(pieces.slice(0, Math.max(before.length - 1, 0))).toEqual(before.slice(0, -1));
+      before = pieces;
+    }
+    expect(before.length).toBeGreaterThan(2);
+  });
+
   it('reads the same block by block as all at once', () => {
     const texts = fragments.flatMap(one => [one, ...fragments.flatMap(other => [`${one}\n\n${other}`, `${one}\n${other}`])]);
     rendered(texts).forEach(({ whole, blocks }, index) => {
@@ -78,6 +118,6 @@ describe('blocksOf', () => {
       before = now;
     }
     const code = before.find(block => block.kind === 'code');
-    expect(code?.kind === 'code' && code.pieces.length).toBe(4);
+    expect(code?.kind === 'code' && code.pieces.length).toBe(9);
   });
 });

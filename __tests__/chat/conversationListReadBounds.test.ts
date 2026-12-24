@@ -8,7 +8,7 @@ const mockHandle = { stat: jest.fn(), read: jest.fn(), close: jest.fn() };
 const mockStates = new Map<string, Record<string, unknown>>();
 const mockLock = jest.fn();
 const mockOrigin = jest.fn();
-const mockSummaries = jest.fn();
+const mockChats = jest.fn();
 const mockRecovery = jest.fn();
 let mockWorkspace = '';
 const mockDataRoot = path.resolve('synthetic-conversation-list-workspace');
@@ -20,6 +20,8 @@ jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: mockLock }));
 jest.mock('@/utils/http/localRequest', () => ({ assertLocalRequest: mockOrigin }));
 jest.mock('@/utils/workspace', () => ({
   getWorkspaceDataDir: () => mockDataRoot,
+  getCurrentWorkspace: () => mockWorkspace,
+  bindToCurrentWorkspace: (task: unknown) => task,
   workspaceCacheKey: (namespace: string, file?: string) => `${mockWorkspace}\0${namespace}${file === undefined ? '' : `\0${file}`}`,
 }));
 const mockLog = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -43,9 +45,13 @@ jest.mock('@/utils/shared/conversationPins', () => ({}));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({}));
 jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({ reconcileInterruptedRecovery: mockRecovery }));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({
-  listConversationSummaries: mockSummaries,
   conversationSidebarTitle: (state: { title?: string }, fallback?: string) => state.title ?? fallback ?? 'New Conversation',
 }));
+jest.mock('@/backend/execution/flow/conversationList', () => ({
+  openChats: mockChats,
+  conversationNow: (summary: unknown) => summary,
+}));
+jest.mock('@/backend/execution/flow/deleteConversations', () => ({}));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
 jest.mock('@/backend/services/enduringAgents', () => ({}));
 jest.mock('@/shared/types/enduringAgent', () => ({}));
@@ -94,7 +100,7 @@ beforeEach(() => {
   mockReadRequests = [];
   mockLock.mockResolvedValue(null);
   mockOrigin.mockReturnValue(null);
-  mockSummaries.mockResolvedValue([]);
+  mockChats.mockResolvedValue({ ids: () => [], get: () => undefined });
   mockRecovery.mockResolvedValue(undefined);
   mockFilesystem.readdir.mockResolvedValue([`${id}.json`, 'ignored.txt']);
   mockFilesystem.lstat.mockImplementation(async () => mockInspected);

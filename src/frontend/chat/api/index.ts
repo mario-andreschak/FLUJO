@@ -12,6 +12,7 @@ import type {
   ChatPageWord,
   ChatSetup,
   ChatSnapshot,
+  DeleteAnswer,
   FileReference,
   MatterAnswer,
   MattersAnswer,
@@ -69,7 +70,7 @@ export interface ChatPageApi {
   changeSetup(chatId: string, setup: ChatSetup): Promise<ChangeAnswer>;
   renameChat(chatId: string, title: string): Promise<ChangeAnswer>;
   markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
-  deleteChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
+  deleteChats(chatIds: readonly string[]): Promise<DeleteAnswer>;
   restoreChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
   needsYou(): Promise<MattersAnswer>;
   answerMatter(matterId: string, answer: MatterAnswer): Promise<AnsweredMatter>;

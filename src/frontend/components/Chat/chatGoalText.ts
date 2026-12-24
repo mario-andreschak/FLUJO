@@ -22,7 +22,7 @@ export function chatGoalStateText(goal: ChatGoal, t: Translate, now = Date.now()
       default: return t('chat.goal.state.pausedPerson');
     }
   }
-  if (goal.retryAt !== undefined && goal.retryAt > now) return t('chat.goal.state.retrying');
+  if (goal.retryAt !== undefined && goal.retryAt > now) return t(goal.failedRounds > 0 ? 'chat.goal.state.retrying' : 'chat.goal.state.soon');
   return goal.rounds > 0 ? t('chat.goal.state.active', { round: goal.rounds }) : t('chat.goal.state.starting');
 }
 

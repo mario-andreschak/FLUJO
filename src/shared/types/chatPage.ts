@@ -168,6 +168,12 @@ export interface ChatListAnswer {
   version: number;
 }
 
+export interface DeleteAnswer extends ChangeAnswer {
+  deleted: string[];
+  /** Chats that could not be deleted. When that is every chat, the request is refused. */
+  kept: Array<{ id: string; reason: string }>;
+}
+
 export interface ChatHelper extends ConversationListItem {
   children: ChatHelper[];
 }
