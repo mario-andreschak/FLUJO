@@ -111,9 +111,8 @@ function unsavedApprovals(known: ReadonlySet<string>): OpenMatter[] {
 
 export async function listOpenMatters(): Promise<OpenMatter[]> {
   const matters: OpenMatter[] = [];
-  for (const { id, status } of await listConversationSummaries()) {
-    if (status !== 'running' && status !== 'awaiting_tool_approval') continue;
-    const state = await loadConversationStateReadOnly(id);
+  for (const { id, waitingFor } of await listConversationSummaries()) {
+    const state = waitingFor && await loadConversationStateReadOnly(id);
     if (state) matters.push(...mattersOf(id, state));
   }
   const known = new Set(matters.map((matter) => matter.id.slice(matter.id.indexOf('~') + 1)));

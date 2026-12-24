@@ -315,6 +315,23 @@ tester.run('no-sync-fs', rules['no-sync-fs'], {
   ],
 });
 
+tester.run('no-sync-child-process', rules['no-sync-child-process'], {
+  valid: [
+    "import { spawn } from 'node:child_process';\nspawn(command, args);",
+    "import childProcess from 'child_process';\nchildProcess.exec(command, callback);",
+    'runner.execSync(command);',
+  ],
+  invalid: [
+    { code: "import { execSync } from 'child_process';\nexecSync(command);", errors: [{ messageId: 'syncChildProcess', data: { name: 'execSync' } }] },
+    { code: "import { spawnSync as run } from 'node:child_process';\nrun(command);", errors: [{ messageId: 'syncChildProcess', data: { name: 'spawnSync' } }] },
+    { code: "import * as childProcess from 'child_process';\nchildProcess.execFileSync(file);", errors: [{ messageId: 'syncChildProcess', data: { name: 'execFileSync' } }] },
+    { code: "const { execSync: run } = require('node:child_process');\nrun(command);", errors: [{ messageId: 'syncChildProcess', data: { name: 'execSync' } }] },
+    { code: "const { spawnSync } = await import('node:child_process');\nspawnSync(command);", errors: [{ messageId: 'syncChildProcess', data: { name: 'spawnSync' } }] },
+    { code: "import * as childProcess from 'child_process';\nrunWith(childProcess.execSync);", errors: [{ messageId: 'syncChildProcess', data: { name: 'execSync' } }] },
+    { code: "require('child_process').spawnSync(command);", errors: [{ messageId: 'syncChildProcess', data: { name: 'spawnSync' } }] },
+  ],
+});
+
 tester.run('no-adhoc-startup-error-match', rules['no-adhoc-startup-error-match'], {
   valid: [
     'const hint = findStartupFailureHint(result.error);',
@@ -615,5 +632,124 @@ tester.run('action-icons-from-table', rules['action-icons-from-table'], {
     { code: "export { RefreshRounded } from '@mui/icons-material';", errors: [{ messageId: 'useTable', data: { icon: 'RefreshRounded', action: 'Refresh' } }] },
     { code: "import * as Icons from '@mui/icons-material';", errors: [{ messageId: 'noNamespace' }] },
     { code: "export * from '@mui/icons-material';", errors: [{ messageId: 'noNamespace' }] },
+  ],
+});
+
+
+const ui = (code, options = {}) => ({
+  code,
+  filename: '/repo/src/frontend/components/Row.tsx',
+  languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
+  ...options,
+});
+const uiBad = (code, ...messageIds) => ui(code, { errors: messageIds.map((messageId) => ({ messageId })) });
+const inShell = (code, shell) => ui(code, { filename: `/repo/src/frontend/components/ui/${shell}.tsx` });
+
+tester.run('no-cut-text-without-full-text', rules['no-cut-text-without-full-text'], {
+  valid: [
+    ui('const view = <CutText lines={2}>{name}</CutText>;'),
+    ui('const view = <Typography>{message}</Typography>;'),
+    ui('const view = <Typography noWrap={false}>{message}</Typography>;'),
+    ui("const style = { overflow: 'auto', textOverflow: 'clip' };"),
+    inShell("const style = { textOverflow: 'ellipsis' };", 'CutText'),
+  ],
+  invalid: [
+    uiBad('const view = <Typography noWrap>{name}</Typography>;', 'useCutText'),
+    uiBad("const view = <Box sx={{ textOverflow: 'ellipsis', overflow: 'hidden' }}>{name}</Box>;", 'useCutText'),
+    uiBad("const style = { textOverflow: { xs: 'ellipsis', md: 'clip' } };", 'useCutText'),
+    uiBad("const style = { textOverflow: open ? 'clip' : 'ellipsis' };", 'useCutText'),
+    uiBad('const style = { WebkitLineClamp: 2 };', 'useCutText'),
+  ],
+});
+
+tester.run('no-floating-over-content', rules['no-floating-over-content'], {
+  valid: [
+    ui("const style = { position: 'sticky' };"),
+    ui("const style = { position: { xs: 'static', md: 'sticky' } };"),
+    inShell("const style = { position: 'fixed' };", 'UndoToast'),
+  ],
+  invalid: [
+    uiBad("const style = { position: 'fixed', bottom: 16, right: 16 };", 'floating'),
+    uiBad("const style = { position: { xs: 'fixed', md: 'static' } };", 'floating'),
+    uiBad("const style = { position: open ? 'fixed' : 'static' };", 'floating'),
+    uiBad('const view = <AppBar position="fixed" />;', 'floating'),
+    uiBad('const view = <Fab>+</Fab>;', 'floating'),
+  ],
+});
+
+tester.run('no-blur-or-slow-motion', rules['no-blur-or-slow-motion'], {
+  valid: [
+    ui("const style = { transition: 'color 150ms ease', filter: 'none', backdropFilter: 'none' };"),
+    ui("const style = { transitionDuration: '200ms' };"),
+    ui('const view = <Collapse in timeout={150} />;'),
+    ui('const view = <Snackbar timeout={6000} />;'),
+  ],
+  invalid: [
+    uiBad("const style = { backdropFilter: 'blur(12px)' };", 'blur'),
+    uiBad('const style = { filter: `blur(${size}px)` };', 'blur'),
+    uiBad("const style = { transition: 'opacity 300ms ease' };", 'slow'),
+    uiBad("const style = { transition: moving ? 'none' : `opacity 0.3s ${easing}` };", 'slow'),
+    uiBad("const style = { animationDuration: '0.4s' };", 'slow'),
+    uiBad('const view = <Fade in timeout={300}><p /></Fade>;', 'slow'),
+    uiBad('const view = <Slide in timeout={{ enter: 150, exit: 400 }}><p /></Slide>;', 'slow'),
+    uiBad('const view = <Grow in timeout="300"><p /></Grow>;', 'slow'),
+  ],
+});
+
+tester.run('no-raw-colour-in-ui', rules['no-raw-colour-in-ui'], {
+  valid: [
+    ui('const style = { color: theme.palette.primary.main, boxShadow: theme.shadows[2], fontSize: theme.typography.body1.fontSize };'),
+    ui("const style = { bgcolor: 'grey.100', border: '1px solid var(--line)', borderColor: 'divider', background: 'none' };"),
+    ui("const view = <Box color='primary.main' />;"),
+    ui('const view = <SvgIcon fontSize="small" />;'),
+  ],
+  invalid: [
+    uiBad("const style = { color: '#5546d8' };", 'rawColour'),
+    uiBad("const style = { backgroundColor: 'rgba(0,0,0,.2)' };", 'rawColour'),
+    uiBad("const style = { bgcolor: dark ? '#111111' : 'background.paper' };", 'rawColour'),
+    uiBad("const style = { bgcolor: { xs: 'white', md: 'transparent' } };", 'rawColour'),
+    uiBad("const style = { border: '1px solid #cccccc' };", 'rawColour'),
+    uiBad("const style = { borderTop: '1px solid red' };", 'rawColour'),
+    uiBad('const style = { outline: `2px solid rgba(1, 2, 3, ${strength})` };', 'rawColour'),
+    uiBad('const style = { backgroundImage: `linear-gradient(145deg, ${from}, ${to})` };', 'rawColour'),
+    uiBad("const style = { borderColor: (theme) => alpha('#ffffff', 0.4) };", 'rawColour'),
+    uiBad("const view = <Box bgcolor={active ? '#5546d8' : 'inherit'} />;", 'rawColour'),
+    uiBad("const style = { boxShadow: active ? '0 1px 4px #000' : 'none', fontSize: '13px' };", 'rawShadow', 'rawFontSize'),
+    uiBad('const style = { boxShadow: `0 6px 16px ${colour}` };', 'rawShadow'),
+    uiBad('const style = { fontSize: { xs: 12, md: 14 } };', 'rawFontSize'),
+  ],
+});
+
+tester.run('dialog-through-shell', rules['dialog-through-shell'], {
+  valid: [
+    ui("import { Question } from '@/frontend/components/ui';"),
+    inShell("import { Dialog } from '@mui/material';", 'Question'),
+    inShell("import Drawer from '@mui/material/Drawer';", 'Sheet'),
+  ],
+  invalid: [
+    uiBad("import { Dialog } from '@mui/material';", 'useShell'),
+    uiBad("import Dialog from '@mui/material/Dialog';", 'useShell'),
+    uiBad("import { SwipeableDrawer } from '@mui/material';", 'useShell'),
+    uiBad('const view = <dialog open />;', 'useShell'),
+  ],
+});
+
+const names = [{ names: ['OpenRouter'] }];
+tester.run('ui-text-from-catalogs', rules['ui-text-from-catalogs'], {
+  valid: [
+    ui("const view = <p title={t('row.help')}>{t('row.name')} · {count}%</p>;"),
+    ui('const view = <code>Authorization</code>;'),
+    ui('const view = <Card title="OpenRouter">OpenRouter</Card>;', { options: names }),
+    ui('const view = <TextField placeholder="https://example.com/mcp" />;'),
+    ui('const view = <TextField placeholder="npm start" />;'),
+    ui('const view = <Button type="submit" variant="outlined">{kind === "all" ? t("a") : t("b")}</Button>;'),
+  ],
+  invalid: [
+    uiBad('const view = <p>Loading page</p>;', 'fromCatalog'),
+    uiBad("const view = <p>{busy ? 'Loading' : t('row.done')}</p>;", 'fromCatalog'),
+    uiBad('const view = <p>{`${count} characters`}</p>;', 'fromCatalog'),
+    uiBad('const view = <button aria-label="Close" />;', 'fromCatalog'),
+    uiBad("const view = <button title={open ? 'Close' : 'Open'} />;", 'fromCatalog'),
+    uiBad('const view = <TextField placeholder="Search your chats" />;', 'fromCatalog'),
   ],
 });

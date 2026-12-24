@@ -253,7 +253,7 @@ export async function loadHistoryEntry(kind: SharedItemKind, id: string, entryId
 
 export type RestoreAnswer =
   | { readonly ok: true; readonly item: unknown; readonly keyNeeded?: string }
-  | { readonly ok: false; readonly error: string; readonly conflict: EditConflict | null };
+  | { readonly ok: false; readonly error: string; readonly conflict: EditConflict | null; readonly hostAccessRequired?: boolean };
 
 /** Bring back an older version as a new save. */
 export async function restoreHistoryEntry(kind: SharedItemKind, id: string, entryId: string,
@@ -274,6 +274,7 @@ export async function restoreHistoryEntry(kind: SharedItemKind, id: string, entr
       ok: false,
       error: errorOf(body, 'Could not restore that version. Try again.'),
       conflict: editConflictFrom(response.status, body),
+      hostAccessRequired: body.code === 'HOST_ACCESS_REQUIRED',
     };
   } catch {
     return { ok: false, error: 'Could not reach FLUJO. Check that it is still running, then try again.', conflict: null };

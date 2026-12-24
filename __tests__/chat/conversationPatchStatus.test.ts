@@ -55,18 +55,12 @@ const mockRecoverConversationTranscript = jest.fn<Promise<RecoveredTranscriptMoc
   source: 'snapshot' as const,
 }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
-  deleteConversationLog: jest.fn(),
   recoverConversationTranscript: (...args: [SharedState]) => mockRecoverConversationTranscript(...args),
 }));
 jest.mock('@/backend/services/runResources', () => ({
-  deleteRunResources: jest.fn(),
   listRunResources: jest.fn(async () => []),
 }));
-jest.mock('@/backend/execution/flow/modelTurnArchive', () => ({
-  deleteModelTurnArchive: jest.fn(),
-}));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({
-  deleteConversationSummary: jest.fn(),
   persistConversationSummary: jest.fn(),
   persistConversationSummaryStrict: jest.fn(),
 }));
@@ -80,9 +74,13 @@ jest.mock('@/utils/storage/backend', () => ({
   saveItem: jest.fn(async (key: string, value: SharedState) => {
     stored[key] = value;
   }),
-  deleteCollectionItem: jest.fn(async (collection: string, id: string) => {
-    delete stored[`${collection}/${id}`];
-  }),
+  loadCollectionItem: jest.fn(async (collection: string, id: string) => stored[`${collection}/${id}`]),
+}));
+jest.mock('@/backend/execution/flow/conversationIndex', () => ({
+  openConversationIndex: async () => ({ get: () => undefined, helpersOf: () => [], ids: () => [] }),
+}));
+jest.mock('@/backend/execution/flow/conversationTrash', () => ({
+  moveConversationToTrash: jest.fn(async (id: string) => { delete stored[`conversations/${id}`]; }),
 }));
 
 import {
@@ -91,11 +89,10 @@ import {
   PATCH,
 } from '@/app/v1/chat/conversations/[conversationId]/route';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { registerPendingQuestion, clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { registerPendingElicitation, clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { waitForLiveToolDecision } from '@/backend/execution/flow/toolApprovalGate';
-import { answerPendingApproval, clearPendingApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
+import { clearPendingApprovals, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
@@ -241,10 +238,10 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     const conversationId = 'conv-pending-inputs';
     seedConversation(conversationId, 'running');
     const question = registerPendingQuestion(conversationId, 'live-question', [{ prompt: 'Pick', options: ['A'], custom: false }]);
-    const elicitation = registerPendingElicitation('live-form', undefined, {
+    const elicitation = registerPendingElicitation('live-form', {
       conversationId, message: 'Information', requestedSchema: { type: 'object', properties: {} },
     });
-    const sibling = registerPendingElicitation('sibling-form', undefined, {
+    const sibling = registerPendingElicitation('sibling-form', {
       conversationId: 'conv-pending-sibling', message: 'Other conversation', requestedSchema: { type: 'object', properties: {} },
     });
     const read = async () => (await GET(new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}`, {
@@ -272,7 +269,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     const conversationId = 'conv-orphan-inputs';
     seedConversation(conversationId, status);
     const question = registerPendingQuestion(conversationId, 'orphan-question', [{ prompt: 'Pick', options: ['A'], custom: false }]);
-    const form = registerPendingElicitation('orphan-form', undefined, {
+    const form = registerPendingElicitation('orphan-form', {
       conversationId, message: 'Pick', requestedSchema: { type: 'object', properties: {} },
     });
     try {
@@ -290,11 +287,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
   it.each(['running', 'completed'] as const)('brings back the card of a tool call an agent or team waits on in a %s chat, and drops it once answered (#1284, #1965)', async (status) => {
     const conversationId = 'conv-live-tool';
     seedConversation(conversationId, status);
-    const state = structuredClone(stored[`conversations/${conversationId}`]);
-    getConversationStates().set(conversationId, state);
-    FlowExecutor.conversationStates.set(conversationId, state);
     const decision = waitForLiveToolDecision(conversationId, { id: 'sdk-1', type: 'function', function: { name: 'send_email', arguments: '{"to":"a@b.c"}' } });
-    await waitUntil(() => listPendingToolCalls(conversationId).length === 1, { waitingFor: 'the live approval' });
     const read = async () => (await GET(new NextRequest(`http://localhost/v1/chat/conversations/${conversationId}`, {
       headers: { host: 'localhost', origin: 'http://localhost' },
     }), { params: Promise.resolve({ conversationId }) })).json();
@@ -302,13 +295,11 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       expect((await read()).pendingInputs.toolCalls).toEqual([
         { id: 'sdk-1', type: 'function', function: { name: 'send_email', arguments: '{"to":"a@b.c"}' } },
       ]);
-      await answerPendingApproval(conversationId, 'sdk-1', true);
+      resolvePendingApproval(conversationId, 'sdk-1', true);
       await expect(decision).resolves.toBe(true);
       expect((await read()).pendingInputs.toolCalls).toBeUndefined();
     } finally {
       clearPendingApprovals(conversationId);
-      getConversationStates().delete(conversationId);
-      FlowExecutor.conversationStates.delete(conversationId);
     }
   });
 

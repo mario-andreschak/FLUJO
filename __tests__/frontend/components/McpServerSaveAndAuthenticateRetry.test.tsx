@@ -13,7 +13,7 @@ let modalProps: {
 };
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
-jest.mock('@/frontend/contexts/ThemeContext', () => ({ useTheme: () => ({ visualStyle: 'modern' }) }));
+jest.mock('@/frontend/contexts/ThemeContext', () => ({ useTheme: () => ({}) }));
 jest.mock('@/frontend/hooks/useServerStatus', () => ({ useServerStatus: () => ({
   servers: [], connectingServers: new Set(), retryServer: jest.fn(), loadServers: jest.fn(),
   addServer: (...args: unknown[]) => addServerMock(...args),
@@ -21,8 +21,8 @@ jest.mock('@/frontend/hooks/useServerStatus', () => ({ useServerStatus: () => ({
 }) }));
 jest.mock('@/frontend/hooks/useUiPreference', () => ({ useWorkspaceUiPreference: (_key: string, initial: unknown) => React.useState(initial) }));
 jest.mock('@/frontend/hooks/useAutoFocusSearch', () => ({ useAutoFocusSearch: () => React.useRef(null) }));
-jest.mock('@/frontend/hooks/useListScrollNav', () => ({ useListScrollNav: () => ({ ref: React.useRef(null), clusterProps: {} }) }));
 jest.mock('@/frontend/utils/oauth', () => ({ reserveOAuthPopup: () => ({ close: jest.fn() }), openOAuthPopup: jest.fn() }));
+jest.mock('@/frontend/hooks/useScrollRestoration', () => ({ useScrollRestoration: () => ({ ref: React.useRef(null) }) }));
 jest.mock('@/frontend/components/shared/PageHeader', () => ({ __esModule: true, default: ({ actions }: { actions: React.ReactNode }) => <div>{actions}</div> }));
 jest.mock('@/frontend/components/mcp/MCPServerManager/ServerList', () => () => null);
 jest.mock('@/frontend/components/mcp/MCPServerManager/Modals/ServerModal', () => (props: typeof modalProps) => {
@@ -41,7 +41,7 @@ describe('Save & Authenticate from the add dialog (#1551)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     addServerMock.mockResolvedValue({ ok: true });
-    updateServerMock.mockResolvedValue(true);
+    updateServerMock.mockResolvedValue({ ok: true });
     global.fetch = jest.fn(async () => ({
       ok: false,
       json: async () => ({ needsClientCredentials: true, error: 'Enter a client ID' }),

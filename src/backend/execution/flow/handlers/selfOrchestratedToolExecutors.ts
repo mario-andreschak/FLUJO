@@ -1,6 +1,7 @@
 // In-loop executors for FLUJO tools when an agent SDK adapter runs its own tool loop.
 import { randomUUID } from 'node:crypto';
 import { ModelCallInput } from '../types/modelHandler';
+import type { LocalToolExecutors } from '@/backend/services/model/adapters/types';
 import { mcpService } from '@/backend/services/mcp';
 import { isRunResourceToolName, executeRunResourceTool, nativeRunResourceResult, WRITE_RESOURCE_TOOL_NAME, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import { isQuestionToolName, executeQuestionTool, QUESTION_TOOL_NAME } from './runQuestionTool';
@@ -49,7 +50,7 @@ export type SelfOrchestratedToolContext = {
  * tools this call actually offers get an executor.
  */
 export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedToolContext): {
-  localToolExecutors: NonNullable<import('@/backend/services/model/adapters/types').CompletionInput['localToolExecutors']> | undefined;
+  localToolExecutors: LocalToolExecutors | undefined;
   shouldEndAgenticTurn: (() => boolean) | undefined;
 } {
   const {
@@ -126,7 +127,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   const handBackCallNames = conversationId
     ? (tools ?? []).filter((t) => t.type === 'function' && isHandBackToolName(t.function.name)).map((t) => t.function.name)
     : [];
-  const localToolExecutors: NonNullable<import('@/backend/services/model/adapters/types').CompletionInput['localToolExecutors']> | undefined =
+  const localToolExecutors: LocalToolExecutors | undefined =
     (hasRunResourceTool || hasMCPResourceTool || hasQuestionTool || hasTodoTool || hasReportProblemTool || hasMcpSkillTool || hasPersonaTool || hasMeetingTool || hasSubflowTool || hasBehaviorTool || hasDetachedSubflowTool || communicationToolNames.length > 0 || toolLoadingCallNames.length > 0 || toolSetCallNames.length > 0 || handBackCallNames.length > 0)
       ? {
           [WRITE_RESOURCE_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
@@ -168,16 +169,16 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           // question (issue #258): lets a self-orchestrating model ask the user
           // a structured multiple-choice question in-loop and block on the
           // answer, same as the request/response path's processToolCalls branch.
-          [QUESTION_TOOL_NAME]: async (args: Record<string, unknown>, localContext): Promise<unknown> => {
+          [QUESTION_TOOL_NAME]: async (args: Record<string, unknown>, call): Promise<unknown> => {
             const outcome = await executeQuestionTool(args, {
               conversationId,
               runId,
               node: runResourceNode,
               emit,
               unattended: input.unattended,
-              toolCallId: localContext?.toolCallId,
+              toolCallId: call.toolCallId,
               signal: input.signal ?? input.executionAuthority?.signal,
-              programSignal: localContext?.signal,
+              programSignal: call.signal,
             });
             if (!outcome.success) throw new Error(outcome.error ?? 'question failed');
             return outcome.data;
@@ -200,10 +201,10 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
             return outcome.data;
           },
           // load_mcp_skill: load a skill a bound MCP server offers (Skills over MCP).
-          [LOAD_MCP_SKILL_TOOL_NAME]: async (args: Record<string, unknown>, localContext): Promise<unknown> => {
+          [LOAD_MCP_SKILL_TOOL_NAME]: async (args: Record<string, unknown>, call): Promise<unknown> => {
             const outcome = await executeMcpSkillTool(args, {
               conversationId, mcpNodes: mcpNodes ?? [], unattended: input.unattended, emit, node: runResourceNode, runId,
-              signal: input.signal ?? input.executionAuthority?.signal, programSignal: localContext?.signal, toolCallId: localContext?.toolCallId,
+              signal: input.signal ?? input.executionAuthority?.signal, programSignal: call.signal, toolCallId: call.toolCallId,
             });
             if (!outcome.success) throw new Error(outcome.error ?? 'load_mcp_skill failed');
             return outcome.data;
@@ -217,8 +218,8 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   // dispatched via processHandoffToolCalls — that only matches `handoff_to_*`.
   if (localToolExecutors && hasSubflowTool) {
     for (const toolName of subflowToolCallNames) {
-      localToolExecutors[toolName] = async (args: Record<string, unknown>, localContext): Promise<unknown> => {
-        const outcome = await executeSubflowToolCall(toolName, args, { conversationId, emit, toolCallId: localContext?.toolCallId });
+      localToolExecutors[toolName] = async (args: Record<string, unknown>, call): Promise<unknown> => {
+        const outcome = await executeSubflowToolCall(toolName, args, { conversationId, emit, toolCallId: call.toolCallId });
         if (!outcome.success) throw Object.assign(new Error(outcome.error ?? 'call_subflow failed'), { details: outcome.errorDetails });
         return outcome.data;
       };
@@ -289,7 +290,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   if (localToolExecutors && toolLoadingCallNames.length > 0) {
     const identities = liveSessionToolIdentities(toolNameMap, Boolean(input.executionExtensionContext));
     for (const toolName of toolLoadingCallNames) {
-      localToolExecutors[toolName] = async (args: Record<string, unknown>, localContext): Promise<unknown> => {
+      localToolExecutors[toolName] = async (args: Record<string, unknown>, call): Promise<unknown> => {
         const progressCallId = `${toolName}_${randomUUID()}`;
         const outcome = await executeToolLoadingTool(toolName, args, {
           catalog: input.toolCatalog,
@@ -299,7 +300,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           markToolsLoaded: input.markToolsLoaded,
           registerLearnedTools: input.registerLearnedTools,
           approve: requestToolApproval,
-          toolCallId: localContext?.toolCallId,
+          toolCallId: call.toolCallId,
           service: mcpService,
           conversationId,
           runId,
@@ -326,9 +327,9 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
 
   if (localToolExecutors && conversationId) {
     for (const toolName of toolSetCallNames) {
-      localToolExecutors[toolName] = async (args: Record<string, unknown>, localContext): Promise<unknown> => {
+      localToolExecutors[toolName] = async (args: Record<string, unknown>, call): Promise<unknown> => {
         const outcome = await executeToolSetTool(toolName, args, {
-          conversationId, nodeId, emit, signal: input.signal ?? input.executionAuthority?.signal, toolCallId: localContext?.toolCallId, approve: requestToolApproval,
+          conversationId, nodeId, emit, signal: input.signal ?? input.executionAuthority?.signal, toolCallId: call.toolCallId, approve: requestToolApproval,
           stepTools: { toolNameMap: toolNameMap ?? {}, catalog: input.toolCatalog, offeredToolNames: (tools ?? []).filter((t) => t.type === 'function').map((t) => t.function.name) },
         });
         if (!outcome.success) throw new Error(outcome.error ?? `${toolName} failed`);

@@ -10,8 +10,8 @@ import { TestConnectionEvent } from '@/shared/types/streaming';
 import { getTestConnectionTimeoutMs, isRunnerStdioConfig } from '@/utils/mcp/testConnectionTimeout';
 import { findStartupFailureHint, type StartupFailureKind } from '@/utils/mcp/startupFailureHint';
 import { translate, type TranslationKey, type Translator } from '@/frontend/i18n';
-import type { AddServerResult } from '@/frontend/hooks/useServerStatus';
-import { addServerMessage } from '@/frontend/components/mcp/MCPServerManager/addServerMessage';
+import type { SaveServerResult } from '@/frontend/hooks/useServerStatus';
+import { addServerMessage, updateServerMessage } from '@/frontend/components/mcp/MCPServerManager/saveServerMessage';
 
 const englishTranslator: Translator = (key, values) => translate('en', key, values);
 
@@ -87,8 +87,8 @@ export const handleSubmit = async (
   buildCommand: string,
   installCommand: string,
   setMessage: (message: MessageState | null) => void,
-  onAdd: (config: MCPServerConfig) => Promise<AddServerResult>,
-  onUpdate?: (config: MCPServerConfig) => void,
+  onAdd: (config: MCPServerConfig) => Promise<SaveServerResult>,
+  onUpdate?: (config: MCPServerConfig) => Promise<SaveServerResult>,
   initialConfig?: MCPServerConfig | null,
   onClose?: () => void,
   t: Translator = englishTranslator
@@ -123,7 +123,11 @@ export const handleSubmit = async (
   const finalConfig = buildFinalConfig(localConfig, websocketUrl, serverUrl, buildCommand, installCommand);
 
   if (initialConfig && onUpdate) {
-    onUpdate(finalConfig);
+    const updated = await onUpdate(finalConfig);
+    if (!updated.ok && updated.hostAccessRequired) {
+      setMessage({ type: 'error', text: updateServerMessage(updated, finalConfig.name, t) });
+      return;
+    }
   } else {
     const added = await onAdd(finalConfig);
     if (!added.ok) {
@@ -449,7 +453,8 @@ export const handleInstall = async (
   setIsConsoleVisible: (isVisible: boolean) => void,
   setConsoleOutput: (output: string | ((prev: string) => string)) => void,
   setInstallCompleted: (completed: boolean) => void,
-  t: Translator = englishTranslator
+  t: Translator = englishTranslator,
+  signal?: AbortSignal,
 ): Promise<boolean> => {
   if (!localConfig.name) {
     setBuildMessage({
@@ -477,13 +482,11 @@ export const handleInstall = async (
   const result = await installDependencies(serverPath, installCommand, (chunk) => {
     streamedAny = true;
     setConsoleOutput((prev: string) => prev + chunk);
-  }, t);
+  }, t, signal);
 
-  // If nothing streamed (e.g. the non-streaming fallback ran), append the final blob so
-  // the console is never left with only the "Executing:" header.
-  if (!streamedAny) {
-    setConsoleOutput((prev: string) => prev +
-      (result.output || t('mcp.local.console.noCommandOutput')));
+  // A command that printed nothing, or that was cancelled, still says how it ended.
+  if (!streamedAny || result.cancelled) {
+    setConsoleOutput((prev: string) => prev + result.output);
   }
   
   // Set a brief message with instructions to check the console
@@ -494,7 +497,7 @@ export const handleInstall = async (
       text: t('mcp.local.messages.installSuccess')
     });
   } else {
-    setBuildMessage({
+    setBuildMessage(result.cancelled ? result.message : {
       type: 'error',
       text: t('mcp.local.messages.installFailed')
     });
@@ -513,7 +516,8 @@ export const handleBuild = async (
   setIsConsoleVisible: (isVisible: boolean) => void,
   setConsoleOutput: (output: string | ((prev: string) => string)) => void,
   setBuildCompleted: (completed: boolean) => void,
-  t: Translator = englishTranslator
+  t: Translator = englishTranslator,
+  signal?: AbortSignal,
 ): Promise<boolean> => {
   if (!localConfig.name) {
     setBuildMessage({
@@ -542,13 +546,11 @@ export const handleBuild = async (
   const result = await buildServer(serverPath, buildCommand, (chunk) => {
     streamedAny = true;
     setConsoleOutput((prev: string) => prev + chunk);
-  }, t);
+  }, t, signal);
 
-  // If nothing streamed (e.g. the non-streaming fallback ran), append the final blob so
-  // the console is never left with only the "Executing:" header.
-  if (!streamedAny) {
-    setConsoleOutput((prev: string) => prev +
-      (result.output || t('mcp.local.console.noCommandOutput')));
+  // A command that printed nothing, or that was cancelled, still says how it ended.
+  if (!streamedAny || result.cancelled) {
+    setConsoleOutput((prev: string) => prev + result.output);
   }
   
   // Set a brief message with instructions to check the console
@@ -559,7 +561,7 @@ export const handleBuild = async (
       text: t('mcp.local.messages.buildSuccess')
     });
   } else {
-    setBuildMessage({
+    setBuildMessage(result.cancelled ? result.message : {
       type: 'error',
       text: t('mcp.local.messages.buildFailed')
     });

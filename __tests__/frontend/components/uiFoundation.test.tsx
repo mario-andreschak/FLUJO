@@ -1,0 +1,350 @@
+/** @jest-environment jsdom */
+
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { IconButton, MenuItem, Switch } from '@mui/material';
+import { ThemeProvider } from '@mui/material/styles';
+import { createAppTheme } from '@/frontend/utils/muiTheme';
+import PageHeader from '@/frontend/components/shared/PageHeader';
+import {
+  CutText,
+  EmptyState,
+  Field,
+  ItemRow,
+  ListAndDetails,
+  MainButton,
+  PageHead,
+  Question,
+  QuietButton,
+  SettingRow,
+  Sheet,
+  StatusLabel,
+  UndoToast,
+} from '@/frontend/components/ui';
+
+const resizeCallbacks = new Set<() => void>();
+
+beforeAll(() => {
+  global.ResizeObserver = class {
+    private readonly notify: () => void;
+    constructor(callback: ResizeObserverCallback) {
+      this.notify = () => callback([], this as unknown as ResizeObserver);
+    }
+    observe() { resizeCallbacks.add(this.notify); }
+    unobserve() {}
+    disconnect() { resizeCallbacks.delete(this.notify); }
+  } as unknown as typeof ResizeObserver;
+});
+
+function setTextWidth(element: HTMLElement, needed: number, available: number) {
+  Object.defineProperty(element, 'scrollWidth', { configurable: true, value: needed });
+  Object.defineProperty(element, 'clientWidth', { configurable: true, value: available });
+  act(() => resizeCallbacks.forEach((notify) => notify()));
+}
+
+function renderUi(children: React.ReactNode) {
+  return render(<ThemeProvider theme={createAppTheme('light')}>{children}</ThemeProvider>);
+}
+
+describe('PageHead', () => {
+  it('renders one page heading, with the way back and the state beside it, and an action', () => {
+    renderUi(
+      <PageHead
+        title="Apps"
+        leading={<button>Back to apps</button>}
+        badge={<span>Draft</span>}
+        action={<MainButton>Connect an app</MainButton>}
+      />,
+    );
+    const heading = screen.getByRole('heading', { level: 1, name: 'Apps' });
+    expect(heading).not.toContainElement(screen.getByRole('button', { name: 'Back to apps' }));
+    expect(heading).not.toContainElement(screen.getByText('Draft'));
+    expect(screen.getByRole('button', { name: 'Connect an app' })).toBeInTheDocument();
+  });
+});
+
+describe('PageHeader', () => {
+  it('has one heading in both forms, and the low form puts the description on its line', () => {
+    const { rerender } = renderUi(<PageHeader title="Models" description="Your AI" />);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByText('Your AI')).toBeInTheDocument();
+    rerender(<ThemeProvider theme={createAppTheme('light')}><PageHeader title="Models" description="Your AI" compact /></ThemeProvider>);
+    expect(screen.getByRole('heading', { level: 1, name: 'Models' })).toBeInTheDocument();
+    expect(screen.getByText('Your AI').parentElement).toContainElement(screen.getByRole('heading', { level: 1 }));
+  });
+});
+
+describe('ListAndDetails', () => {
+  function Example() {
+    const [open, setOpen] = React.useState(false);
+    return (
+      <ListAndDetails
+        list={<><button>First</button><button onClick={() => setOpen(true)}>Second</button></>}
+        details={<div>Details</div>}
+        detailsOpen={open}
+        onBack={() => setOpen(false)}
+      />
+    );
+  }
+
+  it('moves the focus into the details in the narrow form and back to the row on Back', () => {
+    renderUi(<Example />);
+    const row = screen.getByRole('button', { name: 'Second' });
+    row.focus();
+    fireEvent.click(row);
+    expect(screen.getByText('Details').parentElement).toHaveFocus();
+    expect(row).not.toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(row).toHaveFocus();
+  });
+});
+
+describe('ItemRow', () => {
+  it('is keyboard reachable and marks the selected item', () => {
+    const onSelect = jest.fn();
+    renderUi(<ItemRow selected onSelect={onSelect} primary="Calendar" secondary="Ready" />);
+    const row = screen.getByRole('button', { name: /Calendar/ });
+    expect(row).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(row);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a menu button of its own beside the clickable part', () => {
+    const onSelect = jest.fn();
+    const onMenu = jest.fn();
+    renderUi(
+      <ItemRow
+        onSelect={onSelect}
+        primary="Calendar"
+        trailing={<IconButton aria-label="More for Calendar" onClick={onMenu}>...</IconButton>}
+      />,
+    );
+    const menu = screen.getByRole('button', { name: 'More for Calendar' });
+    expect(screen.getByRole('button', { name: 'Calendar' })).not.toContainElement(menu);
+    fireEvent.click(menu);
+    expect(onMenu).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('is a link when it leads to a page', () => {
+    renderUi(<ItemRow href="/mcp?server=calendar" primary="Calendar" />);
+    expect(screen.getByRole('link', { name: 'Calendar' })).toHaveAttribute('href', '/mcp?server=calendar');
+  });
+});
+
+describe('StatusLabel', () => {
+  it.each([
+    ['needs-you', 'Needs you'],
+    ['working', 'Working'],
+    ['paused', 'Paused'],
+    ['done', 'Done'],
+    ['failed', 'Failed'],
+  ] as const)('shows a sign and word for %s', (state, label) => {
+    const { unmount } = renderUi(<StatusLabel state={state} label={label} />);
+    const status = screen.getByText(label).parentElement!;
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(status.querySelector('[aria-hidden="true"]')?.textContent).not.toBe('');
+    unmount();
+  });
+});
+
+describe('Field', () => {
+  it('associates its label, help, and error with the input', () => {
+    renderUi(<Field label="Name" help="People will see this" error="Try another name" />);
+    const input = screen.getByRole('textbox', { name: 'Name' });
+    expect(input).toHaveAccessibleDescription(/Try another name.*People will see this/);
+    expect(input).toBeInvalid();
+    expect(screen.getByRole('alert')).toHaveTextContent('Try another name');
+  });
+
+  it('keeps what the caller sets on the input', () => {
+    renderUi(<Field label="Name" help="Short" slotProps={{ htmlInput: { maxLength: 80, 'data-kind': 'name' } }} />);
+    const input = screen.getByRole('textbox', { name: 'Name' });
+    expect(input).toHaveAttribute('maxlength', '80');
+    expect(input).toHaveAttribute('data-kind', 'name');
+    expect(input).toHaveAccessibleDescription('Short');
+  });
+
+  it('names a choice list by its label', () => {
+    renderUi(<Field select label="Colour" defaultValue="red"><MenuItem value="red">Red</MenuItem></Field>);
+    expect(screen.getByRole('combobox', { name: /Colour/ })).toHaveTextContent('Red');
+  });
+});
+
+describe('SettingRow', () => {
+  it('names and describes the switch in its row, and a click on the words flips it', () => {
+    const onChange = jest.fn();
+    renderUi(
+      <SettingRow label="Allow notifications" description="Tell me when work needs me">
+        {({ id, descriptionId }) => (
+          <Switch onChange={onChange} slotProps={{ input: { id, 'aria-describedby': descriptionId } }} />
+        )}
+      </SettingRow>,
+    );
+    const control = screen.getByRole('switch', { name: 'Allow notifications' });
+    expect(control).toHaveAccessibleDescription('Tell me when work needs me');
+    fireEvent.click(screen.getByText('Allow notifications'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('QuietButton and MainButton', () => {
+  it('render ordinary named buttons', () => {
+    renderUi(
+      <>
+        <QuietButton>Cancel</QuietButton>
+        <MainButton>Save changes</MainButton>
+      </>,
+    );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+  });
+});
+
+describe('CutText', () => {
+  const NAME = 'A very long project name that must remain available';
+
+  it('shows the full name on hover and focus when it is cut, and Escape closes it', async () => {
+    renderUi(<CutText>{NAME}</CutText>);
+    const text = screen.getByText(NAME);
+    setTextWidth(text, 400, 120);
+    expect(text).toHaveAttribute('tabindex', '0');
+    expect(text).not.toHaveAttribute('title');
+    expect(text).not.toHaveAttribute('aria-label');
+
+    fireEvent.mouseOver(text);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(NAME);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+  });
+
+  it('is ordinary text when the name fits', () => {
+    jest.useFakeTimers();
+    renderUi(<CutText>{NAME}</CutText>);
+    const text = screen.getByText(NAME);
+    setTextWidth(text, 120, 120);
+    expect(text).not.toHaveAttribute('tabindex');
+    fireEvent.mouseOver(text);
+    act(() => { jest.advanceTimersByTime(5_000); });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    jest.useRealTimers();
+  });
+
+  it('adds no second stop inside a row: focus on the row shows the name', async () => {
+    const onSelect = jest.fn();
+    renderUi(<ItemRow onSelect={onSelect} primary={<CutText>{NAME}</CutText>} />);
+    const text = screen.getByText(NAME);
+    setTextWidth(text, 400, 120);
+    expect(text).not.toHaveAttribute('tabindex');
+    const row = screen.getByRole('button', { name: NAME });
+    jest.spyOn(row, 'matches').mockReturnValue(true);
+    act(() => row.focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(NAME);
+    act(() => row.blur());
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    fireEvent.click(text);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('EmptyState', () => {
+  it('requires a title and an action in its rendered contract', () => {
+    renderUi(<EmptyState title="No apps yet" action={<MainButton>Connect an app</MainButton>} />);
+    expect(screen.getByRole('heading', { name: 'No apps yet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect an app' })).toBeInTheDocument();
+  });
+});
+
+describe('UndoToast', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  function renderToasts() {
+    const onUndo = jest.fn();
+    const onDismiss = jest.fn();
+    const { container } = renderUi(
+      <UndoToast
+        items={[
+          { id: 'first', message: 'Deleted calendar', onUndo },
+          { id: 'second', message: 'Deleted notes', onUndo },
+        ]}
+        onDismiss={onDismiss}
+      />,
+    );
+    return { onUndo, onDismiss, container, first: screen.getByText('Deleted calendar').parentElement! };
+  }
+  const pass = (ms: number) => act(() => { jest.advanceTimersByTime(ms); });
+
+  it('stacks messages in one announced place, offers Undo and Close, and goes after ten seconds', () => {
+    const { onUndo, onDismiss, container } = renderToasts();
+    expect(container.querySelectorAll('[aria-live], [role="status"]')).toHaveLength(1);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Undo' })[1]);
+    expect(onUndo).toHaveBeenCalledWith('second');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
+    expect(onDismiss).toHaveBeenCalledWith('second');
+
+    pass(9_999);
+    expect(onDismiss).not.toHaveBeenCalledWith('first');
+    pass(1);
+    expect(onDismiss).toHaveBeenCalledWith('first');
+  });
+
+  it('stays while the focus is inside, also when the pointer leaves', () => {
+    const { onDismiss, first } = renderToasts();
+    pass(6_000);
+    fireEvent.mouseEnter(first);
+    act(() => screen.getAllByRole('button', { name: 'Undo' })[0].focus());
+    fireEvent.mouseLeave(first);
+    pass(20_000);
+    expect(onDismiss).not.toHaveBeenCalledWith('first');
+
+    act(() => (document.activeElement as HTMLElement).blur());
+    pass(3_999);
+    expect(onDismiss).not.toHaveBeenCalledWith('first');
+    pass(1);
+    expect(onDismiss).toHaveBeenCalledWith('first');
+  });
+
+  it('stays while the pointer is on it, also when the focus leaves', () => {
+    const { onDismiss, first } = renderToasts();
+    act(() => screen.getAllByRole('button', { name: 'Undo' })[0].focus());
+    fireEvent.mouseEnter(first);
+    act(() => (document.activeElement as HTMLElement).blur());
+    pass(20_000);
+    expect(onDismiss).not.toHaveBeenCalledWith('first');
+    fireEvent.mouseLeave(first);
+    pass(10_000);
+    expect(onDismiss).toHaveBeenCalledWith('first');
+  });
+});
+
+describe('Sheet', () => {
+  it('is a named dialog with a catalog Close action', () => {
+    const onClose = jest.fn();
+    renderUi(<Sheet open title="App details" onClose={onClose}>Details</Sheet>);
+    expect(screen.getByRole('dialog', { name: 'App details' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Question', () => {
+  it('opens as a small dialog with focus on the safe choice', () => {
+    renderUi(
+      <Question
+        open
+        title="Remove this machine?"
+        description="It cannot be brought back."
+        actionLabel="Remove"
+        safeLabel="Keep it"
+        onAction={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole('dialog', { name: 'Remove this machine?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Keep it' })).toHaveFocus();
+  });
+});

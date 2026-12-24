@@ -1,6 +1,6 @@
 import {
   registerPendingQuestion, resolvePendingQuestion, declinePendingQuestion, clearPendingQuestions,
-  listPendingQuestions, parkPendingQuestions, InvalidQuestionAnswerError,
+  listPendingQuestions, InvalidQuestionAnswerError,
 } from '@/backend/services/questionRegistry';
 import {
   registerPendingElicitation, resolveElicitation, resolveConversationElicitation,
@@ -55,11 +55,14 @@ it('keeps same-named workspace and conversation mailboxes isolated during Stop',
   await Promise.all([second, sibling]);
 });
 
-it('parks only the selected conversation without answering its saved questions', async () => {
-  const oldest = registerPendingQuestion('input-one', 'oldest', questions);
+it('ends only the wait of a run that ends, and takes no answer for it', async () => {
+  const run = new AbortController();
+  const own = registerPendingQuestion('input-one', 'own', questions, { signal: run.signal });
   const sibling = registerPendingQuestion('input-two', 'sibling', questions);
-  expect(parkPendingQuestions('input-one')).toBe(1);
-  await expect(oldest).resolves.toEqual({ action: 'park' });
+  run.abort(new Error('The run ended.'));
+  await expect(own).rejects.toThrow('The run ended.');
+  expect(resolvePendingQuestion('input-one', 'own', [['Red']])).toBe(false);
+  expect(emit).not.toHaveBeenCalled();
   expect(listPendingQuestions('input-two')).toHaveLength(1);
   declinePendingQuestion('input-two', 'sibling');
   await sibling;
@@ -67,14 +70,14 @@ it('parks only the selected conversation without answering its saved questions',
 
 it('refuses duplicate questions and bounds prompt storage without replacing the owner', async () => {
   const pending = registerPendingQuestion('input-one', 'unique', questions);
-  expect(() => registerPendingQuestion('input-one', 'unique', questions)).toThrow(/duplicate/);
+  expect(() => registerPendingQuestion('input-one', 'unique', questions)).toThrow(/duplicate/i);
   expect(() => registerPendingQuestion('input-one', 'huge', [{ prompt: 'x'.repeat(40_000), options: ['x'] }])).toThrow(/limits/);
   declinePendingQuestion('input-one', 'unique'); await pending;
 });
 
 it('validates the captured schema and cannot resolve another conversation or unbound authorization', async () => {
   const metadata = form('input-one');
-  const pending = registerPendingElicitation('form-1', undefined, metadata);
+  const pending = registerPendingElicitation('form-1', metadata);
   metadata.requestedSchema.required = [];
   const [snapshot] = listPendingElicitations('input-one');
   if (snapshot.mode !== 'form') throw new Error('Expected a form elicitation');
@@ -90,8 +93,8 @@ it('validates the captured schema and cannot resolve another conversation or unb
 });
 
 it('Stop releases only its bound form and retains sibling and unbound authorization mailboxes', async () => {
-  const own = registerPendingElicitation('same', undefined, form('input-one'));
-  const sibling = registerPendingElicitation('same', undefined, form('input-two'));
+  const own = registerPendingElicitation('same', form('input-one'));
+  const sibling = registerPendingElicitation('same', form('input-two'));
   const authorization = registerPendingElicitation('same');
   clearPendingElicitations('input-one');
   await expect(own).resolves.toEqual({ action: 'cancel' });
@@ -104,8 +107,8 @@ it('Stop releases only its bound form and retains sibling and unbound authorizat
 
 it('keeps questions and forms answerable after six hours', async () => {
   jest.useFakeTimers();
-  const question = registerPendingQuestion('input-one', 'question-1', questions, 10);
-  const formAnswer = registerPendingElicitation('form-1', 10, form('input-one'));
+  const question = registerPendingQuestion('input-one', 'question-1', questions);
+  const formAnswer = registerPendingElicitation('form-1', form('input-one'));
 
   jest.advanceTimersByTime(6 * 60 * 60 * 1000);
 

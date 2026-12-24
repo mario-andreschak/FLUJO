@@ -30,8 +30,8 @@ import {
 } from '@/frontend/utils/quickActions';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { ServerUpdateInfo, checkServerUpdates } from './utils/serverUpdates';
-import { useServerStatus, type AddServerResult, type ServerState } from '@/frontend/hooks/useServerStatus';
-import { addServerMessage } from './addServerMessage';
+import { useServerStatus, type SaveServerResult, type ServerState } from '@/frontend/hooks/useServerStatus';
+import { addServerMessage, updateServerMessage } from './saveServerMessage';
 import { MCP_FORMATS, getMcpFormat, McpFormatId } from '@/utils/mcp/mcpFormats';
 import { createLogger } from '@/utils/logger';
 import {
@@ -84,11 +84,9 @@ import {
 import { ServerSortOption, deriveServerSortGroup, sortServersFavoritesFirst } from '@/utils/shared/serverGrouping';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
-import ScrollNavCluster from '@/frontend/components/shared/ScrollNavCluster';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
-import { useListScrollNav } from '@/frontend/hooks/useListScrollNav';
+import { useScrollRestoration } from '@/frontend/hooks/useScrollRestoration';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useTheme as useAppTheme } from '@/frontend/contexts/ThemeContext';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
@@ -382,8 +380,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   const [bulkActionDialog, setBulkActionDialog] = useState<{open: boolean; action: 'enable' | 'disable' | null}>({open: false, action: null});
   
   const theme = useTheme();
-  const { visualStyle } = useAppTheme();
-  const modern = visualStyle === 'modern';
 
   const openServerSetup = (tab: ServerSetupTab = 'spotlight') => {
     setConnectionWizardOpen(false);
@@ -408,11 +404,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
 
   const handleConnectApp = () => {
     setEditingServer(null);
-    if (modern) {
-      setConnectionWizardOpen(true);
-      return;
-    }
-    openServerSetup();
+    setConnectionWizardOpen(true);
   };
 
   const handleServerToggle = async (serverName: string, enabled: boolean) => {
@@ -471,12 +463,12 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     onServerModalToggle?.(false);
   };
 
-  const saveNewServer = async (config: MCPServerConfig): Promise<AddServerResult> => {
+  const saveNewServer = async (config: MCPServerConfig): Promise<SaveServerResult> => {
     const savedName = savedFromDialog.current;
     if (savedName) {
-      if (!(await updateServer(config, savedName))) return { ok: false, nameTaken: false };
-      savedFromDialog.current = config.name;
-      return { ok: true };
+      const updated = await updateServer(config, savedName);
+      if (updated.ok) savedFromDialog.current = config.name;
+      return updated;
     }
     const added = await addServer(config);
     if (added.ok) savedFromDialog.current = config.name;
@@ -484,14 +476,14 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   };
 
   // The dialog stays open with what the user typed until the server is saved.
-  const handleAddServer = async (config: MCPServerConfig): Promise<AddServerResult> => {
+  const handleAddServer = async (config: MCPServerConfig): Promise<SaveServerResult> => {
     log.debug(`Adding server: ${config.name}`);
     const result = await saveNewServer(config);
     if (result.ok) closeServerModal();
     return result;
   };
 
-  const handleUpdateServer = async (config: MCPServerConfig) => {
+  const handleUpdateServer = async (config: MCPServerConfig): Promise<SaveServerResult> => {
     // Pass the original name so a rename targets the existing server (PUT /{oldName})
     // instead of creating a duplicate under the new name. editingServer holds the server
     // as it was opened, so its name is the current (pre-edit) storage key.
@@ -500,8 +492,10 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       `Updating server: ${originalName ?? config.name}` +
         (originalName && originalName !== config.name ? ` -> ${config.name}` : '')
     );
-    await updateServer(config, originalName);
-    closeServerModal();
+    const result = await updateServer(config, originalName);
+    // Any other failure is shown on the app's card.
+    if (result.ok || !result.hostAccessRequired) closeServerModal();
+    return result;
   };
 
   // "Save & Authenticate" from the Add/Edit modal (remote OAuth servers). Persist the
@@ -623,8 +617,9 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     for (const config of parsedServers) {
       try {
         if (existingNames.has(config.name)) {
-          if (await updateServer(config)) updated++;
-          else failures.push(t('mcp.server.importEntryFailed', { name: config.name }));
+          const result = await updateServer(config);
+          if (result.ok) updated++;
+          else failures.push(updateServerMessage(result, config.name, t));
         } else {
           const result = await addServer(config);
           if (result.ok) {
@@ -720,9 +715,9 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   }, [servers, searchTerm, sortOption, filterOption]);
 
   // Persist scroll position + back-to-top (#185); re-restore once the list loads.
-  const { ref: scrollRef, clusterProps: scrollNavProps } = useListScrollNav<HTMLDivElement>(
+  const { ref: scrollRef } = useScrollRestoration<HTMLDivElement>(
     'flujo-ui:scroll:mcp',
-    { deps: [isLoading, filteredAndSortedServers.length], groupsEnabled: groupMode !== 'none' },
+    { deps: [isLoading, filteredAndSortedServers.length] },
   );
 
   // Distinct folders currently in use, for the "Move to folder" picker (#71).
@@ -907,7 +902,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
   return (
     <Box sx={{ color: 'text.primary' }} {...bundleInstaller.dropZoneProps}>
       <PageHeader
-        eyebrowKey="mcp.server.eyebrow"
         titleKey="mcp.server.title"
         descriptionKey="mcp.server.description"
         icon={HubRoundedIcon}
@@ -984,7 +978,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
               boxShadow: 1,
             }}
           >
-            {modern ? t('mcp.server.connectApp') : t('mcp.server.add')}
+            {t('mcp.server.connectApp')}
           </Button>
           </>
         )}
@@ -1157,7 +1151,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
           serverGroups.map((group) => (
             <CollapsibleCardSection
               key={group.key}
-              groupKey={group.key}
               label={group.label}
               count={group.items.length}
               expanded={!collapsedKeys.has(group.key)}
@@ -1363,7 +1356,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
         onConfirm={(plan) => { if (pendingDelete) void runServerDelete(pendingDelete.usage.serverName, plan); }}
       />
 
-      {modern ? (
         <McpConnectionWizard
           open={showConnectionWizard}
           onClose={() => setConnectionWizardOpen(false)}
@@ -1373,7 +1365,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
           onConfigureExisting={handleAiConfigureExisting}
           onAuthenticate={handleAiAuthenticate}
         />
-      ) : null}
 
       <ServerDetailsModal
         server={detailsServer ? { name: detailsServer.name, shownName: detailsServer.shownName, status: detailsServer.status, env: detailsServer.env } : null}
@@ -1396,8 +1387,6 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
           setDetailsServerName(serverName);
         }}
       />
-
-      <ScrollNavCluster {...scrollNavProps} />
     </Box>
   );
 };

@@ -75,10 +75,14 @@ afterAll(() => {
 
 describe('GET /v1/chat/conversations content search (issue #182)', () => {
   it('returns a lightweight presence count without parsing conversation bodies', async () => {
-    await fs.writeFile(path.join(convDir, 'one.json'), '{not valid json', 'utf-8');
+    await writeConv('one', { title: 'One' });
     await fs.writeFile(path.join(convDir, 'ignore.txt'), 'not a conversation', 'utf-8');
+    await getJson('?presence=1');
+    const open = jest.spyOn(fs, 'open');
 
     const { status, body } = await getJson('?presence=1');
+    expect(open.mock.calls.filter(([file]) => String(file).startsWith(convDir))).toEqual([]);
+    open.mockRestore();
     expect(status).toBe(200);
     expect(body).toEqual({ count: 1 });
   });

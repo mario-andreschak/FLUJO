@@ -19,11 +19,7 @@ jest.mock('@/backend/services/mcp/elicitationRegistry', () => ({
   })),
   cancelConversationElicitation: jest.fn(),
   completeServerUrlElicitation: jest.fn(),
-}));
-
-const mockPersistElicitationPendingInput = jest.fn(async (..._args: unknown[]) => undefined);
-jest.mock('@/backend/execution/flow/pendingInputStore', () => ({
-  persistElicitationPendingInput: (...args: unknown[]) => mockPersistElicitationPendingInput(...args),
+  hasPendingElicitation: jest.fn(() => true),
 }));
 
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => {
@@ -73,7 +69,7 @@ describe('MCP elicitation is on by default and declares both modes (#1448)', () 
 
 describe('MCP elicitation invocation context (#339, #1448)', () => {
   it.each(['schedule', 'trigger', 'subflow', 'mcp', 'internal'] as const)(
-    'waits with a bound in background %s runs instead of cancelling at once',
+    'asks a person in background %s runs instead of cancelling at once',
     async (source) => {
       attend(`conv-${source}`, isUnattendedFlowInvocation(source));
 
@@ -82,11 +78,8 @@ describe('MCP elicitation invocation context (#339, #1448)', () => {
       });
 
       expect(result).toEqual({ action: 'accept', content: { answer: 'ok' } });
-      expect(registerPendingElicitationMock).toHaveBeenCalledWith(expect.any(String), undefined, expect.objectContaining({
+      expect(registerPendingElicitationMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
         conversationId: `conv-${source}`, mode: 'form', serverName: config.name,
-      }));
-      expect(mockPersistElicitationPendingInput).toHaveBeenCalledWith(`conv-${source}`, expect.objectContaining({
-        mode: 'form', serverName: config.name, unattended: true,
       }));
     },
   );
@@ -113,7 +106,7 @@ describe('MCP elicitation invocation context (#339, #1448)', () => {
 });
 
 describe('URL-mode elicitation (#1448)', () => {
-  it('shows a checked https link without an expiry and with the server id', async () => {
+  it('shows a checked https link with the server id', async () => {
     registerPendingElicitationMock.mockResolvedValueOnce({ action: 'accept' });
     attend('conv-url');
 
@@ -122,7 +115,7 @@ describe('URL-mode elicitation (#1448)', () => {
     });
 
     expect(result).toEqual({ action: 'accept' });
-    expect(registerPendingElicitationMock).toHaveBeenCalledWith(expect.any(String), undefined, expect.objectContaining({
+    expect(registerPendingElicitationMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
       mode: 'url', url: 'https://accounts.example.com/connect?x=1', serverElicitationId: 'el-1', serverName: config.name,
     }));
     expect(emitted()).toContainEqual(expect.objectContaining({

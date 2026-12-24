@@ -145,7 +145,8 @@ export function createLiveToolApproval(
   const settingNow = () => (follows ? approvalSettingNow(options.conversationId, options.requireApproval) : options.requireApproval);
   return async (call) => {
     const args = JSON.stringify(call.args ?? {});
-    if (await useAllowedCall(liveRunState(options.askedBy ?? { conversationId: options.conversationId }), call.name, args)) return true;
+    const asking = liveRunState(options.askedBy ?? { conversationId: options.conversationId });
+    if (asking?.allowedCalls?.length && await useAllowedCall(asking, call.name, args)) return true;
     // `call_tool` only forwards to a step tool, and that call asks this gate
     // itself with the real tool name and arguments (#1448). Asking twice would
     // show the person the wrapper instead of the tool.

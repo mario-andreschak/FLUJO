@@ -8,40 +8,36 @@
  *  - executeQuestionTool emits `run:awaiting_question`, blocks on the registry,
  *    and resolves with the formatted prose when answered (single + multi + custom);
  *  - decline halts cleanly (declined flag, not a tool error);
- *  - unattended runs with a conversation save and wait; only a run without a
- *    conversation falls back to a problem report.
+ *  - a run with a chat waits for the person however long it takes, also when
+ *    nobody watches it; a run without one goes on and reports the question.
  */
 
 import {
   buildQuestionTool,
   executeQuestionTool,
   isQuestionToolName,
-  formatAnswers,
+  questionResult,
   QUESTION_TOOL_NAME,
   CUSTOM_OPTION_LABEL,
   observeQuestionResolution,
   UNATTENDED_QUESTION_REPLY,
-  PendingQuestionParkedError,
 } from '@/backend/execution/flow/handlers/runQuestionTool';
 import {
   resolvePendingQuestion,
   declinePendingQuestion,
   listAllPendingQuestions,
   clearPendingQuestions,
-  parkPendingQuestions,
 } from '@/backend/services/questionRegistry';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
 import { isUnattendedFlowInvocation, type SharedState } from '@/backend/execution/flow/types';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { waitForCalls } from '../helpers/waitFor';
 
-/** Grab the questionId from the emitted run:awaiting_question event. */
-async function emittedQuestionId(emit: jest.Mock): Promise<string> {
-  let call = emit.mock.calls.find((item) => (item[0] as RawExecutionEvent).type === 'run:awaiting_question');
-  while (!call) {
-    await new Promise<void>(resolve => setImmediate(resolve));
-    call = emit.mock.calls.find((item) => (item[0] as RawExecutionEvent).type === 'run:awaiting_question');
-  }
-  return (call[0] as { questionId: string }).questionId;
+type AwaitingQuestion = Extract<RawExecutionEvent, { type: 'run:awaiting_question' }>;
+/** The question once it is shown, after it was saved. */
+async function shownQuestion(emit: jest.Mock): Promise<AwaitingQuestion> {
+  await waitForCalls(emit);
+  return emit.mock.calls.map(([event]) => event as RawExecutionEvent).find((event) => event.type === 'run:awaiting_question') as AwaitingQuestion;
 }
 
 describe('buildQuestionTool', () => {
@@ -77,59 +73,39 @@ describe('executeQuestionTool — guards', () => {
   });
 
   it.each(['schedule', 'trigger', 'subflow', 'mcp', 'internal'] as const)(
-    'saves and waits for a person in an unattended %s run that has a chat',
+    'waits for a person in a %s run that has a chat',
     async (source) => {
-      const conversationId = `c-${source}`;
-      const live = {
-        conversationId,
-        source,
-        status: 'running',
-        messages: [],
-        ephemeral: true,
-      } as unknown as SharedState;
       const emit = jest.fn();
-      getConversationStates().set(conversationId, live);
-      try {
-        const pending = executeQuestionTool(
-          { questions: [{ prompt: 'x', options: ['a'] }] },
-          { conversationId, emit, unattended: isUnattendedFlowInvocation(source) },
-        );
-        await new Promise<void>(resolve => setImmediate(resolve));
-        expect(emit).toHaveBeenCalledWith(expect.objectContaining({ type: 'run:awaiting_question' }));
-        const questionId = (emit.mock.calls.find(call =>
-          (call[0] as RawExecutionEvent).type === 'run:awaiting_question')![0] as { questionId: string }).questionId;
-        expect(live.pendingInputs).toEqual([
-          expect.objectContaining({ id: questionId, askedBy: { kind: 'automation' } }),
-        ]);
-        expect(resolvePendingQuestion(conversationId, questionId, [['a']])).toBe(true);
-        await expect(pending).resolves.toMatchObject({ success: true });
-      } finally {
-        clearPendingQuestions(conversationId);
-        getConversationStates().delete(conversationId);
-      }
+      const pending = executeQuestionTool(
+        { questions: [{ prompt: 'x', options: ['a'] }] },
+        { conversationId: 'c1', emit, unattended: isUnattendedFlowInvocation(source) },
+      );
+      const { questionId } = await shownQuestion(emit);
+      expect(resolvePendingQuestion('c1', questionId, [['a']])).toBe(true);
+      await expect(pending).resolves.toMatchObject({ success: true, data: expect.stringContaining('"a"') });
     },
   );
 
-  it('keeps a question as a problem report only when the run has no chat to save it with (#1701)', async () => {
-    const live = {
-      source: 'schedule',
-      logicalRunId: 'run-7',
-      ephemeral: true,
-    } as SharedState;
+  it('keeps the question of a run without a chat for the owner and points to report_problem where it is offered (#1701)', async () => {
+    const live = { source: 'schedule', logicalRunId: 'run-7', ephemeral: true } as SharedState;
     getConversationStates().set('unsaved', live);
     try {
       const outcome = await executeQuestionTool(
-        { questions: [{ prompt: 'Which printer?', options: ['A'] }] },
+        { questions: [{ prompt: 'Which folder holds the invoices?', options: ['inbox', 'archive'] }] },
+        { runId: 'run-7', unattended: true, node: { nodeId: 'sorter' } },
+      );
+      expect(outcome).toEqual({ success: true, data: `${UNATTENDED_QUESTION_REPLY} If this blocks you, call report_problem.` });
+      expect(live.problemReports).toEqual([expect.objectContaining({
+        kind: 'missing_input', canContinue: true, nodeId: 'sorter',
+        detail: 'Asked while nobody could answer: Which folder holds the invoices? (inbox / archive)',
+      })]);
+
+      live.source = 'chat';
+      const continued = await executeQuestionTool(
+        { questions: [{ prompt: 'Again?', options: ['yes'] }] },
         { runId: 'run-7', unattended: true },
       );
-      expect(outcome).toEqual({
-        success: true,
-        data: `${UNATTENDED_QUESTION_REPLY} If this blocks you, call report_problem.`,
-      });
-      expect(live.problemReports?.at(-1)).toMatchObject({
-        kind: 'missing_input',
-        detail: 'Asked while nobody could answer: Which printer? (A)',
-      });
+      expect(continued.data).toBe(UNATTENDED_QUESTION_REPLY);
     } finally {
       getConversationStates().delete('unsaved');
     }
@@ -142,15 +118,8 @@ describe('executeQuestionTool — guards', () => {
 });
 
 describe('executeQuestionTool — interactive resolve', () => {
-  beforeEach(() => {
-    getConversationStates().set('conv-q', {
-      conversationId: 'conv-q', status: 'running', messages: [], ephemeral: true,
-    } as unknown as SharedState);
-  });
-
   afterEach(() => {
     clearPendingQuestions('conv-q');
-    getConversationStates().delete('conv-q');
   });
 
   it('emits run:awaiting_question, auto-appends the custom option, and resolves with prose', async () => {
@@ -160,11 +129,7 @@ describe('executeQuestionTool — interactive resolve', () => {
       { conversationId: 'conv-q', emit },
     );
 
-    await emittedQuestionId(emit);
-    const evt = emit.mock.calls.find((c) => (c[0] as RawExecutionEvent).type === 'run:awaiting_question')![0] as {
-      questionId: string;
-      questions: Array<{ options: string[]; custom?: boolean }>;
-    };
+    const evt = await shownQuestion(emit);
     // custom defaults ON → the free-text option is appended.
     expect(evt.questions[0].options).toEqual(['Red', 'Blue', CUSTOM_OPTION_LABEL]);
 
@@ -208,14 +173,14 @@ describe('executeQuestionTool — interactive resolve', () => {
     const args = observeQuestionResolution({ questions: [{ prompt: 'Cancel?', options: ['Yes'] }] }, observer, controller.signal);
     const emit = jest.fn();
     const first = executeQuestionTool(args, { conversationId: 'conv-q', emit });
-    const firstId = await emittedQuestionId(emit);
+    const { questionId: firstId } = await shownQuestion(emit);
     const otherEmit = jest.fn();
     const sibling = executeQuestionTool({ questions: [{ prompt: 'Keep?', options: ['Yes'] }] }, { conversationId: 'conv-q', emit: otherEmit });
     controller.abort();
     await expect(first).resolves.toMatchObject({ declined: true });
     expect(observer).toHaveBeenCalledWith({ action: 'decline' });
     expect(resolvePendingQuestion('conv-q', firstId, [['Yes']])).toBe(false);
-    expect(resolvePendingQuestion('conv-q', await emittedQuestionId(otherEmit), [['Yes']])).toBe(true);
+    expect(resolvePendingQuestion('conv-q', (await shownQuestion(otherEmit)).questionId, [['Yes']])).toBe(true);
     await expect(sibling).resolves.toMatchObject({ success: true, data: expect.stringContaining('Yes') });
   });
 
@@ -235,11 +200,7 @@ describe('executeQuestionTool — interactive resolve', () => {
       { questions: [{ prompt: 'q', options: ['a', 'b'], custom: false }] },
       { conversationId: 'conv-q', emit },
     );
-    await emittedQuestionId(emit);
-    const evt = emit.mock.calls.find((c) => (c[0] as RawExecutionEvent).type === 'run:awaiting_question')![0] as {
-      questionId: string;
-      questions: Array<{ options: string[] }>;
-    };
+    const evt = await shownQuestion(emit);
     expect(evt.questions[0].options).toEqual(['a', 'b']);
     resolvePendingQuestion('conv-q', evt.questionId, [['a']]);
     await pending;
@@ -256,7 +217,7 @@ describe('executeQuestionTool — interactive resolve', () => {
       },
       { conversationId: 'conv-q', emit },
     );
-    const qid = await emittedQuestionId(emit);
+    const { questionId: qid } = await shownQuestion(emit);
     // q0: two picks; q1: a free-text answer (the custom option's typed value).
     resolvePendingQuestion('conv-q', qid, [['Cheese', 'Ham'], ['extra crispy']]);
     const outcome = await pending;
@@ -271,7 +232,7 @@ describe('executeQuestionTool — interactive resolve', () => {
       { questions: [{ prompt: 'q', options: ['a'] }] },
       { conversationId: 'conv-q', emit },
     );
-    const qid = await emittedQuestionId(emit);
+    const { questionId: qid } = await shownQuestion(emit);
     expect(declinePendingQuestion('conv-q', qid)).toBe(true);
     const outcome = await pending;
     expect(outcome.success).toBe(true);
@@ -279,41 +240,28 @@ describe('executeQuestionTool — interactive resolve', () => {
     expect(String(outcome.data)).toMatch(/declined/i);
   });
 
-  it('keeps old timeout input waiting until a real answer arrives', async () => {
+  it('ends with its run, without an answer', async () => {
+    const run = new AbortController();
     const emit = jest.fn();
     const pending = executeQuestionTool(
       { questions: [{ prompt: 'q', options: ['a'] }] },
-      { conversationId: 'conv-q', emit, timeoutMs: 5 },
+      { conversationId: 'conv-q', emit, signal: run.signal },
     );
-    const questionId = await emittedQuestionId(emit);
-    expect(listAllPendingQuestions()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ questionId }),
-    ]));
-    expect(resolvePendingQuestion('conv-q', questionId, [['a']])).toBe(true);
-    await expect(pending).resolves.toMatchObject({ success: true });
-  });
-
-  it('unwinds a live wait when memory pressure parks its saved question', async () => {
-    const emit = jest.fn();
-    const pending = executeQuestionTool(
-      { questions: [{ prompt: 'q', options: ['a'] }] },
-      { conversationId: 'conv-q', emit },
-    );
-    await emittedQuestionId(emit);
-    expect(parkPendingQuestions('conv-q')).toBe(1);
-    await expect(pending).rejects.toBeInstanceOf(PendingQuestionParkedError);
-    expect(getConversationStates().get('conv-q')?.pendingInputs).toHaveLength(1);
+    const { questionId } = await shownQuestion(emit);
+    run.abort(new Error('The run was stopped.'));
+    await expect(pending).resolves.toEqual({ success: false, error: 'The run was stopped.' });
+    expect(resolvePendingQuestion('conv-q', questionId, [['a']])).toBe(false);
   });
 });
 
-describe('formatAnswers', () => {
+describe('questionResult', () => {
   it('joins multiple selections and keeps question order', () => {
-    const prose = formatAnswers(
+    const { toolResult: prose } = questionResult(
       [
         { prompt: 'A?', options: [] },
         { prompt: 'B?', options: [] },
       ],
-      [['one', 'two'], ['three']],
+      { action: 'answer', answers: [['one', 'two'], ['three']] },
     );
     expect(prose).toContain('"A?" = "one, two"');
     expect(prose).toContain('"B?" = "three"');

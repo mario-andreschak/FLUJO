@@ -40,6 +40,7 @@ import {
   type ChatProjectBinding,
   type StoredChatProject,
 } from './chatProjectBindings';
+import { tellConversationIndex } from '@/backend/execution/flow/conversationNews';
 
 export type { ChatProjectBinding } from './chatProjectBindings';
 
@@ -159,6 +160,7 @@ export async function bindChatProject(conversationId: string, project: unknown, 
   const match = requireProject(rootsOf(await readWorkspaceMetadata()), project);
   const bound = { project: match, path: folder ? path.resolve(folder) : match };
   await writeChatProjectRecord(conversationId, bound);
+  tellConversationIndex({ type: 'folder:changed', conversationId });
   return bound;
 }
 

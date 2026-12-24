@@ -3,6 +3,7 @@
  * helper agents. These are the shapes the engine stores, sends on the
  * execution event bus and shows in the chat.
  */
+import type { SaveProblem } from './waitingSave';
 
 export interface WorkflowPhaseMeta {
   title: string;
@@ -20,8 +21,6 @@ export type WorkflowRunStatus =
   | 'running'
   /** No new helper starts until it is continued (or `pausedUntil` passes). */
   | 'paused'
-  /** It started as many helpers as it may without a go-ahead; one click or message lets it go on. */
-  | 'waiting_for_go_ahead'
   | 'completed'
   | 'failed'
   /** Stopped by a person; continuing replays the finished part from the run log. */
@@ -59,6 +58,8 @@ export interface WorkflowRunView {
   /** Phases the script entered, in order (may include ones not in meta). */
   enteredPhases: string[];
   status: WorkflowRunStatus;
+  /** Why the run log is not stored yet; FLUJO keeps trying. */
+  saveProblem?: SaveProblem;
   pauseReason?: string;
   pausedUntil?: number;
   helpers: WorkflowHelperView[];

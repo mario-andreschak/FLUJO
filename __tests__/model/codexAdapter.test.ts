@@ -23,6 +23,8 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { FlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
 import { registerPendingApproval, listPendingToolCalls, clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
+import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGate';
+import { waitUntil } from '../helpers/waitFor';
 import { hidePresetParameters } from '@/utils/shared/toolParameterPresets';
 import { executeQuestionTool } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { declinePendingQuestion } from '@/backend/services/questionRegistry';
@@ -52,7 +54,6 @@ it('cancels only a direct question approval when its individual request is revok
   const sibling = { id: 'sibling', type: 'function' as const, function: { name: 'sibling', arguments: '{}' } };
   const siblingResolved = jest.fn(), execute = jest.fn();
   const transcript: FlujoChatMessage[] = [];
-  let registered!: () => void; const seen = new Promise<void>(resolve => { registered = resolve; });
   registerPendingApproval(conversationId, sibling, siblingResolved);
   runStreamedMock.mockImplementationOnce(async () => ({ events: (async function* () {
     await capturedBridgeTools[0].handler({ questions: [{ prompt: 'Color?', options: ['Blue'] }] }, undefined, controller.signal);
@@ -61,14 +62,10 @@ it('cancels only a direct question approval when its individual request is revok
     onTranscriptMessage: message => { transcript.push(message); },
     tools: [{ type: 'function', function: { name: 'question', description: 'Ask', parameters: { type: 'object' } } }],
     localToolExecutors: { question: execute },
-    requestToolApproval: call => new Promise<boolean>(resolve => {
-      registerPendingApproval(conversationId, { id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }, resolve);
-      registered();
-    }),
+    requestToolApproval: createLiveToolApproval({ conversationId, requireApproval: true }),
   }));
   try {
-    await seen;
-    expect(listPendingToolCalls(conversationId)).toHaveLength(2);
+    await waitUntil(() => listPendingToolCalls(conversationId).length === 2, { waitingFor: 'the question to ask for approval' });
     controller.abort();
     await expect(running).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();
@@ -1582,6 +1579,30 @@ describe('CodexAdapter — tool bridging', () => {
       function: { name: 'handoff_to_finish' },
     });
     expect(completion.choices[0].message.content).toBeNull();
+  });
+
+  it('keeps accepting spawn handoffs beyond the old call count', async () => {
+    const handoffTool: OpenAI.ChatCompletionFunctionTool = {
+      type: 'function',
+      function: {
+        name: 'handoff_to_worker',
+        description: 'Start a worker',
+        parameters: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] },
+      },
+    };
+    runStreamedMock.mockImplementationOnce(async () => ({
+      events: (async function* () {
+        for (let index = 0; index < 33; index++) {
+          await capturedBridgeTools[0].handler({ task: `task-${index}` });
+          yield { type: 'turn.started' };
+        }
+        yield agentMessage('All workers are running.');
+        yield turnCompleted({ input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 });
+      })(),
+    }));
+
+    const { completion } = await new CodexAdapter().createCompletion(baseInput({ tools: [handoffTool] }));
+    expect(completion.choices[0].message.tool_calls).toHaveLength(33);
   });
 });
 

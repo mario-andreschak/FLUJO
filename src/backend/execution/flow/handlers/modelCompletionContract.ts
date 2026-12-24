@@ -10,7 +10,7 @@ import { type NativeOriginalProcessHost } from './nativeOriginalHost';
 import OpenAI from 'openai';
 import { type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
-import type { ModelSteering, ModelStreamDelta, ModelToolProgress, ToolResourceMarker } from '@/backend/services/model/adapters/types';
+import type { LocalToolExecutors, ModelSteering, ModelStreamDelta, ModelToolProgress, ToolResourceMarker } from '@/backend/services/model/adapters/types';
 import type { RecoveryFailureDetails } from '@/shared/types/execution/events';
 import { type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 
@@ -61,7 +61,7 @@ export type GenerateCompletionOptions = {
   onResponsesSessionChange?: (session: import('@/backend/services/model/adapters/responsesSessionState').ResponsesSessionState | undefined) => void;
   /** Executors for caller-defined virtual tools (e.g. write_resource, issue
    * #161) run in-loop by self-orchestrating adapters. */
-  localToolExecutors?: Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
+  localToolExecutors?: LocalToolExecutors;
   /** End a self-orchestrated provider loop successfully at its next safe
    * boundary. Meeting silence uses this to make the current round terminal. */
   shouldEndAgenticTurn?: () => boolean;
@@ -90,15 +90,11 @@ export type GenerateCompletionOptions = {
   /** Message identities aligned with `messages` before provider shaping. */
   wireMessageIds?: Array<string | undefined>;
   nodeName?: string;
-  /** Issue #400: called when a bounded session/rate limit is about to be
-   *  waited out and retried. callModel projects this onto the existing
-   *  `recovery:retry` execution event so the chat can show a countdown
-   *  while the run stays alive and cancellable. */
+  /** Called while a temporary provider failure is being waited out. */
   onRecoveryRetry?: (info: {
     attempt: number;
+    waitingSince: number;
     retryAt: number;
-    /** Left out when the retries end at a total waiting time rather than a number of tries. */
-    maxAttempts?: number;
     failure: RecoveryFailureDetails;
   }) => void;
   /** Runtime-only Persona/activity fence assertion before tool side effects. */

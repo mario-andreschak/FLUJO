@@ -831,8 +831,8 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         }
 
         // Call the tool via MCP service. The timeout comes from the tool's MCP
-        // node (properties.toolTimeout, seconds; -1 = none), defaulting to 5
-        // minutes. Server progress notifications are forwarded as live
+        // node (properties.toolTimeout, seconds; -1 = none, the default).
+        // Server progress notifications are forwarded as live
         // tool:progress events AND reset the SDK's request timer (see
         // services/mcp/tools.ts), so a finite timeout only kills silent calls.
         const timeout = decoded.timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS;

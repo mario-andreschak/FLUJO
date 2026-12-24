@@ -439,7 +439,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         path: '/api/planned-executions',
         summary:
           'GET lists all planned executions with live trigger status and last run; POST creates one; PATCH toggles the global pause switch ({ paused: boolean }).',
-        response: 'GET: { paused, executions: [{ execution, status, lastRun }] }.',
+        response: 'GET: { paused, executions: [{ execution, status, lastRun, needsStarter? }] }. needsStarter: a team’s automation nobody is recorded for; saving it takes it over.',
       },
       {
         method: 'GET',
@@ -828,7 +828,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'POST /api/restore': { paramsLabel: 'Form data', params: [p('file', 'file', 'The backup zip.', true), p('selections', 'string', 'JSON array of sections to restore.', true)], response: "{ success, status: 'complete' | 'partial' | 'failed' | 'empty', selectionResults } · 400 · 409 · 500" },
   'GET /api/init': { response: '{ success, message } · 500 { success: false, error }' },
   'GET /api/cwd': { response: '{ success, cwd, mcpServersDir } · 500' },
-  'POST /api/git': { paramsLabel: 'Body', params: [p('action', "'exists' | 'run' | 'install' | 'installStream' | 'clone' | 'build' | 'buildStream' | 'readFile' | 'listDir' | 'list' | 'checkUpdates' | 'checkUpdatesBatch' | 'pullUpdates'", 'Operation.', true), p('savePath', 'string', 'Repository folder (all actions except list and checkUpdatesBatch).'), p('repoUrl', 'string', 'Required for clone.'), p('branch', 'string', 'Clone branch.'), p('installCommand', 'string', 'For install.'), p('buildCommand', 'string', 'For build.'), p('runCommand', 'string', 'For run.'), p('args', 'string[]', 'For run.'), p('paths', 'string[]', 'Required for checkUpdatesBatch.')], response: 'Depends on action, e.g. { success, exists } · { success, path, relativePath, commandOutput } · NDJSON stream for *Stream · 400 · 403 · 500' },
+  'POST /api/git': { paramsLabel: 'Body', params: [p('action', "'exists' | 'run' | 'install' | 'installStream' | 'clone' | 'build' | 'buildStream' | 'readFile' | 'listDir' | 'list' | 'checkUpdates' | 'checkUpdatesBatch' | 'pullUpdates'", 'Operation.', true), p('savePath', 'string', 'Repository folder (all actions except list and checkUpdatesBatch).'), p('repoUrl', 'string', 'Required for clone.'), p('branch', 'string', 'Clone branch.'), p('installCommand', 'string', 'For install.'), p('buildCommand', 'string', 'For build.'), p('runCommand', 'string', 'For run.'), p('args', 'string[]', 'For run.'), p('paths', 'string[]', 'Required for checkUpdatesBatch.')], response: 'Depends on action, e.g. { success, exists } · { success, path, relativePath, commandOutput } · NDJSON stream for install and build · 400 · 403 · 500' },
   'POST /mcp-proxy/{server}': { paramsLabel: 'Body', params: [p('jsonrpc', "'2.0'", 'MCP JSON-RPC message.', true), p('id', 'string', 'Request id (omit for notifications).'), p('method', 'string', 'initialize, tools/list, tools/call, resources/*', true), p('params', 'object', 'Method parameters.')], response: 'JSON-RPC response, or 202 for notifications · requires Accept: application/json, text/event-stream · 403 · 404 · 406 · 415' },
   'POST /mcp-flows': { paramsLabel: 'Body', params: [p('jsonrpc', "'2.0'", 'MCP JSON-RPC message.', true), p('id', 'string', 'Request id (omit for notifications).'), p('method', 'string', 'initialize, tools/list, tools/call', true), p('params', 'object', 'Method parameters.')], response: 'JSON-RPC response, or 202 for notifications · 403 · 413 · 500' },
 };

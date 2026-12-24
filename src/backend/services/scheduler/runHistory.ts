@@ -189,7 +189,9 @@ export async function appendRunRecord(
     TERMINAL_PUBLICATION_LOCK_ID,
     async (lock) => {
       const records = await loadRunRecords(executionId);
-      records.push(record);
+      const index = records.findIndex((candidate) => candidate.runId === record.runId);
+      if (index < 0) records.push(record);
+      else records[index] = record;
       const trimmed = records.slice(-MAX_RUN_RECORDS);
       await lock.assertOwned();
       await saveItem(runsKey(executionId), trimmed);

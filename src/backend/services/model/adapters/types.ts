@@ -102,6 +102,10 @@ export interface ModelSteering {
  */
 export type ModelCaller = 'flujo' | 'outside-app';
 
+/** The model's own call that runs a tool: what the tool asks a person belongs to it. The signal aborts when the AI program lets go of the call. */
+export interface LocalToolCall { toolCallId: string; signal?: AbortSignal }
+export type LocalToolExecutors = Record<string, (args: Record<string, unknown>, call: LocalToolCall) => Promise<unknown>>;
+
 export interface CompletionInput {
   /**
    * Omitted means the caller of the flow run this call belongs to, else FLUJO
@@ -245,7 +249,7 @@ export interface CompletionInput {
    * offered it and runs through `clientToolRelay`; without a relay the adapter
    * throws before it starts. No offered tool is ever left out.
    */
-  localToolExecutors?: Record<string, (args: Record<string, unknown>, context?: { signal?: AbortSignal; toolCallId?: string }) => Promise<unknown>>;
+  localToolExecutors?: LocalToolExecutors;
   /**
    * The way back to whoever offered a tool FLUJO cannot run itself (an outside
    * app on /v1/responses, /v1/messages or /v1/chat/completions, or the machine

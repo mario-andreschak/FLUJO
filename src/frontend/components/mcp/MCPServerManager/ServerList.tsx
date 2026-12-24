@@ -80,7 +80,7 @@ const ServerList: React.FC<ServerListProps> = ({
   if (loadError) {
     log.warn('Error loading servers:', loadError);
     return (
-      <Paper sx={{ p: 3, bgcolor: 'error.light', color: 'error.contrastText', borderRadius: 1 }}>
+      <Paper sx={{ p: 3, bgcolor: 'error.light', borderRadius: 1 }}>
         <Typography color="error">{loadError}</Typography>
       </Paper>
     );

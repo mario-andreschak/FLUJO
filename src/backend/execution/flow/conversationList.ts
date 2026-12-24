@@ -1,0 +1,338 @@
+import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
+import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
+import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
+import {
+  chatTimeOf,
+  compareChats,
+  chatGroupOf,
+  isInChatList,
+  type ChatHelper,
+  type ChatListAnswer,
+  type ChatListQuery,
+  type ConversationListItem,
+} from '@/shared/types/chatPage';
+import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import { isStoppedConversation } from '@/utils/shared/conversationStatus';
+import { conversationActivity, openConversationIndex } from './conversationIndex';
+import { loadConversationMarks, newestMarks, type PersonMarks } from './conversationMarks';
+import { getConversationStates } from './conversationStateRegistry';
+import { deletedConversations, type DeletedConversation } from './conversationTrash';
+import { executionEventBus } from './engine/ExecutionEventBus';
+import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { conversationSidebarTitle, lineOf, savedWaitOf } from './summarizeConversation';
+import { listLiveApprovals } from './toolApprovalRegistry';
+
+type Waiting = Pick<ConversationListItem, 'waitingFor' | 'waitingSince' | 'waitingText'>;
+
+/** Which chats somebody may see, and which chat is the helper of which. */
+export interface Chats {
+  readonly version: number;
+  get(id: string): ConversationSummary | undefined;
+  /** The chat is there, but not for this caller. */
+  isHidden(id: string): boolean;
+  helpersOf(id: string): Iterable<string>;
+  ids(): Iterable<string>;
+  /** Asks again whether chats that are new may be shown. */
+  learn(ids: Iterable<string>): Promise<void>;
+}
+
+/** The saved summary with what is true at this moment. A saved "running" that nobody works on was interrupted. */
+export function conversationNow(summary: ConversationSummary): ConversationSummary {
+  const live = getConversationStates().get(summary.id);
+  const saved = live?.status ?? summary.status;
+  const runIsGone = saved === 'running' && (!live || executionEventBus.currentSeq(summary.id) === 0);
+  const { lastError, waitingFor, waitingSince, waitingText, finishedAt, ...rest } = summary;
+  const waits = waitingFor || !live ? { waitingFor, waitingSince, waitingText } : savedWaitOf(live);
+  const status = !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
+  const recovery = live?.recovery ?? summary.recovery;
+  const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
+  return {
+    ...rest,
+    title: live ? conversationSidebarTitle(live, summary.title) : summary.title,
+    flowId: live?.flowId ?? summary.flowId,
+    status,
+    updatedAt: live?.updatedAt ?? summary.updatedAt,
+    lastUserMessageAt: live?.lastUserMessageAt ?? summary.lastUserMessageAt ?? null,
+    source: live?.source ?? summary.source ?? null,
+    plannedExecutionId: live?.plannedExecutionId ?? summary.plannedExecutionId ?? null,
+    parentConversationId: live?.parentConversationId ?? summary.parentConversationId ?? null,
+    rootConversationId: live?.rootConversationId ?? summary.rootConversationId ?? null,
+    sessionKey: live?.subflowLane?.sessionKey ?? summary.sessionKey,
+    sessionIdentity: live?.subflowLane?.sessionIdentity ?? summary.sessionIdentity,
+    recovery,
+    ...(live?.personaArchived ? { personaArchived: true as const } : {}),
+    ...(!stopped && lastError ? { lastError } : {}),
+    ...(!stopped && finishedAt && (status === 'completed' || status === 'error' || status === 'capped') ? { finishedAt } : {}),
+    ...(status === 'awaiting_tool_approval' ? waits : {}),
+  };
+}
+
+function chatsOf(
+  source: Pick<Chats, 'version' | 'get' | 'helpersOf' | 'ids'>,
+  personas: boolean,
+): Chats {
+  const refused = new Set<string>();
+  const hidden = (summary: ConversationSummary) => summary.executionExtensionOwned || refused.has(summary.id)
+    || (!personas && (summary.personaOwned || isPersonaOwnedConversationState(getConversationStates().get(summary.id))));
+  return {
+    get version() { return source.version; },
+    get(id) {
+      const summary = source.get(id);
+      return summary && !hidden(summary) ? summary : undefined;
+    },
+    isHidden(id) {
+      const summary = source.get(id);
+      return summary !== undefined && Boolean(hidden(summary));
+    },
+    helpersOf: source.helpersOf,
+    *ids() { for (const id of source.ids()) if (this.get(id)) yield id; },
+    async learn(ids) {
+      for (const id of ids) {
+        if (await exposeExecutionConversationInList(id)) refused.delete(id);
+        else refused.add(id);
+      }
+    },
+  };
+}
+
+/** The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas. */
+export async function openChats(personas: boolean): Promise<Chats> {
+  const index = await openConversationIndex();
+  const chats = chatsOf(index, personas);
+  await chats.learn(index.ids());
+  return chats;
+}
+
+/** The chats in the trash. Only what was deleted together still belongs together. */
+async function openDeletedChats(personas: boolean): Promise<{ chats: Chats; deleted: ReadonlyMap<string, DeletedConversation> }> {
+  const deleted = await deletedConversations();
+  const helpers = new Map<string, string[]>();
+  for (const [id, { summary, deletedAt }] of deleted) {
+    const parent = summary.parentConversationId;
+    if (parent && deleted.get(parent)?.deletedAt === deletedAt) helpers.set(parent, [...helpers.get(parent) ?? [], id]);
+  }
+  return {
+    deleted,
+    chats: chatsOf({
+      version: 0, get: id => deleted.get(id)?.summary, helpersOf: id => helpers.get(id) ?? [], ids: () => deleted.keys(),
+    }, personas),
+  };
+}
+
+/** The chat this one is shown under. A helper whose chat is gone stands on its own. */
+export function rootOf(chats: Chats, id: string): string | undefined {
+  if (!chats.get(id)) return undefined;
+  const way = [id];
+  for (;;) {
+    const parent = chats.get(way[way.length - 1])?.parentConversationId;
+    if (!parent || !chats.get(parent)) return way[way.length - 1];
+    const loop = way.indexOf(parent);
+    if (loop >= 0) return way.slice(loop).sort()[0];
+    way.push(parent);
+  }
+}
+
+/** All helpers of these chats, and their helpers. */
+export function helpersBelow(chats: Pick<Chats, 'get' | 'helpersOf'>, ids: Iterable<string>): string[] {
+  const found = new Set(ids);
+  const own = found.size;
+  for (const id of found) for (const helper of chats.helpersOf(id)) if (chats.get(helper)) found.add(helper);
+  return [...found].slice(own);
+}
+
+/** What is asked right now, from the places that hold the open questions. The one that waits longest stands in the list. */
+function openQuestions(): Map<string, Waiting> {
+  const found = new Map<string, Waiting & { waitingSince: number }>();
+  const add = (id: string, waitingFor: NonNullable<Waiting['waitingFor']>, waitingSince: number, text: unknown) => {
+    const known = found.get(id);
+    if (known && known.waitingSince <= waitingSince) return;
+    const waitingText = lineOf(text);
+    found.set(id, { waitingFor, waitingSince, ...(waitingText ? { waitingText } : {}) });
+  };
+  for (const question of listAllPendingQuestions()) {
+    add(question.conversationId, 'question', question.createdAt, question.questions[0]?.prompt);
+  }
+  for (const form of listAllPendingElicitations()) {
+    const asked = listPendingElicitations(form.conversationId).find(item => item.elicitationId === form.elicitationId);
+    add(form.conversationId, 'form', form.createdAt, asked?.message);
+  }
+  for (const approval of listLiveApprovals()) {
+    add(approval.conversationId, 'approval', approval.createdAt, approval.toolCall.name);
+  }
+  return found;
+}
+
+function shownSource(source: ConversationSummary['source']): ConversationListItem['source'] {
+  switch (source) {
+    case 'trigger': return 'schedule';
+    case 'mcp': return 'api';
+    case 'chat': case 'api': case 'schedule': case 'subflow': case 'meeting': return source;
+    default: return null;
+  }
+}
+
+/** Makes rows out of chats. Everything it needs is there already, so a row and the version read beside it fit together. */
+export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => ConversationListItem {
+  const marks = newestMarks(loaded);
+  const questions = openQuestions();
+  const now = (id: string) => {
+    const chat = conversationNow(chats.get(id)!);
+    const waiting = questions.get(id)
+      ?? (chat.waitingFor && { waitingFor: chat.waitingFor, waitingSince: chat.waitingSince, waitingText: chat.waitingText });
+    return { chat, waiting };
+  };
+  return id => {
+    const { chat, waiting } = now(id);
+    const helpers = helpersBelow(chats, [id]).map(now);
+    const asking = helpers.flatMap(helper => helper.waiting ? [helper.waiting] : [])
+      .sort((left, right) => (left.waitingSince ?? 0) - (right.waitingSince ?? 0));
+    const stopped = isStoppedConversation({ ...chat, isCancelled: getConversationStates().get(id)?.isCancelled });
+    const underWay = chat.status === 'running' || chat.status === 'awaiting_tool_approval' || chat.status === 'paused_debug';
+    const parent = chat.parentConversationId && chats.get(chat.parentConversationId) ? chat.parentConversationId : undefined;
+    const activity = chat.status === 'running' ? conversationActivity(id) : undefined;
+    const mark = marks.marks[id];
+    return {
+      id,
+      title: chat.title,
+      flowId: chat.flowId,
+      createdAt: chat.createdAt,
+      updatedAt: chat.updatedAt,
+      lastUserMessageAt: chat.lastUserMessageAt,
+      ...(chat.status ? { status: stopped ? 'completed' : chat.status } : {}),
+      ...(chat.recovery ? {
+        recovery: underWay || !['running', 'paused', 'retryable_failure'].includes(chat.recovery.classification)
+          ? chat.recovery : { ...chat.recovery, classification: 'interrupted' as const },
+      } : {}),
+      source: shownSource(chat.source),
+      plannedExecutionId: chat.plannedExecutionId,
+      ...(parent && rootOf(chats, id) !== id ? { parentConversationId: parent } : {}),
+      ...(chat.sessionKey ? { sessionKey: chat.sessionKey } : {}),
+      ...(waiting ?? asking[0] ?? {}),
+      ...(activity ? { activity } : {}),
+      ...(chat.finishedAt ? { finishedAt: chat.finishedAt } : {}),
+      ...(helpers.length ? {
+        helpers: {
+          total: helpers.length,
+          working: helpers.filter(helper => !helper.waiting && helper.chat.status === 'running').length,
+          waiting: asking.length,
+        },
+      } : {}),
+      ...(chat.folder ? { folder: chat.folder } : {}),
+      ...(chat.ai ? { ai: chat.ai } : {}),
+      ...(chat.agentName ? { agentName: chat.agentName } : {}),
+      ...(chat.machine ? { machine: chat.machine } : {}),
+      ...(mark?.pinned ? { pinned: true } : {}),
+      ...(mark?.archivedAt !== undefined ? { archivedAt: mark.archivedAt } : {}),
+      seenAt: mark?.seenAt ?? marks.since,
+    };
+  };
+}
+
+/** The row of a chat in the trash. */
+export async function deletedRowMaker(personas: boolean): Promise<{ chats: Chats; rowOf(id: string): ConversationListItem }> {
+  const [{ chats, deleted }, marks] = await Promise.all([openDeletedChats(personas), loadConversationMarks()]);
+  const rowOf = rowMaker(chats, marks);
+  return { chats, rowOf: id => ({ ...rowOf(id), deletedAt: deleted.get(id)!.deletedAt }) };
+}
+
+/** All chats of a list in their order, and the version they were read at. */
+export async function chatsInList(
+  query: ChatListQuery,
+  personas: boolean,
+): Promise<{ rows: ConversationListItem[]; version: number; chats: Chats }> {
+  const [live, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
+  const { chats, rowOf } = query.view === 'deleted'
+    ? await deletedRowMaker(personas)
+    : { chats: live, rowOf: rowMaker(live, marks) };
+  const rows: ConversationListItem[] = [];
+  for (const id of chats.ids()) {
+    if (rootOf(chats, id) !== id) continue;
+    const row = rowOf(id);
+    if (isInChatList(row, query)) rows.push(row);
+  }
+  return { rows: rows.sort(compareChats), version: live.version, chats };
+}
+
+export function areConversationIds(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id));
+}
+
+export class ChatListQueryError extends Error {}
+
+/** The place behind a row: what `compareChats` needs of it, so that the next page goes on there also when the row moved. */
+function cursorBehind(row: ConversationListItem): string {
+  return Buffer.from(JSON.stringify([row.id, chatTimeOf(row), row.pinned ? 1 : 0])).toString('base64url');
+}
+
+function placeOf(cursor: string): ConversationListItem {
+  try {
+    const [id, time, pinned] = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    if (typeof id === 'string' && Number.isFinite(time)) {
+      return { id, title: '', flowId: null, createdAt: 0, updatedAt: time, pinned: pinned === 1 };
+    }
+  } catch { /* refused below */ }
+  throw new ChatListQueryError('This page of the list is not known. Read the list from the start.');
+}
+
+export async function readChatList(
+  query: ChatListQuery,
+  page: { limit: number; cursor?: string },
+  personas: boolean,
+): Promise<ChatListAnswer> {
+  const place = page.cursor === undefined ? undefined : placeOf(page.cursor);
+  const { rows, version } = await chatsInList(query, personas);
+  const inGroup = (group: ReturnType<typeof chatGroupOf>) => place ? [] : rows.filter(row => chatGroupOf(row) === group);
+  const others = rows.filter(row => ['pinned', 'others'].includes(chatGroupOf(row)) && (!place || compareChats(place, row) < 0));
+  const shown = others.slice(0, page.limit);
+  return {
+    groups: { needsYou: inGroup('needs-you'), working: inGroup('working') },
+    rows: shown,
+    ...(shown.length < others.length ? { nextCursor: cursorBehind(shown[shown.length - 1]) } : {}),
+    total: rows.length,
+    version,
+  };
+}
+
+export async function readChatHelpers(id: string, personas: boolean): Promise<ChatHelper[]> {
+  const [chats, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
+  const rowOf = rowMaker(chats, marks);
+  const seen = new Set([id]);
+  const below = (parent: string): ChatHelper[] => [...chats.helpersOf(parent)]
+    .filter(helper => chats.get(helper) && !seen.has(helper) && seen.add(helper))
+    .map(helper => ({ ...rowOf(helper), children: below(helper) }))
+    .sort((left, right) => left.createdAt - right.createdAt || (left.id < right.id ? -1 : 1));
+  return below(id);
+}
+
+const CHOICES = {
+  view: ['active', 'archived', 'all', 'deleted'],
+  state: ['needs-you', 'working', 'paused', 'done', 'failed'],
+  source: ['chat', 'api', 'schedule', 'subflow', 'meeting'],
+} as const;
+const TEXTS = ['agent', 'ai', 'folder', 'machine', 'q'];
+const TIMES = ['from', 'to'];
+
+/** One reading of a filter for the list and for deleting: what is not understood is refused, never left out. */
+export function chatListQueryOf(input: unknown): ChatListQuery {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ChatListQueryError('The filter is not a list of settings.');
+  for (const [key, value] of Object.entries(input)) {
+    const choices: readonly unknown[] | undefined = Object.hasOwn(CHOICES, key) ? CHOICES[key as keyof typeof CHOICES] : undefined;
+    const known = choices ? choices.includes(value)
+      : TEXTS.includes(key) ? typeof value === 'string' && value !== ''
+        : TIMES.includes(key) && typeof value === 'number' && Number.isFinite(value);
+    if (!known) throw new ChatListQueryError(`The filter "${key}" is not known or its value does not fit.`);
+  }
+  return input as ChatListQuery;
+}
+
+export function chatListQueryOfUrl(params: URLSearchParams): { query: ChatListQuery; limit: number; cursor?: string } {
+  const settings: Record<string, unknown> = {};
+  for (const [key, value] of params) {
+    if (key === 'workspace') continue;
+    if (Object.hasOwn(settings, key)) throw new ChatListQueryError(`"${key}" is given twice.`);
+    settings[key] = value !== '' && (key === 'limit' || TIMES.includes(key)) ? Number(value) : value;
+  }
+  const { limit = 100, cursor, ...query } = settings;
+  if (!Number.isSafeInteger(limit) || Number(limit) < 1) throw new ChatListQueryError('The number of chats does not fit.');
+  return { query: chatListQueryOf(query), limit: Number(limit), ...(typeof cursor === 'string' ? { cursor } : {}) };
+}

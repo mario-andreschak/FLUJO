@@ -37,6 +37,7 @@ import {
 } from './Modals/ServerModal/utils/buildUtils';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { useCancelableWork } from '@/frontend/hooks/useCancelableWork';
 
 const log = createLogger('frontend/components/mcp/MCPServerManager/ServerUpdateDialog');
 
@@ -79,6 +80,7 @@ const ServerUpdateDialog: React.FC<ServerUpdateDialogProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [stepStates, setStepStates] = useState<Partial<Record<StepKey, StepStatus>>>({});
   const [output, setOutput] = useState('');
+  const command = useCancelableWork();
 
   const hasInstall = Boolean(installCommand && installCommand.trim());
   const hasBuild = Boolean(buildCommand && buildCommand.trim());
@@ -126,7 +128,10 @@ const ServerUpdateDialog: React.FC<ServerUpdateDialogProps> = ({
     setOutput((prev) => prev + (prev ? '\n' : '') + `--- ${title} ---\n` + (text || '').trim() + '\n');
   }, []);
 
+  const streamOutput = useCallback((chunk: string) => setOutput((prev) => prev + chunk), []);
+
   const runUpdate = async () => {
+    const signal = command.begin();
     setRunning(true);
     setErrorMessage(null);
     log.info(`Starting update for server ${serverName}`);
@@ -158,8 +163,8 @@ const ServerUpdateDialog: React.FC<ServerUpdateDialogProps> = ({
 
       if (hasInstall) {
         setStep('install', 'running');
-        const install = await installDependencies(rootPath, installCommand!.trim(), undefined, t);
-        appendOutput(t('mcp.update.install'), install.output);
+        appendOutput(t('mcp.update.install'));
+        const install = await installDependencies(rootPath, installCommand!.trim(), streamOutput, t, signal);
         if (!install.success) {
           fail('install', install.message.text);
           return;
@@ -169,8 +174,8 @@ const ServerUpdateDialog: React.FC<ServerUpdateDialogProps> = ({
 
       if (hasBuild) {
         setStep('build', 'running');
-        const build = await buildServer(rootPath, buildCommand!.trim(), undefined, t);
-        appendOutput(t('mcp.update.buildOutput'), build.output);
+        appendOutput(t('mcp.update.buildOutput'));
+        const build = await buildServer(rootPath, buildCommand!.trim(), streamOutput, t, signal);
         if (!build.success) {
           fail('build', build.message.text);
           return;
@@ -209,6 +214,7 @@ const ServerUpdateDialog: React.FC<ServerUpdateDialogProps> = ({
   };
 
   const started = running || finished || Object.keys(stepStates).length > 0;
+  const commandRunning = stepStates.install === 'running' || stepStates.build === 'running';
   const updateBlocked = updateInfo.hasLocalChanges && !confirmDiscard;
 
   return (
@@ -347,7 +353,7 @@ const ServerUpdateDialog: React.FC<ServerUpdateDialogProps> = ({
         )}
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose} disabled={running}>
+        <Button onClick={commandRunning ? command.cancel : onClose} disabled={running && !commandRunning}>
           {finished ? t('mcp.update.close') : t('mcp.update.cancel')}
         </Button>
         {!finished && (

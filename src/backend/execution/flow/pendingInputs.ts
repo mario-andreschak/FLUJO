@@ -145,7 +145,8 @@ function add(state: SharedState, input: PendingInput): void {
  * person sees it. A run without a saved chat only waits as long as it runs.
  */
 export async function savePendingInput(state: SharedState | undefined, asked: AskedInput): Promise<void> {
-  if (!state || !askingChatOf(state)) return;
+  const askedIn = askingChatOf(state);
+  if (!state || !askedIn) return;
   // A helper without a chat of its own gets one now: its question waits as long as the chat it works for.
   for (const chat of [state, ...ancestorsOf(state)]) chat.ephemeral = undefined;
   const input = structuredClone({
@@ -155,7 +156,7 @@ export async function savePendingInput(state: SharedState | undefined, asked: As
   const changed = [state];
   for (let parent = waitingParentOf(state); parent && !changed.includes(parent.state); parent = waitingParentOf(parent.state)) {
     const { state: waiting, toolCallId, helperId } = parent;
-    add(waiting, { ...input, toolCallId, helper: { conversationId: helperId, askedIn: state.conversationId } });
+    add(waiting, { ...input, toolCallId, helper: { conversationId: helperId, askedIn } });
     if (toolCallId) waiting.helperCalls = { ...waiting.helperCalls, [toolCallId]: helperId };
     changed.push(waiting);
   }
@@ -225,10 +226,10 @@ export function approvalResult(approved: boolean, lostCall?: string): PendingInp
 }
 
 /** Whether a person allowed exactly this call before FLUJO was restarted. It passes once. */
-export async function useAllowedCall(state: SharedState | undefined, name: string, args: string): Promise<boolean> {
-  const allowed = state?.allowedCalls?.findIndex((call) =>
+export async function useAllowedCall(state: SharedState, name: string, args: string): Promise<boolean> {
+  const allowed = state.allowedCalls?.findIndex((call) =>
     call.name === name && isDeepStrictEqual(JSON.parse(call.arguments || '{}'), JSON.parse(args || '{}'))) ?? -1;
-  if (!state || allowed < 0) return false;
+  if (allowed < 0) return false;
   state.allowedCalls = state.allowedCalls!.filter((_call, index) => index !== allowed);
   await save(state);
   return true;

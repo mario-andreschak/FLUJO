@@ -115,6 +115,7 @@ export default defineConfig([
       'flujo/disable-needs-reason': 'error',
       'flujo/no-double-cast': 'error',
       'flujo/no-node-vm': 'error',
+      'flujo/no-sync-child-process': 'error',
       'flujo/no-sync-fs': 'error',
       'flujo/no-unbounded-child-wait': 'error',
       'flujo/single-tool-approval-gate': 'error',
@@ -231,6 +232,19 @@ export default defineConfig([
     ignores: ['src/frontend/hooks/timing.ts'],
     rules: {
       'flujo/no-raw-timers': 'error',
+    },
+  },
+  {
+    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx'],
+    rules: {
+      'flujo/no-cut-text-without-full-text': 'error',
+      'flujo/no-floating-over-content': 'error',
+      'flujo/no-blur-or-slow-motion': 'error',
+      'flujo/no-raw-colour-in-ui': 'error',
+      'flujo/dialog-through-shell': 'error',
+      'flujo/ui-text-from-catalogs': ['error', {
+        names: ['FLUJO', 'Flujo', 'flujo', 'FLUJO.COM.CO', 'MCP', 'KB ·', 'SHA-256:', 'OpenRouter', 'Requesty', 'Antigravity CLI', 'Claude', 'ChatGPT / Codex', 'Azure OpenAI', 'Ollama · OpenRouter · API'],
+      }],
     },
   },
   {

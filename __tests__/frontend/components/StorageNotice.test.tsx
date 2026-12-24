@@ -1,0 +1,26 @@
+import { act, render, screen } from '@testing-library/react';
+import StorageNotice from '@/frontend/components/StorageNotice';
+import type { StorageStatus } from '@/shared/types/waitingSave';
+
+const status = jest.fn<StorageStatus, []>();
+const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  globalThis.fetch = jest.fn(async () => ({ ok: true, json: async () => status() })) as unknown as typeof fetch;
+});
+afterEach(() => { jest.useRealTimers(); });
+
+it('says on every page what is not saved yet and why, until it is saved', async () => {
+  status.mockReturnValue({ traceNotWritten: true, waiting: [
+    { kind: 'goal', id: 'a', problem: 'full' }, { kind: 'goal', id: 'b', problem: 'full' }, { kind: 'team', id: 'c', problem: 'full' },
+  ] });
+  render(<StorageNotice />);
+  await passTime(0);
+  expect(screen.getAllByRole('alert')).toHaveLength(2);
+  expect(screen.getByText(/Waiting: the goal of a chat, an AI team\./)).toBeInTheDocument();
+
+  status.mockReturnValue({ traceNotWritten: false, waiting: [] });
+  await passTime(5_000);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});

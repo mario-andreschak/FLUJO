@@ -1,12 +1,10 @@
 /**
  * FLUJO's one tool-approval gate for runs that ask live (#1284): agent SDKs that
- * own their tool loop, and sub-flows. The registry and event bus are real;
- * durable conversation persistence is covered by the integration tests.
+ * own their tool loop, and sub-flows. The registry, the event bus and the timer
+ * are real; only time is moved forward by hand.
  */
-jest.mock('@/backend/execution/flow/pendingInputStore', () => ({
-  persistLiveApproval: jest.fn(async () => undefined),
-}));
 import type OpenAI from 'openai';
+import { waitUntil } from '../helpers/waitFor';
 import {
   createLiveToolApproval,
   requireApprovalOf,
@@ -40,19 +38,18 @@ describe('waitForLiveToolDecision', () => {
     const events: unknown[] = [];
     const unsubscribe = executionEventBus.subscribe('live-approve', (event) => events.push(event));
     const decision = waitForLiveToolDecision('live-approve', call('c1'));
-    await Promise.resolve();
 
     expect(listPendingToolCalls('live-approve').map((pending) => pending.id)).toEqual(['c1']);
+    await waitUntil(() => events.length > 0, { waitingFor: 'the card' });
     expect(events).toContainEqual(expect.objectContaining({ type: 'run:awaiting_approval' }));
     expect(resolvePendingApproval('live-approve', 'c1', true)).toBe(true);
     await expect(decision).resolves.toBe(true);
     unsubscribe();
   });
 
-  it('stays answerable after six hours', async () => {
+  it('still waits after six hours', async () => {
     jest.useFakeTimers();
     const decision = waitForLiveToolDecision('live-wait', call('c1'));
-    await Promise.resolve();
 
     jest.advanceTimersByTime(6 * 60 * 60 * 1000);
 
@@ -64,7 +61,6 @@ describe('waitForLiveToolDecision', () => {
   it('takes the card back when the run stops', async () => {
     const controller = new AbortController();
     const decision = waitForLiveToolDecision('live-abort', call('c1'), { signal: controller.signal });
-    await Promise.resolve();
 
     controller.abort(new Error('stopped'));
 
@@ -100,7 +96,6 @@ describe('createLiveToolApproval', () => {
 
     await expect(gate!({ id: 'r1', name: 'read_it', args: {} })).resolves.toBe(true);
     const asked = gate!({ id: 'w1', name: 'write_it', args: {} });
-    await Promise.resolve();
     expect(listPendingToolCalls('c').map((pending) => pending.id)).toEqual(['w1']);
     resolvePendingApproval('c', 'w1', false);
     await expect(asked).resolves.toBe(false);

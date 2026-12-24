@@ -72,6 +72,7 @@ jest.mock('@/backend/services/accounts/store', () => ({
 
 import path from 'node:path';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
+import { mcpService } from '@/backend/services/mcp';
 import { appendAudit } from '@/backend/services/accounts/store';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { isSecretKey } from '@/backend/services/sharedItems/secrets';
@@ -221,6 +222,14 @@ describe('copying an MCP server', () => {
       'Environment variable GITHUB_TOKEN', 'Environment variable LEGACY', 'Workspace variable TEAM_TOKEN',
       'Program argument --api-key', 'Program argument --token',
     ]));
+  });
+
+  it('says that host access is needed when this person may not add a local app there', async () => {
+    stores.get('anna-ws')!.servers.push({ name: 'local', transport: 'stdio', command: 'node', args: [], env: {} });
+    jest.spyOn(mcpService, 'updateServerConfig').mockResolvedValueOnce({
+      success: false, error: 'No host access.', errorCode: 'HOST_ACCESS_REQUIRED', statusCode: 403,
+    });
+    await expect(copy('mcp-server', 'local')).rejects.toMatchObject({ status: 403, code: 'HOST_ACCESS_REQUIRED' });
   });
 
   it('drops sign-in state and secret headers of a remote server', async () => {

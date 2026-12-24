@@ -89,10 +89,6 @@ const log = createLogger('backend/services/model/adapters/codexAdapter');
 // so the name only has to be stable within the run — not decodable.
 const MAX_TOOL_NAME_LEN = 110;
 
-// Local mirror of MAX_DYNAMIC_FANOUT_LANES (SubflowNode) — prep re-caps the
-// briefs anyway; this only stops a runaway spawn loop from burning turns.
-const MAX_SPAWN_CALLS = 32;
-
 // Fixed, short developer-level contract for the SDK integration. The flow's
 // potentially-large dynamic system prompt still travels over stdin, avoiding
 // Windows command-line limits; this invariant is small enough for `--config`
@@ -1267,11 +1263,9 @@ export class CodexAdapter implements CompletionAdapter {
               capturedThreadId = event.thread_id;
               continue;
             }
-            // Handoff end conditions (issue #156), mirroring the Claude adapter: a
-            // PLAIN handoff ends the run at the next streamed event; SPAWN handoffs
-            // end when the model produces a message without another call — or at
-            // the runaway cap.
-            if (handoffCalls.length > 0 && (endSpawning || handoffCalls.length >= MAX_SPAWN_CALLS)) {
+            // A plain handoff ends at the next event. Spawn handoffs continue
+            // until the model produces a message without another spawn call.
+            if (handoffCalls.length > 0 && endSpawning) {
               // Native handoff stops this owned turn, not the enclosing run.
               // Its independent exit/pipe-close confirmation below decides
               // completion; real cancellation and tool failures still abort

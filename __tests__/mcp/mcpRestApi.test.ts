@@ -121,6 +121,21 @@ describe('MCP REST API', () => {
     expect(res.status).toBe(409);
   });
 
+  it('POST and PUT say 403 with a code when this person may not choose what a local app starts (#1970)', async () => {
+    const { mcpService } = await import('@/backend/services/mcp');
+    const refuse = jest.spyOn(mcpService, 'updateServerConfig').mockResolvedValue({
+      success: false, error: 'not found out by its words', errorCode: 'HOST_ACCESS_REQUIRED', statusCode: 403,
+    });
+    try {
+      for (const res of [await createServer(req(serverFixture())), await updateServer(req({ command: 'sh' }), ctx('srv1'))]) {
+        expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({ error: 'not found out by its words', code: 'HOST_ACCESS_REQUIRED' });
+      }
+    } finally {
+      refuse.mockRestore();
+    }
+  });
+
   it('GET /api/mcp/servers/{name} reads a server, 404 when missing', async () => {
     await createServer(req(serverFixture()));
 

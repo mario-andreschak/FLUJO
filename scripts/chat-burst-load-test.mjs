@@ -52,7 +52,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { finishedLines } from './turn-trace-lines.mjs';
+import { readTraceLines } from './turn-trace-lines.mjs';
 
 // ---------------------------------------------------------------- arguments
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -363,7 +363,7 @@ async function newTraces(expected) {
   if (!traceFile) return [];
   const deadline = Date.now() + 30_000;
   for (;;) {
-    const lines = finishedLines(await fs.readFile(traceFile, 'utf8').catch(() => ''));
+    const lines = await readTraceLines(traceFile);
     if (lines.length - traceLines >= expected || Date.now() > deadline) {
       const fresh = lines.slice(traceLines).map(line => JSON.parse(line)).filter(line => line.label === 'chat.completions');
       traceLines = lines.length;
@@ -373,7 +373,7 @@ async function newTraces(expected) {
   }
 }
 async function skipExistingTraces() {
-  if (traceFile) traceLines = finishedLines(await fs.readFile(traceFile, 'utf8').catch(() => '')).length;
+  if (traceFile) traceLines = (await readTraceLines(traceFile)).length;
 }
 
 // ---------------------------------------------------------------- report helpers

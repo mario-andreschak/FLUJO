@@ -8,12 +8,16 @@
  * replaced. A restart loads every module anew and forgets everything FLUJO keeps in memory, while
  * the old run is left where it was, as after a kill: what was saved is all that remains.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { StorageKey } from '@/shared/types/storage';
+import type { OpenAntigravitySessionOptions } from '@/backend/services/model/adapters/antigravityAcpPool';
+import type { BridgeTool } from '@/backend/services/model/adapters/codexToolBridge';
+import { endTurn, fakeAntigravityLease } from '../model/fixtures/antigravityFakeLease';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => undefined }));
@@ -36,10 +40,74 @@ jest.mock('@/backend/services/flow', () => ({
 jest.mock('@/backend/services/flow/index', () => ({
   flowService: { getFlow: async (id: string) => mockFlows.get(id) ?? null, loadFlows: async () => [...mockFlows.values()] },
 }));
+
+/** One turn of an AI program that runs its own tool loop: what FLUJO tells it, and how it calls a tool of the bridge. */
+interface ProgramTurn { told: string; callTool: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown> }
+let mockProgram: (turn: ProgramTurn) => Promise<string>;
+const mockBridgeTool = <Tool extends { name: string }>(tools: readonly Tool[], name: string) => tools.find((tool) => tool.name.endsWith(name))!;
+let mockCodexTools: BridgeTool[] = [];
+jest.mock('@openai/codex-sdk', () => {
+  const thread = { runStreamed: async (told: unknown) => ({ events: (async function* () {
+    const text = await mockProgram({ told: JSON.stringify(told), callTool: (name, args, signal) => mockBridgeTool(mockCodexTools, name).handler(args, undefined, signal) });
+    yield { type: 'item.completed', item: { id: 'said', type: 'agent_message', text } };
+    yield { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } };
+  })() }) };
+  return { Codex: class { startThread() { return thread; } resumeThread() { return thread; } } };
+}, { virtual: true });
+jest.mock('@/backend/services/model/adapters/codexToolBridge', () => ({
+  startCodexToolBridge: async (tools: BridgeTool[]) => {
+    mockCodexTools = tools;
+    return { url: 'http://127.0.0.1:1/mcp', close: async () => undefined };
+  },
+}));
+jest.mock('@/backend/services/model/adapters/codexModelCatalog', () => ({
+  prepareCodexModelCatalogSnapshot: async () => ({ path: 'models_cache.json', cleanup: async () => undefined }),
+}));
+jest.mock('@/backend/services/model/adapters/codexRuntimeHome', () => ({
+  prepareCodexRuntimeEnvironment: async () => ({ home: 'codex-home', workingDirectory: 'codex-home', env: {} }),
+}));
+interface ClaudeOptions {
+  hooks: { PreToolUse: Array<{ hooks: Array<(input: unknown, id: string, options: { signal?: AbortSignal }) => Promise<unknown>> }> };
+  canUseTool: (name: string, input: unknown, options: { toolUseID: string; signal?: AbortSignal }) => Promise<{ behavior: string }>;
+  mcpServers: { flujo: { tools: Array<{ name: string; handler: (args: unknown, extra: unknown) => Promise<unknown> }> } };
+}
+jest.mock('@anthropic-ai/claude-agent-sdk', () => ({
+  createSdkMcpServer: (config: unknown) => config,
+  tool: (name: string, _description: string, _shape: unknown, handler: unknown) => ({ name, handler }),
+  query: ({ prompt, options }: { prompt: unknown; options: ClaudeOptions }) => (async function* () {
+    const told = typeof prompt === 'string' ? prompt : JSON.stringify((await (prompt as AsyncIterable<unknown>)[Symbol.asyncIterator]().next()).value);
+    const result = await mockProgram({ told, callTool: async (name, args, signal) => {
+      const { name: tool, handler } = mockBridgeTool(options.mcpServers.flujo.tools, name);
+      const id = `toolu_${tool}`;
+      await options.hooks.PreToolUse[0].hooks[0]({ hook_event_name: 'PreToolUse', tool_name: `mcp__flujo__${tool}`, tool_input: args, tool_use_id: id }, id, { signal });
+      const { behavior } = await options.canUseTool(`mcp__flujo__${tool}`, args, { toolUseID: id, signal });
+      return behavior === 'allow' ? handler(args, { signal, _meta: { 'claudecode/toolUseId': id } }) : undefined;
+    } });
+    yield { type: 'result', subtype: 'success', session_id: 'claude-session', result };
+  })(),
+}));
+jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
+  prepareClaudeRuntimeEnvironment: async () => ({ home: 'claude-home', workingDirectory: 'claude-home', env: {} }),
+}));
+jest.mock('@/backend/services/model/adapters/antigravityAcpPool', () => ({
+  ...jest.requireActual('@/backend/services/model/adapters/antigravityAcpPool'),
+  leaseAntigravitySession: async (options: OpenAntigravitySessionOptions) => fakeAntigravityLease(options, async (prompt) => {
+    prompt.say(await mockProgram({ told: prompt.text, callTool: (name, args, signal) => prompt.callTool(mockBridgeTool(options.tools, name).name, args, signal) }));
+    return endTurn();
+  }).lease,
+}));
+
+const mockPrograms: Record<string, object> = {
+  Codex: { name: 'gpt-5.5', provider: 'codex', adapter: 'codex-cli' },
+  Claude: { name: 'sonnet', provider: 'claude-subscription', adapter: 'claude-cli' },
+  Antigravity: { name: 'default', provider: 'antigravity-cli', adapter: 'antigravity-cli' },
+};
 let mockBaseUrl = '';
 jest.mock('@/backend/services/model', () => ({
   modelService: {
-    getModel: async (id: string) => ({ id, name: 'waiting-fixture', provider: 'openai', adapter: 'openai', ApiKey: '', baseUrl: mockBaseUrl }),
+    getModel: async (id: string) => ({
+      id, name: 'waiting-fixture', provider: 'openai', adapter: 'openai', ApiKey: '', baseUrl: mockBaseUrl, ...mockPrograms[id],
+    }),
     loadModels: async () => [{ id: 'waiting-model', name: 'waiting-fixture' }],
     resolveAndDecryptApiKey: async () => 'loopback-fixture-key',
   },
@@ -49,7 +117,7 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
   validateFlowObjectForRun: async () => ({ isRunnable: true, issues: [] }),
 }));
 
-jest.setTimeout(15_000);
+jest.setTimeout(60_000);
 
 function loadFlujo() {
   const { ToolHandler } = require('@/backend/execution/flow/handlers/ToolHandler') as typeof import('@/backend/execution/flow/handlers/ToolHandler');
@@ -80,11 +148,24 @@ function loadFlujo() {
 }
 let flujo: ReturnType<typeof loadFlujo>;
 
+/** Node tells every context that was ever entered about each new promise; those of a killed FLUJO are switched off. */
+const entered = new Set<AsyncLocalStorage<unknown>>();
+const { run } = AsyncLocalStorage.prototype;
+beforeAll(() => {
+  AsyncLocalStorage.prototype.run = function (this: AsyncLocalStorage<unknown>, ...args: Parameters<typeof run>) {
+    entered.add(this);
+    return run.apply(this, args);
+  } as typeof run;
+});
+afterAll(() => { AsyncLocalStorage.prototype.run = run; });
+
 const globals = globalThis as unknown as Record<PropertyKey, unknown>;
 const beforeFlujo = new Set(Reflect.ownKeys(globals));
 function startFlujo(): void {
   for (const key of Reflect.ownKeys(globals)) if (!beforeFlujo.has(key) && /flujo/i.test(String(key))) delete globals[key];
   jest.resetModules();
+  for (const context of entered) context.disable();
+  entered.clear();
   flujo = loadFlujo();
   flujo.setWorkspaceLayoutPreparation(Promise.resolve());
 }
@@ -148,8 +229,10 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 beforeAll(async () => {
+  process.env.FLUJO_CODEX_APP_SERVER = '0';
   startFlujo();
-  await flujo.saveItem('models' as StorageKey, [{ id: 'waiting-model', name: 'waiting-fixture', provider: 'openai', adapter: 'openai', ApiKey: '', baseUrl: mockBaseUrl }]);
+  await flujo.saveItem('models' as StorageKey, [{ id: 'waiting-model', name: 'waiting-fixture', provider: 'openai', adapter: 'openai', ApiKey: '', baseUrl: mockBaseUrl },
+    ...Object.entries(mockPrograms).map(([id, program]) => ({ id, ApiKey: '', ...program }))]);
 });
 beforeEach(() => {
   mockFlows.clear();
@@ -206,14 +289,14 @@ async function savedChat(conversationId: string): Promise<SharedState | undefine
 /** Everything that waits, once this many matters are saved. */
 async function matters(count = 1) {
   let open: Awaited<ReturnType<typeof openMatters>> = [];
-  await waitUntil(async () => (open = await openMatters()).length === count, { waitingFor: `${count} open matters`, timeoutMs: 8_000 });
+  await waitUntil(async () => (open = await openMatters()).length === count, { waitingFor: `${count} open matters` });
   return open;
 }
 const pick = (option: string) => ({ action: 'answer', answers: [[option]], human: {} });
 const answer = (id: string, given: { action: string; answers?: string[][]; content?: Record<string, string> }) =>
   flujo.answerMatter(id, { human: {}, ...given }, true);
 async function finished(conversationId: string, status = 'completed'): Promise<SharedState> {
-  await waitUntil(async () => (await savedChat(conversationId))?.status === status, { waitingFor: `${conversationId} to be ${status}`, timeoutMs: 8_000 });
+  await waitUntil(async () => (await savedChat(conversationId))?.status === status, { waitingFor: `${conversationId} to be ${status}` });
   return (await savedChat(conversationId))!;
 }
 const toolCalls = (name: string) => mockCallTool.mock.calls.filter(([server, tool]) => server === 'srv' && tool === name);
@@ -424,6 +507,62 @@ describe('a form of an app', () => {
 
     await answer(open.id, { action: 'submit', content: { name: 'Ada' } });
     expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual(result);
+  });
+});
+
+describe.each(Object.keys(mockPrograms))('%s, which runs its own tool loop', (program) => {
+  let told: string[];
+  /** Asks in its first turn; every later turn says it is done. */
+  const callsFirst = (name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
+    told = [];
+    mockProgram = async (turn) => {
+      told.push(turn.told);
+      if (told.length > 1) return 'All done.';
+      await turn.callTool(name, args, signal).catch(() => undefined);
+      return 'I got no answer.';
+    };
+  };
+  const flowOf = (id: string) => chatFlow(id, 'Ask main.', { step: { boundModel: program } });
+  /** The one call the program made, and what it got. */
+  const callOf = (state: SharedState) => {
+    const calls = state.messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls ?? [] : []);
+    expect(calls).toHaveLength(1);
+    return resultOf(state, calls[0].id);
+  };
+
+  it.each(['lets go of the call', 'is gone after a restart'])('gets the answer to its question in a new turn when it %s', async (how) => {
+    const letGo = new AbortController();
+    callsFirst('question', question('Which colour?').args, letGo.signal);
+    const id = `${program}-${how}`.replace(/\W/g, '-');
+    const run = start(id, flowOf(id));
+    const [open] = await matters();
+    if (how === 'lets go of the call') {
+      letGo.abort(new Error('The tool call took too long.'));
+      expect((await run).status).toBe('awaiting_tool_approval');
+    } else await restart();
+    expect(await matters()).toEqual([open]);
+
+    await answer(open.id, pick('Red'));
+    const done = await finished(id);
+    expect(callOf(done)).toEqual([expect.stringContaining('"Which colour?" = "Red"')]);
+    expect(told).toEqual([expect.anything(), expect.stringContaining('Which colour?')]);
+    expect(told[1]).toContain('Red');
+    expect(done.messages.filter((message) => message.role === 'assistant' && message.content).map((message) => message.content)).toEqual(['All done.']);
+  });
+
+  it('runs an approved tool exactly once after a restart, and then gets its result', async () => {
+    callsFirst('send_it', {});
+    const id = `${program}-approval`;
+    void start(id, flowOf(id), { requireApproval: true });
+    const [open] = await matters();
+    expect(open).toMatchObject({ kind: 'approval', actions: ['approve', 'reject'] });
+    await restart();
+    expect(toolCalls('send_it')).toHaveLength(0);
+
+    await answer(open.id, { action: 'approve' });
+    expect(callOf(await finished(id))).toEqual([expect.stringContaining('sent')]);
+    expect(toolCalls('send_it')).toHaveLength(1);
+    expect(told[1]).toContain('sent');
   });
 });
 
