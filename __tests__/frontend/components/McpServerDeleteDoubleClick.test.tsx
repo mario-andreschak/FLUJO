@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import ServerManager from '@/frontend/components/mcp/MCPServerManager';
 
@@ -34,14 +34,10 @@ it('deletes a server once and shows no error when Delete is clicked twice (#1509
     .mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ status: 'deleted' }); }))
     .mockResolvedValue({ status: 'failed', error: 'Server "search" not found' });
   render(<ThemeProvider theme={createTheme()}><ServerManager /></ThemeProvider>);
-  fireEvent.click(screen.getByRole('button', { name: 'Delete search' }));
-  const confirm = within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete app' });
-  fireEvent.click(confirm, { detail: 1 });
-  fireEvent.click(confirm, { detail: 2 });
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  fireEvent.click(screen.getByRole('button', { name: 'Delete search' }));
-  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete app' }), { detail: 1 });
+  const button = screen.getByRole('button', { name: 'Delete search' });
+  fireEvent.click(button, { detail: 1 });
+  fireEvent.click(button, { detail: 2 });
+  await waitFor(() => expect(deleteServerMock).toHaveBeenCalledTimes(1));
   await act(async () => finish());
   expect(deleteServerMock).toHaveBeenCalledTimes(1);
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });

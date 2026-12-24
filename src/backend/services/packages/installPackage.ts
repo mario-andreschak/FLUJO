@@ -91,8 +91,8 @@ import { keyNeededMessage } from '@/backend/services/model/storedKey';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
 import { getSchedulerService } from '@/backend/services/scheduler';
-import { deleteFlowAndMoveUses, findFlowUsage } from '@/backend/services/flow/flowDeletion';
-import { deleteMcpServerAndMoveUses, findMcpServerUsage } from '@/backend/services/mcp/serverDeletion';
+import { deleteFlowAndMoveUses, findFlowUsage, needingAnotherFlow, usesFlow } from '@/backend/services/flow/flowDeletion';
+import { deleteMcpServerAndMoveUses, findMcpServerUsage, needingAnotherApp } from '@/backend/services/mcp/serverDeletion';
 import type { SharedEditor } from '@/backend/services/sharedItems/guard';
 import type { PackageUninstallPlan, PackageUsage } from '@/shared/types/package/uninstall';
 import {
@@ -112,6 +112,9 @@ import type { MCPServerConfig, EnvVarValue, MCPHeaderValue } from '@/shared/type
 import { remapFlowModelBindings } from '@/utils/shared/flowModelReplacement';
 import { hasConflictingFlowClaim, resolvePackageFlowIds } from './packageFlowIdentity';
 import { propertyOf } from '@/shared/utils/records';
+import type { DeletedSummary } from '@/shared/types/trash';
+import { putInTrash } from '@/backend/services/trash';
+import { deletedSummary } from '@/backend/services/trash/deletedSummary';
 export { deterministicFlowId } from './packageFlowIdentity';
 
 const log = createLogger('backend/services/packages/installPackage');
@@ -179,6 +182,8 @@ interface PackageInstallRecord {
   };
 }
 type PackageInstallsFile = Record<string, PackageInstallRecord>;
+/** What the trash keeps of a package itself; its flows, apps and models are entries under it. */
+export type DeletedPackage = PackageInstallRecord;
 type LedgerCreated = NonNullable<PackageInstallRecord['created']>;
 
 interface FlowInstallIdentity {
@@ -210,10 +215,11 @@ export interface UninstallSummary {
   removed: PackageEntityRef[];   // entities actually deleted
   skipped: PackageEntityRef[];   // already gone, or intentionally preserved
   errors: PackageEntityRef[];    // delete primitive returned success:false (real error)
+  /** What the removal did, for the sentence beside "Undo". */
+  deleted?: DeletedSummary;
   /**
-   * Set when flows or apps of the package are still used outside it (#1389):
-   * nothing more was removed, and the person chooses what each place uses
-   * instead before removing the package again.
+   * Set when a plan no longer covers every place outside the package that uses
+   * its flows or apps (#1389).
    */
   usage?: PackageUsage;
   /** The places changed since the plan was made. */
@@ -922,10 +928,9 @@ export async function inspectPackageUninstall(
  * Order: planned executions -> flows -> servers -> models (delete dependents
  * before dependencies; models last since flows may reference them).
  *
- * Flows and MCP servers go through the same checked delete as deleting one of
- * them by hand (#1389): places inside the package are let go, and when a
- * Persona, automation or flow outside the package still uses one, nothing is
- * removed until the person answered for each place (`options.plan`).
+ * Everything goes to the trash as one entry, so that "Undo" brings the whole
+ * package back. What is used outside the package is removed too, as when it is
+ * deleted by hand (#1389); `options.plan` can move those places first.
  */
 export async function uninstallPackage(
   packageName: string,
@@ -997,18 +1002,22 @@ export async function uninstallPackage(
     return summary;
   };
 
-  // Nothing is removed while a place outside the package still needs an answer.
-  try {
-    const usage = await findPackageUsage(packageName, leaving);
-    if (!packageUsageIsEmpty(usage)) {
-      const check = plan ? checkPackagePlan(usage, plan) : 'unanswered';
-      if (check === 'unanswered') return stopInUse(usage, plan !== null);
-      if (check) return refuse(check);
-    }
-  } catch (err) {
-    log.warn('uninstallPackage: could not check where the package is used', err);
-    return refuse("Could not check where this package's flows and apps are used. Nothing was removed. Try again in a moment.");
+  const usage = await findPackageUsage(packageName, leaving);
+  if (plan && !packageUsageIsEmpty(usage)) {
+    const check = checkPackagePlan(usage, plan);
+    if (check === 'unanswered') return stopInUse(usage, true);
+    if (check) return refuse(check);
   }
+  const deleted = deletedSummary(
+    '',
+    (flow) => usesFlow(flow, leaving.flowIds) || flow.nodes.some((node) => (
+      leaving.serverNames.includes(String(node.data?.properties?.boundServer)))),
+    plan ? [] : [...usage.flows.flatMap(needingAnotherFlow), ...usage.servers.flatMap(needingAnotherApp)],
+  );
+  const { id: trashId } = await putInTrash<DeletedPackage>({
+    kind: 'package', itemId: packageName, label: packageName, payload: record,
+  });
+  summary.deleted = { ...deleted, trashId };
 
   // Classify a delete primitive's result into the symmetric summary.
   const classify = (
@@ -1046,11 +1055,10 @@ export async function uninstallPackage(
       summary.skipped.push({ ...ref, reason: 'adopted-not-created' });
       continue;
     }
-    await runDelete(ref, () => scheduler.delete(id));
+    await runDelete(ref, () => scheduler.delete(id, trashId));
   }
 
-  // A checked delete moves every place first. 'in-use' means a place outside
-  // the package appeared meanwhile, so the person is asked again.
+  // 'in-use' only answers a plan that no longer covers every place outside the package.
   const runCheckedDelete = async (
     ref: PackageEntityRef,
     fn: () => Promise<{ status: 'deleted' | 'not-found' | 'in-use' } | { status: 'refused'; error: string }>,
@@ -1078,7 +1086,7 @@ export async function uninstallPackage(
     const placesChanged = await runCheckedDelete(ref, async () => {
       const usage = await findFlowUsage(flowId);
       if (!usage) return { status: 'not-found' };
-      return deleteFlowAndMoveUses(flowId, packageFlowPlan(usage, leaving, plan), editor);
+      return deleteFlowAndMoveUses(flowId, plan && packageFlowPlan(usage, leaving, plan), editor, trashId);
     });
     if (placesChanged) return stopInUse(null, true);
   }
@@ -1094,7 +1102,7 @@ export async function uninstallPackage(
     const placesChanged = await runCheckedDelete(ref, async () => {
       const usage = await findMcpServerUsage(name);
       if (!usage) return { status: 'not-found' };
-      return deleteMcpServerAndMoveUses(name, packageServerPlan(usage, leaving, plan), editor);
+      return deleteMcpServerAndMoveUses(name, plan && packageServerPlan(usage, leaving, plan), editor, trashId);
     });
     if (placesChanged) return stopInUse(null, true);
   }
@@ -1112,7 +1120,7 @@ export async function uninstallPackage(
       summary.skipped.push({ ...ref, reason: 'adopted-not-created' });
       continue;
     }
-    await runDelete(ref, () => modelService.deleteModel(modelId));
+    await runDelete(ref, () => modelService.deleteModel(modelId, trashId));
   }
 
   summary.hasErrors = summary.errors.length > 0;
@@ -1131,6 +1139,12 @@ export async function uninstallPackage(
   }
 
   return summary;
+}
+
+/** Brings the record of a deleted package back, unless the package was installed again. */
+export async function restoreInstalledPackage(record: DeletedPackage): Promise<void> {
+  const file = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
+  await saveItem(StorageKey.PACKAGE_INSTALLS, { [record.packageName]: record, ...file });
 }
 
 // ---------------------------------------------------------------------------

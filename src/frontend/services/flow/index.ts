@@ -14,13 +14,7 @@ import type {
   StepToolSuggestion,
   StepToolSuggestionResult,
 } from '@/shared/types/flow/assistance';
-import {
-  FLOW_IN_USE_CODE,
-  type FlowDeletePlan,
-  type FlowDeleteSummary,
-  type FlowInUseResponse,
-  type FlowUsage,
-} from '@/shared/types/flow/flowUsage';
+import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/services/flow/index');
@@ -62,11 +56,7 @@ export interface CreatedModelAgent {
 export interface FlowDeleteResult {
   success: boolean;
   error?: string;
-  /** Places that still use the flow; the page asks what happens to each (#1389). */
-  usage?: FlowUsage;
-  /** The places changed since the choices were made. */
-  usageChanged?: boolean;
-  summary?: FlowDeleteSummary;
+  deleted?: DeletedSummary;
 }
 
 function withFlow(flows: Flow[], saved: Flow): Flow[] {
@@ -611,45 +601,32 @@ class FlowService {
   }
 
   /**
-   * Delete a flow by ID. While Personas, automations or other flows still use
-   * it, the answer carries `usage` so the page can ask what happens to each
-   * place; send the answers as `plan` to switch them and delete (#1389).
+   * Move a flow to the trash. `deleted` says what that did.
    */
-  async deleteFlow(flowId: string, plan?: FlowDeletePlan): Promise<FlowDeleteResult> {
+  async deleteFlow(flowId: string): Promise<FlowDeleteResult> {
     log.debug('deleteFlow: Entering method', { flowId });
     try {
       // Call the API to delete the flow
       const response = await fetch(`/api/flow/${encodeURIComponent(flowId)}`, {
         method: 'DELETE',
-        ...(plan ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan }) } : {}),
       });
 
       if (!response.ok) {
         // A proxy or crash can answer with a non-JSON body. The refusal itself
         // still has to reach the caller as a readable failure.
-        const errorData = await response.json().catch(() => null) as Partial<FlowInUseResponse> | { error?: unknown } | null;
-        const inUse = errorData && 'code' in errorData && errorData.code === FLOW_IN_USE_CODE && errorData.usage
-          ? errorData as FlowInUseResponse
-          : null;
+        const errorData = await response.json().catch(() => null) as { error?: unknown } | null;
         return {
           success: false,
           error: typeof errorData?.error === 'string' && errorData.error
             ? errorData.error
             : 'Failed to delete flow',
-          ...(inUse ? { usage: inUse.usage, usageChanged: inUse.changed === true } : {}),
         };
       }
 
-      const body = response.status === 200
-        ? await response.json().catch(() => null) as { summary?: FlowDeleteSummary } | null
-        : null;
-      // Flows that called the deleted one may have changed too; reload them next time.
-      this.recordSavedChange(flows => body?.summary?.flows.length
-        ? null
-        : flows.filter(flow => flow.id !== flowId));
+      this.recordSavedChange(flows => flows.filter(flow => flow.id !== flowId));
 
       log.debug('deleteFlow: Flow deleted successfully', { flowId });
-      return { success: true, ...(body?.summary ? { summary: body.summary } : {}) };
+      return { success: true, deleted: readDeletedHeader(response.headers) };
     } catch (error) {
       log.warn('deleteFlow: Failed to delete flow:', error);
       return { 

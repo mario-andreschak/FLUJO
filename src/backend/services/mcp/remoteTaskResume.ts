@@ -34,6 +34,7 @@ import {
   patchRemoteTaskRecord,
   serverIdentityFingerprint,
 } from './remoteTaskStore';
+import { serverConfigInUse } from './retiringServers';
 import { cancelRemoteTask, discoverTaskNegotiation, fetchTaskStatus, getTaskNegotiation } from './tasksProtocol';
 
 const log = createLogger('backend/services/mcp/remoteTaskResume');
@@ -141,7 +142,7 @@ async function pollResumedRecord(
   const stillCurrent = async () => {
     const { mcpService } = await import('@/backend/services/mcp');
     const configs = await mcpService.loadServerConfigs();
-    const config = Array.isArray(configs) ? (configs as MCPServerConfig[]).find(c => c.name === record.serverName) : undefined;
+    const config = Array.isArray(configs) ? serverConfigInUse(configs, record.serverName) : undefined;
     if (!config || serverIdentityFingerprint(config) !== record.serverIdentity) {
       await patchRemoteTaskRecord(record.recordId, { status: 'failed', diagnostic: 'identity-mismatch' });
       return false;

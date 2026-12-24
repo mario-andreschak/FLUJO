@@ -320,7 +320,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
           import('../handlers/ModelHandler'), import('@/backend/services/model/catalogAdmission'),
         ]);
         const reply = await withModelCatalogLease(async () => ModelHandler.askOnce(
-          await admitCatalogModel(prepared.model!.id),
+          await admitCatalogModel(prepared.model!.id, {}),
           {
             system: 'Put the answer below into JSON that matches the given schema. Keep every fact; invent nothing.',
             user: `Schema:\n${JSON.stringify(schema)}\n\nAnswer:\n${text}`,

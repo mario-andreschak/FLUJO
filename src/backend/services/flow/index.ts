@@ -728,13 +728,25 @@ export class FlowService { // Add export keyword here
   /**
    * Delete a flow by ID
    */
-  async deleteFlow(flowId: string): Promise<FlowServiceResponse> {
+  async deleteFlow(flowId: string, options: { keepVersions?: boolean } = {}): Promise<FlowServiceResponse> {
     try {
-      return await withWorkspaceMutation(() => withFlowMutationLock(() => this.deleteFlowWithinMutation(flowId)));
+      return await withWorkspaceMutation(() => withFlowMutationLock(() => this.deleteFlowWithinMutation(flowId, options)));
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) throw error;
       return { success: false, error: error instanceof Error ? error.message : 'Failed to delete flow' };
     }
+  }
+
+  /** Brings a deleted flow back. A new one under the same id keeps it; the old one then gets its own. */
+  async restoreFlow(deleted: Flow): Promise<void> {
+    const taken = await this.getFlow(deleted.id);
+    const restored = await this.saveFlow(taken ? { ...deleted, id: uuidv4() } : deleted);
+    if (!restored.success) throw new Error(restored.error);
+  }
+
+  /** The trash let go of a flow: its versions go too. */
+  async forgetDeleted(flowId: string): Promise<void> {
+    if (!await this.getFlow(flowId)) await wipeFlowVersions(flowId);
   }
 
   async inspectPersonaOwnedFlows(personaId: string) {
@@ -755,7 +767,10 @@ export class FlowService { // Add export keyword here
     });
   }
 
-  private async deleteFlowWithinMutation(flowId: string): Promise<FlowServiceResponse> {
+  private async deleteFlowWithinMutation(
+    flowId: string,
+    { keepVersions = false }: { keepVersions?: boolean },
+  ): Promise<FlowServiceResponse> {
     try {
       log.debug(`Deleting flow: ${flowId}`);
       await ensureFlowsMigrated();
@@ -773,7 +788,7 @@ export class FlowService { // Add export keyword here
       await this.invalidateExecutionCache(flowId);
 
       // A deleted flow's version history goes with it (best-effort).
-      await wipeFlowVersions(flowId);
+      if (!keepVersions) await wipeFlowVersions(flowId);
 
       log.info(`Flow ${flowId} deleted successfully`);
       return { success: true };

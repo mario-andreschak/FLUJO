@@ -74,6 +74,22 @@ export function remapFlowModelBindings<T extends ModelBoundFlow>(
   };
 }
 
+interface StandInCandidate {
+  id: string;
+  fallbackPolicy?: { modelIds: string[] };
+  ownerCredentialBinding?: unknown;
+}
+
+/** Whether a model can answer: a fallback policy whose models were all deleted cannot. */
+export function canAnswer(model: StandInCandidate, models: readonly StandInCandidate[]): boolean {
+  return !model.fallbackPolicy || models.some(({ id }) => model.fallbackPolicy!.modelIds.includes(id));
+}
+
+/** The AI that answers for one that was deleted: the first the agent may use. */
+export function standInModel<M extends StandInCandidate>(models: readonly M[], allowed?: readonly string[]): M | undefined {
+  return models.find((model) => !model.fallbackPolicy && !model.ownerCredentialBinding && (!allowed || allowed.includes(model.id)));
+}
+
 export interface FlowModelUsage {
   modelId: string;
   label: string;

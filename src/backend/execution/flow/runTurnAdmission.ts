@@ -1,11 +1,13 @@
 // Admits a turn's messages into the conversation and pins the flow of a new one.
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { getConversationStates } from './conversationStateRegistry';
 import { traceMark, traceSpan } from './turnTrace';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { ERROR_ACTION, type SharedState } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { flowService } from '@/backend/services/flow/index';
+import { readTrashItems } from '@/backend/services/trash';
 import { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
@@ -33,6 +35,14 @@ export type TurnAdmission = {
   admittedMessageIds: Set<string>;
   finalizeRun: (result: Omit<FlowRunResult, 'runId'>) => FlowRunResult;
 };
+
+/** A helper that was deleted while the agent that starts it was already at work. */
+async function flowKeptForParent(flowId: string, parentRunId: string | undefined): Promise<Flow | undefined> {
+  const parentStartedAt = parentRunId && getConversationStates().get(parentRunId)?.statisticsRunStartedAt;
+  if (!parentStartedAt) return undefined;
+  const deleted = await readTrashItems<Flow>({ kind: 'flow', itemId: flowId });
+  return deleted.find((item) => item.deletedAt >= parentStartedAt)?.payload;
+}
 
 /**
  * Admits this request's messages: a new conversation resolves and pins its
@@ -95,7 +105,24 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     // Loaded conversations deliberately keep their original snapshot (or its
     // absence for legacy runs); current catalog data is not historical proof.
     if (!input.flowDefinition) {
-      resolvedFlow ??= await flowService.getFlow(resolvedFlowId) ?? undefined;
+      resolvedFlow ??= await flowService.getFlow(resolvedFlowId)
+        ?? await flowKeptForParent(resolvedFlowId, input.parentRunId);
+      const [deleted] = resolvedFlow ? [] : await readTrashItems({ kind: 'flow', itemId: resolvedFlowId });
+      if (deleted) {
+        return finalizeRun({
+          status: 'error',
+          conversationId: effectiveConvId,
+          outputText: '',
+          messages: sharedState.messages,
+          flowNotFound: { name: deleted.label },
+          error: {
+            message: `The agent "${deleted.label}" was deleted. Choose another agent, or restore it under "Recently deleted" on the Agents page.`,
+            statusCode: 400,
+          },
+          finalAction: ERROR_ACTION,
+          sharedState,
+        });
+      }
       if (resolvedFlow) sharedState.flowSnapshot = structuredClone(resolvedFlow);
       traceMark('flow.resolved');
     }

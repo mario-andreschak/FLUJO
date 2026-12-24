@@ -143,6 +143,8 @@ export default function PersonaFlowsArea({
     return () => { current = false; };
   }, [fetchArea]);
 
+  const isSaved = (flowId?: string) => flows.some((flow) => flow.id === flowId);
+
   const pickerModel = useCardPicker<Flow>(
     'flows',
     flows.filter((flow) => !flow.personaOwnership || (
@@ -364,7 +366,7 @@ export default function PersonaFlowsArea({
         busy={busy}
         onChange={() => setPicker({ kind: 'core' })}
         onReset={composition.core?.binding.mode === 'persona_copy'
-          && composition.core.binding.sharedFlowRef
+          && isSaved(composition.core.binding.sharedFlowRef)
           ? resetCore
           : undefined}
         personaId={detail.persona.id}
@@ -446,7 +448,7 @@ export default function PersonaFlowsArea({
                     <Button disabled={busy} startIcon={<ActionIcon.Edit />} onClick={() => { setRename(card); setRenameValue(card.name); }}>{t('personas.behaviors.rename')}</Button>
                     <Button disabled={busy || index === 0} aria-label={t('personas.behaviors.moveUp')} onClick={() => move(card.ref, -1)}><ArrowUpwardRounded /></Button>
                     <Button disabled={busy || index === visibleCards.length - 1} aria-label={t('personas.behaviors.moveDown')} onClick={() => move(card.ref, 1)}><ArrowDownwardRounded /></Button>
-                    {card.binding.mode === 'persona_copy' && card.binding.sharedFlowRef && (
+                    {card.binding.mode === 'persona_copy' && isSaved(card.binding.sharedFlowRef) && (
                       <Button disabled={busy} startIcon={<ActionIcon.Reset />} onClick={() => reset(card)}>{t('personas.behaviors.resetShared')}</Button>
                     )}
                     <Button color="error" disabled={busy} onClick={() => remove(card.ref)}>{t('personas.behaviors.remove')}</Button>

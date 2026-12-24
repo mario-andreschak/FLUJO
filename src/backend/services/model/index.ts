@@ -55,17 +55,24 @@ import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import {
   affectedModelsForAddition,
-  affectedModelsForDelete,
   affectedModelsForModelId,
   affectedModelsForUpdate,
   isReasoningEffortOnlyUpdate,
   modelDisplayLabel,
   withModelCatalogAdditionLease,
   withModelCatalogWriteLease,
+  type DeletedModel,
 } from './catalogAdmission';
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadStoredModels } from './storedModels';
+import { v4 as uuidv4 } from 'uuid';
 import { newRecordId } from '@/shared/recordId';
+import type { Flow } from '@/shared/types/flow';
+import type { DeletedSummary } from '@/shared/types/trash';
+import { discardTrashItem, putInTrash } from '@/backend/services/trash';
+import { deletedSummary } from '@/backend/services/trash/deletedSummary';
+import { stepModelIds } from '@/utils/shared/flowModelBoundary';
+import { standInModel } from '@/utils/shared/flowModelReplacement';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
@@ -473,7 +480,9 @@ class ModelService {
         return { success: false, error: configurationError };
       }
 
-      const policyError = validateFallbackPolicy(model, models);
+      const policyError = validateFallbackPolicy(model, models, {
+        withDeletedMembers: String(model.fallbackPolicy?.modelIds) === String(existingModel.fallbackPolicy?.modelIds),
+      });
       if (policyError) return { success: false, error: policyError };
       if (model.fallbackPolicy && models.some(item => item.id !== model.id && item.fallbackPolicy?.modelIds.includes(model.id))) {
         return { success: false, error: 'A referenced model cannot become a fallback policy' };
@@ -571,90 +580,54 @@ class ModelService {
     }
   }
 
-  /**
-   * Delete a model by ID. Waits only for active calls using this model or a
-   * fallback policy referencing it.
-   */
-  async deleteModel(id: string): Promise<ModelServiceResponse> {
+  /** Moves a model to the trash at once. Work that uses it goes on; see `admitCatalogModel`. */
+  async deleteModel(id: string, trashParentId?: string): Promise<ModelServiceResponse & { deleted?: DeletedSummary }> {
     try {
-      return await withModelCatalogWriteLease(
-        () => this.deleteModelWithinLease(id),
-        {
-          resolveTarget: async () => {
-            if (!id) return { scope: [] };
-            let models: Model[];
-            try {
-              ({ models } = await loadStoredModels());
-            } catch {
-              return { scope: '*' };
-            }
-            const affected = affectedModelsForDelete(id, models);
-            return {
-              scope: affected.map(item => item.id),
-              modelLabels: affected.map(modelDisplayLabel),
-            };
-          },
-        },
-      );
+      return await withModelCatalogAdditionLease(async () => {
+        const { models } = await loadStoredModels();
+        const position = models.findIndex(model => model.id === id);
+        if (position < 0) return { success: false, error: 'Model not found' };
+        const model = models[position];
+        const remaining = models.filter(other => other !== model);
+        const { deleted, standIn } = await this.agentsLeftBy(id, remaining);
+        const trash = await putInTrash<DeletedModel>({
+          kind: 'model', itemId: id, label: modelDisplayLabel(model), payload: { model, position }, parentId: trashParentId,
+        });
+        try {
+          await saveItem(StorageKey.MODELS, remaining);
+        } catch (error) {
+          await discardTrashItem(trash.id);
+          throw error;
+        }
+        return { success: true, deleted: { ...deleted, trashId: trash.id, standIn } };
+      });
     } catch (error) {
+      log.error('deleteModel: Failed to delete model', { modelId: id, error });
       return catalogWriteFailure(error);
     }
   }
 
-  private async deleteModelWithinLease(id: string): Promise<ModelServiceResponse> {
-    log.debug('deleteModel: Entering method');
-    try {
-      // Validate required fields
-      if (!id) {
-        log.warn('deleteModel: Missing model ID');
-        return { success: false, error: 'Model ID is required' };
-      }
+  /** Which agents go on with another model once `id` is gone, and which need one. */
+  private async agentsLeftBy(id: string, remaining: Model[]): Promise<{ deleted: DeletedSummary; standIn: DeletedSummary['standIn'] }> {
+    const { flowService } = await import('@/backend/services/flow');
+    const uses = (flow: Flow) => flow.nodes.some(node => (
+      stepModelIds(node.data?.type ?? node.type, node.data?.properties).includes(id)));
+    const flows = (await flowService.loadFlows()).filter(uses);
+    const standard = standInModel(remaining);
+    const agents = flows.filter(flow => standard && standInModel(remaining, flow.allowedModels) === standard).length;
+    return {
+      deleted: deletedSummary('', uses, flows.filter(flow => !standInModel(remaining, flow.allowedModels)).map(flow => flow.name)),
+      standIn: standard && agents > 0 ? { name: modelDisplayLabel(standard), agents } : undefined,
+    };
+  }
 
-      // Load current models
-      const models = await this.loadModels();
-
-      if (models.some(item => item.fallbackPolicy?.modelIds.includes(id))) {
-        return { success: false, error: 'Remove this model from its fallback policies before deleting it' };
-      }
-
-      // Check if model exists
-      const existingModel = models.find(m => m.id === id);
-      if (!existingModel) {
-        log.warn('deleteModel: Model not found', { modelId: id });
-        return { success: false, error: 'Model not found' };
-      }
-
-      // Log the delete attempt
-      log.debug('deleteModel: Attempting to delete model', {
-        modelId: id,
-        displayName: existingModel.displayName
-      });
-      
-      // Remove the model
-      const updatedModels = models.filter(m => m.id !== id);
-      await saveItem(StorageKey.MODELS, updatedModels);
-
-      // Log successful deletion
-      log.debug('deleteModel: Model deleted successfully', {
-        modelId: id,
-        displayName: existingModel.displayName
-      });
-      
-      return { success: true };
-    } catch (error) {
-      // Log detailed error
-      log.error('deleteModel: Failed to delete model', {
-        modelId: id,
-        error: error instanceof Error ? error.message : error
-      });
-
-      return { 
-        success: false, 
-        error: error instanceof Error ? 
-          error.message : 
-          'An unexpected error occurred while deleting the model'
-      };
-    }
+  /** Brings a deleted model back to its place. A new one under the same id keeps it; the old one then gets its own. */
+  async restoreModel({ model, position }: DeletedModel): Promise<void> {
+    await withModelCatalogAdditionLease(async () => {
+      const { models } = await loadStoredModels();
+      const restored = models.some(other => other.id === model.id) ? { ...model, id: uuidv4() } : model;
+      await saveItem(StorageKey.MODELS, [...models.slice(0, position), restored, ...models.slice(position)]);
+    });
   }
 
   /**

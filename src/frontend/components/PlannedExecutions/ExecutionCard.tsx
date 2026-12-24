@@ -639,6 +639,20 @@ const ExecutionCard = ({
         </Box>
       </Box>
 
+      {entry.missing && (
+        <Alert
+          severity="warning"
+          sx={{ mx: modern ? 2 : 0, mb: 1, mt: modern ? 0 : 1 }}
+          action={(
+            <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap' }} onClick={onEdit}>
+              {t('automations.card.choose')}
+            </Button>
+          )}
+        >
+          {t(entry.missing === 'agent' ? 'automations.card.agentDeleted' : 'automations.card.appDeleted')}
+        </Alert>
+      )}
+
       {entry.needsStarter && (
         <Alert
           severity="info"

@@ -151,7 +151,9 @@ export async function runModelDecision(
   let reason = '';
   try {
     return await withModelCatalogLease(async () => {
-      const admission = await admitCatalogModel(entry.boundModel);
+      const admission = await admitCatalogModel(entry.boundModel, {
+        startedAt: sharedState.statisticsRunStartedAt, allowedModels: sharedState.allowedModels,
+      });
       const outside = modelsOutsideBoundary(admission.model, sharedState.allowedModels);
       if (outside.length > 0) {
         const message = `This flow may not use model "${outside.join('", "')}". Only the models on its allowed list can be used.`;

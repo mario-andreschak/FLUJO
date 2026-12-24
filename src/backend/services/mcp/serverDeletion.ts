@@ -10,7 +10,10 @@ import {
 } from '@/backend/services/enduringAgents/store';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
+import { discardTrashItem, putInTrash } from '@/backend/services/trash';
+import { deletedSummary } from '@/backend/services/trash/deletedSummary';
 import type { Flow } from '@/shared/types/flow';
+import type { DeletedSummary } from '@/shared/types/trash';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { planAnswersEvery, type DeletePlan, type UseChoice } from '@/shared/types/deletePlan';
 import {
@@ -25,25 +28,23 @@ import {
   type PlannedExecution,
 } from '@/shared/types/plannedExecution';
 import { resolveAutoNodeLabel } from '@/shared/utils/nodeLabel';
+import { shownNameOf } from '@/backend/services/fleet/shownServerName';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/services/mcp/serverDeletion');
 
 /**
- * Deleting a Connected App (MCP server) that flows, Personas or automations
- * still use (#1389). Every place gets the person's answer first: another app,
- * or giving the app up (a flow step is left without an app, a Persona loses
- * the app, an automation is turned off). The app itself is deleted last, so a
- * stop part-way leaves the app in place with some places already switched,
- * and the next delete only asks about what is left. Nothing ever points at an
- * app that is gone.
+ * Deleting a Connected App (MCP server), also while flows, Personas or
+ * automations use it (#1389). It goes to the trash. Chats at work keep it until
+ * they end, and every other place keeps its reference, so that restoring the
+ * app brings all of it back.
  *
  * This is the only way FLUJO deletes an app a person picked;
  * `mcpService.deleteServerConfig` is the raw removal underneath.
  */
 
 export type McpServerDeleteOutcome =
-  | { status: 'deleted'; summary: McpServerDeleteSummary }
+  | { status: 'deleted'; deleted: DeletedSummary; summary?: McpServerDeleteSummary }
   | { status: 'not-found' }
   | { status: 'in-use'; usage: McpServerUsage; changed: boolean }
   | { status: 'refused'; error: string };
@@ -235,22 +236,51 @@ async function removeServerConfig(serverName: string): Promise<{ success: boolea
   }
 }
 
+/** What needs another app once this one is gone, by name. Steps and Personas work without it. */
+export function needingAnotherApp(usage: McpServerUsage): string[] {
+  return usage.uses.flatMap(({ place }) => (place.kind === 'automation' ? [place.automationName] : []));
+}
+
+async function moveServerToTrash(
+  config: MCPServerConfig,
+  usage: McpServerUsage,
+  editor: SharedEditor | null,
+  trashParentId?: string,
+): Promise<McpServerDeleteOutcome> {
+  const serverName = config.name;
+  const deleted = deletedSummary('', (flow) => boundSteps(flow, serverName) > 0, needingAnotherApp(usage));
+  const trash = await putInTrash({
+    kind: 'mcp-server', itemId: serverName, label: await shownNameOf(serverName), payload: config, parentId: trashParentId,
+  });
+  const before = editor ? await loadSharedItem('mcp-server', serverName) : null;
+  const result = await removeServerConfig(serverName);
+  if (!result.success) {
+    await discardTrashItem(trash.id);
+    return { status: 'refused', error: result.error || 'Failed to delete the app.' };
+  }
+  await recordChange(editor, { kind: 'mcp-server', itemId: serverName, action: 'deleted', before, after: null });
+  return { status: 'deleted', deleted: { ...deleted, trashId: trash.id } };
+}
+
 /**
- * Carry out the person's choices, then delete the app. Without a plan the app
- * is deleted only when nothing uses it; otherwise the answer lists the places
- * so the page can ask.
+ * Moves an app to the trash. Without a plan nothing else changes: steps and
+ * Personas that use the app work without it, automations that wait for it say
+ * that they need another one, and all of them have it again as soon as the app
+ * is restored. With a plan the person's choices are carried out first.
  */
 export async function deleteMcpServerAndMoveUses(
   serverName: string,
   plan: DeletePlan | null,
   editor: SharedEditor | null,
+  trashParentId?: string,
 ): Promise<McpServerDeleteOutcome> {
   const configs = await readConfigs();
   if (!configs) return { status: 'refused', error: 'Connected Apps could not be read right now. Nothing was deleted. Try again in a moment.' };
   const usage = await findMcpServerUsage(serverName);
-  if (!usage) return { status: 'not-found' };
-  if (usage.uses.length > 0 && !plan) return { status: 'in-use', usage, changed: false };
-  const effectivePlan: DeletePlan = plan ?? { choices: {} };
+  const config = configs.find((candidate) => candidate.name === serverName);
+  if (!usage || !config) return { status: 'not-found' };
+  if (!plan) return moveServerToTrash(config, usage, editor, trashParentId);
+  const effectivePlan: DeletePlan = plan;
   if (!planAnswersEvery(usage.uses, effectivePlan)) return { status: 'in-use', usage, changed: true };
   const replacementError = checkReplacements(usage, effectivePlan, configs);
   if (replacementError) return { status: 'refused', error: replacementError };
@@ -299,22 +329,15 @@ export async function deleteMcpServerAndMoveUses(
     }
   }
 
-  // Someone may have started using the app while the places above changed.
   const remaining = await findMcpServerUsage(serverName);
   if (!remaining) return { status: 'not-found' };
-  if (remaining.uses.length > 0) return { status: 'in-use', usage: remaining, changed: true };
-
-  const before = editor ? await loadSharedItem('mcp-server', serverName) : null;
-  const result = await removeServerConfig(serverName);
-  if (!result.success) {
-    return { status: 'refused', error: notDeleted(result.error || 'Failed to delete the app.') };
-  }
-  await recordChange(editor, { kind: 'mcp-server', itemId: serverName, action: 'deleted', before, after: null });
+  const outcome = await moveServerToTrash(config, remaining, editor, trashParentId);
+  if (outcome.status !== 'deleted') return outcome;
   log.info('Connected App deleted after moving the places that used it', {
     serverName,
     flows: summary.flows.length,
     personas: summary.personas.length,
     automations: summary.automations.length,
   });
-  return { status: 'deleted', summary };
+  return { ...outcome, summary };
 }

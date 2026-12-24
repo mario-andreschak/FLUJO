@@ -53,7 +53,8 @@ import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { navigateWorkspaceRoute } from '@/frontend/utils/workspaceNavigation';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import FallbackPolicyDialog from '@/frontend/components/models/FallbackPolicyDialog';
-import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
+import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
+import { useDeletedNotice } from '@/frontend/components/trash/useDeletedNotice';
 import { useHydrated } from '@/frontend/hooks/useBrowserValue';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
@@ -76,13 +77,13 @@ const blankModelDraft = (): Model => ({
 } as Model);
 
 export default function ModelClient() {
-  const { t, formatList } = useI18n();
+  const { t } = useI18n();
   const { settings } = useStorage();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [models, setModels] = useState<Model[]>([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const { notice, showDeleted, hideDeleted } = useDeletedNotice();
   const [searchTerm, setSearchTerm] = useState('');
   // #372: caret placed automatically; this page scrolls the document, so the
   // search toolbar also needs to stay pinned while scrolling (see wrapper below).
@@ -365,9 +366,6 @@ export default function ModelClient() {
     }
   };
 
-  const confirmDeleteModel = models.find(model => model.id === confirmDeleteId);
-  const requestDelete = async (modelId: string) => { setConfirmDeleteId(modelId); };
-
   const handleDelete = async (modelId: string) => {
     if (deletingModelIdsRef.current.has(modelId)) return;
     deletingModelIdsRef.current.add(modelId);
@@ -376,18 +374,10 @@ export default function ModelClient() {
     try {
       const service = getModelService();
       const result = await service.deleteModel(modelId);
-      if (result.success) {
-        setModels(await service.loadModels());
-        return;
-      }
       const reloaded = await service.tryLoadModels();
       if (reloaded) setModels(reloaded);
-      const current = reloaded ?? models;
-      if (!current.some((model) => model.id === modelId)) return;
-      const policies = current.filter((model) => model.fallbackPolicy?.modelIds?.includes(modelId));
-      setError(policies.length > 0
-        ? t('models.deleteInPolicy', { policies: formatList(policies.map((policy) => policy.displayName || policy.name)) })
-        : t('models.deleteFailed'));
+      if (result.deleted) showDeleted(result.deleted);
+      else if (!result.success && (reloaded ?? models).some((model) => model.id === modelId)) setError(t('models.deleteFailed'));
     } catch (error) {
       log.error('Failed to delete model', error);
       setError(t('models.deleteFailed'));
@@ -638,6 +628,7 @@ export default function ModelClient() {
                 <ListItemText primary={t('models.manualCreation')} secondary={t('models.manualCreationDescription')} />
               </MenuItem>
             </Menu>
+            <RecentlyDeletedMenu kind="model" onRestored={reloadModels} />
           </Box>
         </Box>
       </Paper>
@@ -657,7 +648,7 @@ export default function ModelClient() {
         isLoading={isLoading}
         onAdd={handleAdd}
         onUpdate={handleEdit}
-        onDelete={requestDelete}
+        onDelete={handleDelete}
         onDuplicate={handleDuplicate}
         usage={usage}
         onQuickChat={settings?.modelAccess?.quickChat === false ? undefined : handleOpenQuickChat}
@@ -739,12 +730,7 @@ export default function ModelClient() {
           />
         ) : null
       }
-      <ConfirmDeleteDialog
-        name={confirmDeleteModel ? confirmDeleteModel.displayName || confirmDeleteModel.name : null}
-        confirmLabel={t('models.card.deleteAria')}
-        onCancel={() => setConfirmDeleteId(null)}
-        onConfirm={() => { if (confirmDeleteId) void handleDelete(confirmDeleteId); setConfirmDeleteId(null); }}
-      />
+      <TrashUndoToast notice={notice} onClose={hideDeleted} onRestored={reloadModels} />
     </>
   );
 }

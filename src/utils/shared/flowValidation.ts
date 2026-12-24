@@ -17,6 +17,8 @@
  * checks that need them are simply skipped when absent.
  */
 import { decisionRuleIssues } from './decisionRules';
+import { canAnswer, standInModel } from './flowModelReplacement';
+import { subflowStepTargets } from './whereUsed';
 import { findBindings } from './mcpBinding';
 import { buildHandoffToolNameMap, type HandoffTargetRef } from '@/shared/utils/handoffNaming';
 import { CONDITION_SOURCE_NODE_TYPES, EdgeCondition, isValidConditionKind, isRegexCompilable } from './edgeConditions';
@@ -72,6 +74,10 @@ export type FileAccessMcpSnapshot = Record<string, FileAccessMcpServerSnapshot>;
 export interface FlowValidationContext {
   /** Known models, for detecting a deleted/renamed bound model. Omit to skip those checks. */
   models?: Array<{ id: string; name?: string; displayName?: string; fallbackPolicy?: { modelIds: string[] } }>;
+  /** Whether another AI answers for one that was deleted, so that a run goes on with it. */
+  standInForDeletedModels?: boolean;
+  /** Known flows, for detecting a deleted helper. Omit to skip. */
+  flows?: Array<{ id: string }>;
   /** Known MCP servers, for detecting a deleted/renamed bound server. Omit to skip. */
   servers?: Array<{ name: string; status?: string }>;
   /**
@@ -344,9 +350,10 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
       nodeLabel: node ? getNodeLabel(node) : undefined,
     });
 
-  const modelById = new Map((context.models ?? []).map((m) => [m.id, m]));
   const serverByName = new Map((context.servers ?? []).map((s) => [s.name, s]));
+  const answering = new Set((context.models ?? []).filter((model, _index, all) => canAnswer(model, all)).map(({ id }) => id));
   const haveModels = !!context.models;
+  const standIn = context.standInForDeletedModels ? standInModel(context.models ?? [], flow?.allowedModels) : undefined;
   const haveServers = !!context.servers;
 
   const startNodes = nodes.filter((n) => getNodeType(n) === 'start');
@@ -409,14 +416,13 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
     const boundModel = props.boundModel as string | undefined;
     if (!boundModel) {
       add('error', 'process-missing-model', `Process node "${getNodeLabel(node)}" has no model bound.`, node);
-    } else if (haveModels && !modelById.has(boundModel)) {
+    } else if (haveModels && !answering.has(boundModel)) {
       const cachedName = typeof props.modelName === 'string' && props.modelName ? ` (was "${props.modelName}")` : '';
-      add(
-        'error',
-        'process-model-missing',
-        `Process node "${getNodeLabel(node)}" is bound to a model that no longer exists${cachedName}.`,
-        node
-      );
+      if (standIn) {
+        add('warning', 'process-model-stand-in', `The model of process node "${getNodeLabel(node)}" was deleted${cachedName}. Another model answers until you choose one.`, node);
+      } else {
+        add('error', 'process-model-missing', `Process node "${getNodeLabel(node)}" is bound to a model that no longer exists${cachedName}.`, node);
+      }
     }
   }
 
@@ -657,8 +663,8 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
         const bound = entry.boundModel;
         if (typeof bound !== 'string' || !bound) {
           add('error', 'model-decision-no-model', `Static node "${getNodeLabel(node)}" has a model decision with no model.`, node);
-        } else if (haveModels && !modelById.has(bound)) {
-          add('error', 'model-decision-unknown-model', `Static node "${getNodeLabel(node)}" has a model decision with a model that no longer exists.`, node);
+        } else if (haveModels && !answering.has(bound)) {
+          add(standIn ? 'warning' : 'error', 'model-decision-unknown-model', `Static node "${getNodeLabel(node)}" has a model decision with a model that no longer exists.`, node);
         }
       }
       if (entry && typeof entry === 'object' && 'kind' in entry && entry.kind === 'humanGate') {
@@ -817,6 +823,9 @@ export function validateFlow(flow: VFlow, context: FlowValidationContext = {}): 
   // gives its target) makes the follow-up node order-dependent.
   const subflowNodes = nodes.filter((n) => getNodeType(n) === 'subflow');
   for (const node of subflowNodes) {
+    if (context.flows && subflowStepTargets(node).some((target) => !context.flows!.some(({ id }) => id === target))) {
+      add('warning', 'subflow-target-missing', `The agent of step "${getNodeLabel(node)}" was deleted. Choose another one, or restore it.`, node);
+    }
     const outgoing = edges.filter(
       (e) =>
         !isAttachmentEdge(e) &&

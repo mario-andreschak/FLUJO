@@ -18,6 +18,8 @@ import { isOwnerCredentialBoundModel, type Model } from '@/shared/types/model';
 import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/model/guidance';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
+import { readTrashItems } from '@/backend/services/trash';
+import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
 import { loadItem } from '@/utils/storage/backend';
 import { withCurrentFleetModels, withStoredModelIds } from './storedModels';
 
@@ -42,11 +44,11 @@ export interface ModelCatalogAdmission {
    */
   readonly admissionFingerprint?: string;
   /**
-   * Hash of any other catalog entries whose names/aliases collided with the
-   * admitted model (or its fallback members) at admission time, so newly
-   * introduced name shadows are rejected.
+   * Other catalog entries whose names/aliases collided with the admitted
+   * model (or its fallback members) at admission time, so newly introduced
+   * name shadows are rejected.
    */
-  readonly conflictFingerprint?: string;
+  readonly conflicts?: readonly string[];
   /**
    * The model's guidance level, decided with the whole catalog at hand so a
    * fallback policy sees its members. Kept beside `model`, which the catalog
@@ -155,16 +157,9 @@ export function affectedModelsForUpdate(nextModel: Model, catalog: readonly Mode
   return expandWithReferencingPolicies(direct, catalog);
 }
 
-/** Existing catalog models (and referencing fallback policies) affected by deleting `modelId`. */
-export function affectedModelsForDelete(modelId: string, catalog: readonly Model[]): Model[] {
-  const existing = catalog.find(item => item.id === modelId);
-  if (!existing) return [];
-  return expandWithReferencingPolicies(new Set([existing.id]), catalog);
-}
-
 /** Existing catalog models (and referencing fallback policies) affected by modifying `modelId`. */
 export function affectedModelsForModelId(modelId: string, catalog: readonly Model[]): Model[] {
-  return affectedModelsForDelete(modelId, catalog);
+  return catalog.some(item => item.id === modelId) ? expandWithReferencingPolicies(new Set([modelId]), catalog) : [];
 }
 
 /**
@@ -209,6 +204,25 @@ export function isReasoningEffortOnlyUpdate(existing: Model, next: Model): boole
   return JSON.stringify(withoutLiveEffortSettings(existing)) === JSON.stringify(withoutLiveEffortSettings(next));
 }
 
+/** A model in the trash, and its place in the catalog. */
+export interface DeletedModel {
+  model: Model;
+  position: number;
+}
+
+/** Work that may go on after its model was deleted. */
+export interface ModelRun {
+  /** When the work began: with a model deleted later it goes on, with one deleted before it uses another. */
+  startedAt?: number;
+  allowedModels?: readonly string[];
+}
+
+async function deletedModels(ids: readonly string[], since = 0): Promise<Model[]> {
+  const deleted = await readTrashItems<DeletedModel>({ kind: 'model' });
+  return ids.flatMap(id => deleted.find(item => item.itemId === id && item.deletedAt >= since)?.payload.model ?? [])
+    .filter(model => !isOwnerCredentialBoundModel(model));
+}
+
 function catalogGeneration(models: readonly Model[]): string {
   return createHash('sha256').update(JSON.stringify(models.map(withoutLiveEffortSettings))).digest('hex');
 }
@@ -224,7 +238,7 @@ function computeAdmissionFingerprint(stored: Model, models: readonly Model[]): s
     .digest('hex');
 }
 
-function computeConflictFingerprint(stored: Model, models: readonly Model[]): string {
+function catalogConflicts(stored: Model, models: readonly Model[]): string[] {
   const admittedModels = [
     stored,
     ...(stored.fallbackPolicy?.modelIds ?? [])
@@ -249,8 +263,7 @@ function computeConflictFingerprint(stored: Model, models: readonly Model[]): st
       }
     }
   }
-  conflicts.sort();
-  return createHash('sha256').update(JSON.stringify(conflicts)).digest('hex');
+  return conflicts;
 }
 
 /** Under a model catalog lease only unrelated or additive edits replace the file, each atomically. */
@@ -269,10 +282,15 @@ function grewOnlyByAdditions(models: readonly Model[], admission: ModelCatalogAd
 }
 
 /** Must be called under withModelCatalogLease, before any prompt/resource/MCP work. */
-export async function admitCatalogModel(modelId: string): Promise<ModelCatalogAdmission> {
+export async function admitCatalogModel(modelId: string, run?: ModelRun): Promise<ModelCatalogAdmission> {
   const loadTarget = async () => {
-    const models = await readCatalog();
-    const stored = models.find(model => model.id === modelId);
+    let models = await readCatalog();
+    let stored = models.find(model => model.id === modelId);
+    if (run && !(stored && canAnswer(stored, models))) {
+      const [copy] = await deletedModels([modelId], run.startedAt);
+      if (copy) models = [...models, copy];
+      stored = copy ?? standInModel(models, run.allowedModels);
+    }
     if (!stored || hasOwnerBoundFallbackMember(stored, models)) {
       throw new ExecutionExtensionError('execution_model_not_found');
     }
@@ -300,38 +318,32 @@ export async function admitCatalogModel(modelId: string): Promise<ModelCatalogAd
     generation: catalogGeneration(models),
     catalogSize: models.length,
     admissionFingerprint: computeAdmissionFingerprint(stored, models),
-    conflictFingerprint: computeConflictFingerprint(stored, models),
+    conflicts: catalogConflicts(stored, models),
     guidance,
   });
 }
 
+function stillAdmitted(admission: ModelCatalogAdmission, models: readonly Model[]): boolean {
+  const stored = models.find(model => model.id === admission.model.id);
+  if (!stored || hasOwnerBoundFallbackMember(stored, [...models])) return false;
+  const current = materializeFallbackPolicy(stored, [...models]);
+  if (JSON.stringify(withoutLiveEffortSettings(current)) !== JSON.stringify(withoutLiveEffortSettings(admission.model))) return false;
+  if (!admission.admissionFingerprint) return grewOnlyByAdditions(models, admission);
+  if (computeAdmissionFingerprint(stored, models) !== admission.admissionFingerprint) return false;
+  const { conflicts, guidance } = admission;
+  if (conflicts && catalogConflicts(stored, models).some(conflict => !conflicts.includes(conflict))) return false;
+  const effortUnchanged = JSON.stringify(current) === JSON.stringify(admission.model);
+  return !effortUnchanged || !guidance || guidance.reason.kind === 'comparison'
+    || JSON.stringify(resolveModelGuidance(stored, [...models])) === JSON.stringify(guidance);
+}
+
 /** Must be called under the same lease immediately before local key and send work. */
 export async function assertCatalogAdmissionCurrent(admission: ModelCatalogAdmission): Promise<void> {
-  await scopeModelCatalogFilesystemLease(admissionModelIds(admission));
+  const ids = admissionModelIds(admission);
+  await scopeModelCatalogFilesystemLease(ids);
   const models = await readCatalog();
-  const stored = models.find(model => model.id === admission.model.id);
-  const current = stored && !hasOwnerBoundFallbackMember(stored, models)
-    ? materializeFallbackPolicy(stored, models) : null;
-  if (!stored || !current
-      || JSON.stringify(withoutLiveEffortSettings(current)) !== JSON.stringify(withoutLiveEffortSettings(admission.model))) {
-    throw new ExecutionExtensionError('execution_model_catalog_changed');
-  }
-  if (admission.admissionFingerprint) {
-    if (computeAdmissionFingerprint(stored, models) !== admission.admissionFingerprint) {
-      throw new ExecutionExtensionError('execution_model_catalog_changed');
-    }
-    if (admission.conflictFingerprint
-      && computeConflictFingerprint(stored, models) !== admission.conflictFingerprint) {
-      throw new ExecutionExtensionError('execution_model_catalog_changed');
-    }
-    const effortUnchanged = JSON.stringify(current) === JSON.stringify(admission.model);
-    if (effortUnchanged && admission.guidance && admission.guidance.reason.kind !== 'comparison'
-      && JSON.stringify(resolveModelGuidance(stored, models)) !== JSON.stringify(admission.guidance)) {
-      throw new ExecutionExtensionError('execution_model_catalog_changed');
-    }
-    return;
-  }
-  if (!grewOnlyByAdditions(models, admission)) {
-    throw new ExecutionExtensionError('execution_model_catalog_changed');
-  }
+  if (stillAdmitted(admission, models)) return;
+  const gone = ids.filter(id => !models.some(model => model.id === id));
+  if (gone.length > 0 && stillAdmitted(admission, [...models, ...await deletedModels(gone)])) return;
+  throw new ExecutionExtensionError('execution_model_catalog_changed');
 }

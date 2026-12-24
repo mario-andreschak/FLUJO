@@ -1,6 +1,8 @@
 import {
+  canAnswer,
   collectFlowModelUsage,
   remapFlowModelBindings,
+  standInModel,
 } from '@/utils/shared/flowModelReplacement';
 
 const flow = (id: string, bindings: Array<{ id?: string; name?: string }>) => ({
@@ -14,6 +16,24 @@ const flow = (id: string, bindings: Array<{ id?: string; name?: string }>) => ({
         : { promptTemplate: 'unbound' },
     },
   })),
+});
+
+describe('the AI that answers for a deleted one', () => {
+  const list = { id: 'list', fallbackPolicy: { modelIds: ['a', 'b'] } };
+  const owned = { id: 'owned', ownerCredentialBinding: { version: 1 } };
+
+  it('is the first ordinary one the agent may use', () => {
+    const models = [list, owned, { id: 'a' }, { id: 'b' }];
+    expect(standInModel(models)?.id).toBe('a');
+    expect(standInModel(models, ['b', 'list'])?.id).toBe('b');
+    expect(standInModel(models, ['owned', 'gone'])).toBeUndefined();
+    expect(standInModel(models, [])).toBeUndefined();
+  });
+
+  it('is needed for a stand-in list only once all of its AIs are gone', () => {
+    expect(canAnswer(list, [list, { id: 'b' }])).toBe(true);
+    expect(canAnswer(list, [list])).toBe(false);
+  });
 });
 
 describe('flow model replacement', () => {

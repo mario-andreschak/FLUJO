@@ -10,3 +10,28 @@ export interface TrashEntry {
   /** `more`: how many others were deleted together with the one the label names. */
   counts?: Record<string, number>;
 }
+
+/** What deleting something did, for the sentence beside "Undo". */
+export interface DeletedSummary {
+  trashId: string;
+  /** Chats at work that finish with the copy they started with. */
+  runningChats: number;
+  /** How many places need another agent or app before they work again. */
+  needsReplacement: number;
+  /** The names of the first few of them. */
+  needsReplacementNames: string[];
+  /** The AI that answers instead of the deleted one from now on, in this many agents. */
+  standIn?: { name: string; agents: number };
+}
+
+/** Carries the summary on routes whose answer to a delete has no body. */
+export const DELETED_HEADER = 'X-FLUJO-Deleted';
+
+export const deletedHeaders = (summary: DeletedSummary): Record<string, string> => ({
+  [DELETED_HEADER]: encodeURIComponent(JSON.stringify(summary)),
+});
+
+export function readDeletedHeader(headers: Headers): DeletedSummary | undefined {
+  const value = headers.get(DELETED_HEADER);
+  return value ? JSON.parse(decodeURIComponent(value)) as DeletedSummary : undefined;
+}

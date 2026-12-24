@@ -64,6 +64,7 @@ import {
   unpinServer,
   type AcquireResult,
 } from "./mcpLeasePool";
+import { serverConfigInUse } from "./retiringServers";
 import { observeHostRequests } from "./runtimeActivity";
 import { forgetServerBusy } from "./serverBusy";
 import {
@@ -485,7 +486,7 @@ export class MCPService {
       return null;
     }
 
-    const config = configs.find((c) => c.name === serverName);
+    const config = serverConfigInUse(configs, serverName);
 
     if (!config) {
       log.warn(`getServerConfig: Server ${serverName} not found in configs`);
@@ -2326,7 +2327,7 @@ export class MCPService {
       getClient: (name) => this.getClient(name),
       connectServer: (configOrName) => typeof configOrName === 'string'
         ? this.connectServer(configOrName) : this.connectServer(configOrName),
-      disconnectServer: (name) => this.disconnectServer(name),
+      disconnectServer: (name, options) => this.disconnectServer(name, options),
       clearRetryTimer: (name) => this.clearRetryTimer(name),
       notifyRootsChanged: (name) => this.notifyRootsChanged(name),
       ensureManagedServerRootDir: (config) => this.ensureManagedServerRootDir(config),
@@ -2354,6 +2355,14 @@ export class MCPService {
 
   async deleteServerConfig(serverName: string): Promise<MCPServiceResponse> {
     return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName);
+  }
+
+  restoreServerConfig(deleted: MCPServerConfig): Promise<void> {
+    return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted);
+  }
+
+  forgetDeleted(deleted: MCPServerConfig): Promise<void> {
+    return serverConfigUpdate.forgetDeletedServer(this.configUpdateHost(), deleted);
   }
 
   /**

@@ -27,6 +27,8 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 ## Decision Records
 
+- [Workspace trash](./workspace-trash.md): how deleting works at once, what stays
+  usable, and how everything but chats comes back for 30 days.
 - [Conversation list, live updates and trash](./conversation-list-index.md): how
   the chat list shows at once, how windows learn what changed, and how deleted
   chats can come back.

@@ -9,7 +9,8 @@ import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
 import { saveConfig } from "./config";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
-import { pinServer, unpinServer } from "./mcpLeasePool";
+import { pinServer, retireServer, unpinServer } from "./mcpLeasePool";
+import { forgetRetiringServer } from "./retiringServers";
 import { removeMcpbServerFiles } from "./mcpb/files";
 import {
   hasMaskedStoredHeaders,
@@ -33,7 +34,7 @@ export type ServerConfigUpdateHost = {
   loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse>;
   getClient(serverName: string): Client | undefined;
   connectServer(configOrName: MCPServerConfig | string): Promise<MCPServiceResponse>;
-  disconnectServer(serverName: string): Promise<MCPServiceResponse>;
+  disconnectServer(serverName: string, options?: { onlyIf?: () => boolean }): Promise<MCPServiceResponse>;
   clearRetryTimer(serverName: string): void;
   notifyRootsChanged(serverName: string): void;
   /** Service methods so a test can replace them, as before the move. */
@@ -61,6 +62,7 @@ export async function updateServerConfig(
   const saved = await withServerConfigTurn(turn => saveUpdate(host, serverName, updates, options, turn));
   if (!('updatedConfig' in saved)) return saved;
   const { config, updatedConfig, isRename, effectiveRootsChanged } = saved;
+  forgetRetiringServer(updatedConfig.name);
 
   // Remote and Registry package servers have no clone step, so create their
   // managed root explicitly. A failure here must never block the config update.
@@ -389,41 +391,34 @@ export async function handleConnectionStateChange(
 export async function removeServerConfig(host: ServerConfigUpdateHost, serverName: string): Promise<MCPServiceResponse> {
   log.debug(`deleteServerConfig: Entering method for server ${serverName}`);
 
-  // First disconnect if connected
-  if (host.clients().has(serverName)) {
-    log.info(
-      `deleteServerConfig: Disconnecting server ${serverName} before deletion`,
-    );
-    const disconnected = await host.disconnectServer(serverName);
-    if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') return disconnected;
-  }
-
   const removal = await withServerConfigTurn(async (turn) => {
     const configsResult = await host.loadServerConfigs();
     if (!Array.isArray(configsResult)) {
       log.warn(`deleteServerConfig: Failed to load configs:`, configsResult.error);
-      return { saveResult: configsResult, removed: undefined };
+      return { saveResult: configsResult, close: undefined };
     }
     const configs = configsResult;
     const index = configs.findIndex((c) => c.name === serverName);
     if (index === -1) {
       log.warn(`deleteServerConfig: Server ${serverName} not found in configs`);
-      return { saveResult: { success: false, error: `Server ${serverName} not found` }, removed: undefined };
+      return { saveResult: { success: false, error: `Server ${serverName} not found` }, close: undefined };
     }
     const [removed] = configs.splice(index, 1);
     log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);
     await assertBundledFlujoWorkloadEffectCurrent();
+    const close = retireServer(host, removed);
     const saveResult = await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
-    return { saveResult, removed };
+    return { saveResult, close };
   });
-  const { saveResult, removed } = removal;
-  if (!removed) return saveResult;
+  const { saveResult, close } = removal;
+  if (!close) return saveResult;
 
   if (saveResult.success) {
     log.info(`deleteServerConfig: Successfully deleted server ${serverName}`);
-    // An MCP bundle's unpacked files belong to its server (#1230).
-    await removeMcpbServerFiles(removed);
+    unpinServer(serverName, "always-on");
+    await close();
   } else {
+    forgetRetiringServer(serverName);
     log.warn(
       `deleteServerConfig: Error saving configs after deleting ${serverName}:`,
       saveResult.error,
@@ -431,4 +426,29 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
   }
 
   return saveResult;
+}
+
+/** Brings a deleted app back. An app that has its name by now keeps it; the old one then gets another. */
+export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<void> {
+  const restored = await withServerConfigTurn(async (turn) => {
+    const configs = await host.loadServerConfigs();
+    if (!Array.isArray(configs)) throw new Error(configs.error);
+    let name = deleted.name;
+    for (let copy = 2; configs.some((config) => config.name === name); copy += 1) name = `${deleted.name} (${copy})`;
+    const config = { ...deleted, name };
+    const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);
+    if (!saved.success) throw new Error(saved.error);
+    return config;
+  });
+  forgetRetiringServer(restored.name);
+  if (restored.alwaysOn) pinServer(restored.name, "always-on");
+  await handleConnectionStateChange(host, restored.name, restored)
+    .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));
+}
+
+/** The trash let go of an app: the unpacked files of its MCP bundle go too (#1230), unless another app uses them. */
+export async function forgetDeletedServer(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<void> {
+  const configs = await host.loadServerConfigs();
+  if (!Array.isArray(configs)) throw new Error(configs.error);
+  if (!configs.some((config) => config.rootPath === deleted.rootPath)) await removeMcpbServerFiles(deleted);
 }

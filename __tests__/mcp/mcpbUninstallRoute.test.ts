@@ -1,6 +1,6 @@
 /**
  * Deleting an MCP bundle server (#1230) through the real route and MCP service
- * also removes its unpacked files; other servers' folders are left alone.
+ * also removes its unpacked files once the trash lets go of it; other servers' folders are left alone.
  */
 import fs from 'fs/promises';
 import path from 'path';
@@ -19,9 +19,9 @@ jest.mock('@/backend/services/flow', () => ({
   },
 }));
 const store: Record<string, unknown> = {};
+const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
-  // No Personas: deleting a server looks for Personas that use it.
-  listCollectionItems: jest.fn(async () => []),
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
   saveItem: jest.fn(async (key: string, value: unknown) => { store[key] = value; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
 }));
@@ -32,6 +32,7 @@ jest.mock('@/backend/utils/resolveGlobalVars', () => ({
 import { POST as createServer } from '@/app/api/mcp/servers/route';
 import { DELETE as deleteServer } from '@/app/api/mcp/servers/[name]/route';
 import { mcpbInstallDir } from '@/backend/services/mcp/mcpb/files';
+import { deleteTrashItemForGood } from '@/backend/services/trash';
 import { _resetLifecycleForTests } from '@/backend/services/mcp/lifecycleCoordinator';
 import { makeLocalRequest } from '../utils/localRequest';
 
@@ -60,7 +61,7 @@ afterEach(async () => {
   await privateFixture?.restore();
 });
 
-it('removes a deleted bundle server\'s folder, but not a hand-made server\'s folder', async () => {
+it('keeps the folder of a deleted bundle server until the trash lets go of it, and a hand-made one always', async () => {
   const bundleDir = mcpbInstallDir('hello');
   const handMadeDir = mcpbInstallDir('hand-made');
   for (const dir of [bundleDir, handMadeDir]) {
@@ -74,9 +75,12 @@ it('removes a deleted bundle server\'s folder, but not a hand-made server\'s fol
 
   const removed = await deleteServer(makeLocalRequest(), { params: Promise.resolve({ name: 'hello' }) });
   expect(removed.status).toBe(200);
+  await expect(fs.access(path.join(bundleDir, 'server', 'index.js'))).resolves.toBeUndefined();
+  await deleteTrashItemForGood((await removed.json()).deleted.trashId);
   await expect(fs.access(bundleDir)).rejects.toThrow();
 
   const kept = await deleteServer(makeLocalRequest(), { params: Promise.resolve({ name: 'hand-made' }) });
   expect(kept.status).toBe(200);
+  await deleteTrashItemForGood((await kept.json()).deleted.trashId);
   await expect(fs.access(path.join(handMadeDir, 'server', 'index.js'))).resolves.toBeUndefined();
 });

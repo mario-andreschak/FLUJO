@@ -14,7 +14,10 @@ import {
 } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { getPersonaDeletionTombstone, listPersonas } from '@/backend/services/enduringAgents/store';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
+import { discardTrashItem, putInTrash } from '@/backend/services/trash';
+import { deletedSummary } from '@/backend/services/trash/deletedSummary';
 import type { Flow } from '@/shared/types/flow';
+import type { DeletedSummary } from '@/shared/types/trash';
 import { planAnswersEvery } from '@/shared/types/deletePlan';
 import {
   FLOW_IN_USE_CODE,
@@ -35,19 +38,16 @@ import { createLogger } from '@/utils/logger';
 const log = createLogger('backend/services/flow/flowDeletion');
 
 /**
- * Deleting a flow that other things still use (#1389). Every place that uses
- * the flow (Persona parts, automations, other flows' subflow steps) gets the
- * person's answer first: another flow, or giving the flow up. The flow itself
- * is deleted last. A crash part-way therefore leaves the flow in place with
- * some places already switched, which is a state the person asked for; the
- * next delete simply finds fewer places. Nothing ever points at a deleted flow.
+ * Deleting a flow, also while other things use it (#1389). It goes to the
+ * trash. Chats at work keep the copy they started with, and every other place
+ * keeps its reference, so that restoring the flow brings all of it back.
  *
  * This is the only way FLUJO deletes a flow a person picked;
  * `flowService.deleteFlow` is the raw file removal underneath.
  */
 
 export type FlowDeleteOutcome =
-  | { status: 'deleted'; summary: FlowDeleteSummary }
+  | { status: 'deleted'; deleted: DeletedSummary; summary?: FlowDeleteSummary }
   | { status: 'not-found' }
   | { status: 'in-use'; usage: FlowUsage; changed: boolean }
   | { status: 'refused'; error: string; busy?: boolean };
@@ -299,20 +299,60 @@ async function releasePersonas(
   return null;
 }
 
+/** What needs another flow once this one is gone, by name. */
+export function needingAnotherFlow(usage: FlowUsage): string[] {
+  return usage.uses.map(({ place }) => {
+    switch (place.kind) {
+      case 'persona-core':
+      case 'persona-behavior':
+        return place.personaName;
+      case 'automation':
+        return place.automationName;
+      case 'subflow':
+        return place.flowName;
+    }
+  });
+}
+
+/** Whether a flow is one of these or starts one of them as a helper. */
+export function usesFlow(flow: Flow, flowIds: readonly string[]): boolean {
+  return flowIds.includes(flow.id) || flow.nodes.some((node) => subflowStepTargets(node).some((id) => flowIds.includes(id)));
+}
+
+async function moveFlowToTrash(
+  usage: FlowUsage,
+  editor: SharedEditor | null,
+  trashParentId?: string,
+): Promise<FlowDeleteOutcome> {
+  const flowId = usage.flowId;
+  const flow = await flowService.getFlow(flowId);
+  if (!flow) return { status: 'not-found' };
+  const deleted = deletedSummary('', (used) => usesFlow(used, [flowId]), needingAnotherFlow(usage));
+  const trash = await putInTrash({ kind: 'flow', itemId: flowId, label: flow.name || flowId, payload: flow, parentId: trashParentId });
+  const result = await flowService.deleteFlow(flowId, { keepVersions: true });
+  if (!result.success) {
+    await discardTrashItem(trash.id);
+    return { status: 'refused', error: result.error || 'Failed to delete flow.' };
+  }
+  await recordChange(editor, { kind: 'flow', itemId: flowId, action: 'deleted', before: flow, after: null });
+  return { status: 'deleted', deleted: { ...deleted, trashId: trash.id } };
+}
+
 /**
- * Carry out the person's choices, then delete the flow. Without a plan the flow
- * is deleted only when nothing needs a choice; otherwise the answer lists the
- * places so the page can ask.
+ * Moves a flow to the trash. Without a plan nothing else changes: what still
+ * names the flow says that it needs another one, and works again as soon as
+ * the flow is restored. With a plan the person's choices are carried out first.
  */
 export async function deleteFlowAndMoveUses(
   flowId: string,
   plan: FlowDeletePlan | null,
   editor: SharedEditor | null,
+  trashParentId?: string,
 ): Promise<FlowDeleteOutcome> {
   const usage = await findFlowUsage(flowId);
   if (!usage) return { status: 'not-found' };
-  if (usage.uses.length > 0 && !plan) return { status: 'in-use', usage, changed: false };
-  const effectivePlan: FlowDeletePlan = plan ?? { choices: {} };
+  if (!plan) return moveFlowToTrash(usage, editor, trashParentId);
+  const effectivePlan: FlowDeletePlan = plan;
   if (!planAnswersEvery(usage.uses, effectivePlan)) return { status: 'in-use', usage, changed: true };
   const replacementError = await checkReplacements(usage, effectivePlan);
   if (replacementError) return { status: 'refused', error: replacementError };
@@ -369,26 +409,20 @@ export async function deleteFlowAndMoveUses(
     summary.flows.push(use.place.flowName);
   }
 
-  // Someone may have started using the flow while the places above changed.
   const remaining = await findFlowUsage(flowId);
   if (!remaining) return { status: 'not-found' };
-  if (remaining.uses.length > 0) return { status: 'in-use', usage: remaining, changed: true };
   const lateCopies = await releasePersonas(flowId, new Map(remaining.copySources.map((source) => (
     [source.personaId, { name: source.personaName, answers: { behaviors: {} } }]
   ))), summary);
   if (lateCopies) return lateCopies;
 
-  const before = await flowService.getFlow(flowId);
-  const result = await flowService.deleteFlow(flowId);
-  if (!result.success) {
-    return { status: 'refused', error: notDeleted(result.error || 'Failed to delete flow.') };
-  }
-  await recordChange(editor, { kind: 'flow', itemId: flowId, action: 'deleted', before, after: null });
+  const outcome = await moveFlowToTrash(remaining, editor, trashParentId);
+  if (outcome.status !== 'deleted') return outcome;
   log.info('Flow deleted after moving the places that used it', {
     flowId,
     personas: summary.personas.length,
     automations: summary.automations.length,
     flows: summary.flows.length,
   });
-  return { status: 'deleted', summary };
+  return { ...outcome, summary };
 }
