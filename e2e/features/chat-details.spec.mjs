@@ -76,12 +76,12 @@ test('stands beside the talk from 1200 px on, over it below that, and fills the 
   expect(beside.talk.x + beside.talk.width).toBeLessThanOrEqual(820);
   const over = await both(1199);
   expect(over.panel.width).toBe(380);
-  expect(over.talk.width).toBeGreaterThan(1100);
+  expect(over.talk.x + over.talk.width).toBe(1199);
   const phone = await both(599);
   expect(phone.panel).toMatchObject({ x: 0, width: 599 });
 });
 
-for (const { width, most } of [{ width: 1280, most: 860 }, { width: 768, most: 720 }]) {
+for (const { width, most } of [{ width: 1280, most: 596 }, { width: 768, most: 720 }]) {
   test(`its edge goes where it is moved at ${width} px, and stays where it is when it is only pressed`, async ({ page }, { project }) => {
     test.skip(project.name !== 'desktop', 'The size is set here.');
     await page.setViewportSize({ width, height: 800 });
@@ -91,20 +91,20 @@ for (const { width, most } of [{ width: 1280, most: 860 }, { width: 768, most: 7
     const panelWidth = async () => (await panel(page).boundingBox()).width;
     await edge.focus();
     await page.keyboard.press('ArrowLeft');
-    expect(await panelWidth()).toBe(396);
+    await expect.poll(panelWidth).toBe(396);
     const { x } = await edge.boundingBox();
     await page.mouse.move(x + 5, 400);
     await page.mouse.down();
     await page.mouse.move(x - 95, 400, { steps: 5 });
     await page.mouse.up();
-    expect(await panelWidth()).toBe(496);
+    await expect.poll(panelWidth).toBe(496);
     await page.keyboard.press('End');
-    expect(await panelWidth()).toBe(most);
+    await expect.poll(panelWidth).toBe(most);
     await page.setViewportSize({ width: 700, height: 800 });
-    expect(await panelWidth()).toBe(652);
+    await expect.poll(panelWidth).toBe(652);
     await page.mouse.click((await edge.boundingBox()).x + 5, 400);
     await page.setViewportSize({ width, height: 800 });
-    expect(await panelWidth()).toBe(most);
+    await expect.poll(panelWidth).toBe(most);
   });
 }
 

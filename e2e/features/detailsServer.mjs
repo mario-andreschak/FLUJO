@@ -164,6 +164,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     const [id, ...rest] = new URL(request.url()).pathname.slice('/v1/chat/conversations/'.length).split('/');
     const path = rest.join('/');
     seen.push(`${request.method()} ${id}/${path}`);
+    if (id === 'list') return route.continue();
     if (path === 'goal' && request.method() !== 'GET') {
       const change = request.postDataJSON();
       if (request.method() === 'DELETE') goal = null;
