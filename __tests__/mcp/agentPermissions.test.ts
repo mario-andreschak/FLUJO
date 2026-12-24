@@ -19,6 +19,7 @@ import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { runForCallerOf } from '@/backend/services/accounts/outsideCaller';
 import { offerBrowser, setAgentPermission } from '@/backend/services/agentPermissions';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
 import { answerWithoutServer } from '@/backend/services/mcp/callWithoutServer';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { hasInteractiveDesktopSession, systemScreenshotHandler } from '@/backend/services/mcp/systemScreenshot';
@@ -80,6 +81,12 @@ describe('pictures of the screen', () => {
     expect(await picture('nightly')).toMatchObject({ success: false, error: expect.stringContaining('Nobody is here') });
     expect(await picture(undefined)).toMatchObject({ success: false });
     expect(systemScreenshotHandler).not.toHaveBeenCalled();
+  });
+
+  it('does not wait for an answer in a test of an agent, whose chat nobody sees', async () => {
+    const test = { tools: [], realTools: ['flujo::system_screenshot'], trace: [], signal: new AbortController().signal } as unknown as HarnessExecutionScope;
+    expect(await withHarnessExecution(test, () => picture('chat-a'))).toMatchObject({ success: false, error: expect.stringContaining('Nobody is here') });
+    expect(listPendingQuestions('chat-a')).toHaveLength(0);
   });
 
   it('waits as long as the person needs, and takes no silence for a no', async () => {

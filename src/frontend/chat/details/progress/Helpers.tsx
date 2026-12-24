@@ -5,6 +5,7 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { chatStateOf, type ChatHelper } from '@/shared/types/chatPage';
+import { sayStep } from '@/shared/utils/stepLineOf';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
 import { Buttons, Card, LongList, Section, Took, Trouble, Waiting, type MarkState } from '../pieces';
@@ -34,17 +35,11 @@ export function HelperCard({ helper, onChanged }: { helper: ChatHelper; onChange
   const { openItem } = useDetails();
   const { isBusy, problem, start } = useDoing();
   const notStopped = useChatStore(({ problems }) => problems.get(problemId('stop', helper.id)));
-  const [stopped, setStopped] = useState<{ run?: string }>();
+  const isStopping = useChatStore(({ doing }) => doing.get(helper.id) === 'stopping');
   const state = markOfChat(helper);
   const isWorking = goesOn(state);
-  const isStopping = stopped !== undefined && stopped.run === helper.run;
-  const stop = async () => {
-    setStopped({ run: helper.run });
-    if (!await stopChat(helper.id, helper.run)) setStopped(undefined);
-    onChanged();
-  };
   const facts = [
-    helper.waitingText ?? (isWorking ? helper.activity : undefined) ?? t(`chat.details.state.${state}`),
+    helper.waitingText ?? (isWorking && helper.activity ? sayStep(helper.activity, t) : t(`chat.details.state.${state}`)),
     helper.machine && t('chat.details.onMachine', { machine: helper.machine }),
     helper.children.length > 0 && tp('chat.details.helperCount', helper.children.length),
   ];
@@ -59,7 +54,7 @@ export function HelperCard({ helper, onChanged }: { helper: ChatHelper; onChange
       {(isWorking || canResume(helper)) && (
         <Buttons>
           {isWorking && (
-            <QuietButton size="small" disabled={isStopping} onClick={() => void stop()}>
+            <QuietButton size="small" disabled={isStopping} onClick={() => void stopChat(helper.id).then(onChanged)}>
               {t(isStopping ? 'chat.talk.stopping' : 'chat.details.stop')}
             </QuietButton>
           )}

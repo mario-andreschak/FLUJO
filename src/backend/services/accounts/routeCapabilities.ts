@@ -84,6 +84,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/machines/[machineId]/actions': 'admin',
   '/api/fleet/machines/[machineId]/ask': 'admin', // runs an agent on another of the person's machines (#1890)
   '/api/fleet/machines/[machineId]/copy': 'admin', // sends models, keys and logins to another machine (#1887)
+  '/api/fleet/machines/[machineId]/in-step': 'admin', // what is kept in step on another machine, with keys when chosen (#1892)
   '/api/fleet/machines/[machineId]/mcp/[server]': 'protocol', // tool server relay; checks its own relay token (#1884)
   '/api/fleet/machines/[machineId]/open': 'admin', // opens another FLUJO's whole screen (#1884)
   '/api/fleet/machines/[machineId]/resources': 'admin', // what another machine offers (#1883)
@@ -104,6 +105,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/reach': 'admin', // lets other computers, Tailscale or a Cloudflare tunnel reach this FLUJO (#1894)
   '/api/fleet/reach/address': 'protocol', // the managing machine says where its provider reaches this one; checked first (#1894)
   '/api/fleet/reach/card': 'protocol', // a linked machine's new addresses, for a linked machine with "read" (#1894)
+  '/api/fleet/receive/in-step': 'protocol', // a linked machine keeps this one in step with it; scopes are checked per item (#1892)
   '/api/fleet/receive': 'protocol', // a linked machine copies items here; scopes are checked per item (#1887)
   '/api/fleet/swarms/[swarmId]/action': 'admin', // pauses, resumes or stops a swarm here or on a linked machine (#1894)
   '/api/fleet/this': 'admin', // this machine's identity and name (#1883)
@@ -127,6 +129,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/harness/[id]': 'workspace',
   '/api/harness/comparisons': 'workspace',
   '/api/harness/comparisons/[id]': 'workspace',
+  '/api/harness/examples': 'workspace',
   '/api/harness/profiles': 'workspace',
   '/api/history': 'workspace', // who changed a shared item, and restoring an older version (#575)
   '/api/human-tasks': 'workspace',
@@ -351,6 +354,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/personas/[personaId]/memories/[memoryId]/correct': 'workspace',
   '/v1/personas/[personaId]/memories/[memoryId]/pin': 'workspace',
   '/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict': 'workspace',
+  '/v1/personas/[personaId]/memories/[memoryId]/restore': 'workspace',
   '/v1/personas/[personaId]/runtime-recovery': 'workspace',
   '/v1/personas/[personaId]/storage-stats': 'workspace',
   '/v1/personas/[personaId]/work-items': 'workspace',
@@ -360,6 +364,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/personas/[personaId]/work-items/[workItemId]/runtime': 'workspace',
   '/v1/personas/[personaId]/work-items/[workItemId]/source': 'workspace',
   '/v1/personas/[personaId]/work-items/promote-todo': 'workspace',
+  '/v1/personas/memory-settings': 'workspace',
   '/v1/personas/readiness': 'workspace',
   '/v1/personas/settings-options': 'workspace',
   '/v1/personas/summary': 'workspace',

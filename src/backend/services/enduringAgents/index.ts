@@ -19,6 +19,7 @@ export * from './domainMutation';
 export * from './ids';
 export * from './namespaces';
 export * from './personaDeletion';
+export * from './personaTrash';
 export * from './personaDispatcher';
 export * from './personaDrafts';
 export * from './personaActivitySnapshot';

@@ -160,6 +160,24 @@ describe('the chats of Personas', () => {
   });
 });
 
+it('says that a sub-agent works while its AI has not said anything yet, and that a cut-off one failed', async () => {
+  for (const id of ['chat-turn', 'chat-cut']) {
+    await saveChat(server, id, { status: 'running' });
+    server.states.getConversationStates().set(id, chatState(id, { status: 'running' }));
+  }
+  const { registerCancellableRun } = jest.requireActual<typeof import('@/backend/execution/flow/cancellationCoordinator')>('@/backend/execution/flow/cancellationCoordinator');
+  const run = await registerCancellableRun({ conversationId: 'chat-turn' });
+  const statuses = async () => {
+    const { json: page } = await call('conversations/list', 'GET');
+    const { json: old } = await call('conversations', 'GET');
+    const rows = [...page.groups.needsYou, ...page.groups.working, ...page.rows] as ConversationListItem[];
+    return ['chat-turn', 'chat-cut'].map(id => [rows, old as ConversationListItem[]].map(list => list.find(row => row.id === id)?.status));
+  };
+  expect(await statuses()).toEqual([['running', 'running'], ['error', 'error']]);
+  run.release();
+  expect(await statuses()).toEqual([['error', 'error'], ['error', 'error']]);
+});
+
 it('changes marks, and says no to marks it does not know', async () => {
   await saveChat(server, 'chat-a');
   const mark = (body: unknown) => call('conversations/marks', 'PATCH', body);
@@ -227,6 +245,12 @@ it('understands the requests of the chat page, also when one is made again becau
   expect((await ids({ view: 'deleted' })).sort()).toEqual(['chat-3', 'chat-4']);
   await twice(() => api.restoreChats(['chat-3', 'chat-4']));
   expect(await ids({})).toEqual(['chat-4', 'chat-3', 'chat-2', 'chat-1', 'chat-0']);
+  const { at } = await twice(() => api.renameChat('chat-0', 'New name'));
+  expect(server.index.conversationsChangedSince(at.list!)).toEqual([]);
+  expect((await api.list({ q: 'new name' })).rows).toMatchObject([{ id: 'chat-0', title: 'New name' }]);
+  await api.deleteChats(['chat-0', 'chat-4']);
+  await twice(() => api.emptyTrash({ q: 'new name' }));
+  expect(await ids({ view: 'deleted' })).toEqual(['chat-4']);
 });
 
 describe('the stream of a window', () => {
@@ -269,16 +293,22 @@ describe('the stream of a window', () => {
     expect(window.words[0]).toEqual({
       type: 'hello', data: { life: server.index.serverLife, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]) } },
     });
-    await saveChat(server, 'chat-1', { title: 'Again', updatedAt: 9_000 });
-    await saveChat(server, 'chat-new');
-    server.index.touchConversationsInIndex(['chat-1', 'chat-new', 'chat-1']);
-    await waitUntil(() => lists(window).some(({ rows }) => rows.length > 1));
-    const told = lists(window);
-    expect([...new Set(told.flatMap(({ rows }) => rows.map(row => row.id)))].sort()).toEqual(['chat-1', 'chat-new']);
-    expect(told.at(-1)!.rows.find(row => row.id === 'chat-1')!.title).toBe('Again');
-    expect(told.at(-1)).toMatchObject({ removed: [], total: 6 });
-    const begun = (window.words[0].data as { from: { list: number } }).from.list;
-    expect(told.map(({ from }) => from)).toEqual([begun, ...told.slice(0, -1).map(({ version }) => version)]);
+    jest.useFakeTimers({ doNotFake: [
+      'Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval',
+    ] });
+    try {
+      await saveChat(server, 'chat-1', { title: 'Again', updatedAt: 9_000 });
+      await saveChat(server, 'chat-1', { title: 'And again', updatedAt: 9_001 });
+      await saveChat(server, 'chat-new');
+      jest.advanceTimersByTime(100);
+    } finally {
+      jest.useRealTimers();
+    }
+    await said(window, 2);
+    const [change] = lists(window);
+    expect(change.rows.map(row => row.id).sort()).toEqual(['chat-1', 'chat-new']);
+    expect(change.rows.find(row => row.id === 'chat-1')!.title).toBe('And again');
+    expect(change).toMatchObject({ from: (window.words[0].data as { from: { list: number } }).from.list, removed: [], total: 6 });
   });
 
   it('goes on from the copy a window has, with every chat once and without a gap', async () => {

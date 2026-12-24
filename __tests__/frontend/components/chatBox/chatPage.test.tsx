@@ -1,18 +1,22 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
+import { FrameWithChats } from '@/frontend/chat/ChatFrame';
 import { ChatPage } from '@/frontend/chat/ChatPage';
 import { createChatStore } from '@/frontend/chat/store';
+import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
+import { stubMatchMedia } from '../../../helpers/scrollStub';
 import { answerRequests, completeWindow, messageField, user } from './boxWindow';
 
+jest.mock('next/navigation', () => jest.requireActual('../chatList/navigation'));
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
 beforeAll(() => {
-  completeWindow();
   global.CSS = { escape: (text: string) => text } as typeof CSS;
 });
 beforeEach(() => {
+  completeWindow();
   window.localStorage.clear();
   window.history.replaceState(null, '', '/chat/new');
   answerRequests();
@@ -22,7 +26,8 @@ async function openPage(chatId?: string) {
   const server = new StandInServer();
   const network = new StandInNetwork(server);
   const store = createChatStore(network.api(), new StandInDevice().storage());
-  render(<ChatPage chatId={chatId} create={() => store} />);
+  if (chatId) window.history.replaceState(null, '', `/chat/new?conversation=${chatId}`);
+  render(<ChatStoreProvider create={() => store}><FrameWithChats><ChatPage /></FrameWithChats></ChatStoreProvider>);
   await act(async () => {});
   const setOnline = (isOnline: boolean) => act(async () => {
     network.offline = !isOnline;
@@ -44,6 +49,20 @@ async function openNewChat() {
 const openedChat = () => new URLSearchParams(window.location.search).get('conversation');
 const newChat = () => screen.findByRole('heading', { name: 'What should we do?' });
 const textsOf = (server: StandInServer) => server.wholeList().map(id => server.talk(id).messages.map(({ content }) => content));
+
+it('the first message makes a chat that stands opened in the list, and "New chat" brings an empty box', async () => {
+  stubMatchMedia(query => query.includes('min-width: 1000px'));
+  const { send } = await openNewChat();
+  await send('Hello');
+  const row = await screen.findByRole('link', { current: 'page', name: /Hello/ });
+  expect(openedChat()).not.toBeNull();
+  await user.click(screen.getByRole('link', { name: 'New chat' }));
+  expect(await newChat()).toBeInTheDocument();
+  expect(messageField()).toHaveValue('');
+  expect(openedChat()).toBeNull();
+  await user.click(row);
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'What should we do?' })).not.toBeInTheDocument());
+});
 
 describe('the first message of a new chat, before it is with the server', () => {
   it.each([

@@ -10,14 +10,14 @@ export function useChangesOfHelpers(chatId: string): string {
   const changes = useChangesOf(chatId, 'helpers');
   const counted = useChatStore(state => {
     const row = state.rows.get(chatId);
-    return `${row?.helpers?.total} ${row?.helpers?.working} ${row?.helpers?.waiting} ${row?.activity}`;
+    return JSON.stringify([row?.helpers, row?.activity]);
   });
   return `${changes} ${counted}`;
 }
 
 /** The helpers of a chat with theirs, as a tree. */
 export function useHelpers(chatId: string): ServerCopy<ChatHelper[]> {
-  const { helpersOf } = useChatActions();
-  const read = useCallback(() => helpersOf(chatId), [helpersOf, chatId]);
+  const { readHelpers } = useChatActions();
+  const read = useCallback(() => readHelpers(chatId), [readHelpers, chatId]);
   return useServerCopy(read, useChangesOfHelpers(chatId));
 }

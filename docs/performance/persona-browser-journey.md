@@ -25,11 +25,11 @@ The UI scenario checks:
 1. Role creation with two suggested Apps.
 2. Persona creation, retaining one App and replacing the other.
 3. A model-ready Core and a shared Behavior, followed by a Persona-owned copy.
-4. Memory creation, correction/history, pin/unpin, cancellation and confirmed forget.
+4. Memory creation, correction/history, pin/unpin, forget, undo and forget again.
 5. A Persona conversation whose Core actually invokes the copied Behavior and granted App.
-6. A saved Task queued behind held App work, with visible waiting state and disabled duplicate assignment.
+6. A saved Task queued behind held App work, with visible waiting state and no second start offered.
 7. Graceful process shutdown/restart with the same data root; one recovered Task Activity, one App effect, and an explicit successful semantic outcome.
-8. History type/status/date filtering, configuration download privacy, deletion-preview cancellation/focus, and a foreign-workspace lookup rejected with 404.
+8. History type/status/date filtering, configuration download privacy, deleting the agent and bringing it back with its notes and tasks, and a foreign-workspace lookup rejected with 404.
 
 The scripted model reports success only after receiving the real fixture receipts. It calls `report_activity_outcome` before finishing when available. A finished Activity with an unknown outcome does not pass the Task-completion assertion. Fixture protocol tests use the real OpenAI SDK to decode both streaming and nonstreaming responses.
 

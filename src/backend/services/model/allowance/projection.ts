@@ -1,6 +1,6 @@
 import type { Model } from '@/shared/types/model/model';
 import type { AllowanceSnapshot, ModelAllowance, AllowanceFailureReason } from '@/shared/types/model/allowance';
-import { currentAllowanceWindows, ALLOWANCE_MAX_AGE_MS } from '@/shared/types/model/allowance';
+import { currentAllowanceWindows, isAllowanceOutdated } from '@/shared/types/model/allowance';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
 
 /** Subscription CLIs signed in with the user's own account rather than an API key. */
@@ -34,26 +34,27 @@ export function projectModelAllowance(model: Model, accountGroup: string | undef
     windows: [], reason: supported ? 'not-observed' : 'unsupported',
   };
   if (!supported || !snapshot) return base;
-  base.windows = currentAllowanceWindows(snapshot, now).filter(window => {
+  base.windows = currentAllowanceWindows(snapshot.windows, now).filter(window => {
     if (!window.modelFamily) return true;
     const family = window.modelFamily.toLowerCase();
     const namedFamily = ['sonnet', 'opus', 'haiku'].find(name => family.includes(name));
     return model.name.toLowerCase().includes(namedFamily ?? family);
   });
   const available = base.windows.some(window => window.remainingPercent !== null);
-  const observed = Date.parse(snapshot.observedAt);
-  const expired = !Number.isFinite(observed) || observed > now || now - observed >= ALLOWANCE_MAX_AGE_MS
+  const outdated = isAllowanceOutdated(snapshot.observedAt, now);
+  const expired = outdated
     || base.windows.some(window => window.resetAt !== null && Date.parse(window.resetAt) <= now);
   // A reading with no window for this model (say, only an Opus limit) says
   // nothing about this model yet; it does not make the account unreadable.
-  base.status = available ? 'available' : !base.windows.length ? 'unknown' : expired ? 'stale' : 'unknown';
-  base.reason = available ? undefined : !base.windows.length ? 'not-observed' : expired ? 'expired' : 'collection-failed';
+  const current = available && !outdated;
+  base.status = current ? 'available' : !base.windows.length ? 'unknown' : expired ? 'stale' : 'unknown';
+  base.reason = current ? undefined : !base.windows.length ? 'not-observed' : expired ? 'expired' : 'collection-failed';
   return base;
 }
 
 /**
  * Lays the account's last failed check over its projected row. A reading that
- * is still current stays on screen. A refused usage page is no failure while
+ * was made before stays on screen with its age. A refused usage page is no failure while
  * another current reading exists: it is a known limit of that login.
  */
 export function applyAllowanceFailure(row: ModelAllowance,

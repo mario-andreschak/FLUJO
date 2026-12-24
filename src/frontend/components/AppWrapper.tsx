@@ -15,6 +15,7 @@ import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
 import PhoneHostBoundary from './PhoneHostBoundary';
 import AvatarPanelBridge from './AvatarWorld/AvatarPanelBridge';
 import './AvatarWorld/embed.css';
+import { usesNewFrame } from '@/frontend/chat/addresses';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import MainButton from './ui/MainButton';
 
@@ -59,6 +60,11 @@ const StorageProvider = lazyEssential(() => import('../contexts/StorageContext')
 const Navigation = lazyEssential(() => import('./Navigation'), {
   name: 'Navigation',
   loading: () => <AppLoading message="shell.loading.navigation" compact />,
+});
+
+const ChatFrame = lazyEssential(() => import('@/frontend/chat/ChatFrame'), {
+  name: 'ChatFrame',
+  loading: () => <AppLoading message="shell.loading.navigation" />,
 });
 
 const TourProvider = lazyEssential(() => import('../contexts/TourContext').then(mod => mod.TourProvider), {
@@ -174,6 +180,18 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const embedded = useBrowserValue(isAvatarPanelFrame, false);
   const world = pathname === '/world';
+  const alone = world || embedded;
+  const framed = !alone && usesNewFrame(pathname);
+  const page = <main id="main-content" className="app-main" tabIndex={-1}>{children}</main>;
+  const notices = (
+    <>
+      <EncryptionAuthDialog />
+      {!alone && <TelemetryNotice />}
+      {!alone && <StorageNotice />}
+      {!embedded && <WorkspaceElsewhereNotice />}
+      {!alone && <AskFlujoDock />}
+    </>
+  );
   return (
     <div className={`app-shell ${world ? 'avatar-world-shell' : ''} ${embedded ? 'avatar-panel-shell' : ''}`}>
       <Link
@@ -184,24 +202,22 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
       >
         {t('shell.skipToContent')}
       </Link>
-      {!world && !embedded && <LivingWorldGate />}
-      <Suspense fallback={<AppLoading message="shell.loading.navigation" compact />}>
-        {!world && !embedded && <Navigation />}
-        <EncryptionAuthDialog />
-        {!world && !embedded && <TelemetryNotice />}
-        {!world && !embedded && <StorageNotice />}
-        {!embedded && <WorkspaceElsewhereNotice />}
-        {!world && !embedded && <AskFlujoDock />}
-      </Suspense>
-      {embedded && <AvatarPanelBridge />}
-      <main id="main-content" className="app-main" tabIndex={-1}>
-        {children}
-      </main>
+      {framed ? <ChatFrame>{notices}{page}</ChatFrame> : (
+        <>
+          {!alone && <LivingWorldGate />}
+          <Suspense fallback={<AppLoading message="shell.loading.navigation" compact />}>
+            {!alone && <Navigation />}
+            {notices}
+          </Suspense>
+          {embedded && <AvatarPanelBridge />}
+          {page}
+        </>
+      )}
       {/* Persistent owner for Quick Actions MCP Apps. It remains mounted across
           route changes, so a live iframe/bridge is never reparented or lost. */}
       <GlobalMcpAppsHost />
-      {!world && !embedded && <TourOverlay />}
-      {!world && !embedded && <BigTutorialOverlay />}
+      {!alone && <TourOverlay />}
+      {!alone && <BigTutorialOverlay />}
     </div>
   );
 }

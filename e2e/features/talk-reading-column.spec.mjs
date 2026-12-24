@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
 import { closeNotices, lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
+import { workWithoutBreak } from './workWithoutBreak.mjs';
 
 let environment;
 
@@ -176,28 +177,6 @@ test('a picture without a size does not push the text away when it arrives', asy
   });
   expect(places).toHaveLength(1);
 });
-
-/**
- * How long the page worked without a break while something happened in it, in milliseconds, longest first. This is the
- * time the page itself needed the processor: the time on the clock would count other programs on a busy computer too.
- * No step of Playwright falls into it, because Playwright copies the whole page before and after each of its steps.
- */
-async function workWithoutBreak(page, happens) {
-  const browser = page.context().browser();
-  await browser.startTracing(page, { categories: ['-*', 'toplevel', 'blink.user_timing'] });
-  await page.evaluate(`(async () => {
-    performance.mark('work begins');
-    await (${happens})();
-    performance.mark('work ends');
-  })()`);
-  const { traceEvents } = JSON.parse(await browser.stopTracing());
-  const [begin, end] = ['work begins', 'work ends'].map(mark => traceEvents.find(({ name }) => name === mark));
-  return traceEvents
-    .filter(({ name, pid, tid, ts }) => name === 'ThreadControllerImpl::RunTask'
-      && pid === begin.pid && tid === begin.tid && ts > begin.ts && ts < end.ts)
-    .map(({ tdur = 0 }) => Math.round(tdur / 1000))
-    .sort((a, b) => b - a);
-}
 
 test('200 words a second in a chat with 100,000 messages: no pause, and the end stays in view', async ({ page }) => {
   await open(page, 'huge');

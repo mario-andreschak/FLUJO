@@ -1,17 +1,35 @@
 import type { ChatPageApi } from '@/frontend/chat/api';
-import type { ChatListAnswer, ChatListQuery, ChatPageWord, ConversationListItem } from '@/shared/types/chatPage';
-import { detailOf, type Asking } from './asking';
+import type { TranslationKey } from '@/frontend/i18n/messages';
+import {
+  compareChats,
+  isInChatList,
+  type ChatListAnswer,
+  type ChatHelper,
+  type ChatListQuery,
+  type ChatPageWord,
+  type ConversationListItem,
+} from '@/shared/types/chatPage';
+import { detailOf, isRefusal, statusOf, type Asking } from './asking';
 import type { Core, LoadedList } from './core';
+import type { DeviceStorage } from './deviceStorage';
 import { createNumberedCopy } from './numberedCopy';
 
 const PAGE_SIZE = 60;
+/** The server is asked for a search when the person stops typing for a moment. */
+const TYPING_PAUSE_MS = 150;
 
 type ListWord = Extract<ChatPageWord, { type: 'list' }>['data'];
+
+interface AnswerFor {
+  of: ChatListQuery;
+  answer: ChatListAnswer;
+}
 
 interface Options {
   api: ChatPageApi;
   asking: Asking;
   core: Core;
+  device: Pick<DeviceStorage, 'readList' | 'putList'>;
   openedChat: () => string | undefined;
   onMoved: () => void;
   /** The list was read again and has these chats. What the page knew about others may be old. */
@@ -25,6 +43,8 @@ function rowsOf(answer: ChatListAnswer): ConversationListItem[] {
 }
 
 const everything: ChatListQuery = {};
+/** The person has to sign in or unlock FLUJO first. */
+const mayNotLook = new Set([401, 403, 423]);
 
 function keyOf(query: ChatListQuery): string {
   return JSON.stringify(Object.entries(query).filter(([, value]) => value !== undefined && value !== '').sort());
@@ -34,28 +54,64 @@ function keyOf(query: ChatListQuery): string {
  * The chat list, whole or with a search or filter. All lists share the same rows, so a list that was read once stays
  * right by the server's words and is there at once when it is shown again.
  */
-export function createChatList({ api, asking, core, openedChat, onMoved, onReadAgain, onChanged }: Options) {
+export function createChatList({ api, asking, core, device, openedChat, onMoved, onReadAgain, onChanged }: Options) {
   const { server } = core;
   const lists = new Map<string, LoadedList>();
   const pages = new Map<string, Promise<void>>();
   let query = everything;
   let removed = new Set<string>();
   let readAt = 0;
+  let typing: ReturnType<typeof setTimeout> | undefined;
   const oldRows = new Set<string>();
 
   const show = () => server.setList(lists.get(keyOf(query)) ?? { query, total: 0, loaded: false });
 
-  const asManyAsShown = () => Math.max(PAGE_SIZE, core.state.getState().list.order.length);
+  const asManyAsRead = (of: ChatListQuery) => Math.max(PAGE_SIZE, lists.get(keyOf(of))?.read ?? 0);
 
-  const trouble = (error?: unknown) => core.setProblem(
-    'list',
-    undefined,
-    error ? { key: 'chat.page.listNotLoaded', detail: detailOf(error) } : undefined,
-  );
+  const readAgain = async (of: ChatListQuery): Promise<AnswerFor[]> =>
+    [{ of, answer: await api.list({ ...of, limit: asManyAsRead(of) }) }];
 
-  const keep = (of: ChatListQuery, answer: ChatListAnswer) => {
+  /** The whole list, and the shown one when that is another. A no to the shown one does not hold up the whole one. */
+  const readListsAgain = async () => {
+    const shown = keyOf(query) === keyOf(everything) ? [] : readAgain(query).catch((error: unknown) => {
+      if (isRefusal(error)) return [];
+      throw error;
+    });
+    return (await Promise.all([readAgain(everything), shown])).flat();
+  };
+
+  /** What the last visit showed first stands there until the server has answered. */
+  const showLastVisit = () => {
+    const last = device.readList();
+    if (!last) return;
+    for (const row of last.rows) server.setRow(row.id, row);
+    lists.set(keyOf(everything), { query: everything, total: last.total, loaded: false });
+    show();
+    core.publish();
+  };
+
+  const forgetLastVisit = () => {
+    device.putList(undefined);
+    if (copy.position() !== undefined) return;
+    for (const id of server.rowIds()) server.setRow(id, undefined);
+    lists.clear();
+    show();
+  };
+
+  const trouble = (error?: unknown) => {
+    if (mayNotLook.has(statusOf(error) ?? 0)) forgetLastVisit();
+    core.setProblem(
+      'list',
+      undefined,
+      error ? { key: 'chat.page.listNotLoaded', detail: detailOf(error) } : undefined,
+    );
+  };
+
+  const keep = ({ of, answer }: AnswerFor) => {
+    const before = lists.get(keyOf(of));
     lists.set(keyOf(of), {
-      query: lists.get(keyOf(of))?.query ?? of,
+      query: before?.query ?? of,
+      read: (before?.read ?? 0) + rowsOf(answer).length,
       total: answer.total,
       loaded: true,
       ...(answer.nextCursor === undefined ? {} : { cursor: answer.nextCursor, end: rowsOf(answer).at(-1) }),
@@ -82,7 +138,7 @@ export function createChatList({ api, asking, core, openedChat, onMoved, onReadA
         for (const row of rowsOf(answer)) {
           if (!removed.has(row.id) && (isNewer || !server.row(row.id))) server.setRow(row.id, row);
         }
-        keep(of, answer);
+        keep({ of, answer });
         show();
         return;
       }
@@ -91,27 +147,58 @@ export function createChatList({ api, asking, core, openedChat, onMoved, onReadA
     return page;
   };
 
-  const copy = createNumberedCopy<ListWord, ChatListAnswer>({
+  /** The rows of helpers come only from here. The server itself tells the row of the opened chat. */
+  const keepHelpers = (helpers: readonly ChatHelper[]) => {
+    for (const { children, ...row } of helpers) {
+      if (row.id !== openedChat() || !server.row(row.id)) server.setRow(row.id, row);
+      keepHelpers(children);
+    }
+  };
+
+  /** The helpers of a chat. Their rows are in the state then. */
+  const readHelpers = async (chatId: string): Promise<ChatHelper[]> => {
+    const helpers = await api.helpers(chatId);
+    keepHelpers(helpers);
+    onMoved();
+    core.publish();
+    return helpers;
+  };
+
+  const readOn = async (isEnough: () => boolean) => {
+    const key = keyOf(query);
+    const isRead = () => lists.get(key)?.loaded && lists.get(key)?.cursor === undefined;
+    while (keyOf(query) === key && !isRead() && !isEnough()) {
+      await readPage(asManyAsRead(query));
+      core.publish();
+    }
+  };
+
+  const readShown = () => {
+    if (!lists.get(keyOf(query))?.loaded && copy.position() !== undefined) void readPage();
+  };
+
+  const copy = createNumberedCopy<ListWord, AnswerFor[]>({
     asking,
-    request: () => api.list({ limit: asManyAsShown() }),
-    install(answer) {
+    request: readListsAgain,
+    install(answers) {
+      const oldestFirst = [...answers].sort((left, right) => left.answer.version - right.answer.version);
+      const rows = new Map(oldestFirst.flatMap(({ answer }) => rowsOf(answer)).map(row => [row.id, row]));
       removed = new Set();
       lists.clear();
-      const rows = rowsOf(answer);
-      const known = new Set(rows.map(row => row.id));
-      readAt = answer.version;
+      readAt = oldestFirst[0].answer.version;
       oldRows.clear();
       for (const id of server.rowIds()) {
-        if (known.has(id)) continue;
+        if (rows.has(id)) continue;
         if (id === openedChat()) oldRows.add(id);
-        else server.setRow(id, undefined);
+        else if (!server.row(id)?.parentConversationId) server.setRow(id, undefined);
       }
-      for (const row of rows) server.setRow(row.id, row);
-      keep(everything, answer);
+      for (const [id, row] of rows) server.setRow(id, row);
+      answers.forEach(keep);
       show();
-      if (keyOf(query) !== keyOf(everything)) void readPage(asManyAsShown());
-      onReadAgain(known);
-      return answer.version;
+      clearTimeout(typing);
+      if (!lists.has(keyOf(query))) void readPage();
+      onReadAgain(new Set(rows.keys()));
+      return readAt;
     },
     apply(word) {
       for (const row of word.rows) {
@@ -135,16 +222,46 @@ export function createChatList({ api, asking, core, openedChat, onMoved, onReadA
     isFinal: () => false,
   });
 
+  showLastVisit();
+
   return {
     copy,
+    keepForNextVisit() {
+      const whole = lists.get(keyOf(everything));
+      if (!whole?.loaded) return;
+      const rows = [...core.state.getState().rows.values()].filter(row => isInChatList(row, everything));
+      device.putList({ rows: rows.sort(compareChats).slice(0, PAGE_SIZE), total: whole.total });
+    },
     /** Shows the chats that fit. What the page knows shows at once, the rest when the server has answered. */
     showList(next: ChatListQuery) {
       query = next;
       show();
-      if (!lists.get(keyOf(next))?.loaded && copy.position() !== undefined) void readPage();
+      clearTimeout(typing);
+      if (next.q) typing = setTimeout(readShown, TYPING_PAUSE_MS);
+      else readShown();
     },
-    async showMore() {
-      if (lists.get(keyOf(query))?.cursor !== undefined) await readPage();
+    showMore() {
+      const before = core.state.getState().list.order.length;
+      return readOn(() => core.state.getState().list.order.length > before);
+    },
+    /** Shows the whole list, however long it is. */
+    showAll: () => readOn(() => false),
+    readHelpers,
+    /** Asks for the helpers of a chat until they come. Nothing when the server said no. */
+    async helpersOf(chatId: string): Promise<ChatHelper[] | undefined> {
+      const say = (key?: TranslationKey, error?: unknown) =>
+        core.setProblem('helpers', chatId, key ? { key, detail: detailOf(error) } : undefined);
+      try {
+        const helpers = await asking.until(() => readHelpers(chatId), {
+          isFinal: isRefusal,
+          onTrouble: error => say(error ? 'chat.page.listNotLoaded' : undefined, error),
+        });
+        say();
+        return helpers;
+      } catch (error) {
+        say('chat.page.helpersNotLoaded', error);
+        return undefined;
+      }
     },
     /** A row that came with something else than the list. */
     offerRow(row: ConversationListItem, version: number) {
