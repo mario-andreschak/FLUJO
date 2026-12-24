@@ -40,7 +40,7 @@ export function createChatStore(
   };
 
   const list = createChatList({
-    api, asking, core,
+    api, asking, core, device,
     openedChat: () => core.openedChat(),
     onMoved: settle,
     onReadAgain: known => chats.listReadAgain(known),
@@ -75,7 +75,12 @@ export function createChatStore(
   });
   const drafts = createDrafts({ core, device, asking, uploads });
   const sending = createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats });
-  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, sending });
+  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending });
+
+  const keepOnDevice = () => {
+    drafts.flush();
+    list.keepForNextVisit();
+  };
 
   const openedCopy = () => {
     const chatId = core.openedChat();
@@ -164,23 +169,25 @@ export function createChatStore(
       const onVisibility = () => {
         core.publish();
         if (document.visibilityState === 'visible') asking.wake();
-        else drafts.flush();
+        else keepOnDevice();
       };
       document.addEventListener('visibilitychange', onVisibility);
       window.addEventListener('online', asking.wake);
-      window.addEventListener('pagehide', drafts.flush);
+      window.addEventListener('pagehide', keepOnDevice);
       return () => {
         document.removeEventListener('visibilitychange', onVisibility);
         window.removeEventListener('online', asking.wake);
-        window.removeEventListener('pagehide', drafts.flush);
+        window.removeEventListener('pagehide', keepOnDevice);
+        list.keepForNextVisit();
         forgetNews();
         connection.close();
       };
     },
 
     showList: list.showList,
+    showAll: list.showAll,
     showMore: list.showMore,
-    helpersOf: (chatId: string) => api.helpers(chatId),
+    helpersOf: list.helpersOf,
     async findChats(q: string): Promise<ConversationListItem[]> {
       const { groups, rows } = await api.list({ q });
       return [...groups.needsYou, ...groups.working, ...rows];
@@ -215,6 +222,8 @@ export function createChatStore(
     changeSetup: actions.changeSetup,
     deleteChats: actions.deleteChats,
     restoreChats: actions.restoreChats,
+    emptyTrash: actions.emptyTrash,
+    copyChat: actions.copyChat,
     stopChat: actions.stopChat,
     answerMatter: actions.answerMatter,
 

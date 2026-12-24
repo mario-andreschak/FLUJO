@@ -227,6 +227,12 @@ it('understands the requests of the chat page, also when one is made again becau
   expect((await ids({ view: 'deleted' })).sort()).toEqual(['chat-3', 'chat-4']);
   await twice(() => api.restoreChats(['chat-3', 'chat-4']));
   expect(await ids({})).toEqual(['chat-4', 'chat-3', 'chat-2', 'chat-1', 'chat-0']);
+  const { at } = await twice(() => api.renameChat('chat-0', 'New name'));
+  expect(server.index.conversationsChangedSince(at.list!)).toEqual([]);
+  expect((await api.list({ q: 'new name' })).rows).toMatchObject([{ id: 'chat-0', title: 'New name' }]);
+  await api.deleteChats(['chat-0', 'chat-4']);
+  await twice(() => api.emptyTrash({ q: 'new name' }));
+  expect(await ids({ view: 'deleted' })).toEqual(['chat-4']);
 });
 
 describe('the stream of a window', () => {
@@ -269,9 +275,17 @@ describe('the stream of a window', () => {
     expect(window.words[0]).toEqual({
       type: 'hello', data: { life: server.index.serverLife, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]) } },
     });
-    await saveChat(server, 'chat-1', { title: 'Again', updatedAt: 9_000 });
-    await saveChat(server, 'chat-1', { title: 'And again', updatedAt: 9_001 });
-    await saveChat(server, 'chat-new');
+    jest.useFakeTimers({ doNotFake: [
+      'Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval',
+    ] });
+    try {
+      await saveChat(server, 'chat-1', { title: 'Again', updatedAt: 9_000 });
+      await saveChat(server, 'chat-1', { title: 'And again', updatedAt: 9_001 });
+      await saveChat(server, 'chat-new');
+      jest.advanceTimersByTime(100);
+    } finally {
+      jest.useRealTimers();
+    }
     await said(window, 2);
     const [change] = lists(window);
     expect(change.rows.map(row => row.id).sort()).toEqual(['chat-1', 'chat-new']);
