@@ -9,7 +9,6 @@ export interface SseBuilder {
   accept(chunk: ChatStreamChunk): ResponsesEvent[];
   finish(): ResponsesEvent[];
   fail(failure: { code: string; message: string }): ResponsesEvent[];
-  settle(): Promise<void>;
 }
 
 export interface SseOptions {
@@ -89,15 +88,12 @@ export function toSse(
           }
           if (result.done) {
             buffer += decoder.decode();
-            const events = [...drain(), ...builder.finish()];
-            await builder.settle();
-            send(controller, events);
+            send(controller, [...drain(), ...builder.finish()]);
             controller.close();
             return;
           }
           buffer = (buffer + decoder.decode(result.value, { stream: true })).replace(/\r\n/g, '\n');
           const events = drain();
-          if (builder.isTerminal) await builder.settle();
           if (events.length > 0) send(controller, events);
           if (builder.isTerminal) {
             await reader.cancel().catch(() => undefined);

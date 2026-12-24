@@ -43,7 +43,7 @@ import {
   persistConversationSummaryStrict,
 } from '@/backend/execution/flow/conversationSummaryStore';
 import { projectLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
-import { forgetWaitingResponsesForConversation } from '@/app/v1/responses/waitingResponses';
+import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import {
   getPersona,
   getPersonaDeletionTombstone,
@@ -736,7 +736,7 @@ async function DELETE_handler(
 
     // Remove the append-only conversation log alongside the state (idempotent).
     await deleteConversationLog(conversationId);
-    await forgetWaitingResponsesForConversation(conversationId);
+    await forgetWaitingResponsesOf(conversationId);
 
     // Remove exact historical SDK-request sidecars and their archived media.
     await deleteModelTurnArchive(conversationId);

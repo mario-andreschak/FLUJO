@@ -22,14 +22,10 @@ jest.mock('@/app/v1/agentRuns/waitingRuns', () => ({
   stopWaitingRun: jest.fn(async () => true),
 }));
 jest.mock('@/backend/services/model/clientTools/clientToolTurns', () => ({ cancelClientToolTurn: jest.fn(async () => false) }));
-jest.mock('@/app/v1/chat/completions/externalChatContinuity', () => {
-  const actual = jest.requireActual('@/app/v1/chat/completions/externalChatContinuity');
-  return {
-    ...actual,
-    beginExternalChatTurn: jest.fn(),
-    restoreExternalChatTurn: jest.fn(actual.restoreExternalChatTurn),
-  };
-});
+jest.mock('@/app/v1/chat/completions/externalChatContinuity', () => ({
+  ...jest.requireActual('@/app/v1/chat/completions/externalChatContinuity'),
+  beginExternalChatTurn: jest.fn(),
+}));
 jest.mock('@/backend/services/fleet/internalAuth', () => ({ readFleetPrincipal: jest.fn(async () => null) }));
 jest.mock('@/backend/services/fleet/offers', () => ({ findOfferedModel: jest.fn() }));
 jest.mock('@/backend/services/flow/quickChat', () => ({ buildQuickChatFlow: jest.fn() }));
@@ -41,7 +37,7 @@ jest.mock('@/backend/services/workspace/modelAccess', () => ({
 import { POST } from '@/app/v1/responses/route';
 import { POST as CANCEL } from '@/app/v1/responses/[responseId]/cancel/route';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
-import { beginExternalChatTurn, restoreExternalChatTurn } from '@/app/v1/chat/completions/externalChatContinuity';
+import { beginExternalChatTurn } from '@/app/v1/chat/completions/externalChatContinuity';
 import { attachToRunStream, decideRunApprovals, stopWaitingRun } from '@/app/v1/agentRuns/waitingRuns';
 import { cancelClientToolTurn } from '@/backend/services/model/clientTools/clientToolTurns';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -78,21 +74,13 @@ const send = (body: Record<string, unknown>) => POST(new NextRequest('http://127
 }));
 const asAgent = (model = 'model-Claude Haiku', extra: Record<string, unknown> = {}) => send({ model, metadata: { fleetAgent: 'true' }, ...extra });
 const cancel = (id: string) => CANCEL(new Request(`http://127.0.0.1:4200/v1/responses/${id}/cancel`, { method: 'POST' }), { params: Promise.resolve({ responseId: id }) });
-const turn = (extra: Record<string, unknown> = {}) => {
-  const messages = Array.isArray(extra.messages) ? extra.messages : history;
-  return {
-    messages,
-    state: {
-      model: 'fleet-agent:model-Claude Haiku',
-      history,
-      messages,
-      ...(typeof extra.conversationId === 'string' ? { conversationId: extra.conversationId } : {}),
-    },
-    remember: jest.fn(async () => undefined),
-    release: jest.fn(async () => undefined),
-    ...extra,
-  };
-};
+const turn = (extra: Record<string, unknown> = {}) => ({
+  messages: history,
+  request: { model: 'fleet-agent:model-Claude Haiku', messages: history },
+  remember: jest.fn(async () => undefined),
+  release: jest.fn(async () => undefined),
+  ...extra,
+});
 
 function eventsOf(text: string): Array<{ type: string; response?: Record<string, any>; item?: Record<string, any> }> {
   return text.split('\n\n').flatMap(block => {
@@ -286,7 +274,6 @@ describe('a response that waits for the asking machine', () => {
   async function waitingForCaller(): Promise<{ id: string; remember: jest.Mock }> {
     const begun = turn({ conversationId: 'b-1', messages: [history[2]] });
     jest.mocked(beginExternalChatTurn).mockResolvedValue(begun as never);
-    jest.mocked(restoreExternalChatTurn).mockReturnValueOnce(begun as never);
     jest.mocked(processChatCompletion).mockImplementationOnce(async (...args) => {
       args[11]?.onAnswerEnd?.(17);
       return chatStream([

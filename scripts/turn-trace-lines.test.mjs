@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { finishedLines } from './turn-trace-lines.mjs';
+import { finishedLines, readTraceLines } from './turn-trace-lines.mjs';
 
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url));
 
@@ -17,6 +18,19 @@ test('a trace line FLUJO is still appending is left for the next read, never par
   assert.deepEqual(finishedLines('{"a":1}\r\n{"b":2}\r\n{"c'), ['{"a":1}', '{"b":2}']);
   assert.deepEqual(finishedLines('{"spans":['), []);
   assert.deepEqual(finishedLines(''), []);
+});
+
+test('the lines of a full trace FLUJO put aside are read too, before those of the file it goes on with', async () => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), 'flujo-trace-lines-'));
+  try {
+    const file = path.join(folder, 'trace.jsonl');
+    assert.deepEqual(await readTraceLines(file), []);
+    writeFileSync(`${file}.1`, '{"a":1}\n');
+    writeFileSync(file, '{"b":2}\n{"c');
+    assert.deepEqual(await readTraceLines(file), ['{"a":1}', '{"b":2}']);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 function scriptFiles(dir) {

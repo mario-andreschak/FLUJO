@@ -60,7 +60,7 @@ describe('buildUtils streaming (#65)', () => {
     // It used the streaming action.
     const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
     const body = JSON.parse(calls[0][1].body as string);
-    expect(body.action).toBe('installStream');
+    expect(body.action).toBe('install');
   });
 
   it('buildServer reports failure from the terminal result event', async () => {
@@ -91,6 +91,18 @@ describe('buildUtils streaming (#65)', () => {
 
     const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
     expect(calls).toHaveLength(1);
-    expect(JSON.parse(calls[0][1].body as string).action).toBe('installStream');
+    expect(JSON.parse(calls[0][1].body as string).action).toBe('install');
+  });
+
+  it('says it was cancelled when the person cancels, and passes the signal on so the command ends', async () => {
+    const cancel = new AbortController();
+    global.fetch = jest.fn((_url, init?: RequestInit) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+    })) as unknown as typeof fetch;
+    const install = installDependencies('mcp-servers/srv', 'npm install', undefined, undefined, cancel.signal);
+    cancel.abort();
+    await expect(install).resolves.toMatchObject({
+      success: false, cancelled: true, message: { type: 'error', text: 'Cancelled. The command has been stopped.' },
+    });
   });
 });

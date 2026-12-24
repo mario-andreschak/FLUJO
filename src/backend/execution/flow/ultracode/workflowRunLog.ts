@@ -2,18 +2,16 @@ import { createHash } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import {
   assertSafeCollectionId,
-  listCollectionItems,
-  loadCollectionItem,
   runInWriteChain,
-  saveCollectionItem,
 } from '@/utils/storage/backend';
+import { HeldCollection } from '@/utils/storage/heldRecords';
+import { saveProblemOf } from '@/utils/durableSave';
 import type {
   WorkflowHelperState,
   WorkflowHelperView,
   WorkflowMeta,
   WorkflowRunStatus,
   WorkflowRunView,
-  WorkflowSaveProblem,
   WorkflowUsage,
 } from '@/shared/types/workflow';
 
@@ -29,7 +27,6 @@ import type {
  */
 
 const log = createLogger('backend/execution/flow/ultracode/workflowRunLog');
-const COLLECTION = 'conversation-workflows';
 export const MAX_RUN_LOG_LINES = 200;
 
 export interface WorkflowCallEntry {
@@ -105,25 +102,34 @@ export function canonical(value: unknown): unknown {
   return value;
 }
 
+const runLogs = new HeldCollection<WorkflowRunRecord>('conversation-workflows', 'workflow', (run) => run.runId);
+
 export async function loadWorkflowRun(runId: string): Promise<WorkflowRunRecord | null> {
   try {
     assertSafeCollectionId(runId);
-    return await loadCollectionItem<WorkflowRunRecord | null>(COLLECTION, runId, null);
+    return await runLogs.load(runId);
   } catch (error) {
     log.warn('Could not read a workflow run log', { runId, error });
     return null;
   }
 }
 
-/** Write one run's record; writes of one run never overtake each other. */
+/** Write one run's record; writes of one run never overtake each other. It is held in memory while the storage refuses it. */
 export async function saveWorkflowRun(record: WorkflowRunRecord): Promise<void> {
   assertSafeCollectionId(record.runId);
-  await runInWriteChain(`workflow-run:${record.runId}`, () => saveCollectionItem(COLLECTION, record.runId, { ...record, updatedAt: Date.now() }));
+  await runInWriteChain(`workflow-run:${record.runId}`, async () => {
+    await runLogs.save(record.runId, { ...record, updatedAt: Date.now() });
+  });
+}
+
+/** Resolves once the newest state of the run is on disk. */
+export function workflowRunStored(runId: string): Promise<void> {
+  return runLogs.stored(runId);
 }
 
 export async function listWorkflowRuns(options: { conversationId?: string } = {}): Promise<WorkflowRunRecord[]> {
   try {
-    const all = await listCollectionItems<WorkflowRunRecord>(COLLECTION);
+    const all = await runLogs.list();
     return all
       .filter((run) => run && run.version === 1 && (!options.conversationId || run.conversationId === options.conversationId))
       .sort((a, b) => b.createdAt - a.createdAt);
@@ -157,8 +163,9 @@ export function helperView(entry: WorkflowCallEntry, replayed = entry.replayed =
   };
 }
 
-export function workflowRunView(record: WorkflowRunRecord, pending?: { terminal: boolean; problem?: WorkflowSaveProblem }): WorkflowRunView {
-  const status = pending?.terminal ? 'running' : record.status;
+/** `unsavedEnd`: the run ended, but its result is not stored yet, so it does not count as ended. */
+export function workflowRunView(record: WorkflowRunRecord, unsavedEnd = false): WorkflowRunView {
+  const saveProblem = saveProblemOf('workflow', record.runId);
   return {
     runId: record.runId,
     conversationId: record.conversationId,
@@ -166,8 +173,8 @@ export function workflowRunView(record: WorkflowRunRecord, pending?: { terminal:
     ...(record.meta.description ? { description: record.meta.description } : {}),
     phases: record.meta.phases ?? [],
     enteredPhases: record.enteredPhases,
-    status,
-    ...(pending?.problem ? { saveProblem: pending.problem } : {}),
+    status: unsavedEnd ? 'running' : record.status,
+    ...(saveProblem ? { saveProblem } : {}),
     ...(record.pauseReason ? { pauseReason: record.pauseReason } : {}),
     ...(record.pausedUntil ? { pausedUntil: record.pausedUntil } : {}),
     helpers: record.calls.filter((call) => call.kind === 'agent').map((call) => helperView(call)),
@@ -176,8 +183,10 @@ export function workflowRunView(record: WorkflowRunRecord, pending?: { terminal:
     logs: record.logs.slice(-50),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
-    ...(!pending?.terminal && record.finishedAt ? { finishedAt: record.finishedAt } : {}),
-    ...(!pending?.terminal && record.error ? { error: record.error } : {}),
-    ...(!pending?.terminal && record.status === 'completed' ? { result: record.result } : {}),
+    ...(unsavedEnd ? {} : {
+      ...(record.finishedAt ? { finishedAt: record.finishedAt } : {}),
+      ...(record.error ? { error: record.error } : {}),
+      ...(record.status === 'completed' ? { result: record.result } : {}),
+    }),
   };
 }

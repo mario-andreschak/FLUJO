@@ -5,12 +5,10 @@ import { simpleGit, type SimpleGit } from 'simple-git';
 import path from 'path';
 import fs from 'fs/promises';
 import { spawn } from 'child_process';
-import { performance } from 'node:perf_hooks';
 import { createLogger } from '@/utils/logger';
 import { getInstallMode, type InstallMode } from '@/utils/paths';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
-import { createProgressSignal } from '@/utils/progressWait';
-import { settleChildProcess, type ChildExit } from '@/utils/process/settleChildProcess';
+import { runToEnd } from '@/utils/process/runToEnd';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: updates the FLUJO installation itself.
 
@@ -40,27 +38,8 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 600;
 
 async function runUpdateCommand(command: string, cwd: string): Promise<void> {
-  const startedAt = performance.now();
-  const child = spawn(command, { cwd, shell: true, env: process.env, detached: process.platform !== 'win32' });
-  const progress = createProgressSignal();
-  let output = '';
-  let spawnError: unknown;
-  child.stdout?.on('data', (data: Buffer) => { output += data.toString(); progress.advance(); });
-  child.stderr?.on('data', (data: Buffer) => { output += data.toString(); progress.advance(); });
-  const exit = new Promise<ChildExit>(resolve => {
-    child.once('exit', (code, signal) => { progress.advance(); resolve({ code, signal }); });
-    child.once('error', error => { spawnError = error; progress.advance(); resolve({ code: null, signal: null }); });
-  });
-  const close = new Promise<void>(resolve => { child.once('close', () => resolve()); });
-  const settled = await settleChildProcess(child, {
-    what: command,
-    exit,
-    close,
-    startupMs: performance.now() - startedAt,
-    progress,
-  });
-  if (spawnError) throw spawnError;
-  if (settled.code !== 0) throw Object.assign(new Error(`${command} exited with code ${settled.code}`), { output });
+  const { code, output } = await runToEnd(command, { cwd });
+  if (code !== 0) throw Object.assign(new Error(`${command} exited with code ${code}`), { output });
 }
 
 async function getCurrentPackage(): Promise<{ name: string; version: string }> {

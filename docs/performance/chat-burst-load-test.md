@@ -55,7 +55,7 @@ these runs is missing, optional, changed or run before the build.
 
 Against a running FLUJO with a real model (for example vLLM), use one of its
 own flows. No stub is started and nothing is created. Start that FLUJO with
-`FLUJO_TURN_TRACE_FILE=<file>` to see its first model call and its waits. FLUJO rotates these traces by day and by a budget that scales with the machine, removes the oldest rotated files first, and shows a warning in the app while a trace cannot be written:
+`FLUJO_TURN_TRACE_FILE=<file>` to see its first model call and its waits. A file that got its share of the free disk goes on as `<file>.1`, and the app says so while a trace cannot be written:
 
 ```bash
 FLUJO_LOADTEST_TOKEN=<token, if the server needs one> \

@@ -784,6 +784,7 @@ export function readModelTurnSnapshotResponse(
   conversationId: string, dispatchId: string, signal?: AbortSignal, framed = false,
 ): Promise<ReadableStream<Uint8Array> | undefined> {
   return withModelTurnArchiveResponse(async () => {
+    if (!SAFE_ID.test(dispatchId)) return undefined;
     let source;
     let version: 1 | 2 = 2;
     try { source = await fs.open(snapshotPath(conversationId, dispatchId), constants.O_RDONLY | constants.O_NONBLOCK); }
@@ -816,6 +817,7 @@ async function readModelTurnSnapshotWithinAdmission(
   dispatchId: string,
   signal?: AbortSignal,
 ): Promise<ModelTurnSnapshot | undefined> {
+  if (!SAFE_ID.test(dispatchId)) return undefined;
   let snapshot: ModelTurnSnapshot;
   try {
     snapshot = await readBoundedModelTurnJson<ModelTurnSnapshot>(snapshotPath(conversationId, dispatchId), undefined, signal);

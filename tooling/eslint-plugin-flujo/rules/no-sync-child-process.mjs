@@ -1,11 +1,14 @@
 const CHILD_PROCESS_MODULES = new Set(['child_process', 'node:child_process']);
-const BLOCKING_CALLS = new Set(['execSync', 'execFileSync', 'spawnSync']);
-const propertyName = (node) => (node.type === 'Identifier' ? node.name : node.type === 'Literal' ? node.value : undefined);
-const isChildProcessRequire = (node) => node?.type === 'CallExpression'
-  && node.callee.type === 'Identifier'
-  && node.callee.name === 'require'
-  && node.arguments[0]?.type === 'Literal'
-  && CHILD_PROCESS_MODULES.has(node.arguments[0].value);
+const BLOCKING = new Set(['execSync', 'execFileSync', 'spawnSync']);
+const isChildProcess = (source) => source?.type === 'Literal' && CHILD_PROCESS_MODULES.has(source.value);
+const nameOf = (node, computed = false) => (node.type === 'Literal' ? node.value : node.type === 'Identifier' && !computed ? node.name : undefined);
+
+/** `require('child_process')` and `await import('child_process')`. */
+const loadsChildProcess = (node) => {
+  if (node?.type === 'AwaitExpression') return loadsChildProcess(node.argument);
+  if (node?.type === 'ImportExpression') return isChildProcess(node.source);
+  return node?.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require' && isChildProcess(node.arguments[0]);
+};
 
 export default {
   meta: {
@@ -20,48 +23,28 @@ export default {
   },
   create(context) {
     const namespaces = new Set();
-    const blockingBindings = new Map();
-
-    const addPattern = (pattern) => {
-      if (pattern.type === 'Identifier') namespaces.add(pattern.name);
-      if (pattern.type !== 'ObjectPattern') return;
-      for (const property of pattern.properties) {
-        if (property.type !== 'Property' || property.computed) continue;
-        const key = propertyName(property.key);
-        const local = property.value.type === 'AssignmentPattern' ? property.value.left : property.value;
-        if (BLOCKING_CALLS.has(key) && local.type === 'Identifier') blockingBindings.set(local.name, key);
-      }
+    const report = (node, name) => {
+      if (BLOCKING.has(name)) context.report({ node, messageId: 'syncChildProcess', data: { name } });
     };
-
     return {
       ImportDeclaration(node) {
-        if (!CHILD_PROCESS_MODULES.has(node.source.value)) return;
+        if (!isChildProcess(node.source)) return;
         for (const specifier of node.specifiers) {
-          if (specifier.type === 'ImportSpecifier') {
-            const imported = propertyName(specifier.imported);
-            if (BLOCKING_CALLS.has(imported)) blockingBindings.set(specifier.local.name, imported);
-          } else {
-            namespaces.add(specifier.local.name);
-          }
+          if (specifier.type === 'ImportSpecifier') report(specifier, nameOf(specifier.imported));
+          else namespaces.add(specifier.local.name);
         }
       },
       VariableDeclarator(node) {
-        if (isChildProcessRequire(node.init)) addPattern(node.id);
+        const fromModule = loadsChildProcess(node.init) || (node.init?.type === 'Identifier' && namespaces.has(node.init.name));
+        if (!fromModule) return;
+        if (node.id.type === 'Identifier') namespaces.add(node.id.name);
+        else if (node.id.type === 'ObjectPattern') {
+          for (const property of node.id.properties) if (property.type === 'Property') report(property, nameOf(property.key, property.computed));
+        }
       },
-      CallExpression(node) {
-        const { callee } = node;
-        if (callee.type === 'Identifier' && blockingBindings.has(callee.name)) {
-          const name = blockingBindings.get(callee.name);
-          context.report({ node, messageId: 'syncChildProcess', data: { name } });
-          return;
-        }
-        if (callee.type !== 'MemberExpression') return;
-        const name = callee.computed ? propertyName(callee.property) : callee.property.name;
-        if (!BLOCKING_CALLS.has(name)) return;
-        const fromNamespace = callee.object.type === 'Identifier' && namespaces.has(callee.object.name);
-        if (fromNamespace || isChildProcessRequire(callee.object)) {
-          context.report({ node, messageId: 'syncChildProcess', data: { name } });
-        }
+      MemberExpression(node) {
+        const { object } = node;
+        if ((object.type === 'Identifier' && namespaces.has(object.name)) || loadsChildProcess(object)) report(node, nameOf(node.property, node.computed));
       },
     };
   },

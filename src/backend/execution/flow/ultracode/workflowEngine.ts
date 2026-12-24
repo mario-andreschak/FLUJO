@@ -2,9 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
-import type { WorkflowRunStatus, WorkflowRunView, WorkflowSaveProblem, WorkflowUsage } from '@/shared/types/workflow';
+import type { WorkflowRunStatus, WorkflowRunView, WorkflowUsage } from '@/shared/types/workflow';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
-import { saveUntilStored } from '@/utils/durableSave';
 import { createTask, getTask, patchTask } from '@/backend/services/subflowTasks';
 import { mcpService } from '@/backend/services/mcp';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
@@ -30,6 +29,7 @@ import {
   MAX_RUN_LOG_LINES,
   saveWorkflowRun,
   summarizeWorkflowResult,
+  workflowRunStored,
   workflowRunView,
   type WorkflowCallEntry,
   type WorkflowRunRecord,
@@ -82,7 +82,9 @@ interface LiveRun {
   toolIdentities?: SessionToolIdentities;
   approve?: ApproveFn;
   stopRequested: boolean;
-  persist: { revision: number; savedRevision: number; terminal: boolean; problem?: WorkflowSaveProblem; writing?: Promise<void> };
+  persist: { dirty: boolean; writing?: Promise<void> };
+  /** The script ended and its result waits for the storage. */
+  unsavedEnd: boolean;
   done: Promise<void>;
 }
 
@@ -104,45 +106,29 @@ function emit(run: LiveRun, event: Omit<Extract<RawExecutionEvent, { type: 'work
   }
 }
 
-function persistenceView(run: LiveRun): { terminal: boolean; problem?: WorkflowSaveProblem } {
-  return {
-    terminal: run.persist.terminal,
-    ...(run.persist.problem ? { problem: run.persist.problem } : {}),
-  };
-}
+const view = (run: LiveRun): WorkflowRunView => workflowRunView(run.record, run.unsavedEnd);
 
-function view(run: LiveRun): WorkflowRunView {
-  return workflowRunView(run.record, persistenceView(run));
-}
-
-async function drainPersistence(run: LiveRun): Promise<void> {
-  while (run.persist.savedRevision < run.persist.revision) {
-    const revision = run.persist.revision;
-    run.record.updatedAt = Date.now();
-    const snapshot = structuredClone(run.record);
-    await saveUntilStored(() => saveWorkflowRun(snapshot), {
-      label: 'workflow-run-save',
-      onProblem: problem => {
-        run.persist.problem = problem;
-        notify(run);
-      },
-    });
-    run.persist.savedRevision = revision;
-    run.persist.problem = undefined;
-    notify(run);
-  }
-}
-
+/** Save the record; saves are coalesced, and the latest state always lands. */
 function persist(run: LiveRun): Promise<void> {
-  const target = ++run.persist.revision;
-  const wait = async () => {
-    while (run.persist.savedRevision < target) {
-      run.persist.writing ??= drainPersistence(run).finally(() => { run.persist.writing = undefined; });
-      await run.persist.writing;
+  run.persist.dirty = true;
+  if (run.persist.writing) return run.persist.writing;
+  run.persist.writing = (async () => {
+    try {
+      while (run.persist.dirty) {
+        run.persist.dirty = false;
+        run.record.updatedAt = Date.now();
+        await saveWorkflowRun(run.record);
+      }
+    } catch (error) {
+      // The next change saves the whole record again.
+      log.warn('Could not save a workflow run log', { runId: run.record.runId, error });
+    } finally {
+      run.persist.writing = undefined;
     }
-  };
-  return wait();
+  })();
+  return run.persist.writing;
 }
+
 function notify(run: LiveRun): void {
   for (const wake of [...run.waiters]) wake();
 }
@@ -429,6 +415,21 @@ async function handleCall(run: LiveRun, name: string, args: Record<string, unkno
   }
 }
 
+/** Says that the run ended once its result is stored. A person's Stop does not wait for a storage that refuses it. */
+async function sayFinished(run: LiveRun): Promise<void> {
+  const { record } = run;
+  run.unsavedEnd = !run.stopRequested;
+  await persist(run);
+  if (!run.controller.signal.aborted) {
+    await new Promise<void>((resolve) => {
+      run.controller.signal.addEventListener('abort', () => resolve(), { once: true });
+      void workflowRunStored(record.runId).then(resolve);
+    });
+  }
+  run.unsavedEnd = false;
+  emit(run, { change: 'finished', status: record.status, usage: { ...record.usage }, helperCount: record.helpersStarted, ...(record.error ? { error: record.error } : {}) });
+}
+
 async function execute(run: LiveRun): Promise<void> {
   const { record } = run;
   record.executions += 1;
@@ -474,10 +475,7 @@ async function execute(run: LiveRun): Promise<void> {
     for (const line of outcome.logs.split('\n').filter(Boolean)) record.logs.push({ at: Date.now(), message: line.slice(0, 2_000) });
     if (record.logs.length > MAX_RUN_LOG_LINES) record.logs.splice(0, record.logs.length - MAX_RUN_LOG_LINES);
   }
-  run.persist.terminal = true;
-  await persist(run);
-  run.persist.terminal = false;
-  emit(run, { change: 'finished', status: record.status, usage: { ...record.usage }, helperCount: record.helpersStarted, ...(record.error ? { error: record.error } : {}) });
+  await sayFinished(run);
   if (record.taskId) {
     await patchTask(record.taskId, record.status === 'completed'
       ? { status: 'completed', outputText: summarizeWorkflowResult(record) }
@@ -510,7 +508,8 @@ function launch(record: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapsh
     ...(extras.stepTools ? { stepTools: extras.stepTools } : {}),
     ...(extras.approve ? { approve: extras.approve } : {}),
     stopRequested: false,
-    persist: { revision: 0, savedRevision: 0, terminal: false },
+    persist: { dirty: false },
+    unsavedEnd: false,
     done: Promise.resolve(),
   };
   const key = runKey(record.runId);
@@ -523,10 +522,7 @@ function launch(record: WorkflowRunRecord, extras: { stepTools?: StepToolsSnapsh
       record.status = 'failed';
       record.error = error instanceof Error ? error.message : String(error);
       record.finishedAt = Date.now();
-      run.persist.terminal = true;
-      await persist(run);
-      run.persist.terminal = false;
-      emit(run, { change: 'finished', status: record.status, usage: { ...record.usage }, helperCount: record.helpersStarted, error: record.error });
+      await sayFinished(run);
     } finally {
       if (runs.get(key) === run) runs.delete(key);
     }
@@ -601,7 +597,7 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
     createdAt: now,
     updatedAt: now,
   };
-  await saveUntilStored(() => saveWorkflowRun(record), { label: 'workflow-run-start' });
+  await saveWorkflowRun(record);
   launch(record, { stepTools: input.stepTools, approve: input.approve });
   return { ok: true, run: workflowRunView(record) };
 }
@@ -672,7 +668,7 @@ async function resumeRecord(stored: WorkflowRunRecord, extras: { stepTools?: Ste
     });
     if (task) stored.taskId = task.taskId;
   }
-  await saveUntilStored(() => saveWorkflowRun(stored), { label: 'workflow-run-resume' });
+  await saveWorkflowRun(stored);
   return launch(stored, extras);
 }
 
@@ -685,7 +681,7 @@ export async function stopWorkflowRun(runId: string, conversationId?: string): P
     if (stored.status === 'paused' || stored.status === 'waiting_for_go_ahead' || stored.status === 'running') {
       stored.status = 'stopped';
       stored.finishedAt = Date.now();
-      await saveUntilStored(() => saveWorkflowRun(stored), { label: 'workflow-run-stop' });
+      await saveWorkflowRun(stored);
     }
     return { ok: true, run: workflowRunView(stored) };
   }

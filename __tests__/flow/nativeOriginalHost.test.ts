@@ -416,6 +416,11 @@ async function withClaim(task: (input: FlowRunInput, goalId: string) => Promise<
             throw new Error(`Unexpected owned child flow failure: ${JSON.stringify(result.error)}`);
           }
           expect(result.status).toBe(production === 'handoff-refusal' || production === 'child-refusal' || production === 'no-handoff-refusal' ? 'error' : 'completed');
+          if (production === 'handoff') {
+            const id = selectedModel.provider === 'codex' ? 'codex-handoff-1' : 'handoff-fixture-1';
+            expect(result.messages.flatMap(m => m.tool_calls ?? []).filter(call => call.id === id)).toHaveLength(1);
+            expect(result.messages.filter(m => m.role === 'tool' && m.tool_call_id === id)).toHaveLength(1);
+          }
           return result;
         }
       } catch (error) { failure = error; }
@@ -830,7 +835,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(args).toContain('features.code_mode_host=true');
       expect(args).toContain('features.shell_tool=false');
       expect(args).toContain('project_root_markers=[]');
-      expect(args.some(value => value.startsWith('projects.') && value.endsWith('.trust_level="untrusted"'))).toBe(true);
+      expect(args.some(value => value.startsWith('projects={') && value.endsWith('={trust_level="untrusted"}}'))).toBe(true);
       expect(args.some(value => value.startsWith('forced_login_method='))).toBe(false);
       const threadConfig = wire.find(message => message.method === 'thread/start').params.config;
       expect(threadConfig.features).toMatchObject({ code_mode_host: true, shell_tool: false, multi_agent: false });
@@ -960,6 +965,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         }
       };
     }, async () => {
+      expect(promptCount).toBe(1); // A committed handoff must not start another Codex turn.
       expect(codexFrames.some(frame => frame && typeof frame === 'object' && 'method' in frame &&
         frame.method === 'item/started' && 'params' in frame && frame.params && typeof frame.params === 'object' &&
         'item' in frame.params && frame.params.item && typeof frame.params.item === 'object' && 'id' in frame.params.item &&

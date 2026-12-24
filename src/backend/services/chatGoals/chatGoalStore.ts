@@ -1,11 +1,9 @@
 // Saves one goal per agent chat and changes it one writer at a time.
 import type { ChatGoal } from '@/shared/types/chatGoal';
-import { deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
-import { retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { saveUntilStored } from '@/utils/durableSave';
+import { HeldCollection } from '@/utils/storage/heldRecords';
 import { workspaceCacheKey } from '@/utils/workspace';
 
-const COLLECTION = 'chat-goals';
+const goals = new HeldCollection<ChatGoal>('chat-goals', 'goal', (goal) => goal.conversationId);
 
 const store = globalThis as typeof globalThis & { __flujoChatGoalChains?: Map<string, Promise<unknown>> };
 
@@ -15,17 +13,13 @@ function chains(): Map<string, Promise<unknown>> {
 }
 
 export async function loadChatGoal(conversationId: string): Promise<ChatGoal | null> {
-  const goal = await retryTransientFileOperation(
-    () => loadCollectionItem<ChatGoal | null>(COLLECTION, conversationId, null),
-    { label: 'chat-goal-read' },
-  );
+  const goal = await goals.load(conversationId);
   return goal && typeof goal === 'object' && goal.conversationId === conversationId ? goal : null;
 }
 
 /** Every saved goal of the current workspace. An unreadable file is skipped, never fatal. */
 export async function listChatGoals(): Promise<ChatGoal[]> {
-  const goals = await listCollectionItems<ChatGoal>(COLLECTION);
-  return goals.filter((goal) => goal && typeof goal === 'object' && typeof goal.conversationId === 'string');
+  return (await goals.list()).filter((goal) => goal && typeof goal === 'object' && typeof goal.conversationId === 'string');
 }
 
 /**
@@ -44,9 +38,9 @@ export async function mutateChatGoal<T>(
     const current = await loadChatGoal(conversationId);
     const { goal, result } = await change(current);
     if (goal === null && current) {
-      await retryTransientFileOperation(() => deleteCollectionItem(COLLECTION, conversationId), { label: 'chat-goal-delete' });
+      await goals.delete(conversationId);
     } else if (goal) {
-      await saveUntilStored(() => saveCollectionItem(COLLECTION, conversationId, goal), { label: 'chat-goal-save' });
+      await goals.save(conversationId, goal);
     }
     return result;
   });

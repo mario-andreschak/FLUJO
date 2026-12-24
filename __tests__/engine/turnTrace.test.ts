@@ -5,6 +5,7 @@
  * streamed background run) released the trace.
  */
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -45,34 +46,32 @@ describe('turnTrace', () => {
     await expect(trace.traceSpan('fails', () => Promise.reject(rejection))).rejects.toBe(rejection);
   });
 
-  it('rotates trace files and keeps their total within the machine-scaled budget', async () => {
+  it('goes on in a new file once its share of the disk is used, and keeps one earlier file', async () => {
     const file = path.join(directory, 'trace.jsonl');
     const trace = loadWithTraceFile(file);
-    trace._setTurnTraceLimitsForTests({ budgetBytes: 4_096, segmentBytes: 300 });
-    for (let index = 0; index < 20; index += 1) {
+    jest.spyOn(fs, 'statfs').mockResolvedValue({ bavail: 100, bsize: 4_096 } as Awaited<ReturnType<typeof fs.statfs>>);
+    for (let index = 0; index < 60; index += 1) {
       await trace.withTurnTrace(`request-${index}-${'x'.repeat(120)}`, async () => undefined);
     }
     await trace.flushTurnTraces();
 
-    const files = (await import('node:fs/promises')).readdir(directory);
-    const names = await files;
-    expect(names.some(name => name.startsWith('trace.jsonl.'))).toBe(true);
-    const sizes = await Promise.all(names.map(async name => (await (await import('node:fs/promises')).stat(path.join(directory, name))).size));
-    expect(sizes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(4_096);
+    expect((await fs.readdir(directory)).sort()).toEqual(['trace.jsonl', 'trace.jsonl.1']);
+    const sizes = await Promise.all(['', '.1'].map(async end => (await fs.stat(file + end)).size));
+    expect(sizes[0] + sizes[1]).toBeLessThanOrEqual(4_096);
+    expect(await fs.readFile(file, 'utf8')).toContain('request-59-');
   });
 
-  it('shows a warning after a trace write fails and clears it after the next successful write', async () => {
+  it('says so while a trace cannot be written, until the next one that can', async () => {
     const missing = path.join(directory, 'missing');
-    const file = path.join(missing, 'trace.jsonl');
-    const trace = loadWithTraceFile(file);
+    const trace = loadWithTraceFile(path.join(missing, 'trace.jsonl'));
     await trace.withTurnTrace('fails to write', async () => undefined);
     await trace.flushTurnTraces();
-    expect(trace.getTurnTraceStatus()).toEqual({ enabled: true, warning: 'write' });
+    expect(trace.isTurnTraceNotWritten()).toBe(true);
 
-    await (await import('node:fs/promises')).mkdir(missing);
+    await fs.mkdir(missing);
     await trace.withTurnTrace('writes now', async () => undefined);
     await trace.flushTurnTraces();
-    expect(trace.getTurnTraceStatus()).toEqual({ enabled: true });
+    expect(trace.isTurnTraceNotWritten()).toBe(false);
   });
 
   it('writes one line per request with spans, marks and outlived holders', async () => {

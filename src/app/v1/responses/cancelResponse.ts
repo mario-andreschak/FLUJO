@@ -4,7 +4,7 @@ import { cancelClientToolTurn } from '@/backend/services/model/clientTools/clien
 import { createLogger } from '@/utils/logger';
 import { fleetAgentCaller } from './fleetAgent';
 import { responsesCorsHeaders } from './responsesService';
-import { findWaitingResponse, forgetWaitingResponse } from './waitingResponses';
+import { claimWaitingResponse, forgetWaitingResponse } from './waitingResponses';
 
 const log = createLogger('app/v1/responses/cancelResponse');
 
@@ -15,7 +15,7 @@ const log = createLogger('app/v1/responses/cancelResponse');
  */
 export async function cancelWaitingResponse(request: Request, responseId: string): Promise<Response> {
   const peerId = await fleetAgentCaller(request, true);
-  const waiting = await findWaitingResponse(responseId, { peerId });
+  const waiting = await claimWaitingResponse(responseId, { peerId });
   if (!waiting) {
     return NextResponse.json({
       error: { message: 'FLUJO keeps no response with this id that waits: it ended, was cancelled, or waited too long.', type: 'invalid_request_error', code: 'response_not_found', param: 'response_id' },

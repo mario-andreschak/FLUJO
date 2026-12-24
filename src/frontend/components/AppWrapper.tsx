@@ -70,7 +70,7 @@ const TourProvider = lazyEssential(() => import('../contexts/TourContext').then(
 const EncryptionAuthDialog = lazyOptional(() => import('./EncryptionAuthDialog'), { name: 'EncryptionAuthDialog' });
 const TourOverlay = lazyOptional(() => import('./Tour/TourOverlay'), { name: 'TourOverlay' });
 const TelemetryNotice = lazyOptional(() => import('./TelemetryNotice'), { name: 'TelemetryNotice' });
-const TurnTraceWarning = lazyOptional(() => import('./TurnTraceWarning'), { name: 'TurnTraceWarning' });
+const StorageNotice = lazyOptional(() => import('./StorageNotice'), { name: 'StorageNotice' });
 const WorkspaceElsewhereNotice = lazyOptional(() => import('./WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
 const BigTutorialOverlay = lazyOptional(() => import('./Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
 const AskFlujoDock = lazyOptional(() => import('./AskFlujo/AskFlujoDock'), { name: 'AskFlujoDock' });
@@ -213,7 +213,7 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
         {!world && !embedded && <Navigation />}
         <EncryptionAuthDialog />
         {!world && !embedded && <TelemetryNotice />}
-        {!world && !embedded && <TurnTraceWarning />}
+        {!world && !embedded && <StorageNotice />}
         {!embedded && <WorkspaceElsewhereNotice />}
         {!world && !embedded && <AskFlujoDock />}
       </Suspense>

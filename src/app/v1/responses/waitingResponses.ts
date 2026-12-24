@@ -1,127 +1,167 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { Readable, Writable } from 'node:stream';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import { LIVE_APPROVAL_WAIT_MS } from '@/backend/execution/flow/toolApprovalGate';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
-import type { ResponseObject } from '@/shared/openaiResponses/wire';
+import { isToolCallItem, type ResponseObject } from '@/shared/openaiResponses/wire';
+import { createNdjsonParser, encodeNdjsonLine } from '@/shared/utils/ndjson';
+import { saveUntilStored } from '@/utils/durableSave';
+import { createLogger } from '@/utils/logger';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { getCurrentWorkspace, getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
-import {
-  restoreExternalChatTurn,
-  type ExternalChatTurn,
-  type ExternalChatTurnState,
-} from '../chat/completions/externalChatContinuity';
+import { getWorkspaceDataDir } from '@/utils/workspace';
+import { resumeExternalChatTurn, type ExternalChatRequest, type ExternalChatTurn } from '../chat/completions/externalChatContinuity';
+
+const log = createLogger('app/v1/responses/waitingResponses');
+
+/**
+ * The responses FLUJO keeps so a caller can continue them with `previous_response_id` (#1954): only those that end
+ * waiting for the caller, because the model called a tool the caller offered, or because a Fleet run here waits for a
+ * person's approval. Nothing else is kept. Each is one packed file, so it outlives a restart and takes no memory; its
+ * name says when it ends, which response it is and which chat it belongs to, so no file is opened to tidy up. A kept
+ * response is forgotten once the caller's continuation got its answer started, or when the caller cancels it, after
+ * the wait a run gives its caller, or with its chat. A continuation that fails before its answer starts leaves the
+ * response kept, so the caller can send it again. A caller whose response is gone sends the whole conversation again,
+ * which every waiting run can continue from.
+ */
 
 export interface WaitingFleetRun {
+  /** The linked machine that asked; only it may continue or cancel the response. */
   peerId: string;
+  /** The conversation here the run belongs to. */
   conversationId?: string;
+  /** Tool steps of the run here still without a result, so the next response can finish them. */
   openSteps: OpenFleetStep[];
 }
 
 export interface WaitingResponse {
   id: string;
-  workspace: string;
   model: string;
+  /** The whole conversation so far as Responses input items, this response's answer and tool calls included. */
   input: unknown[];
+  /** The caller tool calls the response waits for. */
   callIds: string[];
+  /** The conversation here a flow run that waits belongs to. */
   conversationId?: string;
   fleet?: WaitingFleetRun;
-  turn?: ExternalChatTurnState;
+  /** The chat app's turn this response is part of: when the turn ends, its whole answer is remembered with it. */
+  turn?: ExternalChatRequest;
+  /** What the turn answered so far, over every response of it. */
   answered: string;
+  /** Where this response's answer stopped in the run's events: the continuation's answer starts right after it. */
   resumeSeq?: number;
-  expiresAt: number;
 }
 
-interface PackedWaitingResponse {
-  metadata: Omit<WaitingResponse, 'input'>;
-  input: unknown[];
+interface UnsavedResponse {
+  entry: WaitingResponse;
+  stop: AbortController;
+  saved: Promise<void>;
 }
 
-const claimed = new Set<string>();
-const swept = new Set<string>();
+const FILE_END = '.jsonl.gz';
+// The routes that share this module may be separate bundles; they must share one state.
+const host = globalThis as typeof globalThis & { __flujoWaitingResponses?: { unsaved: Map<string, UnsavedResponse>; claimed: Set<string> } };
+/**
+ * `unsaved`: answers whose file is not written yet, by the path it will get. `claimed`: answers a request is
+ * continuing or cancelling right now, by workspace folder and id.
+ */
+const { unsaved, claimed } = host.__flujoWaitingResponses ??= { unsaved: new Map(), claimed: new Set() };
+
 const directory = () => path.join(getWorkspaceDataDir(), 'waiting-responses');
-const scoped = (id: string) => workspaceCacheKey('waiting-response', id);
-const fileName = (id: string) => `${createHash('sha256').update(id).digest('hex')}.json.gz`;
-const filePath = (id: string) => path.join(directory(), fileName(id));
+const digest = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 32);
+const claimKey = (id: string) => path.join(directory(), id);
 
-async function* packed(entry: WaitingResponse): AsyncGenerator<string> {
-  const { input, ...metadata } = entry;
-  yield `{"metadata":${JSON.stringify(metadata)},"input":[`;
-  for (let index = 0; index < input.length; index += 1) {
-    if (index) yield ',';
-    yield JSON.stringify(input[index]);
-  }
-  yield ']}';
-}
+const nameOf = (expiresAt: number, id: string, conversationId = '') => `${expiresAt}-${digest(id)}-${digest(conversationId)}${FILE_END}`;
+const isExpired = (name: string) => !(Number(name.split('-', 1)[0]) > Date.now());
+const isResponse = (id: string) => (name: string) => name.split('-')[1] === digest(id);
+const isOfConversation = (id: string) => (name: string) => name.split('-')[2]?.startsWith(digest(id)) ?? false;
 
-async function writeWaitingResponse(entry: WaitingResponse): Promise<void> {
-  await fs.mkdir(directory(), { recursive: true });
-  const temporary = path.join(directory(), `.${fileName(entry.id)}.${randomUUID()}.tmp`);
+async function fileNames(): Promise<string[]> {
   try {
-    await pipeline(Readable.from(packed(entry)), createGzip(), createWriteStream(temporary, { flags: 'wx' }));
-    await replaceFileWithRetry(temporary, filePath(entry.id), { label: 'waiting-response-replace' });
+    return await retryTransientFileOperation(() => fs.readdir(directory()), { label: 'waiting-response-list' });
   } catch (error) {
-    await fs.rm(temporary, { force: true }).catch(() => undefined);
-    throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('Could not look for kept responses', { error });
+    return [];
   }
 }
 
-async function readWaitingResponse(file: string): Promise<WaitingResponse | undefined> {
+/** One line per item, so a long conversation is packed and read piece by piece. */
+function* linesOf({ input, turn, ...head }: WaitingResponse): Generator<string> {
+  yield encodeNdjsonLine({ ...head, ...(turn ? { turn: { ...turn, messages: [] } } : {}) });
+  for (const item of input) yield encodeNdjsonLine({ input: item });
+  for (const message of turn?.messages ?? []) yield encodeNdjsonLine({ message });
+}
+
+async function writeResponse(file: string, entry: WaitingResponse): Promise<void> {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const temporary = `${file}.tmp`;
+  await pipeline(Readable.from(linesOf(entry)), createGzip(), createWriteStream(temporary));
+  await replaceFileWithRetry(temporary, file, { label: 'waiting-response-replace' });
+}
+
+async function readResponse(file: string): Promise<WaitingResponse | undefined> {
+  const parser = createNdjsonParser<WaitingResponse & { input?: unknown; message?: ExternalChatRequest['messages'][number] }>();
+  let entry: WaitingResponse | undefined;
   try {
-    await fs.access(file);
-    const chunks: Buffer[] = [];
-    const sink = new Writable({
-      write(chunk: Buffer, _encoding, callback) {
-        chunks.push(Buffer.from(chunk));
-        callback();
-      },
+    await pipeline(createReadStream(file), createGunzip(), async (chunks: AsyncIterable<Buffer>) => {
+      const decoder = new TextDecoder();
+      for await (const chunk of chunks) {
+        for (const line of parser.push(decoder.decode(chunk, { stream: true }))) {
+          if (!entry) entry = { ...line, input: [] };
+          else if ('message' in line) entry.turn?.messages.push(line.message!);
+          else entry.input.push(line.input);
+        }
+      }
     });
-    await pipeline(createReadStream(file), createGunzip(), sink);
-    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as PackedWaitingResponse;
-    if (!parsed?.metadata || !Array.isArray(parsed.input)) return undefined;
-    return { ...parsed.metadata, input: parsed.input };
+    return entry;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
+    log.warn('Could not read a kept response; its caller sends the whole conversation again', { error });
+    return undefined;
   }
 }
 
-async function removeFile(file: string): Promise<void> {
-  await retryTransientFileOperation(() => fs.rm(file, { force: true }), { label: 'waiting-response-delete' });
-}
-
-async function sweepExpired(now: number): Promise<void> {
-  const key = workspaceCacheKey('waiting-response-sweep');
-  if (swept.has(key)) return;
-  swept.add(key);
-  let names: string[];
-  try {
-    names = await fs.readdir(directory());
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-    swept.delete(key);
-    throw error;
-  }
-  await Promise.all(names.filter(name => name.endsWith('.json.gz')).map(async (name) => {
-    const file = path.join(directory(), name);
-    const entry = await readWaitingResponse(file);
-    if (!entry || entry.expiresAt <= now) await removeFile(file);
+/** Never throws: what cannot be removed now goes when its time is over. */
+async function forget(matches: (name: string) => boolean): Promise<void> {
+  await Promise.all([...unsaved].map(async ([file, { stop, saved }]) => {
+    if (path.dirname(file) !== directory() || !matches(path.basename(file))) return;
+    stop.abort();
+    await saved;
+  }));
+  await Promise.all((await fileNames()).filter(matches).map(async (name) => {
+    try {
+      await retryTransientFileOperation(() => fs.rm(path.join(directory(), name), { force: true }), { label: 'waiting-response-delete' });
+    } catch (error) {
+      log.warn('Could not remove a kept response', { error });
+    }
   }));
 }
 
-function historyItemsOf(response: ResponseObject): unknown[] {
-  return response.output.filter(item => item.type === 'message' || item.type === 'function_call' || item.type === 'custom_tool_call');
+/** Writes in the background: the answer never waits for the storage, and is kept in memory until the file is there. */
+function keep(entry: WaitingResponse): void {
+  const file = path.join(directory(), nameOf(Date.now() + LIVE_APPROVAL_WAIT_MS, entry.id, entry.fleet?.conversationId ?? entry.conversationId));
+  const stop = new AbortController();
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(LIVE_APPROVAL_WAIT_MS)]);
+  const saved = saveUntilStored(() => writeResponse(file, entry), { kind: 'answer', id: entry.id, signal })
+    .catch(error => log.warn('A response that waits for its caller was not stored', { error }))
+    .finally(() => { unsaved.delete(file); });
+  unsaved.set(file, { entry, stop, saved });
 }
 
+/** Output items a later request sends back as history: the answer and the caller's tool calls, not this machine's steps. */
+function historyItemsOf(response: ResponseObject): unknown[] {
+  return response.output.filter(item => item.type === 'message' || isToolCallItem(item));
+}
+
+/** The text a response answered. */
 export function answeredText(response: ResponseObject): string {
   return response.output.flatMap(item => (item.type === 'message' ? item.content.map(part => part.text) : [])).join('');
 }
 
-export async function rememberWaitingResponse(input: {
+/** Keeps a response that ended waiting for its caller; any other response is not kept. */
+export function rememberWaitingResponse(input: {
   response: ResponseObject;
   requestInput: readonly unknown[];
   conversationId?: string;
@@ -129,99 +169,69 @@ export async function rememberWaitingResponse(input: {
   turn?: ExternalChatTurn;
   answeredBefore?: string;
   resumeSeq?: number;
-}): Promise<boolean> {
+}): boolean {
   const { response } = input;
-  const callIds = response.output.flatMap(item => (item.type === 'function_call' || item.type === 'custom_tool_call' ? [item.call_id] : []));
+  const callIds = response.output.flatMap(item => (isToolCallItem(item) ? [item.call_id] : []));
   const asksApproval = Boolean(input.fleet) && response.output.some(item => item.type === 'mcp_approval_request');
   if (response.status !== 'completed' || (!callIds.length && !asksApproval)) return false;
-  const now = Date.now();
-  await sweepExpired(now);
-  await writeWaitingResponse({
+  void forget(isExpired);
+  keep({
     id: response.id,
-    workspace: getCurrentWorkspace(),
     model: response.model,
     input: [...input.requestInput, ...historyItemsOf(response)],
     callIds,
     ...(input.conversationId ? { conversationId: input.conversationId } : {}),
     ...(input.fleet ? { fleet: input.fleet } : {}),
-    ...(input.turn ? { turn: input.turn.state } : {}),
+    ...(input.turn ? { turn: input.turn.request } : {}),
     answered: (input.answeredBefore ?? '') + answeredText(response),
     ...(input.resumeSeq !== undefined ? { resumeSeq: input.resumeSeq } : {}),
-    expiresAt: now + LIVE_APPROVAL_WAIT_MS,
   });
   return true;
 }
 
-export async function findWaitingResponse(id: string, caller: { peerId?: string | null } = {}): Promise<WaitingResponse | undefined> {
-  const key = scoped(id);
-  if (claimed.has(key)) return undefined;
-  claimed.add(key);
-  try {
-    const entry = await readWaitingResponse(filePath(id));
-    if (!entry || entry.workspace !== getCurrentWorkspace()) {
-      claimed.delete(key);
-      return undefined;
-    }
-    if (entry.expiresAt <= Date.now()) {
-      await removeFile(filePath(id));
-      claimed.delete(key);
-      return undefined;
-    }
-    if (entry.fleet && entry.fleet.peerId !== caller.peerId) {
-      claimed.delete(key);
-      return undefined;
-    }
-    return entry;
-  } catch (error) {
-    claimed.delete(key);
-    throw error;
-  }
+/**
+ * The waiting response `id`, when this caller may continue or cancel it: same workspace, and for a Fleet run the
+ * same linked machine. Anyone else is told it does not exist, also while another request continues it. The caller
+ * ends its claim with `releaseWaitingResponse` or `forgetWaitingResponse`.
+ */
+export async function claimWaitingResponse(id: string, caller: { peerId?: string | null } = {}): Promise<WaitingResponse | undefined> {
+  const matches = (name: string) => name.endsWith(FILE_END) && isResponse(id)(name) && !isExpired(name);
+  const file = [...unsaved.keys()].find(candidate => path.dirname(candidate) === directory() && matches(path.basename(candidate)))
+    ?? (await fileNames()).filter(matches).map(name => path.join(directory(), name))[0];
+  const entry = file && (unsaved.get(file)?.entry ?? await readResponse(file));
+  if (!entry || entry.id !== id || claimed.has(claimKey(id))) return undefined;
+  if (entry.fleet && entry.fleet.peerId !== caller.peerId) return undefined;
+  claimed.add(claimKey(id));
+  return entry;
 }
 
-export async function restoreWaitingResponse(entry: WaitingResponse): Promise<void> {
-  claimed.delete(scoped(entry.id));
-  if (entry.expiresAt <= Date.now()) {
-    await removeFile(filePath(entry.id));
-    return;
-  }
-  await writeWaitingResponse(entry);
+/** Leaves the response kept: the continuation failed before its answer started. */
+export function releaseWaitingResponse(id: string): void {
+  claimed.delete(claimKey(id));
 }
 
 export async function forgetWaitingResponse(id: string): Promise<void> {
-  claimed.delete(scoped(id));
-  await removeFile(filePath(id));
+  await forget(isResponse(id));
+  claimed.delete(claimKey(id));
 }
 
-export async function forgetWaitingResponsesForConversation(conversationId: string): Promise<void> {
-  let names: string[];
-  try {
-    names = await fs.readdir(directory());
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-    throw error;
-  }
-  await Promise.all(names.filter(name => name.endsWith('.json.gz')).map(async (name) => {
-    const file = path.join(directory(), name);
-    const entry = await readWaitingResponse(file);
-    if (entry?.conversationId === conversationId || entry?.fleet?.conversationId === conversationId) {
-      claimed.delete(scoped(entry.id));
-      await removeFile(file);
-    }
-  }));
+/** The chat is gone, so nobody continues what waits in it. */
+export function forgetWaitingResponsesOf(conversationId: string): Promise<void> {
+  return forget(isOfConversation(conversationId));
 }
 
+/**
+ * The chat app's turn a continued response is part of, for the run that continues it: when the run ends, the whole
+ * answer of the turn is remembered, so the app's next message finds the conversation.
+ */
 export function continuedTurn(waiting: WaitingResponse): ExternalChatTurn | undefined {
   if (!waiting.turn) return undefined;
-  const turn = restoreExternalChatTurn(waiting.turn);
+  const turn = resumeExternalChatTurn(waiting.turn);
   return { ...turn, remember: (reply, conversationId, lastMessageId) => turn.remember(waiting.answered + reply, conversationId, lastMessageId) };
 }
 
+/** The request input as Responses items: a plain string is one message of the person. */
 export function inputItemsOf(input: unknown): unknown[] {
   if (typeof input === 'string') return [{ type: 'message', role: 'user', content: input }];
   return Array.isArray(input) ? input : [];
-}
-
-export function _resetWaitingResponsesForTests(): void {
-  claimed.clear();
-  swept.clear();
 }

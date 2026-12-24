@@ -738,12 +738,29 @@ $0.10). The key is read from the file and never printed.
   boolean wins; otherwise running chats in `counts` or `resources`, or a
   working, running or starting team, mean busy (a FACTORY fleet is listed but
   runs elsewhere, so it does not keep the machine awake). The machine sleeps
-  only when it is not busy, or when it has not answered for three sweeps
-  while its provider reports it running.
+  only when it is not busy, or when it has not answered for three sweeps while
+  its provider reports it running. When those sweeps ran out of time, its
+  signed machine card is asked too: a machine that answers there stays awake,
+  and the person is told once that it is too slow to say whether it works.
 - `GET /api/fleet/local/describe` answers `FleetLocalDescription`: the signed
   card, `counts`, `swarms` (`listFleetSwarms({ machineId: thisMachineId() })`,
   teams and FACTORY fleets) and `busy`, which is true while any conversation
-  of any workspace is running or a team works.
+  of any workspace is running or a team works. That is taken from the chats in
+  memory and the team records alone, never from an older value; while the
+  records are not known it is true. Callers in one workspace join
+  the same running read even after 15 seconds; a completed answer is kept for
+  15 seconds from when the read ends.
+- Each description part has one running read per workspace. After six seconds
+  the description answers with that part's last completed value and names it in
+  `stillReading`; the panel says so quietly. The read keeps going in the
+  background and its result is reused; one that has not ended after a minute is
+  replaced by a fresh one. Parts that take more than three seconds are named
+  with their duration in the log.
+- A linked machine whose background description gets `PEER_TIMEOUT` while its
+  signed card still answers keeps its last complete description and stays
+  online (a cloud machine keeps the state its provider names). Its panel says
+  "Answers slowly, seen ..." quietly instead of showing a red problem. When the
+  card does not answer either, it is offline as before.
 - Use wakes, looking does not: `fleetFetch` wakes a sleeping machine
   (`ensureAwake`) and counts as use (`noteActivity`) unless the call is made
   with `background: true`. The sleep sweep's own question and the directory
@@ -1532,8 +1549,14 @@ board and its lead stay on the machine that started the team ("home").
 `listFleetSwarms({ machineId?, now? })` in `swarms.ts` answers the Ultrateams
 of every workspace on this machine (working and paused ones, and ended ones
 from the last 24 hours) and, when a FACTORY fleet server is set up, its
-fleets. A FACTORY server that cannot be read is recorded once per 10 minutes
-as a fleet `problem` event and leaves the teams in the answer.
+fleets. Each team is read with `ultrateamFleetSummary`, without its messages or
+event history. When a team finishes (after its answer reached the chat and its
+last turn ended) or is stopped (after its turns were cut off), its summary is
+saved in the team record before its board closes; later descriptions use only
+that saved value. It is saved only when the board was really read; otherwise,
+and for a record from an older FLUJO, the next description reads and saves it.
+A FACTORY server that cannot be read is recorded once per 10 minutes as a
+fleet `problem` event and leaves the teams in the answer.
 `FleetSwarmSummary.workspace` names a team's workspace when it is not the
 default one.
 ### Copy and receive on the wire (#1887)

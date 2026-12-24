@@ -4,102 +4,73 @@ import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 
 const englishTranslator: Translator = (key, values) => translate('en', key, values);
 
+export interface CommandResult {
+  success: boolean;
+  message: MessageState;
+  output: string;
+  /** The person cancelled it, which also ended the command. */
+  cancelled?: boolean;
+}
+
 /**
- * Drive one of the git route's streaming actions (`installStream` / `buildStream`, #65),
- * forwarding each stdout/stderr chunk to `onOutput` as it arrives and resolving with the
- * final result.
- *
- * Returns `null` when the stream is unavailable or could not be read.
+ * Runs one of the git route's commands (`install` / `build`, #65), handing each piece of its output to `onOutput` as
+ * it arrives. Aborting `signal` ends the command on the server.
  */
-async function streamGitCommand(
+async function runGitCommand(
   body: Record<string, unknown>,
-  onOutput: (chunk: string) => void
-): Promise<{ success: boolean; output: string } | null> {
+  words: { done: string; failed: string; noOutput: string },
+  onOutput: (chunk: string) => void,
+  t: Translator,
+  signal: AbortSignal | undefined,
+): Promise<CommandResult> {
+  let result: { success: boolean; output: string } | undefined;
   try {
     const response = await fetch('/api/git', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal,
     });
-
-    if (!response.ok || !response.body) {
-      return null;
+    if (response.ok) {
+      await readNdjsonStream(response, (event) => {
+        if (event.type === 'stdout' || event.type === 'stderr') onOutput(event.data);
+        else if (event.type === 'result') result = { success: event.success, output: event.commandOutput ?? '' };
+      });
     }
-
-    let result: { success: boolean; output: string } | null = null;
-    await readNdjsonStream(response, (event) => {
-      if (event.type === 'stdout' || event.type === 'stderr') {
-        onOutput(event.data);
-      } else if (event.type === 'result') {
-        result = { success: event.success, output: event.commandOutput ?? '' };
-      }
-    });
-
-    return result;
   } catch (error) {
-    console.error('Error streaming git command:', error);
-    return null;
+    if (!signal?.aborted) console.error('Error running a git command:', error);
   }
+  if (signal?.aborted) {
+    const text = t('mcp.build.cancelled');
+    return { success: false, cancelled: true, message: { type: 'error', text }, output: text };
+  }
+  return {
+    success: result?.success ?? false,
+    message: result?.success ? { type: 'success', text: words.done } : { type: 'error', text: words.failed },
+    output: result ? result.output || words.noOutput : words.failed,
+  };
 }
 
-export const installDependencies = async (
+export const installDependencies = (
   serverPath: string,
   installCommand: string,
   onOutput: (chunk: string) => void = () => undefined,
-  t: Translator = englishTranslator
-): Promise<{
-  success: boolean;
-  message: MessageState;
-  output?: string;
-}> => {
-  const streamed = await streamGitCommand(
-    { action: 'installStream', savePath: serverPath, installCommand },
-    onOutput
-  );
-  if (!streamed) {
-    return {
-      success: false,
-      message: { type: 'error', text: t('mcp.local.messages.installFailed') },
-      output: t('mcp.local.messages.installFailed'),
-    };
-  }
-  return {
-    success: streamed.success,
-    message: streamed.success
-      ? { type: 'success', text: t('mcp.build.installReady') }
-      : { type: 'error', text: t('mcp.build.installContinue') },
-    output: streamed.output || t('mcp.build.noInstallOutput'),
-  };
-};
+  t: Translator = englishTranslator,
+  signal?: AbortSignal,
+): Promise<CommandResult> => runGitCommand(
+  { action: 'install', savePath: serverPath, installCommand },
+  { done: t('mcp.build.installReady'), failed: t('mcp.build.installContinue'), noOutput: t('mcp.build.noInstallOutput') },
+  onOutput, t, signal,
+);
 
-export const buildServer = async (
+export const buildServer = (
   serverPath: string,
   buildCommand: string,
   onOutput: (chunk: string) => void = () => undefined,
-  t: Translator = englishTranslator
-): Promise<{
-  success: boolean;
-  message: MessageState;
-  output?: string;
-}> => {
-  const streamed = await streamGitCommand(
-    { action: 'buildStream', savePath: serverPath, buildCommand },
-    onOutput
-  );
-  if (!streamed) {
-    return {
-      success: false,
-      message: { type: 'error', text: t('mcp.build.serverFailed') },
-      output: t('mcp.build.serverFailed'),
-    };
-  }
-  return {
-    success: streamed.success,
-    message: streamed.success
-      ? { type: 'success', text: t('mcp.build.serverBuilt') }
-      : { type: 'error', text: t('mcp.build.serverFailed') },
-    output: streamed.output || t('mcp.build.noBuildOutput'),
-  };
-};
+  t: Translator = englishTranslator,
+  signal?: AbortSignal,
+): Promise<CommandResult> => runGitCommand(
+  { action: 'build', savePath: serverPath, buildCommand },
+  { done: t('mcp.build.serverBuilt'), failed: t('mcp.build.serverFailed'), noOutput: t('mcp.build.noBuildOutput') },
+  onOutput, t, signal,
+);

@@ -233,6 +233,21 @@ return [a, b, c];`;
     expect(view.helpers.map((helper) => Boolean(helper.replayed))).toEqual([true, false, false]);
   });
 
+  it('Stop does not wait for a full disk', async () => {
+    const hanging = deferred<HelperResult>();
+    startHelper.mockImplementation(async (request: HelperRequest) => {
+      request.signal?.addEventListener('abort', () => hanging.resolve({ status: 'cancelled', childConversationId: 'c1' }));
+      return hanging.promise;
+    });
+    const started = await startWorkflowRun({ conversationId: 'chat', script: script() });
+    if (!started.ok) throw new Error(started.error);
+    await until(() => startHelper.mock.calls.length === 1);
+    workflowSaveFailure = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    expect(await stopWorkflowRun(started.run.runId, 'chat')).toMatchObject({ ok: true, run: { status: 'stopped' } });
+    workflowSaveFailure = undefined;
+    await until(() => items.get(`conversation-workflows/${started.run.runId}`)?.includes('"status":"stopped"') ?? false);
+  });
+
   it('reruns the first changed call and every call after it', async () => {
     startHelper.mockImplementation(async (request: HelperRequest) => done(request.prompt));
     const first = await run(script());

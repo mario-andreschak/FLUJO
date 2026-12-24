@@ -26,6 +26,7 @@ import {
   reportWorkspaceMigration as migrationConsole,
   resetWorkspaceMigrationProgress,
 } from './migrationProgress';
+import { canonicalRealpath } from '@/utils/realpath';
 
 export { WORKSPACE_LAYOUT_VERSION } from './layoutVersion';
 
@@ -655,7 +656,7 @@ async function applicationSharesDataRoot(): Promise<boolean> {
   const dataRoot = path.resolve(getDataDir());
   const canonicalRoot = async (root: string): Promise<string> => {
     try {
-      return await fs.realpath(root);
+      return await canonicalRealpath(root);
     } catch (error) {
       // Fresh installations can name a root that does not exist yet. Other
       // failures must stop discovery rather than permit moving app sources.

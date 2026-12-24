@@ -1,7 +1,6 @@
 import path from 'path';
-import { deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
-import { retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { saveUntilStored } from '@/utils/durableSave';
+import type { FleetSwarmSummary } from '@/shared/types/fleet';
+import { HeldCollection } from '@/utils/storage/heldRecords';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import type { UltrateamMember, UltrateamProposal } from './teamSpec';
 
@@ -12,9 +11,9 @@ import type { UltrateamMember, UltrateamProposal } from './teamSpec';
  * on start-up every team that was working goes on.
  */
 
-const COLLECTION = 'ultrateams';
 
 export type UltrateamStatus = 'working' | 'paused' | 'finished' | 'stopped' | 'failed';
+export type UltrateamFleetSummary = Omit<FleetSwarmSummary, 'machineId' | 'workspace' | 'updatedAt'>;
 
 /** An agent that sat in a member's seat before its current one (#1880). */
 export interface UltrateamFormerOccupant {
@@ -91,9 +90,15 @@ export interface UltrateamRecord {
   outbox?: TeamChatMessage[];
   /** The linked machine whose call started the team (#1894): its members' turns never get this machine's fleet tools. */
   startedByMachine?: string;
+  /** What the Fleet map shows of an ended team, so its board is never opened for that again. */
+  fleetSummary?: UltrateamFleetSummary;
 }
 
+export const hasUltrateamEnded = (record: Pick<UltrateamRecord, 'status'>): boolean => !['working', 'paused'].includes(record.status);
+
 export const ULTRATEAM_GOAL_TASK = 'goal';
+
+const teams = new HeldCollection<UltrateamRecord>('ultrateams', 'team', (record) => record.teamId);
 
 /** The folder of one team: its FACTORY board and its members' work folders. */
 export function ultrateamDirectory(teamId: string): string {
@@ -105,16 +110,13 @@ export function ultrateamBoardPath(teamId: string): string {
 }
 
 export async function loadUltrateam(teamId: string): Promise<UltrateamRecord | null> {
-  const record = await retryTransientFileOperation(
-    () => loadCollectionItem<UltrateamRecord | null>(COLLECTION, teamId, null),
-    { label: 'ultrateam-read' },
-  );
+  const record = await teams.load(teamId);
   return record && typeof record === 'object' && record.teamId === teamId ? record : null;
 }
 
 /** Every saved team of the current workspace; an unreadable file is skipped. */
 export async function listUltrateams(): Promise<UltrateamRecord[]> {
-  const records = await listCollectionItems<UltrateamRecord>(COLLECTION);
+  const records = await teams.list();
   return records.filter((record) => record && typeof record === 'object' && typeof record.teamId === 'string' && Array.isArray(record.members));
 }
 
@@ -129,7 +131,11 @@ const store = globalThis as typeof globalThis & { __flujoUltrateamChains?: Map<s
  * team, so a member finishing a turn and the person pausing the team never
  * overwrite each other. A failed change does not block later ones.
  */
-export async function mutateUltrateam(teamId: string, change: (record: UltrateamRecord) => UltrateamRecord | undefined): Promise<UltrateamRecord | null> {
+export async function mutateUltrateam(
+  teamId: string,
+  change: (record: UltrateamRecord) => UltrateamRecord | undefined,
+  options: { keepUpdatedAt?: boolean } = {},
+): Promise<UltrateamRecord | null> {
   store.__flujoUltrateamChains ??= new Map();
   const chains = store.__flujoUltrateamChains;
   const key = workspaceCacheKey('ultrateam', teamId);
@@ -139,8 +145,8 @@ export async function mutateUltrateam(teamId: string, change: (record: Ultrateam
     if (!current) return null;
     const next = change(current);
     if (!next) return current;
-    const saved = { ...next, updatedAt: Date.now() };
-    await saveUntilStored(() => saveCollectionItem(COLLECTION, teamId, saved), { label: 'ultrateam-save' });
+    const saved = options.keepUpdatedAt ? next : { ...next, updatedAt: Date.now() };
+    await teams.save(teamId, saved);
     return saved;
   });
   chains.set(key, run);
@@ -152,11 +158,11 @@ export async function mutateUltrateam(teamId: string, change: (record: Ultrateam
 }
 
 export async function createUltrateamRecord(record: UltrateamRecord): Promise<void> {
-  await saveUntilStored(() => saveCollectionItem(COLLECTION, record.teamId, record), { label: 'ultrateam-save' });
+  await teams.save(record.teamId, record);
 }
 
 export async function deleteUltrateamRecord(teamId: string): Promise<void> {
-  await retryTransientFileOperation(() => deleteCollectionItem(COLLECTION, teamId), { label: 'ultrateam-delete' });
+  await teams.delete(teamId);
 }
 
 export function proposalOf(record: UltrateamRecord): UltrateamProposal {

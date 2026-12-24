@@ -182,6 +182,13 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.{js,jsx,ts,tsx}'],
+    ignores: ['src/utils/realpath.ts'],
+    rules: {
+      'flujo/realpath-through-helper': 'error',
+    },
+  },
+  {
+    files: ['src/**/*.{js,jsx,ts,tsx}'],
     rules: {
       'flujo/no-endless-file-copy': 'error',
     },

@@ -14,6 +14,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { createNdjsonStreamResponse } from '@/backend/utils/ndjsonStream';
 import { killProcessTree } from '@/utils/process/killProcessTree';
+import { runToEnd } from '@/utils/process/runToEnd';
 import { withNpmDevDependencies } from '@/utils/mcp/npmEnvironment';
 import { assertMcpHostInstallationAllowed, createMcpInstallerEnvironment, McpHostInstallationError } from '@/backend/services/mcp/installerEnvironment';
 import { loadItem } from '@/utils/storage/backend';
@@ -241,7 +242,7 @@ async function checkRepoUpdateStatus(savePath: string, requestId: string): Promi
   }
 }
 
-// Helper function to execute a command in a repository directory
+/** The Run action: a program that is still running after ten seconds counts as started. */
 async function executeCommandInRepo({ savePath, command, args, actionName, requestId, env }: CommandExecutionOptions) {
   if (!savePath) {
     log.error(`Missing repository path [${requestId}]`);
@@ -252,38 +253,12 @@ async function executeCommandInRepo({ savePath, command, args, actionName, reque
     await fs.access(savePath);
     const finalCommand = buildRepoCommand(command || '', args);
     log.info(`Executing ${actionName} command: ${finalCommand} in ${savePath} [${requestId}]`);
-    const result = await new Promise<{ code: number | null; output: string; timedOut: boolean }>((resolve, reject) => {
-      const child = spawn(finalCommand, {
-        cwd: savePath,
-        shell: true,
-        env: withNpmDevDependencies(process.env, env),
-        detached: process.platform !== 'win32',
-      });
-      let output = '';
-      let settled = false;
-      let cancelEscalation: (() => void) | undefined;
-      const finish = (value: { code: number | null; timedOut: boolean }) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        cancelEscalation?.();
-        resolve({ ...value, output });
-      };
-      const timer = setTimeout(() => {
-        output += 'Command timed out after 10 seconds. This is expected for MCP servers that start successfully.';
-        cancelEscalation = killProcessTree(child);
-        finish({ code: null, timedOut: true });
-      }, 10_000);
-      timer.unref?.();
-      child.stdout?.on('data', (data: Buffer) => { output += data.toString(); });
-      child.stderr?.on('data', (data: Buffer) => { output += data.toString(); });
-      child.on('error', reject);
-      child.on('close', (code: number | null) => finish({ code, timedOut: false }));
-    });
+    const result = await runToEnd(finalCommand, { cwd: savePath, env: withNpmDevDependencies(process.env, env), timeoutMs: 10_000 });
     if (result.timedOut) {
       return NextResponse.json({
         success: true, path: savePath, relativePath: savePath,
-        [`${actionName}Command`]: finalCommand, commandOutput: result.output, timedOut: true,
+        [`${actionName}Command`]: finalCommand, timedOut: true,
+        commandOutput: `${result.output}Command timed out after 10 seconds. This is expected for MCP servers that start successfully.`,
       });
     }
     if (result.code !== 0) {
@@ -303,6 +278,11 @@ async function executeCommandInRepo({ savePath, command, args, actionName, reque
     }, { status: 500 });
   }
 }
+
+/**
+ * Install and Build: the command runs in its own process and its output reaches the browser as it arrives (#65). It
+ * has no time limit; the person ends it by leaving or with Cancel, which closes the request.
+ */
 function streamCommandInRepo(
   { savePath, command, args, actionName, requestId, env, installerSelection }: CommandExecutionOptions,
   request: NextRequest
@@ -488,21 +468,9 @@ async function POST_handler(request: NextRequest) {
         });
       }
       
-      case 'install': {
-        log.info(`Starting install action [${requestId}]`);
-        return streamCommandInRepo({
-          savePath,
-          command: installCommand,
-          env,
-          installerSelection: requestBody,
-          actionName: 'Install',
-          requestId
-        }, request);
-      }
+      case 'install':
       case 'installStream': {
-        // Streaming Install (#65): live stdout/stderr via NDJSON. The non-streaming
-        // 'install' action above is kept unchanged for backward compatibility.
-        log.info(`Starting installStream action [${requestId}]`);
+        log.info(`Starting ${action} action [${requestId}]`);
         return streamCommandInRepo({
           savePath,
           command: installCommand,
@@ -638,37 +606,9 @@ async function POST_handler(request: NextRequest) {
         }
       }
       
-      case 'build': {
-        log.info(`Starting build action [${requestId}]`);
-        
-        // Check for .env.example if needed
-        let envExample = null;
-        try {
-          const envExamplePath = path.join(savePath, '.env.example');
-          log.debug(`Reading .env.example from: ${envExamplePath} [${requestId}]`);
-          envExample = await fs.readFile(envExamplePath, 'utf-8');
-          log.debug(`.env.example found [${requestId}]`, { 
-            length: envExample.length 
-          });
-        } catch (err) {
-          log.debug(`No .env.example found [${requestId}]`, err);
-          // No .env.example, which is fine
-        }
-        
-        return streamCommandInRepo({
-          savePath,
-          command: buildCommand || '',
-          env,
-          installerSelection: requestBody,
-          actionName: 'Build',
-          requestId
-        }, request);
-      }
-
+      case 'build':
       case 'buildStream': {
-        // Streaming Build (#65): live stdout/stderr via NDJSON. The non-streaming
-        // 'build' action above is kept unchanged for backward compatibility.
-        log.info(`Starting buildStream action [${requestId}]`);
+        log.info(`Starting ${action} action [${requestId}]`);
         return streamCommandInRepo({
           savePath,
           command: buildCommand || '',

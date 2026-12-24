@@ -8,6 +8,7 @@ import { inspectBundledMcpDependencyGraph } from '../security/bundledMcpDependen
 import { consentDiagnosticStage } from '../security/bundledConsentDiagnostic';
 import { createLogger } from '@/utils/logger';
 import { fileErrorCode, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { canonicalRealpath } from '@/utils/realpath';
 
 const log = createLogger('backend/services/mcp/shippedWorkspacePackages');
 
@@ -182,7 +183,7 @@ async function dependencyLayout(appRoot: string, name: string) {
     for (const candidate of resolver.resolve.paths(dependency) ?? []) {
       const directory = path.join(candidate, dependency);
       if (!(await optionalStat(directory))) continue;
-      const resolved = await fs.realpath(directory);
+      const resolved = await canonicalRealpath(directory);
       await realDirectory(resolved);
       packages.push({ name: dependency, root: candidate, directory: resolved });
       found = true;
@@ -191,14 +192,14 @@ async function dependencyLayout(appRoot: string, name: string) {
     if (!found && required.includes(dependency)) throw new Error(`The installation is missing the ${dependency} dependency. Repair the application installation first.`);
   }
   const roots = [...new Set(packages.map(item => item.root))];
-  return { packages, sharedRoot: roots.length === 1 ? await fs.realpath(roots[0]) : undefined };
+  return { packages, sharedRoot: roots.length === 1 ? await canonicalRealpath(roots[0]) : undefined };
 }
 
 /** Inspection only. Returned data is not consent or permission to execute. */
 export async function inspectShippedWorkspaceProvenance(workspaceRoot: string, packageDirectory: string, appRoot = shippedMcpAppRoot()) {
   return consentDiagnosticStage('ASSETS', async () => {
   if (!SHIPPED_MCP_SERVERS.some(item => item.packageDirectory === packageDirectory)) throw new Error('Unknown shipped package.');
-  const installation = await fs.realpath(appRoot);
+  const installation = await canonicalRealpath(appRoot);
   await realDirectory(installation);
   const source = path.join(installation, 'mcp-servers', packageDirectory);
   const destination = path.join(path.resolve(workspaceRoot), 'mcp-servers', packageDirectory);
@@ -217,7 +218,7 @@ export async function inspectShippedWorkspaceProvenance(workspaceRoot: string, p
   if (path.basename(path.dirname(installation)) === 'node_modules') {
     const application = JSON.parse(await fs.readFile(path.join(installation, 'package.json'), 'utf8'));
     if (application.name !== 'flujo-ai') throw new Error('Unrecognized flattened application installation.');
-    dependencyNamespaceRoot = await fs.realpath(path.dirname(installation));
+    dependencyNamespaceRoot = await canonicalRealpath(path.dirname(installation));
   }
   return { runtimeDependencies, dependencyNamespaceRoot };
   });
@@ -226,13 +227,13 @@ export async function inspectShippedWorkspaceProvenance(workspaceRoot: string, p
   const target = path.join(destination, 'node_modules');
   const links: Array<{ link: string; target: string }> = [];
   if (layout.sharedRoot) {
-    if (!(await fs.lstat(target)).isSymbolicLink() || await fs.realpath(target) !== layout.sharedRoot) throw new Error('Copied dependency target differs from the installation.');
+    if (!(await fs.lstat(target)).isSymbolicLink() || await canonicalRealpath(target) !== layout.sharedRoot) throw new Error('Copied dependency target differs from the installation.');
     links.push({ link: target, target: layout.sharedRoot });
   } else {
     await realDirectory(target);
     for (const dependency of layout.packages) {
       const link = path.join(target, dependency.name);
-      if (!(await fs.lstat(link)).isSymbolicLink() || await fs.realpath(link) !== dependency.directory) throw new Error('Copied dependency target differs from the installation.');
+      if (!(await fs.lstat(link)).isSymbolicLink() || await canonicalRealpath(link) !== dependency.directory) throw new Error('Copied dependency target differs from the installation.');
       links.push({ link, target: dependency.directory });
     }
   }
@@ -264,14 +265,14 @@ async function ensureDependencies(root: string, appRoot: string, name: string): 
   const layout = await dependencyLayout(appRoot, name);
   if (existing) {
     if (existing.isSymbolicLink() && layout.sharedRoot
-      && await fs.realpath(target).catch(() => '') === layout.sharedRoot) return;
+      && await canonicalRealpath(target).catch(() => '') === layout.sharedRoot) return;
     const isLinkDirectory = existing.isDirectory() && !existing.isSymbolicLink();
     if (isLinkDirectory) {
       let current = true;
       for (const dependency of layout.packages) {
         const link = path.join(target, dependency.name);
         if (!(await optionalStat(link))?.isSymbolicLink()
-          || await fs.realpath(link).catch(() => '') !== dependency.directory) {
+          || await canonicalRealpath(link).catch(() => '') !== dependency.directory) {
           current = false;
           break;
         }
@@ -733,7 +734,7 @@ async function dependencyOwner(destination: string, appRoot: string, name: strin
   // The owner must still be the version whose code the copy holds, and newer than this installation.
   if (!appVersion || ownerVersion !== marker.appVersion || compareAppVersions(appVersion, ownerVersion) >= 0) return appRoot;
   try {
-    const canonicalOwner = await fs.realpath(owner);
+    const canonicalOwner = await canonicalRealpath(owner);
     await dependencyLayout(canonicalOwner, name);
     return canonicalOwner;
   } catch (error) {
@@ -801,7 +802,7 @@ export function ensureShippedWorkspacePackages(
   if (existing) return existing;
   const pending = (async () => {
     await realDirectory(workspaceRoot);
-    const canonicalAppRoot = await fs.realpath(appRoot);
+    const canonicalAppRoot = await canonicalRealpath(appRoot);
     await realDirectory(canonicalAppRoot);
     await realDirectory(path.join(canonicalAppRoot, 'mcp-servers'));
     const root = path.join(workspaceRoot, 'mcp-servers');

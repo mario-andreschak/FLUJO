@@ -1,7 +1,7 @@
 import type { FleetAgentMark, FleetAgentStatus, FleetAgentStep } from '@/shared/fleetModels';
 import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
 import { FleetStepItems, type FleetApprovalCall, type OpenFleetStep } from './fleetSteps';
-import { messageItem, toolCallItem, type ToolCallOutputItem } from './outputItems';
+import { messageItem, toolCallItem } from './outputItems';
 import { customToolInput, type ToolBindings } from './toolBindings';
 import {
   buildResponse,
@@ -15,6 +15,7 @@ import {
   type ResponseObject,
   type ResponseOutputItem,
   type ResponseStatus,
+  type ToolCallOutputItem,
 } from './wire';
 
 export interface ChatStreamChunk {
@@ -46,7 +47,7 @@ export interface ResponsesStreamOptions {
     measure?: () => { usage?: ChatUsage; contextUsage?: ModelContextUsage } | undefined;
   };
   /** Called once with the final Response, and the Fleet steps still without a result, when the stream ends. */
-  onTerminal?(response: ResponseObject, openSteps: OpenFleetStep[]): void | Promise<void>;
+  onTerminal?(response: ResponseObject, openSteps: OpenFleetStep[]): void;
 }
 
 export interface ResponsesEvent {
@@ -66,7 +67,7 @@ interface ToolSlot {
   name: string;
   argumentsJson: string;
   sentArguments: number;
-  open?: { item: ToolCallOutputItem; outputIndex: number; custom: boolean };
+  open?: { item: ToolCallOutputItem; outputIndex: number };
 }
 
 const STREAM_ENDED_EARLY: ResponseFailure = { code: 'server_error', message: 'The model stream ended before it finished.' };
@@ -95,7 +96,6 @@ export class ResponsesStreamBuilder {
   private fleetContext: ModelContextUsage | undefined;
   private failure: ResponseFailure | undefined;
   private pending: ResponsesEvent[] = [];
-  private terminalSettled: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly context: ResponseContext,
@@ -189,12 +189,8 @@ export class ResponsesStreamBuilder {
     if (failure) this.failure = failure;
     const response = this.response(status, { usage: usageFromChat(this.usage), failure: this.failure, incompleteReason });
     events.push(this.emit(`response.${status}`, { response }));
-    this.terminalSettled = Promise.resolve(this.options.onTerminal?.(response, openSteps));
+    this.options.onTerminal?.(response, openSteps);
     return events;
-  }
-
-  settle(): Promise<void> {
-    return this.terminalSettled;
   }
 
   private response(status: ResponseStatus, details: Parameters<typeof buildResponse>[3] = {}): ResponseObject {
@@ -268,7 +264,7 @@ export class ResponsesStreamBuilder {
     const argumentsDelta = part.function?.arguments ?? '';
     slot.argumentsJson += argumentsDelta;
     if (!slot.open && slot.name && argumentsDelta.length > 0) this.openTool(slot, events);
-    if (slot.open && !slot.open.custom) {
+    if (slot.open?.item.type === 'function_call') {
       const delta = slot.argumentsJson.slice(slot.sentArguments);
       slot.sentArguments = slot.argumentsJson.length;
       if (delta.length > 0) {
@@ -285,7 +281,7 @@ export class ResponsesStreamBuilder {
     const item = toolCallItem(this.bindings, slot.name, callId, '', 'in_progress');
     const outputIndex = this.output.length;
     this.output.push(item);
-    slot.open = { item, outputIndex, custom: item.type === 'custom_tool_call' };
+    slot.open = { item, outputIndex };
     events.push(this.emit('response.output_item.added', { output_index: outputIndex, item }));
   }
 
@@ -296,16 +292,16 @@ export class ResponsesStreamBuilder {
     for (const slot of slots) {
       if (!slot.open && slot.name) this.openTool(slot, events);
       if (!slot.open) continue;
-      const { item, outputIndex, custom } = slot.open;
+      const { item, outputIndex } = slot.open;
       const done = toolCallItem(this.bindings, slot.name, slot.callId, slot.argumentsJson, 'completed', item.id);
       this.output[outputIndex] = done;
       if (done.type === 'custom_tool_call') {
         const input = customToolInput(slot.argumentsJson);
-        if (input.length > 0 && custom) {
+        if (input.length > 0) {
           events.push(this.emit('response.custom_tool_call_input.delta', { item_id: done.id, output_index: outputIndex, delta: input }));
         }
         events.push(this.emit('response.custom_tool_call_input.done', { item_id: done.id, output_index: outputIndex, input: done.input }));
-      } else {
+      } else if (done.type === 'function_call') {
         events.push(this.emit('response.function_call_arguments.done', {
           item_id: done.id, output_index: outputIndex, name: done.name, arguments: done.arguments,
         }));

@@ -22,6 +22,8 @@ interface BuildToolsProps {
   setBuildCommand: (command: string) => void;
   onInstall: () => Promise<void>;
   onBuild: () => Promise<void>;
+  onCancelInstall?: () => void;
+  onCancelBuild?: () => void;
   isInstalling: boolean;
   isBuilding: boolean;
   installCompleted: boolean;
@@ -36,6 +38,8 @@ const BuildTools: React.FC<BuildToolsProps> = ({
   setBuildCommand,
   onInstall,
   onBuild,
+  onCancelInstall,
+  onCancelBuild,
   isInstalling,
   isBuilding,
   installCompleted,
@@ -111,6 +115,7 @@ const BuildTools: React.FC<BuildToolsProps> = ({
               <Typography variant="body2" color="info.dark" sx={{ fontWeight: "medium" }}>
               {installMessages[installMessageIndex]}
               </Typography>
+              {onCancelInstall && <Button size="small" onClick={onCancelInstall} sx={{ ml: 'auto' }}>{t('mcp.update.cancel')}</Button>}
             </Paper>
           )}
           <Button
@@ -153,6 +158,7 @@ const BuildTools: React.FC<BuildToolsProps> = ({
               <Typography variant="body2" color="info.dark" sx={{ fontWeight: "medium" }}>
                 {buildMessages[buildMessageIndex]}
               </Typography>
+              {onCancelBuild && <Button size="small" onClick={onCancelBuild} sx={{ ml: 'auto' }}>{t('mcp.update.cancel')}</Button>}
             </Paper>
           )}
           <Button

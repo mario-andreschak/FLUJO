@@ -10,7 +10,7 @@ import type { FleetActionRunner } from '@/frontend/components/Fleet/useFleetActi
 import type { FleetRequestInit } from '@/frontend/components/Fleet/api';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { translate, type Translator } from '@/frontend/i18n/core';
-import { fleetActionLimitMs, type FleetMachineAction } from '@/shared/types/fleet';
+import { fleetActionLimitMs, type FleetMachineAction, type FleetMachineView } from '@/shared/types/fleet';
 import { IDS, fleetFixture } from '../../../fixtures/fleet/fleetFixture';
 
 const t: Translator = (key, values) => translate('en', key, values);
@@ -26,9 +26,10 @@ afterEach(() => {
 
 const NEWER_VERSION = '9.0.0';
 
-function showDockerMachine(run: jest.Mock) {
-  const machine = fleetFixture().overview.machines.find((value) => value.machineId === IDS.docker);
-  if (!machine) throw new Error('The fixture has no Docker machine.');
+function showDockerMachine(run: jest.Mock, change: Partial<FleetMachineView> = {}) {
+  const found = fleetFixture().overview.machines.find((value) => value.machineId === IDS.docker);
+  if (!found) throw new Error('The fixture has no Docker machine.');
+  const machine = { ...found, ...change };
   const actions: FleetActionRunner = { run: run as FleetActionRunner['run'], isPending: () => false, anyPending: false };
   render(
     <ThemeProvider theme={createTheme()}>
@@ -45,6 +46,20 @@ const pressUpdate = () => {
   fireEvent.click(screen.getByRole('button', { name: t('fleet.update.button', { version: NEWER_VERSION }) }));
   fireEvent.click(screen.getByRole('button', { name: t('fleet.update.confirm') }));
 };
+
+it('shows a slow answer as a quiet status instead of a red error', async () => {
+  showDockerMachine(jest.fn(), { slowDescriptionAt: new Date(Date.now() - 2 * 60_000).toISOString() });
+  expect(screen.getByText(/Answers slowly, seen 2 minutes ago/i)).toHaveAttribute('role', 'status');
+  expect(screen.queryByRole('alert')).toBeNull();
+  await waitFor(() => expect(screen.getByText(t('fleet.resources.empty'))).toBeInTheDocument());
+});
+
+it('says quietly that part of what it shows is still being read', async () => {
+  showDockerMachine(jest.fn(), { stillReading: true });
+  expect(screen.getByText(t('fleet.panel.stillReading'))).toHaveAttribute('role', 'status');
+  expect(screen.queryByRole('alert')).toBeNull();
+  await waitFor(() => expect(screen.getByText(t('fleet.resources.empty'))).toBeInTheDocument());
+});
 
 it.each([
   ['update', pressUpdate],
