@@ -57,6 +57,26 @@ const baseProps = {
 };
 
 describe('FlowBuilder InspectorPanel', () => {
+  it('names an app step like the app is called now, and saves only a name the person typed', () => {
+    const onCommitNode = jest.fn();
+    const data = { type: 'mcp', label: 'github-studio-pc', properties: { boundServer: 'github-studio-pc' } };
+    const panel = (shownServerNames?: ReadonlyMap<string, string>) => (
+      <InspectorPanel {...baseProps} onCommitNode={onCommitNode} selectedNode={{ ...processNode, id: 'mcp-1', type: 'mcp', data }} shownServerNames={shownServerNames} />
+    );
+    const { rerender } = render(panel());
+    rerender(panel(new Map([['github-studio-pc', 'github · Workshop']])));
+    const name = screen.getByLabelText('Node name');
+    expect(name).toHaveValue('github · Workshop');
+    fireEvent.blur(name);
+    fireEvent.change(name, { target: { value: 'github · Workshop!' } });
+    fireEvent.change(name, { target: { value: 'github · Workshop' } });
+    fireEvent.blur(name);
+    expect(onCommitNode).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: 'Our issues' } });
+    fireEvent.blur(name);
+    expect(onCommitNode).toHaveBeenCalledWith('mcp-1', expect.objectContaining({ label: 'Our issues' }));
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
   });

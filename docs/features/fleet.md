@@ -823,8 +823,10 @@ $0.10). The key is read from the file and never printed.
   with their duration in the log.
 - A linked machine whose background description gets `PEER_TIMEOUT` while its
   signed card still answers keeps its last complete description and stays
-  online (a cloud machine keeps the state its provider names). Its panel says
-  "Answers slowly, seen ..." quietly instead of showing a red problem. When the
+  online (a cloud machine keeps the state its provider names). The card is asked
+  at its addresses, and else down its open line or through a machine that passes
+  calls on. The list, the map and the panel say "Answers slowly", and the panel
+  adds when it was seen, instead of showing a red problem. When the
   card does not answer either, it is offline as before.
 - Use wakes, looking does not: `fleetFetch` wakes a sleeping machine
   (`ensureAwake`) and counts as use (`noteActivity`) unless the call is made

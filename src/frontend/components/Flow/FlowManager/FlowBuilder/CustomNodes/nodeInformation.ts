@@ -1,6 +1,7 @@
 import type { NodeType } from '@/frontend/types/flow/flow';
 import type { TranslationValues, Translator } from '@/frontend/i18n/core';
 import type { PluralTranslationKey, TranslationKey } from '@/frontend/i18n/messages';
+import { shownNodeLabel } from '@/shared/utils/nodeLabel';
 
 const DESCRIPTION_LIMIT = 180;
 const PROMPT_LINE_LIMIT = 90;
@@ -368,11 +369,13 @@ const addMcpSummary = (
   summary: NodeSummaryEntry[],
   properties: Record<string, unknown>,
   i18n?: NodeInformationI18n,
+  shownServerNames?: ReadonlyMap<string, string>,
 ): void => {
+  const boundServer = nonEmptyString(properties.boundServer);
   summary.push({
     key: 'server',
     label: tr(i18n, 'flows.nodeInfo.server', 'Server'),
-    value: nonEmptyString(properties.boundServer) || tr(i18n, 'flows.nodeInfo.notBound', 'Not bound'),
+    value: (boundServer && shownServerNames?.get(boundServer)) || boundServer || tr(i18n, 'flows.nodeInfo.notBound', 'Not bound'),
   });
   const tools = stringArray(properties.enabledTools);
   if (tools.length) {
@@ -471,6 +474,7 @@ export const buildNodeInformation = (
   nodeType: NodeType,
   i18n?: NodeInformationI18n,
   flowNames?: ReadonlyMap<string, string>,
+  shownServerNames?: ReadonlyMap<string, string>,
 ): NodeInformationViewModel => {
   const source = data || {};
   let properties = isRecord(source.properties) ? source.properties : {};
@@ -484,7 +488,7 @@ export const buildNodeInformation = (
   const ordinaryLabel = nonEmptyString(source.label) || fallbackLabel;
   const label = nodeType === 'signal'
     ? nonEmptyString(properties.topic) || ordinaryLabel
-    : ordinaryLabel;
+    : shownNodeLabel(ordinaryLabel, properties, shownServerNames);
 
   const summary: NodeSummaryEntry[] = [];
   const description = nonEmptyString(source.description);
@@ -498,7 +502,7 @@ export const buildNodeInformation = (
 
   if (nodeType === 'process') addProcessSummary(summary, properties, i18n);
   else if (nodeType === 'subflow') addSubflowSummary(summary, properties, i18n, flowNames);
-  else if (nodeType === 'mcp') addMcpSummary(summary, properties, i18n);
+  else if (nodeType === 'mcp') addMcpSummary(summary, properties, i18n, shownServerNames);
   else addOtherSummary(summary, nodeType, properties, i18n);
 
   const metadataSource: Record<string, unknown> = {

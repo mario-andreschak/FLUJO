@@ -431,6 +431,7 @@ describe('toApiMessages (provider boundary — OpenAI-spec fields only)', () => 
       timestamp: 2,
       processNodeId: 'node-1',
       disabled: false,
+      toolFailed: true,
       executionOrigin: 'internal',
       changedFiles: [{ path: 'a.txt', status: 'M' }],
       outOfContext: true,

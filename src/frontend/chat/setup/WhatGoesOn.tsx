@@ -5,6 +5,7 @@ import { Typography } from '@mui/material';
 import { ItemRow, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatStateOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
+import { sayStep } from '@/shared/utils/stepLineOf';
 import type { ChatPageState } from '../store';
 import { useChatStore } from '../store/react';
 import styles from './Setup.module.css';
@@ -47,7 +48,7 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
         <ItemRow
           key={row.id}
           primary={row.title}
-          secondary={<StatusLabel state="working" label={t('chat.start.working')} detail={row.activity} />}
+          secondary={<StatusLabel state="working" label={t('chat.start.working')} detail={row.activity && sayStep(row.activity, t)} />}
           onSelect={() => onOpenChat(row.id)}
         />
       ))}

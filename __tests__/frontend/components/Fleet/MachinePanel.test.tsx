@@ -50,6 +50,8 @@ const pressUpdate = () => {
 it('shows a slow answer as a quiet status instead of a red error', async () => {
   showDockerMachine(jest.fn(), { slowDescriptionAt: new Date(Date.now() - 2 * 60_000).toISOString() });
   expect(screen.getByText(/Answers slowly, seen 2 minutes ago/i)).toHaveAttribute('role', 'status');
+  expect(screen.getByText('Answers slowly')).toBeInTheDocument();
+  expect(screen.queryByText('Online')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
   await waitFor(() => expect(screen.getByText(t('fleet.resources.empty'))).toBeInTheDocument());
 });

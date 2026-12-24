@@ -15,7 +15,7 @@ import { getLink, linkName, listLinks, updateLink } from './links';
 import { changeReach, readReach } from './reachStore';
 import { forgetRoutes } from './routes';
 import { installState } from './store';
-import { CARD_PATH } from './wire';
+import { CARD_PATH, REACH_CARD_PATH } from './wire';
 
 const log = createLogger('backend/services/fleet/addressNotices');
 
@@ -30,7 +30,6 @@ const log = createLogger('backend/services/fleet/addressNotices');
  * line there only while it uses it.
  */
 
-export const REACH_CARD_PATH = '/api/fleet/reach/card';
 export const REACH_ADDRESS_PATH = '/api/fleet/reach/address';
 const NOTICE_TIMEOUT_MS = 15_000;
 const NOTICE_BACKOFF_MS = [30_000, 60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000];
