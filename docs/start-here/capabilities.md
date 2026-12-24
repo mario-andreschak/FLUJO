@@ -32,7 +32,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 **Give a Persona continuing context — experimental.** A Persona has a name, instructions, memory and goals across conversations. You can review its activity and memories, adjust its tools and model, and pause or stop ongoing goals. Try [Maya's workshop example](../journeys/persona.md). Short demonstrations and controlled tests do not establish indefinite unattended reliability.
 
-**Explore planned work in Waves — experimental.** The Day and Playground views visualize planned executions and relationships between flows and automations. Forecasts help you inspect a plan; check run history for what actually executed.
+**See planned work on a day and on a map.** The tabs Day and Map of the page Automations show what starts when, and which agents start each other. They show the plan; the last runs of an automation show what really ran.
 
 ## Maturity at a glance
 
@@ -43,7 +43,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 | Workspaces, backups and integration endpoints | Available within their documented local/transfer boundaries |
 | Schedules and triggers | Available while the server runs; successful execution must be checked |
 | Personas, Roles and persistent goals | Experimental; owner supervision and recovery can be needed |
-| Meetings and Waves | Experimental; a discussion or forecast is not a verified completed task |
+| Meetings | Experimental; a discussion is not a verified completed task |
 | MCP Skills, beta protocol features and selected generators | Opt-in experiments; availability depends on configuration |
 
 This page is a source-backed overview, not certification that every feature was tested on every platform. See [project status and acceptance evidence](../project-status.md), [privacy and costs](privacy.md), and [release notes](../../CHANGELOG.md).

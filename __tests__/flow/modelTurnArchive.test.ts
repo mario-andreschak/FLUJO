@@ -1,9 +1,9 @@
 const mockUnpacked = jest.fn();
 jest.mock('node:zlib', () => {
   const zlib = jest.requireActual<typeof import('node:zlib')>('node:zlib');
-  return { ...zlib, zstdDecompress: (bytes: Buffer, done: (error: Error | null, text: Buffer) => void) => {
+  return { ...zlib, zstdDecompress: (...args: Parameters<typeof zlib.zstdDecompress>) => {
     mockUnpacked();
-    zlib.zstdDecompress(bytes, done);
+    zlib.zstdDecompress(...args);
   } };
 });
 

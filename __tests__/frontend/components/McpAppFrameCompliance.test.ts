@@ -485,7 +485,7 @@ describe('persistent MCP App tool delivery state', () => {
       toolArgs: '{"path":"a"}',
       cancelledReason: 'user cancelled',
       updateId: 'call-1',
-    }, 1).state;
+    }, 1);
 
     expect(state.entries[`filesystem::${URI}`].latestToolCancelledReason).toBe('user cancelled');
     expect(state.entries[`filesystem::${URI}`].latestResultContent).toBeUndefined();

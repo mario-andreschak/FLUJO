@@ -69,13 +69,15 @@ its own `useState`. Pressing Back:
 
 ## Back means Back
 
-The pages AI models and Apps keep no state of their own for what is open: it is
-read from the address on every render (`useModelAddress.ts`, `useAppAddress.ts`).
-The first thing that opens adds one history entry; going from one entry to the
-next replaces it, so Back always leads to the plain list.
+The pages AI models, Apps and Automations keep no state of their own for what is
+open: it is read from the address on every render (`useModelAddress.ts`,
+`useAppAddress.ts`, `useAutomationAddress.ts`). The first thing that opens adds
+one history entry; going from one entry to the next replaces it, so Back always
+leads to the plain list. The day and the followed start on the map of Automations
+stand in the address too. An automation opened from the day or the map adds an
+entry of its own, so Back leads to that day or map. Entries that a click on the
+page made carry a mark in `history.state`: closing goes back only from such an
+entry, and otherwise replaces the address. Deleting always replaces it.
 
 ## Known follow-ups (out of scope for this pass)
 
-- `/waves` and `/executions` have no URL state at all. Low priority per the
-  issue — neither page has a single "open thing" that a link obviously points
-  to the way a flow/conversation/model/server does.

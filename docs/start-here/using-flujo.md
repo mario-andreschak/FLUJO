@@ -28,11 +28,11 @@ The **Expert** graph gives you branching, loops, handoffs and reusable subflows.
 
 ## Schedule work after a manual run succeeds
 
-Open **More → Automations**, then choose **New automation** on the **Automations** page. Select a schedule, webhook, file change, connected-tool poll or website change. Pick the agent, configure the trigger and review its run history.
+Open **More → Automations**, then choose **New automation** on the **Automations** page. Say when it should start (at a set time, when files or a website change, when an app reports something or has something new, when another agent is done, or when another program asks for it), pick the agent and write the message it gets. **Run now** tries it, and **Last runs** shows how it went.
 
 The FLUJO server must stay running. A browser tab does not have to stay open. Credentials, provider limits, failures or approval requests can still need your attention. Scheduled occurrence records help explain missed or failed runs; a schedule is not a guarantee that a task succeeded.
 
-If **Automations** cannot refresh, it keeps the last saved schedules and marks their status as out of date. Choose **Try again** to refresh. Pause changes wait for server confirmation, and failed deletions keep their dialog open for retry. A request that stalls for 30 seconds releases the controls; refresh to confirm the outcome before trying the change again.
+If **Automations** cannot refresh, it keeps showing what it last knew and says so; **Try again** reads it anew. When FLUJO does not answer **Pause all**, the page says that the automations may still be running and offers to try again. A deleted automation comes back with **Undo**, or for 30 days from **Recently deleted**.
 
 [Scheduled occurrence accounting](../features/scheduled-occurrences.md) · [Experimental Personas](../journeys/persona.md)
 

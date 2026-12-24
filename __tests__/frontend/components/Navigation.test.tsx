@@ -153,20 +153,15 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     expect(within(moreSections).getByRole('tab', { name: 'Settings' })).toHaveAttribute('href', '/settings');
   });
 
-  it.each(['/automation/waves', '/waves'])(
-    'selects Waves in More when %s is open',
+  it.each(['/automation/triggers', '/automation/waves', '/waves', '/executions'])(
+    'selects Automations in More when %s is open',
     (pathname) => {
       mockPathname = pathname;
       mockStorageValue = { settings: {}, settingsHydrated: true, updateSettings: mockUpdateSettings };
       render(<Navigation />);
 
       const moreSections = screen.getByRole('tablist', { name: 'More sections' });
-      const experimental = within(moreSections).getByRole('tab', { name: 'Experimental · Waves' });
-      expect(experimental).toHaveAttribute('aria-selected', 'true');
-      expect(within(moreSections).getByRole('tab', { name: 'Automations' })).toHaveAttribute(
-        'aria-selected',
-        'false',
-      );
+      expect(within(moreSections).getByRole('tab', { name: 'Automations' })).toHaveAttribute('aria-selected', 'true');
     },
   );
 
@@ -207,9 +202,9 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     fireEvent.click(within(moreSections).getByRole('tab', { name: 'Experimental' }));
     const menu = screen.getByRole('menu', { name: 'Experimental' });
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((item) => item.textContent?.trim())).toEqual(['Personas', 'Roles', 'Chain Chat', 'Waves']);
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Personas', 'Roles', 'Chain Chat']);
     expect(items.map((item) => item.getAttribute('href'))).toEqual([
-      '/personas', '/roles', '/chain-chat', '/automation/waves',
+      '/personas', '/roles', '/chain-chat',
     ]);
   });
 
@@ -221,7 +216,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     expect(help).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('shows Waves, Personas, and Roles in the compact navigation drawer', () => {
+  it('shows Automations, Personas, and Roles in the compact navigation drawer', () => {
     setCompactNavigation(true);
     mockPathname = '/automation/triggers';
     mockStorageValue = { settings: {}, settingsHydrated: true, updateSettings: mockUpdateSettings };
@@ -230,9 +225,9 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
     const drawer = screen.getByRole('button', { name: 'Close navigation menu' }).closest('.MuiDrawer-paper');
     expect(drawer).not.toBeNull();
-    expect(within(drawer as HTMLElement).getByRole('link', { name: 'Waves' })).toHaveAttribute(
+    expect(within(drawer as HTMLElement).getByRole('link', { name: 'Automations' })).toHaveAttribute(
       'href',
-      '/automation/waves',
+      '/automation/triggers',
     );
     expect(within(drawer as HTMLElement).getByRole('link', { name: 'Personas' })).toHaveAttribute(
       'href',

@@ -237,7 +237,7 @@ export async function executePersonaTool(
           '@/backend/services/enduringAgents'
         );
         const limit = z.number().int().min(1).max(100).parse(args.limit ?? 50);
-        const offset = z.number().int().min(0).max(1_000_000).parse(args.offset ?? 0);
+        const offset = z.number().int().min(0).parse(args.offset ?? 0);
         const records = await withPersonaDomainMutation(trusted.personaId, options, async ({ activity }) => {
           if (activity?.id !== trusted.activityId) throw new Error('Task access crossed Activity ownership.');
           return queryPersonaWorkItems(trusted.personaId, {
@@ -291,7 +291,7 @@ export async function executePersonaTool(
           idempotencyKey: z.string().trim().min(1).max(512).parse(args.idempotency_key),
           title: z.string().trim().min(1).max(500).parse(args.title),
           goal: {
-            successCriteria: z.string().trim().min(1).max(20_000).parse(args.success_criteria),
+            successCriteria: z.string().trim().min(1).parse(args.success_criteria),
             ...(args.completion_policy !== undefined ? { completionPolicy: args.completion_policy as never } : {}),
             ...(args.continuation_interval_ms !== undefined ? { continuationIntervalMs: args.continuation_interval_ms as number } : {}),
             ...(args.max_consecutive_failures !== undefined ? { maxConsecutiveFailures: args.max_consecutive_failures as number } : {}),

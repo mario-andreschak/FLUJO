@@ -2,8 +2,8 @@
 
 import { MenuItem, Switch } from '@mui/material';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
-import NumberField from '@/frontend/components/models/page/NumberField';
-import { Field, SettingRow } from '@/frontend/components/ui';
+
+import { Field, NumberField, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { modelService } from '@/frontend/services/model';
 import type { MCPSamplingPolicy } from '@/shared/types/mcp';

@@ -9,9 +9,10 @@ import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { issueOwnerCredential } from '@/backend/services/security/ownerCredentials';
 import os from 'node:os';
 import path from 'node:path';
-import { createCipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, randomBytes, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { exportCredentialTransfer, restoreCredentialTransfer } from '@/backend/services/workspace/credentialTransfer';
+import { receiveUpload, uploadPath } from '@/backend/services/uploads';
 import { metadataRevision, newKeyring, open, seal, serializeKeyring, unwrapKeyring, wrapKeyring } from '@/utils/encryption/format';
 import { unlockServer } from '@/utils/encryption/session';
 import { getWorkspaceDir, runWithWorkspace } from '@/utils/workspace';
@@ -208,6 +209,20 @@ test('actual restore route creates a fresh private workspace while source remain
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(await response.json()).toEqual({ success: true, workspace: 'http-recipient', encryptionProtection: 'passphrase' });
   expect(await fs.readFile(path.join(getWorkspaceDir('default-workspace'), 'db/encryption_key.json'))).toEqual(sourceBytes.get('encryption_key'));
+});
+
+test('carries stores far beyond the former 7 MB, sent in parts', async () => {
+  const models = JSON.parse(sourceBytes.get('models')!.toString());
+  const description = 'x'.repeat(40 * 1024 ** 2);
+  await fs.writeFile(path.join(getWorkspaceDir('default-workspace'), 'db/models.json'), JSON.stringify([...models, { id: 'large', description }]));
+  const uploadId = randomUUID();
+  await runWithWorkspace('default-workspace', async () => receiveUpload(uploadId, new Blob([new Uint8Array(await exportCredentialTransfer(recipientPassword))]).stream()));
+  const form = new FormData();
+  for (const [name, value] of Object.entries({ uploadId, recipientPassphrase: recipientPassword, localPassphrase: localPassword, workspace: 'large-recipient', confirmCredentialTransfer: 'true' })) form.set(name, value);
+  const response = await restoreRoute(new NextRequest('http://localhost/api/credential-transfer/restore', { method: 'POST', headers: await operatorHeaders(), body: form }));
+  expect(response.status).toBe(200);
+  expect((await readStore('large-recipient', 'models'))[3].description).toHaveLength(description.length);
+  await expect(fs.stat(runWithWorkspace('default-workspace', () => uploadPath(uploadId)))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test('legacy MCP array records normalize to production keyed maps while malformed entries fail closed', async () => {

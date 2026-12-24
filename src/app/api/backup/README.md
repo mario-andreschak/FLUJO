@@ -1,33 +1,41 @@
-# Ordinary workspace backup
+# Backups of a workspace
 
-`POST /api/backup` creates a ZIP for the selected workspace after owner, unlock and local-request checks. Persona-attributed conversation snapshots additionally require strict loopback access.
+A backup is a ZIP file with the models, app settings, agents, chats with their files, settings and names of global variables somebody chose. It may have any size: it is written and read piece by piece, so memory never decides what fits.
+
+## In the background: `/api/backups`
+
+Settings uses these routes. The work runs on the FLUJO computer, one after the other, and goes on by itself after a restart or when a full disk has room again.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/backups` | `{ "backups": [...] }`, the newest first: `state` (`waiting`, `running`, `disk-full`, `finished`, `failed`), `bytesDone`, `bytesTotal`, `leftOut`, and `path` for people who may use the files of that computer |
+| `POST /api/backups` `{"selections":["flows","chatHistory"]}` | starts a backup, answers 202 at once |
+| `POST /api/backups` `{"selections":[...],"from":{"uploadId":"...","fileName":"..."}}` | restores a file that was sent in parts with `PUT /api/uploads/{uploadId}?offset=&size=` |
+| `POST /api/backups` `{"selections":[...],"from":{"backupId":"..."}}` | restores a backup that is kept here |
+| `POST /api/backups/{backupId}` | tries what did not work once more |
+| `GET /api/backups/{backupId}/file` | the ZIP file; `Range` goes on with an interrupted download |
+| `DELETE /api/backups/{backupId}` | stops it when it is at work, and removes it with its file |
+
+Everything lies in `<workspace>/backups/<id>/` until somebody removes it.
+
+## In one request: `POST /api/backup`
 
 ```json
 {"selections":["models","mcpServers","flows","chatHistory","settings","globalEnvVars"]}
 ```
 
-These six selections are allowed. Duplicate selections are collapsed; unsupported selections are excluded. An empty effective selection returns 400. Requests containing only `encryptionKey` or `mcpServersFolder` return 400. Selecting either alongside an allowed component never reads or exports the encryption metadata or raw server folder.
+The answer is the ZIP file, written while it is sent. `X-Flujo-Backup-Status` is `complete` or `partial`. An empty or unknown selection answers 400, a full disk 507.
 
-The ZIP retains `backup-info.json` and `storage/<storage-key>.json`, plus modern `storage/conversations/<id>.json` entries. Metadata records `credentials: "omitted"`, the effective selections and omitted legacy selections. Responses use `Cache-Control: no-store`.
+## What is in the file
 
-Ordinary exports omit recognized credential fields and encrypted/failed-encryption envelopes recursively. Model endpoint fields are omitted because endpoints can embed credentials. Global variables retain names with empty values and secret metadata; no variable values are exported, including unmarked legacy values. MCP entries retain descriptive metadata only (name, transport, description, folder, favorite, disabled); launch commands, arguments, environment, HTTP headers, URLs, OAuth state and arbitrary nested transport options are excluded.
+- `backup-info.json`: version, selections, `status`, `selectionResults` (`completed`, `empty` or `failed` for each selection) and `leftOut`
+- `storage/<key>.json`: models, app settings, agents, settings, global variables
+- `storage/conversations/<id>.json`: one chat, one message per line
+- `storage/shown-messages/<id>.json`: everything a chat shows, when that is more than its AI is given
+- `storage/run-resources/<id>/`: the files and large results of a chat
 
-Restoring these ordinary archives requires reconfiguring credentials and connections. The export does not update stored values or create corruption recovery files. User-authored flow/chat text and descriptive metadata are preserved; a credential embedded in prose or code is not detected by this structural filter. Review that content before sharing.
+Files from FLUJO 3.51 and older (version `1.0`) stay readable. A file from a newer FLUJO is refused with the advice to update.
 
-Older ZIPs remain readable by the existing restore endpoint, including its existing explicit legacy selections. Ordinary backups do not migrate stored ciphertext or rotate keys. Deliberate encrypted recipient transfer uses separate endpoints and fresh recipient keying; see [the transfer contract](../../../../docs/security/recipient-credential-transfer-v1.md). Installed-artifact qualification and resumable in-place migration remain separate work.
+Not in the file, on purpose: credentials, values of global variables, addresses of models, how apps are started, encryption keys and the program files of apps. Connections need their keys again after a restore. Text people wrote is kept as it is, so look at it before you share the file.
 
-## Partial archive outcomes
-
-Successful ZIP responses retain HTTP 200 and the version `1.0` entry layout. Additive `backup-info.json` fields include `status` (`complete` or `partial`) and `selectionResults`, keyed only by accepted selections with `completed`, `empty`, or `failed` values. Empty selections are distinct from failures. A partially saved selection is marked `failed`; the archive can still contain its successfully serialized entries. No exception text, file paths, or failed record identifiers are included in this outcome metadata.
-
-`X-Flujo-Backup-Status` mirrors the archive status. Backup Settings downloads partial archives and displays a warning rather than complete-success messaging. If an export has failures and no data entries, it returns a generic HTTP 500 instead of a metadata-only partial ZIP. An entirely empty, error-free export remains compatible with HTTP 200.
-
-Flows are read from authoritative legacy storage and strict modern collection snapshots, with modern records winning by ID. This path validates flow snapshots, preserves live-owner visibility, and does not use the UI flow cache or run flow migration. Backup-specific legacy reads distinguish missing files from interrupted empty/whitespace files and reject malformed JSON without generic storage corruption-recovery writes. Stored ciphertext is read unchanged and redacted at the export boundary. Strict chat-history reads must succeed before Persona authority preflight and archive construction; unreadable history fails closed. Individual later serialization failures are recorded and do not prevent remaining safe entries from being saved.
-
-## Restore outcomes
-
-`POST /api/restore` keeps the existing ZIP/multipart layout, legacy selections and workspace/owner/unlock/local/Persona/link checks. Its JSON response adds `status` and `selectionResults` with per-selection `restored` and `failed` counts. Restored counts include only confirmed record/file writes; failed counts include skipped or failed entries and markers for data omitted by a partial export. Missing optional legacy keys are empty, not failures. A chat with an agent with memory that is still there stays as it is; one that is gone comes back to read, without the identity or authority of its agent.
-
-Complete restores return HTTP 200 with `success: true`. Partial restores return HTTP 200 with `success: false` and `status: "partial"`; successfully restored data remains saved. If all entries fail, the endpoint returns HTTP 500 with `status: "failed"`. A selection with no restorable data returns HTTP 400 with `status: "empty"`. Invalid ZIPs/metadata/selections return HTTP 400 before writing. Destination-inspection failures abort the safety preflight before any write. Response outcomes omit exception text, private paths and record identifiers.
-
-The UI warns beside the restore form, names affected selections, keeps the chosen file and options, and permits retry. Network/non-JSON failures also retain the upload. A partial archive's failed export marker remains visible even when all surviving entries were written. Restore is not a multi-record transaction: retry upserts selected records and can overwrite already restored ordinary data. It does not roll back earlier successful writes or reconstruct data omitted from the backup.
+`leftOut` names everything else that is not in the file, with the reason: `unreadable`, `incomplete` (a chat that lost messages), `missing` (its file is gone), `host-access`, or `agent-memory`. Chats of agents with memory are counted and not named; they belong to the agents' own backup in Settings. A chat with such an agent in an older file comes back only to read, without the identity of its agent, and one whose agent is still there stays as it is. One unreadable part never keeps the rest out.

@@ -2,43 +2,34 @@
 
 import React, { useState } from 'react';
 import { Alert, Typography } from '@mui/material';
-import { QuietButton } from '@/frontend/components/ui';
+import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { UploadDiskFullError } from '@/frontend/utils/uploadInParts';
+import type { BackupJob } from '@/shared/types/backup';
 import { createLogger } from '@/utils/logger';
+import BackupJobs from './BackupJobs';
 import BackupParts, { BACKUP_PARTS } from './BackupParts';
-import { saveAsFile } from '@/frontend/utils/saveAsFile';
+import { useBackups } from './useBackups';
 
 const log = createLogger('frontend/components/Settings/CreateBackupSettings');
 
-const OUTCOMES = {
-  complete: { severity: 'success', text: 'settings.backup.created' },
-  partial: { severity: 'warning', text: 'settings.backup.partial' },
-  failed: { severity: 'error', text: 'settings.backup.createFailed' },
-} as const satisfies Record<string, { severity: 'success' | 'warning' | 'error'; text: TranslationKey }>;
-
 export default function CreateBackupSettings({ open }: { open: boolean }) {
   const { t } = useI18n();
+  const { backups, create, restoreKept, ask } = useBackups('backup');
   const [chosen, setChosen] = useState(() => BACKUP_PARTS.map(({ key }) => key));
+  const [toRestore, setToRestore] = useState<BackupJob | null>(null);
   const [isWorking, setIsWorking] = useState(false);
-  const [outcome, setOutcome] = useState<keyof typeof OUTCOMES | null>(null);
+  const [problem, setProblem] = useState<TranslationKey | null>(null);
 
-  const create = async () => {
+  const attempt = async (task: () => Promise<void>, failed: TranslationKey) => {
     setIsWorking(true);
-    setOutcome(null);
+    setProblem(null);
     try {
-      const response = await fetch('/api/backup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ selections: chosen }),
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const date = new Date().toISOString().replace(/[:.]/g, '-').substring(0, 19);
-      saveAsFile(await response.blob(), `flujo-backup-${date}.zip`);
-      setOutcome(response.headers.get('X-Flujo-Backup-Status') === 'partial' ? 'partial' : 'complete');
+      await task();
     } catch (error) {
-      log.error('Error creating backup:', error);
-      setOutcome('failed');
+      log.error('A backup did not start:', error);
+      setProblem(error instanceof UploadDiskFullError ? 'settings.backup.sendingDiskFull' : failed);
     } finally {
       setIsWorking(false);
     }
@@ -55,14 +46,33 @@ export default function CreateBackupSettings({ open }: { open: boolean }) {
         disabled={isWorking}
         defaultOpen={open}
       />
-      <QuietButton onClick={() => void create()} disabled={isWorking || chosen.length === 0} sx={{ ml: -1.5 }}>
-        {t(isWorking ? 'settings.backup.creating' : 'settings.backup.create')}
+      <QuietButton
+        onClick={() => void attempt(() => create(chosen), 'settings.backup.createFailed')}
+        disabled={isWorking || chosen.length === 0}
+        sx={{ ml: -1.5 }}
+      >
+        {t('settings.backup.create')}
       </QuietButton>
-      {outcome && (
-        <Alert severity={OUTCOMES[outcome].severity} role={outcome === 'failed' ? 'alert' : 'status'} sx={{ mt: 1 }}>
-          {t(OUTCOMES[outcome].text)}
-        </Alert>
+      {problem && <Alert severity="error" sx={{ mt: 1 }}>{t(problem)}</Alert>}
+      {backups.length > 0 && (
+        <>
+          <Typography component="h3" variant="subtitle1" sx={{ mt: 2 }}>{t('settings.backup.list')}</Typography>
+          <Typography variant="body2" color="textSecondary">{t('settings.backup.listHelp')}</Typography>
+          <BackupJobs backups={backups} onRestore={setToRestore} onAsk={(method, backup) => void ask(method, backup)} />
+        </>
       )}
+      <Question
+        open={toRestore !== null}
+        title={t('settings.backup.confirmTitle')}
+        description={t('settings.backup.confirmBody')}
+        actionLabel={t('settings.backup.restoreAction')}
+        safeLabel={t('common.cancel')}
+        onAction={() => {
+          setToRestore(null);
+          if (toRestore) void attempt(() => restoreKept(toRestore, toRestore.selections), 'settings.backup.restoreIncomplete');
+        }}
+        onClose={() => setToRestore(null)}
+      />
     </>
   );
 }

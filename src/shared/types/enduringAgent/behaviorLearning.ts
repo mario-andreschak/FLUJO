@@ -124,39 +124,40 @@ export interface BehaviorProposal {
 
 const TimestampSchema = z.number().int().nonnegative();
 const Sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
+const WrittenText = z.string().trim().min(1);
 const NonEmptyText = (max: number) => z.string().trim().min(1).max(max);
 
 export const BehaviorProposalIssueSchema = z.object({
   severity: NonEmptyText(32),
   code: NonEmptyText(160),
-  message: NonEmptyText(10_000),
+  message: WrittenText,
 }).strict();
 
 export const BehaviorProposalValidationSchema = z.object({
   compileSucceeded: z.boolean(),
   errorCount: z.number().int().nonnegative(),
   warningCount: z.number().int().nonnegative(),
-  issues: z.array(BehaviorProposalIssueSchema).max(1_000),
+  issues: z.array(BehaviorProposalIssueSchema),
 }).strict();
 
 export const BehaviorProposalEvalResultSchema = z.object({
   id: NonEmptyText(160),
   passed: z.boolean(),
-  details: z.string().trim().max(10_000).optional(),
+  details: z.string().trim().optional(),
   candidateContentHash: Sha256Schema,
 }).strict();
 
 export const BehaviorProposalApprovalSchema = z.object({
   kind: z.enum(['manual', 'policy']),
   actor: NonEmptyText(256),
-  reason: NonEmptyText(10_000),
+  reason: WrittenText,
   approvedAt: TimestampSchema,
 }).strict();
 
 export const BehaviorProposalAuditEventSchema = z.object({
   action: z.enum(BEHAVIOR_PROPOSAL_AUDIT_ACTIONS),
   actor: NonEmptyText(256),
-  reason: NonEmptyText(10_000),
+  reason: WrittenText,
   at: TimestampSchema,
   revisionId: EnduringAgentIdSchema.optional(),
   roleVersionId: EnduringAgentIdSchema.optional(),
@@ -169,8 +170,8 @@ export const BehaviorProposalSchema: z.ZodType<BehaviorProposal> = z.object({
   behaviorId: EnduringAgentIdSchema,
   slotKey: BehaviorSlotKeySchema,
   baseBehaviorRevisionId: EnduringAgentIdSchema,
-  rationale: NonEmptyText(20_000),
-  changeSummary: NonEmptyText(20_000).optional(),
+  rationale: WrittenText,
+  changeSummary: WrittenText.optional(),
   evidenceRefs: z.array(MemorySourceRefSchema).min(1).max(100),
   provenance: z.object({
     schemaVersion: z.literal(1),
@@ -193,7 +194,7 @@ export const BehaviorProposalSchema: z.ZodType<BehaviorProposal> = z.object({
   activatedRevisionId: EnduringAgentIdSchema.optional(),
   rollbackRevisionId: EnduringAgentIdSchema.optional(),
   promotedRoleVersionId: EnduringAgentIdSchema.optional(),
-  auditTrail: z.array(BehaviorProposalAuditEventSchema).min(1).max(1_000),
+  auditTrail: z.array(BehaviorProposalAuditEventSchema).min(1),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 }).strict().superRefine((proposal, context) => {

@@ -20,7 +20,6 @@ export const CLAIM_FILES = Object.freeze([README, PROJECT_STATUS, SECURITY]);
 export const EXPERIMENTAL_CAPABILITIES = Object.freeze([
   { id: 'personas', name: 'Personas' },
   { id: 'meetings', name: 'Meetings' },
-  { id: 'waves', name: 'Waves' },
 ]);
 
 /** Ways of running FLUJO that are not supported yet. Each must be named as such in README and project status. */

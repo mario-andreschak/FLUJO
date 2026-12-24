@@ -152,7 +152,7 @@ export const BehaviorOutcomeMetricSchema: z.ZodType<BehaviorOutcomeMetric> = z.o
   baseline: BehaviorOutcomeWindowSchema,
   observed: BehaviorOutcomeWindowSchema,
   verdict: z.enum(BEHAVIOR_OUTCOME_VERDICTS),
-  verdictReason: z.string().trim().min(1).max(10_000).optional(),
+  verdictReason: z.string().trim().min(1).optional(),
   autoRollbackAt: TimestampSchema.optional(),
   countedActivityIds: z.array(EnduringAgentIdSchema)
     .max(BEHAVIOR_OUTCOME_MAX_COUNTED_ACTIVITY_IDS),

@@ -86,6 +86,7 @@ export async function evaluateAiGate(
       // forever once budget is available again.
       newState: { lastHash: hash },
       error: `Daily AI-check budget reached (${cap}/day) — checks resume tomorrow`,
+      reason: { kind: 'condition-limit', limit: cap },
     };
   }
   const spentState = { llmCallsDay: today, llmCallsCount: spentToday + 1 };
@@ -109,6 +110,7 @@ export async function evaluateAiGate(
         fire: false,
         newState: { lastHash: hash, ...spentState },
         error: 'The AI check returned an unreadable answer — did not run the flow',
+        reason: { kind: 'condition-unanswered' },
       };
     }
     if (!verdict.fire) {
@@ -130,6 +132,7 @@ export async function evaluateAiGate(
       fire: false,
       newState: message.startsWith('config:') ? { lastHash: hash } : spentState,
       error: message.replace(/^config:\s*/, ''),
+      reason: { kind: 'condition-unanswered' },
     };
   }
 }

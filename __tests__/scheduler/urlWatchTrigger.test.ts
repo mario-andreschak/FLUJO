@@ -93,13 +93,13 @@ describe('armUrlWatch', () => {
     fetchImpl.mockResolvedValueOnce(htmlResponse('gone', 503));
     const trigger = armUrlWatch(config, deps);
     await flush();
-    expect(deps.onError).toHaveBeenCalledWith('The URL answered with HTTP 503');
+    expect(deps.onError).toHaveBeenCalledWith('The URL answered with HTTP 503', { kind: 'website-status', status: 503 });
     expect(getState().lastHash).toBeUndefined(); // failed fetch never primes
 
-    fetchImpl.mockRejectedValueOnce(new Error('getaddrinfo ENOTFOUND'));
+    fetchImpl.mockRejectedValueOnce(new Error('getaddrinfo ENOTFOUND', undefined));
     jest.advanceTimersByTime(1100);
     await flush();
-    expect(deps.onError).toHaveBeenCalledWith('getaddrinfo ENOTFOUND');
+    expect(deps.onError).toHaveBeenCalledWith('getaddrinfo ENOTFOUND', undefined);
     expect(deps.onFire).not.toHaveBeenCalled();
 
     trigger.dispose();
@@ -155,7 +155,7 @@ describe('armUrlWatch', () => {
     expect(deps.onFire).toHaveBeenCalledTimes(3);
     expect(getState().lastHash).not.toBe(primedHash); // committed anyway to stop the loop
     expect(getState().pendingFailures).toBe(0);
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('failed to process it 3'));
+    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('failed to process it 3'), { kind: 'gave-up', tries: 3 });
     trigger.dispose();
   });
 
@@ -192,13 +192,13 @@ describe('armUrlWatch', () => {
   });
   it('refuses a URL request before fetch when durable schedule admission fails', async () => {
     const { deps, fetchImpl } = makeDeps();
-    const trigger = armUrlWatch(config, { ...deps, assertCurrent: async () => { throw new Error('schedule disabled'); } });
+    const trigger = armUrlWatch(config, { ...deps, assertCurrent: async () => { throw new Error('schedule disabled', undefined); } });
     try {
       await flush();
       expect(fetchImpl).not.toHaveBeenCalled();
       expect(deps.saveState).not.toHaveBeenCalled();
       expect(deps.onFire).not.toHaveBeenCalled();
-      expect(deps.onError).toHaveBeenCalledWith('schedule disabled');
+      expect(deps.onError).toHaveBeenCalledWith('schedule disabled', undefined);
     } finally { trigger.dispose(); }
   });
 
@@ -210,7 +210,7 @@ describe('armUrlWatch', () => {
     const text = jest.fn(() => body);
     fetchImpl.mockResolvedValue({ ok: true, text });
     const trigger = armUrlWatch(config, { ...deps, assertCurrent: async () => {
-      if (!current) throw new Error('schedule replaced');
+      if (!current) throw new Error('schedule replaced', undefined);
     } });
     try {
       await flush();
@@ -220,7 +220,7 @@ describe('armUrlWatch', () => {
       await flush();
       expect(deps.saveState).not.toHaveBeenCalled();
       expect(deps.onFire).not.toHaveBeenCalled();
-      expect(deps.onError).toHaveBeenCalledWith('schedule replaced');
+      expect(deps.onError).toHaveBeenCalledWith('schedule replaced', undefined);
     } finally { release('changed body'); await flush(); trigger.dispose(); }
   });
 

@@ -563,8 +563,8 @@ export async function addPersonaCompositionBehavior(
           ...persona.composition,
           behaviors: [...behaviors.map((behavior, order) => ({ ...behavior, order })), {
             ref: durableBinding.id, slotKey: durableBinding.slotKey,
-            name: source.name.slice(0, 160),
-            ...(source.description ? { description: source.description.slice(0, 10_000) } : {}),
+            name: source.name,
+            ...(source.description ? { description: source.description } : {}),
             order: behaviors.length, binding,
           }],
         },
