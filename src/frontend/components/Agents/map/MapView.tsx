@@ -41,7 +41,7 @@ const SURFACES = {
   '--xy-controls-box-shadow': 'none',
 };
 
-const ALL_OF_IT = { maxZoom: 1, padding: '8%' } as const;
+const ALL_OF_IT = { maxZoom: 1, padding: { top: '8%', left: '8%', right: '8%', bottom: '56px' } } as const;
 
 type OpenMenu = { at: MapPoint } & (
   | { kind: 'follow'; origin: Origin; position: MapPoint }

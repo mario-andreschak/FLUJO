@@ -171,7 +171,7 @@ export default function AgentsPage() {
         onAdded={() => void ais.readAgain().then(() => { found.readAgain(); setConnecting(false); })}
       />
       {changing && rows.length > 0 && <ChangeAiSheet agents={rows} models={ais.models ?? []} onClose={() => setChanging(undefined)} onChanged={aiChanged} />}
-      {sharing && <PackageWizard open flowIds={sharing} onClose={() => setSharing(undefined)} />}
+      {sharing && <PackageWizard flowIds={sharing} onClose={() => setSharing(undefined)} />}
       {trash && <RecentlyDeletedDialog open kind={trash.kind} onClose={() => setTrash(undefined)} onRestored={async () => { trash.onRestored(); await readAgain(); }} />}
       <UndoToast
         items={[...deletion.toasts, ...undos.map(({ id, message, run }) => ({ id, message, onUndo: () => { dismiss(id); void attempt(run, t('trash.restoreFailed')); } }))]}

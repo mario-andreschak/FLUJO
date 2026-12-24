@@ -128,7 +128,7 @@ export function SavedName({ value, onChange, ...field }: {
 export function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Box role="group" aria-label={title}>
-      <Typography component="h4" variant="subtitle2" sx={{ mb: 1.5 }}>{title}</Typography>
+      <Typography component="h4" variant="h4" sx={{ mb: 1.5 }}>{title}</Typography>
       <Stack spacing={2.5}>{children}</Stack>
     </Box>
   );

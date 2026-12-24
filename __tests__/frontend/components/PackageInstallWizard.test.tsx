@@ -1,82 +1,80 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { mockUseAskFlujo, mockUseAskFlujoPage } from '@/frontend/__tests__/mocks/askFlujoContext';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
-
-jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
-  useAskFlujo: mockUseAskFlujo,
-  useAskFlujoPage: mockUseAskFlujoPage,
-}));
-jest.mock('@/frontend/components/BugReport/BugReportButton', () => ({
-  __esModule: true,
-  default: () => null,
-}));
+import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import type { InstallPreview, InstallSummary } from '@/shared/types/package/install';
 
 const installFromRegistry = jest.fn();
 jest.mock('@/frontend/services/packages', () => ({
   packageService: { installFromRegistry: (...args: unknown[]) => installFromRegistry(...args) },
 }));
-jest.mock('@/frontend/contexts/I18nContext', () => {
-  const t = (key: string) => ({
-    'packages.install.action': 'Install package',
-    'packages.install.close': 'Close',
-    'packages.install.cancel': 'Cancel',
-  }[key] ?? key);
-  return {
-    useI18n: () => ({
-      formatNumber: (value: number) => String(value),
-      formatList: (values: string[]) => values.join(', '),
-      tp: (_key: string, count: number) => String(count),
-      t,
-    }),
-  };
-});
+
+const NOTHING = { created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [] };
+const EMPTY: InstallPreview = { servers: [], models: [], installedModels: [], flows: [], plannedExecutions: [], secrets: [], globals: [], missingGlobals: [] };
+const looked = (preview: Partial<InstallPreview> = {}, rest: Partial<InstallSummary> = {}) =>
+  ({ ...NOTHING, ok: true, dryRun: true, package: { name: 'Example', version: '1.4.2' }, preview: { ...EMPTY, ...preview }, ...rest });
+const installed = (rest: Partial<InstallSummary> = {}) => ({ ...NOTHING, ok: true, dryRun: false, ...rest });
+
+const show = () => {
+  const on = { onClose: jest.fn(), onInstalled: jest.fn(), onShow: jest.fn() };
+  render(<I18nProvider><PackageInstallWizard packageId="@anna/example" packageName="Example" {...on} /></I18nProvider>);
+  return on;
+};
+const press = async () => fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
 
 describe('PackageInstallWizard', () => {
-  beforeEach(() => {
-    installFromRegistry.mockReset()
-      .mockResolvedValueOnce({
-        ok: true, dryRun: true, package: { name: 'Example', version: '1.0.0' },
-        preview: { servers: [], models: [], installedModels: [], flows: [], plannedExecutions: [], secrets: [], globals: [], missingGlobals: [] },
-        created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [],
-      })
-      .mockResolvedValueOnce({
-        ok: true, dryRun: false, package: { name: 'Example', version: '1.0.0' },
-        created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [],
-      });
-  });
+  beforeEach(() => { installFromRegistry.mockReset(); });
 
-  it('omits unnecessary steps and only writes on the final accessible action', async () => {
-    render(<PackageInstallWizard open packageId="example" packageName="Example" onClose={jest.fn()} />);
-    const install = await screen.findByRole('button', { name: 'Install package' });
-    expect(installFromRegistry).toHaveBeenCalledWith(expect.objectContaining({ packageId: 'example', consentGranted: false }));
-
-    await waitFor(() => expect(install).toBeEnabled());
-    fireEvent.click(install);
-    await waitFor(() => expect(installFromRegistry).toHaveBeenLastCalledWith(
-      expect.objectContaining({ packageId: 'example', consentGranted: true }),
-    ));
-  });
-
-  it('installs exactly the reviewed version and contents when opened for the latest version', async () => {
+  it('changes nothing here before the button is pressed, and then installs exactly what was shown', async () => {
     const reviewDigest = 'a'.repeat(64);
-    installFromRegistry.mockReset()
-      .mockResolvedValueOnce({
-        ok: true, dryRun: true, package: { name: 'Example', version: '1.4.2' }, reviewDigest,
-        preview: { servers: [], models: [], installedModels: [], flows: [], plannedExecutions: [], secrets: [], globals: [], missingGlobals: [] },
-        created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [],
-      })
-      .mockResolvedValueOnce({
-        ok: true, dryRun: false, package: { name: 'Example', version: '1.4.2' },
-        created: [], updated: [], skipped: [], disabled: [], errors: [], servers: [], missingGlobals: [],
-      });
-    render(<PackageInstallWizard open packageId="example" packageName="Example" onClose={jest.fn()} />);
-    const install = await screen.findByRole('button', { name: 'Install package' });
-    expect(installFromRegistry.mock.calls[0][0]).not.toHaveProperty('version');
+    installFromRegistry.mockResolvedValueOnce(looked({}, { reviewDigest })).mockResolvedValueOnce(installed({ created: [{ type: 'flow', name: 'Writer', id: 'writer' }] }));
+    const { onInstalled, onShow } = show();
+    await screen.findByRole('button', { name: 'Install' });
+    expect(installFromRegistry.mock.calls).toEqual([[{ packageId: '@anna/example', version: undefined, consentGranted: false }]]);
 
-    await waitFor(() => expect(install).toBeEnabled());
-    fireEvent.click(install);
-    await waitFor(() => expect(installFromRegistry).toHaveBeenLastCalledWith(
-      expect.objectContaining({ packageId: 'example', version: '1.4.2', reviewDigest, consentGranted: true }),
-    ));
+    await press();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show it' }));
+    expect(installFromRegistry).toHaveBeenLastCalledWith(expect.objectContaining({ version: '1.4.2', reviewDigest, consentGranted: true }));
+    expect(onInstalled).toHaveBeenCalledTimes(1);
+    expect(onShow).toHaveBeenCalledWith('writer');
+  });
+
+  it('shows the commands a package runs before it is installed', async () => {
+    const app = { localName: 'notes', source: 'github:anna/notes', requiredEnvMissing: [], transport: 'stdio', sourceType: 'github', disabled: false, argTemplates: [], env: [], headers: [], installCommand: 'npm install', buildCommand: 'npm run build' } as const;
+    installFromRegistry.mockResolvedValueOnce(looked({ serverDetails: [{ ...app, requiredEnvMissing: [], argTemplates: [], env: [], headers: [] }] }));
+    show();
+    const warning = await screen.findByRole('alert');
+    expect(within(warning).getByText('npm install')).toBeVisible();
+    expect(within(warning).getByText('npm run build')).toBeVisible();
+  });
+
+  it('lets an AI that is here do the work, and asks for the key of the other one only when that is chosen', async () => {
+    installFromRegistry.mockResolvedValueOnce(looked({
+      models: [{ id: 'm1', displayName: 'Author AI' }],
+      installedModels: [{ id: 'mine', displayName: 'My AI', name: 'my-ai' }],
+      secretDetails: [{ key: 'SECRET_AUTHOR', description: 'Key of Author AI', required: true, provided: false, usedBy: [{ type: 'model', name: 'Author AI' }] }],
+    })).mockResolvedValue(installed());
+    show();
+    const choice = await screen.findByRole('combobox', { name: 'Instead of Author AI' });
+    expect(choice).toHaveTextContent('My AI');
+    expect(screen.queryByLabelText('Key of Author AI')).toBeNull();
+
+    fireEvent.mouseDown(choice);
+    fireEvent.click(await screen.findByRole('option', { name: 'Add Author AI' }));
+    fireEvent.change(await screen.findByLabelText('Key of Author AI'), { target: { value: 'k-1' } });
+    await press();
+    await waitFor(() => expect(installFromRegistry).toHaveBeenLastCalledWith(expect.objectContaining({ secrets: { SECRET_AUTHOR: 'k-1' }, modelMappings: {} })));
+  });
+
+  it('says why a package cannot be read, and goes on from there when an installation failed', async () => {
+    installFromRegistry
+      .mockResolvedValueOnce(looked())
+      .mockResolvedValueOnce(installed({ ok: false, errors: ['The disk is full'] }))
+      .mockResolvedValueOnce({ ...NOTHING, ok: false, dryRun: true, errors: ['No such package'] });
+    show();
+    await press();
+    expect(await screen.findByText('The disk is full')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('This package could not be read.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull();
   });
 });

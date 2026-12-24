@@ -190,13 +190,13 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
       </Sheet>
       {toInstall && (
         <PackageInstallWizard
-          open
           update={toInstall.isUpdate}
           packageId={toInstall.id}
           packageName={toInstall.name}
           version={toInstall.version}
           onClose={() => setToInstall(undefined)}
           onInstalled={onChanged}
+          onShow={id => { setToInstall(undefined); showAgent(id); }}
         />
       )}
     </>

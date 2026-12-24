@@ -35,7 +35,7 @@ export default function ShareTab() {
         <Typography variant="body2" color="textSecondary">{t('agentEdit.share.programs.who')}</Typography>
         <QuietButton href="/settings" sx={{ ml: -1.5 }}>{t('agentEdit.share.programs.settings')}</QuietButton>
       </Section>
-      {isPacking && <PackageWizard open flowIds={[agent.id]} onClose={() => setPacking(false)} />}
+      {isPacking && <PackageWizard flowIds={[agent.id]} onClose={() => setPacking(false)} />}
     </Stack>
   );
 }
