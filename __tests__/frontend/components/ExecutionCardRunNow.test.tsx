@@ -21,13 +21,13 @@ const entry = (status: Partial<PlannedExecutionListEntry['status']> = {}): Plann
   lastRun: null,
 } as unknown as PlannedExecutionListEntry);
 
-const mount = (value: PlannedExecutionListEntry, onRanNow = jest.fn(), onTakeOver = jest.fn()) => render(
+const mount = (value: PlannedExecutionListEntry, onRanNow = jest.fn(), onTakeOver = jest.fn(), onEdit = jest.fn()) => render(
   <I18nProvider>
     <ExecutionCard
       entry={value}
       paused={false}
       folders={[]}
-      onEdit={jest.fn()}
+      onEdit={onEdit}
       onDelete={jest.fn()}
       onToggleEnabled={jest.fn()}
       onTakeOver={onTakeOver}
@@ -45,6 +45,16 @@ beforeEach(() => {
   mockLoadRuns.mockReset().mockResolvedValue([]);
 });
 afterEach(() => window.localStorage.clear());
+
+it.each([['agent', 'automations.card.agentDeleted'], ['app', 'automations.card.appDeleted']] as const)(
+  'says that the %s of an automation was deleted and opens the automation to choose another', (missing, text) => {
+    const onEdit = jest.fn();
+    mount({ ...entry(), missing }, undefined, undefined, onEdit);
+    expect(screen.getByText(translate('en', text))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: translate('en', 'automations.card.choose') }));
+    expect(onEdit).toHaveBeenCalledTimes(1);
+  },
+);
 
 describe('Run now on an automation card (#1553)', () => {
   it('says why a run did not start', async () => {

@@ -23,8 +23,9 @@ import Anthropic from '@anthropic-ai/sdk';
 
 // In-memory storage so the backend service never touches disk.
 const store: Record<string, unknown> = {};
+const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
-  runInWriteChain: async (_key: string, task: () => Promise<unknown>) => task(),
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => {
     if (store.__throwOnLoad === key) throw new Error('storage exploded');
@@ -135,15 +136,12 @@ describe('fallback policy lifecycle', () => {
     expect(saved?.ApiKey).toBe('');
     expect(saved?.fallbackPolicy?.modelIds).toEqual(['m1', 'm2']);
   });
-  it('rejects dangling references and moves a deleted member to the workspace standard', async () => {
+  it('rejects dangling references and keeps a list whose member was deleted', async () => {
     expect((await modelService.addModel({ ...policy(), fallbackPolicy: { modelIds: ['m1', 'missing'] } })).success).toBe(false);
     await modelService.addModel(policy());
-    expect(await modelService.deleteModel('m1')).toMatchObject({
-      success: true,
-      deleteSummary: { fallbackPolicies: 1, needsReplacement: 0 },
-    });
+    expect((await modelService.deleteModel('m1')).success).toBe(true);
     const saved = (store[StorageKey.MODELS] as Model[]).find(item => item.id === 'policy');
-    expect(saved?.fallbackPolicy?.modelIds).toEqual(['m2']);
+    expect(saved?.fallbackPolicy?.modelIds).toEqual(['m1', 'm2']);
   });
   it('refuses an owner-bound fallback member on save', async () => {
     store[StorageKey.MODELS] = [

@@ -9,6 +9,7 @@ import { getCurrentWorkspace, getWorkspaceDataDir, isValidWorkspaceName } from '
 import { ownerPolicySchema } from '../security/ownerCredentials';
 import { readPrivateApprovalAsync, trustedHostMcpApprovalAsync, TrustedHostMcpError, type TrustedHostApproval } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
+import { serverConfigInUse } from './retiringServers';
 import { getLocalHostLaunch, localHostMcpAllowed } from './localHost';
 import {
   createIsolatedMcpLaunch, isolatedMcpPolicyDigest, isolatedMcpPolicySchema, McpIsolationError,
@@ -226,7 +227,7 @@ export function attachMcpIsolation(transport: IsolationTransport, config: MCPStd
 async function currentServerConfig(serverName: string): Promise<MCPServerConfig | undefined> {
   const configs = await (await import('./config')).loadServerConfigs();
   if (!Array.isArray(configs)) throw new McpIsolationError('ISOLATION_UNAVAILABLE');
-  return configs.find(item => item.name === serverName);
+  return serverConfigInUse(configs, serverName);
 }
 
 function hasStdioTransport(transport: unknown): boolean {

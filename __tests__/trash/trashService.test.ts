@@ -63,6 +63,15 @@ it('clears expired items with what belongs to them, and tries again when that fa
   expect(mockDispose).toHaveBeenCalledTimes(2);
 });
 
+it('deletes an item for good together with what was deleted with it', async () => {
+  const parent = await put('parent');
+  await put('child', Date.now(), parent.id);
+  await put('other');
+  await deleteTrashItemForGood(parent.id);
+  expect((await listTrash()).map(entry => entry.itemId)).toEqual(['other']);
+  expect(mockDispose).toHaveBeenCalledTimes(2);
+});
+
 it('deletes one item for good', async () => {
   const { id } = await put('one');
   expect(await deleteTrashItemForGood(id)).toBe(true);

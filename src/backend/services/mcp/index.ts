@@ -61,10 +61,10 @@ import {
   acquireLease,
   getPoolDiagnostics,
   pinServer,
-  retiringServerConfig,
   unpinServer,
   type AcquireResult,
 } from "./mcpLeasePool";
+import { serverConfigInUse } from "./retiringServers";
 import { observeHostRequests } from "./runtimeActivity";
 import { forgetServerBusy } from "./serverBusy";
 import {
@@ -486,7 +486,7 @@ export class MCPService {
       return null;
     }
 
-    const config = configs.find((c) => c.name === serverName) ?? retiringServerConfig(serverName);
+    const config = serverConfigInUse(configs, serverName);
 
     if (!config) {
       log.warn(`getServerConfig: Server ${serverName} not found in configs`);

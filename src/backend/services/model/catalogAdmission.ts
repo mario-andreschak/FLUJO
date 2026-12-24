@@ -157,16 +157,9 @@ export function affectedModelsForUpdate(nextModel: Model, catalog: readonly Mode
   return expandWithReferencingPolicies(direct, catalog);
 }
 
-/** Existing catalog models (and referencing fallback policies) affected by deleting `modelId`. */
-export function affectedModelsForDelete(modelId: string, catalog: readonly Model[]): Model[] {
-  const existing = catalog.find(item => item.id === modelId);
-  if (!existing) return [];
-  return expandWithReferencingPolicies(new Set([existing.id]), catalog);
-}
-
 /** Existing catalog models (and referencing fallback policies) affected by modifying `modelId`. */
 export function affectedModelsForModelId(modelId: string, catalog: readonly Model[]): Model[] {
-  return affectedModelsForDelete(modelId, catalog);
+  return catalog.some(item => item.id === modelId) ? expandWithReferencingPolicies(new Set([modelId]), catalog) : [];
 }
 
 /**

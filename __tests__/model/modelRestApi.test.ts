@@ -1,3 +1,4 @@
+import { readDeletedHeader } from '@/shared/types/trash';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 let privateFixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
 afterEach(async () => { await privateFixture?.restore(); });
@@ -22,10 +23,11 @@ import type { Model } from '@/shared/types/model';
 
 // In-memory storage so the backend service never touches disk.
 const store: Record<string, unknown> = {};
+const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
-  runInWriteChain: jest.fn(async (_key: string, task: () => Promise<unknown>) => task()),
 }));
 
 // Deterministic, crypto-free encryption so we can assert key handling without key setup.
@@ -45,9 +47,6 @@ jest.mock('@/backend/services/flow/defaultAgent', () => ({
 }));
 jest.mock('@/backend/services/flow', () => ({
   flowService: { loadFlows: async () => [] },
-}));
-jest.mock('@/backend/services/flow/flowRewrite', () => ({
-  rewriteSavedFlow: jest.fn(),
 }));
 
 const mockTestModelConnection = jest.fn(async (_params: unknown) => ({ ok: true }));
@@ -276,31 +275,13 @@ describe('Model REST API', () => {
 
     const del = await deleteModel(req(), ctx('m1'));
     expect(del.status).toBe(204);
+    expect(readDeletedHeader(del.headers)).toMatchObject({ trashId: expect.any(String), needsReplacement: 0 });
 
     const afterList = await listModels();
     await expect(afterList.json()).resolves.toEqual([]);
 
     const delAgain = await deleteModel(req(), ctx('m1'));
     expect(delAgain.status).toBe(404);
-  });
-
-  it('uses the first configured AI as the workspace standard when deleting another one', async () => {
-    store.models = [
-      modelFixture({ id: 'standard', name: 'standard', displayName: 'Standard' }),
-      modelFixture({ id: 'starred', name: 'starred', displayName: 'Starred', favorite: true }),
-      modelFixture({ id: 'leaving', name: 'leaving', displayName: 'Leaving' }),
-      modelFixture({
-        id: 'policy',
-        name: 'policy/team',
-        displayName: 'Team',
-        ApiKey: '',
-        fallbackPolicy: { modelIds: ['leaving'] },
-      }),
-    ];
-
-    expect((await deleteModel(req(), ctx('leaving'))).status).toBe(204);
-    const policy = (store.models as Model[]).find((model) => model.id === 'policy');
-    expect(policy?.fallbackPolicy?.modelIds).toEqual(['standard']);
   });
 
   it('hands only the first AI to the shipped FLUJO agent', async () => {

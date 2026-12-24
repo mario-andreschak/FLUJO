@@ -65,55 +65,49 @@ beforeEach(() => {
   mockUnlocked.mockReset().mockResolvedValue(null);
 });
 
-describe('DELETE /api/mcp/servers/{name} (#1389)', () => {
-  it('answers 409 with every place while the app is still used', async () => {
-    mockFindUsage.mockResolvedValue(usedByFlow);
-    mockDelete.mockResolvedValue({ status: 'in-use', usage: usedByFlow, changed: false });
+const deleted = { trashId: 'trash-app', runningChats: 1, needsReplacement: 0, needsReplacementNames: [] };
 
-    const response = await DELETE(request(), ctx);
+describe('DELETE /api/mcp/servers/{name} (#1389)', () => {
+  it('answers 409 with every place when the choices no longer cover them', async () => {
+    mockFindUsage.mockResolvedValue(usedByFlow);
+    mockDelete.mockResolvedValue({ status: 'in-use', usage: usedByFlow, changed: true });
+    const plan = { choices: { 'flow:other': { remove: true } } };
+
+    const response = await DELETE(request({ plan }), ctx);
 
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({ success: false, code: 'MCP_SERVER_IN_USE', usage: usedByFlow });
-    expect(mockDelete).toHaveBeenCalledWith('github', null, null);
+    expect(mockDelete).toHaveBeenCalledWith('github', plan, null);
   });
 
   it('carries out the choices and reports what changed', async () => {
-    const summary = { runningCopies: 0, flows: ['Triage'], personas: [], automations: [], turnedOffAutomations: [], needsReplacement: [], trashId: 'trash-app' };
+    const summary = { flows: ['Triage'], personas: [], automations: [], turnedOffAutomations: [] };
     mockFindUsage.mockResolvedValue(usedByFlow);
-    mockDelete.mockResolvedValue({ status: 'deleted', summary });
+    mockDelete.mockResolvedValue({ status: 'deleted', deleted, summary });
     const plan = { choices: { 'flow:triage': { replaceWith: 'github-new' } } };
 
     const response = await DELETE(request({ plan }), ctx);
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
-      success: true,
-      summary,
-      counts: { runningCopies: 0, needsReplacement: 0, automations: 0, flows: 1 },
-    });
+    await expect(response.json()).resolves.toEqual({ success: true, deleted, summary });
     expect(mockDelete).toHaveBeenCalledWith('github', plan, null);
   });
 
-  it('keeps the plain answer for an app nobody uses', async () => {
-    mockFindUsage.mockResolvedValue({ serverName: 'github', uses: [] });
-    const summary = { runningCopies: 0, flows: [], personas: [], automations: [], turnedOffAutomations: [], needsReplacement: [], trashId: 'trash-app' };
-    mockDelete.mockResolvedValue({ status: 'deleted', summary });
+  it('deletes an app that is in use without asking and says what that did', async () => {
+    mockDelete.mockResolvedValue({ status: 'deleted', deleted });
 
     const response = await DELETE(request(), ctx);
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
-      success: true,
-      summary,
-      counts: { runningCopies: 0, needsReplacement: 0, automations: 0, flows: 0 },
-    });
+    await expect(response.json()).resolves.toEqual({ success: true, deleted });
+    expect(mockDelete).toHaveBeenCalledWith('github', null, null);
   });
 
   it('answers 404 for an unknown app and 400 for choices it cannot read', async () => {
-    mockFindUsage.mockResolvedValue(null);
+    mockDelete.mockResolvedValue({ status: 'not-found' });
     expect((await DELETE(request(), ctx)).status).toBe(404);
     expect((await DELETE(request({ plan: { choices: { x: { replaceWith: '' } } } }), ctx)).status).toBe(400);
-    expect(mockDelete).not.toHaveBeenCalled();
+    expect(mockDelete).toHaveBeenCalledTimes(1);
   });
 
   it('says why a delete stopped, with the app kept', async () => {

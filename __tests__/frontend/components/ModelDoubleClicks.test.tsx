@@ -90,8 +90,7 @@ describe('deleting a model (#1509)', () => {
       mockModels = [];
       return {
         success: true,
-        trashId: 'trash-model',
-        counts: { runningCopies: 0, needsReplacement: 0, flows: 0, fallbackPolicies: 1 },
+        deleted: { trashId: 'trash-model', runningChats: 0, needsReplacement: 0, needsReplacementNames: [] },
       };
     });
 

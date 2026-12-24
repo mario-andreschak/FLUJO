@@ -47,8 +47,11 @@ import {
   markConnected,
   peekRuntime,
 } from '@/backend/services/mcp/lifecycleCoordinator';
-import { activeServerLeaseCount, acquireLease, cancelServerRetirement, holdServers, retireServerWhenIdle, sweepIdleServers, withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
+import { acquireLease, holdServers, sweepIdleServers, withServersHeld } from '@/backend/services/mcp/mcpLeasePool';
+import { retiringServerConfig } from '@/backend/services/mcp/retiringServers';
 import { NOT_RUNNING_MESSAGE } from '@/backend/services/mcp/serverStatus';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import type { SharedState } from '@/backend/execution/flow/types';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
@@ -99,6 +102,7 @@ describe('closing tool servers nobody uses', () => {
   });
 
   afterEach(async () => {
+    getConversationStates().clear();
     for (const workspace of [DEFAULT_WORKSPACE, OTHER_WORKSPACE]) {
       await runWithWorkspace(workspace, () => service.disconnectAll('test cleanup'));
     }
@@ -107,22 +111,42 @@ describe('closing tool servers nobody uses', () => {
     jest.restoreAllMocks();
   });
 
-  it('lets an active call finish after deletion and retires the app when its lease releases', async () => {
-    const acquired = await acquireLease(service, 'tools');
-    expect(acquired.success).toBe(true);
-    expect(activeServerLeaseCount('tools')).toBe(1);
-    const disconnect = jest.spyOn(service, 'disconnectServer');
+  it('keeps a deleted server for the chats that began with it, starts it again for them, and closes it after the last', async () => {
+    const chat = (startedAt: number) => ({
+      status: 'running', statisticsRunStartedAt: startedAt,
+      flowSnapshot: { id: 'a', nodes: [{ id: 'app', type: 'mcp', data: { properties: { boundServer: 'tools' } } }], edges: [] },
+    }) as unknown as SharedState;
+    const chats = getConversationStates();
+    chats.set('before', chat(Date.now() - 1000));
+    jest.spyOn(configModule, 'saveConfig').mockImplementation(async (saved) => {
+      (configModule as unknown as { __configState: { configs: unknown[] } }).__configState.configs = [...saved.values()];
+      return { success: true };
+    });
+    expect(await call('tools')).toMatchObject({ success: true });
 
-    retireServerWhenIdle(service, 'tools');
-    await nextTurn();
-    expect(disconnect).not.toHaveBeenCalled();
-    await expect(acquireLease(service, 'tools')).resolves.toMatchObject({ success: false });
+    expect(await service.deleteServerConfig('tools')).toMatchObject({ success: true });
+    expect((await service.loadServerConfigs() as MCPServerConfig[]).map(config => config.name)).toEqual(['other']);
+    expect(await call('tools')).toMatchObject({ success: true });
+    await service.disconnectServer('tools');
+    expect(await call('tools')).toMatchObject({ success: true });
+    expect(runningPids()).toHaveLength(1);
 
-    acquired.lease!.release();
-    expect(activeServerLeaseCount('tools')).toBe(0);
-    await waitUntil(() => disconnect.mock.calls.length > 0);
-    cancelServerRetirement('tools');
-  });
+    chats.set('after', chat(Date.now() + 60_000));
+    chats.delete('before');
+    await waitUntil(() => runningPids().length === 0);
+    chats.delete('after');
+    await waitUntil(() => retiringServerConfig('tools') === undefined);
+    expect(await call('tools')).toMatchObject({ success: false });
+  }, 30_000);
+
+  it('lets a running call finish after its server was deleted', async () => {
+    jest.spyOn(configModule, 'saveConfig').mockResolvedValue({ success: true });
+    const lease = await service.acquireServerLease('tools');
+    await service.deleteServerConfig('tools');
+    expect(runningPids()).toHaveLength(1);
+    lease.lease!.release();
+    await waitUntil(() => runningPids().length === 0);
+  }, 30_000);
 
   it('closes a server started by first use once it sat idle, and starts it again on the next call', async () => {
     expect(await call('tools')).toMatchObject({ success: true });

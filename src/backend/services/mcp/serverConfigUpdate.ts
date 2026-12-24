@@ -9,7 +9,8 @@ import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
 import { saveConfig } from "./config";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
-import { cancelServerRetirement, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
+import { pinServer, retireServer, unpinServer } from "./mcpLeasePool";
+import { forgetRetiringServer } from "./retiringServers";
 import { removeMcpbServerFiles } from "./mcpb/files";
 import {
   hasMaskedStoredHeaders,
@@ -61,7 +62,7 @@ export async function updateServerConfig(
   const saved = await withServerConfigTurn(turn => saveUpdate(host, serverName, updates, options, turn));
   if (!('updatedConfig' in saved)) return saved;
   const { config, updatedConfig, isRename, effectiveRootsChanged } = saved;
-  cancelServerRetirement(updatedConfig.name);
+  forgetRetiringServer(updatedConfig.name);
 
   // Remote and Registry package servers have no clone step, so create their
   // managed root explicitly. A failure here must never block the config update.
@@ -417,7 +418,7 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     unpinServer(serverName, "always-on");
     await close();
   } else {
-    cancelServerRetirement(serverName);
+    forgetRetiringServer(serverName);
     log.warn(
       `deleteServerConfig: Error saving configs after deleting ${serverName}:`,
       saveResult.error,
@@ -439,7 +440,7 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
     if (!saved.success) throw new Error(saved.error);
     return config;
   });
-  cancelServerRetirement(restored.name);
+  forgetRetiringServer(restored.name);
   if (restored.alwaysOn) pinServer(restored.name, "always-on");
   await handleConnectionStateChange(host, restored.name, restored)
     .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));

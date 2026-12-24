@@ -11,6 +11,7 @@ import { MCPServerConfig } from '@/shared/types/mcp';
 import { StorageKey, type Settings } from '@/shared/types/storage';
 import { isMcpTransport } from './transportAdmission';
 import { assertHostMcpLaunchAllowed } from './isolation';
+import { serverConfigInUse } from './retiringServers';
 import { getManagedTrustedHost } from './trustedHost';
 import {
   bindToCurrentWorkspace,
@@ -449,7 +450,7 @@ async function freshestConfig(connectTimeConfig: MCPServerConfig): Promise<MCPSe
     const { loadServerConfigs } = await import('./config');
     const configs = await loadServerConfigs();
     if (Array.isArray(configs)) {
-      const current = configs.find((c) => c.name === connectTimeConfig.name);
+      const current = serverConfigInUse(configs, connectTimeConfig.name);
       if (current && isMcpTransport(current.transport)) return current;
     }
   } catch {

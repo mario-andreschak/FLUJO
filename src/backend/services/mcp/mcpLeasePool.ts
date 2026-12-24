@@ -35,10 +35,10 @@ import {
   peekRuntime,
   removeLease,
   removePin,
-  runtimeKey,
   type McpRuntimeRecord,
   type McpRuntimeState,
 } from './lifecycleCoordinator';
+import { forgetRetiringServer, keepRetiringServer, retiringServerConfig } from './retiringServers';
 import { bundledWorkloadEndsWithin } from './trustedHost';
 
 const log = createLogger('backend/services/mcp/mcpLeasePool');
@@ -109,24 +109,9 @@ interface PoolCounters {
 declare global {
   var __flujo_mcp_pool_counters: PoolCounters | undefined;
   var __flujo_mcp_pool_counters_by_workspace: Map<string, PoolCounters> | undefined;
-  var __flujo_mcp_retiring_servers: Map<string, MCPServerConfig> | undefined;
 }
 
 const RETIREMENT_CHECK_MS = 1_000;
-
-function retiringServers(): Map<string, MCPServerConfig> {
-  return global.__flujo_mcp_retiring_servers ??= new Map();
-}
-
-/** The settings of a deleted app that work begun before still uses. */
-export function retiringServerConfig(serverName: string): MCPServerConfig | undefined {
-  return retiringServers().get(runtimeKey(serverName));
-}
-
-/** An app of this name is saved again. */
-export function cancelServerRetirement(serverName: string): void {
-  retiringServers().delete(runtimeKey(serverName));
-}
 
 function usedByWork(serverName: string, begunBy: number): boolean {
   const record = peekRuntime(serverName);
@@ -142,16 +127,15 @@ export function retireServer(
   backend: Pick<LeaseBackend, 'getClient' | 'disconnectServer'>,
   config: MCPServerConfig,
 ): () => Promise<void> {
-  const key = runtimeKey(config.name);
   const deletedAt = Date.now();
-  const isRetiring = () => retiringServers().get(key) === config;
+  const isRetiring = () => retiringServerConfig(config.name) === config;
   const mayClose = () => isRetiring() && !usedByWork(config.name, deletedAt);
-  retiringServers().set(key, config);
+  keepRetiringServer(config);
   const close = async (): Promise<void> => {
     if (mayClose()) {
       await backend.disconnectServer(config.name, { onlyIf: mayClose })
         .catch((error: unknown) => log.warn(`Could not close the deleted app ${config.name} yet`, error));
-      if (isRetiring() && !backend.getClient(config.name)) retiringServers().delete(key);
+      if (isRetiring() && !backend.getClient(config.name)) forgetRetiringServer(config.name);
     }
     if (isRetiring()) setTimeout(() => void close(), RETIREMENT_CHECK_MS).unref?.();
   };

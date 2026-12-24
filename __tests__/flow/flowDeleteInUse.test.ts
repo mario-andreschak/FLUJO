@@ -1,8 +1,7 @@
 /**
- * Deleting a flow that Personas, automations or other flows still use (#1389).
- * Each place gets the person's answer first (another flow, or giving the flow
- * up), and the flow is deleted last, so nothing points at a missing flow, even
- * when the work stops part-way.
+ * Deleting a flow that Personas, automations or other flows still use. It works
+ * at once and can be undone. With a plan (#1389) each place gets the person's
+ * answer first (another flow, or giving the flow up).
  */
 import type { Flow } from '@/shared/types/flow';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
@@ -34,12 +33,12 @@ import {
   updatePersonaComposition,
 } from '@/backend/services/enduringAgents/personaComposition';
 import { getPersona } from '@/backend/services/enduringAgents/store';
-import { PersonaDomainBusyError } from '@/backend/services/enduringAgents/domainMutation';
 import { releasePersonaFlow } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { flowService } from '@/backend/services/flow';
 import { deleteFlowAndMoveUses, findFlowUsage } from '@/backend/services/flow/flowDeletion';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
-import { listTrash } from '@/backend/services/trash';
+import { missingTargets } from '@/backend/services/scheduler/missingTargets';
+import { deleteTrashItemForGood, listTrash } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
@@ -94,7 +93,7 @@ describe('deleting a flow that is still used', () => {
 
     expect(outcome).toMatchObject({
       status: 'deleted',
-      summary: { needsReplacement: ['Jim'] },
+      deleted: { needsReplacement: 1, needsReplacementNames: ['Jim'], runningChats: 0 },
     });
     expect(await flowService.getFlow('research')).toBeNull();
     expect((await getPersona(personaId))!.composition?.coreBinding)
@@ -107,6 +106,54 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow('research')).not.toBeNull();
     expect((await readPersonaComposition(personaId))!.core?.readiness.state).not.toBe('missing');
     await expect(listTrash({ kind: 'flow' })).resolves.toEqual([]);
+  }));
+
+  it('leaves automations and other flows as they are, and Undo makes them work again', () => isolated(async () => {
+    const template = (await createPersonaFromRole({ name: 'Bystander', idempotencyKey: 'bystander' }))
+      .behaviorRevisions[0].flowSnapshot as Flow;
+    await saveShared(template, 'target', 'Target');
+    await flowService.saveFlow({ ...(await flowService.getFlow('target'))!, description: 'newer' } as Flow);
+    const versions = (await flowService.listFlowVersions('target')).length;
+    expect(versions).toBeGreaterThan(0);
+    const parent = await saveShared(template, 'parent', 'Parent');
+    parent.nodes.push({ id: 'call', type: 'subflow', position: { x: 0, y: 0 }, data: { label: 'Call', type: 'subflow', properties: { subflowId: 'target' } } });
+    expect((await flowService.saveFlow(parent)).success).toBe(true);
+    const daily = { id: 'daily', name: 'Daily digest', prompt: '', enabled: true, flowId: 'target', trigger: { type: 'webhook' } } as unknown as PlannedExecution;
+    executions.push(daily);
+
+    const outcome = await deleteFlowAndMoveUses('target', null, null);
+
+    if (outcome.status !== 'deleted') throw new Error('expected deleted');
+    expect(outcome.deleted).toMatchObject({ needsReplacement: 2, needsReplacementNames: expect.arrayContaining(['Daily digest', 'Parent']) });
+    expect(executions).toEqual([daily]);
+    expect((await missingTargets(executions)).get('daily')).toBe('agent');
+    await saveShared(template, 'target', 'A new one with the same id');
+    await flowService.deleteFlow('target', { keepVersions: true });
+
+    await restoreDeletedEntity(outcome.deleted.trashId);
+    expect(await flowService.getFlow('target')).toMatchObject({ name: 'Target', description: 'newer' });
+    expect((await flowService.listFlowVersions('target')).length).toBeGreaterThanOrEqual(versions);
+    expect((await missingTargets(executions)).size).toBe(0);
+  }));
+
+  it('restores beside an agent that has the id by now, and lets go of old versions only when the trash does', () => isolated(async () => {
+    const template = (await createPersonaFromRole({ name: 'Bystander', idempotencyKey: 'bystander' }))
+      .behaviorRevisions[0].flowSnapshot as Flow;
+    await saveShared(template, 'target', 'Target');
+    const first = await deleteFlowAndMoveUses('target', null, null);
+    if (first.status !== 'deleted') throw new Error('expected deleted');
+    await saveShared(template, 'target', 'Newcomer');
+    await saveShared({ ...template, description: 'changed' }, 'target', 'Newcomer');
+
+    await restoreDeletedEntity(first.deleted.trashId);
+    expect((await flowService.getFlow('target'))!.name).toBe('Newcomer');
+    expect((await flowService.loadFlows()).filter((flow) => flow.name === 'Target')).toHaveLength(1);
+
+    const second = await deleteFlowAndMoveUses('target', null, null);
+    if (second.status !== 'deleted') throw new Error('expected deleted');
+    expect((await flowService.listFlowVersions('target')).length).toBeGreaterThan(0);
+    await deleteTrashItemForGood(second.deleted.trashId);
+    expect(await flowService.listFlowVersions('target')).toEqual([]);
   }));
 
   it('switches one Persona to another flow and deletes', () => isolated(async () => {
@@ -178,7 +225,7 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow(roleFlowId)).not.toBeNull();
   }));
 
-  it('lets a Persona keep its own copy and forget where the copy came from', () => isolated(async () => {
+  it('leaves a Persona with its own copy as it is', () => isolated(async () => {
     const { personaId, template } = await personaOnCore('Jim', 'core-flow', 'jim');
     await saveShared(template, 'original', 'Original');
     await copyPersonaCompositionFlow(personaId, {
@@ -191,7 +238,7 @@ describe('deleting a flow that is still used', () => {
     expect(usage.copySources).toEqual([{ personaId, personaName: 'Jim' }]);
 
     expect((await deleteFlowAndMoveUses('original', null, null)).status).toBe('deleted');
-    expect((await getPersona(personaId))!.composition?.coreBinding).toEqual({ mode: 'persona_copy', personaFlowRef: copyId });
+    expect((await getPersona(personaId))!.composition?.coreBinding).toMatchObject({ mode: 'persona_copy', personaFlowRef: copyId });
     expect(await flowService.getFlow(copyId)).not.toBeNull();
   }));
 
@@ -313,21 +360,6 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow('research')).not.toBeNull();
     expect((await getPersona(ana.personaId))!.composition?.coreFlowRef).toBe('research');
     expect((await getPersona(jim.personaId))!.composition?.coreFlowRef).toBe('research');
-  }));
-
-  it('keeps waiting when a Persona is still working', () => isolated(async () => {
-    const jim = await personaOnCore('Jim', 'research', 'jim');
-    await saveShared(jim.template, 'research-v2', 'Research v2');
-    const callsBefore = jest.mocked(releasePersonaFlow).mock.calls.length;
-    jest.mocked(releasePersonaFlow).mockRejectedValueOnce(new PersonaDomainBusyError(jim.personaId));
-
-    const outcome = await deleteFlowAndMoveUses('research', {
-      choices: { [`persona:${jim.personaId}:core`]: { replaceWith: 'research-v2' } },
-    }, null);
-
-    expect(outcome).toMatchObject({ status: 'deleted' });
-    expect(releasePersonaFlow).toHaveBeenCalledTimes(callsBefore + 2);
-    expect(await flowService.getFlow('research')).toBeNull();
   }));
 
   it('keeps merging when other saves race more than three times', () => isolated(async () => {

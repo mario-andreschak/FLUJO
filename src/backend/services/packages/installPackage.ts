@@ -1058,8 +1058,7 @@ export async function uninstallPackage(
     await runDelete(ref, () => scheduler.delete(id, trashId));
   }
 
-  // A checked delete moves every place first. 'in-use' means a place outside
-  // the package appeared meanwhile, so the person is asked again.
+  // 'in-use' only answers a plan that no longer covers every place outside the package.
   const runCheckedDelete = async (
     ref: PackageEntityRef,
     fn: () => Promise<{ status: 'deleted' | 'not-found' | 'in-use' } | { status: 'refused'; error: string }>,

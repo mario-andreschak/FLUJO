@@ -93,8 +93,10 @@ describe('deleting a flow from the flow list', () => {
   it('deletes immediately without a question or replacement dialog', async () => {
     mockDeleteFlow.mockResolvedValue({
       success: true,
-      trashId: 'trash-flow',
-      counts: { runningCopies: 0, needsReplacement: 1, automations: 0, flows: 0 },
+      deleted: {
+        trashId: 'trash-flow', runningChats: 2, needsReplacement: 4, needsReplacementNames: ['Daily', 'Writer', 'Jim'],
+        standIn: { name: 'Opus', agents: 1 },
+      },
     });
     render(<FlowsPage />);
 
@@ -106,7 +108,9 @@ describe('deleting a flow from the flow list', () => {
       expect(screen.queryByRole('button', { name: 'Delete Bound flow' })).not.toBeInTheDocument();
     });
     expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
-    expect(screen.getByText('Deleted. 1 place needs a replacement.')).toBeInTheDocument();
+    expect(screen.getByText(
+      'Deleted. 2 running chats keep their copy. Opus answers in 1 agent instead. Daily, Writer, Jim, and 1 more need a replacement.',
+    )).toBeInTheDocument();
   });
 
   it('keeps the flow and shows the reason when the server fails', async () => {
@@ -119,21 +123,6 @@ describe('deleting a flow from the flow list', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(reason);
     expect(screen.getByRole('button', { name: 'Delete Bound flow' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
-  it('does not ask for choices if an old server answers with usage', async () => {
-    mockDeleteFlow.mockResolvedValue({
-      success: false,
-      error: 'in use',
-      usage: { flowId: flow.id, flowName: flow.name, uses: [], copySources: [] },
-    });
-    render(<FlowsPage />);
-
-    await clickDelete();
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('in use');
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(mockDeleteFlow).toHaveBeenCalledTimes(1);
   });
 
   it('starts only one delete when the button is double-clicked', async () => {
