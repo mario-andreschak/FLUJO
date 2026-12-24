@@ -57,7 +57,7 @@ beforeEach(() => {
   persistMock.mockReset().mockImplementation(async shared => { durable = structuredClone(shared); });
   readMock.mockReset().mockImplementation(async () => durable && structuredClone(durable));
   copyMock.mockReset().mockImplementation(async ({ uri }) => ({ uri: `flujo://run/output-parent/${uri.split('/').at(-1)}`, id: uri.split('/').at(-1), conversationId: 'output-parent' }));
-  captureMock.mockReset().mockResolvedValue({ skipped: 'size-cap' }); kvMock.mockReset().mockResolvedValue({});
+  captureMock.mockReset().mockResolvedValue({ skipped: 'disk-full' }); kvMock.mockReset().mockResolvedValue({});
 });
 afterEach(() => { expect(getSubflowOutputDiagnostics()).toMatchObject({ active: 0, reservedBytes: 0 }); jest.restoreAllMocks(); });
 
