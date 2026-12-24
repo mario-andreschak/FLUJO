@@ -141,25 +141,27 @@ const Consult: React.FC<{
         {running
           ? <CircularProgress size={16} aria-hidden />
           : failed ? <ErrorOutlineRounded fontSize="small" color="error" aria-hidden /> : <ForumOutlinedIcon fontSize="small" aria-hidden sx={{ color: 'text.secondary' }} />}
-        <Typography role="status" variant="body2" color={failed ? 'error' : 'text.secondary'} sx={{ flex: '1 1 160px', minWidth: 0, overflowWrap: 'anywhere', mx: 0.5 }}>
+        <Typography role="status" variant="body2" color={failed ? 'error' : 'text.secondary'} sx={{ flex: '1 1 140px', minWidth: 0, overflowWrap: 'anywhere', mx: 0.5 }}>
           {line}
           {running && round.answered > 0 && ` · ${someAnswered}`}
           {unreachable.length > 0 && ` · ${t('chat.consult.unreachable', { names: formatList(unreachable.map(({ name }) => name)) })}`}
         </Typography>
-        <Button size="small" color="inherit" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={bodyId}>
-          {t(open ? 'chat.consult.hideAnswers' : 'chat.consult.showAnswers')}
-        </Button>
-        {active && !running && <Button size="small" color="inherit" disabled={busy} onClick={goOn}>{t('chat.consult.goOn')}</Button>}
-        {active && <Button size="small" color="inherit" startIcon={<ActionIcon.Stop fontSize="small" />} disabled={busy} onClick={stop}>{t('chat.consult.stop')}</Button>}
-        {!active && <Button size="small" color="inherit" disabled={busy} aria-expanded={asksAgain} onClick={() => setAsksAgain(!asksAgain)}>{t('chat.consult.askAgain')}</Button>}
-        <IconButton size="small" aria-label={t('chat.consult.more')} aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} disabled={busy} onClick={(event) => setMenuAnchor(event.currentTarget)}>
-          <MoreHorizRoundedIcon fontSize="small" />
-        </IconButton>
-        {!active && (
-          <Tooltip title={t('chat.consult.putAway')}>
-            <span><IconButton size="small" aria-label={t('chat.consult.putAway')} disabled={busy} onClick={putAway}><CloseRoundedIcon fontSize="small" /></IconButton></span>
-          </Tooltip>
-        )}
+        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0, ml: 'auto' }}>
+          <Button size="small" color="inherit" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={bodyId}>
+            {t(open ? 'chat.consult.hideAnswers' : 'chat.consult.showAnswers')}
+          </Button>
+          {active && !running && <Button size="small" color="inherit" disabled={busy} onClick={goOn}>{t('chat.consult.goOn')}</Button>}
+          {active && <Button size="small" color="inherit" startIcon={<ActionIcon.Stop fontSize="small" />} disabled={busy} onClick={stop}>{t('chat.consult.stop')}</Button>}
+          {!active && <Button size="small" color="inherit" disabled={busy} aria-expanded={asksAgain} onClick={() => setAsksAgain(!asksAgain)}>{t('chat.consult.askAgain')}</Button>}
+          <IconButton size="small" aria-label={t('chat.consult.more')} aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} disabled={busy} onClick={(event) => setMenuAnchor(event.currentTarget)}>
+            <MoreHorizRoundedIcon fontSize="small" />
+          </IconButton>
+          {!active && (
+            <Tooltip title={t('chat.consult.putAway')}>
+              <span><IconButton size="small" aria-label={t('chat.consult.putAway')} disabled={busy} onClick={putAway}><CloseRoundedIcon fontSize="small" /></IconButton></span>
+            </Tooltip>
+          )}
+        </Stack>
       </Stack>
       <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
         {!active && (

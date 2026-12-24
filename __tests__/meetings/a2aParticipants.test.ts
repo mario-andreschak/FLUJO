@@ -75,7 +75,10 @@ const answersInTheChat = async () => (await loadConversationState(CHAT))!.messag
 async function afterPowerLoss(id: string): Promise<MeetingEngine> {
   const copy = `${dataDir}-later-${copies.length}`;
   copies.push(copy);
-  await fs.cp(dataDir, copy, { recursive: true });
+  await waitUntil(() => fs.cp(dataDir, copy, { recursive: true }).then(() => true, (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return false;
+  }));
   const conversationIds = [CHAT, ...(await getMeeting(id))!.participants.map(({ conversationId }) => conversationId)];
   auditor.forgetsTasks = true;
   second.forgetsTasks = true;

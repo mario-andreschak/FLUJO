@@ -159,8 +159,8 @@ export async function withLivenessChecks<T>(
 const MACHINE_CHECK_MS = 30_000;
 
 /**
- * Whether a linked machine is away for now; any answer counts as there. A machine that is no longer linked is not
- * away: waiting does not bring it back. `wake` wakes a machine that sleeps when it has nothing to do.
+ * Whether a linked machine is away and may come back; any answer counts as there. A machine that is no longer linked
+ * is not away: waiting does not bring it back. `wake` wakes a machine that sleeps when it has nothing to do.
  */
 async function machineIsAway(machineId: string, wake = false): Promise<boolean> {
   try {
