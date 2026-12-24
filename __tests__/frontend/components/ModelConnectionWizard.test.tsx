@@ -18,6 +18,7 @@ jest.mock('@/frontend/components/BugReport/BugReportButton', () => ({
 import ModelConnectionWizard from '@/frontend/components/models/ModelConnectionWizard';
 import { Model } from '@/shared/types';
 
+const setupAnswer = { platform: 'win32', installMode: 'git', oneClickInstall: true, active: {}, configured: {} };
 const originalFetch = global.fetch;
 const originalTextDecoder = global.TextDecoder;
 
@@ -81,7 +82,7 @@ describe('ModelConnectionWizard', () => {
       ? installerResponse('fixture-model', true)
       : { ok: true, json: async () => url === '/api/local-models/capability'
         ? { enabled: true, ollamaReachable: true, ollamaUrl: 'http://localhost:11434', platform: 'win32', suggestedModel: 'fixture-model', installedModels: [] }
-        : { platform: 'win32', installMode: 'git', oneClickInstall: true } }));
+        : setupAnswer }));
     let attempts = 0;
     const onCreateModels = jest.fn(async (models: Model[]) => ++attempts === 1
       ? { success: false, created: [], existing: [], error: 'Connection save interrupted' }
@@ -119,7 +120,7 @@ describe('ModelConnectionWizard', () => {
           } }) }
       : { ok: true, json: async () => url === '/api/local-models/capability'
         ? { enabled: true, ollamaReachable: true, ollamaUrl: 'http://localhost:11434', platform: 'win32', suggestedModel: 'fixture-model', installedModels: [] }
-        : { platform: 'win32', installMode: 'git', oneClickInstall: true } }));
+        : setupAnswer }));
     const props = renderWizard();
     fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
     fireEvent.click(screen.getByRole('button', { name: /let’s start free/i }));
@@ -142,7 +143,7 @@ describe('ModelConnectionWizard', () => {
       ? new Promise<Response>(resolve => { complete = resolve; })
       : Promise.resolve({ ok: true, json: async () => url === '/api/local-models/capability'
         ? { enabled: true, ollamaReachable: true, ollamaUrl: 'http://localhost:11434', platform: 'win32', suggestedModel: 'fixture-model', installedModels: [] }
-        : { platform: 'win32', installMode: 'git', oneClickInstall: true } }));
+        : setupAnswer }));
     const props = renderWizard();
     const chooseLocal = () => {
       fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
@@ -229,7 +230,7 @@ describe('ModelConnectionWizard', () => {
       ? new Promise<Response>(resolve => { complete = resolve; })
       : Promise.resolve({ ok: true, json: async () => url === '/api/local-models/capability'
         ? { enabled: true, ollamaReachable: true, ollamaUrl: 'http://localhost:11434', platform: 'win32', suggestedModel: 'fixture-model', installedModels: [] }
-        : { platform: 'win32', installMode: 'git', oneClickInstall: true } }));
+        : setupAnswer }));
     const props = renderWizard();
     fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
     fireEvent.click(screen.getByRole('button', { name: /let’s start free/i }));
@@ -269,7 +270,7 @@ describe('ModelConnectionWizard', () => {
     (global.fetch as jest.Mock).mockImplementation((url: string) => url === '/api/local-models/capability'
       ? ++capabilityCalls === 1 ? new Promise<Response>(resolve => { complete = resolve; })
         : Promise.resolve({ ok: true, json: async () => ({ enabled: true, ollamaReachable: true, ollamaUrl: 'http://localhost:11434', platform: 'win32', suggestedModel: 'current-model', installedModels: ['current-model'] }) })
-      : Promise.resolve({ ok: true, json: async () => ({ platform: 'win32', installMode: 'git', oneClickInstall: true }) }));
+      : Promise.resolve({ ok: true, json: async () => (setupAnswer) }));
     const props = renderWizard();
     const chooseLocal = () => {
       fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
@@ -310,7 +311,7 @@ describe('ModelConnectionWizard', () => {
     const fetchMock = global.fetch as jest.Mock;
     fetchMock.mockImplementation((url: string, options?: RequestInit) => options?.method === 'POST'
       ? new Promise<Response>(resolve => { complete = resolve; })
-      : Promise.resolve({ ok: true, json: async () => ({ platform: 'win32', installMode: 'git', oneClickInstall: true }) }));
+      : Promise.resolve({ ok: true, json: async () => (setupAnswer) }));
     renderWizard();
     fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
     fireEvent.click(screen.getByRole('button', { name: /I already subscribe/i }));
@@ -330,7 +331,7 @@ describe('ModelConnectionWizard', () => {
     const fetchMock = global.fetch as jest.Mock;
     fetchMock.mockImplementation((_url: string, options?: RequestInit) => Promise.resolve(options?.method === 'POST'
       ? installerResponse(tool, success)
-      : { ok: true, json: async () => ({ platform: 'win32', installMode: 'git', oneClickInstall: true }) }));
+      : { ok: true, json: async () => (setupAnswer) }));
     const props = renderWizard();
     fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
     fireEvent.click(screen.getByRole('button', { name: /I already subscribe/i }));
@@ -360,7 +361,7 @@ describe('ModelConnectionWizard', () => {
     const fetchMock = global.fetch as jest.Mock;
     fetchMock.mockImplementation((_url: string, options?: RequestInit) => Promise.resolve(options?.method === 'POST'
       ? installerResponse(tool, true)
-      : { ok: true, json: async () => ({ platform: 'win32', installMode: 'git', oneClickInstall: true }) }));
+      : { ok: true, json: async () => (setupAnswer) }));
     renderWizard();
     fireEvent.click(screen.getByRole('button', { name: /no idea/i }));
     fireEvent.click(screen.getByRole('button', { name: /I already subscribe/i }));
@@ -394,7 +395,7 @@ describe('ModelConnectionWizard', () => {
 
   beforeEach(() => {
     global.TextDecoder = TextDecoder as typeof global.TextDecoder;
-    global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ platform: 'win32', installMode: 'git', oneClickInstall: true }) } as Response));
+    global.fetch = jest.fn(async () => ({ ok: true, json: async () => (setupAnswer) } as Response));
   });
   afterEach(() => { global.fetch = originalFetch; global.TextDecoder = originalTextDecoder; });
 
@@ -535,7 +536,7 @@ describe('ModelConnectionWizard', () => {
         state.signedIn = true;
         return json({ state: 'signed_in' });
       }
-      return json({ platform: 'win32', installMode: 'git', oneClickInstall: true });
+      return json(setupAnswer);
     });
     return () => (global.fetch as jest.Mock).mock.calls.filter(([url]) => url === '/api/model/provider').length;
   }
@@ -617,7 +618,7 @@ describe('ModelConnectionWizard', () => {
   ])('says why it cannot finish without a key when %s', async (_case, answer, text) => {
     const json = (body: unknown, status: number) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body });
     (global.fetch as jest.Mock).mockImplementation((url: string) => {
-      if (url !== '/api/model/provider') return Promise.resolve(json({ platform: 'win32', installMode: 'git', oneClickInstall: true }, 200));
+      if (url !== '/api/model/provider') return Promise.resolve(json(setupAnswer, 200));
       return answer ? Promise.resolve(json(answer.body, answer.status)) : new Promise(() => undefined);
     });
     const props = renderWizard();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkConditionalSteps, checkFeatureMap, checkStepFiles, pageRoutes, parseEntry, SECTIONS } from './check-feature-map.mjs';
+import { checkConditionalSteps, checkFeatureMap, checkStepFiles, findPages, pageRoutes, parseEntry, SECTIONS } from './check-feature-map.mjs';
 
 const entry = (title, routes, sections = SECTIONS) => [
   `# ${title}`,
@@ -15,6 +15,10 @@ test('page files become routes, without route groups', () => {
   assert.deepEqual(pageRoutes(['page.tsx', 'flows/page.tsx', 'roles/[roleId]/edit/page.tsx', '(marketing)/about/page.tsx']), [
     '/', '/about', '/flows', '/roles/[roleId]/edit',
   ]);
+});
+
+test('a page below another page may be called api', () => {
+  assert.ok(pageRoutes(findPages('src/app')).includes('/docs/api'));
 });
 
 test('an entry is parsed into its title, routes and sections', () => {
