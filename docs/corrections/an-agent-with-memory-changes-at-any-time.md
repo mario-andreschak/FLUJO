@@ -19,8 +19,6 @@ or `finishPersonaProvisioning` while `withPersonaRuntimeLock` is held for the
 same Persona. That waits for itself.
 
 Enforced by:
-- `__tests__/enduringAgents/personaChangesAnytime.test.ts`
-- `__tests__/enduringAgents/personaRecoveryRestore.test.ts`
 - `__tests__/shared/mergeChanges.test.ts`
 - `__tests__/meetings/personaReservations.test.ts`
 - `__tests__/meetings/MeetingPersonaIntegration.test.ts`
@@ -28,4 +26,6 @@ Enforced by:
 - `__tests__/chat/conversationPatchStatus.test.ts`
 
 Verified by:
+- `__tests__/enduringAgents/personaChangesAnytime.test.ts`
+- `__tests__/enduringAgents/personaRecoveryRestore.test.ts`
 - `docs/feature-map/steps/personas-version-bring-back.json`
