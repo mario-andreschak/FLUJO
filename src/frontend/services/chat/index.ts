@@ -123,6 +123,8 @@ export interface ConversationPage {
   total: number;
   hasMore: boolean;
   nextCursor?: string;
+  /** Below 1 while the server still reads older chats: there may be more. */
+  indexed?: number;
 }
 
 export interface ConversationPageQuery {
@@ -130,7 +132,8 @@ export interface ConversationPageQuery {
   limit?: number;
   cursor?: string;
   search?: string;
-  dimension?: 'title' | 'content';
+  /** `title`: what the list shows of a chat. `content`: everything that was said. `all`: both, with the sentence. */
+  dimension?: 'title' | 'content' | 'all';
   origin?: 'chat' | 'schedule' | 'subflow' | 'meeting';
   /** Exact resolved session-key match. Session keys must not contain secrets. */
   sessionKey?: string;

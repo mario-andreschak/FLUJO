@@ -324,6 +324,8 @@ export interface ConversationListItem {
    *  redacted provider details/stack) so the sidebar's bulk listing stays
    *  small. Present when status === 'error'. */
   lastError?: { message: string; code?: string; errorClass?: NormalizedChatError['errorClass'] };
+  /** The sentence with the words that were searched for. */
+  foundText?: string;
 }
 
 /**

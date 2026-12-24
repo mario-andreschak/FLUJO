@@ -139,7 +139,6 @@ const RECENT_WEEKDAY_MS = 6 * 24 * 60 * 60 * 1000;
 
 type StatusFilter = 'all' | DisplayConversationStatus;
 type DateFilter = 'all' | 'today' | '7d' | '30d';
-type SearchDimension = 'title' | 'content';
 type OriginFilter = 'all' | 'chat' | 'schedule' | 'subflow' | 'meeting';
 
 interface ConversationSearchPage {
@@ -148,6 +147,7 @@ interface ConversationSearchPage {
   total: number;
   hasMore: boolean;
   nextCursor?: string;
+  indexed?: number;
 }
 
 // Persisted per-browser UI preferences (issue #147). Namespaced with the app's
@@ -161,7 +161,6 @@ const PREF = {
   origin: 'flujo-ui:chat-sidebar:origin',
   filtersOpen: 'flujo-ui:chat-sidebar:filters-open',
   collapsed: 'flujo-ui:chat-sidebar:collapsed',
-  searchDim: 'flujo-ui:chat-sidebar:search-dim',
 } as const;
 
 // Bounded retry budget for a URL reveal (issue #397). A row can be one frame
@@ -169,6 +168,7 @@ const PREF = {
 // filter or a closed mobile drawer keeps it unmounted.
 const MAX_REVEAL_ATTEMPTS = 10;
 const SEARCH_PAGE_SIZE = 50;
+const SEARCH_AGAIN_MS = 3000;
 
 const STATUS_OPTIONS: StatusFilter[] = ['all', 'running', 'awaiting_tool_approval', 'paused_debug', 'completed', 'stopped', 'error'];
 const DATE_OPTIONS: DateFilter[] = ['all', 'today', '7d', '30d'];
@@ -249,12 +249,8 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     descendantIds: string[];
     lookupFailed: boolean;
   }>({ open: false, parent: null, descendantIds: [], lookupFailed: false });
-  // Search dimension (issue #182). Matching and pagination live on the server;
-  // the browser only holds the result pages the user has asked to see.
-  const [searchDimension, setSearchDimension] = useWorkspaceUiPreference<SearchDimension>(
-    PREF.searchDim,
-    'title',
-  );
+  // Matching and pagination live on the server; the browser only holds the result
+  // pages the user has asked to see.
   const searchAbortRef = React.useRef<AbortController | null>(null);
   const [groupMode, setGroupMode] = useWorkspaceUiPreference<GroupMode>(PREF.group, 'none');
   const [pinnedConversationIds, setPinnedConversationIds] = useWorkspaceUiPreference<string[]>(
@@ -277,7 +273,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     {},
   );
   const trimmedSearch = search.trim();
-  const searchKey = `${searchDimension}\u0000${originFilter}\u0000${trimmedSearch}`;
+  const searchKey = `${originFilter}\u0000${trimmedSearch}`;
   // A new query starts over: no page, no error, searching until the first page lands.
   const [searchPage, setSearchPage] = useKeyedState<ConversationSearchPage | null>(searchKey, null);
   const [isSearching, setIsSearching] = useKeyedState(searchKey, trimmedSearch.length > 0);
@@ -286,6 +282,9 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
   const currentSearchPage = trimmedSearch.length > 0 && searchPage?.key === searchKey
     ? searchPage
     : null;
+  // While the server still reads older chats, what is shown is asked for again.
+  const isIncomplete = currentSearchPage?.indexed !== undefined;
+  const searchDelay = !currentSearchPage ? 300 : isIncomplete ? SEARCH_AGAIN_MS : null;
   const sourceConversations = trimmedSearch.length > 0
     ? (currentSearchPage?.items ?? [])
     : conversations;
@@ -332,24 +331,40 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
       if (searchAbortRef.current === controller) searchAbortRef.current = null;
     };
   }, [searchKey]);
+  const askForSearchPage = React.useCallback((signal: AbortSignal, cursor?: string) => (
+    chatService.listConversationPage({
+      limit: SEARCH_PAGE_SIZE,
+      cursor,
+      search: trimmedSearch,
+      dimension: 'all',
+      ...(originFilter !== 'all' ? { origin: originFilter } : {}),
+      signal,
+    })
+  ), [originFilter, trimmedSearch]);
+  const askForSearchPages = async (signal: AbortSignal, atLeast: number) => {
+    let page = await askForSearchPage(signal);
+    while (page.nextCursor && page.items.length < atLeast) {
+      const next = await askForSearchPage(signal, page.nextCursor);
+      page = { ...next, items: [...page.items, ...next.items] };
+    }
+    return page;
+  };
   useTimeout(() => {
     const controller = searchAbortRef.current;
     if (!controller || controller.signal.aborted) return;
     const key = searchKey;
-    chatService.listConversationPage({
-      limit: SEARCH_PAGE_SIZE,
-      search: trimmedSearch,
-      dimension: searchDimension,
-      ...(originFilter !== 'all' ? { origin: originFilter } : {}),
-      signal: controller.signal,
-    })
+    const shown = searchPage;
+    askForSearchPages(controller.signal, currentSearchPage?.items.length ?? 0)
       .then((page) => {
         if (controller.signal.aborted) return;
-        setSearchPage({ key, ...page });
+        setSearchPage((previous) => previous === shown ? { key, ...page } : previous);
+        setSearchErrorKey(null);
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || (error as { name?: string })?.name === 'AbortError') return;
-        setSearchPage({ key, items: [], total: 0, hasMore: false });
+        setSearchPage((previous) => previous?.key === key
+          ? { ...previous }
+          : { key, items: [], total: 0, hasMore: false });
         setSearchErrorKey(key);
       })
       .finally(() => {
@@ -357,7 +372,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           setIsSearching(false);
         }
       });
-  }, trimmedSearch.length > 0 ? 300 : null, searchKey);
+  }, trimmedSearch.length > 0 ? searchDelay : null, currentSearchPage ?? searchKey);
 
   const loadMoreSearchResults = React.useCallback(async () => {
     const page = currentSearchPage;
@@ -368,14 +383,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     setIsLoadingMoreSearch(true);
     setSearchErrorKey(null);
     try {
-      const next = await chatService.listConversationPage({
-        limit: SEARCH_PAGE_SIZE,
-        cursor: page.nextCursor,
-        search: trimmedSearch,
-        dimension: searchDimension,
-        ...(originFilter !== 'all' ? { origin: originFilter } : {}),
-        signal: controller.signal,
-      });
+      const next = await askForSearchPage(controller.signal, page.nextCursor);
       if (controller.signal.aborted) return;
       setSearchPage((previous) => {
         if (!previous || previous.key !== searchKey) return previous;
@@ -391,7 +399,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
         setIsLoadingMoreSearch(false);
       }
     }
-  }, [currentSearchPage, isLoadingMoreSearch, originFilter, searchDimension, searchKey, trimmedSearch]);
+  }, [askForSearchPage, currentSearchPage, isLoadingMoreSearch, searchKey]);
 
   // Format date for display
   const [now, setNow] = React.useState<number>(() => Date.now());
@@ -917,6 +925,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
             origin: localizedOriginLabel,
             status: getStatusDescription(displayStatus) || t('chat.history.unknown'),
           })}
+          aria-describedby={conversation.foundText ? `found-in-${conversation.id}` : undefined}
           sx={{
             position: 'relative',
             zIndex: 1,
@@ -971,7 +980,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                 </Typography>
               </Box>
             }
-            secondary={
+            secondary={<>
               <Box
                 component="span"
                 sx={{
@@ -1029,7 +1038,26 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                   </Tooltip>
                 )}
               </Box>
-            }
+              {conversation.foundText && (
+                <Box
+                  id={`found-in-${conversation.id}`}
+                  sx={{
+                    display: '-webkit-box',
+                    WebkitBoxOrient: 'vertical',
+                    WebkitLineClamp: 2,
+                    overflow: 'hidden',
+                    overflowWrap: 'anywhere',
+                    pl: '13px',
+                    mt: 0.25,
+                    fontSize: '0.74rem',
+                    lineHeight: 1.35,
+                    color: 'text.primary',
+                  }}
+                >
+                  {conversation.foundText}
+                </Box>
+              )}
+            </>}
             slotProps={{ secondary: { component: 'div' } }}
           />
         </ListItemButton>
@@ -1101,7 +1129,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
       const completeSource = searchActive
         ? await chatService.listAllConversationPages({
           search: trimmedSearch,
-          dimension: searchDimension,
+          dimension: 'all',
           ...(originFilter !== 'all' ? { origin: originFilter } : {}),
         })
         : (onLoadAll ? await onLoadAll() : conversations);
@@ -1234,7 +1262,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
               size="small"
               sx={{ flex: 1 }}
               inputRef={searchInputRef}
-              placeholder={searchDimension === 'content' ? t('chat.history.searchContent') : t('chat.history.searchTitle')}
+              placeholder={t('chat.history.search')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               slotProps={{ input: {
@@ -1255,16 +1283,6 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                 ) : undefined,
               } }}
             />
-            <FormControl size="small" sx={{ minWidth: 100 }}>
-              <Select
-                value={searchDimension}
-                onChange={(e) => setSearchDimension(e.target.value as SearchDimension)}
-                inputProps={{ 'aria-label': t('chat.history.searchDimension') }}
-              >
-                <MenuItem value="title">{t('chat.history.searchTitleOption')}</MenuItem>
-                <MenuItem value="content">{t('chat.history.searchContentOption')}</MenuItem>
-              </Select>
-            </FormControl>
           </Box>
         </StickySearchBar>
         <Button
@@ -1355,6 +1373,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                 : searchFailed
                   ? t('chat.history.searchFailed')
                   : t('chat.history.matchCount', { shown: matchCount, total: totalCount })}
+              {isIncomplete && ` · ${t('chat.history.readingOlder')}`}
             </Typography>
             <Button
               size="small"

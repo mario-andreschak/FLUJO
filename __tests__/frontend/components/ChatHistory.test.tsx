@@ -180,7 +180,7 @@ describe('ChatHistory', () => {
       </ThemeProvider>,
     );
 
-    expect(screen.getByPlaceholderText('Search title, origin, or agent…')).toBeVisible();
+    expect(screen.getByPlaceholderText('Search all chats…')).toBeVisible();
     const filterToggle = screen.getByRole('button', { name: /Filters and grouping/i });
     expect(filterToggle).toHaveAttribute('aria-expanded', 'false');
 
@@ -190,7 +190,7 @@ describe('ChatHistory', () => {
 
     fireEvent.click(filterToggle);
     expect(filterToggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByPlaceholderText('Search title, origin, or agent…')).toBeVisible();
+    expect(screen.getByPlaceholderText('Search all chats…')).toBeVisible();
   });
 
   it('offers another page when unloaded conversations remain', () => {
@@ -392,7 +392,7 @@ describe('ChatHistory', () => {
         </ThemeProvider>,
       );
 
-      fireEvent.change(screen.getByPlaceholderText('Search title, origin, or agent…'), {
+      fireEvent.change(screen.getByPlaceholderText('Search all chats…'), {
         target: { value: 'alpha' },
       });
       await act(async () => {
@@ -404,7 +404,7 @@ describe('ChatHistory', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenNthCalledWith(
         1,
-        '/v1/chat/conversations?paged=1&limit=50&search=alpha&dimension=title',
+        '/v1/chat/conversations?paged=1&limit=50&search=alpha&dimension=all',
         { signal: expect.any(AbortSignal) },
       );
       expect(screen.getByText('Alpha result')).toBeInTheDocument();
@@ -418,11 +418,58 @@ describe('ChatHistory', () => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(fetchMock).toHaveBeenNthCalledWith(
         2,
-        '/v1/chat/conversations?paged=1&limit=50&cursor=next+page&search=alpha&dimension=title',
+        '/v1/chat/conversations?paged=1&limit=50&cursor=next+page&search=alpha&dimension=all',
         { signal: expect.any(AbortSignal) },
       );
       expect(screen.getByText('Alpha follow-up')).toBeInTheDocument();
     } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('shows the sentence that was found, and asks again while older chats are still being read', async () => {
+    jest.useFakeTimers();
+    const originalFetch = global.fetch;
+    const page = (items: Array<[id: string, foundText: string]>, more = {}) => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        items: items.map(([id, foundText]) => ({ id, title: `Chat ${id}`, flowId: null, createdAt: 1, updatedAt: 1, status: 'completed', foundText })),
+        total: items.length, hasMore: false, ...more,
+      }),
+    } as Response);
+    const fetchMock = jest.fn()
+      .mockResolvedValueOnce(page([['new', 'The walrus sleeps.']], { indexed: 0.4 }))
+      .mockRejectedValueOnce(new Error('away for a moment'))
+      .mockResolvedValueOnce(page([['new', 'The walrus sleeps.'], ['old', 'An old walrus.']]));
+    global.fetch = fetchMock;
+    const pass = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    try {
+      render(
+        <ThemeProvider theme={createTheme()}>
+          <ChatHistory
+            conversations={[]}
+            currentConversationId={null}
+            onSelectConversation={jest.fn()}
+            onDeleteConversation={jest.fn()}
+            onBulkDelete={jest.fn(async () => undefined)}
+            onNewConversation={jest.fn()}
+          />
+        </ThemeProvider>,
+      );
+      fireEvent.change(screen.getByPlaceholderText('Search all chats…'), { target: { value: 'walrus' } });
+      await pass(300);
+      expect(screen.getByRole('button', { name: /Chat new/ })).toHaveAccessibleDescription('The walrus sleeps.');
+      expect(screen.getByText(/still reading older chats/)).toBeInTheDocument();
+      await pass(3000);
+      expect(screen.getByText('The walrus sleeps.')).toBeInTheDocument();
+      await pass(3000);
+      expect(screen.getByText('An old walrus.')).toBeInTheDocument();
+      expect(screen.queryByText(/still reading older chats/)).not.toBeInTheDocument();
+      await pass(60_000);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+    } finally {
+      global.fetch = originalFetch;
       jest.useRealTimers();
     }
   });

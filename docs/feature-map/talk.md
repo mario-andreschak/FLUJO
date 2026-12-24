@@ -6,7 +6,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 
 ## Sub-features
 
-- `talk-history`: the "Conversations" sidebar with search and filters, or "No conversations yet" / "Start a new conversation" when empty.
+- `talk-history`: the "Conversations" sidebar with search and filters. "Search all chats…" finds chats by their title, agent or origin and by everything that was said in them (one or two letters: not in what was said; Chinese, Japanese and Korean from one sign); under such a chat stands the sentence that was found. While FLUJO has not read all chats yet, for example after an update, the line under the filters also says "still reading older chats" and more chats appear by themselves. Without chats it says "No conversations yet" / "Start a new conversation".
 - `talk-new-conversation`: the "New" button on the page and the "New chat" button in the top bar (on every page, and first in the menu of narrow windows) start a chat with the last picked, favorite or first agent.
 - `talk-choose-agent`: the "Select an agent, Persona or model" button opens a picker with "Agents", "Personas" and "Models" tabs (see `talk-choose-model`). With no agents it says "No agents available. Create an agent first."
 - `talk-choose-model`: the "Models" tab of that picker lists the connected AIs that can use tools, or "Connect an AI to start" with a "Connect AI" link. Choosing one starts a Quick Chat with it; inside a Quick Chat it switches that chat's AI. The picker button of a Quick Chat shows its AI's name and opens on this tab.
