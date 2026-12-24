@@ -2,6 +2,7 @@ import { formatDate, formatNumber, translate, translatePlural } from '@/frontend
 import { catalogs } from '@/frontend/i18n/messages';
 import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
 import { askFlujoMessageRows } from '@/frontend/i18n/catalogs/askFlujo';
+import { chatMessageRows } from '@/frontend/i18n/catalogs/chat';
 import { fleetMessageRows } from '@/frontend/i18n/catalogs/fleet';
 import { fleetProblemMessageRows } from '@/frontend/i18n/catalogs/fleetProblems';
 import { fleetReachMessageRows } from '@/frontend/i18n/catalogs/fleetReach';
@@ -106,5 +107,23 @@ describe('screens that used to be English-only (#1563)', () => {
       .filter(([, [english, ...others]]) => /[a-z]{3}/i.test(withoutNames(english)) && others.every(text => text === english))
       .map(([key]) => key);
     expect(copied).toEqual([]);
+  });
+
+  const remoteRows = Object.entries(chatMessageRows).filter(([key]) => /^chat\.(remote|a2a|consult)\.|^chat\.target\.(remote|mode|second)/.test(key));
+
+  it('second opinions, remote machines and A2A agents copy no English text', () => {
+    expect(remoteRows.length).toBeGreaterThan(40);
+    const sameWord = new Set(['chat.consult.addTeam', 'chat.a2a.nameLabel']);
+    const copied = remoteRows
+      .filter(([key, [english, ...others]]) => !sameWord.has(key) && others.some((text) => text === english) && /[a-z]{3}/i.test(withoutNames(english)))
+      .map(([key]) => key);
+    expect(copied).toEqual([]);
+  });
+
+  it('second opinions and outside agents speak of machines and agents, and of A2A only to developers', () => {
+    const outside = Object.entries(fleetMessageRows).filter(([key]) => key.startsWith('fleet.outside.') && key !== 'fleet.outside.forDevelopers');
+    expect(outside.length).toBeGreaterThan(10);
+    const technical = [...remoteRows, ...outside].filter(([, texts]) => texts.some((text) => /A2A|fleet|flotte|flota|peer|endpoint|ultrateam/i.test(text)));
+    expect(technical).toEqual([]);
   });
 });

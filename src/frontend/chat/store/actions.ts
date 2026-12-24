@@ -84,7 +84,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.nameNotSaved',
       });
     },
-    /** Says whether the server took it. */
+    /** Whether the server took it. When it did not, the old setup is back. */
     async changeSetup(chatId: string, setup: ChatSetup, refused = 'chat.page.setupNotSaved'): Promise<boolean> {
       const answer = await changes.make({
         chats: new Set([chatId]),

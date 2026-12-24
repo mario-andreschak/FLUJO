@@ -177,7 +177,8 @@ test('a refused level names only the levels FLUJO offers, never agy\'s "none"', 
 
 test('agy\'s default agent instead of FLUJO\'s stops before anything is sent; no command list at all is not fatal', async () => {
   mockScenario = { defaultAgent: true };
-  await expect(lease()).rejects.toMatchObject({ code: 'agent_not_applied' });
+  await expect(lease()).rejects.toMatchObject({ code: 'agent_not_applied',
+    message: 'Antigravity 1.5.22 does not keep to the limits FLUJO sets for it, so FLUJO sent it nothing. Update FLUJO. Until then, choose another AI model.' });
   expect(await count('session/prompt')).toBe(0);
   await _resetAntigravityPoolForTests();
   mockScenario = { noCommands: true };

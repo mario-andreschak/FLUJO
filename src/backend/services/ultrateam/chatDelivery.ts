@@ -9,7 +9,9 @@ import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
-import { mutateUltrateam, type TeamChatMessage, type UltrateamRecord } from './teamStore';
+import { workspaceCacheKey } from '@/utils/workspace';
+import { deliverToMeeting } from './meetingSink';
+import { loadUltrateam, mutateUltrateam, type TeamChatMessage, type UltrateamRecord } from './teamStore';
 
 export type { TeamChatMessage } from './teamStore';
 
@@ -42,6 +44,9 @@ export function teamChatMessage(record: Pick<UltrateamRecord, 'conversationId'>,
 }
 
 async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Promise<'delivered' | 'later' | 'gone'> {
+  if (record.sink?.kind === 'meeting') {
+    return deliverToMeeting(record, record.sink, message);
+  }
   const chat = teamChatMessage(record, message);
   const live = FlowExecutor.conversationStates.get(record.conversationId);
   if (live && isLive(live) && !live.isCancelled) {
@@ -72,8 +77,7 @@ async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Pr
   return 'delivered';
 }
 
-/** Delivers now, or keeps the message in the team's outbox for the next sweep. */
-export async function deliverTeamMessageToChat(record: UltrateamRecord, message: TeamChatMessage): Promise<void> {
+async function deliverOrKeep(record: UltrateamRecord, message: TeamChatMessage): Promise<void> {
   let outcome: 'delivered' | 'later' | 'gone';
   try { outcome = await runForLinkedMachine(record.startedByMachine, () => deliverNow(record, message)); }
   catch (error) { log.warn('Could not deliver a team message to its chat yet', { teamId: record.teamId, error }); outcome = 'later'; }
@@ -84,7 +88,23 @@ export async function deliverTeamMessageToChat(record: UltrateamRecord, message:
   });
 }
 
+const host = globalThis as typeof globalThis & { __flujoTeamDeliveries?: Map<string, Promise<void>> };
+
+/** Delivers now, or keeps the message in the team's outbox for the next sweep. One message has one delivery at a time. */
+export function deliverTeamMessageToChat(record: UltrateamRecord, message: TeamChatMessage): Promise<void> {
+  const deliveries = (host.__flujoTeamDeliveries ??= new Map());
+  const key = workspaceCacheKey('ultrateam-delivery', `${record.teamId}:${message.id}`);
+  const running = deliveries.get(key);
+  if (running) return running;
+  const delivery = deliverOrKeep(record, message).finally(() => deliveries.delete(key));
+  deliveries.set(key, delivery);
+  return delivery;
+}
+
 /** Tries every message a team could not deliver before. */
 export async function flushTeamOutbox(record: UltrateamRecord): Promise<void> {
-  for (const message of record.outbox ?? []) await deliverTeamMessageToChat(record, message);
+  for (const { id } of record.outbox ?? []) {
+    const waiting = (await loadUltrateam(record.teamId))?.outbox?.find((message) => message.id === id);
+    if (waiting) await deliverTeamMessageToChat(record, waiting);
+  }
 }

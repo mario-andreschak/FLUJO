@@ -32,6 +32,7 @@ const GUARDED_PATHS = [
   '/api/local-models/pull', // #142 gap (arbitrary model download DoS)
   '/api/local-models/capability', // #142 gap (spawns hardware probes)
   '/api/local-models/suggest', // #142 gap
+  '/api/local-models/whole-context', // adds a model name on this computer
   '/api/update', // #139
   '/api/git', // #131
   '/api/env', // #141 (returns decrypted secrets)
