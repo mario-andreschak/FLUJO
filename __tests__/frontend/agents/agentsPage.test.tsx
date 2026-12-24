@@ -290,6 +290,21 @@ describe('a new agent', () => {
     await waitFor(() => expect(events).toEqual(['saving', 'saved', 'made Mina']));
   });
 
+  it('makes the first one without any template, and saves the template "Helper" only once', async () => {
+    renderAgents({ templates: [], address: '/flows?new=memory' });
+    type(await screen.findByRole('textbox', { name: 'Name' }), 'Mina');
+    expect(screen.getByRole('combobox', { name: 'Starts from' })).toHaveTextContent('Helper');
+    const saveTemplate = jest.spyOn(rolesService, 'create').mockResolvedValue(template('helper', 'Helper'));
+    const create = jest.spyOn(personasService, 'create').mockRejectedValueOnce(new Error('No answer.')).mockResolvedValueOnce({ persona: { id: 'mina' } } as Awaited<ReturnType<typeof personasService.create>>);
+    click(button('Create it'));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button('Create it')).toBeEnabled());
+    click(button('Create it'));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Mina', roleVersionId: 'helper-v1' }));
+    expect(saveTemplate).toHaveBeenCalledTimes(1);
+  });
+
   it('goes on with an unfinished one and keeps what another window changed', async () => {
     const payload = { step: 0, name: 'Mina', mission: '', avatarUrl: '', roleVersionId: 'helper-v1', coreFlowRef: '', behaviorFlowRefs: [], appRefs: [], appsEdited: false, memories: [], idempotencyKey: 'key' };
     const { saveUnfinished } = renderAgents({ unfinished: [{ id: 'draft_1', payload } as never], address: '/flows?new=memory&unfinished=draft_1' });

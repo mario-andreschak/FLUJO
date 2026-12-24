@@ -30,7 +30,7 @@ An agent with memory stays: it remembers what matters, keeps a list of tasks and
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill with a working AI under AI models. FLUJO brings templates to start from.
+Preconditions: a throwaway instance from the verify-flujo skill with a working AI under AI models. Without a template of your own, the first agent starts from "Helper", which is saved with it.
 
 - **Open the list**: `node scripts/flujo-drive.mjs open /personas` → "Agents" with "With memory" chosen; on a fresh instance "No agent with memory yet."
 - **Start one**: `node scripts/flujo-drive.mjs open "/flows?new=memory"` → "New agent" with "Name", "What is it there for?" and "Starts from".

@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
@@ -7,7 +8,11 @@ import { Loaded, type Loadable } from '@/frontend/chat/setup/useLoaded';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
+import { rolesService } from '@/frontend/services/roles';
 import type { PersonaCreationDraftPayload, PublicRole } from '@/shared/types/enduringAgent';
+
+/** Stands for the template "Helper", which is saved together with the first agent made from it. */
+const HELPER = 'helper';
 
 const suggestedApps = (template: PublicRole | undefined) => template?.suggestedApps.filter(({ status }) => status !== 'missing').map(({ mcpServerName }) => mcpServerName) ?? [];
 
@@ -31,9 +36,11 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, ap
   const { t, formatList } = useI18n();
   const doing = useDoing();
   const { name, mission } = payload;
+  const helper = useRef<PublicRole>(undefined);
 
+  const savedHelper = async () => helper.current ??= await rolesService.create({ name: t('agents.memory.helper'), prompt: t('agents.memory.helper.prompt') });
   const make = (choices: readonly PublicRole[]) => doing.run(async () => {
-    const roleVersionId = payload.roleVersionId || choices[0]?.currentVersionId;
+    const roleVersionId = payload.roleVersionId || (choices[0] ?? await savedHelper()).currentVersionId;
     const template = choices.find(({ currentVersionId }) => currentVersionId === roleVersionId);
     const memories = payload.memories.map(content => content.trim()).filter(Boolean);
     await settle();
@@ -54,7 +61,7 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, ap
   return (
     <Loaded from={templates} failed={t('agents.templates.notRead')}>
       {choices => {
-        const chosen = payload.roleVersionId || choices[0]?.currentVersionId || '';
+        const chosen = payload.roleVersionId || choices[0]?.currentVersionId || HELPER;
         const template = choices.find(({ currentVersionId }) => currentVersionId === chosen);
         const apps = payload.appsEdited ? payload.appRefs : suggestedApps(template);
         return (
@@ -65,7 +72,8 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, ap
               <div style={{ width: '100%' }}>
                 <Field select label={t('agents.memory.template')} help={t('agents.memory.template.help')} value={chosen} onChange={event => onChange({ roleVersionId: event.target.value })}>
                   {choices.map(({ id, name: label, currentVersionId }) => <MenuItem key={id} value={currentVersionId}>{label}</MenuItem>)}
-                  {chosen && !template && <MenuItem value={chosen}>{t('agents.memory.template.before')}</MenuItem>}
+                  {choices.length === 0 && <MenuItem value={HELPER}>{t('agents.memory.helper')}</MenuItem>}
+                  {payload.roleVersionId && !template && <MenuItem value={chosen}>{t('agents.memory.template.before')}</MenuItem>}
                 </Field>
               </div>
               <QuietButton size="small" onClick={onTemplates}>{t('agents.templates')}</QuietButton>
@@ -80,7 +88,7 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, ap
             <Failed reason={doing.failed}>{t('agents.new.notMade')}</Failed>
             {hasAi !== false && (
               <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-                <MainButton type="submit" loading={doing.isBusy} disabled={!name.trim() || !chosen}>{t('agents.memory.make')}</MainButton>
+                <MainButton type="submit" loading={doing.isBusy} disabled={!name.trim()}>{t('agents.memory.make')}</MainButton>
                 <Typography variant="body2" color="textSecondary">{t('agents.memory.later')}</Typography>
               </Stack>
             )}
