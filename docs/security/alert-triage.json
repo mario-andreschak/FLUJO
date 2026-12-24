@@ -463,6 +463,39 @@
       "reason": "The flagged executionExtensionContext is read after a tool call has already failed and, together with the server name, only picks which error is returned: a protected server gets a fixed one, so details of the request stay out of logs and answers. Both branches return a failure. The action named as sensitive forgets a remembered sign-in state, which makes FLUJO check it again and never grants access.",
       "reviewed": "2026-12-24",
       "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 553,
+      "rule": "js/user-controlled-bypass",
+      "location": "src/backend/services/mcp/index.ts",
+      "flagged": "config.transport === \"stdio\"",
+      "decision": "false-positive",
+      "reason": "The flagged config.transport === \"stdio\" asks how the app is connected, not who asks. For an app that runs as a program on this computer it only notes the helper that shows the app's own sign-in page; an app reached over the network has no such helper. Another transport value skips that note and opens nothing. Who may add an app or start a program is checked elsewhere, before this code runs.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 554,
+      "rule": "js/user-controlled-bypass",
+      "location": "src/backend/services/mcp/negotiatingClient.ts",
+      "flagged": "config.transport === \"streamable\"",
+      "decision": "false-positive",
+      "reason": "The flagged config.transport === \"streamable\" picks which connection is built for the kind of address the person saved with the app. assertMcpTransport refuses unknown kinds before it, and each branch builds only its own kind of connection with the sign-in data of that same app. Choosing another kind gives nobody a right they did not have.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 555,
+      "rule": "js/file-system-race",
+      "location": "__tests__/flow/conversationLog.test.ts",
+      "flagged": "fs.open(filename, 'r+')",
+      "decision": "false-positive",
+      "reason": "The flagged fs.open(filename, 'r+') is in a test. It changes a log file that the same test wrote into its own new temporary folder a moment before, and the size read earlier is only the place up to which the test overwrites. Tests are not part of the npm package.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
     }
   ]
 }
