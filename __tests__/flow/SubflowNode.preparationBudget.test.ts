@@ -61,7 +61,7 @@ it.each(['lines', 'json-array'] as const)('refuses excessive %s items before par
 
 it('refuses durable history multiplication before cloning or clearing pending tasks', async () => {
   const shared = state();
-  shared.messages[0].content = 'H'.repeat(MiB);
+  shared.messages[0] = { ...shared.messages[0], content: 'H'.repeat(MiB) };
   const handoff = { targetNodeId: 'sub-node', prompt: '', tasks: Array.from({ length: 1000 }, () => 'small task') };
   shared.handoffInput = handoff;
   const clone = jest.spyOn(global, 'structuredClone');
@@ -86,7 +86,7 @@ it('accepts and durably publishes all forty tasks without the legacy selector ca
 
 it('admits the original520 two-million-character parent with eight full-history tasks', async () => {
   const shared = state();
-  shared.messages[0].content = 'H'.repeat(2_000_000);
+  shared.messages[0] = { ...shared.messages[0], content: 'H'.repeat(2_000_000) };
   const tasks = Array.from({ length: 8 }, (_, index) => `task-${index}`);
   shared.handoffInput = { targetNodeId: 'sub-node', prompt: '', tasks };
   const plan = await new SubflowNode().prep(shared, params({ inputMode: 'full-history' }));
@@ -153,7 +153,7 @@ it('refuses an oversized restored invocation without replacing any durable ident
 it('restores and schedules the exact original520 retained-history envelope without cloning lane inputs', async () => {
   const sizes = [3_600_000, 4_000_000, 4_400_000, 4_800_000, 5_200_000, 5_600_000, 3_800_000, 4_200_000];
   const shared = state();
-  shared.messages[0].content = 'P'.repeat(2_000_000);
+  shared.messages[0] = { ...shared.messages[0], content: 'P'.repeat(2_000_000) };
   const invocation = { version: 1, id: 'original520', status: 'running', parentConversationId: shared.conversationId,
     parentRunId: shared.conversationId, parentNodeId: 'sub-node', concurrencyLimit: 4, depth: 1,
     sharedInput: { messages: shared.messages },

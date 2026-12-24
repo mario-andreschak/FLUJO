@@ -146,10 +146,16 @@ describe('Chat MCP App grouping', () => {
   });
 
   it('assigns one conversation-wide View owner to the latest result for a resource', () => {
-    const first = appPair('navigate', 'result-1');
-    const second = appPair('click', 'result-2');
-    first.result!.ui!.toolOwnerScope = 'run:first';
-    second.result!.ui!.toolOwnerScope = 'run:second';
+    const firstPair = appPair('navigate', 'result-1');
+    const secondPair = appPair('click', 'result-2');
+    const first = {
+      ...firstPair,
+      result: { ...firstPair.result!, ui: { ...firstPair.result!.ui!, toolOwnerScope: 'run:first' } },
+    };
+    const second = {
+      ...secondPair,
+      result: { ...secondPair.result!, ui: { ...secondPair.result!.ui!, toolOwnerScope: 'run:second' } },
+    };
     const messages: FlujoChatMessage[] = [
       {
         id: 'assistant-1',

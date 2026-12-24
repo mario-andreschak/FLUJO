@@ -7,6 +7,7 @@ import Module, { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { provisionOwnerBootstrap } from './owner-bootstrap.mjs';
+import { readSavedChat } from './saved-chat.mjs';
 import { fixtureRuntimeEnvironment, observeOwnedCandidate, stopOwnedCandidate } from './feature-surface-acceptance/browser-environment.mjs';
 import { parseProviderResponse } from './compaction-source-task-check.mjs';
 
@@ -187,7 +188,7 @@ try {
       const call = calls.at(-1); assert.equal(call.httpStatus, 200); assert.equal(call.response.status, 'completed');
       if (requestedModel !== 'openrouter/free') assert.equal(call.response.model, requestedModel, 'Provider must report the exact selected model');
       assert.equal(result.conversation_id, conversationId); assert.equal(result.choices[0].message.content.trim(), receipt);
-      const state = JSON.parse(await fs.readFile(stateFile, 'utf8'));
+      const state = await readSavedChat(path.join(profile, 'workspaces/default-workspace/db'), conversationId);
       canonicalSnapshots.push({ adapter, scenario, conversationId, messages: state.messages });
       check(true, activeScenario + ': actual provider accepts input and returns exact Unicode receipt');
       return state;
@@ -210,7 +211,7 @@ try {
       adapter + ': restart preserves canonical source messages');
     await stopOwnedCandidate(observed);
     const persisted = JSON.parse(await fs.readFile(stateFile, 'utf8'));
-    const originalMessages = structuredClone(persisted.messages);
+    const { messages: originalMessages } = await readSavedChat(path.join(profile, 'workspaces/default-workspace/db'), conversationId);
     const item = persisted.responsesSessions.process.records[0][1].nativeOutput.find(value => value.encrypted_content);
     item.encrypted_content = (item.encrypted_content[0] === 'A' ? 'B' : 'A') + item.encrypted_content.slice(1);
     await fs.writeFile(stateFile, JSON.stringify(persisted));

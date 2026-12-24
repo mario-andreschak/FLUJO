@@ -14,7 +14,7 @@ import type {
 } from '@/shared/types/execution/events';
 import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
 import type { SharedState } from './types';
-import { appendRawForState, flushConversationLog } from './conversationLog';
+import { appendRawForState, flushConversationLog, recoverMessagesFromLog } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { mayDeferConversationSave } from './lowLatencySaves';
 import { parseRetryAfterMs } from './retryAfter';
@@ -351,18 +351,16 @@ export async function commitRecoveryTransition(
 
 /** A storage-loaded running record owned by another process is a durable crash
  * signal. Legacy records without owner metadata are left untouched. */
+export function isInterruptedRun(state: Pick<SharedState, 'status' | 'recovery'>): boolean {
+  return state.status === 'running' && !!state.recovery?.ownerId && state.recovery.ownerId !== RECOVERY_OWNER_ID;
+}
+
 export async function reconcileInterruptedRecovery(
   storageKey: StorageKey,
   state: SharedState,
 ): Promise<boolean> {
-  const recovery = state.recovery;
-  if (
-    state.status !== 'running' ||
-    !recovery?.ownerId ||
-    recovery.ownerId === RECOVERY_OWNER_ID
-  ) {
-    return false;
-  }
+  if (!isInterruptedRun(state)) return false;
+  await recoverMessagesFromLog(state);
   state.status = 'error';
   state.isCancelled = false;
   state.lastResponse = {
