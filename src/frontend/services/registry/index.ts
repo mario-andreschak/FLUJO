@@ -22,6 +22,8 @@ export interface RegistrySettingsView {
   baseUrl: string;
   usingDefault: boolean;
   defaultUrl: string;
+  /** The address was given where FLUJO is started and wins over the field. */
+  setByAdministrator?: boolean;
 }
 
 async function parse<T>(response: Response): Promise<T> {

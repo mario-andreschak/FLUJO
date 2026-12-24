@@ -39,6 +39,9 @@ const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
   StorageKey.FACTORY_FLEETS,
   // Clearing it would bring back a subscription model the person deleted (#1740).
   StorageKey.SUBSCRIPTION_AUTO_SETUP,
+  // Their own routes check who may allow the screen, what the administrator set and the shape of the value.
+  StorageKey.AGENT_PERMISSIONS,
+  StorageKey.AVATAR_VOICE,
 ]);
 
 function isGenericStorageKey(key: string | null | undefined): key is StorageKey {

@@ -1,7 +1,7 @@
 /**
- * Where a flow is still used, and what the person chose for each place before
- * the flow is deleted (#1389). Deleting a used flow moves every place first and
- * deletes the flow last, so nothing is left pointing at a missing flow.
+ * Where a flow is still used, and what an outside program may choose for each
+ * place when it deletes the flow with a plan (#1389). Those places move first
+ * and the flow goes last. Without a plan the places stay as they are.
  */
 import { isUseChoice, parseDeletePlan, type DeletePlan, type UseChoice } from '@/shared/types/deletePlan';
 
