@@ -27,7 +27,6 @@ jest.mock('@/backend/services/flow/index', () => ({
 import {
   SubflowNode,
   resolveDynamicFanoutIds,
-  MAX_DYNAMIC_FANOUT_LANES,
 } from '@/backend/execution/flow/nodes/SubflowNode';
 import type { SharedState, SubflowNodeParams } from '@/backend/execution/flow/types';
 
@@ -82,11 +81,9 @@ describe('resolveDynamicFanoutIds (pure helper)', () => {
     expect(resolveDynamicFanoutIds('["a","self","b"]', 'json-array', 'self')).toEqual(['a', 'b']);
   });
 
-  it('caps the resolved set at MAX_DYNAMIC_FANOUT_LANES', () => {
-    const many = Array.from({ length: MAX_DYNAMIC_FANOUT_LANES + 10 }, (_, i) => `f${i}`);
-    const out = resolveDynamicFanoutIds(JSON.stringify(many), 'json-array');
-    expect(out).toHaveLength(MAX_DYNAMIC_FANOUT_LANES);
-    expect(out[0]).toBe('f0');
+  it('keeps every target, however many', () => {
+    const many = Array.from({ length: 300 }, (_, i) => `f${i}`);
+    expect(resolveDynamicFanoutIds(JSON.stringify(many), 'json-array')).toEqual(many);
   });
 
   it('returns [] for empty/undefined/non-array input', () => {

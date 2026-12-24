@@ -48,6 +48,15 @@ describe('Marketplace discovery pagination', () => {
     expect((await GET(request('parallel discovery', 'upstream-cursor'))).status).toBe(400);
   });
 
+  it('answers every search, however many are under way', async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    discoverRegistryServersMock.mockImplementation(async () => { await held; return { servers: [], discovery: { bounded: true, terms: [], partial: false, truncated: false } }; });
+    const searches = Array.from({ length: 40 }, (_, index) => GET(request(`many searches ${index}`)));
+    release();
+    expect((await Promise.all(searches)).map(response => response.status)).toEqual(Array(40).fill(200));
+  });
+
   it('expires a cursor explicitly rather than silently replacing its candidate set', async () => {
     const first = await (await GET(request('expired discovery'))).json();
     const now = Date.now();

@@ -1,7 +1,7 @@
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ info: jest.fn(), warn: jest.fn(), debug: jest.fn() }) }));
 jest.mock('@/backend/utils/sleep', () => ({ sleep: jest.fn(async () => {}) }));
 jest.mock('@/backend/services/mcp/remoteTaskStore', () => ({
-  acquirePollSlot: jest.fn(), createRemoteTaskRecord: jest.fn(), getMcpRemoteTaskSettings: jest.fn(), patchRemoteTaskRecord: jest.fn(),
+  createRemoteTaskRecord: jest.fn(), getMcpRemoteTaskSettings: jest.fn(), patchRemoteTaskRecord: jest.fn(),
 }));
 jest.mock('@/backend/services/mcp/tasksProtocol', () => ({ cancelRemoteTask: jest.fn(), fetchTaskPayload: jest.fn(), fetchTaskStatus: jest.fn(), updateRemoteTask: jest.fn() }));
 jest.mock('@/backend/services/mcp/elicitationContext', () => ({ getElicitationContext: jest.fn() }));
@@ -9,12 +9,11 @@ jest.mock('@/backend/services/mcp/taskInputRegistry', () => ({ clearTaskInputSta
 
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { runRemoteTaskLifecycle, type RemoteTaskLifecycleOptions } from '@/backend/services/mcp/clientTasks';
-import { acquirePollSlot, createRemoteTaskRecord, getMcpRemoteTaskSettings, patchRemoteTaskRecord } from '@/backend/services/mcp/remoteTaskStore';
+import { createRemoteTaskRecord, getMcpRemoteTaskSettings, patchRemoteTaskRecord } from '@/backend/services/mcp/remoteTaskStore';
 import { cancelRemoteTask, fetchTaskPayload, fetchTaskStatus, updateRemoteTask } from '@/backend/services/mcp/tasksProtocol';
 import { getElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { DEFAULT_MCP_REMOTE_TASK_SETTINGS, type McpRemoteTaskRecord } from '@/shared/types/mcp/taskRecords';
 
-const release = jest.fn();
 function options(extra: Partial<RemoteTaskLifecycleOptions> = {}): RemoteTaskLifecycleOptions {
   return { client: { listTools: jest.fn().mockResolvedValue({ tools: [{ name: 'tool', inputSchema: { type: 'object' } }] }) } as unknown as Client, serverName: 'synthetic', serverIdentity: 'identity', toolName: 'tool',
     task: { taskId: 'task', status: 'working', createdAt: new Date().toISOString(), lastUpdatedAt: new Date().toISOString(), ttl: 60000, generation: '2026-07-28' },
@@ -23,7 +22,6 @@ function options(extra: Partial<RemoteTaskLifecycleOptions> = {}): RemoteTaskLif
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(getMcpRemoteTaskSettings).mockResolvedValue({ ...DEFAULT_MCP_REMOTE_TASK_SETTINGS, defaultPollIntervalMs: 1, minPollIntervalMs: 1, maxPollIntervalMs: 10 });
-  jest.mocked(acquirePollSlot).mockResolvedValue({ release });
   let record: McpRemoteTaskRecord;
   jest.mocked(createRemoteTaskRecord).mockImplementation(async input => {
     record = { ...input, version: 1, recordId: 'local', requestFingerprint: 'opaque', createdAt: 0, updatedAt: 0 };
@@ -49,7 +47,6 @@ it('persists generation before polling and retrieves inline modern result with t
   expect(fetchTaskStatus).toHaveBeenCalledWith(expect.anything(), 'task', expect.objectContaining({ generation: '2026-07-28' }));
   expect(patchRemoteTaskRecord).toHaveBeenLastCalledWith('local', { resultRetrieved: true });
   expect(guard.mock.calls.length).toBeGreaterThanOrEqual(4);
-  expect(release).toHaveBeenCalledTimes(1);
 });
 
 it('preserves structured modern failures without storing payloads', async () => {
@@ -93,7 +90,6 @@ it('bounds an aborting attended handler that never settles and never submits its
   expect(result.errorType).toBe('cancelled');
   expect(cancelRemoteTask).toHaveBeenCalledTimes(1);
   expect(updateRemoteTask).not.toHaveBeenCalled();
-  expect(release).toHaveBeenCalledTimes(1);
 });
 
 it('retains legacy result retrieval for historical handles without generation', async () => {
@@ -108,13 +104,11 @@ it('never dispatches poll or cancel after the freshness guard rejects', async ()
   await expect(runRemoteTaskLifecycle(options({ assertCurrent: () => { throw new Error('stale caller'); } }))).rejects.toThrow('stale caller');
   expect(fetchTaskStatus).not.toHaveBeenCalled();
   expect(cancelRemoteTask).not.toHaveBeenCalled();
-  expect(release).toHaveBeenCalledTimes(1);
 });
 
-it('releases poll ownership when durable record creation throws', async () => {
+it('asks for no status when durable record creation throws', async () => {
   jest.mocked(createRemoteTaskRecord).mockRejectedValue(new Error('storage failure'));
   expect(await runRemoteTaskLifecycle(options())).toMatchObject({ errorType: 'task-persistence-error' });
-  expect(release).toHaveBeenCalledTimes(1);
   expect(fetchTaskStatus).not.toHaveBeenCalled();
 });
 
@@ -124,7 +118,6 @@ it('rejects a result when authority changed during its retrieval', async () => {
   const result = await runRemoteTaskLifecycle(options({ task: { ...options().task, status: 'completed', result: { resultType: 'complete', content: [] } }, assertCurrent: () => { if (!current) throw new Error('stale'); } }));
   expect(result.success).toBe(false);
   expect(patchRemoteTaskRecord).not.toHaveBeenCalledWith('local', expect.objectContaining({ resultRetrieved: true }));
-  expect(release).toHaveBeenCalledTimes(1);
 });
 
 it('does not retrieve an initially terminal result for an already aborted caller', async () => {
