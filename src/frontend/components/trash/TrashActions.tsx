@@ -18,6 +18,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
 import { trashService } from '@/frontend/services/trash';
 import type { TrashEntry } from '@/shared/types/trash';
 import { createLogger } from '@/utils/logger';
@@ -102,7 +103,7 @@ export function RecentlyDeletedMenu({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const attempt = async (failed: string, task: () => Promise<void>) => {
+  const attempt = async (failed: TranslationKey, task: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {

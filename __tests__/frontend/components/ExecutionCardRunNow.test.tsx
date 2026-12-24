@@ -46,16 +46,6 @@ beforeEach(() => {
 afterEach(() => window.localStorage.clear());
 
 describe('Run now on an automation card (#1553)', () => {
-  it('can join the line while another manual run is going', () => {
-    mount(entry({ running: true, manualRunning: true }));
-    expect(runNowButton()).toBeEnabled();
-  });
-
-  it('can run again while only a scheduled run is going', () => {
-    mount(entry({ running: true, manualRunning: false }));
-    expect(runNowButton()).toBeEnabled();
-  });
-
   it('says why a run did not start', async () => {
     mockRunNow.mockResolvedValue({ success: false, error: 'No planned execution with id "morning"' });
     const onRanNow = jest.fn();
@@ -83,10 +73,23 @@ describe('Run now on an automation card (#1553)', () => {
 
   it('puts every click on the start line', async () => {
     mockRunNow.mockResolvedValue({ success: true, runId: 'run-1', queuedAt: '2026-12-23T12:00:00.000Z' });
-    mount(entry({ running: true, manualRunning: true }));
+    mount(entry({ running: true }));
     fireEvent.click(runNowButton());
     fireEvent.click(runNowButton());
     expect(mockRunNow).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(runNowButton()).toBeEnabled());
+  });
+
+  it('offers to run an interrupted run again with the same data', async () => {
+    mockRunNow.mockResolvedValue({ success: true, runId: 'run-2', queuedAt: '2026-12-23T12:00:00.000Z' });
+    mockLoadRuns.mockResolvedValue([{
+      runId: 'run-1', conversationId: '', firedAt: '2026-12-23T12:00:00.000Z', status: 'error', interrupted: true,
+      triggerSummary: 'Webhook', error: 'FLUJO stopped during this run.',
+    }]);
+    mount(entry());
+    fireEvent.click(screen.getAllByRole('button', { name: translate('en', 'automations.card.showHistory') })[0]);
+    expect(await screen.findByText(translate('en', 'automations.card.interrupted'))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: translate('en', 'automations.card.runAgain') }));
+    await waitFor(() => expect(mockRunNow).toHaveBeenCalledWith('morning', 'run-1'));
   });
 });

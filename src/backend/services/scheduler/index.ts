@@ -2857,9 +2857,9 @@ export class SchedulerService {
       log.error(`Persona admission/continuation failed for "${execution.name}":`, error);
       if (admissionObserver) throw error;
       if (!admissionSettled) return 'later';
-        const retryable: RunRecord = {
-          runId,
-          executionGenerationId: generationId,
+      const retryable: RunRecord = {
+        runId,
+        executionGenerationId: generationId,
         conversationId,
         firedAt,
         finishedAt: new Date().toISOString(),

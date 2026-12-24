@@ -262,6 +262,7 @@ describe('deliverClaudeChannelEvents', () => {
         queuedAt: new Date(NOW).toISOString(),
         completion: Promise.resolve({ status: 'completed' } as RunRecord),
       })),
+      isPaused: jest.fn(async () => false),
     } satisfies McpEventScheduler;
     const deps: McpEventDeliveryDeps = {
       scheduler,

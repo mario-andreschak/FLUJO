@@ -14,7 +14,6 @@ const createTicket = jest.fn();
 const updateTicket = jest.fn();
 const deleteTicket = jest.fn();
 const deleteTickets = jest.fn();
-const restoreTickets = jest.fn();
 const assertLocalRequestMock = jest.fn();
 const assertUnlockedMock = jest.fn();
 
@@ -26,7 +25,6 @@ jest.mock('@/backend/services/ticket', () => ({
     updateTicket: (...args: unknown[]) => updateTicket(...args),
     deleteTicket: (...args: unknown[]) => deleteTicket(...args),
     deleteTickets: (...args: unknown[]) => deleteTickets(...args),
-    restoreTickets: (...args: unknown[]) => restoreTickets(...args),
   },
 }));
 
@@ -39,7 +37,6 @@ jest.mock('@/utils/encryption/lockGate', () => ({
 }));
 
 import { DELETE as DELETE_LIST, GET as GET_LIST, POST } from '@/app/api/tickets/route';
-import { POST as RESTORE } from '@/app/api/tickets/restore/route';
 import {
   DELETE as DELETE_ONE,
   GET as GET_ONE,
@@ -223,15 +220,5 @@ describe('/api/tickets/[id]', () => {
 
     deleteTicket.mockResolvedValueOnce({ success: false, error: 'Ticket not found.' });
     expect((await DELETE_ONE(request(), context('missing'))).status).toBe(404);
-  });
-});
-
-describe('POST /api/tickets/restore', () => {
-  it('restores a trash operation by its Undo id', async () => {
-    restoreTickets.mockResolvedValue({ success: true, restored: 2 });
-    const response = await RESTORE(request('http://localhost:4200/api/tickets/restore', { undoId: 'undo-1' }));
-    expect(response.status).toBe(200);
-    expect(restoreTickets).toHaveBeenCalledWith('undo-1');
-    await expect(response.json()).resolves.toEqual({ success: true, restored: 2 });
   });
 });

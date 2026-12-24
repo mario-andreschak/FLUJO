@@ -161,6 +161,7 @@ describe('receiveMcpEvent', () => {
         queuedAt: new Date(NOW).toISOString(),
         completion: Promise.resolve({ status: 'completed' } as RunRecord),
       })),
+      isPaused: jest.fn(async () => false),
     } satisfies McpEventScheduler;
     const deps: McpEventDeliveryDeps = {
       scheduler,
@@ -253,7 +254,7 @@ describe('receiveMcpEvent', () => {
   it('does not acknowledge a Persona event when the journal write fails', async () => {
     const { scheduler, deps, getState } = setup(execution({ personaId: 'p1' } as Partial<PlannedExecution>));
     scheduler.queueFire.mockRejectedValueOnce(new Error('storage busy'));
-    await expect(receiveMcpEvent(deps, input())).rejects.toThrow('storage busy');
+    expect(await receiveMcpEvent(deps, input())).toMatchObject({ status: 503, retryAfterSeconds: 5 });
     expect(getState().seenIds).toBeUndefined();
   });
 });

@@ -4,6 +4,9 @@ const updateMock = jest.fn();
 const deleteMock = jest.fn();
 const restoreMock = jest.fn();
 const runNowMock = jest.fn();
+const queueRunNowMock = jest.fn();
+const loadTrashItemMock = jest.fn();
+const receipt = { runId: 'run_1', queuedAt: '2026-12-23T12:00:00.000Z' };
 const listMock = jest.fn();
 const isPausedMock = jest.fn();
 const setPausedMock = jest.fn();
@@ -12,14 +15,25 @@ const ensureBackendInitializedMock = jest.fn();
 const assertLocalRequestMock = jest.fn();
 const assertUnlockedMock = jest.fn();
 
+const deleteForGoodMock = jest.fn();
+jest.mock('@/backend/services/trash', () => ({
+  loadTrashItem: (...args: unknown[]) => loadTrashItemMock(...args),
+  deleteTrashItemForGood: (...args: unknown[]) => deleteForGoodMock(...args),
+  restoreTrashItem: async (id: string, restore: (payload: unknown, entry: unknown) => Promise<void>) => {
+    const item = await loadTrashItemMock(id);
+    await restore(item.payload, item);
+    return { id, kind: item.kind };
+  },
+}));
 jest.mock('@/backend/services/scheduler', () => ({
   getSchedulerService: () => ({
     create: (...args: unknown[]) => createMock(...args),
     get: (...args: unknown[]) => getMock(...args),
     update: (...args: unknown[]) => updateMock(...args),
     delete: (...args: unknown[]) => deleteMock(...args),
-    restoreDeleted: (...args: unknown[]) => restoreMock(...args),
-    queueRunNow: (...args: unknown[]) => runNowMock(...args),
+    restore: (...args: unknown[]) => restoreMock(...args),
+    runNow: (...args: unknown[]) => runNowMock(...args),
+    queueRunNow: (...args: unknown[]) => queueRunNowMock(...args),
     list: (...args: unknown[]) => listMock(...args),
     isPaused: (...args: unknown[]) => isPausedMock(...args),
     setPaused: (...args: unknown[]) => setPausedMock(...args),
@@ -60,7 +74,8 @@ import {
   PATCH as updateExecution,
 } from '@/app/api/planned-executions/[id]/route';
 import { POST as runExecution } from '@/app/api/planned-executions/[id]/run/route';
-import { POST as restoreExecution } from '@/app/api/planned-executions/restore/route';
+import { POST as restoreTrash } from '@/app/api/trash/[id]/restore/route';
+import { DELETE as deleteTrash } from '@/app/api/trash/[id]/route';
 import { GET as listExecutionRuns } from '@/app/api/planned-executions/[id]/runs/route';
 
 function request(path: string, body?: unknown): NextRequest {
@@ -86,8 +101,8 @@ describe('planned execution Persona trust boundary', () => {
       execution: { id: 'execution_1', flowId: 'flow_legacy' },
     });
     deleteMock.mockResolvedValue({ success: true, undoId: 'undo-1' });
-    restoreMock.mockResolvedValue({ success: true, execution: { id: 'execution_1', flowId: 'flow_legacy' } });
-    runNowMock.mockResolvedValue({ queued: true, runId: 'run_1', queuedAt: '2026-12-23T12:00:00.000Z' });
+    runNowMock.mockResolvedValue({ record: { runId: 'run_1', status: 'completed' } });
+    queueRunNowMock.mockResolvedValue(receipt);
     listMock.mockResolvedValue([]);
     isPausedMock.mockResolvedValue(false);
     setPausedMock.mockResolvedValue(undefined);
@@ -177,21 +192,26 @@ describe('planned execution Persona trust boundary', () => {
       request('/api/planned-executions/execution_1'),
       context,
     );
-    expect(legacy.status).toBe(202);
+    expect(legacy.status).toBe(200);
     expect(runNowMock).toHaveBeenCalledWith('execution_1');
   });
 
-  it('accepts every Run now request into the durable line', async () => {
-    const first = await runExecution(request('/api/planned-executions/execution_1'), context);
-    const second = await runExecution(request('/api/planned-executions/execution_1'), context);
-    expect(first.status).toBe(202);
-    expect(second.status).toBe(202);
+  it('answers with the record, or that the start waits, or at once when asked not to wait', async () => {
+    const path = '/api/planned-executions/execution_1';
+    const finished = await runExecution(request(path), context);
+    expect(finished.status).toBe(200);
+    await expect(finished.json()).resolves.toEqual({ record: { runId: 'run_1', status: 'completed' } });
+
+    runNowMock.mockResolvedValueOnce({ queued: receipt });
+    const waits = await runExecution(request(path), context);
+    expect(waits.status).toBe(202);
+    await expect(waits.json()).resolves.toEqual({ queued: true, ...receipt });
+
+    const accepted = await runExecution(request(path, { wait: false, interruptedRunId: 'run_0' }), context);
+    expect(accepted.status).toBe(202);
+    await expect(accepted.json()).resolves.toEqual({ queued: true, ...receipt });
+    expect(queueRunNowMock).toHaveBeenCalledWith('execution_1', 'run_0');
     expect(runNowMock).toHaveBeenCalledTimes(2);
-    await expect(first.json()).resolves.toEqual({
-      queued: true,
-      runId: 'run_1',
-      queuedAt: '2026-12-23T12:00:00.000Z',
-    });
   });
 
   it('returns not found when the automation no longer exists', async () => {
@@ -217,17 +237,23 @@ describe('planned execution Persona trust boundary', () => {
     expect(deleteMock).not.toHaveBeenCalled();
   });
 
-  it('restores a trashed automation only from this computer', async () => {
-    assertLocalRequestMock.mockReturnValueOnce(new Response('forbidden', { status: 403 }));
-    const remote = await restoreExecution(request('/api/planned-executions/restore', { undoId: 'undo-1' }));
-    expect(remote.status).toBe(403);
+  it('restores or deletes the trashed automation of a Persona only from this computer', async () => {
+    const trash = { params: Promise.resolve({ id: 'undo-1' }) };
+    loadTrashItemMock.mockResolvedValue({ kind: 'automation', payload: { id: 'execution_1', personaId: 'persona_1' } });
+    for (const [handler, path] of [[restoreTrash, '/api/trash/undo-1/restore'], [deleteTrash, '/api/trash/undo-1']] as const) {
+      assertLocalRequestMock.mockReturnValueOnce(new Response('forbidden', { status: 403 }));
+      expect((await handler(request(path), trash)).status).toBe(403);
+      expect(assertLocalRequestMock).toHaveBeenLastCalledWith(expect.anything(), { strictLoopback: true });
+    }
     expect(restoreMock).not.toHaveBeenCalled();
+    expect(deleteForGoodMock).not.toHaveBeenCalled();
 
     assertLocalRequestMock.mockReturnValueOnce(null);
-    const restored = await restoreExecution(request('/api/planned-executions/restore', { undoId: 'undo-1' }));
-    expect(restored.status).toBe(200);
-    expect(restoreMock).toHaveBeenCalledWith('undo-1');
-    await expect(restored.json()).resolves.toEqual({ execution: { id: 'execution_1', flowId: 'flow_legacy' } });
+    expect((await restoreTrash(request('/api/trash/undo-1/restore'), trash)).status).toBe(200);
+    expect(restoreMock).toHaveBeenCalledWith({ id: 'execution_1', personaId: 'persona_1' });
+
+    loadTrashItemMock.mockResolvedValue(null);
+    expect((await deleteTrash(request('/api/trash/undo-1'), trash)).status).toBe(404);
   });
 
   it('filters Persona targets from remote lists without initializing or arming them', async () => {

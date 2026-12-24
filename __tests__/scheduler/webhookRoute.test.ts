@@ -19,6 +19,7 @@ const admitPersonaFireMock = jest.fn();
 const getMock = jest.fn();
 const isPausedMock = jest.fn();
 const exclusiveGateForMock = jest.fn();
+const isRunningMock = jest.fn();
 
 jest.mock('@/backend/services/scheduler', () => ({
   getSchedulerService: () => ({
@@ -27,6 +28,7 @@ jest.mock('@/backend/services/scheduler', () => ({
     fire: (...args: unknown[]) => fireMock(...args),
     queueFire: (...args: unknown[]) => queueFireMock(...args),
     admitPersonaFire: (...args: unknown[]) => admitPersonaFireMock(...args),
+    isRunning: (...args: unknown[]) => isRunningMock(...args),
     exclusiveGateFor: (...args: unknown[]) => exclusiveGateForMock(...args),
   }),
 }));
@@ -140,13 +142,24 @@ describe('webhook route', () => {
     expect((await call(external)).status).toBe(202);
   });
 
-  it('409s when the execution is off or the scheduler is paused', async () => {
+  it('409s when the execution is off, and keeps the start while automations are paused', async () => {
     getMock.mockResolvedValueOnce(execution({ enabled: false }));
     expect((await call({ headers: { 'x-flujo-token': 'secret-token' } })).status).toBe(409);
+    expect(queueFireMock).not.toHaveBeenCalled();
 
     isPausedMock.mockResolvedValueOnce(true);
+    expect((await call({ headers: { 'x-flujo-token': 'secret-token' } })).status).toBe(202);
+    expect(queueFireMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 409 and 423 for what the start finds when it arrives', async () => {
+    getMock.mockResolvedValue(execution({ overlapStrategy: 'error' }));
+    isRunningMock.mockReturnValueOnce(true).mockReturnValue(false);
     expect((await call({ headers: { 'x-flujo-token': 'secret-token' } })).status).toBe(409);
-    expect(queueFireMock).not.toHaveBeenCalled();
+    expect((await call({ headers: { 'x-flujo-token': 'secret-token' } })).status).toBe(202);
+
+    exclusiveGateForMock.mockReturnValueOnce('error');
+    expect((await call({ headers: { 'x-flujo-token': 'secret-token' } })).status).toBe(423);
   });
 
   it('400s a declared-JSON body that does not parse', async () => {
@@ -198,7 +211,7 @@ describe('webhook route', () => {
     expect(fireMock).not.toHaveBeenCalled();
   });
 
-  it('requires a stable delivery header and waits through a transient journal failure', async () => {
+  it('requires a stable delivery header and asks for the call again when the start could not be saved', async () => {
     getMock.mockResolvedValue(execution({ personaId: 'persona_webhook' }));
     const missing = await call({ headers: { 'x-flujo-token': 'secret-token' } });
     expect(missing.status).toBe(428);
@@ -211,8 +224,8 @@ describe('webhook route', () => {
         'idempotency-key': 'provider-delivery-failed',
       },
     });
-    expect(failed.status).toBe(202);
-    expect(queueFireMock).toHaveBeenCalledTimes(2);
+    expect(failed.status).toBe(503);
+    expect(failed.headers.get('Retry-After')).toBeTruthy();
   });
 
   it('responds 202 after admission without awaiting terminal continuation/history', async () => {

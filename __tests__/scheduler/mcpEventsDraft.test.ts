@@ -53,6 +53,7 @@ describe('webhook deliveries under the current draft', () => {
         queuedAt: new Date(NOW).toISOString(),
         completion: Promise.resolve({ status: 'completed' } as RunRecord),
       })),
+      isPaused: jest.fn(async () => false),
     } satisfies McpEventScheduler;
     const onNotice = jest.fn();
     const deps: McpEventDeliveryDeps = {
@@ -127,8 +128,7 @@ describe('webhook deliveries under the current draft', () => {
   it('saves the cursor only after the durable start was written', async () => {
     const { scheduler, deliver, getState } = setup();
     scheduler.queueFire.mockRejectedValueOnce(new Error('storage busy'));
-    await expect(deliver('wh_1', { eventId: 'evt_1', name: 'message.received', data: {}, cursor: 'c-1' }))
-      .rejects.toThrow('storage busy');
+    expect((await deliver('wh_1', { eventId: 'evt_1', name: 'message.received', data: {}, cursor: 'c-1' })).status).toBe(503);
     expect(getState().eventCursor).toBeUndefined();
     await deliver('wh_1', { eventId: 'evt_1', name: 'message.received', data: {}, cursor: 'c-1' });
     expect(getState().eventCursor).toBe('c-1');

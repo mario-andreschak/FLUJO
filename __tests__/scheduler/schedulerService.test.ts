@@ -17,6 +17,8 @@ afterEach(async () => {
  * a test — fires are driven via runNow()/reconcile() (catch-up).
  */
 import { SchedulerService } from '@/backend/services/scheduler';
+import { restoreTrashItem } from '@/backend/services/trash';
+import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { waitUntil } from '../helpers/waitFor';
 import type {
   PlannedExecutionsFile,
@@ -29,6 +31,7 @@ import type {
 const store = new Map<string, unknown>();
 
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
   loadItem: jest.fn(async (key: string, defaultValue: unknown) =>
     store.has(key) ? JSON.parse(JSON.stringify(store.get(key))) : defaultValue
   ),
@@ -155,7 +158,7 @@ describe('SchedulerService', () => {
     expect(checkConditionMock).toHaveBeenCalledTimes(1);
   });
 
-  it('revokes a positive verdict if the automation is disabled during the check', async () => {
+  it('revokes a positive verdict if the automation is disabled during the check, and checks again once it is on', async () => {
     const { execution } = await scheduler.create(scheduleInput({
       aiGate: { mode: 'flow-gate', flowId: 'checker', condition: 'ready' },
     }));
@@ -163,9 +166,12 @@ describe('SchedulerService', () => {
       await scheduler.update(execution!.id, { enabled: false });
       return { fire: true, reason: 'ready' };
     });
-    const record = await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
-    expect(record.status).toBe('error');
+    const record = scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
+    await waitUntil(() => scheduler.getStatus(execution!).waitingStarts === 1);
     expect(runFlowMock).not.toHaveBeenCalled();
+    await scheduler.update(execution!.id, { enabled: true });
+    expect((await record).status).toBe('completed');
+    expect(checkConditionMock).toHaveBeenCalledTimes(2);
   });
 
   it('reuses the verdict when a queued event is admitted after the current run', async () => {
@@ -511,7 +517,8 @@ describe('SchedulerService', () => {
     expect(readRuns(execution!.id)).toHaveLength(1);
     expect(scheduler.getStatus(execution!).armed).toBe(false);
 
-    await expect(scheduler.restoreDeleted(result.undoId!)).resolves.toMatchObject({ success: true });
+    await expect(restoreTrashItem<PlannedExecution>(result.undoId!, deleted => scheduler.restore(deleted)))
+      .resolves.toMatchObject({ kind: 'automation', itemId: execution!.id });
     expect((await scheduler.get(execution!.id))?.name).toBe(execution!.name);
     expect(readRuns(execution!.id)).toHaveLength(1);
   });

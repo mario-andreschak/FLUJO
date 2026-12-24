@@ -308,6 +308,7 @@ describe('push and poll events reach runs through the shared pipeline', () => {
           completion: Promise.resolve({ status: 'completed' } as RunRecord),
         };
       }),
+      isPaused: jest.fn(async () => false),
     } satisfies McpEventScheduler;
     const deps: McpEventDeliveryDeps = {
       scheduler,

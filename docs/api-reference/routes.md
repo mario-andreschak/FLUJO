@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 319.
+Route files: 320.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -183,7 +183,6 @@ Route files: 319.
 | `/api/planned-executions` | GET, PATCH, POST | [source](../../src/app/api/planned-executions/route.ts) |
 | `/api/planned-executions/preview-schedule` | POST | [source](../../src/app/api/planned-executions/preview-schedule/route.ts) |
 | `/api/planned-executions/reconcile` | POST | [source](../../src/app/api/planned-executions/reconcile/route.ts) |
-| `/api/planned-executions/restore` | POST | [source](../../src/app/api/planned-executions/restore/route.ts) |
 | `/api/planned-executions/{id}` | DELETE, GET, PATCH | [source](../../src/app/api/planned-executions/[id]/route.ts) |
 | `/api/planned-executions/{id}/run` | POST | [source](../../src/app/api/planned-executions/[id]/run/route.ts) |
 | `/api/planned-executions/{id}/runs` | GET | [source](../../src/app/api/planned-executions/[id]/runs/route.ts) |
@@ -217,10 +216,12 @@ Route files: 319.
 | `/api/team-copy` | GET, POST | [source](../../src/app/api/team-copy/route.ts) |
 | `/api/telemetry/daily-active` | GET, POST | [source](../../src/app/api/telemetry/daily-active/route.ts) |
 | `/api/tickets` | DELETE, GET, POST | [source](../../src/app/api/tickets/route.ts) |
-| `/api/tickets/restore` | POST | [source](../../src/app/api/tickets/restore/route.ts) |
 | `/api/tickets/{id}` | DELETE, GET, PATCH | [source](../../src/app/api/tickets/[id]/route.ts) |
 | `/api/tool-result-limit` | GET, PATCH | [source](../../src/app/api/tool-result-limit/route.ts) |
 | `/api/transcription` | POST | [source](../../src/app/api/transcription/route.ts) |
+| `/api/trash` | GET | [source](../../src/app/api/trash/route.ts) |
+| `/api/trash/{id}` | DELETE | [source](../../src/app/api/trash/[id]/route.ts) |
+| `/api/trash/{id}/restore` | POST | [source](../../src/app/api/trash/[id]/restore/route.ts) |
 | `/api/ultrateam` | GET, POST | [source](../../src/app/api/ultrateam/route.ts) |
 | `/api/ultrateam/models` | GET | [source](../../src/app/api/ultrateam/models/route.ts) |
 | `/api/ultrateam/remote/turn` | DELETE, POST | [source](../../src/app/api/ultrateam/remote/turn/route.ts) |

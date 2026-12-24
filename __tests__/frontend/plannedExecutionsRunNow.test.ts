@@ -12,11 +12,13 @@ describe('plannedExecutionsService.runNow (#1553)', () => {
       runId: 'run-1',
       queuedAt: '2026-12-23T12:00:00.000Z',
     })) as unknown as typeof fetch;
-    await expect(plannedExecutionsService.runNow('morning')).resolves.toEqual({
+    await expect(plannedExecutionsService.runNow('morning', 'run-0')).resolves.toEqual({
       success: true,
       runId: 'run-1',
       queuedAt: '2026-12-23T12:00:00.000Z',
     });
+    expect(JSON.parse(jest.mocked(global.fetch).mock.calls[0][1]!.body as string))
+      .toEqual({ wait: false, interruptedRunId: 'run-0' });
   });
 
   it('passes on the error of a run that did not start', async () => {

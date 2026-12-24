@@ -182,6 +182,7 @@ describe('receiveMcpEvent with a conversation to steer', () => {
         queuedAt: new Date(NOW).toISOString(),
         completion: Promise.resolve({ status: 'completed' } as RunRecord),
       })),
+      isPaused: jest.fn(async (): Promise<boolean> => false),
     } satisfies McpEventScheduler;
     const steer = jest.fn(async () => outcome);
     const deps: McpEventDeliveryDeps = {
@@ -225,17 +226,27 @@ describe('receiveMcpEvent with a conversation to steer', () => {
     expect(new Set(ids).size).toBe(1);
   });
 
-  it('writes a start before acknowledging when the conversation is busy', async () => {
-    const { scheduler, deps, input, getState } = setup({ kind: 'busy', reason: 'not yet' });
+  it('writes the message for the busy conversation down before acknowledging', async () => {
+    const { scheduler, steer, deps, input, getState } = setup({ kind: 'busy', reason: 'not yet' });
     const result = await receiveMcpEvent(deps, input);
     expect(result.status).toBe(202);
     expect(scheduler.queueFire).toHaveBeenCalledTimes(1);
+    expect(scheduler.queueFire).toHaveBeenCalledWith(execution, expect.anything(), expect.any(String), (steer.mock.calls[0] as unknown[])[0]);
     expect(getState().seenIds).toEqual(['evt_9']);
   });
 
   it('starts a run as usual when the conversation is not running', async () => {
     const { scheduler, deps, input } = setup({ kind: 'not-running' });
     expect((await receiveMcpEvent(deps, input)).status).toBe(202);
-    expect(scheduler.queueFire).toHaveBeenCalledTimes(1);
+    expect(scheduler.queueFire).toHaveBeenCalledWith(execution, expect.anything(), expect.any(String), undefined);
+  });
+
+  it('leaves the conversation alone while automations are paused and keeps the event for later', async () => {
+    const { scheduler, steer, deps, input } = setup({ kind: 'delivered', via: 'run' });
+    scheduler.isPaused.mockResolvedValueOnce(true);
+    expect((await receiveMcpEvent(deps, input)).status).toBe(202);
+    expect(steer).not.toHaveBeenCalled();
+    expect(scheduler.queueFire).toHaveBeenCalledWith(
+      execution, expect.anything(), expect.any(String), expect.objectContaining({ conversationId: CONVERSATION }));
   });
 });

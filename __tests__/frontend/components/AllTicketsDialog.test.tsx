@@ -7,14 +7,21 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const listTickets = jest.fn();
 const deleteTickets = jest.fn();
-const restoreTickets = jest.fn();
 const updateTicket = jest.fn();
+
+const restoreTrash = jest.fn();
+const listTrash = jest.fn();
+jest.mock('@/frontend/services/trash', () => ({
+  trashService: {
+    restore: (...args: unknown[]) => restoreTrash(...args),
+    list: (...args: unknown[]) => listTrash(...args),
+  },
+}));
 
 jest.mock('@/frontend/services/ticket', () => ({
   ticketService: {
     listTickets: (...args: unknown[]) => listTickets(...args),
     deleteTickets: (...args: unknown[]) => deleteTickets(...args),
-    restoreTickets: (...args: unknown[]) => restoreTickets(...args),
     updateTicket: (...args: unknown[]) => updateTicket(...args),
   },
 }));
@@ -42,7 +49,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   listTickets.mockResolvedValue({ items: tickets, total: 2, hasMore: false });
   deleteTickets.mockResolvedValue({ deleted: 2, errors: 0, undoId: 'undo-1' });
-  restoreTickets.mockResolvedValue({ success: true, restored: 2 });
+  restoreTrash.mockResolvedValue(undefined);
+  listTrash.mockResolvedValue([]);
 });
 
 describe('AllTicketsDialog', () => {
@@ -149,9 +157,9 @@ describe('AllTicketsDialog', () => {
     fireEvent.click(screen.getAllByLabelText('tickets.action.select')[0]);
     fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
 
-    await waitFor(() => expect(screen.getByText('tickets.toast.movedToTrash')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('tickets.action.undo'));
-    await waitFor(() => expect(restoreTickets).toHaveBeenCalledWith('undo-1'));
+    await waitFor(() => expect(screen.getByText('trash.deleted')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('trash.undo'));
+    await waitFor(() => expect(restoreTrash).toHaveBeenCalledWith('undo-1'));
   });
 
   it('keeps the bulk delete disabled until something is selected', async () => {

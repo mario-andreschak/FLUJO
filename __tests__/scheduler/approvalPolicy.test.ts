@@ -22,6 +22,7 @@ import type { PendingApprovalEntry } from '@/backend/services/scheduler/pendingA
 const store = new Map<string, unknown>();
 
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
   loadItem: jest.fn(async (key: string, defaultValue: unknown) =>
     store.has(key) ? JSON.parse(JSON.stringify(store.get(key))) : defaultValue
   ),

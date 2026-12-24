@@ -13,8 +13,10 @@ jest.mock('@/frontend/services/plannedExecutions', () => ({
     list: (...args: unknown[]) => mockList(...args),
     setPaused: (...args: unknown[]) => mockPause(...args),
     delete: (...args: unknown[]) => mockDelete(...args),
-    restore: (...args: unknown[]) => mockRestore(...args),
   },
+}));
+jest.mock('@/frontend/services/trash', () => ({
+  trashService: { restore: (...args: unknown[]) => mockRestore(...args) },
 }));
 jest.mock('@/frontend/components/PlannedExecutions/ExecutionModal', () => ({
   __esModule: true, default: () => null,
@@ -50,7 +52,7 @@ beforeEach(() => {
   mockList.mockReset().mockResolvedValue(saved);
   mockPause.mockReset().mockResolvedValue({ success: true });
   mockDelete.mockReset().mockResolvedValue({ success: true, undoId: 'undo-1' });
-  mockRestore.mockReset().mockResolvedValue({ success: true });
+  mockRestore.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => { window.localStorage.clear(); jest.useRealTimers(); });
 
@@ -134,11 +136,13 @@ describe.each(['en', 'es'] as const)('schedule recovery in %s', (locale) => {
     mockList.mockResolvedValue({ paused: true, executions: [] });
     fireEvent.click(remove);
     await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('morning'));
-    expect(await screen.findByText(t('automations.list.movedToTrash'))).toBeInTheDocument();
+    expect(await screen.findByText(t('trash.deleted'))).toBeInTheDocument();
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
 
+    // A click anywhere else keeps the offer.
+    fireEvent.click(document.body);
     mockList.mockResolvedValue(saved);
-    fireEvent.click(screen.getByRole('button', { name: t('automations.list.undo') }));
+    fireEvent.click(screen.getByRole('button', { name: t('trash.undo') }));
     await waitFor(() => expect(mockRestore).toHaveBeenCalledWith('undo-1'));
     expect(await screen.findByRole('article')).toHaveTextContent('Morning report');
   });

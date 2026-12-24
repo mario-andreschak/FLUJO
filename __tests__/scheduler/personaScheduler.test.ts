@@ -1,4 +1,5 @@
 import { SchedulerService } from '@/backend/services/scheduler';
+import { listTrash } from '@/backend/services/trash';
 import { getFlowRunEventBus } from '@/backend/services/scheduler/flowRunEventBus';
 import {
   _setRunHistoryExecutionIdsForTests,
@@ -19,6 +20,7 @@ import type {
 const storage = new Map<string, unknown>();
 
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => storage),
   loadItem: jest.fn(async (key: string, defaultValue: unknown) =>
     storage.has(key) ? JSON.parse(JSON.stringify(storage.get(key))) : defaultValue),
   saveItem: jest.fn(async (key: string, value: unknown) => {
@@ -415,7 +417,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
   });
 
-  it('fences a stale direct-Flow callback after its target changes to a Persona', async () => {
+  it('hands a start to the Persona that became the target meanwhile, never to the Flow it was captured with', async () => {
     const capturedFlow = (await scheduler.create(scheduleInput({
       id: 'execution_flow_to_persona',
       personaId: undefined,
@@ -430,12 +432,10 @@ describe('SchedulerService Persona dispatch adapter', () => {
       capturedFlow,
       { kind: 'schedule', summary: 'Stale direct-Flow callback' },
       'run_flow_to_persona_race',
-    )).resolves.toMatchObject({
-      status: 'skipped',
-      error: 'Persona planned execution authority changed before firing',
-    });
+    )).resolves.toMatchObject({ status: 'completed', personaId: PERSONA_ID });
     expect(mockRunFlow).not.toHaveBeenCalled();
-    expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
+    expect(mockSubmitPersonaFlowDispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ personaId: PERSONA_ID }), expect.anything());
   });
 
   it('fences a stale Persona callback after its target is removed', async () => {
@@ -449,14 +449,11 @@ describe('SchedulerService Persona dispatch adapter', () => {
     });
     expect(cleared.execution).not.toHaveProperty('personaId');
 
-    await expect(scheduler.fire(
+    await expect(scheduler.admitPersonaFire(
       capturedPersona,
       { kind: 'schedule', summary: 'Stale Persona callback' },
       'run_persona_to_flow_race',
-    )).resolves.toMatchObject({
-      status: 'skipped',
-      error: 'Persona planned execution authority changed before firing',
-    });
+    )).rejects.toThrow('Persona planned execution authority changed before firing');
     expect(mockRunFlow).not.toHaveBeenCalled();
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
   });
@@ -471,14 +468,11 @@ describe('SchedulerService Persona dispatch adapter', () => {
       undoId: expect.any(String),
     });
 
-    await expect(scheduler.fire(
+    await expect(scheduler.admitPersonaFire(
       capturedPersona,
       { kind: 'schedule', summary: 'Deleted Persona callback' },
       'run_persona_deleted_race',
-    )).resolves.toMatchObject({
-      status: 'skipped',
-      error: 'Persona planned execution authority changed before firing',
-    });
+    )).rejects.toThrow('Persona planned execution authority changed before firing');
     expect(mockRunFlow).not.toHaveBeenCalled();
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
   });
@@ -500,14 +494,11 @@ describe('SchedulerService Persona dispatch adapter', () => {
     config.executions[0] = { ...config.executions[0], ...patch };
     storage.set('planned_executions', structuredClone(config));
 
-    await expect(scheduler.fire(
+    await expect(scheduler.admitPersonaFire(
       capturedPersona,
       { kind: 'schedule', summary: 'Mismatched Persona authority' },
       'run_persona_authority_mismatch',
-    )).resolves.toMatchObject({
-      status: 'skipped',
-      error: 'Persona planned execution authority changed before firing',
-    });
+    )).rejects.toThrow('Persona planned execution authority changed before firing');
     expect(mockRunFlow).not.toHaveBeenCalled();
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
   });
@@ -536,6 +527,24 @@ describe('SchedulerService Persona dispatch adapter', () => {
       error: 'A retired Persona planned execution cannot be run',
     });
     expect(mockRunFlow).not.toHaveBeenCalled();
+    expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
+  });
+
+  it('ends the waiting starts of a deleted Persona, also those of automations in the trash', async () => {
+    const { execution } = await scheduler.create(scheduleInput({ personaId: PERSONA_ID }));
+    const { execution: trashed } = await scheduler.create(scheduleInput({ id: 'execution_in_trash', personaId: PERSONA_ID }));
+    await scheduler.setPaused(true);
+    const starts = [
+      await scheduler.queueFire(execution!, { kind: 'webhook', summary: 'Waiting' }),
+      await scheduler.queueFire(trashed!, { kind: 'webhook', summary: 'Waiting in the trash' }),
+    ];
+    await scheduler.delete(trashed!.id);
+    expect(await listTrash()).toHaveLength(1);
+    global.__flujo_scheduler = scheduler;
+    await scheduler.retirePersonaByPersonaId(PERSONA_ID).finally(() => { global.__flujo_scheduler = undefined; });
+    expect((await Promise.all(starts.map(start => start.completion))).map(record => record.status)).toEqual(['skipped', 'skipped']);
+    expect([...storage.keys()].filter(key => key.startsWith('scheduler-starts/'))).toEqual([]);
+    expect(await listTrash()).toEqual([]);
     expect(mockSubmitPersonaFlowDispatch).not.toHaveBeenCalled();
   });
 
@@ -1169,15 +1178,13 @@ describe('SchedulerService Persona dispatch adapter', () => {
       deliveryId: 'url-watch-content-attempt-0',
     };
     mockSubmitPersonaFlowDispatch.mockRejectedValueOnce(new Error('mailbox disk unavailable'));
-    const first = await scheduler.fire(execution!, payload, 'delivery_admission_retry');
-    expect(first.status).toBe('skipped');
-    expect(readRuns(execution!.id)).toEqual([]);
-
     mockSubmitPersonaFlowDispatch.mockImplementationOnce(async (input: Record<string, any>) => ({
       dispatch: completedDispatch(input, 'admission_retry'),
       decision: 'queued',
     }));
-    await scheduler.reconcilePersonaSchedulerProjections(true);
+    expect((await scheduler.fire(execution!, payload, 'delivery_admission_retry')).status).toBe('completed');
+    const [refused, admitted] = mockSubmitPersonaFlowDispatch.mock.calls.map(([submitted]) => submitted.idempotencyKey);
+    expect(admitted).toBe(refused);
     expect(readRuns(execution!.id)).toEqual([
       expect.objectContaining({ status: 'completed', runId: 'delivery_admission_retry' }),
     ]);

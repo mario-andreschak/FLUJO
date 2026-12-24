@@ -28,6 +28,7 @@ import type { RunRecord } from '@/shared/types/plannedExecution';
 const store = new Map<string, unknown>();
 
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
   loadItem: jest.fn(async (key: string, defaultValue: unknown) =>
     store.has(key) ? JSON.parse(JSON.stringify(store.get(key))) : defaultValue
   ),
@@ -429,7 +430,7 @@ describe('SchedulerService exclusive mode (#171)', () => {
     const { execution: exc } = await scheduler.create(input({ exclusive: true }));
     locked = true;
 
-    const record = await scheduler.fire(exc!, { kind: 'schedule', summary: 'S' });
+    const record = await scheduler.fire(exc!, { kind: 'mcp-poll', summary: 'S' });
     expect(record.status).toBe('skipped');
     expect(record.error).toBe('encryption locked');
     expect(runFlowMock).not.toHaveBeenCalled();
