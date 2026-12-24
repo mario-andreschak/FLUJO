@@ -14,7 +14,7 @@ import { changeLine, changeTime, differingLines, fieldName, valueText } from './
 import { machineChangeUndone, refreshMachineChanges } from './machineChanges';
 
 const TEXT_BOX = {
-  m: 0, p: 1, borderRadius: 1.5, bgcolor: 'action.hover', fontFamily: 'var(--font-geist-mono), ui-monospace, monospace',
+  m: 0, p: 1, borderRadius: 1.5, bgcolor: 'action.hover', fontFamily: 'var(--font-geist-mono), ui-monospace, monospace', fontVariantLigatures: 'none',
   fontSize: '0.78rem', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 320, overflow: 'auto',
 } as const;
 
@@ -38,7 +38,7 @@ function ValueDifference({ value }: { value: MachineChangeValue }) {
 }
 
 function lineColor(line: string): string {
-  if (/^(diff |index |--- |\+\+\+ |@@)/.test(line)) return 'text.secondary';
+  if (/^(diff |index |new file |deleted file |--- |\+\+\+ |@@)/.test(line)) return 'text.secondary';
   if (line.startsWith('+')) return 'success.main';
   return line.startsWith('-') ? 'error.main' : 'text.primary';
 }

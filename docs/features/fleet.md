@@ -375,8 +375,11 @@ and can take it back:
 - "Undo" on an item that work added deletes it, also where it is used; on a
   deleted one it brings it back with its key. An app that work installed is
   taken out of the list; its downloaded files stay.
-- Files are noted for steps whose apps keep saved states of the project
-  folder (the built-in files and terminal apps in a git folder). "Undo" puts
+- Files are noted for each app call that can change them
+  (`toolCallFiles.ts`) and for the whole step of an AI that works by itself
+  (`snapshotHook.ts`), with apps that keep saved states of the project folder
+  (the built-in files and terminal apps in a git folder). An allowed folder
+  may hold many projects: the ones a call names are looked at. "Undo" puts
   exactly the changed files back; everything done to those files since then
   goes too, and the difference shows it. Saved states are cleared after a
   time (Settings); then the change can be seen but no longer undone.

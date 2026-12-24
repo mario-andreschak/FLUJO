@@ -12,6 +12,7 @@ jest.mock('@/backend/services/fleet/links', () => ({
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { simpleGit } from 'simple-git';
 import type { ResolvedNode } from '@/backend/execution/flow/engine/FlowEngine';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -21,6 +22,7 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import { flowService } from '@/backend/services/flow';
 import { mcpService } from '@/backend/services/mcp';
+import { callTool } from '@/backend/services/mcp/tools';
 import { modelService } from '@/backend/services/model';
 import { updatePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
 import { getPersona } from '@/backend/services/enduringAgents/store';
@@ -169,7 +171,7 @@ describe('an AI model', () => {
 
 describe('an app', () => {
   const app = (extra: Partial<MCPServerConfig> = {}) => ({
-    name: 'search', transport: 'streamable', serverUrl: 'https://search.example/mcp', disabled: true, rootPath: '', env: {}, ...extra,
+    name: 'search', transport: 'streamable', serverUrl: 'https://search.example/mcp', disabled: false, rootPath: '', env: {}, ...extra,
   } as MCPServerConfig);
   const stored = async (name: string) => {
     const configs = await mcpService.loadServerConfigs();
@@ -279,6 +281,42 @@ describe('files in a project folder', () => {
     expect([await read('moved.txt'), await read('added.txt')]).toEqual([null, null]);
     expect(await read('person.txt')).toBe('two\n');
     expect(await listMachineChanges()).toEqual([]);
+  }), 60_000);
+
+  it('are noted for a call FLUJO makes between two steps, also in a project inside a wider allowed folder; reading saves nothing', inWorkspace(async () => {
+    const rootsBefore = process.env.FLUJO_FS_ROOTS;
+    process.env.FLUJO_FS_ROOTS = path.dirname(folder);
+    const capture = jest.spyOn(shadowRepoService, 'capture');
+    try {
+      await mcpService.updateServerConfig('files', {
+        name: 'files', transport: 'streamable', serverUrl: 'https://files.example.test/mcp', disabled: false, rootPath: '',
+        hostPathAccess: { environmentRootVariables: ['FLUJO_FS_ROOTS'], snapshots: true },
+      } as unknown as Partial<MCPServerConfig>);
+      const inputSchema = { type: 'object' };
+      const client = {
+        listTools: async () => ({ tools: [{ name: 'write_file', inputSchema }, { name: 'read_file', inputSchema, annotations: { readOnlyHint: true } }] }),
+        callTool: async (call: { name: string; arguments: { path: string; content?: string } }) => {
+          if (call.name === 'write_file') await fs.writeFile(call.arguments.path, call.arguments.content ?? '');
+          return { content: [] };
+        },
+      } as unknown as Client;
+      const page = path.join(folder, 'page.txt');
+      const writePage = (content: string) => callTool(client, 'files', 'write_file', { path: page, content });
+
+      expect(await writePage('mine\n')).toMatchObject({ success: true });
+      expect(await asStudio(() => callTool(client, 'files', 'read_file', { path: page }))).toMatchObject({ success: true });
+      expect(capture).not.toHaveBeenCalled();
+
+      await asStudio(() => writePage('theirs / still theirs\n'));
+      const [change] = await listMachineChanges();
+      expect(change).toMatchObject({ kind: 'files', itemId: folder, by: [{ machineId: STUDIO }] });
+      await undoMachineChange(change.id);
+      expect(await read('page.txt')).toBe('mine\n');
+    } finally {
+      capture.mockRestore();
+      if (rootsBefore === undefined) delete process.env.FLUJO_FS_ROOTS;
+      else process.env.FLUJO_FS_ROOTS = rootsBefore;
+    }
   }), 60_000);
 
   it('are noted for a step of a run that keeps no chat, as another machine\'s questions are; the person\'s own such run saves nothing', inWorkspace(async () => {

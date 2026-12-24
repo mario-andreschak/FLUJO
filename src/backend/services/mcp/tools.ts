@@ -43,6 +43,7 @@ import { getManagedTrustedHost } from './trustedHost';
 import type { ToolCallFolders } from './roots';
 import { toolTimeoutMessage } from './toolTimeout';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
+import { notingFileChanges } from '@/backend/services/snapshot/toolCallFiles';
 import {
   assertExecutionToolDispatch,
   assertExecutionExtensionCurrent,
@@ -301,7 +302,11 @@ export async function callTool(
     const modernTasks = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28'
       ? getTasksExtensionSession(client) : undefined;
     if (modernTaskCall && !modernTasks) throw new Error('Modern MCP Tasks session retired before submission');
-    const response = modernTasks
+    const response = await notingFileChanges({
+      serverName, callerNodeId, chatFolder: folders.cwd, args: normalizedArgs,
+      changesNothing: async () => (await listServerTools(client, serverName, 'all')).tools
+        .find(tool => tool.name === toolName)?.annotations?.readOnlyHint === true,
+    }, async () => modernTasks
       ? await modernTasks.callTool(JSON.parse(JSON.stringify(requestParams)), { ...extensionDispatchOptions(callOptions), expectedConversationId: trustedConversationId })
       : isBetaClient(client)
       ? await (
@@ -311,7 +316,7 @@ export async function callTool(
             options?: typeof callOptions,
           ) => ReturnType<Client["callTool"]>
         ).call(client, requestParams, callOptions)
-      : await client.callTool(requestParams, undefined, callOptions);
+      : await client.callTool(requestParams, undefined, callOptions));
 
     if (privateExecution) {
       await assertExecutionExtensionCurrent(executionExtensionContext);
