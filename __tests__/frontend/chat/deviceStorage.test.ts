@@ -14,6 +14,34 @@ const message = (more: Partial<UnsentMessage> = {}): UnsentMessage => ({
   clientId: 'message-1', chat: 'a', text: 'Hello', when: 'now', createdAt: 10, ...more,
 });
 
+describe('several people at one browser', () => {
+  const { fetch } = globalThis;
+  afterEach(() => { globalThis.fetch = fetch; });
+
+  it('find only what they wrote themselves', async () => {
+    let answer = { mode: 'on', user: { id: 'anna' } as { id: string } | null };
+    globalThis.fetch = (async () => Response.json(answer)) as typeof fetch;
+    await createDeviceStorage().putUnsent(message());
+    answer = { mode: 'on', user: { id: 'ben' } };
+    expect((await createDeviceStorage().readAll()).unsent).toEqual([]);
+    answer = { mode: 'off', user: null };
+    expect((await createDeviceStorage().readAll()).unsent).toEqual([]);
+    answer = { mode: 'on', user: { id: 'anna' } };
+    expect((await createDeviceStorage().readAll()).unsent).toEqual([message()]);
+  });
+
+  it('get nothing as long as it is not known who is there', async () => {
+    let answer = Response.json({}, { status: 503 });
+    globalThis.fetch = (async () => answer) as typeof fetch;
+    const device = createDeviceStorage();
+    await expect(device.readAll()).rejects.toThrow('HTTP 503');
+    answer = Response.json({ mode: 'on', user: null });
+    await expect(device.readAll()).rejects.toThrow('Nobody is signed in.');
+    answer = Response.json({ mode: 'on', user: { id: 'carla' } });
+    expect((await device.readAll()).unsent).toEqual([]);
+  });
+});
+
 describe('what this device keeps', () => {
   it('is there again after a reload', async () => {
     const name = newName();
@@ -103,6 +131,7 @@ describe('what this device keeps', () => {
   it('tells the other windows, not itself, and only those of the same name', async () => {
     const name = newName();
     const [one, two, other] = [createDeviceStorage(name), createDeviceStorage(name), createDeviceStorage(newName())];
+    await Promise.all([one, two, other].map(device => device.readAll()));
     const heard: Array<[string, DeviceNews]> = [];
     const ends = [
       one.listen(news => heard.push(['one', news])),

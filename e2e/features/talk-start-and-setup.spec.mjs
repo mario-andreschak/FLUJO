@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { cutOff } from './cut-off.mjs';
+import { closeNotice, cutOff } from './page-checks.mjs';
 
 let environment;
 
@@ -17,9 +17,10 @@ test.afterAll(async () => {
   }
 });
 
-const box = page => page.getByLabel('Message');
+const box = page => page.getByLabel('Message', { exact: true });
 
 async function open(page, demo) {
+  await closeNotice(page);
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(box(page)).toBeVisible();
 }
@@ -77,6 +78,7 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
     for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
       const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
+      await closeNotice(page);
       for (const demo of ['start', 'first', 'setup', 'agent']) {
         await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
         const field = page.locator('textarea').first();
@@ -88,8 +90,7 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
         await expect(sheet).toBeVisible();
         await expect.poll(() => cutOff(page)).toEqual([]);
         const rows = sheet.locator('[data-page]:not([hidden]) button');
-        const count = await rows.count();
-        for (let index = 0; index < count; index += 1) {
+        for (let index = 0; index < await rows.count(); index += 1) {
           const opens = await sheet.locator('[data-page]').count();
           await rows.nth(index).click();
           if (await sheet.locator('[data-page]').count() === opens) continue;

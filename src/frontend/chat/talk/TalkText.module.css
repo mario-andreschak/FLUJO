@@ -39,8 +39,17 @@
   margin: 4px 0 0;
 }
 
+/* An item looks the same with and without empty lines around it, so a list does not move when one is written. */
+.text li > p {
+  white-space: normal;
+}
+
 .text li > p:last-child {
   margin-bottom: 0;
+}
+
+.text li > p:has(+ ul, + ol) {
+  margin-bottom: 4px;
 }
 
 .text h1,

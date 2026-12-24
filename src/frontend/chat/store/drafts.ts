@@ -5,6 +5,7 @@ import { isEmptyDraft, type DeviceStorage } from './deviceStorage';
 import type { ChatDraft, DraftFile } from './state';
 
 export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'files' | 'setup'>>;
+export type DraftFileChange = Partial<Omit<DraftFile, 'id'>>;
 
 /** Two texts that are both wanted: nothing the person wrote is overwritten. */
 export function joinTexts(...texts: string[]): string {
@@ -42,7 +43,7 @@ export function createDrafts({ core, device, asking }: Options) {
     while (unsaved.has(chat)) {
       await asking.until(() => write(chat), {
         isFinal: () => false,
-        onTrouble: error => core.setProblem('draft', chat, error
+        onTrouble: error => core.setProblem('draft', chat, error && !isEmptyDraft(drafts.get(chat)!)
           ? { key: 'chat.draft.notSaved', detail: detailOf(error) }
           : undefined),
       });
@@ -67,7 +68,7 @@ export function createDrafts({ core, device, asking }: Options) {
       return described;
     },
     /** Without `next` the file is taken out. */
-    changeFile(chat: string, fileId: string, next?: Partial<Omit<DraftFile, 'id'>>) {
+    changeFile(chat: string, fileId: string, next?: DraftFileChange) {
       const before = drafts.get(chat);
       if (!before?.files.some(file => file.id === fileId)) return;
       if (!next) files.delete(fileId);
@@ -75,7 +76,7 @@ export function createDrafts({ core, device, asking }: Options) {
         files: before.files.flatMap(file => file.id !== fileId ? [file] : next ? [{ ...file, ...next }] : []),
       });
     },
-    /** The chat was gone from this device and is back. */
+    /** This device may have something else for this box. */
     saveAgain(chat: string) {
       if (drafts.has(chat)) change(chat, {});
     },
