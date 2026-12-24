@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
 import { ALERTS_JOB } from './nightly-full-check/report.mjs';
-import { HEAD_CHECK_WAIT_MS, proveMain, RED_EXIT_CODE, waitingBump, WAITING_EXIT_CODE, WAITING_JOB } from './release-readiness.mjs';
+import { HEAD_CHECK_WAIT_MS, proveCommit, proveMain, readFullCheck, RED_EXIT_CODE, waitingBump, WAITING_EXIT_CODE, WAITING_JOB } from './release-readiness.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 const HEAD = 'a'.repeat(40);
 const EARLIER = 'b'.repeat(40);
+const LATER = 'd'.repeat(40);
 const NOW = Date.parse('2026-12-23T12:00:00Z');
 const ago = (hours) => new Date(NOW - hours * 3_600_000).toISOString();
 const NO_MACHINE = 'The job was not acquired by Runner of type hosted even after multiple attempts';
@@ -30,7 +31,7 @@ const going = { status: 'in_progress', conclusion: null, jobs: running() };
 
 const withoutJobs = (value) => JSON.stringify(value, (key, entry) => (key === 'jobs' ? undefined : entry));
 /** GitHub holding these runs. `tick(github)` runs after every pause, so runs can end and main can move. */
-function github({ verify = [], full = [], cadence = [], head = HEAD, notInMain = [], tick = () => {} }) {
+function github({ verify = [], full = [], cadence = [], head = HEAD, notInMain = [], since = ['Fix the flow list (#12)'], tick = () => {} }) {
   const state = { verify, full, cadence, head, time: NOW, writes: [], paused: 0 };
   const jobsOf = (run) => run.jobs.map((job, index) => ({ id: run.id * 100 + index, ...job }));
   const every = () => [...state.verify, ...state.full, ...state.cadence];
@@ -51,7 +52,10 @@ function github({ verify = [], full = [], cadence = [], head = HEAD, notInMain =
     const endpoint = args[1].replace(`repos/${REPOSITORY}/`, '');
     if (endpoint === 'git/ref/heads/main') return state.head;
     const compare = /^compare\/(\w+)\.\.\.(\w+)$/.exec(endpoint);
-    if (compare) return notInMain.includes(compare[1]) ? 'diverged' : 'ahead';
+    if (compare) {
+      assert.notEqual(compare[1], compare[2], 'a commit is not compared with itself');
+      return JSON.stringify(notInMain.includes(compare[1]) ? { status: 'diverged', total: 3, messages: since } : { status: 'ahead', total: since.length, messages: since });
+    }
     const workflow = /^actions\/workflows\/([\w.-]+)\/runs/.exec(endpoint)?.[1];
     if (workflow) return withoutJobs(state[lists[workflow]]);
     const job = /^(?:check-runs|actions\/jobs)\/(\d+)\/(annotations|logs)/.exec(endpoint);
@@ -66,7 +70,8 @@ function github({ verify = [], full = [], cadence = [], head = HEAD, notInMain =
     return withoutJobs(byId);
   };
   const clock = { now: () => state.time, wait: async (ms) => { state.time += ms; state.paused += ms; tick(state); } };
-  return { ...state, state, run, clock, prove: (options = {}) => proveMain({ run, repository: REPOSITORY, log: () => {}, ...clock, ...options }) };
+  return { ...state, state, run, clock, prove: (options = {}) => proveMain({ run, repository: REPOSITORY, log: () => {}, ...clock, ...options }),
+    proveCommit: (sha, options = {}) => proveCommit({ run, sha, repository: REPOSITORY, ...clock, ...options }), verdict: (sha) => readFullCheck({ run, sha, repository: REPOSITORY, ...clock }) };
 }
 const starts = ({ state }) => state.writes.filter((args) => args[0] === 'workflow');
 
@@ -94,7 +99,7 @@ test('without a full check one is started on main, once, and the release waits f
   const proof = await hub.prove();
   assert.equal(proof.state, 'waiting');
   assert.deepEqual(starts(hub), [['workflow', 'run', 'verify-full.yml', '--repo', REPOSITORY, '--ref', 'main']]);
-  assert.match(proof.message, /No full check has passed on main in the last day, so nothing is cut yet/);
+  assert.match(proof.message, /No full check has passed on main in the last day, so nothing is released yet/);
   assert.equal((await hub.prove()).state, 'waiting');
   assert.equal(starts(hub).length, 1, 'a running one is waited for: starting another on main would cancel it');
 });
@@ -127,6 +132,55 @@ test('a red full check stops the release and names what failed; once main moved 
   const fixed = github({ verify: [mainCheck({ sha: HEAD })], full: [fullCheck(failure(red()))] });
   assert.equal((await fixed.prove()).state, 'waiting');
   assert.equal(starts(fixed).length, 1);
+});
+
+test('the release commit needs a full check of its own: none, a red one and one older than a day refuse it, whatever proved main when the version was raised', async () => {
+  const raisedFrom = fullCheck({ at: 30 });
+  const moved = github({ full: [raisedFrom] });
+  assert.equal((await moved.verdict(LATER)).state, 'open', 'merges landed since, and the check is older than a day');
+  assert.equal((await moved.proveCommit(LATER)).state, 'waiting');
+  assert.equal(starts(moved).length, 1);
+  assert.equal((await github({}).verdict(LATER)).state, 'open');
+  const redOne = await github({ full: [fullCheck(failure(red())), fullCheck({ at: 3 })] }).proveCommit(EARLIER);
+  assert.equal(redOne.state, 'red');
+  assert.match(redOne.message, /^Main is red, so nothing is released\. The full check at bbbbbbbb failed for a real reason/);
+  const recent = await github({ full: [fullCheck({ at: 23 })] }).proveCommit(LATER);
+  assert.match(recent.message, /^The release commit dddddddd is proven by the full check at bbbbbbbb/);
+  assert.equal(recent.state, 'proven');
+});
+
+test('a full check goes on proving the commit it ran on while only the version was raised since', async () => {
+  const full = [fullCheck({ at: 60 })];
+  assert.equal((await github({ full, since: ['Bump version to 3.51.5 (#2100)'] }).verdict(LATER)).state, 'green');
+  assert.equal((await github({ full, since: ['Bump version to 3.51.5 (#2100)', 'Fix the flow list (#12)'] }).verdict(LATER)).state, 'open');
+});
+
+test('a full check says nothing about a release commit that does not contain the commit it ran on, whether it passed or failed', async () => {
+  for (const newer of [fullCheck({ sha: LATER, at: 0.5 }), fullCheck({ sha: LATER, at: 0.5, ...failure(red()) }), fullCheck({ sha: LATER, at: 0.5, ...going })]) {
+    const verdict = await github({ full: [fullCheck({ at: 5 }), newer], notInMain: [LATER] }).verdict(HEAD);
+    assert.deepEqual([verdict.state, verdict.run?.head_sha, verdict.going], ['green', EARLIER, null]);
+  }
+});
+
+test('a cancelled full check counts for the jobs that had really failed by then, and for nothing else', async () => {
+  const stopped = { name: 'Claude Code (macos-latest)', conclusion: 'cancelled', runner_name: 'r', steps: [{ name: 'Run', conclusion: 'cancelled' }] };
+  const older = () => fullCheck({ at: 10 });
+  const cancelled = (jobs) => fullCheck({ sha: HEAD, conclusion: 'cancelled', jobs });
+  assert.equal((await github({ full: [cancelled([...red(), stopped]), older()] }).verdict(HEAD)).state, 'red');
+  const summary = { ...gate('failure') };
+  for (const jobs of [[], [stopped], [stopped, summary], [...red(ALERTS_JOB).slice(0, 1), stopped]]) {
+    assert.equal((await github({ full: [cancelled(jobs), older()] }).verdict(HEAD)).state, 'green');
+  }
+});
+
+test('a full check of main\'s newest commit that is still going is waited for, although an older one passed', async () => {
+  const verify = [mainCheck({ sha: HEAD })];
+  const newest = fullCheck({ sha: HEAD, at: 0.5, ...going });
+  const proof = await github({ verify, full: [fullCheck({ at: 10 }), newest] }).prove();
+  assert.equal(proof.state, 'waiting');
+  assert.match(proof.message, /A full check of main's newest commit is going/);
+  assert.equal((await github({ verify, full: [fullCheck({ at: 10 }), newest] }).prove({ continuing: true })).state, 'proven', 'the look after a full check never waits for the next one');
+  assert.equal((await github({ verify, full: [fullCheck({ at: 10 }), fullCheck({ at: 0.5, sha: 'c'.repeat(40), ...going })] }).prove()).state, 'proven', 'main moved on, so it may never end on its newest commit');
 });
 
 test('the look after a full check never starts another one, so a red main cannot keep full checks going', async () => {
@@ -217,7 +271,7 @@ test('the cadence cuts only through the proof, says that a release waits, and is
   const cut = jobs.cut.steps.find((step) => step.run?.includes('npm run release -- "$BUMP"'));
   assert.equal(cut.env.RELEASE_CHECKS_TOKEN, '${{ github.token }}');
   assert.equal(cut.env.RELEASE_CONTINUES, "${{ inputs.full_check != '' }}");
-  assert.doesNotMatch(JSON.stringify(jobs), /--unproven/, 'only a person may cut from an unproven main');
+  assert.doesNotMatch(JSON.stringify(jobs), /unproven/, 'only a person may release from an unproven main');
   assert.ok(cut.run.includes(`"${WAITING_EXIT_CODE}"`) && cut.run.includes(`"${RED_EXIT_CODE}"`));
   assert.ok(jobs.cut['timeout-minutes'] * 60_000 > HEAD_CHECK_WAIT_MS + 30 * 60_000, 'the wait for main fits inside the job');
   const decide = jobs.cut.steps.find((step) => step.id === 'decide');
@@ -236,6 +290,8 @@ test('the cadence cuts only through the proof, says that a release waits, and is
   assert.equal(next.if, "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}");
   assert.equal(next['continue-on-error'], true);
   assert.deepEqual(next.permissions, { actions: 'write' });
-  assert.match(next.steps[0].run, /gh workflow run release-cadence\.yml --repo "\$GITHUB_REPOSITORY" --ref main -f full_check="\$GITHUB_RUN_ID" && exit 0/);
+  assert.match(next.steps[0].run, /gh workflow run "\$@" --repo "\$GITHUB_REPOSITORY" --ref main && return 0/);
+  assert.match(next.steps[0].run, /^start release-cadence\.yml -f full_check="\$GITHUB_RUN_ID" \|\| \{/m);
+  assert.match(next.steps[0].run, /^start release-supervisor\.yml \|\| \{/m, 'a version already on main goes on too');
   assert.equal(full.verification.needs.includes('release-continues'), false);
 });

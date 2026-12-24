@@ -7,7 +7,8 @@ hands it to GitHub; the release supervisor finishes it (docs/release-supervisor.
 It cuts no new version while the current one is still being released (exit code 3),
 before main is proven (exit code 4; it starts the full check that is missing) or while
 main is red (exit code 5).
---unproven cuts one anyway, for an urgent fix; publishing still needs main's own check.
+--unproven releases anyway, for an urgent fix. Then nobody has tried the packages on
+Windows and Mac machines before people get them; publishing still needs main's own check.
 --watch shows the run's progress until it ends; it never cancels or restarts it.
 --dry-run builds and checks without authentication.
 --resume reruns failed jobs of an existing release, using its tested tarballs.
@@ -52,7 +53,7 @@ export function parseReleaseArguments(argv, env = {}) {
     }
   }
   if (resume !== null && (bump !== undefined || dryRun)) throw new Error('--resume cannot be combined with a version, bump, or --dry-run.');
-  if (unproven && (resume !== null || dryRun)) throw new Error('--unproven only applies to cutting a new version.');
+  if (unproven && (resume !== null || dryRun)) throw new Error('--unproven only applies to a version that has no release run yet.');
   if (watch && dryRun) throw new Error('--watch has nothing to show in a dry run.');
   return { bump: bump ?? 'minor', dryRun, help, resume, unproven, watch };
 }

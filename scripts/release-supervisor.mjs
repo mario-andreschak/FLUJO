@@ -4,9 +4,10 @@ import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { attemptFailures as readAttemptFailures, attemptJobs as readAttemptJobs, cancelledByPerson, failedBefore, failedBeforeText, failedJobNames, failedJobsText, GitHubLoginError, machineRetryAt,
   onlyLackedMachine, onlyReports, readGitHub, reasonOf, rerunFailedJobs, stoppedByGitHub, triesUsedUp } from './github-run-watch.mjs';
-import { ATTENTION_LABEL, BOOKKEEPING_JOBS, jobStarted, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
+import { ATTENTION_LABEL, BOOKKEEPING_JOBS, jobStarted, jobStartedWriting, packagesOnNpm, PROOF_JOB, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
 import { readAttemptFailure, rerunCanHelp } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
+import { failedText, readFullCheck } from './release-readiness.mjs';
 import { childRunToFollow, releaseTagCommit, runReleaseCommand, TAG_REFUSED, tagCommand, tagWasRefused } from './npm-release.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
@@ -67,6 +68,12 @@ export const OLDER_TAG_MS = DAY;
 /** How often a full check may fail on a passing glitch before it is reported. One that failed for a real reason is not rerun at all. */
 export const FULL_CHECK_ATTEMPTS = 3;
 export const EVIDENCE_ATTEMPTS = 2;
+/**
+ * While a release waits for a full check of main, a new one is started this long after the last one began, unless that one
+ * failed on main's newest commit. A full check takes about an hour of half of GitHub's machines, and on a red main every
+ * merge would start another one.
+ */
+export const FULL_CHECK_PAUSE_MS = 2 * HOUR;
 export const MIN_CALLS_LEFT = 200;
 export const FULL_CHECKS = Object.freeze(['verify-full.yml', 'scorecard-source.yml']);
 /** Builds the desktop apps on the tag. A release never waits for it, and its own last job reports what failed in it. */
@@ -115,7 +122,7 @@ const minutes = (ms) => `${Math.max(1, Math.round(ms / MINUTE))} min`;
  * The next steps for one version, from GitHub's own state alone, so running it again is always safe.
  * `v` is what readVersionFacts returns; every rule is in docs/release-supervisor.md.
  */
-export function planVersion(v, { now, mainSha, mainVersion, complete = null }) {
+export function planVersion(v, { now, mainSha, mainVersion, fullCheck = null, complete = null }) {
   const actions = [];
   const problems = [];
   const notes = [];
@@ -150,7 +157,7 @@ export function planVersion(v, { now, mainSha, mainVersion, complete = null }) {
     if (v.tag || v.npm > 0 || mainVersion !== v.version) {
       if (!v.tag && v.npm > 0) problems.push(`npm holds part of ${v.version}, but no release run that wrote it was found.`);
     } else if (raced || v.bumpAgeMs === null || v.bumpAgeMs >= START_GRACE_MS) {
-      actions.push({ kind: 'dispatch-release', joinsQueue: true, version: v.version, sha: mainSha, why: `${because}; the version commit is on main` });
+      planStart(actions, problems, v, `${because}; the version commit is on main`, { now, mainSha, fullCheck });
     } else {
       say(`the version commit landed ${minutes(v.bumpAgeMs)} ago; the release command may still start the run`, now + START_GRACE_MS - v.bumpAgeMs);
     }
@@ -163,7 +170,7 @@ export function planVersion(v, { now, mainSha, mainVersion, complete = null }) {
   }
 
   if (failed(owner)) {
-    planFailedRun(actions, problems, notes, v, owner, { now, mainSha, mainVersion, everWrote, runs });
+    planFailedRun(actions, problems, notes, v, owner, { now, mainSha, mainVersion, fullCheck, everWrote, runs });
     return withIssue(actions, v, problems, notes);
   }
 
@@ -171,7 +178,31 @@ export function planVersion(v, { now, mainSha, mainVersion, complete = null }) {
   return withIssue(actions, v, problems, notes, owner);
 }
 
-function planFailedRun(actions, problems, notes, v, owner, { now, mainSha, mainVersion, everWrote, runs }) {
+/**
+ * Starts the release of main's newest commit once a full check has proved it, which the release run demands too. Until
+ * then it waits, starts the full check that is missing, or says what is red.
+ */
+function planStart(actions, problems, v, why, { now, mainSha, fullCheck }) {
+  if (fullCheck?.state === 'green') {
+    actions.push({ kind: 'dispatch-release', joinsQueue: true, version: v.version, sha: mainSha, why });
+    return;
+  }
+  const waits = (what, dueAt) => actions.push({ kind: 'wait', version: v.version, why: `${why}, but it waits for a full check of main: ${what}`, ...(dueAt ? { dueAt } : {}) });
+  if (!fullCheck) return waits('its state was not read');
+  if (fullCheck.state === 'red' && !fullCheck.going) {
+    problems.push(`Main is red, so ${v.version} is not released yet. ${failedText('The full check', fullCheck)} Fix it on main. The supervisor then has main's newest commit checked in full and releases ${v.version} from it by itself.`);
+    if (fullCheck.run.head_sha === mainSha) return;
+  } else if (Math.max(v.bumpAgeMs ?? 0, ...v.runs.map((run) => now - run.createdAt)) >= COMPLETE_WITHIN_MS) {
+    problems.push(`${v.version} has been on main for more than ${COMPLETE_WITHIN_MS / HOUR} hours, and no full check has proved main since. The supervisor keeps starting one and releases ${v.version} once it has passed.`);
+  }
+  if (fullCheck.going) return waits(`${fullCheck.going.html_url} is going`);
+  const dueAt = fullCheck.ended ? Date.parse(fullCheck.ended.created_at) + FULL_CHECK_PAUSE_MS : now;
+  if (now < dueAt) return waits(`the next one starts at ${new Date(dueAt).toISOString()}`, dueAt);
+  actions.push({ kind: 'dispatch', workflow: 'verify-full.yml', ref: 'main', version: v.version, why: `${why}, but no full check has proved main in the last day` });
+  waits('it is being started');
+}
+
+function planFailedRun(actions, problems, notes, v, owner, { now, mainSha, mainVersion, fullCheck, everWrote, runs }) {
   const failedJobs = owner.failedJobs?.length ? ` (${owner.failedJobs.join(', ')})` : '';
   const what = `Release run ${owner.id} ended ${owner.conclusion} after ${owner.attempt} attempt${owner.attempt === 1 ? '' : 's'}${failedJobs}: ${runUrl(owner.id)}`;
   if (owner.stoppedByPerson) {
@@ -200,11 +231,20 @@ function planFailedRun(actions, problems, notes, v, owner, { now, mainSha, mainV
   }
   const spent = outOfTries(owner, RELEASE_RERUNS + 1);
   const glitchRerun = rerunnable && !spent && owner.failure?.glitch === true;
-  const fixOnMain = !glitchRerun && !everWrote && v.npm === 0 && mainSha !== owner.sha && mainVersion === v.version
-    && v.mainContainsOwner && !runs.some((run) => run.sha === mainSha || run.titleSha === mainSha);
-  if (fixOnMain) {
-    actions.push({ kind: 'dispatch-release', joinsQueue: true, version: v.version, sha: mainSha,
-      why: `run ${owner.id} failed and nothing of ${v.version} was ever published, so the release moves to main's ${mainSha.slice(0, 8)}, which may carry a fix` });
+  const movable = !glitchRerun && !everWrote && v.npm === 0 && mainVersion === v.version && v.mainContainsOwner;
+  if (movable && mainSha !== owner.sha && !runs.some((run) => run.sha === mainSha || run.titleSha === mainSha)) {
+    planStart(actions, problems, v, `run ${owner.id} failed and nothing of ${v.version} was ever published, so the release moves to main's ${mainSha.slice(0, 8)}, which may carry a fix`, { now, mainSha, fullCheck });
+    return;
+  }
+  // The run only refused a commit nobody had checked in full, so nothing is wrong with it once such a check has passed.
+  const unproven = movable && mainSha === owner.sha && owner.failedJobs?.length === 1 && owner.failedJobs[0] === PROOF_JOB;
+  if (unproven && fullCheck?.state === 'green' && Date.parse(fullCheck.run.updated_at) > owner.completedAt && rerunnable) {
+    actions.push({ kind: 'rerun', joinsQueue: true, runId: owner.id, attempt: owner.attempt, version: v.version,
+      why: `run ${owner.id} stopped because no full check had proved ${mainSha.slice(0, 8)}; now one has: ${fullCheck.run.html_url}` });
+    return;
+  }
+  if (unproven && fullCheck?.state !== 'green') {
+    planStart(actions, problems, v, `run ${owner.id} stopped because no full check had proved ${mainSha.slice(0, 8)}`, { now, mainSha, fullCheck });
     return;
   }
   if (glitchRerun) {
@@ -269,8 +309,8 @@ function planDesktopApp(actions, v, since, now) {
     actions.push({ kind: 'dispatch', workflow: DESKTOP_WORKFLOW, ref: `v${v.version}`, version: v.version, why: `no desktop app build was started for ${v.version}` });
   } else if (waitsForMachine(app, now)) {
     actions.push(askForMachine(app, { version: v.version, name: 'the desktop app build', now }));
-  } else if (failed(app) && !app.stoppedByPerson && canRerun(app, now) && app.failedNow?.includes(ATTACHES_APPS) && green(v.children?.installer) && app.completedAt < v.children.installer.completedAt) {
-    actions.push({ kind: 'rerun', runId: app.id, attempt: app.attempt, version: v.version, why: `the desktop apps of ${v.version} were ready before its installer run had passed, so they could not be attached; now they can` });
+  } else if (failed(app) && !app.stoppedByPerson && canRerun(app, now) && green(v.children?.installer) && app.failedAt?.[ATTACHES_APPS] < v.children.installer.completedAt) {
+    actions.push({ kind: 'rerun', runId: app.id, attempt: app.attempt, version: v.version, why: `the desktop apps of ${v.version} stopped waiting before its installer run had passed; now they can be attached` });
   }
 }
 const waitsForMachine = (run, now) => failed(run) && lacksMachine(run) && !run.stoppedByPerson && canRerun(run, now);
@@ -671,7 +711,8 @@ export async function attemptFacts({ run, item, workflow, wait }) {
     ? cancelledByPerson({ run, repository: RELEASE_REPOSITORY, jobs }) : !stoppedByGitHub({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, jobs })), { what: `reading the jobs of run ${item.id}`, wait });
   const reporting = jobs.filter(onlyReports).map((job) => job.name);
   const causes = found.failed.filter((name) => !reporting.includes(name));
-  return { failedJobs: failedJobNames(jobs), failedNow: causes.length > 0 ? causes : found.failed, ...(found.neverStarted ? { neverStarted: found.neverStarted } : {}), lackedMachine, queueCancelled, stoppedByPerson };
+  const failedAt = Object.fromEntries(jobs.filter((job) => job.conclusion === 'failure').map((job) => [job.name, time(job.completed_at)]));
+  return { failedJobs: failedJobNames(jobs), failedNow: causes.length > 0 ? causes : found.failed, failedAt, ...(found.neverStarted ? { neverStarted: found.neverStarted } : {}), lackedMachine, queueCancelled, stoppedByPerson };
 }
 
 /**
@@ -870,11 +911,13 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
     result.push(facts);
   }
   const complete = newestComplete(result);
+  const unstarted = result.some((v) => v.version === mainVersion && !v.tag && v.npm === 0 && !v.runs.some((item) => item.wrote || isActive(item)));
+  const fullCheck = unstarted ? await readFullCheck({ run, sha: mainSha, wait, now: () => now }) : null;
   for (const v of result) {
-    if (planVersion(v, { now, mainSha, mainVersion, complete }).some((action) => action.kind === 'flaky-note')) await readEarlierAttempts({ run, v, wait });
+    if (planVersion(v, { now, mainSha, mainVersion, fullCheck, complete }).some((action) => action.kind === 'flaky-note')) await readEarlierAttempts({ run, v, wait });
   }
   return {
-    now, mainSha, mainVersion, versions: result, releaseQueued: releaseRuns.some((item) => item.status === IN_LINE), evidenceRedIssue: evidenceRedIssue?.number ?? null, flakyIssue: flakyIssue?.number ?? null, flakyIssueClosed: Boolean(flakyIssue?.closed),
+    now, mainSha, mainVersion, fullCheck, versions: result, releaseQueued: releaseRuns.some((item) => item.status === IN_LINE), evidenceRedIssue: evidenceRedIssue?.number ?? null, flakyIssue: flakyIssue?.number ?? null, flakyIssueClosed: Boolean(flakyIssue?.closed),
     evidenceRedMarkers: [evidenceRedIssue?.body ?? '', ...evidenceRedComments].flatMap((body) => [...body.matchAll(/<!-- release-evidence-red:[^>]+ -->/g)].map((match) => match[0])),
   };
 }

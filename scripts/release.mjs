@@ -9,7 +9,7 @@ import {
   cancelLandedPullRequestCheck, DEFERRED_EXIT_CODE, followBudget, followMoves, inFlightDecision, landVersionCommit, readInFlight, readReleaseWorkflow, RELEASE_REPOSITORY,
   resumeRelease, staleRecordReason, startReleaseRun, watchRelease,
 } from './release-github.mjs';
-import { proveMain, RED_EXIT_CODE, WAITING_EXIT_CODE } from './release-readiness.mjs';
+import { proveCommit, proveMain, RED_EXIT_CODE, WAITING_EXIT_CODE } from './release-readiness.mjs';
 import { readReleaseState, writeReleaseState } from './release-state.mjs';
 
 /** npm 11 writes the lockfile the way CI checks it, whatever npm this computer has. */
@@ -35,6 +35,7 @@ const git = (args) => {
 const SHA = /^[a-f0-9]{40}$/;
 const manifestVersion = () => JSON.parse(readFileSync('package.json', 'utf8')).version;
 const runUrl = (runId) => `https://github.com/${RELEASE_REPOSITORY}/actions/runs/${runId}`;
+const unprovenText = 'Releasing without a proven main (--unproven). Nobody has walked the journeys through the app or installed the packages on Windows and Mac machines as they are now. Publishing still requires main\'s own check of the exact commit.';
 const handedOff = 'GitHub finishes it; the release supervisor reruns failures and opens an issue if it cannot. You can close this window.';
 
 /** Moves this checkout's main up to origin/main when it is only behind; local commits main lacks stop the release. */
@@ -109,19 +110,23 @@ async function main() {
         return;
       }
       if (decision.message) console.log(decision.message);
-      if (decision.action === 'continue') {
+      const raised = decision.action === 'continue';
+      if (unproven) console.log(unprovenText);
+      else {
+        const asked = { run: readChecks, write: gh, continuing: process.env.RELEASE_CONTINUES === 'true' };
+        const proof = await (raised ? proveCommit({ ...asked, sha: head }) : proveMain(asked));
+        console.log(proof.message);
+        if (proof.state !== 'proven') {
+          process.exitCode = proof.state === 'red' ? RED_EXIT_CODE : WAITING_EXIT_CODE;
+          if (raised) console.log(`Version ${manifestVersion()} is on main already; the release supervisor starts its release once a full check has passed.`);
+          else if (process.env.GITHUB_ACTIONS !== 'true') console.log(`To let GitHub wait and cut it by itself: gh workflow run release-cadence.yml --repo ${RELEASE_REPOSITORY} -f bump=${bump === 'patch' ? 'patch' : 'minor'}`);
+          return;
+        }
+      }
+      if (raised) {
         state = { sha: head, version: manifestVersion(), landed: true };
       } else {
-        if (unproven) {
-          console.log('Cutting without a proven main (--unproven). Publishing still requires main\'s own check of the version commit.');
-        } else {
-          const proof = await proveMain({ run: readChecks, write: gh, continuing: process.env.RELEASE_CONTINUES === 'true' });
-          console.log(proof.message);
-          if (proof.state !== 'proven') {
-            process.exitCode = proof.state === 'red' ? RED_EXIT_CODE : WAITING_EXIT_CODE;
-            if (process.env.GITHUB_ACTIONS !== 'true') console.log(`To let GitHub wait and cut it by itself: gh workflow run release-cadence.yml --repo ${RELEASE_REPOSITORY} -f bump=${bump === 'patch' ? 'patch' : 'minor'}`);
-            return;
-          }
+        if (!unproven) {
           run('git fetch origin main "+refs/tags/v*:refs/tags/v*"');
           catchUpWithMain();
         }
@@ -152,7 +157,7 @@ async function main() {
     // A merge landing as the run starts moves the release to main's new head, within followDecision's rules (#1616).
     const moves = followMoves({ version: state.version, budget: () => followBudget({ run: gh }) });
     try {
-      identity = await startReleaseRun({ run: gh, identity: { sha: state.sha, version: state.version }, readMainFirst: true, spendMove: moves.spend,
+      identity = await startReleaseRun({ run: gh, identity: { sha: state.sha, version: state.version }, unproven, readMainFirst: true, spendMove: moves.spend,
         deadline: Date.now() + START_PATIENCE_MS });
     } catch (error) {
       rmSync(statePath, { force: true });

@@ -583,6 +583,30 @@ export function assertReleaseVerificationGates(workflows) {
   }
 }
 
+const PROOF_STEP = 'node scripts/release-preflight.mjs full-check';
+const RELEASES = '${{ !inputs.diagnose_oidc }}';
+/** The jobs of publish-npm.yml that build and publish nothing. */
+const BEFORE_THE_PROOF = ['diagnose-oidc', 'claim', 'preflight', 'proof', 'wake-release-supervisor'];
+
+/**
+ * Everything the npm release run builds, signs, publishes or tags waits for the proof of the exact commit it releases. The
+ * installer, the image and the desktop apps need nothing of their own: only that run makes the tag and starts them.
+ */
+export function assertReleaseProof(workflow) {
+  const { jobs = {} } = workflow ?? {};
+  const { proof } = jobs;
+  const steps = (proof?.steps ?? []).filter((step) => step.run === PROOF_STEP);
+  if (proof?.if !== RELEASES || proof['continue-on-error'] || steps.length !== 1 || steps[0].if !== undefined || steps[0]['continue-on-error']
+      || steps[0].env?.RELEASE_UNPROVEN !== '${{ inputs.unproven }}' || workflow.env?.RELEASE_SHA !== '${{ inputs.expected_sha }}'
+      || workflow.on?.workflow_dispatch?.inputs?.unproven?.default !== false) {
+    throw new Error(`publish-npm.yml/proof must run "${PROOF_STEP}" for the commit being released, with nothing optional but a person's "unproven".`);
+  }
+  const waitsForProof = (id) => id === 'proof' || (jobs[id]?.if === RELEASES && [jobs[id].needs ?? []].flat().some(waitsForProof));
+  for (const id of Object.keys(jobs).filter((name) => !BEFORE_THE_PROOF.includes(name))) {
+    if (!waitsForProof(id)) throw new Error(`publish-npm.yml/${id} must wait for the job "proof": people may only get a commit a full check proved.`);
+  }
+}
+
 const PACKAGED_ACCEPTANCE = 'node scripts/packaged-acceptance.mjs ';
 /**
  * What each shipped form is upgraded from. The installer and a release tag are checked after npm got the release, so there
@@ -828,6 +852,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
   assertReleaseSweepReportsOnly(workflows['release-sweep.yml']);
   assertReleaseSweepRunsByDefault(workflows['release-sweep.yml']);
   assertReleaseVerificationGates(workflows);
+  assertReleaseProof(workflows['publish-npm.yml']);
   assertPackagedAcceptance(workflows, { mainIntegration });
   assertPackagedCodexAcceptance(workflows);
   assertContainerSmoke(workflows, { mainIntegration });

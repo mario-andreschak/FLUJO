@@ -12,8 +12,9 @@ follow-ups. So the supervisor does not depend on either:
 
 - **Every release workflow starts it when it ends**, however it ended: the npm release, the image, the
   installer, Scorecard and the release evidence each end with a "Wake the release supervisor" job. That
-  job never fails, so it never turns a release run red. The full check (`verify-full.yml`) has a fixed
-  list of jobs, so it has none; the next point covers it.
+  job never fails, so it never turns a release run red. A full check on main (`verify-full.yml`) starts it
+  too, because a version on main may wait for that check; one on a release tag does not, and the next point
+  covers it.
 - **While a release is in flight, each run starts the next one itself** (its "Start the next supervisor
   run" job): when the next step is due, for example 10 minutes after the
   release run passed, and otherwise 15 minutes after each check ends. It steps aside as soon as a newer supervisor run
@@ -58,13 +59,14 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | Situation | Step |
 | --- | --- |
 | Two runs of the version are waiting and the newer one has not started a job | Cancel the newer one. |
-| No run, no tag, nothing on npm, and main has carried the version for 15 minutes | Start the release run at main's head (the PC stopped before it could). |
-| The newest run started at a commit other than the one in its title (#1616) | Start the run at main's head at once. |
+| No run, no tag, nothing on npm, and main has carried the version for 15 minutes | Start the release run at main's head (the PC stopped before it could), once a full check proved it: see "Only a proven commit". |
+| The newest run started at a commit other than the one in its title (#1616) | Start the run at main's head at once, if a full check proved it. |
 | The run is still going | Wait. |
 | The run failed on its first attempt, and every failed job shows a passing glitch: the runner went away, GitHub had no machine, the network failed, or GitHub did not move the test results from one machine to the next (`scripts/release-failure.mjs`) | Rerun its failed jobs once, at once. |
 | The run failed for a real reason (a red test, a build error, anything not a passing glitch), or failed again after its one rerun | Do not rerun: the same step fails with the same error however often it runs (#1823). Open or update the release issue with what is red, by job, step and test. |
 | The log of a failed job cannot be read, and no other job failed for a real reason | Do not rerun on a guess. Open the release issue, which says that the log could not be read and why, and read it again on the next run. |
-| The run failed without being rerun, nothing of the version was ever published, and main has moved on to a commit that still contains it with the same version | Start the run at main's new head, which may carry a fix. Once any run started publishing, that run owns the version, even while npm still hides the upload. |
+| The run failed without being rerun, nothing of the version was ever published, and main has moved on to a commit that still contains it with the same version | Start the run at main's new head, which may carry a fix, once a full check proved it. Once any run started publishing, that run owns the version, even while npm still hides the upload. |
+| The run refused only because no full check had proved its commit, and main has not moved on | Start the missing full check, and run the refused job again once it has passed. |
 | GitHub refused the run's tag (its last step says "GitHub refused to create the release tag") and there is still no tag | Do not rerun: it would be refused again. Open the release issue with the one `gh api … git/refs` command to run. Once the tag exists, rerun the failed last step, which finishes from it (#1683). |
 | A person cancelled the run | Do not restart it; say so in the issue. A run stopped by its own time limit counts as failed, but once any of its jobs says "The run was canceled by @…", a person stopped it, even if another job hit its time limit first. |
 | GitHub's queue cancelled a rerun before it started a job | Rerun it at once, without another pause. |
@@ -78,6 +80,24 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | Everything is done: tag, image, installer, signed inventory, full checks | Close the issue. If any of these needed a rerun, note it once in the `release-flaky` issue with the failed job names, because a check that passes on a second try may hide a real race. A job GitHub found no machine for (it ended "cancelled" with no machine and no steps, and GitHub says it was "not acquired by Runner") ran no FLUJO code: it is listed apart as "GitHub had no machine free", never as a possible race, and the `verification` job of the full check that failed only because of it is left out (#1697). |
 | A newer version is tagged and nothing of this one reached npm | Close its issue as superseded. |
 | A newer version is complete (npm, tag, image, installer, signed inventory and full checks green, and a release evidence run that passed after its release run), and this older tagged one is not | It is superseded: a tag always runs its own code, so a check that failed on a bug fixed later can never pass. Close its issue with a note that names the newer version and links its runs, stop rerunning its checks, and leave the release evidence issue to the newer version's evidence. Its note about checks that needed a rerun is still written. A later evidence run of the newer version that fails does not undo this. A version without its tag is never superseded this way: it is still finished. While no newer version is complete, its issue stays open (#1695). |
+
+## Only a proven commit
+
+A release that failed goes on from main's newest commit, which holds everything merged since. Seven of the versions from
+3.50.1 to 3.51.2 went out that way, one of them two days and 53 changed files later. So the supervisor starts a release
+run only for a commit that a full check proved (`readFullCheck` in `scripts/release-readiness.mjs`, the same question the
+release run asks): it passed on that commit, on an older one less than a day ago, or on the same code before the version
+was raised. Until then:
+
+- **A full check of main is going:** wait. Its last job starts the supervisor.
+- **None proved main:** start one. The next one starts two hours after the last one began at the earliest, because a full
+  check takes about an hour of half of GitHub's machines. To have it sooner, start it by hand:
+  `gh workflow run verify-full.yml --repo mario-andreschak/FLUJO --ref main`.
+- **It failed for a real reason:** say in the release issue what is red. Nothing is started while main stays where it is.
+  Once main has moved on, its newest commit is checked in full, and the release goes on when that passed.
+- **Six hours without a proof:** the release issue says so, and the supervisor keeps trying.
+
+The supervisor never releases without this proof. Only a person can (`--unproven`, see `docs/npm-release.md`).
 
 ## Waiting for a machine at GitHub
 
@@ -112,8 +132,8 @@ given up after three attempts of its full check although only the first had a fa
   ends in GitHub's words for a missing machine, so the supervisor starts it again later. The check of main before
   publishing does not count such an attempt as its rerun either.
 - **Desktop apps are only built again when a machine was missing**, and only while their version is looked after (see
-  above). Two more things happen for them once the release run has passed: apps that were ready before the installer run
-  had made the release are attached by a rerun, and apps that were never started are started on the tag. The build keeps one issue of its own (`scripts/desktop-app-report.mjs`): its text is kept up to date, a comment
+  above). Two more things happen for them once the release run has passed: when the apps stopped waiting for the release before
+  the installer run had made it, a rerun attaches them, and apps that were never started are started on the tag. The build keeps one issue of its own (`scripts/desktop-app-report.mjs`): its text is kept up to date, a comment
   comes only when other jobs are red than before, and it closes by itself once every app is attached.
 - A person who cancels a release run, a full check, Scorecard or the desktop apps stops the waiting too, also when a job
   had already failed in that attempt. So does a `release-hold` issue. A cancelled evidence run or sweep is started anew;

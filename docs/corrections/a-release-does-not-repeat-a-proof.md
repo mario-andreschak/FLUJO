@@ -12,6 +12,6 @@ installer to the full check on Windows, preparing to main's check of the exact
 commit, and the image to the app main's check stored.
 
 Enforced by:
-- `scripts/installer-release.test.mjs` (the full check runs the packed packages on Windows, and the version is raised only after it)
+- `scripts/installer-release.test.mjs` (the full check runs the packed packages on Windows, and nothing is published or tagged before it)
 - `scripts/release-verification.test.mjs` (each command that preparing dropped runs in a required job of `.github/workflows/verify.yml`)
 - `assertImageAppBuiltOnce` in `scripts/workflow-contract.mjs`

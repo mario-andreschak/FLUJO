@@ -161,10 +161,10 @@ test('an intentional release reaches the intercepted version boundary without ru
 test('no version is raised before main is proven: the missing full check is started, a red main is named (docs/npm-release.md)', (t) => {
   const missing = runRelease(t, ['patch'], { ...RELEASED, RELEASE_TEST_FULL_CHECK: 'running' });
   assert.equal(missing.status, 4, missing.stderr);
-  assert.match(missing.stdout, /No full check has passed on main in the last day, so nothing is cut yet[\s\S]*gh workflow run release-cadence\.yml .* -f bump=patch/);
+  assert.match(missing.stdout, /No full check has passed on main in the last day, so nothing is released yet[\s\S]*gh workflow run release-cadence\.yml .* -f bump=patch/);
   const red = runRelease(t, ['patch'], { ...RELEASED, RELEASE_TEST_FULL_CHECK: 'failure' });
   assert.equal(red.status, 5, red.stderr);
-  assert.match(red.stdout, /Main is red, so nothing is cut\. The full check at aaaaaaaa failed/);
+  assert.match(red.stdout, /Main is red, so nothing is released\. The full check at aaaaaaaa failed/);
   for (const result of [missing, red]) {
     assert.ok(!result.commands.some(attemptedPublish));
     assert.ok(!result.commands.includes('npm run build:mcp'));
@@ -173,10 +173,23 @@ test('no version is raised before main is proven: the missing full check is star
 
 test('--unproven lets a person cut an urgent fix from a red main, and only that', (t) => {
   const result = runRelease(t, ['patch', '--unproven'], { ...RELEASED, RELEASE_TEST_FULL_CHECK: 'failure' });
-  assert.match(result.stdout, /Cutting without a proven main \(--unproven\)\. Publishing still requires main's own check/);
+  assert.match(result.stdout, /Releasing without a proven main \(--unproven\)\. Nobody has walked the journeys through the app or installed the packages on Windows and Mac machines.* Publishing still requires main's own check/);
   assert.deepEqual(result.commands.filter(attemptedPublish), [BUMP]);
-  assert.throws(() => parseReleaseArguments(['--unproven', '--dry-run'], {}), /only applies to cutting a new version/);
-  assert.throws(() => parseReleaseArguments(['--resume', '123', '--unproven'], {}), /only applies to cutting a new version/);
+  assert.throws(() => parseReleaseArguments(['--unproven', '--dry-run'], {}), /only applies to a version that has no release run yet/);
+  assert.throws(() => parseReleaseArguments(['--resume', '123', '--unproven'], {}), /only applies to a version that has no release run yet/);
+});
+
+test('a version already on main is started only from a proven commit too, and --unproven is handed to the release run', (t) => {
+  const waiting = runRelease(t, ['patch'], { RELEASE_TEST_FULL_CHECK: 'running' });
+  assert.equal(waiting.status, 4, waiting.stderr);
+  assert.match(waiting.stdout, /Version 0\.0\.1 is on main already; the release supervisor starts its release once a full check has passed/);
+  const red = runRelease(t, ['patch'], { RELEASE_TEST_FULL_CHECK: 'failure' });
+  assert.equal(red.status, 5, red.stderr);
+  for (const result of [waiting, red]) assert.ok(!result.commands.some(attemptedPublish));
+  const urgent = runRelease(t, ['patch', '--unproven'], { RELEASE_TEST_FULL_CHECK: 'failure' });
+  assert.deepEqual(urgent.commands.filter(attemptedPublish), [
+    `gh workflow run publish-npm.yml --repo mario-andreschak/FLUJO --ref main -f expected_sha=${'a'.repeat(40)} -f version=0.0.1 -f unproven=true`,
+  ]);
 });
 
 for (const side of ['RELEASE_TEST_FETCH_ORIGIN', 'RELEASE_TEST_PUSH_ORIGIN']) {

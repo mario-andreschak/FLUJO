@@ -251,7 +251,7 @@ for (const [name, change] of [
   });
 }
 
-test('the installer relies on the full check for the packed MCP packages on Windows, so that check has them and every release is cut after it', () => {
+test('the installer relies on the full check for the packed MCP packages on Windows, so that check has them and nothing is published or tagged before it', () => {
   const files = workflows();
   const smoke = files['verify-full.yml'].jobs['mcp-artifact-smoke'];
   assert.ok(smoke.strategy.matrix.os.includes('windows-latest'));
@@ -261,8 +261,15 @@ test('the installer relies on the full check for the packed MCP packages on Wind
   for (const command of ['npm run smoke:mcp-artifacts', 'install-browser.test.mjs', 'npm run test:mcp-process-boundary']) {
     refuses((jobs) => { jobs['mcp-artifact-smoke'].steps = jobs['mcp-artifact-smoke'].steps.filter((step) => !step.run?.includes(command)); }, /mcp-artifact-smoke must/);
   }
-  const cut = readFileSync(new URL('./release.mjs', import.meta.url), 'utf8');
-  assert.ok(cut.indexOf('await proveMain(') > 0 && cut.indexOf('await proveMain(') < cut.indexOf('show(`${NPM} version ${bump}'), 'the version is raised only from a proven main');
+  // The installer is built only on the tag the npm run makes, and that run asks for the full check of the commit it releases.
+  const unproven = (change) => { const broken = workflows(); change(broken['publish-npm.yml'].jobs, broken['publish-npm.yml']); assert.throws(() => assertWorkflowContract(broken), /publish-npm\.yml\/\w[\w-]* must (?:run|wait for)/); };
+  unproven((jobs) => { delete jobs.proof; });
+  unproven((jobs) => { jobs.proof['continue-on-error'] = true; });
+  unproven((jobs) => { jobs.proof.steps.at(-1).if = 'false'; });
+  unproven((jobs) => { jobs.proof.steps.at(-1).env.RELEASE_UNPROVEN = 'true'; });
+  unproven((jobs, workflow) => { workflow.on.workflow_dispatch.inputs.unproven.default = true; });
+  unproven((jobs) => { jobs.prepare.needs = 'preflight'; jobs['verify-main'].needs = 'preflight'; });
+  unproven((jobs) => { jobs.finalize.if = '${{ always() && !inputs.diagnose_oidc }}'; });
 });
 
 test('a second build of a tag never replaces the installer its release already carries (#1683)', () => {
