@@ -107,8 +107,7 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
         await expect(sheet).toBeVisible();
         await expect.poll(() => cutOff(page)).toEqual([]);
         const rows = sheet.locator('[data-page]:not([hidden]) button');
-        const count = await rows.count();
-        for (let index = 0; index < count; index += 1) {
+        for (let index = 0; index < await rows.count(); index += 1) {
           const opens = await sheet.locator('[data-page]').count();
           await rows.nth(index).click();
           if (await sheet.locator('[data-page]').count() === opens) continue;
