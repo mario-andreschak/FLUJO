@@ -617,7 +617,7 @@ async function persistWorkItemControlStatus(
       ? status === 'blocked' ? 'paused' : status === 'cancelled' ? 'stopped' : undefined
       : existing.goalControlState;
     if (existing.status === status && !revokedDispatchId && existing.goalControlState === goalControlState) return existing;
-    if (existing.status !== status && (existing.status === 'completed' || existing.status === 'cancelled')) {
+    if (existing.status === 'completed' || (existing.status === 'cancelled' && status === 'blocked')) {
       throw new PersonaDomainConflictError(
         'This Task is already finished and cannot be changed with a work control.',
         'PERSONA_WORK_ITEM_NOT_ACTIONABLE',
@@ -710,8 +710,8 @@ export async function controlPersonaWorkItem(
           'PERSONA_GOAL_CONTROL_PENDING',
         );
       }
-      if ((current.goal.state === 'completed' || current.goal.state === 'stopped')
-        && !(action === 'stop' && current.goal.state === 'stopped')) {
+      const mayGoOn = current.goal.state === 'stopped' && (action === 'stop' || (action === 'retry' && !fence));
+      if ((current.goal.state === 'completed' || current.goal.state === 'stopped') && !mayGoOn) {
         throw new PersonaDomainConflictError('A completed or stopped goal cannot be resumed.');
       }
       const records = await listStoredPersonaWorkItems(personaId);
@@ -815,9 +815,9 @@ export async function controlPersonaWorkItem(
     return { action, workItem };
   }
 
-  if (inspected.status === 'completed' || inspected.status === 'cancelled') {
+  if (inspected.status === 'completed') {
     throw new PersonaDomainConflictError(
-      'Only paused or blocked Tasks can be started again.',
+      'A completed Task cannot be started again.',
       'PERSONA_WORK_ITEM_NOT_ACTIONABLE',
       { reason: 'terminal' },
     );
@@ -833,7 +833,7 @@ export async function controlPersonaWorkItem(
     );
   }
 
-  const reopened = inspected.status === 'blocked'
+  const reopened = inspected.status === 'blocked' || inspected.status === 'cancelled'
     ? await persistWorkItemControlStatus(personaId, workItemId, 'open')
     : inspected;
   const attemptKey = stableEnduringAgentId('taskattempt', {

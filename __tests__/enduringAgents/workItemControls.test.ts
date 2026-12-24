@@ -228,6 +228,16 @@ describe('Persona Task work controls', () => {
     });
   });
 
+  it('starts a stopped Task again when its owner says so', async () => {
+    await inFreshWorkspace(async () => {
+      const { personaId, task } = await createTask('stopped');
+      await updatePersonaWorkItem(personaId, task.id, { status: 'cancelled' });
+
+      expect(await controlPersonaWorkItem(personaId, task.id, 'retry'))
+        .toMatchObject({ admission: 'queued', workItem: { status: 'open' } });
+    });
+  });
+
   it('does not restart blocked work while one of its blockers is unfinished', async () => {
     await inFreshWorkspace(async () => {
       const { personaId, task: blocker } = await createTask('blocker');

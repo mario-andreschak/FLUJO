@@ -535,11 +535,17 @@ describe('ongoing Persona goal runtime', () => {
       expect((await current(task)).goal!.pendingDispatchId).toBe(beforeStale.goal!.pendingDispatchId);
       await controlPersonaWorkItem(task.personaId, task.id, 'stop');
       expect((await current(task)).goal!.state).toBe('stopped');
+      await expect(updatePersonaWorkItem(task.personaId, task.id, { status: 'open' })).rejects.toThrow('cannot be reopened');
       expect([...dispatches.values()].every((item) => ['completed', 'cancelled'].includes(item.state))).toBe(true);
       stopPersonaGoalRuntime();
       notifyPersonaGoalChanged(task.personaId);
       await reconcilePersonaGoals();
       expect(submitMock).toHaveBeenCalledTimes(2);
+
+      await controlPersonaWorkItem(task.personaId, task.id, 'retry');
+      expect(await current(task)).toMatchObject({ status: 'open', goal: { state: 'active' } });
+      await reconcilePersonaGoals();
+      expect(submitMock).toHaveBeenCalledTimes(3);
     });
   });
 
