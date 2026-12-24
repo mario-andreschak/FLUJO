@@ -59,7 +59,7 @@ const approval = { ...asked, id: 'call-approval', kind: 'approval', toolCallId: 
 describe('GET /api/needs-you', () => {
   it('lists what every chat, helper and automation asks, oldest first, each matter once', async () => {
     await save('chat-1', { status: 'running', pendingInputs: [question, { ...form, helper: { conversationId: 'helper-1', askedIn: 'helper-1' } }] });
-    await save('helper-1', { status: 'running', parentRunId: 'chat-1', parentConversationId: 'chat-1', rootConversationId: 'chat-1', pendingInputs: [form] });
+    await save('helper-1', { status: 'running', source: 'subflow', parentRunId: 'chat-1', parentConversationId: 'chat-1', rootConversationId: 'chat-1', pendingInputs: [form] });
     await save('nightly', { status: 'awaiting_tool_approval', plannedExecutionId: 'plan', pendingInputs: [approval] });
     await save('paused', { status: 'awaiting_tool_approval', updatedAt: 40, pendingToolCalls: [call('call-write', 'write_file')] });
     await save('done', { status: 'completed' });

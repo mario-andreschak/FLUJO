@@ -16,7 +16,8 @@ import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { CodexAdapter } from '@/backend/services/model/adapters/codexAdapter';
 import { assertCodexOwnedProcessRegistration, startOwnedCodexAppServer } from '@/backend/services/model/adapters/codexAppServerProcess';
-import { registerPendingApproval, listPendingToolCalls, clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
+import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGate';
+import { listPendingToolCalls, clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { NATIVE_COMPACTION_CARRY_HEADING } from '@/backend/execution/flow/compaction/nativeCompactionCarry';
 import { readAllowanceSnapshot } from '@/backend/services/model/allowance/store';
 import { waitUntil } from '../helpers/waitFor';
@@ -138,16 +139,11 @@ it('cancelling while a FLUJO tool waits for approval clears the approval, record
   await useStandIn();
   callTool = true;
   const conversationId = 'codex-stand-in-approval';
-  let asked = false;
   try {
     const { alive, leftover, settled, transcript } = await cancelDuringTool({
       conversationId,
-      requestToolApproval: call => new Promise<boolean>(resolve => {
-        registerPendingApproval(conversationId, { id: call.id, type: 'function',
-          function: { name: call.name, arguments: JSON.stringify(call.args) } }, resolve);
-        asked = true;
-      }),
-    }, () => asked);
+      requestToolApproval: createLiveToolApproval({ conversationId, requireApproval: true }),
+    }, () => listPendingToolCalls(conversationId).length === 1);
     expect(settled).not.toBe('returned');
     expect(mockCallTool).not.toHaveBeenCalled();
     expect(listPendingToolCalls(conversationId)).toEqual([]);
