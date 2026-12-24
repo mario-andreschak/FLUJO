@@ -33,7 +33,7 @@ The requirement-by-requirement host matrix is
 
 | Criterion | FLUJO | Proof |
 | --- | --- | --- |
-| Advertise `io.modelcontextprotocol/ui` with `text/html;profile=mcp-app` | On every v1 and v2 client unless turned off | `connection.ts`, `betaClient.ts`; `__tests__/mcp/mcpAppsNegotiation.test.ts` |
+| Advertise `io.modelcontextprotocol/ui` with `text/html;profile=mcp-app` | On every v1 and v2 client unless turned off | `connection.ts`, `negotiatingClient.ts`; `__tests__/mcp/mcpAppsNegotiation.test.ts` |
 | Not opt-in | On by default | `mcpAppsEnabled`; `mcpAppsNegotiation.test.ts` |
 | Render the tool's declared `ui://` resource read with `resources/read` | Chat timeline, full screen and picture-in-picture | `src/backend/mcpApps/toolUi.ts`, `McpAppFrame.tsx`; `__tests__/mcp/mcpApps.test.ts` |
 | Visibility (`model`/`app`), same-server app tool calls only | Yes | `__tests__/mcp/toolVisibility.test.ts`, `mcpAppToolRoute.test.ts` |

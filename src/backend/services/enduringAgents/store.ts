@@ -56,6 +56,7 @@ import {
   hashLegacyBehaviorFlow,
   roleTemplateMatchesBehaviorFlow,
   snapshotBehaviorFlow,
+  withoutPerVisitScopesInClosure,
 } from './behaviorRevisions';
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import {
@@ -905,7 +906,7 @@ export function assertBehaviorRevisionIntegrity(
   rawRecord: unknown = record,
 ): void {
   const canonicalSnapshot = snapshotBehaviorFlow(record.flowSnapshot);
-  if (canonicalJson(canonicalSnapshot) !== canonicalJson(record.flowSnapshot)) {
+  if (canonicalJson(canonicalSnapshot) !== canonicalJson(withoutPerVisitScopesInClosure(record.flowSnapshot))) {
     throw new Error(
       `BehaviorRevision ${JSON.stringify(record.id)} Flow snapshot contains `
       + 'timestamps or derived attachment state.',
@@ -922,10 +923,8 @@ export function assertBehaviorRevisionIntegrity(
     && typeof rawSnapshot === 'object'
     && !Array.isArray(rawSnapshot)
     && Object.prototype.hasOwnProperty.call(rawSnapshot, 'permissionRules');
-  const expectedContentHash = usesLegacyHash
-    ? hashLegacyBehaviorFlow(rawSnapshot)
-    : hashBehaviorFlow(record.flowSnapshot);
-  if (record.contentHash !== expectedContentHash) {
+  if (record.contentHash !== hashLegacyBehaviorFlow(rawSnapshot)
+    && (usesLegacyHash || record.contentHash !== hashBehaviorFlow(record.flowSnapshot))) {
     throw new Error(`BehaviorRevision ${JSON.stringify(record.id)} content hash is invalid.`);
   }
   const expectedId = behaviorRevisionId({

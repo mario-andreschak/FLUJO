@@ -166,7 +166,7 @@ describe('MCP App consent decisions (#331)', () => {
 
     store[StorageKey.SPEECH_SETTINGS] = {
       speech: { enabled: true },
-      experimental: { enabled: false, requireMcpAppLaunchClick: true },
+      mcp: { requireAppLaunchClick: true },
     };
     await expect(isMcpAppConsentRequired()).resolves.toBe(true);
     await expect(getEffectiveMcpAppConsent(external(), 'acme', URI)).resolves.toBe('denied');

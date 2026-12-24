@@ -96,7 +96,6 @@ describe('flowUsesAdvancedFeatures', () => {
 
   it.each([
     ['joined result presentation', { resultPresentation: 'joined' }],
-    ['fresh-per-visit sessions', { sessionScope: 'per-visit' }],
     ['one session per parent run', { sessionScope: 'per-run' }],
   ])('keeps explicit %s in Advanced mode', (_label, properties) => {
     expect(flowUsesAdvancedFeatures({

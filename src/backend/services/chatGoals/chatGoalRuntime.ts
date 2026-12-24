@@ -5,7 +5,7 @@ import type { ChatGoal, ChatGoalRefusal } from '@/shared/types/chatGoal';
 import { createLogger } from '@/utils/logger';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
-import { getCollectionItemStats } from '@/utils/storage/backend';
+import { conversationFileStats } from '@/backend/execution/flow/conversationFiles';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
@@ -132,7 +132,7 @@ export function ensureChatGoalListener(): void {
 
 async function conversationIsGone(conversationId: string): Promise<boolean> {
   try {
-    return (await getCollectionItemStats('conversations', conversationId)) === null;
+    return (await conversationFileStats(conversationId)) === null;
   } catch {
     return false;
   }

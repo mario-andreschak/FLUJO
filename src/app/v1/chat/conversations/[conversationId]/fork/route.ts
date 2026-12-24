@@ -1,0 +1,53 @@
+import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { withLoggedMessages } from '@/backend/execution/flow/conversationLog';
+import { copyConversation } from '@/backend/execution/flow/copyConversation';
+import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { shownMessages } from '@/backend/execution/flow/shownMessages';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { assertLocalRequest } from '@/utils/http/localRequest';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { NextRequest, NextResponse } from 'next/server';
+
+/**
+ * Copies a chat up to a message (`head`) or from it on (`tail`) into a new chat. A run that is
+ * going on is not waited for: the copy holds what the chat shows at this moment.
+ */
+async function POST_handler(
+  request: NextRequest,
+  { params }: { params: Promise<{ conversationId: string }> },
+) {
+  const locked = await assertUnlocked({ openai: true });
+  if (locked) return locked;
+  const notLocal = assertLocalRequest(request);
+  if (notLocal) return notLocal;
+
+  const { conversationId } = await params;
+  const { messageId, half = 'head', title } = await readJsonBodyOr(request, {}) as {
+    messageId?: unknown; half?: unknown; title?: unknown;
+  };
+  if (typeof messageId !== 'string' || !messageId || (half !== 'head' && half !== 'tail')) {
+    return NextResponse.json({ error: 'messageId and half ("head" or "tail") are required' }, { status: 400 });
+  }
+
+  const saved = await loadConversationStateReadOnly(conversationId);
+  if (!saved) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
+  if (isPersonaOwnedConversationState(saved)) {
+    return NextResponse.json(
+      { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
+      { status: 409 },
+    );
+  }
+  const source = await withLoggedMessages(saved);
+  const messages = shownMessages(source);
+  const index = messages.findIndex(message => message.id === messageId);
+  if (index < 0) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
+  const copyId = await copyConversation(
+    source,
+    half === 'head' ? messages.slice(0, index + 1) : messages.slice(index),
+    typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : undefined,
+  );
+  return NextResponse.json({ conversationId: copyId }, { status: 201 });
+}
+
+export const POST = withWorkspaceRoute(POST_handler);

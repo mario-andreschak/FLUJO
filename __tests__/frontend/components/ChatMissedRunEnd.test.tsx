@@ -14,6 +14,7 @@ const mockGetConversation = jest.fn();
 const mockSubscribeToEvents = jest.fn();
 const mockStartCompletion = jest.fn();
 const mockRespond = jest.fn();
+const mockRename = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
@@ -62,7 +63,7 @@ jest.mock('@/frontend/services/chat', () => {
       subscribeToEvents: (...args: unknown[]) => mockSubscribeToEvents(...args),
       updateConversationFlow: jest.fn(),
       updateConversationApproval: jest.fn(),
-      updateConversationTitle: jest.fn(),
+      updateConversationTitle: (...args: unknown[]) => mockRename(...args),
       createConversation: jest.fn(),
       updateConversationPersonaTarget: jest.fn(),
       deleteConversation: jest.fn(),
@@ -275,6 +276,20 @@ describe('a run whose end this page never heard about', () => {
 
       await waitSeconds(45);
       expect(chatStatus()).toBe('running');
+    } finally { view.unmount(); }
+  });
+
+  it('shows the name the AI gave the chat meanwhile, and leaving the open name field unchanged does not undo it', async () => {
+    serverReports(finished);
+    const view = render(<Chat />);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Rename conversation' }));
+      mockListConversations.mockResolvedValue([{ ...finished, title: 'Pull request texts' }]);
+      await waitSeconds(35);
+      fireEvent.blur(screen.getByRole('textbox', { name: 'Conversation title' }));
+
+      expect(screen.getByText('Pull request texts')).toBeInTheDocument();
+      expect(mockRename).not.toHaveBeenCalled();
     } finally { view.unmount(); }
   });
 });

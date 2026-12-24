@@ -165,7 +165,7 @@ it.each([false, true])('replays signed parallel tool calls after durable flow pr
     expect(onModelDelta.mock.calls.filter(([delta]) => delta.contentDelta).map(([delta]) => delta.contentDelta).join('')).toBe('Checking.');
     expect(new Set(onModelDelta.mock.calls.map(([delta]) => delta.messageId))).toEqual(new Set([result.liveMessageId]));
   }
-  persisted[1].content = 'Edited.';
+  persisted[1] = { ...persisted[1], content: 'Edited.' };
   await expect(toInteractionInput(toApiMessages(persisted, true), 'fixture')).rejects.toThrow('edited');
 });
 

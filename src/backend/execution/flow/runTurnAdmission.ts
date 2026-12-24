@@ -8,11 +8,11 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import { flowService } from '@/backend/services/flow/index';
 import { Flow } from '@/shared/types/flow';
 import { StorageKey } from '@/shared/types/storage';
-import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
 import { stampTurnClock } from './messageClock';
 import { giveToolCallsOwnIds } from './toolCallIds';
+import { nameByFirstWords } from './chatName';
 
 const log = createLogger('backend/execution/flow/runTurnAdmission');
 
@@ -106,18 +106,17 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     // instead of appearing as a duplicate (dedupe there is by message id).
     // depth>0 messages are display-only subflow steps served by the projection
     // — they must never (re-)enter the parent transcript / model context.
-    const initialMessages: FlujoChatMessage[] = (data.messages || [])
+    const initialMessages = stampTurnClock((data.messages || [])
       .filter(msg => !(typeof msg.depth === 'number' && msg.depth > 0))
       .map(msg => {
+        const { executionOrigin: _discardedOrigin, ...fields } = msg as FlowRunMessageInput & { executionOrigin?: unknown };
         const normalized = {
-          ...msg, id: msg.id || crypto.randomUUID(), timestamp: msg.timestamp || Date.now(),
+          ...fields, id: msg.id || crypto.randomUUID(), timestamp: msg.timestamp || Date.now(),
           processNodeId: msg.processNodeId || undefined,
         } as FlujoChatMessage;
-        delete normalized.executionOrigin;
         admittedMessageIds.add(normalized.id);
         return normalized;
-      });
-    stampTurnClock(initialMessages, []);
+      }), []);
     sharedState.messages = initialMessages;
     // Stamp lastUserMessageAt for the initial user turn
     const _initLastUser = [...initialMessages].reverse().find(m => m.role === 'user');
@@ -127,13 +126,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
 
     try {
       sharedState.updatedAt = Date.now();
-      if (isDefaultConversationTitle(sharedState.title) && sharedState.messages.length > 0) {
-        const firstUserMessage = sharedState.messages.find(m => m.role === 'user');
-        if (firstUserMessage && typeof firstUserMessage.content === 'string') {
-          sharedState.title = buildConversationTitle(firstUserMessage.content);
-          log.verbose(`Updated conversation title for ${effectiveConvId} during init to: ${sharedState.title}`);
-        }
-      }
+      nameByFirstWords(sharedState);
       await persistConversationState(storageKey, sharedState); // chokepoint refuses ephemeral states
       log.debug(`Saved initial state for new conversation ${effectiveConvId}.`);
     } catch (error) {
@@ -145,20 +138,19 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     if (data.messages && data.messages.length > 0) {
       // As above: drop display-only subflow step messages (depth>0) so they
       // can never round-trip from the projection into the parent transcript.
-      const normalizedInputMessages = data.messages
+      const normalizedInputMessages = stampTurnClock(data.messages
         .filter(msg => !(typeof msg.depth === 'number' && msg.depth > 0))
         .map(msg => {
+          const { executionOrigin: _discardedOrigin, ...fields } = msg as FlowRunMessageInput & { executionOrigin?: unknown };
           const flujoMsg = {
-            ...msg,
+            ...fields,
             id: msg.id || crypto.randomUUID(),
             timestamp: msg.timestamp || Date.now(),
             processNodeId: msg.processNodeId || undefined,
           } as FlujoChatMessage;
-          delete flujoMsg.executionOrigin;
           admittedMessageIds.add(flujoMsg.id);
           return flujoMsg;
-        });
-      stampTurnClock(normalizedInputMessages, sharedState.messages);
+        }), sharedState.messages);
       if (input.resumeAsNewTurn) {
         sharedState.messages.push(...normalizedInputMessages);
         const lastUser = [...normalizedInputMessages].reverse().find(m => m.role === 'user');
@@ -176,6 +168,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
         }
       }
     }
+    nameByFirstWords(sharedState);
     if (userTurn || sharedState.debugMode === undefined) {
       sharedState.debugMode = flujodebug;
     }

@@ -6,7 +6,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
   FlowExecutor: { conversationStates: new Map(), clearFlowCache: jest.fn() },
 }));
 jest.mock('@/utils/storage/backend', () => ({
-  loadItem: jest.fn(), loadCollectionItem: jest.fn(), deleteCollectionItem: jest.fn(),
+  loadItem: jest.fn(), deleteCollectionItem: jest.fn(),
   saveCollectionItem: jest.fn(), assertSafeCollectionId: jest.fn(),
 }));
 jest.mock('@/backend/execution/flow/persistConversationState', () => ({ persistConversationState: jest.fn() }));
@@ -26,7 +26,7 @@ jest.mock('@/frontend/components/Chat', () => ({}));
 import { POST as cancel } from '@/app/v1/chat/conversations/[conversationId]/cancel/route';
 import { POST as inject } from '@/app/v1/chat/conversations/[conversationId]/inject/route';
 import { DELETE as bulkDelete } from '@/app/v1/chat/conversations/route';
-import { loadItem, loadCollectionItem } from '@/utils/storage/backend';
+import { loadItem } from '@/utils/storage/backend';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -42,7 +42,6 @@ beforeEach(() => {
   FlowExecutor.conversationStates.clear();
   ids.forEach(unmarkConversationDeleted);
   (loadItem as jest.Mock).mockReset();
-  (loadCollectionItem as jest.Mock).mockReset();
 });
 afterEach(() => ids.forEach(unmarkConversationDeleted));
 
@@ -85,8 +84,8 @@ it('bulk deletion works on many chats, only as many at the same time as the mach
 
 it('bulk deletion deletes what it can and counts the chats it could not', async () => {
   const unreadable = ids.slice(2, 4);
-  (loadCollectionItem as jest.Mock).mockImplementation(async (_collection, id) => {
-    if (unreadable.includes(id)) throw new Error('disk trouble');
+  (loadItem as jest.Mock).mockImplementation(async key => {
+    if (unreadable.some(id => key === `conversations/${id}`)) throw new Error('disk trouble');
     return undefined;
   });
   const response = await bulkDelete(makeLocalRequest({ body: { ids: [...ids, '../unsafe'] } }));

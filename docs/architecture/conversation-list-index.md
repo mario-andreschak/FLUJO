@@ -39,7 +39,7 @@ A window that says how far its copy goes gets what it missed, each chat once. Ch
 
 ## Deleting
 
-`deleteConversations.ts` deletes chats. The new request takes their helpers along; the older ones delete exactly the chats they name, because the page asks the person about the helpers. All of them are stopped first. Then each chat moves as soon as its run has let go of it. `conversationTrash.ts` moves the saved chat and everything beside it (summary, log, folder, model turns, run files) to `db/conversation-trash/<time>-<id>`, each part in the queue of the code that writes it, the saved chat first. From that moment the chat is deleted.
+`deleteConversations.ts` deletes chats. The new request takes their helpers along; the older ones delete exactly the chats they name, because the page asks the person about the helpers. All of them are stopped first. Then each chat moves as soon as its run has let go of it. `conversationTrash.ts` moves the saved chat and everything beside it (summary, message files, log, folder, model turns, run files) to `db/conversation-trash/<time>-<id>`, each part in the queue of the code that writes it, the saved chat first. From that moment the chat is deleted.
 
 - Moving and bringing back can be interrupted at any place and made again. The saved chat comes back last. What lies in the place of a part is never written over; it goes into the trash record.
 - Helpers come back with the chat they were deleted with, not those that were deleted earlier.

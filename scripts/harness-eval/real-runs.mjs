@@ -32,6 +32,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { main as drive } from '../flujo-drive.mjs';
@@ -88,8 +89,9 @@ class Flujo {
 export async function runUsage(statisticsDir, { runIds, conversationId }, provider) {
   const events = [];
   for (const file of await fs.readdir(statisticsDir).catch(() => [])) {
-    if (!file.endsWith('.jsonl')) continue;
-    for (const line of (await fs.readFile(path.join(statisticsDir, file), 'utf8')).split('\n')) {
+    if (!/\.jsonl(\.gz)?$/.test(file)) continue;
+    const stored = await fs.readFile(path.join(statisticsDir, file));
+    for (const line of (file.endsWith('.gz') ? gunzipSync(stored) : stored).toString('utf8').split('\n')) {
       if (!line.trim()) continue;
       try { events.push(JSON.parse(line)); } catch { /* a line being written */ }
     }

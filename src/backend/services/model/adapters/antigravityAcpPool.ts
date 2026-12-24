@@ -14,7 +14,8 @@ import {
   type AgySessionUpdate, type AntigravityConnection,
 } from './antigravityAcpConnection';
 import {
-  antigravityProfileById, forgetAgyTurn, keepRefusedAgySession, markAgyTurnRunning, removeAgySessionFiles, scheduleAntigravityProfileSweep, settleAgyTurn,
+  ANTIGRAVITY_OTHER_AGENT_COMMAND, antigravityProfileById, forgetAgyTurn, keepRefusedAgySession, markAgyTurnRunning, removeAgySessionFiles,
+  scheduleAntigravityProfileSweep, settleAgyTurn,
   type AntigravityProfile,
 } from './antigravityAcpProfile';
 import {
@@ -40,8 +41,6 @@ const RESET_TURN_GRACE_MS = 2 * 60_000;
 const MiB = 1024 * 1024;
 /** Measured working set of one agy worker; an estimate for admission, not a limit. */
 export const ANTIGRAVITY_WORKER_BYTES = 160 * MiB;
-/** Commands agy's default agent offers and FLUJO's `tools: []` agent does not. */
-const DEFAULT_AGENT_COMMANDS = ['goal', 'compact', 'schedule', 'browser', 'agy-customizations', 'antigravity-guide', 'run-workflow', 'swarm'];
 const ACTIVITY = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update']);
 
 export interface AntigravityToolDefinition {
@@ -724,7 +723,7 @@ export async function leaseAntigravitySession(options: OpenAntigravitySessionOpt
     }
     await applySelection(openRequest, session.id, options.model, options.effort, account);
     const commands = await Promise.race([firstCommands, waitBounded(firstCommands, CANARY_WAIT_MS, signal).then(() => undefined)]);
-    if (commands?.some(command => DEFAULT_AGENT_COMMANDS.includes(command))) throw antigravityProblem('agent_not_applied');
+    if (commands?.includes(ANTIGRAVITY_OTHER_AGENT_COMMAND)) throw antigravityProblem('agent_not_applied', { version: connection.agentVersion });
     // agy adds a session's MCP server in the background: prompt once it has listed FLUJO's tools.
     if (tools.length) await waitBounded(toolsListed, TOOLS_READY_WAIT_MS, signal);
     if (session.tainted) {
