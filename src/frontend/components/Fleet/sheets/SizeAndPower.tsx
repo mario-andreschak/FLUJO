@@ -19,13 +19,14 @@ import SheetButtons from './SheetButtons';
 const SIZE_LABELS: Record<string, TranslationKey> = { small: 'fleet.size.small', medium: 'fleet.size.medium', large: 'fleet.size.large', gpu: 'fleet.size.withGpu' };
 
 export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizeChoice[]; value: FleetMachineSize | null; onChange: (size: FleetMachineSize) => void; name: string }) {
-  const { t, formatNumber } = useI18n();
+  const words = useI18n();
+  const { t, formatNumber } = words;
   const money = (amount: number) => formatNumber(amount, { style: 'currency', currency: 'USD', maximumFractionDigits: amount < 1 ? 3 : 2 });
   return (
     <RadioGroup aria-label={name} value={sizes.findIndex((preset) => value && sameSize(preset.size, value))} onChange={(event) => onChange(sizes[Number(event.target.value)].size)}>
       {sizes.map(({ id, size, providerType, cost }, index) => {
         const label = SIZE_LABELS[id] ? t(SIZE_LABELS[id]) : id;
-        const about = formatSize(size, t);
+        const about = formatSize(size, words);
         return (
           <Choice
             key={id}

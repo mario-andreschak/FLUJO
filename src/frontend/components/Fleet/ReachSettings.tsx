@@ -70,7 +70,7 @@ async function readReach(translate: Parameters<typeof fleetRequest>[2]): Promise
 }
 
 /** "How other machines reach this computer": the home-network listener, Tailscale and a Cloudflare tunnel, with their live state. */
-export default function ReachSettings() {
+export default function ReachSettings({ onShown }: { onShown?: () => void }) {
   const { t, tp } = useI18n();
   const translate = useLatest(t);
   const [view, setView] = useState<FleetReachView | null>(null);
@@ -109,6 +109,10 @@ export default function ReachSettings() {
     if (busy || pageHidden() || reading.current > 0) return;
     void read();
   }, REFRESH_MS);
+
+  const isShown = view !== null;
+  const shown = useLatest(onShown);
+  useEffect(() => { if (isShown) shown.current?.(); }, [isShown, shown]);
 
   const save = async (patch: FleetReachPatch, savedNotice = false) => {
     setBusy(true);

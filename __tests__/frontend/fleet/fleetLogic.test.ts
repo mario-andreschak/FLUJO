@@ -12,12 +12,13 @@ import { clampIdleMinutes, typedIdleMinutes } from '@/frontend/components/Fleet/
 import { runpodStorage } from '@/frontend/components/Fleet/sheets/runpodStorage';
 import { defaultTeam, teamFormProblems, teamStartRequest } from '@/frontend/components/Fleet/sheets/teamForm';
 import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
-import { translate, type Translator } from '@/frontend/i18n/core';
+import { translate, translatePlural, type Translator } from '@/frontend/i18n/core';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { FLEET_INVITE_PREFIX, parseFleetInviteLink, type FleetEvent } from '@/shared/types/fleet';
 import { FIXTURE_INVITE_LINK, FIXTURE_INVITE_PAYLOAD, IDS, fleetFixture } from '../../fixtures/fleet/fleetFixture';
 
 const t: Translator = (key, values) => translate('en', key, values);
+const tp = (key: Parameters<typeof translatePlural>[1], count: number) => translatePlural('en', key, count);
 const NOW = Date.parse('2026-12-20T12:00:00.000Z');
 
 function event(id: string, at: string, extra: Partial<FleetEvent> = {}): FleetEvent {
@@ -181,7 +182,8 @@ describe('words on the page', () => {
     expect(relativeTime(new Date(NOW - 10_000).toISOString(), 'en-US', t, NOW)).toBe(t('fleet.time.justNow'));
     expect(relativeTime(new Date(NOW - 5 * 60_000).toISOString(), 'en-US', t, NOW)).toBe('5 minutes ago');
     expect(relativeTime(new Date(NOW - 3 * 3_600_000).toISOString(), 'en-US', t, NOW)).toBe('3 hours ago');
-    expect(formatSize({ cpus: 4, memoryGb: 8, diskGb: 40, gpu: 'L4' }, t)).toContain('L4');
+    expect(formatSize({ cpus: 4, memoryGb: 8, diskGb: 40, gpu: 'L4' }, { t, tp })).toBe('4 CPUs · 8 GB memory · 40 GB disk · GPU: L4');
+    expect(formatSize({ cpus: 1, memoryGb: 1, diskGb: 5 }, { t, tp })).toMatch(/^1 CPU ·/);
     const money = (value: number) => `$${value.toFixed(2)}`;
     expect(formatCost({ perHourUsd: 0.19, sleepingPerMonthUsd: 0.4, note: 'Storage is billed.' }, t, money)).toEqual([
       t('fleet.cost.perHour', { amount: '$0.19' }), t('fleet.cost.sleepingPerMonth', { amount: '$0.40' }), 'Storage is billed.',

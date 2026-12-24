@@ -431,7 +431,8 @@ export const fleetMessageRows = {
   'fleet.power.idleMinutes': ['Minutes without use before it sleeps', 'Minutos sin uso antes de dormir', 'Minuten ohne Nutzung bis zum Schlafen', 'Minutes sans utilisation avant la veille', 'Minuti di inattività prima della pausa', 'Minutos sem uso antes de dormir', '多少分钟无人使用后休眠'],
   'fleet.power.sleepsAfter': ['Sleeps after {minutes} minutes without use', 'Duerme tras {minutes} minutos sin uso', 'Schläft nach {minutes} Minuten ohne Nutzung', 'Veille après {minutes} minutes sans utilisation', 'Va in pausa dopo {minutes} minuti di inattività', 'Dorme após {minutes} minutos sem uso', '无人使用 {minutes} 分钟后休眠'],
 
-  'fleet.size.cpus': ['{count} CPUs', '{count} CPU', '{count} CPUs', '{count} CPU', '{count} CPU', '{count} CPUs', '{count} 个 CPU'],
+  'fleet.size.cpus.one': ['{count} CPU', '{count} CPU', '{count} CPU', '{count} CPU', '{count} CPU', '{count} CPU', '{count} 个 CPU'],
+  'fleet.size.cpus.other': ['{count} CPUs', '{count} CPU', '{count} CPUs', '{count} CPU', '{count} CPU', '{count} CPUs', '{count} 个 CPU'],
   'fleet.size.memory': ['{gb} GB memory', '{gb} GB de memoria', '{gb} GB Arbeitsspeicher', '{gb} Go de mémoire', '{gb} GB di memoria', '{gb} GB de memória', '{gb} GB 内存'],
   'fleet.size.disk': ['{gb} GB disk', '{gb} GB de disco', '{gb} GB Festplatte', '{gb} Go de disque', '{gb} GB di disco', '{gb} GB de disco', '{gb} GB 磁盘'],
   'fleet.size.gpu': ['GPU: {gpu}', 'GPU: {gpu}', 'GPU: {gpu}', 'GPU : {gpu}', 'GPU: {gpu}', 'GPU: {gpu}', 'GPU：{gpu}'],

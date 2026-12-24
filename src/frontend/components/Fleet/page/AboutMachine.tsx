@@ -22,7 +22,7 @@ export default function AboutMachine({ machine }: { machine: FleetMachineView })
         machine.platform !== undefined && { label: t('fleet.panel.platform'), value: systemName(machine.platform) },
         machine.lastSeenAt !== undefined && { label: t('fleet.panel.lastSeen'), value: clock(machine.lastSeenAt, words) },
         { label: t('machines.about.route'), value: t(ROUTE_HELP_KEYS[machine.route]) },
-        managed && { label: t('fleet.panel.size'), value: formatSize(managed.size, t) },
+        managed && { label: t('fleet.panel.size'), value: formatSize(managed.size, words) },
         managed?.region !== undefined && { label: t('fleet.panel.region'), value: managed.region },
         managed && { label: t('fleet.panel.power'), value: powerText(machine, t) },
         costs.length > 0 && { label: t('fleet.panel.cost'), value: costs.map((line) => <Box key={line}>{line}</Box>) },
