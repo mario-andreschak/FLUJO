@@ -9,8 +9,6 @@ import type { StorageKey } from '@/shared/types/storage';
 import { makeLocalRequest } from '../utils/localRequest';
 
 const runFlowMock = jest.fn<Promise<FlowRunResult>, [FlowRunInput]>();
-const invokeA2APeerMock = jest.fn();
-const getA2APeerMock = jest.fn();
 const getLinkMock = jest.fn();
 
 jest.mock('flujo-factory/team', () => jest.requireActual('../ultrateam/fakeFactoryTeam'), { virtual: true });
@@ -24,15 +22,6 @@ jest.mock('@/backend/services/fleet/links', () => ({
   linkName: (link: { card: { name: string } }) => link.card.name,
 }));
 
-jest.mock('@/backend/services/a2a', () => {
-  const actual = jest.requireActual('@/backend/services/a2a');
-  return {
-    ...actual,
-    invokeA2APeer: (...args: unknown[]) => invokeA2APeerMock(...args),
-    getA2APeer: (...args: unknown[]) => getA2APeerMock(...args),
-  };
-});
-
 const BUILD_BOX = 'm_remote12345678901234567890';
 
 describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and Meeting Ultrateams', () => {
@@ -44,8 +33,6 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
     process.env.FLUJO_DATA_DIR = tmpDir;
     seenControlsModes.length = 0;
     runFlowMock.mockReset();
-    invokeA2APeerMock.mockReset();
-    getA2APeerMock.mockReset();
     getLinkMock.mockReset();
 
     const { flowService } = await import('@/backend/services/flow');
@@ -82,27 +69,10 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
       scopesHeld: ['read', 'models', 'chat'],
     }));
 
-    getA2APeerMock.mockImplementation(async (peerId: string) => ({
-      id: peerId,
-      name: 'External A2A Auditor',
-      url: 'http://127.0.0.1:9999',
-      cardUrl: 'http://127.0.0.1:9999/.well-known/agent-card.json',
-      endpointUrl: 'http://127.0.0.1:9999/v1/a2a',
-      hasAuthToken: false,
-      card: {
-        name: 'External A2A Auditor',
-        description: 'Audits designs',
-        url: 'http://127.0.0.1:9999/v1/a2a',
-        version: '1.0.0',
-        capabilities: {},
-        defaultInputModes: ['text'],
-        defaultOutputModes: ['text'],
-        skills: [{ id: 'audit', name: 'Audit', description: 'Audit', tags: [] }],
-      },
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      lastCheckedAt: Date.now(),
-    }));
+    const { registerA2APeer } = await import('@/backend/services/a2a/peers');
+    await registerA2APeer({ id: 'peer_auditor', url: 'http://127.0.0.1:9' }, {
+      fetcher: async () => Response.json({ name: 'External A2A Auditor', url: 'http://127.0.0.1:9/a2a', skills: [{ id: 'audit', name: 'Audit' }] }),
+    });
 
     const { persistConversationState } = await import('@/backend/execution/flow/persistConversationState');
     const { loadConversationState } = await import('@/backend/execution/flow/loadConversationState');
@@ -287,7 +257,7 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
     expect(promoted.mode).toBe('meeting');
     expect(promoted.policy.controlsMode).toBe('full');
     expect(promoted.policy.maxRounds).toBe(5);
-    expect(promoted.participants.some((p: { name: string }) => p.name === 'Talk Host')).toBe(true);
+    expect(promoted.participants.some((p: { name: string }) => p.name === 'Host Agent')).toBe(true);
   });
 
   it('coordinates local Flows, bare Models, Fleet remote machine agents, A2A agents, and Ultrateam sink reports in one meeting', async () => {
@@ -307,18 +277,6 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
       fleet: { machineId: BUILD_BOX, offered: 'builder', callAs: 'flow-builder', kind: 'agent' },
       ApiKey: 'relay-key',
     });
-
-    invokeA2APeerMock
-      .mockResolvedValueOnce({
-        answer: 'External A2A Auditor round 1: sign all payloads.',
-        contextId: 'a2a-ext-ctx-1',
-        state: 'completed',
-      })
-      .mockResolvedValueOnce({
-        answer: 'External A2A Auditor round 2: verified GPU worker plan.',
-        contextId: 'a2a-ext-ctx-1',
-        state: 'completed',
-      });
 
     const created = await meetingEngine.create({
       title: 'Cross-Machine & A2A Architecture Review',
@@ -351,13 +309,10 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
       modelId: `fleet:${BUILD_BOX}:0123456789ab`,
       fleet: { machineId: BUILD_BOX, machineName: 'Remote Build Box', target: 'flow-builder', targetKind: 'agent' },
     });
-    // The remote context of round 1 is passed into round 2.
-    expect(invokeA2APeerMock).toHaveBeenNthCalledWith(
-      2,
-      'peer_auditor',
-      expect.objectContaining({ contextId: 'a2a-ext-ctx-1' }),
-      expect.anything(),
-    );
+    expect(completed.participants.find((seat) => seat.name === 'External Auditor')).toMatchObject({
+      modelId: expect.stringMatching(/^a2a:peer_auditor:/),
+      a2a: { peerId: 'peer_auditor', peerName: 'External A2A Auditor', skillId: 'audit' },
+    });
 
     // Deliver an Ultrateam completion directly to the meeting sink
     const fakeTeamRecord = {

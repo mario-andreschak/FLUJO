@@ -35,12 +35,6 @@ async function POST_handler(
       maxRounds?: unknown;
     } | null;
     const direction = typeof body?.direction === 'string' && body.direction.trim() ? body.direction.trim() : undefined;
-    if (direction && direction.length > 12_000) {
-      return NextResponse.json(
-        { error: 'Continuation prompt must be at most 12,000 characters.' },
-        { status: 400 },
-      );
-    }
     const maxRounds =
       typeof body?.maxRounds === 'number' && Number.isSafeInteger(body.maxRounds) && body.maxRounds >= 1
         ? body.maxRounds
@@ -58,7 +52,7 @@ async function POST_handler(
     const message = error instanceof Error ? error.message : 'Failed to continue meeting.';
     const status = message.includes('not found')
       ? 404
-      : /not finished|no participants|already/i.test(message)
+      : /no participants|already/i.test(message)
         ? 409
         : /unsafe|invalid/i.test(message)
           ? 400

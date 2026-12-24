@@ -188,7 +188,7 @@ describe('MeetingWizard Persona participants', () => {
       openingPrompt: 'Decide the next step from the earlier meeting.',
       participants: [
         { id: 'p_fleet', name: 'Coder · Fly.io 1', modelId: 'saved_here', fleet: { machineId: 'm_fly', machineName: 'Fly.io 1', target: 'flow-Coder', targetKind: 'agent' } },
-        { id: 'p_peer', name: 'Research peer', a2a: { peerId: 'peer_1', peerName: 'Research peer', skillId: 'read', remoteContextId: 'old-context' } },
+        { id: 'p_peer', name: 'Research peer', modelId: 'a2a:peer_1', a2a: { peerId: 'peer_1', peerName: 'Research peer', skillId: 'read' } },
       ],
     });
     await advance();
@@ -204,6 +204,7 @@ describe('MeetingWizard Persona participants', () => {
     expect(fleet).toMatchObject({ id: 'p_fleet', fleet: { machineId: 'm_fly', target: 'flow-Coder', targetKind: 'agent' } });
     expect(fleet.modelId).toBeUndefined();
     expect(peer.a2a).toEqual({ peerId: 'peer_1', skillId: 'read' });
+    expect(peer.modelId).toBeUndefined();
     expect(model).toMatchObject({ name: 'Big model', modelId: 'model_big' });
   });
 

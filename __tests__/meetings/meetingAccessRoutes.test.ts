@@ -72,7 +72,7 @@ describe.each(choosing)('%s', (_name, action, call) => {
 });
 
 it.each([
-  ['ask', 7], ['ask', 'a'.repeat(12_001)], ['upToMessageId', { id: 'm' }], ['upToMessageId', 'm'.repeat(257)], ['id', 7], ['id', ''],
+  ['ask', 7], ['upToMessageId', { id: 'm' }], ['id', 7], ['id', ''],
 ])('consult answers a wrong %s with what is wrong', async (field, value) => {
   const response = await consult(request({ conversationId: 'chat-1', participants: [{ name: 'A', flowId: 'f' }], [field]: value }));
   expect(response.status).toBe(400);

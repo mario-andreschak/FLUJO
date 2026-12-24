@@ -124,10 +124,9 @@ describe('what the guests get to read', () => {
   });
 });
 
-describe('the longest question and message id', () => {
+describe('a long question', () => {
   const guests = [{ name: 'One', flowId: 'flow-one' }, { name: 'Two', flowId: 'flow-one' }];
-  const ask = 'q'.repeat(12_000);
-  const messageId = 'm'.repeat(256);
+  const ask = 'q'.repeat(60_000);
 
   async function send(route: typeof consultRoute, body: Record<string, unknown>) {
     const response = await route(new NextRequest('http://localhost:4200/v1/meetings', {
@@ -136,7 +135,7 @@ describe('the longest question and message id', () => {
     return { status: response.status, body: await response.json() };
   }
 
-  it('a question of 12,000 characters is whole in the opening prompt, and a full meeting, a next round and a follow-up still work', async () => {
+  it('is whole in the opening prompt, and a full meeting, a next round and a follow-up work with it', async () => {
     await saveChat([{ id: 'first', content: 'c'.repeat(30_000) }]);
     const asked = await send(consultRoute, { conversationId: CHAT, ask, participants: guests });
     expect(asked).toMatchObject({ status: 201 });
@@ -154,21 +153,6 @@ ${saved.openingPrompt}`, parentMeetingId: id, participants: guests,
     });
     expect(next).toMatchObject({ status: 201, body: { parentMeetingId: id } });
   }, 60_000);
-
-  it('a message id of 256 characters is accepted', async () => {
-    await saveChat([{ id: messageId }]);
-    const asked = await send(consultRoute, { conversationId: CHAT, upToMessageId: messageId, autoStart: false, participants: guests });
-    expect(asked).toMatchObject({ status: 201 });
-    expect((await getMeeting(asked.body.meeting.id))!.origin).toMatchObject({ upToMessageId: messageId });
-  });
-
-  it.each([['ask', `${ask}q`, 12_000], ['upToMessageId', `${messageId}m`, 256]])('one more in %s is refused in plain words, by the route and by the store', async (field, value, limit) => {
-    await saveChat([{ id: messageId }]);
-    expect(await send(consultRoute, { conversationId: CHAT, [field]: value, participants: guests }))
-      .toEqual({ status: 400, body: { error: `${field} is a text of at most ${limit} characters.` } });
-    await expect(meetingEngine.create({ title: 'T', openingPrompt: 'Q', participants: guests, origin: { conversationId: CHAT, [field]: value } }))
-      .rejects.toThrow(`origin.${field} must be at most ${limit} characters`);
-  });
 });
 
 it('a second opinion with an id that is taken answers 409 and leaves the first one as it is', async () => {

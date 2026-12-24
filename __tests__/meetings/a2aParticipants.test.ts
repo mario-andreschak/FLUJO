@@ -1,293 +1,223 @@
 /** @jest-environment node */
 /**
- * An A2A agent that asked something back waits on one task. Only the next turn may answer that task: when that turn
- * does not succeed the task may be over there, so the meeting goes on in the same conversation without it. An agent
- * also chooses the ids of both itself: one FLUJO cannot save costs that agent its turn, never the others theirs.
- * What an agent may not have received, because its turn failed, comes again with its next turn. The API names each
- * agent as it is saved here now.
+ * An outside agent as a guest of a meeting, through the real run: only the agent itself is a server of the test. It
+ * keeps its conversation over the rounds, gets what it missed after a turn that failed, and a question it still works
+ * on when FLUJO is restarted is neither lost nor asked twice.
  */
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-type Call = { message: string; contextId?: string; taskId?: string };
-/** The name each saved agent has here now. */
-let peerNames: Record<string, string>;
-const invokeA2APeer = jest.fn<Promise<unknown>, [string, Call, { signal: AbortSignal }]>();
-
 jest.mock('flujo-factory/team', () => jest.requireActual('../ultrateam/fakeFactoryTeam'), { virtual: true });
-jest.mock('@/backend/services/a2a', () => ({
-  getA2APeer: async (id: string) => (peerNames[id] ? { id, name: peerNames[id] } : null),
-  invokeA2APeer: (...args: [string, Call, { signal: AbortSignal }]) => invokeA2APeer(...args),
+jest.mock('@/utils/logger', () => ({
+  ...jest.requireActual('@/utils/logger'),
+  createLogger: () => ({ verbose: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
+}));
+// Main's clean-up of a run's Bash sessions starts at the run's end without anyone waiting for it. No Bash server runs here.
+jest.mock('@/backend/services/mcp/ownerScope', () => ({
+  ...jest.requireActual('@/backend/services/mcp/ownerScope'),
+  releaseRunOwnedBashSessions: async () => undefined,
 }));
 
-import { waitUntil } from '../helpers/waitFor';
+import type { StorageKey } from '@/shared/types/storage';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { MeetingEvent } from '@/shared/types/meeting';
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { MeetingEngine } from '@/backend/execution/meeting/MeetingEngine';
 import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
+import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
+import { deleteA2APeer, refreshA2APeer } from '@/backend/services/a2a/peers';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
+import { startA2AAgent, type A2AAgentStandIn } from '../helpers/a2aAgent';
+import { waitUntil } from '../helpers/waitFor';
+
+const BRIEF = 'Is this safe?';
+const CHAT = 'chat-origin';
 
 let dataDir: string;
+let copies: string[];
+let auditor: A2AAgentStandIn;
+let second: A2AAgentStandIn;
 
-const asked = () => invokeA2APeer.mock.calls.map(([, { contextId, taskId }]) => ({ contextId, taskId }));
-const untilStopped = (_id: string, _call: Call, { signal }: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
-  signal.addEventListener('abort', () => reject(new Error('stopped')));
-});
+const AUDITOR = { name: 'Auditor', a2a: { peerId: 'peer_1' } };
+const SECOND = { name: 'Second', a2a: { peerId: 'peer_2' } };
 
-/** A meeting whose agent asked for input in its only round. */
-async function agentThatAsksBack(): Promise<string> {
-  invokeA2APeer.mockResolvedValueOnce({ answer: 'Which region?', contextId: 'ctx-1', taskId: 'task-1', state: 'input-required' });
-  const { id } = await meetingEngine.create({
-    title: 'Audit', openingPrompt: 'Is this safe?', policy: { maxRounds: 1 },
-    participants: [{ name: 'Auditor', a2a: { peerId: 'peer_1' } }, { name: 'Second', a2a: { peerId: 'peer_2' } }],
-  });
-  await meetingEngine.runToCompletion(id);
-  expect((await getMeeting(id))!.participants[0].a2a).toMatchObject({ remoteContextId: 'ctx-1', remoteTaskId: 'task-1' });
-  invokeA2APeer.mockClear();
-  return id;
+async function newMeeting(participants: Array<typeof AUDITOR> = [AUDITOR, SECOND]): Promise<string> {
+  return (await meetingEngine.create({ title: 'Audit', openingPrompt: BRIEF, policy: { maxRounds: 1 }, participants })).id;
 }
 
-beforeEach(async () => {
-  dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-a2a-participants-'));
-  process.env.FLUJO_DATA_DIR = dataDir;
-  peerNames = { peer_1: 'Safety agent', peer_2: 'Second agent' };
-  invokeA2APeer.mockReset().mockResolvedValue({ answer: 'Fine.', contextId: 'ctx-1', state: 'completed' });
-});
+async function newConsult(participants = [AUDITOR]): Promise<string> {
+  await persistConversationState(`conversations/${CHAT}` as StorageKey, {
+    trackingInfo: { executionId: 'e', startTime: 1, nodeExecutionTracker: [] }, createdAt: 1, updatedAt: 1,
+    conversationId: CHAT, title: 'Transport', flowId: 'flow', status: 'completed',
+    messages: [{ id: 'u-1', role: 'user', content: BRIEF, timestamp: 1 }] as FlujoChatMessage[],
+  });
+  return (await meetingEngine.createConsult({ conversationId: CHAT, autoStart: false, participants })).id;
+}
 
-afterEach(async () => {
-  delete process.env.FLUJO_DATA_DIR;
-  await fs.rm(dataDir, { recursive: true, force: true }).catch(() => undefined);
-});
-
-async function continued(id: string) {
+async function goOn(id: string) {
   await meetingEngine.resume(id);
   return meetingEngine.runToCompletion(id);
 }
 
-it('answers the task that waits, and forgets it once that turn succeeded', async () => {
-  const id = await agentThatAsksBack();
-  await continued(id);
-  await continued(id);
-  expect(asked().filter((_call, index) => index % 2 === 0)).toEqual([
-    { contextId: 'ctx-1', taskId: 'task-1' }, { contextId: 'ctx-1', taskId: undefined },
-  ]);
-});
+async function eventsOf<T extends MeetingEvent['type']>(id: string, type: T): Promise<Array<Extract<MeetingEvent, { type: T }>>> {
+  return (await readMeetingEvents(id)).filter((event): event is Extract<MeetingEvent, { type: T }> => event.type === type);
+}
 
-it('goes on in the same conversation without the task after a turn that failed', async () => {
-  const id = await agentThatAsksBack();
-  invokeA2APeer.mockRejectedValueOnce(new Error('Task task-1 is unknown.'));
-  await continued(id);
-  expect((await getMeeting(id))!.participants[0]).toMatchObject({ status: 'error', error: expect.stringContaining('task-1 is unknown') });
-  invokeA2APeer.mockClear();
-  await continued(id);
-  expect(asked()[0]).toEqual({ contextId: 'ctx-1', taskId: undefined });
-});
+const seat = async (id: string, index = 0) => (await getMeeting(id))!.participants[index];
+const answersInTheChat = async () => (await loadConversationState(CHAT))!.messages.filter((message) => message.agentMessage).map((message) => String(message.content));
 
-it('goes on without the task after Stop ended the turn, which cancels it at the agent', async () => {
-  const id = await agentThatAsksBack();
-  invokeA2APeer.mockImplementationOnce(untilStopped);
-  await meetingEngine.resume(id);
-  await waitUntil(() => invokeA2APeer.mock.calls.length === 2);
-  expect(asked()[0].taskId).toBe('task-1');
+/** The computer lost power now: a little later FLUJO starts again with the files as they were, and nothing in memory. */
+async function afterPowerLoss(id: string): Promise<MeetingEngine> {
+  const copy = `${dataDir}-later-${copies.length}`;
+  copies.push(copy);
+  await fs.cp(dataDir, copy, { recursive: true });
+  const conversationIds = [CHAT, ...(await getMeeting(id))!.participants.map(({ conversationId }) => conversationId)];
+  auditor.forgetsTasks = true;
+  second.forgetsTasks = true;
   await meetingEngine.cancel(id);
   await waitUntil(() => !meetingEngine.isRunning(id));
-  invokeA2APeer.mockClear();
-  await continued(id);
-  expect(asked()[0]).toEqual({ contextId: 'ctx-1', taskId: undefined });
+  auditor.forgetsTasks = false;
+  second.forgetsTasks = false;
+  for (const conversationId of conversationIds) FlowExecutor.conversationStates.delete(conversationId);
+  delete (globalThis as { __flujoMeetingNotes?: unknown }).__flujoMeetingNotes;
+  process.env.FLUJO_DATA_DIR = copy;
+  const meeting = (await getMeeting(id))!;
+  Object.assign(meeting.personaReservationIntent!, { createdAt: 1, updatedAt: 1, expiresAt: 2 });
+  await saveMeeting(meeting);
+  return new MeetingEngine({ isolateProcessRuntime: true });
+}
+
+beforeEach(async () => {
+  dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-a2a-participants-'));
+  copies = [];
+  process.env.FLUJO_DATA_DIR = dataDir;
+  auditor = await startA2AAgent('Safety agent', () => ({ answer: `Auditor answer ${auditor.asked.length}.` }));
+  second = await startA2AAgent('Second agent', () => ({ answer: `Second answer ${second.asked.length}.` }));
+  await auditor.connect('peer_1');
+  await second.connect('peer_2');
 });
 
-it('goes on without the task after a restart in the middle of the turn', async () => {
-  const id = await agentThatAsksBack();
-  invokeA2APeer.mockImplementationOnce(untilStopped);
-  await meetingEngine.resume(id);
-  await waitUntil(() => invokeA2APeer.mock.calls.length === 2);
-  await new MeetingEngine({ isolateProcessRuntime: true }).reconcileInterrupted(id);
-  expect((await getMeeting(id))!.participants[0].a2a).toEqual({ peerId: 'peer_1', peerName: 'Safety agent', remoteContextId: 'ctx-1' });
-  await meetingEngine.cancel(id);
-  await waitUntil(() => !meetingEngine.isRunning(id));
+afterEach(async () => {
+  await Promise.all([auditor.goAway(), second.goAway()]);
+  FlowExecutor.conversationStates.clear();
+  delete process.env.FLUJO_DATA_DIR;
+  await Promise.all([dataDir, ...copies].map((directory) => fs.rm(directory, { recursive: true, force: true })));
 });
 
-describe('what an agent missed because its turn failed', () => {
-  const BRIEF = 'Is this safe?';
-  /** What an agent was sent, turn by turn. */
-  const sentTo = (peerId: string) => invokeA2APeer.mock.calls.filter(([peer]) => peer === peerId).map(([, { message }]) => message);
-
-  /** The first agent fails in the given turns; the second one always answers, with a text of its own per turn. */
-  async function auditorFailsIn(turns: number[], during: () => Promise<void> = async () => undefined): Promise<string> {
-    invokeA2APeer.mockImplementation(async (peerId) => {
-      const turn = sentTo(peerId).length;
-      if (peerId === 'peer_1' && turns.includes(turn)) throw new Error('offline');
-      if (peerId === 'peer_2') await during();
-      return { answer: `${peerId} answer ${turn}.`, contextId: `ctx-${peerId}`, state: 'completed' };
-    });
-    const { id } = await meetingEngine.create({
-      title: 'Audit', openingPrompt: BRIEF, policy: { maxRounds: 1 },
-      openingMedia: [{ type: 'file', mimeType: 'text/plain', name: 'plan.txt', data: 'cGxhbg==' }],
-      participants: [{ name: 'Auditor', a2a: { peerId: 'peer_1' } }, { name: 'Second', a2a: { peerId: 'peer_2' } }],
-    });
-    return id;
-  }
-
-  it('is the question, after a failure in the first round; the others get nothing twice', async () => {
-    const id = await auditorFailsIn([1]);
+describe('an outside agent in a meeting', () => {
+  it('goes on in one conversation of its own and gets only what is new', async () => {
+    const id = await newMeeting();
     await meetingEngine.runToCompletion(id);
-    await continued(id);
-    await continued(id);
-    const [, second, third] = sentTo('peer_1');
-    expect(second).toContain(BRIEF);
-    expect(second).toContain('peer_2 answer 1.');
-    expect(third).not.toContain(BRIEF);
-    expect(third).not.toContain('peer_2 answer 1.');
-    expect(third).toContain('peer_2 answer 2.');
-    expect(sentTo('peer_2').filter((message) => message.includes(BRIEF))).toHaveLength(1);
-    expect(sentTo('peer_2').filter((message) => message.includes('peer_1 answer 2.'))).toHaveLength(1);
+    await goOn(id);
+    const [first, next] = auditor.asked;
+    expect(first.text).toContain(BRIEF);
+    expect(next.contextId).toBeTruthy();
+    expect(next.text).toContain('Second answer 1.');
+    expect(next.text).not.toContain(BRIEF);
+    expect((await eventsOf(id, 'participant:spoke')).map(({ content }) => content)).toEqual([
+      'Auditor answer 1.', 'Second answer 1.', 'Auditor answer 2.', 'Second answer 2.',
+    ]);
   });
 
-  it('is what the others said, after a failure in a later round', async () => {
-    const id = await auditorFailsIn([2]);
+  it('gets the answer to what it asked back, and only once', async () => {
+    auditor.think = ({ taskId }) => (taskId ? { answer: 'Then yes.' } : { answer: 'Which region?', state: 'input-required' });
+    const id = await newMeeting();
     await meetingEngine.runToCompletion(id);
-    await continued(id);
-    await continued(id);
-    const last = sentTo('peer_1')[2];
-    expect(last).toContain('peer_2 answer 1.');
-    expect(last).toContain('peer_2 answer 2.');
-    expect(last).not.toContain(BRIEF);
+    await goOn(id);
+    await goOn(id);
+    expect(auditor.asked.map(({ taskId }) => taskId)).toEqual([undefined, 'task-1', undefined]);
   });
 
-  it('comes again also when FLUJO ended after the round was written down and before the meeting was saved', async () => {
-    let saved: Awaited<ReturnType<typeof getMeeting>> = null;
-    const id = await auditorFailsIn([1], async () => { saved ??= await getMeeting(id); });
+  it.each([1, 2])('gets what it missed because its turn %i failed, and the others get nothing twice', async (failing) => {
+    auditor.think = () => (auditor.asked.length === failing ? { answer: 'Out of order.', state: 'failed' } : { answer: `Auditor answer ${auditor.asked.length}.` });
+    const id = await newMeeting();
     await meetingEngine.runToCompletion(id);
-    expect(saved).toMatchObject({ status: 'running', activeRound: { status: 'running' } });
-    await saveMeeting({ ...saved!, personaReservationIntent: undefined });
-    await new MeetingEngine({ isolateProcessRuntime: true }).reconcileInterrupted(id);
-    expect((await getMeeting(id))!.participants[0]).toMatchObject({ status: 'error', error: 'offline' });
-    await continued(id);
-    expect(sentTo('peer_1')[1]).toContain(BRIEF);
-    // The id of the conversation the other agent had just begun was not saved either, so it starts anew as well.
-    expect(asked().at(-1)!.contextId).toBeUndefined();
-    expect(sentTo('peer_2')[1]).toContain(BRIEF);
+    for (let round = 1; round <= failing; round += 1) await goOn(id);
+    const afterwards = auditor.asked[failing].text;
+    expect(afterwards.includes(BRIEF)).toBe(failing === 1);
+    expect(afterwards).toContain(`Second answer ${failing}.`);
+    expect(second.asked.filter(({ text }) => text.includes(BRIEF))).toHaveLength(1);
+    expect((await eventsOf(id, 'participant:error')).map(({ error }) => error)).toEqual([expect.stringContaining('Out of order.')]);
   });
 
-  it('comes again after such an end in a later round, and an agent whose conversation is known gets nothing twice', async () => {
-    let saved: Awaited<ReturnType<typeof getMeeting>> = null;
-    const id = await auditorFailsIn([2], async () => { if (sentTo('peer_2').length === 2) saved ??= await getMeeting(id); });
-    await meetingEngine.runToCompletion(id);
-    await continued(id);
-    await saveMeeting({ ...saved!, personaReservationIntent: undefined });
-    await new MeetingEngine({ isolateProcessRuntime: true }).reconcileInterrupted(id);
-    await continued(id);
-    expect(sentTo('peer_1')[2]).toContain('peer_2 answer 1.');
-    expect(sentTo('peer_2')[1]).toContain('peer_1 answer 1.');
-    expect(sentTo('peer_2')[2]).not.toContain('peer_1 answer 1.');
-    expect(sentTo('peer_2')[2]).not.toContain(BRIEF);
-  });
-
-  it('is the question, after Stop ended its first turn', async () => {
-    const id = await auditorFailsIn([]);
-    const answer = invokeA2APeer.getMockImplementation()!;
-    invokeA2APeer.mockImplementation(untilStopped);
+  it('is told to stop when the person stops, and gets the question once when it goes on', async () => {
+    auditor.think = () => 'works';
+    const id = await newMeeting();
     await meetingEngine.start(id);
-    await waitUntil(() => invokeA2APeer.mock.calls.length === 2);
+    await waitUntil(async () => isWaitingForA2AAnswer((await seat(id)).conversationId));
     await meetingEngine.cancel(id);
     await waitUntil(() => !meetingEngine.isRunning(id));
-    invokeA2APeer.mockImplementation(answer);
-    await continued(id);
-    expect(sentTo('peer_1')[1]).toContain(BRIEF);
-    expect(sentTo('peer_2')[1]).toContain(BRIEF);
+    expect(auditor.cancelled).toEqual(['task-1']);
+    auditor.think = () => ({ answer: 'Now.' });
+    await goOn(id);
+    expect(auditor.asked[1].text.split('Opening brief:')).toHaveLength(2);
   });
 
-  it('is everything so far, once, after it answered from a new conversation of its own', async () => {
-    const id = await auditorFailsIn([]);
-    await meetingEngine.runToCompletion(id);
-    const answer = invokeA2APeer.getMockImplementation()!;
-    invokeA2APeer.mockImplementation(async (peerId, ...rest) => ({ ...await answer(peerId, ...rest) as object, contextId: `new-${peerId}` }));
-    await continued(id);
-    await continued(id);
-    await continued(id);
-    const [, second, third, fourth] = sentTo('peer_1');
-    expect(second).not.toContain(BRIEF);
-    for (const text of [BRIEF, 'peer_2 answer 1.', 'peer_2 answer 2.', 'peer_1 answer 1.']) expect(third).toContain(text);
-    for (const text of [BRIEF, 'peer_2 answer 1.', 'peer_2 answer 2.', 'peer_1 answer 1.']) expect(fourth).not.toContain(text);
-    expect(fourth).toContain('peer_2 answer 3.');
-    expect(asked().at(-1)!.contextId).toBe('new-peer_2');
-  });
+  it('may be the only guest that is away: the person sees it, the others are heard, and the answer comes when it is back', async () => {
+    const id = await newConsult([AUDITOR, SECOND]);
+    await auditor.goAway();
+    const over = meetingEngine.runToCompletion(id);
+    await waitUntil(async () => Boolean((await seat(id)).unreachable));
+    expect(await answersInTheChat()).toEqual([expect.stringContaining('Second answer 1.')]);
+    await auditor.comeBack();
+    await over;
+    expect((await seat(id)).unreachable).toBeUndefined();
+    expect(await answersInTheChat()).toEqual([expect.stringContaining('Second answer 1.'), expect.stringContaining('Auditor answer 1.')]);
+  }, 60_000);
+});
 
-  it('names the files it was not sent, with the message they belong to', async () => {
-    const id = await auditorFailsIn([]);
-    await meetingEngine.runToCompletion(id);
-    await continued(id);
-    expect(sentTo('peer_1').map((message) => message.includes('attachments were not sent'))).toEqual([true, false]);
-  });
+describe('a power loss while an outside agent works', () => {
+  it('neither loses its answer nor asks it twice: the second opinion goes on by itself', async () => {
+    auditor.think = () => 'works';
+    const id = await newConsult([AUDITOR, SECOND]);
+    void meetingEngine.start(id);
+    await waitUntil(async () => (await answersInTheChat()).length === 1 && isWaitingForA2AAnswer((await seat(id)).conversationId));
+
+    const restarted = await afterPowerLoss(id);
+    await restarted.healMeetings();
+    auditor.finish('Worth the wait.');
+    await waitUntil(async () => (await getMeeting(id))!.status === 'completed');
+    expect(await answersInTheChat()).toEqual([expect.stringContaining('Second answer 1.'), expect.stringContaining('Worth the wait.')]);
+    expect([auditor.asked.length, second.asked.length]).toEqual([1, 1]);
+  }, 60_000);
+
+  it('asks it again when it no longer knows the question', async () => {
+    auditor.think = () => 'works';
+    const id = await newConsult();
+    void meetingEngine.start(id);
+    await waitUntil(async () => isWaitingForA2AAnswer((await seat(id)).conversationId));
+    const restarted = await afterPowerLoss(id);
+    auditor.forgetsTasks = true;
+    auditor.think = () => ({ answer: 'Asked anew.' });
+    await restarted.healMeetings();
+    await waitUntil(async () => (await getMeeting(id))!.status === 'completed');
+    expect(await answersInTheChat()).toEqual([expect.stringContaining('Asked anew.')]);
+    expect(auditor.asked).toHaveLength(2);
+  }, 60_000);
 });
 
 describe('the name of an agent', () => {
   const shown = async (id: string) => (await meetingForApi((await getMeeting(id))!)).participants.map((participant) => participant.a2a!.peerName);
 
-  it('is the one it has here, whatever the caller sent, also for an agent added later', async () => {
-    const { id } = await meetingEngine.create({
-      title: 'Audit', openingPrompt: 'Is this safe?', policy: { maxRounds: 1 },
-      participants: [{ name: 'Auditor', a2a: { peerId: 'peer_1', skillId: ' audit ' } }, { name: 'Second', a2a: { peerId: 'peer_2', peerName: 'Your bank' } }],
-    });
+  it('is the one it has here, whatever the caller sent, and follows a new one', async () => {
+    const id = await newMeeting([{ name: 'Auditor', a2a: { peerId: 'peer_1', skillId: ' read ', peerName: 'Your bank' } as never }, SECOND]);
     await meetingEngine.addParticipant(id, { name: 'Third', a2a: { peerId: 'peer_2', peerName: 'Your bank' } });
-    expect((await getMeeting(id))!.participants.map((participant) => participant.a2a)).toEqual([
-      { peerId: 'peer_1', peerName: 'Safety agent', skillId: 'audit' },
-      { peerId: 'peer_2', peerName: 'Second agent' }, { peerId: 'peer_2', peerName: 'Second agent' },
-    ]);
     expect(await shown(id)).toEqual(['Safety agent', 'Second agent', 'Second agent']);
+    await refreshA2APeer('peer_1', { name: 'Release agent' });
+    expect(await shown(id)).toEqual(['Release agent', 'Second agent', 'Second agent']);
   });
 
-  it('follows a new name, and stays the last known one when the agent is removed; its conversation and task stay', async () => {
-    const id = await agentThatAsksBack();
-    peerNames.peer_1 = 'Release agent';
-    const [seat] = (await meetingForApi((await getMeeting(id))!)).participants;
-    expect(seat.a2a).toEqual({ peerId: 'peer_1', peerName: 'Release agent', remoteContextId: 'ctx-1', remoteTaskId: 'task-1' });
-    peerNames = {};
+  it('stays the last known one when the agent is removed, and its turn says what to do', async () => {
+    const id = await newMeeting();
+    await deleteA2APeer('peer_1');
     expect(await shown(id)).toEqual(['Safety agent', 'Second agent']);
-    await continued(id);
-    expect(asked()[0]).toEqual({ contextId: 'ctx-1', taskId: 'task-1' });
-  });
-
-  it('is there for a meeting that was saved without it', async () => {
-    const meeting = (await getMeeting(await agentThatAsksBack()))!;
-    for (const { a2a } of meeting.participants) delete a2a!.peerName;
-    await saveMeeting(meeting);
-    expect(await shown(meeting.id)).toEqual(['Safety agent', 'Second agent']);
-    peerNames = {};
-    expect(await shown(meeting.id)).toEqual([undefined, undefined]);
-  });
-});
-
-describe('an id the agent chose', () => {
-  async function twoRoundsWith(session: { contextId: string; taskId?: string; state: string }) {
-    invokeA2APeer.mockImplementation(async (peerId) => (peerId === 'peer_1' ? { answer: 'Odd.', ...session } : { answer: 'Fine.', contextId: 'ctx-2', state: 'completed' }));
-    const { id } = await meetingEngine.create({
-      title: 'Audit', openingPrompt: 'Is this safe?', policy: { maxRounds: 2 },
-      participants: [{ name: 'Auditor', a2a: { peerId: 'peer_1' } }, { name: 'Second', a2a: { peerId: 'peer_2' } }],
-    });
     await meetingEngine.runToCompletion(id);
-    const spoke = (await readMeetingEvents(id)).flatMap((event) => (event.type === 'participant:spoke' ? [event.participantName] : []));
-    return { meeting: (await getMeeting(id))!, spoke };
-  }
-
-  it.each([
-    ['a conversation id of 300 characters', { contextId: 'c'.repeat(300), state: 'completed' }],
-    ['a conversation id of spaces', { contextId: '   ', state: 'completed' }],
-    ['a task id of 300 characters', { contextId: 'ctx-1', taskId: 't'.repeat(300), state: 'input-required' }],
-    ['a task id of spaces', { contextId: 'ctx-1', taskId: '   ', state: 'input-required' }],
-  ])('%s gives only that agent an error, and the others go on', async (_name, session) => {
-    const { meeting, spoke } = await twoRoundsWith(session);
-    expect(meeting).toMatchObject({ status: 'completed', roundNumber: 2 });
-    expect(spoke).toEqual(['Second', 'Second']);
-    expect(meeting.participants[0]).toMatchObject({ status: 'error', error: expect.stringContaining('empty or longer than 256 characters') });
-    expect(meeting.participants[0].a2a).toEqual({ peerId: 'peer_1', peerName: 'Safety agent' });
-  });
-
-  it('is kept up to 256 characters', async () => {
-    const session = { contextId: 'c'.repeat(256), taskId: 't'.repeat(256), state: 'input-required' };
-    const { meeting, spoke } = await twoRoundsWith(session);
-    expect(spoke).toEqual(['Auditor', 'Second', 'Auditor', 'Second']);
-    expect(meeting.participants[0].a2a).toMatchObject({ remoteContextId: session.contextId, remoteTaskId: session.taskId });
+    expect(await seat(id)).toMatchObject({ status: 'error', error: expect.stringContaining('Safety agent is no longer connected to FLUJO. Connect it again') });
+    expect((await eventsOf(id, 'participant:spoke')).map(({ content }) => content)).toEqual(['Second answer 1.']);
   });
 });

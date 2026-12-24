@@ -3,7 +3,6 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { participantsDenied, refusedMeetingAction } from '@/app/v1/meetings/_access';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
-import { MEETING_ORIGIN_LIMITS } from '@/backend/services/meetings/store';
 import { UltrateamActionError } from '@/backend/services/ultrateam/teamErrors';
 import type { CreateMeetingParticipantInput } from '@/shared/types/meeting';
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
@@ -18,7 +17,6 @@ interface ConsultRequestBody {
   id?: string;
   conversationId: string;
   upToMessageId?: string;
-  leftOutMessageIds?: string[];
   ask?: string;
   participants: CreateMeetingParticipantInput[];
   ultrateam?: UltrateamStartRequest;
@@ -26,29 +24,12 @@ interface ConsultRequestBody {
   autoStart?: boolean;
 }
 
-/** The longest text each optional field takes. */
-const TEXT_LIMITS = { id: 256, ...MEETING_ORIGIN_LIMITS } as const;
-
 function textProblem(input: ConsultRequestBody): string | undefined {
-  for (const [field, limit] of Object.entries(TEXT_LIMITS)) {
-    const value: unknown = input[field as keyof typeof TEXT_LIMITS];
-    if (value === undefined || value === null) continue;
-    if (typeof value !== 'string' || value.length > limit) return `${field} is a text of at most ${limit} characters.`;
-    if (field === 'id' && !value.trim()) return 'id is empty. Leave it out to get a new one.';
+  for (const field of ['id', 'upToMessageId', 'ask'] as const) {
+    const value: unknown = input[field];
+    if (value !== undefined && value !== null && typeof value !== 'string') return `${field} is a text.`;
   }
-  return undefined;
-}
-
-/** How many messages one second opinion can leave out. */
-const MAX_LEFT_OUT_MESSAGES = 1000;
-
-/** A list that cannot be read is refused, never skipped: its messages would go out. */
-function leftOutProblem(ids: unknown): string | undefined {
-  const limit = MEETING_ORIGIN_LIMITS.upToMessageId;
-  if (ids === undefined) return undefined;
-  if (Array.isArray(ids) && ids.length <= MAX_LEFT_OUT_MESSAGES
-    && ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= limit)) return undefined;
-  return `leftOutMessageIds is a list of at most ${MAX_LEFT_OUT_MESSAGES} message ids, each a text of 1 to ${limit} characters.`;
+  return typeof input.id === 'string' && !input.id.trim() ? 'id is empty. Leave it out to get a new one.' : undefined;
 }
 
 /** The status for an error whose words the person can act on; undefined for one that says nothing to them. */
@@ -72,7 +53,7 @@ async function POST_handler(request: NextRequest) {
   if (typeof input.conversationId !== 'string' || !input.conversationId.trim()) {
     return NextResponse.json({ error: 'conversationId is required.' }, { status: 400 });
   }
-  const problem = textProblem(input) ?? leftOutProblem(input.leftOutMessageIds);
+  const problem = textProblem(input);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   if (!Array.isArray(input.participants) || input.participants.length === 0) {
     return NextResponse.json({ error: 'Select at least one participant for a second opinion.' }, { status: 400 });

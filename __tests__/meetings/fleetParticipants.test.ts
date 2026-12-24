@@ -49,7 +49,7 @@ import type { FleetAgentStatus } from '@/shared/fleetModels';
 import { waitUntil } from '../helpers/waitFor';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
-import { withQuietLimit } from '@/backend/execution/meeting/remoteAndModelParticipants';
+import { withLivenessChecks } from '@/backend/execution/meeting/remoteAndModelParticipants';
 import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { getMeeting } from '@/backend/services/meetings/store';
@@ -256,32 +256,48 @@ describe('a linked machine in a meeting', () => {
 });
 
 describe('a machine that shows nothing for a long time', () => {
-  async function quietTurn(isThere: () => Promise<boolean>) {
+  function quietTurn(isThere: () => Promise<boolean>, goOnAfterMs?: number) {
     let finish!: (text: string) => void;
-    const seen: { signal?: AbortSignal } = {};
-    const turn = withQuietLimit(
-      { conversationId: 'c-quiet', name: 'Builder', signal: new AbortController().signal, isThere, quietMs: 20 },
-      (signal) => new Promise<string>((resolve, reject) => {
-        seen.signal = signal;
+    let signal!: AbortSignal;
+    const onReachable = jest.fn(async (_reachable: boolean) => undefined);
+    const turn = withLivenessChecks(
+      { conversationId: 'c-quiet', name: 'Builder', signal: new AbortController().signal, isThere, onReachable, quietMs: 10, goOnAfterMs },
+      (given) => new Promise<string>((resolve, reject) => {
+        signal = given;
         finish = resolve;
-        signal.addEventListener('abort', () => reject(new Error('aborted')));
+        given.addEventListener('abort', () => reject(new Error('aborted')));
       }),
     );
-    return { turn, seen, finish: (text: string) => finish(text) };
+    return { turn, signal: () => signal, finish: (text: string) => finish(text), reachable: () => onReachable.mock.calls.map(([there]) => there) };
   }
 
   it('may work on for as long as it answers', async () => {
     const isThere = jest.fn(async () => true);
-    const { turn, seen, finish } = await quietTurn(isThere);
+    const { turn, signal, finish, reachable } = quietTurn(isThere, 1);
     await waitUntil(() => isThere.mock.calls.length >= 3);
-    expect(seen.signal!.aborted).toBe(false);
+    expect(signal().aborted).toBe(false);
+    expect(reachable()).toEqual([]);
     finish('Done after a long tool step.');
     await expect(turn).resolves.toBe('Done after a long tool step.');
   });
 
-  it('is given up when it cannot be reached, with what to do next', async () => {
-    const { turn, seen } = await quietTurn(async () => { throw new Error('unreachable'); });
-    await expect(turn).rejects.toThrow(/The machine of Builder cannot be reached.*Continue the meeting to ask it again/);
-    expect(seen.signal!.aborted).toBe(true);
+  it('is waited for while it is away, and the person sees once that it is away and once that it is back', async () => {
+    let isAway = true;
+    const isThere = jest.fn(async () => { if (isAway) throw new Error('unreachable'); return true; });
+    const { turn, signal, finish, reachable } = quietTurn(isThere);
+    await waitUntil(() => isThere.mock.calls.length >= 5);
+    expect(reachable()).toEqual([false]);
+    isAway = false;
+    await waitUntil(() => reachable().length === 2);
+    expect(reachable()).toEqual([false, true]);
+    expect(signal().aborted).toBe(false);
+    finish('Back again.');
+    await expect(turn).resolves.toBe('Back again.');
+  });
+
+  it('is left out of a meeting that others wait in, with what to do next', async () => {
+    const { turn, signal } = quietTurn(async () => false, 30);
+    await expect(turn).rejects.toThrow(/Builder could not be reached.*Continue the meeting to ask it again/);
+    expect(signal().aborted).toBe(true);
   });
 });

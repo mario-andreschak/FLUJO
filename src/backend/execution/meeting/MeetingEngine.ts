@@ -17,6 +17,7 @@ import {
   getRunResourceLocalPath,
   writeRunResource,
 } from '@/backend/services/runResources';
+import { modelService } from '@/backend/services/model';
 import { meetingEventBus } from '@/backend/services/meetings/MeetingEventBus';
 import { latestMeetingSequence, readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import {
@@ -24,6 +25,7 @@ import {
   createMeetingRecord,
   deleteMeeting,
   getMeeting,
+  meetingsToHeal,
   normalizeSingleParticipantInput,
   saveMeeting,
 } from '@/backend/services/meetings/store';
@@ -43,14 +45,14 @@ import type {
   RawMeetingEvent,
 } from '@/shared/types/meeting';
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
+import { isWaitingForA2AAnswer } from '@/backend/services/a2a/chatMemory';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
-import { buildConsultPromptFromConversation, mirrorAnswersToOriginChat } from './chatConsult';
-import { meetingWorkCaller } from './meetingAccess';
+import { buildConsultPromptFromConversation, chatCharactersFor, mirrorAnswersToOriginChat } from './chatConsult';
+import { MeetingActionError, meetingWorkCaller } from './meetingAccess';
 import { holdMeetingTeams, resumeMeetingTeams, startAcceptedTeams } from './meetingTeams';
 import { resolveParticipantModel, type ParticipantModel } from './participantTargets';
 import {
   participantTurnOutcome,
-  runA2AParticipantTurn,
   runModelParticipantTurn,
   type ParticipantTurnOutcome,
 } from './remoteAndModelParticipants';
@@ -95,6 +97,8 @@ interface RuntimeHandle {
   startIntentHeartbeat?: MeetingStartIntentHeartbeat;
   /** The linked machine whose work this run is; undefined for this machine's own. */
   workOfMachine?: string;
+  /** The round FLUJO was restarted in, which this run brings to its end before anything else. */
+  unfinishedRound?: MeetingRound;
 }
 
 interface MeetingStartIntentHeartbeat {
@@ -573,12 +577,6 @@ function contextMessageId(round: MeetingRound, participant: MeetingParticipant):
   return `${round.id}:${participant.id}:context`;
 }
 
-/** An A2A agent that answers from another conversation than it was asked in no longer knows what was said before. */
-function leftItsConversation(participant: MeetingParticipant, outcome: ParticipantTurnOutcome): boolean {
-  const before = participant.a2a?.remoteContextId;
-  return Boolean(before) && outcome.a2aSession?.remoteContextId !== before;
-}
-
 /**
  * The last event a participant has. The meeting moves its mark only when a turn succeeded; a participant with a
  * conversation of its own here also has what a failed or stopped turn still saved there.
@@ -593,6 +591,37 @@ function deliveredUpTo(
       ? Math.max(seq, event.round.snapshotSeq)
       : seq
   ), participant.lastDeliveredSeq);
+}
+
+/** What a participant can hold: the smallest known size among the AIs it answers with. */
+async function contextTokensOf(participant: MeetingParticipant): Promise<number | undefined> {
+  const flow = participant.flowId ? await flowService.getFlow(participant.flowId) : null;
+  const modelIds = new Set([participant.modelId, ...(flow?.nodes ?? []).map((node) => node.data?.properties?.boundModel)]);
+  const known = (await modelService.loadModels()).flatMap((model) => (modelIds.has(model.id) && model.contextWindow ? [model.contextWindow] : []));
+  return known.length ? Math.min(...known) : undefined;
+}
+
+async function nameOfChatPartner({ hostFlowId, hostModelId }: { hostFlowId?: string; hostModelId?: string }): Promise<string> {
+  if (hostFlowId) return (await flowService.getFlow(hostFlowId))?.name || 'Chat';
+  const model = (await modelService.loadModels()).find(({ id }) => id === hostModelId);
+  return model?.displayName || model?.name || 'Chat';
+}
+
+/** The brief of a second opinion is the chat itself, as much of it as this guest can hold. */
+async function openingBrief(meeting: MeetingRecord, participant: MeetingParticipant): Promise<string> {
+  const { origin } = meeting;
+  if (!origin) return meeting.openingPrompt;
+  try {
+    const { openingPrompt } = await buildConsultPromptFromConversation(origin.conversationId, {
+      upToMessageId: origin.upToMessageId,
+      ask: origin.ask,
+      maxCharacters: chatCharactersFor(await contextTokensOf(participant)),
+    });
+    return openingPrompt;
+  } catch (error) {
+    log.info('The chat of a second opinion is gone; the guest reads what was saved when it was asked', { meetingId: meeting.id, error });
+    return meeting.openingPrompt;
+  }
 }
 
 async function buildTurnMessages(
@@ -611,8 +640,7 @@ async function buildTurnMessages(
     &&
     event.seq <= round.snapshotSeq
     && visibleTo(event, participant.id)
-    // An agent that begins anew does not know its own earlier answers either.
-    && (!eventIsFromParticipant(event, participant.id) || (needsBrief && event.type === 'participant:spoke')));
+    && !eventIsFromParticipant(event, participant.id));
   // A human message is a real user turn in every participant conversation, not
   // prose embedded in the synthetic meeting_context block. The route also puts
   // this stable id in the live steering inbox so an in-flight agent receives it
@@ -658,7 +686,7 @@ async function buildTurnMessages(
     `Rounds: at most ${meeting.policy.maxRounds} discussion rounds`
       + `${meeting.policy.moderatorMode !== 'none' && meeting.moderatorParticipantId ? ', plus the moderator\'s opening and closing' : ''}.`,
     needsBrief
-      ? `Opening brief:\n${meeting.openingPrompt}`
+      ? `Opening brief:\n${await openingBrief(meeting, participant)}`
       : undefined,
     contributions.length
       ? `Contributions and meeting updates since your previous turn:\n\n${contributions.join('\n\n')}`
@@ -696,6 +724,7 @@ async function runParticipantTurn(
   round: MeetingRound,
   events: MeetingEvent[],
   handle: RuntimeHandle,
+  onReachable: (reachable: boolean) => Promise<void>,
 ): Promise<ParticipantTurnOutcome> {
   const turnId = round.participantTurnIds[participant.id];
   return withConversationExecutionLock(participant.conversationId, async () => {
@@ -708,7 +737,7 @@ async function runParticipantTurn(
         participant.id,
         handle,
       );
-      if (participant.modelId || participant.fleet) {
+      if (participant.modelId) {
         const outcome = await runModelParticipantTurn({
           meeting,
           participant,
@@ -724,29 +753,10 @@ async function runParticipantTurn(
               executionAuthority,
               existingIds,
             ),
+          contextMessageId: contextMessageId(round, participant),
           executionAuthority,
           abortSignal: handle.abortController.signal,
-        });
-        if (runtimeOwnershipLost(handle)) {
-          throw new Error('Meeting execution authority was lost.');
-        }
-        return outcome;
-      }
-      if (participant.a2a) {
-        const turnMessages = await buildTurnMessages(
-          meeting,
-          participant,
-          round,
-          events,
-          'remote-start',
-          executionAuthority,
-          new Set<string>(),
-        );
-        const outcome = await runA2AParticipantTurn({
-          participant,
-          turnId,
-          turnMessages,
-          abortSignal: handle.abortController.signal,
+          onReachable,
         });
         if (runtimeOwnershipLost(handle)) {
           throw new Error('Meeting execution authority was lost.');
@@ -873,6 +883,10 @@ function spokeEvent(
   };
 }
 
+function isSilent(outcome: ParticipantTurnOutcome): MeetingToolAction | undefined {
+  return outcome.actions.find((action) => action.type === 'control' && action.action === 'silent');
+}
+
 function errorEvent(
   round: MeetingRound,
   participant: MeetingParticipant,
@@ -964,9 +978,7 @@ function projectCommittedRound(
     const participant = meeting.participants.find((candidate) => candidate.id === participantId);
     if (!participant) continue;
     participant.status = 'idle';
-    // An A2A agent's first conversation is known only from the meeting's save, which did not happen: it begins anew.
-    const beginsAnew = participant.a2a && !participant.a2a.remoteContextId;
-    if (!failedIds.has(participantId) && !beginsAnew) participant.lastDeliveredSeq = round.snapshotSeq;
+    if (!failedIds.has(participantId)) participant.lastDeliveredSeq = round.snapshotSeq;
     participant.error = undefined;
   }
 
@@ -1067,6 +1079,43 @@ function projectUncommittedRoundStart(
     meeting.activeRound = { ...orphanedStart.round };
   }
   return orphanedStart;
+}
+
+const FLUJO_WAS_RESTARTED = 'FLUJO was restarted during this round, so not everybody could answer. Press Continue to go on.';
+
+function answersOf(round: MeetingRound, events: readonly MeetingEvent[]): Map<string, ParticipantTurnOutcome> {
+  const outcomes = new Map<string, ParticipantTurnOutcome>();
+  for (const event of events) {
+    if ((event.type !== 'participant:spoke' && event.type !== 'participant:error') || event.roundId !== round.id) continue;
+    outcomes.set(event.participantId, {
+      participantId: event.participantId,
+      turnId: event.turnId ?? round.participantTurnIds[event.participantId],
+      content: event.type === 'participant:spoke' ? event.content : '',
+      actions: [],
+      ...(event.type === 'participant:spoke' && event.media ? { media: event.media } : {}),
+      ...(event.fleetRun ? { fleetRun: event.fleetRun } : {}),
+      ...(event.type === 'participant:error' ? { error: event.error } : {}),
+    });
+  }
+  return outcomes;
+}
+
+/** Whether the outside agent of a seat may still be working on its answer, from before FLUJO was restarted. */
+async function stillWorksElsewhere(seat: MeetingParticipant): Promise<boolean> {
+  return Boolean(seat.a2a) && isWaitingForA2AAnswer(seat.conversationId);
+}
+
+/**
+ * Whether a round FLUJO was restarted in can be brought to its end: a second opinion always, with the answers that are
+ * there, and a meeting when an outside agent still works on one. Nobody else is asked twice without being told to.
+ */
+async function canFinishRound(meeting: MeetingRecord, events: readonly MeetingEvent[]): Promise<boolean> {
+  const round = meeting.activeRound;
+  if (round?.status !== 'running') return false;
+  if (meeting.mode === 'consult') return true;
+  const answered = answersOf(round, events);
+  const waiting = meeting.participants.filter((seat) => round.eligibleParticipantIds.includes(seat.id) && !answered.has(seat.id));
+  return (await Promise.all(waiting.map(stillWorksElsewhere))).some(Boolean);
 }
 
 type TerminalMeetingEvent = Extract<
@@ -1360,8 +1409,20 @@ export class MeetingEngine {
     this.runtimeRegistry.set(key, handle);
     void handle.initialized.catch(() => undefined);
     void handle.promise.catch(() => undefined);
+    void this.launch(meetingId, handle, { initializeRun, rejectInitialization, settleRun, rejectRun });
+    return handle.initialized;
+  }
 
+  /** Runs a meeting under its handle. The caller of start() hears back once it runs, or waits for a participant. */
+  private async launch(meetingId: string, handle: RuntimeHandle, { initializeRun, rejectInitialization, settleRun, rejectRun }: {
+    initializeRun: (meeting: MeetingRecord) => void;
+    rejectInitialization: (error: unknown) => void;
+    settleRun: (meeting: MeetingRecord) => void;
+    rejectRun: (error: unknown) => void;
+  }): Promise<void> {
+    const key = runtimeKey(meetingId);
     let meeting: MeetingRecord | null;
+    let hasWaited = false;
     try {
       const admission = await withControlLock(meetingId, async () => {
         let candidate = await getMeeting(meetingId);
@@ -1380,7 +1441,10 @@ export class MeetingEngine {
           return { candidate, ownedElsewhere: true as const };
         }
 
-        const hasPersonaParticipants = candidate.participants.some(
+        const earlier = await readMeetingEvents(candidate.id);
+        const cutOff = !projectCommittedRound(candidate, earlier) && projectUncommittedRoundStart(candidate, earlier);
+        if (cutOff && await canFinishRound(candidate, earlier)) handle.unfinishedRound = candidate.activeRound;
+        const hasPersonaParticipants = !handle.unfinishedRound && candidate.participants.some(
           isActivePersonaParticipant,
         );
         if (hasPersonaParticipants) {
@@ -1421,7 +1485,7 @@ export class MeetingEngine {
         if (this.runtimeRegistry.get(key) === handle) this.runtimeRegistry.delete(key);
         initializeRun(admission.candidate);
         settleRun(admission.candidate);
-        return admission.candidate;
+        return;
       }
 
       const reservationCandidate = admission.candidate;
@@ -1449,8 +1513,9 @@ export class MeetingEngine {
               if (!waiting || waiting.status === 'cancelled') return;
               assertOwnedStartIntent(waiting, handle);
               waiting.status = 'paused';
-              waiting.error = 'Waiting for Persona participants to become available.';
-              await saveMeeting(waiting);
+              waiting.error = 'Waiting until everybody who was invited is free.';
+              hasWaited = true;
+              initializeRun(await saveMeeting(waiting));
             });
           },
         }));
@@ -1491,74 +1556,14 @@ export class MeetingEngine {
         }
         if (handle.cancelRequested) throw new Error(`Meeting ${meetingId} start was cancelled.`);
 
-        if (current.activeRound?.status === 'running') {
-          if (projectCommittedRound(current, persistedEvents)) {
-            const reason = `Round ${current.activeRound.number} committed before its projection snapshot was saved; the durable batch was recovered.`;
-            current.status = 'paused';
-            current.error = undefined;
-            current.usage = await meetingUsage(current);
-            const recovered = await meetingEventBus.emit(current.id, {
-              type: 'meeting:paused',
-              audience: 'public',
-              reason,
-              eventId: `${current.id}:recovered:${current.activeRound.id}`,
-            });
-            current.lastEventSeq = Math.max(current.lastEventSeq, recovered.seq);
-            current = await saveMeeting(current);
-          } else {
-            const reason = `Round ${current.activeRound.number} was interrupted before its barrier commit; it will not be replayed automatically.`;
-            current.activeRound.status = 'error';
-            current.activeRound.error = reason;
-            current.activeRound.completedAt = Date.now();
-            current.status = 'error';
-            current.phase = 'completed';
-            current.error = reason;
-            current.completedAt = Date.now();
-            for (const participant of current.participants) {
-              if (participant.status === 'running' || participant.status === 'waiting') participant.status = 'idle';
-            }
-            const interrupted = await meetingEventBus.emit(current.id, {
-              type: 'meeting:error',
-              audience: 'public',
-              error: reason,
-              eventId: `${current.id}:interrupted:${current.activeRound.id}`,
-            });
-            current.lastEventSeq = Math.max(current.lastEventSeq, interrupted.seq);
-            await saveMeeting(current);
-            throw new Error(reason);
+        if (projectCommittedRound(current, persistedEvents)) {
+          current.usage = await meetingUsage(current);
+        } else {
+          projectUncommittedRoundStart(current, persistedEvents);
+          if (current.activeRound?.status === 'running' && !handle.unfinishedRound) {
+            await saveMeeting(await this.endCutOffRound(current));
+            throw new Error(FLUJO_WAS_RESTARTED);
           }
-        }
-
-        // The process may have died after the atomic round-start batch was
-        // appended but before the matching projection snapshot was saved. The
-        // event log is authoritative, so never reuse that round number or count
-        // it against the budget without executing its model turns.
-        const orphanedStart = projectUncommittedRoundStart(current, persistedEvents);
-        if (orphanedStart) {
-          const reason = `Round ${orphanedStart.round.number} was durably started but interrupted before its barrier commit; it will not be replayed automatically.`;
-          const failedAt = Date.now();
-          current.activeRound = {
-            ...current.activeRound!,
-            status: 'error',
-            error: reason,
-            completedAt: failedAt,
-          };
-          current.status = 'error';
-          current.phase = 'completed';
-          current.error = reason;
-          current.completedAt = failedAt;
-          for (const participant of current.participants) {
-            if (participant.status === 'running' || participant.status === 'waiting') participant.status = 'idle';
-          }
-          const interrupted = await meetingEventBus.emit(current.id, {
-            type: 'meeting:error',
-            audience: 'public',
-            error: reason,
-            eventId: `${current.id}:interrupted:${orphanedStart.roundId}`,
-          });
-          current.lastEventSeq = Math.max(current.lastEventSeq, interrupted.seq);
-          await saveMeeting(current);
-          throw new Error(reason);
         }
 
         current.status = 'running';
@@ -1589,7 +1594,7 @@ export class MeetingEngine {
           }
           participant.activityId = reservation.claim.activity.id;
         }
-        for (const participant of current.participants) {
+        for (const participant of handle.unfinishedRound ? [] : current.participants) {
           if (participant.status === 'running' || participant.status === 'waiting') participant.status = 'idle';
         }
         const started = await meetingEventBus.emit(current.id, {
@@ -1629,7 +1634,6 @@ export class MeetingEngine {
         }
       });
       void loop.then(settleRun, rejectRun);
-      return meeting;
     } catch (error) {
       const simulatedCrash = error instanceof SimulatedMeetingProcessCrashError;
       try {
@@ -1659,10 +1663,17 @@ export class MeetingEngine {
         log.warn('The clean-up after a meeting that could not start failed', { meetingId, error: cleanupError });
       }
       if (this.runtimeRegistry.get(key) === handle) this.runtimeRegistry.delete(key);
+      if (hasWaited && !handle.cancelRequested) await this.saveWhyItDidNotStart(meetingId, error);
       rejectInitialization(error);
       rejectRun(error);
-      throw error;
     }
+  }
+
+  private async saveWhyItDidNotStart(meetingId: string, error: unknown): Promise<void> {
+    await withControlLock(meetingId, async () => {
+      const meeting = await getMeeting(meetingId);
+      if (meeting?.status === 'paused') await saveMeeting({ ...meeting, error: errorMessage(error) });
+    }).catch((failure) => log.warn('Could not save why a meeting did not start', { meetingId, error: failure }));
   }
 
   async runToCompletion(meetingId: string): Promise<MeetingRecord> {
@@ -1689,9 +1700,7 @@ export class MeetingEngine {
    */
   async messageParticipants(meetingId: string, content: string): Promise<MeetingEvent> {
     const normalizedContent = content.trim();
-    if (!normalizedContent || normalizedContent.length > 12_000) {
-      throw new Error('Participant message must contain between 1 and 12,000 characters.');
-    }
+    if (!normalizedContent) throw new Error('Write a message for the participants.');
 
     return withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
@@ -1727,10 +1736,9 @@ export class MeetingEngine {
   }
 
   /**
-   * Reopen a terminal meeting as a new discussion segment while preserving the
-   * meeting id, event log, participant conversations, and delivery cursors.
-   * Every segment has its own round budget, so `addRounds` more rounds and a
-   * `maxRounds` of the same number are the same continuation.
+   * Goes on with a meeting that rests: one that has ended, that was stopped, or that never got to start or waits. It
+   * keeps its id, its events, the participants' conversations and what each of them has read. Every continuation has
+   * its own number of rounds, so `addRounds` more rounds and a `maxRounds` of the same number are the same.
    */
   async resume(
     meetingId: string,
@@ -1739,12 +1747,15 @@ export class MeetingEngine {
   ): Promise<MeetingRecord> {
     const normalizedDirection = direction?.trim();
     const key = runtimeKey(meetingId);
+    await this.reconcileInterrupted(meetingId);
     const ending = await withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
       if (!meeting) throw new Error(`Meeting ${meetingId} not found.`);
       meetingWorkCaller(meeting);
-      if (!['completed', 'cancelled', 'error'].includes(meeting.status)) {
-        throw new Error(`Meeting ${meetingId} is not finished.`);
+      const run = this.runtimeRegistry.get(key);
+      const isWaitingToStart = Boolean(run && !run.cancelRequested) && (meeting.status === 'paused' || meeting.status === 'draft');
+      if (meeting.status === 'running') {
+        throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409);
       }
       if (!meeting.participants.some((participant) =>
         participant.status !== 'left' && !participant.personaArchived && !participant.personaRetired)) {
@@ -1754,19 +1765,20 @@ export class MeetingEngine {
       // The meeting has ended, so a run still listed here only cleans up; start() would take it for the new rounds.
       // Nothing is saved before it is over, so its clean-up still sees how the meeting ended. A stopped run knows
       // that by itself, and start() waits for it.
-      const run = this.runtimeRegistry.get(key);
-      if (run && !run.cancelRequested) return run;
+      if (run && !run.cancelRequested && !isWaitingToStart) return run;
 
       const rounds = options.maxRounds ?? options.addRounds;
       if (rounds !== undefined && Number.isSafeInteger(rounds) && rounds >= 1) {
         meeting.policy.maxRounds = Math.min(100, rounds);
       }
 
-      meeting.status = 'paused';
-      meeting.phase = 'discussion';
-      meeting.completedAt = undefined;
-      meeting.error = undefined;
-      meeting.personaReservationIntent = undefined;
+      if (!isWaitingToStart) {
+        meeting.status = 'paused';
+        meeting.phase = 'discussion';
+        meeting.completedAt = undefined;
+        meeting.error = undefined;
+        meeting.personaReservationIntent = undefined;
+      }
       if (meeting.activeRound?.status === 'running') {
         meeting.activeRound.status = 'error';
         meeting.activeRound.completedAt ??= Date.now();
@@ -1785,8 +1797,9 @@ export class MeetingEngine {
       });
       meeting.lastEventSeq = resumed.seq;
       await saveMeeting(meeting);
-      return undefined;
+      return isWaitingToStart ? 'waiting' : undefined;
     });
+    if (ending === 'waiting') return (await getMeeting(meetingId))!;
     if (ending) {
       await this.waitForEndingRun(key, ending);
       return this.resume(meetingId, direction, options);
@@ -1801,7 +1814,6 @@ export class MeetingEngine {
     id?: string;
     conversationId: string;
     upToMessageId?: string;
-    leftOutMessageIds?: string[];
     ask?: string;
     participants: CreateMeetingParticipantInput[];
     ultrateam?: UltrateamStartRequest;
@@ -1810,7 +1822,6 @@ export class MeetingEngine {
   }): Promise<MeetingRecord> {
     const context = await buildConsultPromptFromConversation(input.conversationId, {
       upToMessageId: input.upToMessageId,
-      leftOutMessageIds: input.leftOutMessageIds,
       ask: input.ask,
     });
     const created = await this.create({
@@ -1820,7 +1831,7 @@ export class MeetingEngine {
       mode: 'consult',
       origin: {
         conversationId: input.conversationId,
-        ...(input.upToMessageId ? { upToMessageId: input.upToMessageId } : {}),
+        ...(context.upToMessageId ? { upToMessageId: context.upToMessageId } : {}),
         ...(input.ask?.trim() ? { ask: input.ask.trim() } : {}),
       },
       participants: input.participants,
@@ -1922,7 +1933,7 @@ export class MeetingEngine {
     if (!meetingBefore) throw new Error(`Meeting ${meetingId} not found.`);
     meetingWorkCaller(meetingBefore);
     if (meetingBefore.status === 'running') {
-      throw new Error('Wait for the current consult round to finish before promoting to a full meeting.');
+      throw new MeetingActionError('Somebody is still answering. Wait until this round is over, or stop it first.', 409);
     }
 
     const needHostSeat =
@@ -1933,9 +1944,10 @@ export class MeetingEngine {
         () => null,
       );
       if (originCtx && (originCtx.hostFlowId || originCtx.hostModelId)) {
-        const baseName = 'Talk Host';
         const usedNames = new Set(meetingBefore.participants.map((p) => p.name.toLocaleLowerCase()));
-        const seatName = usedNames.has(baseName.toLocaleLowerCase()) ? `Talk Host (${meetingBefore.participants.length + 1})` : baseName;
+        const hostName = (await nameOfChatPartner(originCtx)).slice(0, 70);
+        let seatName = hostName;
+        for (let number = 2; usedNames.has(seatName.toLocaleLowerCase()); number += 1) seatName = `${hostName} (${number})`;
         await this.addParticipant(meetingId, {
           name: seatName,
           ...(originCtx.hostFlowId ? { flowId: originCtx.hostFlowId } : { modelId: originCtx.hostModelId }),
@@ -1947,7 +1959,7 @@ export class MeetingEngine {
       const latest = await getMeeting(meetingId);
       if (!latest) throw new Error(`Meeting ${meetingId} not found.`);
       if (latest.participants.length < 2) {
-        throw new Error('Add at least one more participant to promote this consult into a full meeting.');
+        throw new MeetingActionError('A meeting needs at least two participants. Add one more first.', 400);
       }
       latest.mode = 'meeting';
       latest.policy.controlsMode = 'full';
@@ -2060,15 +2072,35 @@ export class MeetingEngine {
     return this.runtimeRegistry.has(runtimeKey(meetingId));
   }
 
+  /** Ends the round FLUJO was restarted in without asking anybody again. The answers that came stay in the meeting. */
+  private async endCutOffRound(meeting: MeetingRecord): Promise<MeetingRecord> {
+    const now = Date.now();
+    if (meeting.activeRound?.status === 'running') {
+      meeting.activeRound = { ...meeting.activeRound, status: 'error', error: FLUJO_WAS_RESTARTED, completedAt: now };
+    }
+    for (const participant of meeting.participants) {
+      if (participant.status === 'running' || participant.status === 'waiting') participant.status = 'idle';
+      participant.unreachable = undefined;
+    }
+    Object.assign(meeting, { status: 'error', phase: 'completed', error: FLUJO_WAS_RESTARTED, completedAt: now });
+    await this.emit(meeting, {
+      type: 'meeting:error',
+      audience: 'public',
+      error: FLUJO_WAS_RESTARTED,
+      eventId: `${meeting.id}:interrupted:${meeting.activeRound?.id ?? 'startup'}`,
+    });
+    return meeting;
+  }
+
   /**
-   * A persisted `running` snapshot with no process-local handle belongs to a
-   * previous process. Fail closed: model side effects cannot be rolled back, so
-   * silently resuming from an incomplete barrier could publish stale output or
-   * repeat an external action.
+   * Heals a meeting that was running when FLUJO was stopped. A second opinion comes to its end with the answers that
+   * are there; so does a round in which an outside agent still works. Any other meeting ends its round and waits for
+   * the person: its participants may already have done something, so nobody is asked twice by itself.
    */
   async reconcileInterrupted(meetingId: string): Promise<MeetingRecord | null> {
     if (this.isRunning(meetingId)) return getMeeting(meetingId);
     let staleAttempt: { meeting: MeetingRecord; attemptId: string } | undefined;
+    let canGoOn = false;
     const reconciled = await withControlLock(meetingId, async () => {
       const meeting = await getMeeting(meetingId);
       if (!meeting || this.isRunning(meetingId)) return meeting;
@@ -2095,54 +2127,42 @@ export class MeetingEngine {
         return intent ? saveMeeting(meeting) : meeting;
       }
       if (projectCommittedRound(meeting, events)) {
-        const reason = `Round ${meeting.activeRound!.number} committed before its projection snapshot was saved; the durable batch was recovered.`;
+        canGoOn = meeting.mode === 'consult';
         meeting.status = 'paused';
         meeting.error = undefined;
         meeting.usage = await meetingUsage(meeting);
-        const event = await this.emit(meeting, {
+        await this.emit(meeting, {
           type: 'meeting:paused',
           audience: 'public',
-          reason,
+          reason: 'FLUJO was restarted after this round. Press Continue to go on.',
           eventId: `${meeting.id}:recovered:${meeting.activeRound!.id}`,
         });
-        meeting.lastEventSeq = event.seq;
         return saveMeeting(meeting);
       }
       projectUncommittedRoundStart(meeting, events);
-      const reason = meeting.activeRound?.status === 'running'
-        ? `Round ${meeting.activeRound.number} was interrupted before its barrier commit.`
-        : 'The meeting runtime stopped before reaching a durable round boundary.';
-      if (meeting.activeRound?.status === 'running') {
-        meeting.activeRound.status = 'error';
-        meeting.activeRound.error = reason;
-        meeting.activeRound.completedAt = Date.now();
-      }
-      for (const participant of meeting.participants) {
-        if (participant.status === 'running' || participant.status === 'waiting') participant.status = 'idle';
-      }
-      meeting.status = 'error';
-      meeting.phase = 'completed';
-      meeting.error = reason;
-      meeting.completedAt = Date.now();
-      const event = await this.emit(meeting, {
-        type: 'meeting:error',
-        audience: 'public',
-        error: reason,
-        eventId: `${meeting.id}:interrupted:${meeting.activeRound?.id ?? 'startup'}`,
-      });
-      meeting.lastEventSeq = event.seq;
-      return saveMeeting(meeting);
+      canGoOn = await canFinishRound(meeting, events);
+      return saveMeeting(canGoOn ? meeting : await this.endCutOffRound(meeting));
     });
     if (staleAttempt) {
       await cancelMeetingPersonaReservations(staleAttempt.meeting, staleAttempt.attemptId);
     }
     if (!reconciled) return reconciled;
+    if (canGoOn) await this.start(meetingId);
     await startAcceptedTeams(meetingId);
     await this.bringAnswersToChat(meetingId);
     return getMeeting(meetingId);
   }
 
-  /** Answers the origin chat does not have yet stay due: the next round, or opening the meeting, brings them. */
+  /** Heals the meetings that were running when FLUJO was stopped, and brings answers that are still due to their chats. */
+  async healMeetings(): Promise<void> {
+    for (const meetingId of await meetingsToHeal()) {
+      if (this.isRunning(meetingId)) continue;
+      await this.reconcileInterrupted(meetingId).catch((error) =>
+        log.warn('A meeting could not be healed yet; FLUJO tries again in a minute', { meetingId, error }));
+    }
+  }
+
+  /** Answers the chat does not have yet stay due: the next round, opening the meeting or the next sweep brings them. */
   async bringAnswersToChat(meetingId: string): Promise<void> {
     await mirrorAnswersToOriginChat(meetingId).catch((error) =>
       log.warn('Could not bring a meeting\'s answers into its chat yet', { meetingId, error }));
@@ -2169,6 +2189,11 @@ export class MeetingEngine {
   private async runLoop(meeting: MeetingRecord, handle: RuntimeHandle): Promise<MeetingRecord> {
     if (runtimeOwnershipLost(handle)) {
       throw new Error('A Persona reservation lease was lost before the meeting began.');
+    }
+    if (handle.unfinishedRound) {
+      await this.finishRound(meeting, handle.unfinishedRound, handle);
+      meeting = (await getMeeting(meeting.id)) ?? meeting;
+      if (meeting.mode !== 'consult' && !handle.cancelRequested) throw new Error(FLUJO_WAS_RESTARTED);
     }
     let terminationReason = 'Maximum rounds reached.';
     const previousEvents = await readMeetingEvents(meeting.id);
@@ -2404,8 +2429,6 @@ export class MeetingEngine {
       if (!durableParticipant || durableParticipant.status === 'left' || durableParticipant.status === 'error') return;
       durableParticipant.status = 'running';
       participant.status = 'running';
-      // This turn answers the A2A task that waits. Only its success says whether a task still waits after it.
-      if (durableParticipant.a2a) delete durableParticipant.a2a.remoteTaskId;
       await this.emit(durable, {
         type: 'participant:started',
         audience: 'public',
@@ -2416,6 +2439,17 @@ export class MeetingEngine {
         eventId: `${round.id}:${participant.id}:started`,
       });
       await saveMeeting(durable);
+    });
+  }
+
+  /** Shows whether the machine or program of a participant answers at the moment; its turn goes on either way. */
+  private async markParticipantReachable(meetingId: string, participantId: string, round: MeetingRound, reachable: boolean): Promise<void> {
+    await withControlLock(meetingId, async () => {
+      const meeting = await getMeeting(meetingId);
+      const participant = meeting?.participants.find((item) => item.id === participantId);
+      if (!meeting || !participant || meeting.status !== 'running' || meeting.activeRound?.id !== round.id) return;
+      participant.unreachable = reachable ? undefined : true;
+      await saveMeeting(meeting);
     });
   }
 
@@ -2441,6 +2475,7 @@ export class MeetingEngine {
       const durableParticipant = durable.participants.find((item) => item.id === participant.id);
       if (!durableParticipant || durableParticipant.status !== 'running') return;
       durableParticipant.status = error ? 'error' : 'waiting';
+      durableParticipant.unreachable = undefined;
       participant.status = durableParticipant.status;
       if (error) {
         durableParticipant.error = error;
@@ -2448,8 +2483,8 @@ export class MeetingEngine {
         // Surface a failed turn while slower peers are still researching. The
         // round commit uses this same event id, so replay remains idempotent.
         await this.emit(durable, errorEvent(round, participant, { ...outcome, error }));
-      } else if (meeting.policy.controlsMode === 'none' && outcome.content) {
-        // A consult's answers do not steer the round, so each one shows as soon as it is there.
+      } else if (outcome.content && !isSilent(outcome)) {
+        // An answer shows as soon as it is there, and stays when the meeting is stopped before the round is over.
         await this.emit(durable, spokeEvent(round, participant, outcome));
       }
       await saveMeeting(durable);
@@ -2523,13 +2558,52 @@ export class MeetingEngine {
     const outcomes = await mapWithConcurrency(
       eligible,
       meeting.policy.concurrencyLimit,
-      async (participant) => {
-        await this.markParticipantThinking(meeting, participant, round, handle);
-        const outcome = await runParticipantTurn(meeting, participant, round, allEvents, handle);
-        await this.markParticipantWaiting(meeting, participant, round, handle, outcome);
-        return outcome;
-      },
+      (participant) => this.takeTurn(meeting, participant, round, allEvents, handle),
     );
+    return this.commitRound(meeting, round, outcomes, handle);
+  }
+
+  private async takeTurn(
+    meeting: MeetingRecord,
+    participant: MeetingParticipant,
+    round: MeetingRound,
+    events: MeetingEvent[],
+    handle: RuntimeHandle,
+  ): Promise<ParticipantTurnOutcome> {
+    await this.markParticipantThinking(meeting, participant, round, handle);
+    const outcome = await runParticipantTurn(meeting, participant, round, events, handle,
+      (reachable) => this.markParticipantReachable(meeting.id, participant.id, round, reachable));
+    await this.markParticipantWaiting(meeting, participant, round, handle, outcome);
+    return outcome;
+  }
+
+  /** Brings the round FLUJO was restarted in to its end: with the answers that came, and the ones still being written elsewhere. */
+  private async finishRound(meeting: MeetingRecord, round: MeetingRound, handle: RuntimeHandle): Promise<RoundOutcome> {
+    const events = await readMeetingEvents(meeting.id);
+    const answered = answersOf(round, events);
+    const seats = meeting.participants.filter((participant) => round.eligibleParticipantIds.includes(participant.id));
+    const outcomes = await Promise.all(seats.map(async (seat): Promise<ParticipantTurnOutcome> => {
+      const given = answered.get(seat.id);
+      if (given) return given;
+      if (await stillWorksElsewhere(seat)) return this.takeTurn(meeting, seat, round, events, handle);
+      return {
+        participantId: seat.id,
+        turnId: round.participantTurnIds[seat.id],
+        content: '',
+        actions: [],
+        error: `FLUJO was restarted before ${seat.name} answered. Ask again.`,
+      };
+    }));
+    return this.commitRound(meeting, round, outcomes, handle);
+  }
+
+  private async commitRound(
+    meeting: MeetingRecord,
+    round: MeetingRound,
+    outcomes: readonly ParticipantTurnOutcome[],
+    handle: RuntimeHandle,
+  ): Promise<RoundOutcome> {
+    const { id: roundId, number: roundNumber } = round;
 
     // Cancellation may complete through the API while provider calls are
     // unwinding. Never let this round's older in-memory snapshot overwrite the
@@ -2559,8 +2633,7 @@ export class MeetingEngine {
       for (const outcome of outcomes) {
         const participant = meeting.participants.find((item) => item.id === outcome.participantId)!;
         // What a failed turn did not bring to the participant comes again with its next one.
-        if (!outcome.error) participant.lastDeliveredSeq = leftItsConversation(participant, outcome) ? -1 : round.snapshotSeq;
-        if (participant.a2a) Object.assign(participant.a2a, { remoteTaskId: undefined }, outcome.a2aSession);
+        if (!outcome.error) participant.lastDeliveredSeq = round.snapshotSeq;
         if (outcome.error) {
           errorCount += 1;
           participant.status = 'error';
@@ -2569,8 +2642,7 @@ export class MeetingEngine {
           continue;
         }
 
-        const silent = outcome.actions.find((action) =>
-          action.type === 'control' && action.action === 'silent');
+        const silent = isSilent(outcome);
         const leaveIndex = outcome.actions.findIndex((action) =>
           action.type === 'control' && action.action === 'leave');
         for (let index = 0; index < outcome.actions.length; index++) {

@@ -45,9 +45,6 @@ export interface MeetingA2AParticipantTarget {
   peerId: string;
   peerName?: string;
   skillId?: string;
-  remoteContextId?: string;
-  /** The peer's task that asked for more input; the next turn answers it. */
-  remoteTaskId?: string;
 }
 
 export interface MeetingChatOrigin {
@@ -65,11 +62,11 @@ export interface MeetingParticipant {
   flowId?: string;
   /** Trusted Persona target. Absence means intentionally Persona-less. */
   personaId?: string;
-  /** The saved model that answers. For a model or agent of a linked machine: its Fleet model here. */
+  /** The saved model that answers. For a model or agent of a linked machine: its Fleet model here; for an outside agent: its model. */
   modelId?: string;
   /** Where that Fleet model runs. */
   fleet?: MeetingFleetParticipantTarget;
-  /** Registered A2A protocol peer target. */
+  /** The connected outside agent that answers, by its saved model (`modelId`). */
   a2a?: MeetingA2AParticipantTarget;
   /**
    * Nonidentifying tombstone for a participant whose Persona attribution was
@@ -100,6 +97,8 @@ export interface MeetingParticipant {
   /** Stable id of the participant's most recently scheduled turn. */
   lastTurnId?: string;
   error?: string;
+  /** Its machine or program does not answer at the moment; FLUJO keeps trying. */
+  unreachable?: true;
 }
 
 export type MeetingModeratorMode = 'none' | 'bookends' | 'facilitated';

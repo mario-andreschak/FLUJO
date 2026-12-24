@@ -28,9 +28,7 @@ async function POST_handler(
     if (!jsonBody.ok) return jsonBody.response;
     const body = jsonBody.value as { content?: unknown };
     const content = typeof body.content === 'string' ? body.content.trim() : '';
-    if (!content || content.length > 12_000) {
-      return NextResponse.json({ error: 'Participant message must contain between 1 and 12,000 characters.' }, { status: 400 });
-    }
+    if (!content) return NextResponse.json({ error: 'Write a message for the participants.' }, { status: 400 });
     const event = await meetingEngine.messageParticipants(meetingId, content);
     return NextResponse.json({ event }, { status: 202 });
   } catch (error) {
@@ -41,7 +39,7 @@ async function POST_handler(
       ? 404
       : /only a live meeting/i.test(message)
         ? 409
-        : /unsafe|invalid json|must contain/i.test(message)
+        : /unsafe|invalid json/i.test(message)
           ? 400
           : 500;
     return NextResponse.json({

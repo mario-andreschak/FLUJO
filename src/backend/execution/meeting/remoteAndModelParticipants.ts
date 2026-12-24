@@ -1,4 +1,4 @@
-import { invokeA2APeer } from '@/backend/services/a2a';
+import { a2aPeerIsThere } from '@/backend/services/a2a/peers';
 import { fleetFetch } from '@/backend/services/fleet/client';
 import { modelChatFlow } from '@/backend/services/ultrateam/teamChat';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -6,15 +6,13 @@ import { finalAnswerOfTurn } from '@/backend/execution/flow/finishAnswer';
 import { runFlow, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
-import { A2A_REMOTE_ID_LIMIT } from '@/backend/services/meetings/store';
 import { modelService } from '@/backend/services/model';
+import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
 import type { FleetRunInfo, FleetRunNotice } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { ModelMediaPart } from '@/shared/types/model/media';
-import type {
-  MeetingA2AParticipantTarget, MeetingParticipant, MeetingRecord, MeetingRound, MeetingToolAction,
-} from '@/shared/types/meeting';
+import type { MeetingParticipant, MeetingRecord, MeetingRound, MeetingToolAction } from '@/shared/types/meeting';
 import { getStartNodeId } from '@/utils/shared/getStartNode';
 
 export interface ParticipantTurnOutcome {
@@ -24,19 +22,20 @@ export interface ParticipantTurnOutcome {
   media?: ModelMediaPart[];
   actions: MeetingToolAction[];
   usage?: UsageTotals;
-  /** The A2A conversation the next turn continues, and the task of it that waits for an answer. */
-  a2aSession?: Pick<MeetingA2AParticipantTarget, 'remoteContextId' | 'remoteTaskId'>;
   /** Where a Fleet model ran this turn. */
   fleetRun?: FleetRunInfo;
   error?: string;
 }
 
+/** How long a turn somewhere else may show nothing before FLUJO asks whether that machine or program is still there. */
+const QUIET_BEFORE_ASKING_MS = 60_000;
+
 /**
- * How long a turn on another machine may show nothing before the meeting asks whether that machine is still there. It
- * goes on without a machine that is gone: the seat gets an error that says so, and continuing the meeting asks it
- * again. A machine that answers may work on, like an agent here, until the person stops the meeting.
+ * How long a meeting waits for a participant whose machine is gone. Then it goes on without it, and continuing the
+ * meeting asks it again. A second opinion waits until the answer comes or the person stops it, and one that answers
+ * may always work as long as it needs.
  */
-export const REMOTE_TURN_QUIET_MS = 30 * 60_000;
+const GONE_BEFORE_GOING_ON_MS = 30 * 60_000;
 
 export function textFromMessage(message: FlujoChatMessage): string {
   if (typeof message.content === 'string') return message.content.trim();
@@ -87,41 +86,65 @@ export function participantTurnOutcome(
   return { ...outcome, content: [outcome.content, `[This answer is not finished: ${reason}]`].filter(Boolean).join('\n\n') };
 }
 
-/** Runs a turn on another machine, and ends it when nothing came from it for `quietMs` and the machine is gone. */
-export async function withQuietLimit<T>(
-  turn: { conversationId: string; name: string; signal: AbortSignal; isThere: () => Promise<boolean>; quietMs?: number },
+/**
+ * Runs a turn on another machine or in an outside agent. When nothing comes from it, FLUJO asks whether it is still
+ * there, says so with `onReachable`, and ends the turn once it has been gone for `goOnAfterMs`.
+ */
+export async function withLivenessChecks<T>(
+  turn: {
+    conversationId: string;
+    name: string;
+    signal: AbortSignal;
+    isThere: () => Promise<boolean>;
+    onReachable: (reachable: boolean) => Promise<void>;
+    goOnAfterMs?: number;
+    quietMs?: number;
+  },
   run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
-  const quietMs = turn.quietMs ?? REMOTE_TURN_QUIET_MS;
-  const quiet = new AbortController();
+  const quietMs = turn.quietMs ?? QUIET_BEFORE_ASKING_MS;
+  const goOnAfterMs = turn.goOnAfterMs ?? Infinity;
+  const gone = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let goneSince: number | undefined;
   let ended = false;
-  const heard = () => {
+  const report = (reachable: boolean) => {
+    if (reachable === (goneSince === undefined)) return;
+    goneSince = reachable ? undefined : Date.now();
+    void turn.onReachable(reachable).catch(() => undefined);
+  };
+  const listen = () => {
     clearTimeout(timer);
     if (ended) return;
-    timer = setTimeout(() => { void askWhetherThere(); }, quietMs);
+    timer = setTimeout(() => { void ask(); }, quietMs);
     timer.unref?.();
   };
-  const askWhetherThere = async () => {
+  const ask = async () => {
     const asked = timer;
     const isThere = await turn.isThere().catch(() => false);
-    if (timer !== asked) return;
-    if (isThere) {
-      heard();
+    if (timer !== asked || ended) return;
+    report(isThere);
+    if (goneSince !== undefined && Date.now() - goneSince >= goOnAfterMs) {
+      gone.abort(new Error(`${turn.name} could not be reached for ${Math.round(goOnAfterMs / 60_000)} minutes, so the meeting went on without it. Continue the meeting to ask it again.`));
       return;
     }
-    quiet.abort(new Error(
-      `The machine of ${turn.name} cannot be reached, and nothing came from it for ${Math.round(quietMs / 60_000)} minutes, so the meeting went on without it. Continue the meeting to ask it again.`,
-    ));
+    listen();
   };
-  const unsubscribe = executionEventBus.subscribe(turn.conversationId, heard);
-  heard();
+  const unsubscribe = executionEventBus.subscribe(turn.conversationId, (event) => {
+    if (event.type === 'model:status') {
+      if (event.kind === A2A_UNREACHABLE_STATUS) report(event.state === 'back');
+      return;
+    }
+    report(true);
+    listen();
+  });
+  listen();
   try {
-    const result = await run(AbortSignal.any([turn.signal, quiet.signal]));
-    if (quiet.signal.aborted) throw quiet.signal.reason;
+    const result = await run(AbortSignal.any([turn.signal, gone.signal]));
+    if (gone.signal.aborted) throw gone.signal.reason;
     return result;
   } catch (error) {
-    throw quiet.signal.aborted ? quiet.signal.reason : error;
+    throw gone.signal.aborted ? gone.signal.reason : error;
   } finally {
     ended = true;
     clearTimeout(timer);
@@ -144,12 +167,18 @@ export async function runModelParticipantTurn(params: {
   round: MeetingRound;
   turnId: string;
   buildMessages: (startNodeId: string, existingIds: ReadonlySet<string>) => Promise<FlujoChatMessage[]>;
+  /** The message that asks for this turn; a turn FLUJO was restarted in has it already. */
+  contextMessageId: string;
   executionAuthority: FlowExecutionAuthority;
   abortSignal: AbortSignal;
+  onReachable: (reachable: boolean) => Promise<void>;
 }): Promise<ParticipantTurnOutcome> {
-  const { meeting, participant, round, turnId, buildMessages, executionAuthority, abortSignal } = params;
+  const { meeting, participant, round, turnId, buildMessages, contextMessageId, executionAuthority, abortSignal, onReachable } = params;
   const models = await modelService.loadModels();
   if (!models.some((model) => model.id === participant.modelId)) {
+    if (participant.a2a) {
+      throw new Error(`${participant.a2a.peerName ?? participant.name} is no longer connected to FLUJO. Connect it again, then ask again.`);
+    }
     throw new Error(participant.fleet
       ? `"${participant.fleet.target}" of ${participant.fleet.machineName ?? 'the linked machine'} is no longer in the model list here. Use it again from the Fleet page, then continue the meeting.`
       : `The model of ${participant.name} is no longer in the model list. Add it again on the Models page, or add another participant, then continue the meeting.`);
@@ -170,7 +199,7 @@ export async function runModelParticipantTurn(params: {
 
   const previousMessages = existing?.messages ?? [];
   const previousIds = new Set(previousMessages.map((message) => message.id));
-  const turnMessages = await buildMessages(startNodeId, previousIds);
+  const turnMessages = previousIds.has(contextMessageId) ? [] : await buildMessages(startNodeId, previousIds);
   const run = (signal: AbortSignal) => runFlow({
     flowDefinition: flow,
     conversationId: participant.conversationId,
@@ -197,42 +226,17 @@ export async function runModelParticipantTurn(params: {
     },
     meetingTurn: { turnId, roundId: round.id, actions: [] },
   });
-  const { fleet } = participant;
-  const result = fleet
-    ? await withQuietLimit({
-        conversationId: participant.conversationId, name: participant.name, signal: abortSignal, isThere: () => machineIsThere(fleet.machineId),
+  const { fleet, a2a } = participant;
+  const isThere = fleet ? () => machineIsThere(fleet.machineId) : a2a ? () => a2aPeerIsThere(a2a.peerId) : undefined;
+  const result = isThere
+    ? await withLivenessChecks({
+        conversationId: participant.conversationId,
+        name: participant.name,
+        signal: abortSignal,
+        isThere,
+        onReachable,
+        ...(meeting.mode === 'consult' ? {} : { goOnAfterMs: GONE_BEFORE_GOING_ON_MS }),
       }, run)
     : await run(abortSignal);
   return participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
-}
-
-/** The agent chooses these ids. One the meeting cannot save would fail the round for everybody, so it fails this turn. */
-function assertSavableId(name: string, what: 'conversation' | 'task', id: string | undefined): void {
-  if (!id || (id.trim() && id.trim().length <= A2A_REMOTE_ID_LIMIT)) return;
-  throw new Error(
-    `${name} answered with a ${what} id that is empty or longer than ${A2A_REMOTE_ID_LIMIT} characters, so its answer could not be used. Whoever runs that agent has to fix this; the meeting goes on without it.`,
-  );
-}
-
-const FILES_NOT_SENT = '[This message included pictures or files. This A2A agent receives text only, so those attachments were not sent.]';
-
-export async function runA2AParticipantTurn(params: {
-  participant: MeetingParticipant;
-  turnId: string;
-  turnMessages: FlujoChatMessage[];
-  abortSignal: AbortSignal;
-}): Promise<ParticipantTurnOutcome> {
-  const { participant, turnId, turnMessages, abortSignal } = params;
-  const { peerId, skillId, remoteContextId, remoteTaskId } = participant.a2a!;
-  const texts = turnMessages.map(textFromMessage);
-  if (turnMessages.some((message) => message.media?.length)) texts.push(FILES_NOT_SENT);
-  const invoked = await invokeA2APeer(
-    peerId,
-    { message: texts.filter(Boolean).join('\n\n'), skillId, contextId: remoteContextId, taskId: remoteTaskId },
-    { signal: abortSignal, timeoutMs: REMOTE_TURN_QUIET_MS },
-  );
-  const a2aSession = { remoteContextId: invoked.contextId, remoteTaskId: invoked.state === 'input-required' ? invoked.taskId : undefined };
-  assertSavableId(participant.name, 'conversation', a2aSession.remoteContextId);
-  assertSavableId(participant.name, 'task', a2aSession.remoteTaskId);
-  return { participantId: participant.id, turnId, content: invoked.answer.trim(), actions: [], a2aSession };
 }

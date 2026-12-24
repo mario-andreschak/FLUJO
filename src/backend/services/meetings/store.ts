@@ -27,6 +27,7 @@ import {
   saveCollectionItem,
 } from '@/utils/storage/backend';
 import { createLogger } from '@/utils/logger';
+import { workspaceCacheKey } from '@/utils/workspace';
 import {
   anonymizeMeetingParticipantEvents,
   deleteMeetingEventLog,
@@ -39,12 +40,8 @@ const log = createLogger('backend/services/meetings/store');
 export const MEETINGS_COLLECTION = 'meetings';
 export const MIN_MEETING_PARTICIPANTS = 2;
 export const MAX_MEETING_PARTICIPANTS = 16;
-/** The longest question and message id a second opinion takes; its route checks them with the same numbers. */
-export const MEETING_ORIGIN_LIMITS = { upToMessageId: 256, ask: 12_000 } as const;
-/** The longest id an outside A2A agent may give its conversation or task. */
-export const A2A_REMOTE_ID_LIMIT = 256;
 
-function requireNonEmpty(value: unknown, label: string, maxLength: number): string {
+function requireNonEmpty(value: unknown, label: string, maxLength = Infinity): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new Error(`${label} is required`);
   }
@@ -137,10 +134,6 @@ export function normalizeA2ATarget(
     peerId,
     ...(a2a.peerName ? { peerName: requireNonEmpty(a2a.peerName, `${label}.peerName`, 120) } : {}),
     ...(a2a.skillId ? { skillId: requireNonEmpty(a2a.skillId, `${label}.skillId`, 256) } : {}),
-    ...(a2a.remoteContextId
-      ? { remoteContextId: requireNonEmpty(a2a.remoteContextId, `${label}.remoteContextId`, A2A_REMOTE_ID_LIMIT) }
-      : {}),
-    ...(a2a.remoteTaskId ? { remoteTaskId: requireNonEmpty(a2a.remoteTaskId, `${label}.remoteTaskId`, A2A_REMOTE_ID_LIMIT) } : {}),
   };
 }
 
@@ -150,9 +143,9 @@ function normalizeOrigin(origin: MeetingChatOrigin | undefined): MeetingChatOrig
   return {
     conversationId: requireSafeId(origin.conversationId, 'origin.conversationId'),
     ...(origin.upToMessageId
-      ? { upToMessageId: requireNonEmpty(origin.upToMessageId, 'origin.upToMessageId', MEETING_ORIGIN_LIMITS.upToMessageId) }
+      ? { upToMessageId: requireNonEmpty(origin.upToMessageId, 'origin.upToMessageId') }
       : {}),
-    ...(origin.ask ? { ask: requireNonEmpty(origin.ask, 'origin.ask', MEETING_ORIGIN_LIMITS.ask) } : {}),
+    ...(origin.ask ? { ask: requireNonEmpty(origin.ask, 'origin.ask') } : {}),
   };
 }
 
@@ -273,7 +266,7 @@ function normalizeParticipants(
 export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
   const id = input.id === undefined ? randomUUID() : requireSafeId(input.id, 'meeting id');
   const title = requireNonEmpty(input.title, 'title', 160);
-  const openingPrompt = requireNonEmpty(input.openingPrompt, 'openingPrompt', 100_000);
+  const openingPrompt = requireNonEmpty(input.openingPrompt, 'openingPrompt');
   const parentMeetingId = input.parentMeetingId === undefined
     ? undefined
     : requireSafeId(input.parentMeetingId, 'parentMeetingId');
@@ -325,7 +318,7 @@ function assertMeetingRecord(record: MeetingRecord): void {
   }
   requireSafeId(record.id, 'meeting id');
   requireNonEmpty(record.title, 'title', 160);
-  requireNonEmpty(record.openingPrompt, 'openingPrompt', 100_000);
+  requireNonEmpty(record.openingPrompt, 'openingPrompt');
   if (record.openingMedia !== undefined && !Array.isArray(record.openingMedia)) {
     throw new Error('openingMedia must be an array');
   }
@@ -360,8 +353,7 @@ function assertMeetingRecord(record: MeetingRecord): void {
     const targetCount =
       Number(hasFlow)
       + Number(hasPersona)
-      + Number(hasModel || hasFleet)
-      + Number(hasA2A)
+      + Number(hasModel || hasFleet || hasA2A)
       + Number(hasArchivedPersona);
     if (targetCount !== 1) {
       throw new Error(
@@ -665,6 +657,7 @@ export async function createMeeting(
   );
   if (existing) throw new Error(`Meeting already exists: ${record.id}`);
   await saveCollectionItem(MEETINGS_COLLECTION, record.id, record);
+  noteMeeting(record);
   return record;
 }
 
@@ -695,7 +688,50 @@ export async function saveMeeting(record: MeetingRecord): Promise<MeetingRecord>
   assertMeetingRecord(record);
   const persisted = { ...record, updatedAt: Date.now() };
   await saveCollectionItem(MEETINGS_COLLECTION, persisted.id, persisted);
+  noteMeeting(persisted);
   return persisted;
+}
+
+/** What FLUJO has to know about every meeting without reading its file. */
+interface MeetingNote {
+  chat?: string;
+  needsCare: boolean;
+}
+
+const globals = globalThis as typeof globalThis & { __flujoMeetingNotes?: Map<string, Promise<Map<string, MeetingNote>>> };
+
+function noteOf(meeting: MeetingRecord): MeetingNote {
+  const chat = meeting.origin?.conversationId;
+  return { ...(chat ? { chat } : {}), needsCare: meeting.status === 'running' || Boolean(chat && (meeting.mirroredSeq ?? -1) < meeting.lastEventSeq) };
+}
+
+/** Read from the files once, then kept up to date by every save and removal. */
+function meetingNotes(): Promise<Map<string, MeetingNote>> {
+  const all = (globals.__flujoMeetingNotes ??= new Map());
+  const key = workspaceCacheKey('meeting-notes');
+  let notes = all.get(key);
+  if (!notes) {
+    notes = listMeetings().then((meetings) => new Map(meetings.map((meeting) => [meeting.id, noteOf(meeting)])));
+    all.set(key, notes);
+    notes.catch(() => all.delete(key));
+  }
+  return notes;
+}
+
+function noteMeeting(meeting: MeetingRecord): void {
+  void globals.__flujoMeetingNotes?.get(workspaceCacheKey('meeting-notes'))?.then((notes) => notes.set(meeting.id, noteOf(meeting)));
+}
+
+/** The meetings that were asked from a chat, the newest change first. */
+export async function meetingsOfChat(conversationId: string): Promise<MeetingRecord[]> {
+  const ids = [...await meetingNotes()].filter(([, note]) => note.chat === conversationId).map(([id]) => id);
+  const meetings = await Promise.all(ids.map(getMeeting));
+  return meetings.filter((meeting): meeting is MeetingRecord => meeting !== null).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** The meetings that say they run, and those with answers their chat does not have yet. */
+export async function meetingsToHeal(): Promise<string[]> {
+  return [...await meetingNotes()].filter(([, note]) => note.needsCare).map(([id]) => id);
 }
 
 export async function listMeetings(): Promise<MeetingRecord[]> {
@@ -726,4 +762,5 @@ export async function deleteMeeting(meetingId: string): Promise<void> {
     deleteCollectionItem(MEETINGS_COLLECTION, meetingId),
     deleteMeetingEventLog(meetingId),
   ]);
+  await globals.__flujoMeetingNotes?.get(workspaceCacheKey('meeting-notes'))?.then((notes) => notes.delete(meetingId));
 }

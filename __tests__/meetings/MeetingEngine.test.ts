@@ -161,7 +161,7 @@ describe('MeetingEngine', () => {
     }
   });
 
-  it('runs one frozen barrier in parallel and commits speech in roster order', async () => {
+  it('runs one frozen barrier in parallel and writes every answer down as soon as it is there', async () => {
     const meeting = await createMeeting(1);
     const completed = await meetingEngine.runToCompletion(meeting.id);
     const events = await readMeetingEvents(meeting.id);
@@ -169,7 +169,7 @@ describe('MeetingEngine', () => {
 
     expect(completed.status).toBe('completed');
     expect(runFlowMock).toHaveBeenCalledTimes(2);
-    expect(speeches.map((event) => event.participantId)).toEqual(['alpha', 'beta']);
+    expect(speeches.map((event) => event.participantId).sort()).toEqual(['alpha', 'beta']);
     for (const [input] of runFlowMock.mock.calls) {
       expect(input).toMatchObject({
         source: 'meeting',
@@ -539,7 +539,7 @@ describe('MeetingEngine', () => {
       .toEqual(['idle', 'idle']);
   });
 
-  it('fails closed when a durable round-start batch outran its projection snapshot', async () => {
+  it('asks nobody twice by itself when FLUJO ended right after a round began', async () => {
     const meeting = await createMeeting(1);
     const roundId = `${meeting.id}-round-1`;
     const participantTurnIds = {
@@ -578,7 +578,7 @@ describe('MeetingEngine', () => {
       })),
     ]);
 
-    await expect(meetingEngine.start(meeting.id)).rejects.toThrow('durably started');
+    await expect(meetingEngine.start(meeting.id)).rejects.toThrow('FLUJO was restarted during this round, so not everybody could answer. Press Continue to go on.');
 
     expect(runFlowMock).not.toHaveBeenCalled();
     expect(await getMeeting(meeting.id)).toMatchObject({

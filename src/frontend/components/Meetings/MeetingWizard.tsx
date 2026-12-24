@@ -556,7 +556,6 @@ export default function MeetingWizard({
               placeholder={t('meetings.topic.promptPlaceholder')}
               value={openingPrompt}
               onChange={(event) => setOpeningPrompt(event.target.value)}
-              slotProps={{ htmlInput: { maxLength: 12_000 } }}
               helperText={t('meetings.topic.promptHelp')}
             />
             <Box>

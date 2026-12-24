@@ -3,14 +3,17 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { MeetingEvent, MeetingRecord } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { appendRawForState, recoverConversationTranscript } from '@/backend/execution/flow/conversationLog';
+import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { appendRawForState, savedMessageId } from '@/backend/execution/flow/conversationLog';
+import { withoutDisabledMessages } from '@/backend/execution/flow/disabledMessages';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { chatThatTakesChanges } from '@/backend/execution/flow/restingChat';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { loadChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
@@ -18,126 +21,117 @@ import { getQuickChatModelId } from '@/utils/shared/quickChat';
 import { MeetingActionError } from './meetingAccess';
 import { textFromMessage } from './remoteAndModelParticipants';
 
-const MAX_TRANSCRIPT_CHARS = 24_000;
-
 export interface ConsultOriginContext {
   title: string;
   openingPrompt: string;
+  /** The last message the guests read, so a guest that is asked later reads the same chat. */
+  upToMessageId?: string;
   hostFlowId?: string;
   hostModelId?: string;
   isPersonaChat: boolean;
 }
 
+const DEFAULT_CONTEXT_TOKENS = 200_000;
+/** Cautious: English text has about four characters in a token, code and other languages fewer. */
+const CHARACTERS_PER_TOKEN = 3;
+
+/** How much of a chat a guest reads: half of what its AI can hold, the rest is for its own work and later rounds. */
+export function chatCharactersFor(contextTokens = DEFAULT_CONTEXT_TOKENS): number {
+  return Math.floor(contextTokens / 2) * CHARACTERS_PER_TOKEN;
+}
+
 /** The chat up to and including the chosen message, whatever kind that is; the whole chat when none is chosen. */
 function messagesUpTo(messages: FlujoChatMessage[], messageId: string | undefined): FlujoChatMessage[] {
   if (!messageId) return messages;
-  const chosen = messages.findIndex((message) => message.id === messageId);
+  const chosen = messages.findIndex((message, index) => savedMessageId(message, index) === messageId);
   if (chosen < 0) throw new MeetingActionError('upToMessageId is not a message of this chat.', 400);
   return messages.slice(0, chosen + 1);
 }
 
-/** The messages the guests read: none that is left out, no step of an agent inside, no notice of FLUJO, no tool result. */
-function messagesForGuests(messages: FlujoChatMessage[], leftOut: ReadonlySet<string>): FlujoChatMessage[] {
-  return messages.filter((message) =>
+/** The messages the guests read: none that is disabled, no step of an agent inside, no notice of FLUJO, no tool result. */
+function messagesForGuests(messages: FlujoChatMessage[]): FlujoChatMessage[] {
+  const isAnyDisabled = messages.some((message) => message.disabled);
+  return withoutDisabledMessages(messages).filter((message) =>
     (message.role === 'user' || message.role === 'assistant')
-    && !message.disabled && !leftOut.has(message.id) && !(message.depth && message.depth > 0) && !message.flujoNotice);
+    && !(message.depth && message.depth > 0) && !message.flujoNotice
+    // A saved summary retells earlier messages without saying which, so with any message disabled it stays out too.
+    && !(isAnyDisabled && textFromMessage(message).startsWith(COMPACTION_SUMMARY_MARKER)));
 }
 
-/** What `one` says goes out with `other`: the same text, also inside the result a sub-agent returned, or the same tool call. */
-function isRepeatedIn(one: FlujoChatMessage, other: FlujoChatMessage): boolean {
-  const text = textFromMessage(one);
-  return (text !== '' && `\n\n${textFromMessage(other)}\n\n`.includes(`\n\n${text}\n\n`))
-    || Boolean(one.tool_calls?.some((call) => other.tool_calls?.some((same) => same.id === call.id && same.function?.name === call.function?.name)));
+function lineOf(message: FlujoChatMessage): string {
+  const tools = message.role === 'assistant'
+    ? (message.tool_calls ?? []).flatMap((call) => ('function' in call && call.function.name ? [call.function.name] : [])).join(', ')
+    : '';
+  const text = [textFromMessage(message), tools && `(Used tools: ${tools})`].filter(Boolean).join('\n');
+  if (!text) return '';
+  if (message.role === 'assistant') return `[Host Assistant]\n${text}`;
+  return `[${message.agentMessage?.senderName ? `Agent (${message.agentMessage.senderName})` : 'User'}]\n${text}`;
 }
+
+const cutTo = (text: string, characters: number) => (text.length <= characters
+  ? text
+  : `${text.slice(0, Math.max(0, characters))}\n[The rest of this text, ${(text.length - characters).toLocaleString('en-US')} characters, is left out]`);
 
 /**
- * Refuses when a message the person disabled could go out after all. The page names messages by the id it shows, and
- * the chat can have the same message saved under another id or without one. So an id must be one of the saved messages,
- * or one the page shows from the chat's log whose words are in nothing the guests get: a step of an agent inside, or
- * an earlier message that left the chat's memory.
+ * The chat in at most `maxCharacters`. One that is longer keeps the request it began with, the summary FLUJO made of
+ * its older part, and as many of the newest messages as fit; it says how many are missing.
  */
-async function assertStaysOut(state: SharedState, leftOut: ReadonlySet<string>, going: FlujoChatMessage[]): Promise<void> {
-  const saved = new Set(state.messages.map((message) => message.id));
-  const missing = [...leftOut].filter((id) => !saved.has(id));
-  if (missing.length === 0) return;
-  const shown = new Map((await recoverConversationTranscript(state)).messages.map((message) => [message.id, message]));
-  const isUnknown = missing.some((id) => !shown.has(id));
-  const isTwice = missing.some((id) => going.some((message) => shown.has(id) && isRepeatedIn(shown.get(id)!, message)));
-  if (!isUnknown && !isTwice) return;
-  // A message saved without an id gets another made-up one at each reload; the next turn of the chat saves one for it.
-  const first = going.some((message) => !message.id) ? 'Send a message in this chat, wait for its answer' : "Wait until the chat's answer is finished";
-  throw new MeetingActionError(
-    `FLUJO could not make sure that a message you disabled stays out, so nobody was asked. ${first}, reload the chat, `
-      + `disable ${isTwice ? 'every message with that text' : 'the message'} again and ask once more.`,
-    409,
-  );
+function chatWithin(messages: FlujoChatMessage[], summary: string, maxCharacters: number): string {
+  const lines = messages.map(lineOf).filter(Boolean);
+  if (lines.join('\n\n').length <= maxCharacters) return lines.join('\n\n');
+  const share = Math.floor(maxCharacters / 4);
+  const beginning = [cutTo(lines[0], share), summary && `[Summary of the older part]\n${cutTo(summary, share)}`].filter(Boolean).join('\n\n');
+  let left = maxCharacters - beginning.length;
+  let first = lines.length;
+  while (first > 1 && lines[first - 1].length <= left) {
+    first -= 1;
+    left -= lines[first].length + 2;
+  }
+  // The newest message is what the question is about, so it comes even when it alone is longer than what is left.
+  const newest = first === lines.length && lines.length > 1 ? [cutTo(lines[lines.length - 1], left)] : lines.slice(first);
+  const missing = lines.length - 1 - newest.length;
+  return [beginning, missing > 0 && `[${missing} messages in between are left out, because the whole chat is too long for you]`, ...newest]
+    .filter(Boolean).join('\n\n');
+}
+
+/** FLUJO's own summary of the older part of what the guests read, when it made one. */
+function savedSummary(state: SharedState, read: readonly FlujoChatMessage[]): string {
+  const newest = Object.values(state.contextCheckpoints ?? {})
+    .filter(({ summary, boundaryId }) => summary.trim() && read.some(({ id }) => id === boundaryId))
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  return newest?.summary.trim() ?? '';
 }
 
 export async function buildConsultPromptFromConversation(
   conversationId: string,
-  options: { upToMessageId?: string; leftOutMessageIds?: readonly string[]; ask?: string } = {},
+  options: { upToMessageId?: string; ask?: string; maxCharacters?: number } = {},
 ): Promise<ConsultOriginContext> {
   const state = await loadConversationState(conversationId);
   if (!state) {
     throw new Error(`Origin conversation "${conversationId}" was not found.`);
   }
-
-  const leftOut = new Set(options.leftOutMessageIds);
-  // A saved summary retells earlier messages without saying which, so with any message left out it stays out too.
-  const isAnyLeftOut = leftOut.size > 0 || state.messages.some((message) => message.disabled);
-  const going = messagesForGuests(messagesUpTo(state.messages, options.upToMessageId), leftOut)
-    .filter((message) => !isAnyLeftOut || !textFromMessage(message).startsWith(COMPACTION_SUMMARY_MARKER));
-  await assertStaysOut(state, leftOut, going);
-
-  const lines: string[] = [];
-  for (const msg of going) {
-    if (msg.role === 'user') {
-      const text = textFromMessage(msg);
-      if (text) {
-        const speaker = msg.agentMessage?.senderName
-          ? `Agent (${msg.agentMessage.senderName})`
-          : 'User';
-        lines.push(`[${speaker}]\n${text}`);
-      }
-    } else if (msg.role === 'assistant') {
-      const text = textFromMessage(msg);
-      const toolSummary = msg.tool_calls?.length
-        ? `(Used tools: ${msg.tool_calls.map((tc) => ('function' in tc ? tc.function?.name : undefined)).filter(Boolean).join(', ')})`
-        : '';
-      const combined = [text, toolSummary].filter(Boolean).join('\n');
-      if (combined) {
-        lines.push(`[Host Assistant]\n${combined}`);
-      }
-    }
-  }
-
-  let transcript = lines.join('\n\n');
-  if (transcript.length > MAX_TRANSCRIPT_CHARS) {
-    transcript = `…[earlier messages omitted]…\n\n${transcript.slice(-MAX_TRANSCRIPT_CHARS)}`;
-  }
-
-  const ask =
-    options.ask?.trim()
-    || 'Provide a concise, independent second opinion on the conversation above: point out blind spots, trade-offs, or better alternatives.';
-  // Never the chat's name: it is made of words of its messages, also of one that is disabled or that a split left behind.
-  const title = (options.ask?.trim() ? `Second opinion: ${options.ask.trim()}` : 'Second opinion').slice(0, 160);
-
-  const openingPrompt = [
-    'Conversation context:',
-    transcript || '(No prior messages in the conversation yet.)',
-    `Question / Request:\n${ask}`,
-  ].join('\n\n');
-
+  const read = messagesUpTo(state.messages, options.upToMessageId);
+  const goal = await loadChatGoal(conversationId);
+  const transcript = chatWithin(messagesForGuests(read), savedSummary(state, read), options.maxCharacters ?? chatCharactersFor());
+  const ask = options.ask?.trim();
   const quickModelId = getQuickChatModelId(state.flowSnapshot);
-
   return {
-    title,
-    openingPrompt,
+    // Never the chat's name: it is made of words of its messages, also of one that is disabled or that a split left behind.
+    title: (ask || 'Second opinion').slice(0, 160),
+    openingPrompt: [
+      'Conversation context:',
+      transcript || '(No prior messages in the conversation yet.)',
+      goal && `The goal of this chat:\n${goal.text}`,
+      `Question / Request:\n${ask || DEFAULT_ASK}`,
+    ].filter(Boolean).join('\n\n'),
+    ...(read.length ? { upToMessageId: savedMessageId(read[read.length - 1], read.length - 1) } : {}),
     ...(state.flowId && !quickModelId ? { hostFlowId: state.flowId } : {}),
     ...(quickModelId ? { hostModelId: quickModelId } : {}),
     isPersonaChat: isPersonaOwnedConversationState(state),
   };
 }
+
+const DEFAULT_ASK = 'Provide a concise, independent second opinion on the conversation above: point out blind spots, trade-offs, or better alternatives.';
 
 interface PassiveChatAgentEntry {
   id: string;
@@ -148,17 +142,8 @@ interface PassiveChatAgentEntry {
   fleetRun?: FleetRunInfo;
 }
 
-const LOCKED_CHAT_RECHECK_MS = 100;
 /** How long answers wait for a chat that is busy with something else than a turn, such as shortening its history. */
 const BUSY_CHAT_WAIT_MS = 5_000;
-
-function runningChat(conversationId: string): SharedState | undefined {
-  const live = FlowExecutor.conversationStates.get(conversationId);
-  return live && !live.isCancelled
-    && (live.status === 'running' || live.status === 'awaiting_tool_approval' || live.status === 'paused_debug')
-    ? live
-    : undefined;
-}
 
 /**
  * Adds messages to a chat without giving it a turn. `saved`: the chat has them. `waiting`: they are still due, because
@@ -192,16 +177,10 @@ async function appendPassiveMessagesToChat(
     return missing.length ? 'waiting' : 'saved';
   };
 
-  // A chat that is just starting its turn holds its lock before it counts as running; waiting for that lock would
-  // hold the answers back until the whole turn ended. The meeting does not wait for a chat that stays busy.
-  const giveUpAt = Date.now() + busyChatWaitMs;
-  for (;;) {
-    const live = runningChat(conversationId);
-    if (live) return handOver(missingFrom(live));
-    if (!isConversationExecutionLocked(conversationId)) break;
-    if (Date.now() >= giveUpAt) return 'waiting';
-    await new Promise((resolve) => { setTimeout(resolve, LOCKED_CHAT_RECHECK_MS); });
-  }
+  // The meeting does not wait for a chat that stays busy.
+  const chat = await chatThatTakesChanges(conversationId, busyChatWaitMs);
+  if (chat === 'busy') return 'waiting';
+  if (chat !== 'free') return handOver(missingFrom(chat));
 
   return withConversationExecutionLock(conversationId, async () => {
     const state = await loadConversationState(conversationId);
