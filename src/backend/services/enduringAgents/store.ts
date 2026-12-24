@@ -2017,6 +2017,9 @@ export interface PersonaBundle {
   lease: PersonaLeaseInspection | null;
 }
 
+/** Who a Persona is and what it can do. */
+export type PersonaSetup = Pick<PersonaBundle, 'persona' | 'roleVersion' | 'behaviorBindings' | 'behaviorRevisions'>;
+
 export type PersonaLeaseInspection = Omit<PersonaLease, 'id' | 'holderId'>;
 
 function inspectPersonaLease(lease: PersonaLease | null): PersonaLeaseInspection | null {
@@ -2025,7 +2028,7 @@ function inspectPersonaLease(lease: PersonaLease | null): PersonaLeaseInspection
   return inspection;
 }
 
-export async function listPersonaBundle(personaId: string): Promise<PersonaBundle | null> {
+export async function getPersonaSetup(personaId: string): Promise<PersonaSetup | null> {
   assertSafeCollectionId(personaId);
   const persona = await getPersona(personaId);
   if (!persona) return null;
@@ -2034,22 +2037,10 @@ export async function listPersonaBundle(personaId: string): Promise<PersonaBundl
     roleVersion,
     behaviorBindings,
     behaviorRevisions,
-    appGrants,
-    memoryItems,
-    workItems,
-    activities,
-    mailboxItems,
-    lease,
   ] = await Promise.all([
     getRoleVersion(persona.roleVersionId),
     listBehaviorBindings(personaId),
     listBehaviorRevisions(personaId),
-    listPersonaAppGrants(personaId),
-    listMemoryItems(personaId),
-    listPersonaWorkItems(personaId),
-    listPersonaActivities(personaId),
-    listPersonaMailboxItems(personaId),
-    getPersonaLease(personaId),
   ]);
 
   if (!roleVersion) {
@@ -2079,6 +2070,22 @@ export async function listPersonaBundle(personaId: string): Promise<PersonaBundl
       || right.revision - left.revision
       || left.id.localeCompare(right.id)
     )),
+  };
+}
+
+export async function listPersonaBundle(personaId: string): Promise<PersonaBundle | null> {
+  const setup = await getPersonaSetup(personaId);
+  if (!setup) return null;
+  const [appGrants, memoryItems, workItems, activities, mailboxItems, lease] = await Promise.all([
+    listPersonaAppGrants(personaId),
+    listMemoryItems(personaId),
+    listPersonaWorkItems(personaId),
+    listPersonaActivities(personaId),
+    listPersonaMailboxItems(personaId),
+    getPersonaLease(personaId),
+  ]);
+  return {
+    ...setup,
     appGrants: appGrants.sort((left, right) => (
       left.mcpServerName.localeCompare(right.mcpServerName) || left.id.localeCompare(right.id)
     )),

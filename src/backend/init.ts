@@ -19,7 +19,7 @@ import { createLogger } from '@/utils/logger';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import {
   inspectAndReconcilePersonaRuntime,
-  listPersonas,
+  listPersonasToReconcile,
   pruneWorkspacePersonaLeaseHistories,
   reconcilePersonaRoleBehaviors,
   runPersonaRuntimeRetentionSweep,
@@ -605,7 +605,7 @@ function startSecretDependentServices(): Promise<void> {
       // through the runtime observation returned by GET /v1/personas/:id.
       try {
         await reconcilePersonaRoleBehaviors();
-        const personas = await listPersonas();
+        const personas = await listPersonasToReconcile();
         await Promise.all(personas.map((persona) =>
           inspectAndReconcilePersonaRuntime(persona.id).catch(error => {
             log.warn(`Persona runtime reconciliation failed for ${persona.id}:`, error);

@@ -125,7 +125,7 @@ jest.mock('@/backend/services/model/subscriptionAutoSetup', () => ({
   addDetectedSubscriptionModels: jest.fn(async () => []),
 }));
 jest.mock('@/backend/services/enduringAgents', () => ({
-  listPersonas: (...a: unknown[]) => listPersonasMock(...a),
+  listPersonasToReconcile: (...a: unknown[]) => listPersonasMock(...a),
   reconcilePersonaRoleBehaviors: (...a: unknown[]) => reconcilePersonaRoleBehaviorsMock(...a),
   inspectAndReconcilePersonaRuntime: (...a: unknown[]) => inspectPersonaRuntimeMock(...a),
   startPersonaFlowDispatcher: (...a: unknown[]) => startPersonaFlowDispatcherMock(...a),

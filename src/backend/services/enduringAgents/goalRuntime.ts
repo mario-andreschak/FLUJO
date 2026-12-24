@@ -1,4 +1,5 @@
 import {
+  PERSONA_WORK_ITEM_STATUSES,
   PersonaWorkItemSchema,
   type PersonaActivity,
   type PersonaGoalConfig,
@@ -231,6 +232,9 @@ declare global {
   var __flujo_persona_goal_changes: (() => void) | undefined;
 }
 const runtimes = global.__flujo_persona_goal_runtimes_v2 ??= new Map<string, GoalWorkspaceRuntime>();
+
+/** Completing a goal also ends everything that waited for it. */
+const UNFINISHED = PERSONA_WORK_ITEM_STATUSES.filter((status) => status !== 'completed');
 
 function goalNeedsWork(item: PersonaWorkItem | undefined): boolean {
   return Boolean(item?.goal && (item.goal.state === 'active' || item.goal.pendingControlId));
@@ -617,7 +621,7 @@ export function reconcilePersonaGoals(personaId?: string): Promise<void> {
       if (current.stopped) break;
       try {
         current.added.delete(id);
-        if ((await listPersonaWorkItems(id)).some(goalNeedsWork)) await advancePersona(id);
+        if ((await listPersonaWorkItems(id, { statuses: UNFINISHED })).some(goalNeedsWork)) await advancePersona(id);
         else if (!current.added.has(id)) current.personaIds.delete(id);
       } catch (error) {
         log.warn(`Could not advance ongoing goals for ${id}:`, error);
