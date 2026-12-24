@@ -12,7 +12,6 @@ import type { CompletionInput, CompletionResult } from '@/backend/services/model
 import { observeSdkRequest } from '@/backend/services/model/adapters/types';
 import { ConversationPublicationError } from '@/backend/execution/flow/conversationPublicationError';
 import { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
-import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 
 let workspace = 'default';
 const a: Model = { id: 'a', name: 'primary', ApiKey: 'key-a', provider: 'openai', temperature: '0.2', maxTokens: 200, contextWindow: 128000 };
@@ -55,6 +54,15 @@ it('refuses owner-bound members and protected-run routing before decrypting a ke
   expect(call).not.toHaveBeenCalled();
 });
 
+it('goes on with the members that are left when one was deleted (#1917)', async () => {
+  const call = jest.fn().mockResolvedValue(result);
+  const adapter = new FallbackAdapter(() => ({ createCompletion: call }));
+  (loadItem as jest.Mock).mockResolvedValue([b, policy]);
+  expect((await adapter.createCompletion(input())).routing).toMatchObject({ selectedModelId: 'b' });
+  (loadItem as jest.Mock).mockResolvedValue([policy]);
+  await expect(adapter.createCompletion(input())).rejects.toThrow('Every AI of this fallback policy was deleted');
+});
+
 it('preserves explicit token/temperature overrides', async () => {
   const call = jest.fn().mockResolvedValue(result);
   await new FallbackAdapter(() => ({ createCompletion: call })).createCompletion(input({ maxTokens: 42, temperatureOverride: 0.9 }));
@@ -65,7 +73,6 @@ it.each([
   new ConversationPublicationError('CONVERSATION_PUBLICATION_BUSY', 'fixture'),
   new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'fixture'),
   new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_EXHAUSTED', 'fixture'),
-  new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT'),
 ])('does not route or cool down a provider for local admission failure %s', async failure => {
   const call = jest.fn().mockRejectedValueOnce(failure).mockResolvedValue(result);
   const adapter = new FallbackAdapter(() => ({ createCompletion: call }));

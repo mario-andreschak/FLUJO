@@ -3,6 +3,8 @@ import path from 'node:path';
 import { createGunzip } from 'node:zlib';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { isTurnFile } from '@/backend/execution/flow/modelTurnFrames';
+import { archivedTexts } from '@/backend/execution/flow/modelTurnStore';
 import { listWorkflowRuns } from '@/backend/execution/flow/ultracode/workflowRunLog';
 import { listRemoteTaskRecords } from '@/backend/services/mcp/remoteTaskStore';
 import { listTasks } from '@/backend/services/subflowTasks';
@@ -31,7 +33,16 @@ function idsIn(text: string, wanted: ReadonlySet<string>, found: Set<string>): v
   for (const [id] of text.matchAll(CHAT_ID)) if (wanted.has(id)) found.add(id);
 }
 
-async function idsInFile({ file }: StoredFile, wanted: ReadonlySet<string>): Promise<Set<string>> {
+const ARCHIVED_REQUESTS = /^db\/model-turns\/[^/]+\/[^/]+$/;
+
+async function idsInArchivedTurns(file: string, wanted: ReadonlySet<string>): Promise<Set<string>> {
+  const found = new Set<string>();
+  for await (const text of archivedTexts(file)) idsIn(text, wanted, found);
+  return found;
+}
+
+async function idsInFile({ name, file }: StoredFile, wanted: ReadonlySet<string>): Promise<Set<string>> {
+  if (isTurnFile(path.basename(file))) return idsInArchivedTurns(file, wanted);
   const found = new Set<string>();
   const source = createReadStream(file);
   const text = file.endsWith('.gz') ? source.pipe(createGunzip()) : source;
@@ -46,6 +57,7 @@ async function idsInFile({ file }: StoredFile, wanted: ReadonlySet<string>): Pro
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
     // Gone by now, or a damaged gzip file nobody can read any further. Any other file may still name a chat.
+    if (code === 'ENOENT' && ARCHIVED_REQUESTS.test(name)) return idsInArchivedTurns(file, wanted);
     if (code !== 'ENOENT' && !code?.startsWith('Z_')) throw error;
   } finally {
     source.destroy();

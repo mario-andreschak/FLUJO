@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -58,17 +58,22 @@ describe('a team\'s tests on the real board (#1965)', () => {
   }, 60_000);
 
   it('are ended with what they started when that keeps running, and the builder hears that they took too long', async () => {
-    const pidFile = path.join(folder, 'helper.pid');
+    const pidFile = path.join(folder, 'pids');
     await handIn(`
       import { spawn } from 'node:child_process';
       import { writeFileSync } from 'node:fs';
       const helper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
-      writeFileSync(${JSON.stringify(pidFile)}, String(helper.pid));
+      writeFileSync(${JSON.stringify(pidFile)}, process.pid + ' ' + helper.pid);
       setInterval(() => {}, 1000);
     `);
     gates.look();
-    await statusBecomes('revision_required');
-    const helper = Number(await readFile(pidFile, 'utf8'));
+    await waitUntil(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8').includes(' '), { waitingFor: 'the test to start its helper' });
+    const [test, helper] = readFileSync(pidFile, 'utf8').split(' ').map(Number);
+    await waitUntil(() => !alive(test), { waitingFor: 'the time limit to end the test itself' });
+    expect(alive(helper)).toBe(true);
+    const now = Date.now;
+    const later = jest.spyOn(Date, 'now').mockImplementation(() => now() + 60_000);
+    await statusBecomes('revision_required').finally(() => later.mockRestore());
     expect((await task()).verifications).toEqual([expect.objectContaining({ outcome: 'timed_out' })]);
     await waitUntil(() => !alive(helper), { waitingFor: 'the helper to end' });
     await hears('ana', 'took too long');

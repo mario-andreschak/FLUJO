@@ -3,24 +3,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const Module = require('node:module');
 const http = require('node:http');
 const assert = require('node:assert/strict');
 const root = path.resolve(process.argv[2]);
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-agent-transport-'));
 process.env.FLUJO_DATA_DIR = data;
-const ts = require(path.join(root, 'node_modules/typescript'));
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (request, parent, ...rest) {
-  if (request.startsWith('@/')) request = path.join(root, 'src', request.slice(2));
-  return resolve.call(this, request, parent, ...rest);
-};
-require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-}).outputText, file);
+require('../../helpers/runSources.cjs');
 const { OpenRouterAgentAdapter } = require(path.join(root, 'src/backend/services/model/adapters/openrouterAgentAdapter.ts'));
 const { FlowExecutionAuthorityError } = require(path.join(root, 'src/backend/execution/flow/executionAuthority.ts'));
-const { ModelTurnArchiveMemoryError } = require(path.join(root, 'src/backend/execution/flow/modelTurnArchiveWriteBudget.ts'));
 const { ConversationSequenceSafetyError } = require(path.join(root, 'src/backend/execution/flow/conversationLogSequence.ts'));
 let scenario = 'completed';
 const requests = [];
@@ -73,7 +63,7 @@ const server = http.createServer(async (req, res) => {
   assert.deepEqual([...new Set(deltas.map(delta => delta.toolCallDelta?.index))], [0, 1]);
   assert.deepEqual(settled, [{ dispatchId: 'dispatch', outcome: 'completed' }]);
   assert.ok(!JSON.stringify(archived).includes('fixture-only'));
-  for (const refusal of [new FlowExecutionAuthorityError('fixture authority'), new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT'), new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_EXHAUSTED', 'fixture sequence')]) {
+  for (const refusal of [new FlowExecutionAuthorityError('fixture authority'), new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_EXHAUSTED', 'fixture sequence')]) {
     const before = requests.length;
     await assert.rejects(adapter.createCompletion({ ...input(), onSdkRequest: async () => { throw refusal; } }), error => error === refusal);
     assert.equal(requests.length, before);

@@ -22,7 +22,7 @@ jest.mock('@/backend/services/model/adapters/codexNativeQualification', () => {
 });
 
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { archiveModelDispatch, readNativeModelTurnSnapshot } from '@/backend/execution/flow/modelTurnArchive';
+import { archiveModelDispatch, readModelTurnSnapshot } from '@/backend/execution/flow/modelTurnArchive';
 import { bindExecutionExtensionRun, createExecutionExtensionContext, installExecutionExtensionContext,
   prepareExecutionSubflowInput, registerExecutionExtension, runWithExecutionInput,
   type ExecutionExtensionAdapter, type ExecutionNativeWorkerRoot } from '@/backend/execution/extensions';
@@ -169,7 +169,7 @@ test('a persisted attached Worker child loses live Source proof after a disk-onl
       runId: child.logicalRunId, nodeId: child.currentNodeId!, modelId: model.id, modelName: model.name,
       adapter: 'codex-cli', operation: 'runStreamed', attempt: 1, canonicalMessages: [], genericWire: [],
       sdkRequest: request, durableContext: { executionExtensionContext: input.executionExtensionContext } });
-    const archive = await readNativeModelTurnSnapshot(child.conversationId!, receipt.invocationId, root.workspace, signal);
+    const archive = (await readModelTurnSnapshot(child.conversationId!, receipt.invocationId, signal, root.workspace))!;
     const submitted = await submitNativeInvocation(receipt);
     const lineage = await readNativeOriginLineage({ receipt: submitted, authority: host!.broker, root: host!.session.root, signal });
     expect(lineage).toMatchObject({ rootConversationId: parent.conversationId, originConversationId: child.conversationId,

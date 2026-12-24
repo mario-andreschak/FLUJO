@@ -12,7 +12,9 @@ import { decodeToolName, assertToolIdentityFresh, isToolOfferedInStep } from './
 import OpenAI from 'openai';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { mcpService } from '@/backend/services/mcp';
+import { listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
+import { listPendingQuestions } from '@/backend/services/questionRegistry';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { combineAbortSignals } from '../combineAbortSignals';
 import { runWithConcurrency } from '@/backend/services/mcp/utils/boundedConcurrency';
@@ -46,6 +48,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { assertFlowExecutionCurrent, commitFlowDurableMutation, isFlowExecutionAuthorityError, rethrowFlowExecutionAuthorityError, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 import { createLiveToolApproval, requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { v4 as uuidv4 } from 'uuid';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
 import { newStatisticsInvocationId, statisticsPayloadMetadata } from '@/backend/services/statistics/metadata';
@@ -1274,6 +1277,8 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
               name: call.function.name,
               run: () => executeOneToolCall(index),
               contentOf: () => String(results[index]?.content ?? ''),
+              waitsForPerson: () => [handBackConversation, input.approvalConversationId ?? handBackConversation].some((chat) =>
+                [listPendingToolCalls, listPendingQuestions, listPendingElicitations].some((openIn) => openIn(chat).length > 0)),
             })).handedBack) handedBack.push(index);
           }
           catch (error) {

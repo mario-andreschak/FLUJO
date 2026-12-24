@@ -5,7 +5,6 @@ import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
 import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/config/timeouts';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
-import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { redactErrorDetails } from '@/backend/execution/flow/normalizeError';
 import type { CompletionAdapter, CompletionInput, CompletionResult } from './types';
 import { assertReadOnlyAssessmentInput } from './types';
@@ -202,7 +201,7 @@ export class OpenRouterAgentAdapter implements CompletionAdapter {
             });
             if (id) dispatchIds.push(id);
           } catch (error) {
-            if (error instanceof ModelTurnArchiveMemoryError || isConversationDurabilityError(error)) { admissionError = error; throw error; }
+            if (isConversationDurabilityError(error)) { admissionError = error; throw error; }
             try { rethrowFlowExecutionAuthorityError(error); }
             catch (fatal) { admissionError = fatal; throw fatal; }
           }

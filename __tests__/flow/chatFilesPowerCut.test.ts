@@ -14,7 +14,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
 import { addAndSave, messageFiles, newChat, restartFlujo, savedFile, saveChat, says, keepLogsNextToChats }
   from '../helpers/chatOnDisk';
-import { powerCutAt } from '../helpers/powerCut';
+import { powerCutAt, writesDoNotWaitForTheDisk } from '../helpers/powerCut';
 
 type Entry = { id: string; text: unknown; nested: boolean; given: boolean };
 
@@ -149,6 +149,7 @@ async function putBack(conversationId: string, folders: readonly ChatFolder[]): 
 }
 
 beforeAll(keepLogsNextToChats);
+beforeEach(writesDoNotWaitForTheDisk);
 afterEach(() => jest.restoreAllMocks());
 
 describe('a chat and a power cut', () => {

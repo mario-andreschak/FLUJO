@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import os from 'node:os';
-import { getHeapStatistics } from 'node:v8';
 import { CapacityWaitQueue, type CapacityRules } from './capacityWaitQueue';
 
 /**
@@ -140,9 +139,4 @@ export function waitingLine(name: string, size?: WaitingLineSize): WaitingLine {
 
 export function onePerProcessor(): number {
   return Math.max(4, os.availableParallelism());
-}
-
-/** A share of the memory this process may use, and never less than `least` bytes. */
-export function shareOfMemory(share: number, least: number): number {
-  return Math.max(least, Math.floor(getHeapStatistics().heap_size_limit * share));
 }

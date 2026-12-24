@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 
 import { personasService } from '@/frontend/services/personas';
 import type { MemoryItem } from '@/shared/types/enduringAgent';

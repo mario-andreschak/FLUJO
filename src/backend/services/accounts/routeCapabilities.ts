@@ -87,6 +87,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/machines/[machineId]/in-step': 'admin', // what is kept in step on another machine, with keys when chosen (#1892)
   '/api/fleet/machines/[machineId]/mcp/[server]': 'protocol', // tool server relay; checks its own relay token (#1884)
   '/api/fleet/machines/[machineId]/open': 'admin', // opens another FLUJO's whole screen (#1884)
+  '/api/fleet/machines/[machineId]/remove': 'admin', // deletes an agent, app or AI model on another machine (#1917)
   '/api/fleet/machines/[machineId]/resources': 'admin', // what another machine offers (#1883)
   '/api/fleet/machines/[machineId]/teams': 'admin', // starts a team on another machine (#1890)
   '/api/fleet/machines/[machineId]/teams/[teamId]': 'admin', // a team on another machine (#1890)
@@ -107,6 +108,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/reach/card': 'protocol', // a linked machine's new addresses, for a linked machine with "read" (#1894)
   '/api/fleet/receive/in-step': 'protocol', // a linked machine keeps this one in step with it; scopes are checked per item (#1892)
   '/api/fleet/receive': 'protocol', // a linked machine copies items here; scopes are checked per item (#1887)
+  '/api/fleet/remove': 'protocol', // a linked machine with "manage" deletes something here; the fleet principal is checked (#1917)
   '/api/fleet/swarms/[swarmId]/action': 'admin', // pauses, resumes or stops a swarm here or on a linked machine (#1894)
   '/api/fleet/this': 'admin', // this machine's identity and name (#1883)
   '/api/flow': 'workspace',
@@ -278,6 +280,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/list': 'workspace',
   '/v1/chat/conversations/marks': 'workspace',
   '/v1/chat/conversations/restore': 'workspace',
+  '/v1/chat/conversations/search': 'workspace', // searches only the chats of the selected workspace
   '/v1/chat/conversations/[conversationId]': 'workspace',
   '/v1/chat/conversations/[conversationId]/breakpoints': 'workspace',
   '/v1/chat/conversations/[conversationId]/cancel': 'workspace',
@@ -306,6 +309,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/resources/[resourceId]/content': 'workspace',
   '/v1/chat/conversations/[conversationId]/respond': 'workspace',
   '/v1/chat/conversations/[conversationId]/revert': 'workspace',
+  '/v1/chat/conversations/[conversationId]/search': 'workspace',
   '/v1/chat/conversations/[conversationId]/truncate': 'workspace',
   '/v1/chat/conversations/[conversationId]/wire-preview': 'workspace',
   '/v1/chat/events': 'workspace',

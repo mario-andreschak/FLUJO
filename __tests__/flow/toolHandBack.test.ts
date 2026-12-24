@@ -33,6 +33,10 @@ import {
   offersHandBackTools,
   WAIT_TOOL_CALL_TOOL_NAME,
 } from '@/backend/execution/flow/handlers/handedBackToolCalls';
+import { waitForLiveToolDecision } from '@/backend/execution/flow/toolApprovalGate';
+import { resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
+import { registerPendingElicitation, resolveConversationElicitation } from '@/backend/services/mcp/elicitationRegistry';
+import { registerPendingQuestion, resolvePendingQuestion } from '@/backend/services/questionRegistry';
 import { releaseRunOwnedWork } from '@/backend/execution/flow/runOwnedWork';
 import type { ToolCallProcessingInput } from '@/backend/execution/flow/types/modelHandler';
 import { waitForCalls } from '../helpers/waitFor';
@@ -115,6 +119,54 @@ describe('a long tool call hands control back to the model', () => {
     callToolMock.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'quick' }] } });
     expect(await answer(input(id, [toolCall('c1', SLOW)]))).toContain('quick');
     expect(offersHandBackTools(id)).toBe(false);
+  });
+
+  describe.each([
+    ['yes of the person', (id: string) => waitForLiveToolDecision(id, toolCall('ask', 'send_keys')),
+      (id: string) => resolvePendingApproval(id, 'ask', true)],
+    ['answer to a question', (id: string) => registerPendingQuestion(id, 'ask', [{ prompt: 'May I?', options: ['Yes', 'No'] }]),
+      (id: string) => resolvePendingQuestion(id, 'ask', [['Yes']])],
+    ['answer to a form', (id: string) => registerPendingElicitation('ask', { conversationId: id, message: 'Who are you?', mode: 'form', requestedSchema: { type: 'object', properties: {} } }),
+      (id: string) => resolveConversationElicitation(id, 'ask', { action: 'accept', content: {} })],
+  ])('a tool that waits for the %s', (_what, ask, answerIt) => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      _setHandBackAfterForTests(1_000);
+    });
+    afterEach(() => { jest.useRealTimers(); });
+    /** The tool asks once the returned function is called. */
+    const toolThatAsks = (id: string) => {
+      let startAsking!: () => void;
+      const mayAsk = new Promise<void>(resolve => { startAsking = resolve; });
+      callToolMock.mockImplementation(async () => {
+        await mayAsk;
+        await ask(id);
+        return { success: true, data: { content: [{ type: 'text', text: 'done' }] } };
+      });
+      return startAsking;
+    };
+
+    it('keeps its turn, so the card stays', async () => {
+      const id = `conv-g-${conversation}`;
+      toolThatAsks(id)();
+      const pending = answer(input(id, [toolCall('c1', SLOW)]));
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(answerIt(id)).toBe(true);
+      expect(await pending).toContain('done');
+    });
+
+    it('is waited for to the end when it asks after it was handed back', async () => {
+      const id = `conv-h-${conversation}`;
+      const startAsking = toolThatAsks(id);
+      const first = answer(input(id, [toolCall('c1', SLOW)]));
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(await first).toContain('still running');
+      const waited = answer(input(id, [toolCall('w1', WAIT_TOOL_CALL_TOOL_NAME, { toolCallId: 'c1', timeout: 5 })]));
+      startAsking();
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(answerIt(id)).toBe(true);
+      expect(await waited).toContain('done');
+    });
   });
 
   it('cancel_tool_call stops the running tool', async () => {

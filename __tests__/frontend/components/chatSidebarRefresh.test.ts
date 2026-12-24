@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import type { EventStreamHandlers } from '@/frontend/services/chat';
 import { startSidebarRefresh } from '@/frontend/components/Chat/sidebarRefresh';
 

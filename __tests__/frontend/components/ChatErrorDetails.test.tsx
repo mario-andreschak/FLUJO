@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 /**
  * The error card of a chat with a Fleet model (#1967): the failure is saved as a code with its values and shown in the
  * language picked when the person reads it. Everything else keeps its own words.
