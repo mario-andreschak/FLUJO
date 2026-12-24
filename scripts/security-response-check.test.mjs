@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import YAML from 'yaml';
 import {
   FLAGGED_REQUIRED_FROM, REPOSITORY, RESPONSE_TARGETS, TRIAGE_DECISIONS, TRIAGE_FILE,
-  collectFlaggedText, collectSecurityState, evaluateSecurityResponse, formatReport, parseTriage, textAt,
+  collectFlaggedText, collectSecurityState, evaluateSecurityResponse, formatReport, main, parseTriage, textAt,
 } from './security-response-check.mjs';
 
 const NOW = Date.parse('2026-11-25T12:00:00Z');
@@ -30,7 +31,7 @@ test('response targets get stricter with severity and every decision expires', (
   for (const days of Object.values(TRIAGE_DECISIONS)) assert.ok(days > 0 && days <= 180);
 });
 
-test('an old critical or high alert without a reason fails, a young one only waits', () => {
+test('every open alert without a current reason fails, whatever its age and severity', () => {
   const result = evaluateSecurityResponse({
     now: NOW, privateReporting: true, triage: triage(),
     codeScanning: [codeAlert(1, 'critical', 8), codeAlert(2, 'high', 3), codeAlert(3, 'medium', 120)],
@@ -39,9 +40,8 @@ test('an old critical or high alert without a reason fails, a young one only wai
   assert.deepEqual(result.rows.map(({ key, status }) => [key, status]), [
     ['dependabot#4', 'overdue'], ['code-scanning#1', 'overdue'], ['code-scanning#2', 'new'], ['code-scanning#3', 'overdue'],
   ]);
-  assert.equal(result.failures.length, 2, 'medium and low alerts past their target are reported, not fatal');
-  assert.match(result.failures.join('\n'), /code-scanning#1 \(critical/);
-  assert.match(result.failures.join('\n'), /dependabot#4 \(high/);
+  assert.deepEqual(result.failures.map((failure) => failure.split(',')[0]),
+    ['dependabot#4 (high', 'code-scanning#1 (critical', 'code-scanning#2 (high', 'code-scanning#3 (medium']);
 });
 
 test('a current written reason handles an alert; an expired or moved one sends it back to the queue', () => {
@@ -59,6 +59,7 @@ test('a current written reason handles an alert; an expired or moved one sends i
   assert.ok(result.rows[1].expiredOrMoved && result.rows[2].expiredOrMoved);
   assert.deepEqual(result.stale, ['code-scanning#99']);
   assert.equal(result.failures.length, 2);
+  for (const failure of result.failures) assert.match(failure, /its written reason ran out or no longer fits/);
 });
 
 test('private vulnerability reporting must stay on', () => {
@@ -91,9 +92,9 @@ test('the committed triage file is valid and gives a reason for every listed ale
   for (const item of entries) assert.ok(item.reason.length >= 40, item.key);
 });
 
-test('live collection reads reporting status and every alert page without changing anything', () => {
+test('live collection reads reporting status and every alert page without changing anything', async () => {
   const calls = [];
-  const state = collectSecurityState({ api: (endpoint, paginate) => {
+  const state = await collectSecurityState({ api: async (endpoint, paginate) => {
     calls.push([endpoint, Boolean(paginate)]);
     if (endpoint.endsWith('/private-vulnerability-reporting')) return '{"enabled":true}';
     if (endpoint.includes('/dependabot/')) return `${JSON.stringify(dependabotAlert(5, 'low', 1))}\n`;
@@ -108,7 +109,82 @@ test('live collection reads reporting status and every alert page without changi
   assert.deepEqual(state.codeScanning.map(({ number }) => number), [6, 7]);
   const report = formatReport(evaluateSecurityResponse({ now: NOW, triage: triage(), ...state }), NOW);
   assert.match(report, /Open alerts: 3 \(0 critical, 0 high, 1 medium, 2 low\)/);
-  assert.doesNotMatch(report, /FAILED/);
+});
+
+test('the failure says what to do and links the alert', () => {
+  const result = evaluateSecurityResponse({ now: NOW, privateReporting: true, triage: triage(),
+    codeScanning: [codeAlert(6, 'medium', 1)], dependabot: [dependabotAlert(5, 'low', 0)] });
+  const report = formatReport(result, NOW);
+  assert.match(report, /dependabot#5 \(low, 0 days old\) has no written reason: https:\/\/github\.com\/mario-andreschak\/FLUJO\/security\/dependabot\/5/);
+  assert.match(report, /code-scanning#6 \(medium, 1 day old\) has no written reason: https:\/\/github\.com\/mario-andreschak\/FLUJO\/security\/code-scanning\/6/);
+  assert.match(report, /What to do:/);
+  assert.match(report, /Fix it/);
+  assert.match(report, /docs\/security\/alert-triage\.json/);
+  const clean = formatReport(evaluateSecurityResponse({ now: NOW, privateReporting: true, triage: triage() }), NOW);
+  assert.doesNotMatch(clean, /FAILED|What to do/);
+});
+
+test('a public log names an unfixed alert only by its number, never by its rule, file or code', () => {
+  const now = Date.parse('2026-12-23T12:00:00Z');
+  const result = evaluateSecurityResponse({
+    now, privateReporting: true, triage: triage(flaggedEntry({ number: 507 })), flaggedText: { 507: 'answerHeaders(answer.headers)' },
+    codeScanning: [flaggedAlert(507), codeAlert(6, 'high', 1, 'src/hole.ts', 'js/sql-injection')], dependabot: [dependabotAlert(5, 'low', 1, 'leaky-package')],
+  });
+  const details = /src\/hole\.ts|js\/sql-injection|leaky-package|GHSA-|listener\.ts|answerHeaders/;
+  assert.match(formatReport(result, now), details);
+  const log = formatReport(result, now, { publicLog: true });
+  assert.doesNotMatch(log, details);
+  for (const link of ['code-scanning/507', 'code-scanning/6', 'dependabot/5']) assert.ok(log.includes(`/security/${link}`), link);
+});
+
+/** GitHub's answers as `gh api` gives them, one error or answer per call for a path that has several. */
+function recordedGitHub(answers) {
+  const left = structuredClone(answers);
+  const calls = [];
+  return { calls, run: (command, args) => {
+    const endpoint = args.at(-1);
+    calls.push(endpoint);
+    const [name] = Object.keys(left).filter((path) => endpoint.startsWith(`repos/${REPOSITORY}/${path}`));
+    const answer = Array.isArray(left[name]) ? left[name].shift() : left[name];
+    if (answer?.stderr) throw Object.assign(new Error(`Command failed: gh ${args.join(' ')}`), { stderr: answer.stderr });
+    return answer;
+  } };
+}
+const quiet = { now: () => NOW, wait: async () => {}, triage: triage(entry()) };
+
+test('the check fails on an open alert, passes when each has a reason, and waits out a brief GitHub outage', async () => {
+  const known = JSON.stringify(codeAlert(1, 'high', 60));
+  const lines = [];
+  const outage = { stderr: 'gh: Bad Gateway (HTTP 502)' };
+  const clean = recordedGitHub({ 'private-vulnerability-reporting': '{"enabled":true}', 'dependabot/alerts': [outage, ''], 'code-scanning/alerts': known });
+  assert.equal(await main({ ...quiet, run: clean.run, env: {}, log: (line) => lines.push(line) }), true);
+  assert.equal(clean.calls.filter((endpoint) => endpoint.includes('/dependabot/')).length, 2);
+  assert.doesNotMatch(lines.join('\n'), /FAILED/);
+
+  const open = recordedGitHub({ 'private-vulnerability-reporting': '{"enabled":true}', 'dependabot/alerts': JSON.stringify(dependabotAlert(9, 'low', 0)), 'code-scanning/alerts': known });
+  assert.equal(await main({ ...quiet, run: open.run, env: { GITHUB_ACTIONS: 'true' }, log: (line) => lines.push(line) }), false);
+  assert.match(lines.at(-1), /FAILED[^]*dependabot#9/);
+  assert.doesNotMatch(lines.at(-1), /hono/, 'the run\'s log is public');
+});
+
+test('a list the login may not read stops the check and says which one', async () => {
+  const refused = { stderr: 'gh: Resource not accessible by integration (HTTP 403)' };
+  const github = recordedGitHub({ 'private-vulnerability-reporting': '{"enabled":true}', 'dependabot/alerts': refused, 'code-scanning/alerts': '' });
+  await assert.rejects(main({ ...quiet, run: github.run, env: {}, log: () => {} }), /dependabot\/alerts.*Resource not accessible by integration/);
+});
+
+test('the nightly full check on main runs the check with read rights only, after its own code scan', () => {
+  const { jobs } = YAML.parse(readFileSync(new URL('../.github/workflows/verify-full.yml', import.meta.url), 'utf8'));
+  const job = jobs['security-alerts'];
+  assert.deepEqual(job.permissions, { contents: 'read', 'security-events': 'read', 'vulnerability-alerts': 'read' });
+  assert.equal(job.needs, 'codeql', 'the scan of this commit closes the alerts it fixed first');
+  assert.equal(job.if, "${{ !cancelled() && github.ref == 'refs/heads/main' }}", 'a new alert never stops a release or another branch');
+  assert.ok(!jobs.verification.needs.includes('security-alerts'));
+  assert.equal(job['continue-on-error'], undefined);
+  const step = job.steps.find(({ run }) => run === 'npm run check:security-response');
+  assert.deepEqual(step.env, { GH_TOKEN: '${{ github.token }}' });
+  assert.equal(step.if, undefined);
+  assert.equal(step['continue-on-error'], undefined);
 });
 
 // Alert #507 as the scan saw it on a6c057dd: the status code given to writeHead, read as a header name.
@@ -160,15 +236,15 @@ test('a reason that explains another expression than the one the scan flags send
   assert.match(formatReport(unread, now), /Flagged text not read, so not compared with its written reason: code-scanning#507/);
 });
 
-test('the flagged text is read once per file at the scanned commit, only for reasons that name one', () => {
+test('the flagged text is read once per file at the scanned commit, only for reasons that name one', async () => {
   const calls = [];
   const source = `const before = 1;\n${LISTENER_LINE}\n`;
-  const api = (endpoint) => {
+  const api = async (endpoint) => {
     calls.push(endpoint);
     if (endpoint.includes('missing.ts')) throw new Error('HTTP 404');
     return JSON.stringify({ encoding: 'base64', content: Buffer.from(source).toString('base64') });
   };
-  const flaggedText = collectFlaggedText({
+  const flaggedText = await collectFlaggedText({
     api,
     codeScanning: [flaggedAlert(507), flaggedAlert(508), codeAlert(509, 'high', 1), flaggedAlert(510, { ...statusLocation, path: 'src/missing.ts' })],
     triage: triage(flaggedEntry({ number: 507 }), flaggedEntry({ number: 508 }), entry({ number: 509 }),

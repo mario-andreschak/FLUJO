@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'crypto';
 import { BACKGROUND_PAUSE_RETRY_MS, backgroundWorkPause } from '@/backend/services/accounts/background';
+import { currentAccountPrincipal, currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { bindPersonaNativeOriginalAuthority } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { captureOriginalOwnerAuthority, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/producer';
 import { limitedMachine, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
@@ -375,6 +376,8 @@ export interface PersonaFlowDispatchRecord {
   instructionContext?: PersonaInstructionContext;
   /** The mark of the linked machine whose call submitted this dispatch (#1894): its Flow runs as that machine's work. */
   linkedMachine?: string;
+  /** Multi-user mode: the person who set up the automation that submitted this dispatch. Its Flow runs for that person. */
+  startedBy?: string;
   /** Private, bounded evidence plan for a restricted maintenance Activity. */
   maintenancePlan?: MemoryMaintenancePlan;
   /** Durable, inspectable validation and persistence outcome for maintenance output. */
@@ -1523,6 +1526,7 @@ export class PersonaFlowDispatcher {
       throw new PersonaFlowDispatcherQuiescedError(input.personaId);
     }
     const linkedMachine = linkedMachineMark();
+    const startedBy = currentAutomationStarter();
     const rawKey = input.idempotencyKey.trim();
     if (!rawKey || rawKey.length > 512) {
       throw new TypeError('idempotencyKey must contain 1-512 characters.');
@@ -1572,6 +1576,7 @@ export class PersonaFlowDispatcher {
           admission,
           flowInput,
           ...(linkedMachine ? { linkedMachine } : {}),
+          ...(startedBy ? { startedBy } : {}),
           ...(maintenancePlan ? { maintenancePlan } : {}),
           createdAt: now,
           updatedAt: now,
@@ -3093,7 +3098,8 @@ export class PersonaFlowDispatcher {
       }));
       await this.inWorkspace(() => bindPersonaNativeOriginalAuthority(authority, originalInput));
       await this.inWorkspace(() => captureOriginalOwnerAuthority(authority, originalInput));
-      result = await this.inWorkspace(() => runForLinkedMachine(record.linkedMachine, () => runOriginalOwnerNativeFlow({
+      const asStarter = <T>(run: () => T) => record.startedBy ? runForAutomationStarter(record.startedBy, run) : run();
+      result = await this.inWorkspace(() => runForLinkedMachine(record.linkedMachine, () => asStarter(() => runOriginalOwnerNativeFlow({
         ...flowInput,
         // Persona Apps are projected only into this Activity-local Core clone.
         // The persisted Core revision and generic Behavior Flow remain unchanged.
@@ -3112,7 +3118,7 @@ export class PersonaFlowDispatcher {
         ...(instructionContext
           ? { personaInstructionContext: structuredClone(instructionContext) }
           : {}),
-      },input => this.dependencies.runFlow(input))));
+      },input => this.dependencies.runFlow(input)))));
       if (
         record.maintenancePlan
         && claim.activity.kind === 'maintenance'
@@ -3614,12 +3620,15 @@ export class PersonaFlowDispatcher {
       cancelRequested: false,
     } as PumpControl;
     // Each dispatch runs as the work of whoever submitted it, never of whoever first woke the pump.
-    control.promise = runForLinkedMachine(undefined, () => this.inWorkspace(async () => {
+    const drainAll = () => this.inWorkspace(async () => {
       do {
         control.rerunRequested = false;
         await this.drain(personaId, control);
       } while (control.rerunRequested && !control.cancelRequested);
-    })).finally(() => {
+    });
+    control.promise = runForLinkedMachine(undefined, () => (
+      currentAccountPrincipal() ? drainAll() : runForAutomationStarter(undefined, drainAll)
+    )).finally(() => {
       if (this.pumps.get(personaId) === control) this.pumps.delete(personaId);
     });
     this.pumps.set(personaId, control);

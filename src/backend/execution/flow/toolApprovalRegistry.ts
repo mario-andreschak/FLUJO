@@ -1,6 +1,7 @@
 import type OpenAI from 'openai';
 import { randomUUID } from 'crypto';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { tellConversationIndex } from './conversationNews';
 
 /**
  * In-memory registry of tool calls awaiting human approval for self-orchestrating
@@ -73,6 +74,7 @@ export function resolvePendingApproval(
   if (!perConv || !pending) return false;
   perConv.delete(toolCallId);
   if (perConv.size === 0) registry.delete(key);
+  tellConversationIndex({ type: 'approval:answered', conversationId });
   pending.resolve(approved);
   return true;
 }
@@ -86,6 +88,7 @@ export function withdrawPendingApproval(conversationId: string, toolCallId: stri
   const perConv = registry.get(key);
   if (!perConv?.delete(toolCallId)) return false;
   if (perConv.size === 0) registry.delete(key);
+  tellConversationIndex({ type: 'approval:answered', conversationId });
   return true;
 }
 
@@ -128,4 +131,5 @@ export function clearPendingApprovals(conversationId: string): void {
   if (!perConv) return;
   for (const pending of perConv.values()) pending.resolve(false);
   registry.delete(key);
+  tellConversationIndex({ type: 'approval:answered', conversationId });
 }

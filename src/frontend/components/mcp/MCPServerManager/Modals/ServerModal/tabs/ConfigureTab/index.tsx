@@ -47,6 +47,7 @@ import McpInstallTroubleshooter from './McpInstallTroubleshooter';
 import ToolParameterPresetsEditor from '@/frontend/components/mcp/ToolParameterPresetsEditor';
 import { useServerTools } from '@/frontend/hooks/useServerTools';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { useCancelableWork } from '@/frontend/hooks/useCancelableWork';
 
 /**
  * The single configure-and-verify sink for every transport and every
@@ -257,6 +258,8 @@ const ConfigureTab: React.FC<TabProps> = ({
     );
   };
 
+  const installWork = useCancelableWork();
+  const buildWork = useCancelableWork();
   const runInstall = async (): Promise<boolean> => {
     setInstallError(null);
     return handleInstall(
@@ -271,7 +274,8 @@ const ConfigureTab: React.FC<TabProps> = ({
       setIsConsoleVisible,
       setConsoleOutput,
       setInstallCompleted,
-      t
+      t,
+      installWork.begin(),
     );
   };
 
@@ -293,7 +297,8 @@ const ConfigureTab: React.FC<TabProps> = ({
       setIsConsoleVisible,
       setConsoleOutput,
       setBuildCompleted,
-      t
+      t,
+      buildWork.begin(),
     );
   };
 
@@ -716,6 +721,8 @@ const ConfigureTab: React.FC<TabProps> = ({
                   setBuildCommand={setBuildCommand}
                   onInstall={onInstall}
                   onBuild={onBuild}
+                  onCancelInstall={installWork.cancel}
+                  onCancelBuild={buildWork.cancel}
                   isInstalling={isInstalling}
                   isBuilding={isBuilding}
                   installCompleted={installCompleted}

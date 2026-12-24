@@ -133,7 +133,7 @@ export class OpenRouterAgentAdapter implements CompletionAdapter {
     const translation = buildProviderToolNameTranslation(input.tools, input.toolNameMap);
     const tools = translateToolsForProvider(input.tools, translation);
     const messages = translateMessagesForProvider(input.messages, translation);
-    const reasoningState = prepareResponsesReasoning(input, 'openrouter-agent');
+    const reasoningState = await prepareResponsesReasoning(input, 'openrouter-agent');
     const nativeTools = toResponsesTools(tools)?.map(definition =>
       input.model.name.startsWith('anthropic/') && definition.type === 'function'
         ? { ...definition, parameters: toAnthropicToolSchema(definition.parameters ?? {}) }

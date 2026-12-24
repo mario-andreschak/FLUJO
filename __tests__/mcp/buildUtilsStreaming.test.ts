@@ -3,8 +3,8 @@
  *
  * When an `onOutput` callback is supplied, installDependencies/buildServer must hit the
  * streaming git action, forward each stdout/stderr chunk to `onOutput` as it arrives, and
- * resolve with the final result. When the stream is unavailable (no readable body), they
- * must gracefully fall back to the non-streaming request.
+ * resolve with the final result. When the stream is unavailable, they report the failure
+ * without starting the removed blocking request.
  */
 
 import { encodeNdjsonLine } from '@/shared/utils/ndjson';
@@ -27,7 +27,7 @@ function streamingResponse(events: unknown[]): Response {
   } as unknown as Response;
 }
 
-/** A Response-like object with no streamable body (forces the non-streaming fallback). */
+/** A Response-like object with no streamable body. */
 function jsonResponse(body: unknown): Response {
   return {
     ok: true,
@@ -60,7 +60,7 @@ describe('buildUtils streaming (#65)', () => {
     // It used the streaming action.
     const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
     const body = JSON.parse(calls[0][1].body as string);
-    expect(body.action).toBe('installStream');
+    expect(body.action).toBe('install');
   });
 
   it('buildServer reports failure from the terminal result event', async () => {
@@ -79,24 +79,30 @@ describe('buildUtils streaming (#65)', () => {
     expect(result.message.type).toBe('error');
   });
 
-  it('falls back to the non-streaming request when the body cannot be streamed', async () => {
-    // First call = streaming attempt (no body) -> null; second call = non-streaming JSON.
-    const fetchMock = jest
-      .fn()
-      .mockResolvedValueOnce(jsonResponse({}))
-      .mockResolvedValueOnce(jsonResponse({ success: true, commandOutput: 'done via fallback' }));
+  it('does not start a blocking fallback when the body cannot be streamed', async () => {
+    const fetchMock = jest.fn().mockResolvedValueOnce(jsonResponse({}));
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const chunks: string[] = [];
     const result = await installDependencies('mcp-servers/srv', 'npm install', (c) => chunks.push(c));
 
-    expect(chunks).toEqual([]); // nothing streamed
-    expect(result.success).toBe(true);
-    expect(result.output).toBe('done via fallback');
+    expect(chunks).toEqual([]);
+    expect(result.success).toBe(false);
 
-    // Two fetches: streaming action then non-streaming action.
     const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
-    expect(JSON.parse(calls[0][1].body as string).action).toBe('installStream');
-    expect(JSON.parse(calls[1][1].body as string).action).toBe('install');
+    expect(calls).toHaveLength(1);
+    expect(JSON.parse(calls[0][1].body as string).action).toBe('install');
+  });
+
+  it('says it was cancelled when the person cancels, and passes the signal on so the command ends', async () => {
+    const cancel = new AbortController();
+    global.fetch = jest.fn((_url, init?: RequestInit) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+    })) as unknown as typeof fetch;
+    const install = installDependencies('mcp-servers/srv', 'npm install', undefined, undefined, cancel.signal);
+    cancel.abort();
+    await expect(install).resolves.toMatchObject({
+      success: false, cancelled: true, message: { type: 'warning', text: 'Cancelled. The command has been stopped.' },
+    });
   });
 });

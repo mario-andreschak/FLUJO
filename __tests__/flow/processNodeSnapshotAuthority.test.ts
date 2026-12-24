@@ -31,7 +31,7 @@ describe('ProcessNode immutable snapshot authority', () => {
       properties: { boundModel: 'model-1' } };
     const prepared = await new ProcessNode().prep(state, params);
     const nativeOutput = [{ type: 'reasoning' as const, id: 'opaque-ñ', summary: [], encrypted_content: 'EXACT\nBYTES' }];
-    const snapshot: ResponsesSessionState = { version: 1, owner: 'a'.repeat(64), workspace: 'default-workspace',
+    const snapshot: ResponsesSessionState = { version: 2, owner: 'a'.repeat(64), workspace: 'default-workspace',
       conversationId: state.conversationId!, nodeId: params.id, recordsDigest: '', records: [['anchor', {
         items: [], nativeOutput, nativeInputDigest: 'b'.repeat(64), retainedChars: inspectJson(nativeOutput),
         inputLength: 1, inputDigest: 'c'.repeat(64), outputLength: 1, outputDigest: 'd'.repeat(64),

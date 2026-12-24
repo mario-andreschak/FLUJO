@@ -171,7 +171,7 @@ describe('an AI model', () => {
 
 describe('an app', () => {
   const app = (extra: Partial<MCPServerConfig> = {}) => ({
-    name: 'search', transport: 'streamable', serverUrl: 'https://search.example/mcp', disabled: false, rootPath: '', env: {}, ...extra,
+    name: 'search', transport: 'streamable', serverUrl: 'https://search.example/mcp', disabled: true, rootPath: '', env: {}, ...extra,
   } as MCPServerConfig);
   const stored = async (name: string) => {
     const configs = await mcpService.loadServerConfigs();

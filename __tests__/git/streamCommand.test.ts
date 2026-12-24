@@ -35,6 +35,7 @@ jest.mock('child_process', () => {
 jest.mock('simple-git', () => ({ __esModule: true, simpleGit: () => ({}) }));
 
 import { POST } from '@/app/api/git/route';
+import { GET as getCwd } from '@/app/api/cwd/route';
 import { createNdjsonParser } from '@/shared/utils/ndjson';
 
 // Use a directory that actually exists so the route's fs.access(savePath) guard passes;
@@ -129,18 +130,11 @@ describe('git route streaming Install/Build (#65)', () => {
       }
       releasePause();
       const res = await response;
-      if (action.endsWith('Stream')) {
-        const events = await drain(res);
-        expect(events[events.length - 1]).toEqual(expect.objectContaining({
-          type: 'result', success: false,
-          error: expect.stringMatching(/Host install\/build is not supported by runtime execution grants/),
-        }));
-      } else {
-        expect(res.status).toBe(403);
-        expect(await res.json()).toEqual({
-          error: expect.stringMatching(/Host install\/build is not supported by runtime execution grants/),
-        });
-      }
+      const events = await drain(res);
+      expect(events[events.length - 1]).toEqual(expect.objectContaining({
+        type: 'result', success: false,
+        error: expect.stringMatching(/Host install\/build is not supported by runtime execution grants/),
+      }));
       expect(execSyncMock).not.toHaveBeenCalled();
       expect(spawnMock).not.toHaveBeenCalled();
     } finally {
@@ -243,16 +237,10 @@ describe('git route streaming Install/Build (#65)', () => {
       const res = await POST(request({
         action, savePath: SAVE_PATH, [commandKey]: command, env: explicitEnv,
       }));
-      const isStream = action.endsWith('Stream');
-      if (isStream) {
-        const events = await drain(res);
-        expect(events[events.length - 1]).toEqual(expect.objectContaining({ type: 'result', success: true }));
-      } else {
-        expect(await res.json()).toEqual(expect.objectContaining({ success: true }));
-      }
-      const commandMock = isStream ? spawnMock : execSyncMock;
-      expect(commandMock).toHaveBeenCalledTimes(1);
-      expect(commandMock.mock.calls[0][1].env).toEqual({
+      const events = await drain(res);
+      expect(events[events.length - 1]).toEqual(expect.objectContaining({ type: 'result', success: true }));
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      expect(spawnMock.mock.calls[0][1].env).toEqual({
         NODE_ENV: 'production',
         PATH: 'synthetic-installer-path',
         HOME: 'synthetic-installer-home',
@@ -264,6 +252,25 @@ describe('git route streaming Install/Build (#65)', () => {
     } finally {
       envReplacement.restore();
     }
+  });
+
+  it.each([
+    ['install', 'installCommand', 'npm install'],
+    ['build', 'buildCommand', 'npm run build'],
+  ])('%s leaves the server free while its process is running', async (action, commandKey, command) => {
+    const child = makeChild();
+    spawnMock.mockReturnValue(child);
+    execSyncMock.mockImplementation(() => { throw new Error('synchronous subprocess used'); });
+
+    const installResponse = await POST(request({ action, savePath: SAVE_PATH, [commandKey]: command }));
+    expect(installResponse.headers.get('content-type')).toContain('application/x-ndjson');
+
+    const otherResponse = await getCwd(request({}));
+    await expect(otherResponse.json()).resolves.toEqual(expect.objectContaining({ success: true }));
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+
+    child.emit('close', 0);
+    await expect(drain(installResponse)).resolves.toContainEqual(expect.objectContaining({ type: 'result', success: true }));
   });
 
   it('installStream forwards stdout/stderr live and reports success on exit 0', async () => {
@@ -286,6 +293,33 @@ describe('git route streaming Install/Build (#65)', () => {
     expect(spawnMock.mock.calls[0][1]).toEqual(expect.objectContaining({
       env: expect.objectContaining({ npm_config_include: 'dev' }),
     }));
+  });
+
+  it('does not arm a time limit for a quiet live install', async () => {
+    const timeoutSpy = jest.spyOn(global, 'setTimeout');
+    const child = makeChild();
+    const closeListenerAdded = new Promise<void>((resolve) => {
+      const onNewListener = (event: string) => {
+        if (event !== 'close') return;
+        child.off('newListener', onNewListener);
+        resolve();
+      };
+      child.on('newListener', onNewListener);
+    });
+    spawnMock.mockReturnValueOnce(child);
+    const res = await POST(request({ action: 'installStream', savePath: SAVE_PATH, installCommand: 'npm install' }));
+    const eventsPromise = drain(res);
+    await closeListenerAdded;
+    try {
+      expect(child.listenerCount('close')).toBeGreaterThan(0);
+      expect(timeoutSpy.mock.calls.some(([, delay]) => delay === 15 * 60 * 1000)).toBe(false);
+      expect(child.kill).not.toHaveBeenCalled();
+    } finally {
+      child.emit('close', 0);
+      timeoutSpy.mockRestore();
+    }
+    const events = await eventsPromise;
+    expect(events[events.length - 1]).toEqual(expect.objectContaining({ type: 'result', success: true }));
   });
 
   it('buildStream reports failure (success:false) on a non-zero exit code', async () => {

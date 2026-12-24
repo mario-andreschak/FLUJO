@@ -4,6 +4,7 @@
  * `conflict` result instead of a generic failure.
  */
 import { flowService } from '@/frontend/services/flow';
+import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import {
   BASE_REVISION_HEADER, clearEditBase, describeDifferences, editConflictFrom, setEditBase,
@@ -109,5 +110,18 @@ describe('saving a model', () => {
     fetchMock.mockResolvedValue(jsonResponse(400, { error: 'Provider is required' }));
     const result = await modelService.updateModel({ id: 'm1', name: 'gpt', ApiKey: '' });
     expect(result).toEqual({ success: false, error: 'Provider is required' });
+  });
+});
+
+describe('saving an app', () => {
+  it('reports a save the server refused, also when the form carries the on/off switch', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(403, { error: 'Ask an admin.', code: 'HOST_ACCESS_REQUIRED' }));
+    expect(await mcpService.updateServerConfig('files', { command: 'sh', disabled: false }))
+      .toEqual({ success: false, error: 'Ask an admin.', hostAccessRequired: true });
+  });
+
+  it('still counts a switch as saved when the app could not connect', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(500, { error: 'connect failed' }));
+    expect(await mcpService.updateServerConfig('files', { disabled: false })).toMatchObject({ success: true });
   });
 });

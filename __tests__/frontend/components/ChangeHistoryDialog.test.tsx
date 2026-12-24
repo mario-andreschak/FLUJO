@@ -40,6 +40,14 @@ describe('who changed what', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(/newest version again\. The saved key belongs to api\.openai\.com\. Enter the key to use here\.$/);
   });
 
+  it('explains in the reader\'s language that an app\'s older version needs host access', async () => {
+    localStorage.setItem('flujo.locale', 'de');
+    mockRestore.mockResolvedValue({ ok: false, error: 'English server text', conflict: null, hostAccessRequired: true });
+    render(<I18nProvider><ChangeHistoryDialog open kind="mcp-server" itemId="files" onClose={() => {}} /></I18nProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: translate('de', 'changeHistory.restore') }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(translate('de', 'mcp.server.hostAccessNeeded', { name: 'files' }));
+  });
+
   it.each(SUPPORTED_LOCALES.filter(({ code }) => code !== 'en').map(({ code }) => code))(
     'speaks %s from the title to the restore message, for every kind of item',
     async locale => {

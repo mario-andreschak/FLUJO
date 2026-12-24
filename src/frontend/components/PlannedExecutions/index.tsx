@@ -339,6 +339,7 @@ const PlannedExecutionsManager = () => {
           }}
           onDelete={() => void handleDelete(entry.execution)}
           onToggleEnabled={handleToggleEnabled}
+          onTakeOver={(execution) => void handleToggleEnabled(execution, execution.enabled)}
           onRanNow={() => void refresh()}
           paused={paused}
         />

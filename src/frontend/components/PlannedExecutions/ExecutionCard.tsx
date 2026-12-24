@@ -99,6 +99,11 @@ const RunReportChips = ({ record, t }: { record: RunRecord; t: Translator }) => 
   );
 };
 
+const problemDetailText = (report: NonNullable<RunRecord['problemReports']>[number], t: Translator) =>
+  report.systemDetail?.kind === 'step_circle'
+    ? t('automations.card.problem.stepCircle', { step: report.systemDetail.step })
+    : report.detail;
+
 /** The problems a run reported, one per line, with a link to their ticket on Home. */
 const RunProblemList = ({ record, t, linksTicket }: { record: RunRecord; t: Translator; linksTicket: boolean }) => {
   if (!record.problemReports?.length) return null;
@@ -112,7 +117,7 @@ const RunProblemList = ({ record, t, linksTicket }: { record: RunRecord; t: Tran
             t(report.canContinue ? 'automations.card.problem.wentOn' : 'automations.card.problem.stopped'),
             ...(report.count > 1 ? [t('automations.card.problem.times', { count: report.count })] : []),
           ].join(' · ')}
-          {`: ${report.detail}`}
+          {`: ${problemDetailText(report, t)}`}
         </Typography>
       ))}
       {linksTicket && (
@@ -179,6 +184,8 @@ interface ExecutionCardProps {
   onEdit: () => void;
   onDelete: () => void;
   onToggleEnabled: (execution: PlannedExecution, enabled: boolean) => void;
+  /** Saves the automation unchanged, so it acts for the person who presses this from now on. */
+  onTakeOver: (execution: PlannedExecution) => void;
   /** Existing folder names offered by the shared folder picker. */
   folders: string[];
   /** Assign or clear this execution's organizing folder. */
@@ -194,6 +201,7 @@ const ExecutionCard = ({
   onEdit,
   onDelete,
   onToggleEnabled,
+  onTakeOver,
   onSetFolder,
   onRanNow,
 }: ExecutionCardProps) => {
@@ -833,6 +841,20 @@ const ExecutionCard = ({
           </IconButton>
         </Tooltip>
       </Box>
+      )}
+
+      {entry.needsStarter && (
+        <Alert
+          severity="info"
+          sx={{ mx: modern ? 2 : 0, mb: 1, mt: modern ? 0 : 1 }}
+          action={(
+            <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => onTakeOver(execution)}>
+              {t('automations.card.takeOver')}
+            </Button>
+          )}
+        >
+          {t('automations.card.needsStarter')}
+        </Alert>
       )}
 
       {runError && (
