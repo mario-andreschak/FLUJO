@@ -328,7 +328,7 @@ it('preserves remote link origins without opening a payload and refuses missing/
   expect(await copyRunResourceToConversation({ uri: 'flujo://run/../../bad', conversationId: destination, producedBy: producer })).toBeNull();
 });
 
-it('refuses queue overload before opening payloads and drains twelve admitted requests', async () => {
+it('lets any number of copies wait their turn without opening their payloads', async () => {
   // All calls here are already admitted workspace work, so file-lock admission
   // timing cannot make copy-queue assertions depend on unrelated disk latency.
   await withWorkspaceMutation(async () => {
@@ -338,28 +338,21 @@ it('refuses queue overload before opening payloads and drains twelve admitted re
   const fourStarted = new Promise<void>(resolve => { started = resolve; });
   let reads = 0;
   const counts = instrument({ beforeRead: async () => { if (++reads === 4) started(); await blocked; } });
-  const rejectedBefore = getRunResourceCopyPressure().rejected;
-  const pending = Array.from({ length: 12 }, (_, i) => copy('queued-parent-' + i));
-  let overflow: ReturnType<typeof copy> | undefined;
+  const pending = Array.from({ length: 40 }, (_, i) => copy('queued-parent-' + i));
   try {
     await fourStarted;
-    expect(getRunResourceCopyPressure()).toMatchObject({ active: 4, queued: 8 });
+    expect(getRunResourceCopyPressure()).toMatchObject({ active: 4, queued: 36 });
     expect(counts.sourceOpened).toBe(4);
     expect(counts.destinationOpened).toBe(4);
-    overflow = copy('rejected-parent');
-    expect(await overflow).toEqual({ skipped: 'copy-pressure' });
-    expect(getRunResourceCopyPressure()).toMatchObject({ active: 4, queued: 8, rejected: rejectedBefore + 1 });
-    expect(counts.sourceOpened).toBe(4);
   } finally {
     release();
     const results = await Promise.all(pending);
-    if (overflow) await overflow;
     expect(results.every(result => result && !('skipped' in result))).toBe(true);
   }
-  expect(counts.sourceOpened).toBe(12);
-  expect(counts.sourceClosed).toBe(12);
+  expect(counts.sourceOpened).toBe(40);
+  expect(counts.sourceClosed).toBe(40);
   expect(counts.peakOpenSources).toBeLessThanOrEqual(4);
-  expect(counts.destinationClosed).toBe(12);
+  expect(counts.destinationClosed).toBe(40);
   });
 });
 

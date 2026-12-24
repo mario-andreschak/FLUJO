@@ -56,6 +56,18 @@ describe('standalone Skill catalog', () => {
     expect(body.skills.map((entry: { frontmatter: { name: string } }) => entry.frontmatter.name)).toEqual(['notes']);
   });
 
+  it('follows a long catalog to its end', async () => {
+    loadServerConfigs.mockResolvedValue([createShippedServerConfig(descriptor('filesystem'), {})]);
+    listServerSkills.mockImplementation(async (_name: string, cursor = '0') => ({
+      availability: 'supported',
+      skills: Array.from({ length: 10 }, (_, index) => skill(`s${Number(cursor) * 10 + index}`)),
+      nextCursor: Number(cursor) < 199 ? String(Number(cursor) + 1) : undefined,
+    }));
+    const response = await (GET as unknown as (request?: Request) => Promise<Response>)();
+    expect(response.status).toBe(200);
+    expect((await response.json()).skills).toHaveLength(2000);
+  });
+
   it('knows the bundled FLUJO app by what it is, not by its name', () => {
     const renamed = { ...createShippedServerConfig(descriptor('flujo'), {}), name: 'my-flujo' };
     expect(servesStandaloneSkillCatalog(renamed)).toBe(true);

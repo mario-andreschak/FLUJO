@@ -13,9 +13,6 @@ import { McpListSkillsResultSchema } from '@/shared/types/mcp';
 import { assertBundledFlujoWorkloadAction, BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
-const MAX_STANDALONE_SKILLS = 1024;
-const MAX_PAGES_PER_SERVER = 128;
-
 async function GET_handler() {
   const lock = await assertUnlocked();
   if (lock) return lock;
@@ -32,7 +29,7 @@ async function GET_handler() {
 
     let cursor: string | undefined;
     const seenCursors = new Set<string>();
-    for (let page = 0; page < MAX_PAGES_PER_SERVER; page += 1) {
+    for (;;) {
       await assertBundledFlujoWorkloadAction('listSkills', 'GET', '/api/mcp/flujo/skills');
       const result = await mcpService.listServerSkills(config.name, cursor);
       await assertBundledFlujoWorkloadAction('listSkills', 'GET', '/api/mcp/flujo/skills');
@@ -41,9 +38,6 @@ async function GET_handler() {
 
       for (const entry of result.skills) {
         skills.push(rewriteMcpSkillEntryForStandalone(config.name, entry));
-        if (skills.length > MAX_STANDALONE_SKILLS) {
-          return json({ error: 'The standalone MCP Skill catalog exceeds its safety limit.' }, 413);
-        }
       }
 
       if (!result.nextCursor) break;
@@ -52,10 +46,6 @@ async function GET_handler() {
       }
       seenCursors.add(result.nextCursor);
       cursor = result.nextCursor;
-
-      if (page === MAX_PAGES_PER_SERVER - 1) {
-        return json({ error: 'A downstream MCP Skill catalog exceeded its page limit.' }, 413);
-      }
     }
   }
 

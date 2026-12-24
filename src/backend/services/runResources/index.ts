@@ -245,7 +245,6 @@ export type WriteRunResourceInput = {
 };
 
 export type WriteRunResourceResult = RunResourceEntry | { skipped: 'size-cap' | 'conversation-cap' };
-export type CopyRunResourceResult = WriteRunResourceResult | { skipped: 'copy-pressure' };
 
 export class RunResourceIdempotencyError extends Error {
   constructor() { super('Run-resource idempotency key conflicts with different content or metadata'); this.name = 'RunResourceIdempotencyError'; }
@@ -650,7 +649,7 @@ export async function readRunResourceRange(
  */
 export async function copyRunResourceToConversation(
   input: CopyRunResourceInput,
-): Promise<CopyRunResourceResult | null> {
+): Promise<WriteRunResourceResult | null> {
   assertSafeId(input.conversationId, 'conversationId');
   const parsed = parseRunResourceUri(input.uri);
   if (!parsed) return null;

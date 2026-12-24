@@ -3208,7 +3208,7 @@ const Chat: React.FC = () => {
     setIsEditingTitle(false);
     if (!id) return;
     const previousTitle = detailedConversation?.title ?? currentConversationSummary?.title ?? '';
-    const newTitle = titleDraft.trim().slice(0, 200);
+    const newTitle = titleDraft.trim();
     if (!newTitle || newTitle === previousTitle) return;
 
     setDetailedConversation(prev => (prev && prev.id === id ? { ...prev, title: newTitle } : prev));
