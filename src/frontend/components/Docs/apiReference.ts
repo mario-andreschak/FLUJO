@@ -71,6 +71,43 @@ export function workspaceHeaderForReference(workspace: string): string | null {
 
 const KEY_STAYS_HOME = 'A stored key, also a workspace variable that saved models use, stays at the address and provider it was saved for: at another one the rest is saved and ApiKey comes back empty. Send keyChosenHere: true when the person chose the variable for this address.';
 
+const CHAT_IN_FOLDER_EXAMPLE = `Start a chat that works in a folder (JavaScript, Node or a browser on this computer)
+
+const post = async (path, body) => {
+  const response = await fetch('http://localhost:4200' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const answer = await response.json();
+  if (!response.ok) throw new Error(JSON.stringify(answer.error));
+  return answer;
+};
+
+const models = await (await fetch('http://localhost:4200/api/model')).json();
+
+// 1. An agent with one AI and the apps it may use. Nothing is saved yet.
+const { conversationId, flow } = await post('/api/flow/quick-chat', {
+  modelId: models[0].id,
+  servers: [{ name: 'filesystem' }],
+});
+
+// 2. The chat.
+await post('/v1/chat/conversations', {
+  id: conversationId, title: 'Explain the project', flowId: flow.id, flowSnapshot: flow,
+});
+
+// 3. Its folder: a project in FLUJO or a git worktree of one.
+await post('/api/projects', { action: 'bindChat', conversationId, path: 'C:/Projects/my-app' });
+
+// 4. A message. Send step 4 again for every further message.
+const answer = await post('/v1/chat/completions', {
+  model: 'flow-Quick Chat',
+  messages: [{ role: 'user', content: 'What does this project do?' }],
+  metadata: { conversationId, appendMessages: 'true' },
+});
+console.log(answer.choices[0].message.content);`;
+
 const CURATED_GROUPS: ApiGroup[] = [
   {
     id: 'workspaces',
@@ -131,10 +168,7 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'model', type: 'string', required: true, description: 'Flow to run, as flow-<NAME>.' },
           { name: 'messages', type: 'ChatMessage[]', required: true, description: 'Conversation messages (OpenAI shape).' },
           { name: 'stream', type: 'boolean', description: 'Stream the response as SSE chunks.' },
-          { name: 'flujo', type: 'boolean', description: 'Enable FLUJO-specific behavior.' },
-          { name: 'conversation_id', type: 'string', description: 'Reuse/continue an existing conversation.' },
-          { name: 'requireApproval', type: '"true" | "false"', description: 'Turn "Require tool approvals" on or off for this conversation (saved for later runs). Leave it out to keep the conversation\'s saved setting; a new conversation starts with it off.' },
-          { name: 'flujodebug', type: 'boolean', description: 'Run in the visual debugger (single-step).' },
+          { name: 'metadata', type: 'object', description: 'FLUJO\'s own settings, every value a string. conversationId: continue this conversation. appendMessages "true": messages holds only what is new, FLUJO adds it to the saved conversation. requireApproval "true" or "false": turn "Require tool approvals" on or off for this conversation (saved for later runs); left out, the saved setting stays, and a new conversation starts with it off. flujodebug "true": run in the visual debugger (single-step). flujo "true": the request comes from FLUJO itself.' },
         ],
         notes: [
           'An Antigravity model without an API key runs on the Google sign-in of the computer running FLUJO, which Google does not allow other apps to use. A request without the flujo flag that reaches one, directly or through a flow, answers 403 antigravity_sign_in_not_for_outside_apps before the CLI starts. Give the model a Gemini API key to use it from another app.',
@@ -222,9 +256,50 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'id', type: 'string', required: true, description: 'Client-generated conversation id.' },
           { name: 'title', type: 'string', required: true, description: 'Display title.' },
           { name: 'flowId', type: 'string', required: true, description: 'Flow bound to this conversation. The id of a Quick Chat (`quickchat-<conversation id>`) without `flowSnapshot` copies that chat\'s model, instructions, apps and settings.' },
-          { name: 'createdAt', type: 'number', required: true, description: 'Unix ms timestamp.' },
-          { name: 'updatedAt', type: 'number', required: true, description: 'Unix ms timestamp.' },
+          { name: 'flowSnapshot', type: 'Flow', description: 'The flow of a Quick Chat, as POST /api/flow/quick-chat returned it. A saved agent needs none.' },
+          { name: 'createdAt', type: 'number', description: 'Unix ms timestamp; now when left out.' },
+          { name: 'updatedAt', type: 'number', description: 'Unix ms timestamp; now when left out.' },
         ],
+      },
+      {
+        method: 'POST',
+        path: '/api/flow/quick-chat',
+        summary: 'Build the agent of a Quick Chat from one AI and the apps it may use. It neither saves nor runs anything: create the conversation with the returned flow, choose its folder, then send messages.',
+        paramsLabel: 'Body',
+        params: [
+          { name: 'modelId', type: 'string', required: true, description: 'Id of a saved AI, as listed by GET /api/model.' },
+          { name: 'servers', type: 'object[]', description: 'Apps the AI may use: { name, enabledTools? }. Without enabledTools every tool of the app. The built-in ones are filesystem, bash and browser. The tools that find other agents and apps are always added.' },
+          { name: 'systemPrompt', type: 'string', description: 'Instructions for the AI. The folder does not belong here: every message tells it.' },
+          { name: 'conversationId', type: 'string', description: 'Id of the conversation to create; a new one when left out.' },
+        ],
+        response: '{ conversationId, flow } · 400 unknown model or app · 403 Quick Chat is off in this workspace · 503 an app does not answer',
+        details: CHAT_IN_FOLDER_EXAMPLE,
+      },
+      {
+        method: 'GET',
+        path: '/api/projects',
+        summary: 'List the project folders of the workspace with their git branches and worktrees, the one new chats start in, and the folder one conversation works in.',
+        paramsLabel: 'Query',
+        params: [{ name: 'conversationId', type: 'string', description: 'Also answer with the folder of this conversation.' }],
+        response: '{ projects: [{ path, name, git }], activeProject, chat: { project, path, pinned, missing, agentsCanWork, git } | null }',
+        notes: ['Only for programs on the computer running FLUJO.'],
+      },
+      {
+        method: 'POST',
+        path: '/api/projects',
+        summary: 'Choose the folder a conversation works in, or change the project folders of the workspace.',
+        paramsLabel: 'Body',
+        params: [
+          { name: 'action', type: "'bindChat' | 'add' | 'activate' | 'remove' | 'switchBranch' | 'createBranch' | 'addWorktree' | 'removeWorktree'", required: true, description: 'bindChat: let conversationId work in path. add: make path a project, and the one new chats start in. activate or remove: project. The others work on the git checkout in path.' },
+          { name: 'conversationId', type: 'string', description: 'Required for bindChat. addWorktree: let this conversation work in the new worktree.' },
+          { name: 'path', type: 'string', description: 'Absolute folder path. For everything but add it must be a project or a git worktree of one.' },
+          { name: 'project', type: 'string', description: 'Project folder for activate and remove, and for bindChat without path.' },
+          { name: 'branch', type: 'string', description: 'For switchBranch, createBranch and addWorktree.' },
+          { name: 'createBranch', type: 'boolean', description: 'addWorktree: create the branch.' },
+          { name: 'worktree', type: 'string', description: 'removeWorktree: the worktree folder.' },
+        ],
+        response: 'The answer of GET /api/projects after the change · 400 { error, code } the folder is no project or folder access keeps agents out · 409 git refused',
+        notes: ['Only for programs on the computer running FLUJO. The AI hears the folder with the next message; removing a project never deletes its folder.'],
       },
       {
         method: 'GET',
