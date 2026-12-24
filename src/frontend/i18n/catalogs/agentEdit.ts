@@ -112,6 +112,7 @@ const agentStepsMessageRows = {
   'agentEdit.kind.signal': ['Start automations', 'Iniciar automatizaciones', 'Automationen starten', 'Lancer des automatisations', 'Avvia automazioni', 'Iniciar automações', '启动自动化'],
   'agentEdit.kind.signal.about': ['Starts every automation that waits for this step.', 'Inicia todas las automatizaciones que esperan este paso.', 'Startet jede Automation, die auf diesen Schritt wartet.', 'Lance toutes les automatisations qui attendent cette étape.', 'Avvia ogni automazione che aspetta questo passo.', 'Inicia toda automação que espera por este passo.', '启动所有等待此步骤的自动化。'],
   'agentEdit.kind.start': ['For every step', 'Para todos los pasos', 'Für alle Schritte', 'Pour toutes les étapes', 'Per tutti i passi', 'Para todos os passos', '适用于所有步骤'],
+  'agentEdit.kind.finish.about': ['The agent is done here.', 'Aquí termina el agente.', 'Hier ist der Agent fertig.', 'L’agent a terminé ici.', 'Qui l’agente ha finito.', 'Aqui o agente termina.', '智能体在此结束。'],
   'agentEdit.kind.finish': ['End', 'Fin', 'Ende', 'Fin', 'Fine', 'Fim', '结束'],
   'agentEdit.kind.mcp': ['App', 'App', 'App', 'App', 'App', 'App', '应用'],
   'agentEdit.kind.mcp.about': ['Gives this step the tools of an app.', 'Da a este paso las herramientas de una app.', 'Gibt diesem Schritt die Werkzeuge einer App.', 'Donne à cette étape les outils d’une app.', 'Dà a questo passo gli strumenti di un’app.', 'Dá a este passo as ferramentas de um app.', '让此步骤使用某个应用的工具。'],

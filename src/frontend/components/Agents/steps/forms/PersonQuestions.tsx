@@ -5,6 +5,7 @@ import { Box, FormHelperText, Stack } from '@mui/material';
 import { Field, Fold, MoreMenu, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { HUMAN_FIELD_TYPES, MAX_HUMAN_FIELDS, humanStepIssues, type HumanField, type HumanFieldType } from '@/utils/shared/humanStep';
+import { withoutEmpty } from '../editor';
 import { moved } from '../stepEdits';
 import { CheckedField, Choice, Group, Toggle } from './parts';
 
@@ -16,10 +17,8 @@ const linesOf = (text: string) => text.split('\n').map(line => line.trim()).filt
 export default function PersonQuestions({ questions, onChange }: { questions: readonly HumanField[]; onChange: (questions: HumanField[]) => void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<number>();
-  const replace = (index: number, change: Partial<HumanField>) => onChange(questions.map((question, at) => {
-    if (at !== index) return question;
-    return Object.fromEntries(Object.entries({ ...question, ...change }).filter(([, value]) => value !== undefined)) as unknown as HumanField;
-  }));
+  const replace = (index: number, change: Partial<HumanField>) =>
+    onChange(questions.map((question, at) => at === index ? withoutEmpty({ ...question, ...change }) : question));
   const add = () => {
     const names = new Set(questions.map(({ name }) => name));
     let number = questions.length + 1;

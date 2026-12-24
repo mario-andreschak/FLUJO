@@ -7,6 +7,8 @@ import type { NodeType } from '@/shared/types/flow';
 
 export interface MapPoint { x: number; y: number }
 
+export type FollowingKind = Exclude<NodeType, 'start' | 'trigger'>;
+
 /** A menu at a place of the map: the actions of what is there, or the kinds of step that can follow. */
 export default function MapMenu({ at, label, items, onClose }: { at: MapPoint | undefined; label: string; items: readonly MoreMenuItem[]; onClose: () => void }) {
   return (
@@ -18,7 +20,7 @@ export default function MapMenu({ at, label, items, onClose }: { at: MapPoint | 
   );
 }
 
-export function KindLabel({ type }: { type: NodeType }) {
+export function KindLabel({ type }: { type: FollowingKind }) {
   const { t } = useI18n();
   return (
     <span>

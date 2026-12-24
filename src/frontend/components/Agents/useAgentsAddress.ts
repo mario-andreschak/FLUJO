@@ -32,7 +32,7 @@ export function readAddress(params: { get: (name: string) => string | null }): A
     tab: oneOf(AGENT_TABS, params.get('tab')) ?? 'build',
     view: oneOf(['list', 'map'] as const, params.get('view')),
     step: params.get('step') ?? undefined,
-    isTrying: params.has('try'),
+    isTrying: params.get('try') !== null,
     creating: create ? 'agent' : oneOf(NEW_PAGES, params.get('new')),
     template: params.get('template') ?? undefined,
   };

@@ -18,7 +18,7 @@ export function useStepActions(): (step: FlowNode) => MoreMenuItem[] {
     const draft = buildProcessToSubflowDraft({ parentFlow: agent, processNodeId: step.id, subflowName: stepName(step, t) });
     if (!draft.valid || !draft.childFlow || !draft.parentFlow) return;
     const { nodes, edges } = draft.parentFlow;
-    const { success } = await flowService.saveFlow(draft.childFlow);
+    const { success } = await flowService.addFlow(draft.childFlow);
     if (success) change(current => ({ ...current, nodes, edges }));
   };
   const canBeAgent = (step: FlowNode) => step.data.type === 'process'

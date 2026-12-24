@@ -24,13 +24,13 @@ export default function VersionsTab() {
   const compare = async (version: FlowVersionSummary) => {
     setCompared({ time: timeOf(version), record: await flowService.getFlowVersion(agent.id, version.versionId) });
   };
-  const use = ({ flow: { name, description, nodes, edges } }: FlowVersionRecord) => {
+  const bringIn = ({ flow: { name, description, nodes, edges } }: FlowVersionRecord) => {
     setCompared(undefined);
     change(({ description: _now, ...current }) => ({ ...current, name, ...(description ? { description } : {}), nodes, edges }));
   };
-  const useVersion = async (version: FlowVersionSummary) => {
+  const takeVersion = async (version: FlowVersionSummary) => {
     const record = await flowService.getFlowVersion(agent.id, version.versionId);
-    if (record) use(record);
+    if (record) bringIn(record);
     else setCompared({ time: timeOf(version), record });
   };
   const words = ({ added, removed, changed, renamed, reconnected }: FlowDifference): string => [
@@ -56,7 +56,7 @@ export default function VersionsTab() {
               trailing={(
                 <>
                   <QuietButton size="small" onClick={() => void compare(version)}>{t('agentEdit.versions.compare')}</QuietButton>
-                  <QuietButton size="small" onClick={() => void useVersion(version)}>{t('agentEdit.versions.use')}</QuietButton>
+                  <QuietButton size="small" onClick={() => void takeVersion(version)}>{t('agentEdit.versions.use')}</QuietButton>
                 </>
               )}
             />
@@ -65,7 +65,7 @@ export default function VersionsTab() {
       </LongList>
       {compared && (
         <Sheet open title={t('agentEdit.versions.compareTitle', { time: compared.time })} onClose={() => setCompared(undefined)}>
-          {compared.record ? <VersionChanges values={compared.record.values} onUse={() => use(compared.record!)} /> : <Typography role="alert">{t('agentEdit.versions.gone')}</Typography>}
+          {compared.record ? <VersionChanges values={compared.record.values} onUse={() => bringIn(compared.record!)} /> : <Typography role="alert">{t('agentEdit.versions.gone')}</Typography>}
         </Sheet>
       )}
     </Stack>

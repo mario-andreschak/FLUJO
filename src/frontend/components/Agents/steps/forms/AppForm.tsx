@@ -47,7 +47,7 @@ export default function AppForm({ step }: { step: FlowNode }) {
 
   return (
     <Stack spacing={2.5}>
-      {(!app || step.data.properties?.nameIsCustom) && (
+      {(!app || Boolean(values.nameIsCustom)) && (
         <Field select label={t('agentEdit.app.which')} value={app ? server : ''} error={apps && !app ? t(server ? 'agentEdit.app.gone' : 'agentEdit.app.choose') : undefined} onChange={event => void choose(event.target.value)}>
           {apps?.map(item => <MenuItem key={item.name} value={item.name}>{appLabel(item)}</MenuItem>)}
         </Field>

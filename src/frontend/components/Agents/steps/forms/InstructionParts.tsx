@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Checkbox, FormControlLabel, FormGroup, Typography } from '@mui/material';
 import { Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { previewInstructions } from '@/frontend/services/flow';
+import { flowService } from '@/frontend/services/flow';
 import type { FlowNode } from '@/shared/types/flow';
 import { FLUJO_SYSTEM_PROMPT_SECTION_IDS, normalizeExcludedSystemPromptSections } from '@/shared/utils/flujoSystemPrompt';
 import { useAgentEditor, useStep } from '../editor';
@@ -23,7 +23,7 @@ export default function InstructionParts({ step }: { step: FlowNode }) {
     setPreview('loading');
     try {
       await save();
-      setPreview({ text: await previewInstructions(agent.id, step.id) });
+      setPreview({ text: await flowService.previewInstructions(agent.id, step.id) });
     } catch {
       setPreview('failed');
     }

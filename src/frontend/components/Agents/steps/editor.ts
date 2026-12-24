@@ -39,4 +39,11 @@ export function useStep(step: FlowNode) {
   return { values, set, changeData };
 }
 
+/** The same without the keys that say nothing. */
+export function withoutEmpty<Value extends object>(value: Value): Value {
+  const kept = { ...value };
+  for (const key of Object.keys(kept) as (keyof Value)[]) if (kept[key] === undefined) delete kept[key];
+  return kept;
+}
+
 export const appLabel = (app: Pick<MCPServerConfig, 'name' | 'shownName'>) => app.shownName || app.name;

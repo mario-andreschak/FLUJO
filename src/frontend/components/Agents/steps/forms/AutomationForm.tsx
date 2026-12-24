@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Button, Stack, Typography } from '@mui/material';
 import { describeTrigger } from '@/frontend/components/PlannedExecutions/triggerSummary';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { withWorkspaceUrl } from '@/frontend/contexts/WorkspaceContext';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import type { FlowNode } from '@/shared/types/flow';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
@@ -21,7 +21,7 @@ export default function AutomationForm({ step }: { step: FlowNode }) {
     if (!id) return;
     let isCurrent = true;
     void plannedExecutionsService.list().then(({ executions }) => {
-      if (isCurrent) setFound({ id, automation: executions?.find(item => item.id === id) });
+      if (isCurrent) setFound({ id, automation: executions.find(({ execution }) => execution.id === id)?.execution });
     });
     return () => { isCurrent = false; };
   }, [id]);

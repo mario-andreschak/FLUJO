@@ -88,7 +88,7 @@ function Thinking({ step }: { step: FlowNode }) {
   const { models } = useAgentEditor();
   const { values, set } = useStep(step);
   const model = models?.find(({ id }) => id === values.boundModel);
-  const levels: string[] = (model && getConversationModelCapabilities(model, models).effortLevels) ?? [];
+  const levels: string[] = (model && models && getConversationModelCapabilities(model, models).effortLevels) ?? [];
   const chosen = typeof values.reasoningEffort === 'string' ? values.reasoningEffort : '';
   return (
     <Group title={t('agentEdit.thinking')}>

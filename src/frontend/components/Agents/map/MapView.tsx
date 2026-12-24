@@ -17,6 +17,7 @@ import { directConfigurationTargetFor, shouldOpenNodePicker } from '@/frontend/c
 import { FLOW_QUICK_CONNECT_EVENT, type FlowQuickConnectEventDetail } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes';
 import { FlowNamesContext } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/flowNamesContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
 import { validTargetTypesFor } from '@/utils/shared/connectionRules';
@@ -25,15 +26,17 @@ import { useAgentEditor } from '../steps/editor';
 import { useStepActions } from '../steps/useStepActions';
 import { copySteps, hasCopiedSteps, pasteSteps } from './mapClipboard';
 import { addConnected, canGoBothWays, connectSteps, hasItsOnlyWay, placeBeside, removeFromMap, setBothWays, type Origin } from './mapEdits';
-import MapMenu, { KindLabel, type MapPoint } from './MapMenu';
+import MapMenu, { KindLabel, type FollowingKind, type MapPoint } from './MapMenu';
 import { useMapSteps } from './useMapSteps';
 
-const NOT_ADDED_HERE = new Set<NodeType>(['trigger', 'start']);
+/** An automation is added on its own page, and an agent starts in one place. */
+const canFollow = (type: NodeType): type is FollowingKind => type !== 'trigger' && type !== 'start';
 
 type OpenMenu = { at: MapPoint } & (
   | { kind: 'follow'; origin: Origin; position: MapPoint }
   | { kind: 'step' | 'way'; id: string }
-  | { kind: 'map' | 'several' }
+  | { kind: 'map' }
+  | { kind: 'several' }
 );
 
 /** The steps on a map, for agents whose ways cross and for people who like to draw. The panel beside it is the same as beside the list. */
@@ -51,6 +54,7 @@ function TheMap({ shown }: { shown?: string }) {
   const steps = useMapSteps({ agent, change, shown });
   const { screenToFlowPosition, fitView } = useReactFlow();
   const store = useReactFlowStoreApi<FlowNode, Edge>();
+  const onNextFrame = useAnimationFrame();
   const [menu, setMenu] = useState<OpenMenu>();
   const names = useMemo(() => new Map(agents?.map(({ id, name }) => [id, name])), [agents]);
 
@@ -104,7 +108,7 @@ function TheMap({ shown }: { shown?: string }) {
     askWhatFollows({ nodeId: fromNode.id, handleId: fromHandle.id }, screenToFlowPosition({ x, y }), { x, y });
   };
 
-  const openMenu = (event: { preventDefault: () => void; clientX: number; clientY: number }, what: { kind: 'step' | 'way'; id: string } | { kind: 'map' | 'several' }) => {
+  const openMenu = (event: { preventDefault: () => void; clientX: number; clientY: number }, what: { kind: 'step' | 'way'; id: string } | { kind: 'map' } | { kind: 'several' }) => {
     event.preventDefault();
     setMenu({ ...what, at: { x: event.clientX, y: event.clientY } });
   };
@@ -113,7 +117,7 @@ function TheMap({ shown }: { shown?: string }) {
     if (!current) return [];
     if (current.kind === 'follow') {
       const type = agent.nodes.find(({ id }) => id === current.origin.nodeId)?.data.type as NodeType | undefined;
-      return validTargetTypesFor(type, current.origin.handleId).filter(kind => !NOT_ADDED_HERE.has(kind))
+      return validTargetTypesFor(type, current.origin.handleId).filter(canFollow)
         .map(kind => ({ key: kind, label: <KindLabel type={kind} />, onSelect: () => follow(kind, current.origin, current.position) }));
     }
     if (current.kind === 'map') return pasteItem;
@@ -193,7 +197,7 @@ function TheMap({ shown }: { shown?: string }) {
               <AddStep place={shown && agent.nodes.some(({ id, data }) => id === shown && !['mcp', 'resource', 'finish', 'trigger'].includes(data.type)) ? { after: shown } : undefined} />
               <QuietButton onClick={() => {
                 change(current => ({ ...current, nodes: computeAutoLayout(current.nodes, current.edges) }));
-                requestAnimationFrame(() => void fitView({ maxZoom: 1, padding: 0.2 }));
+                onNextFrame(() => void fitView({ maxZoom: 1, padding: 0.2 }));
               }}>{t('agentEdit.tidyUp')}</QuietButton>
             </Box>
           </Panel>

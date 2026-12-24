@@ -2,24 +2,24 @@
 
 import { useMemo } from 'react';
 import { Box, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import dynamic from 'next/dynamic';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { ListAndDetails } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { lazyEssential } from '@/frontend/lazy';
 import { useAgentEditor } from '../steps/editor';
 import AddStep from '../steps/AddStep';
 import StepList from '../steps/StepList';
 import StepPanel from '../steps/StepPanel';
 import { onlyStepOf, stepList } from '../steps/stepTree';
 
-const MapView = dynamic(() => import('../map/MapView'), { ssr: false, loading: () => <Spinner /> });
+const MapView = lazyEssential(() => import('../map/MapView'), { name: 'MapView', loading: () => <Spinner /> });
 
 /** The steps, as a list or on a map, and everything about the chosen one beside it. */
 export default function BuildTab({ view, shown, onView }: { view?: 'list' | 'map'; shown?: string; onView: (view: 'list' | 'map') => void }) {
   const { t } = useI18n();
   const { agent, open } = useAgentEditor();
   const items = useMemo(() => stepList(agent), [agent]);
-  const only = onlyStepOf(agent);
+  const only = onlyStepOf(items);
   const isMap = view === 'map' || items === null;
   const isThere = shown !== undefined && (agent.nodes.some(({ id }) => id === shown) || agent.edges.some(({ id }) => id === shown));
   const first = items?.find(item => item.kind === 'step');

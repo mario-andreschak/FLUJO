@@ -9,7 +9,7 @@ import {
   defaultConditionTarget, isEdgeCondition, isRegexCompilable,
   type EdgeCondition, type EdgeConditionKind, type EdgeConditionTarget, type VariableSource,
 } from '@/utils/shared/edgeConditions';
-import { useAgentEditor } from '../editor';
+import { useAgentEditor, withoutEmpty } from '../editor';
 import { CheckedField, Choice } from './parts';
 
 /** When the agent takes this way. Without a rule it is the one for everything else. */
@@ -30,7 +30,7 @@ export default function WayForm({ edge }: { edge: Edge }) {
     }),
   }), `${edge.id}:rule`);
   const set = (patch: Partial<EdgeCondition>) => {
-    if (rule) store(Object.fromEntries(Object.entries({ ...rule, ...patch }).filter(([, value]) => value !== undefined)) as unknown as EdgeCondition);
+    if (rule) store(withoutEmpty({ ...rule, ...patch }));
   };
   const needsValue = rule && !VALUELESS_CONDITION_KINDS.includes(rule.kind);
 
