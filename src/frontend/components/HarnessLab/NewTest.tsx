@@ -8,7 +8,7 @@ import { HARNESS_PROBLEMS, HarnessInputSchema, harnessRequestCount, harnessUnpro
 import { DEFAULT_HARNESS_RUBRIC } from '@/shared/types/harnessIntegration';
 import CaseEditor from './CaseEditor';
 import ChatExamples from './ChatExamples';
-import type { ModelOption, TargetOption } from './harnessApi';
+import { shownRubric, type ModelOption, type TargetOption } from './harnessApi';
 
 export const newDraft = (option: TargetOption | undefined, models: ModelOption[]): HarnessInput => ({
   name: option?.label ?? '', domain: '', modelId: [option?.modelId, models[0]?.id].find(id => models.some(model => model.id === id)) ?? '',
@@ -62,7 +62,7 @@ export default function NewTest({ workspace, option, models, draft, busy, onChan
     </Box>
     {option && <ChatExamples key={option.id} workspace={workspace} target={option.target} cases={draft.cases} disabled={busy} onChange={cases => set({ cases })} />}
     <CaseEditor cases={draft.cases} tools={tools} disabled={busy} onChange={cases => set({ cases })} />
-    <TextField label={t('harness.rubric')} helperText={t('harness.rubric.help')} value={draft.rubric ?? ''} disabled={busy} fullWidth multiline minRows={2}
+    <TextField label={t('harness.rubric')} helperText={t('harness.rubric.help')} value={shownRubric(draft.rubric, t)} disabled={busy} fullWidth multiline minRows={2}
       onChange={event => set({ rubric: event.target.value })} />
     <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
       <TextField fullWidth label={t('harness.name')} value={draft.name} disabled={busy} onChange={event => set({ name: event.target.value })} />

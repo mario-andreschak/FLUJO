@@ -15,4 +15,5 @@ a case in the test below.
 Enforced by:
 - `__tests__/harness/service.test.ts`
 - `__tests__/harness/engine.test.ts`
+- `__tests__/harness/examples.test.ts`
 - `docs/feature-map/steps/improve-agents-journey.json`

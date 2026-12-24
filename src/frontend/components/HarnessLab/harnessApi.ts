@@ -1,7 +1,7 @@
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { HARNESS_ERROR_CODES, HARNESS_REASONS, type HarnessErrorCode } from '@/shared/types/harness';
-import type { HarnessPolicy, HarnessProfile, HarnessTarget } from '@/shared/types/harnessIntegration';
+import { DEFAULT_HARNESS_RUBRIC, type HarnessPolicy, type HarnessProfile, type HarnessTarget } from '@/shared/types/harnessIntegration';
 
 export interface ModelOption { id: string; label: string; name: string }
 export interface TargetOption { id: string; label: string; target: HarnessTarget; prompt: string; modelId?: string; tools: string[] }
@@ -29,6 +29,10 @@ export async function harnessRequest<T>(workspace: string, path: string, options
 
 export const errorKey = (code: string | undefined): TranslationKey =>
   HARNESS_ERROR_CODES.includes(code as HarnessErrorCode) ? `harness.error.${code as HarnessErrorCode}` : 'harness.error.other';
+
+/** The AI gets the default in English; people read it in their language. */
+export const shownRubric = (rubric: string | undefined, t: (key: TranslationKey) => string) =>
+  rubric === DEFAULT_HARNESS_RUBRIC ? t('harness.rubric.default') : rubric ?? '';
 
 /** Tests from before October 2026 keep their reason as an English sentence. */
 export const reasonKey = (reason: string): TranslationKey | undefined =>

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Alert, Box, Button, Chip, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { HarnessPolicySchema, type HarnessPolicy } from '@/shared/types/harnessIntegration';
-import { errorKey, type ModelOption, type ProfileAction, type ProfileView, type TargetOption } from './harnessApi';
+import { errorKey, shownRubric, type ModelOption, type ProfileAction, type ProfileView, type TargetOption } from './harnessApi';
 
 /** The settings and versions of one step: improving by itself, and going back or forward. */
 export default function TargetVersions({ option, profile, models, busy, onChange, onExperiment }: {
@@ -37,7 +37,7 @@ export default function TargetVersions({ option, profile, models, busy, onChange
         <TextField select label={t('harness.model')} value={usable ? policy.modelId : ''} disabled={busy} onChange={event => setDraft({ ...policy, modelId: event.target.value })}>
           {models.map(item => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}
         </TextField>
-        <TextField label={t('harness.rubric')} multiline minRows={2} value={policy.rubric} disabled={busy} onChange={event => setDraft({ ...policy, rubric: event.target.value })} />
+        <TextField label={t('harness.rubric')} multiline minRows={2} value={shownRubric(policy.rubric, t)} disabled={busy} onChange={event => setDraft({ ...policy, rubric: event.target.value })} />
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
           <TextField fullWidth type="number" label={t('harness.rounds')} value={policy.rounds} disabled={busy} slotProps={{ htmlInput: { min: 1 } }}
             onChange={event => setDraft({ ...policy, rounds: Math.max(1, Math.round(Number(event.target.value)) || 1) })} />

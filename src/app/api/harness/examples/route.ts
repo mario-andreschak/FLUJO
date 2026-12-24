@@ -6,8 +6,8 @@ import { harnessErrorResponse } from '../_helpers';
 
 export const runtime = 'nodejs';
 const Query = z.union([
-  z.object({ flowId: z.string().min(1), cursor: z.string().optional() }).strict().transform(({ cursor, flowId }) => ({ cursor, owner: { kind: 'flow' as const, flowId } })),
-  z.object({ personaId: z.string().min(1), behaviorId: z.string().min(1), cursor: z.string().optional() }).strict()
+  z.object({ flowId: z.string().min(1), cursor: z.string().optional() }).transform(({ cursor, flowId }) => ({ cursor, owner: { kind: 'flow' as const, flowId } })),
+  z.object({ personaId: z.string().min(1), behaviorId: z.string().min(1), cursor: z.string().optional() })
     .transform(({ cursor, ...owner }) => ({ cursor, owner: { kind: 'persona' as const, ...owner } })),
 ]);
 
