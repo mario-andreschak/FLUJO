@@ -8,8 +8,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import {
-  Client as BetaClient,
-  InMemoryTransport as BetaInMemoryTransport,
+  Client as V2Client,
+  InMemoryTransport as V2InMemoryTransport,
 } from '@modelcontextprotocol/client';
 import { z } from 'zod';
 import {
@@ -27,7 +27,7 @@ import {
   routeMcpEventNotification,
   type McpEventStreamHandlers,
 } from '@/backend/services/mcp/serverEventStream';
-import { registerExtensionNotifications } from '@/backend/services/mcp/betaClient';
+import { registerExtensionNotifications } from '@/backend/services/mcp/negotiatingClient';
 import { CLAUDE_CHANNEL_METHOD } from '@/backend/services/mcp/inboundEvents';
 import {
   mcpEventDeliveryModes,
@@ -265,7 +265,7 @@ describe('push delivery (events/stream) with the classic client', () => {
 describe('push delivery with the newer client', () => {
   it('registers non-core notification handlers with a schema, so building the client does not throw', async () => {
     const fake = eventsServer();
-    const client = new BetaClient({ name: 'flujo-test', version: '1.0.0' }, { versionNegotiation: { mode: 'legacy' } });
+    const client = new V2Client({ name: 'flujo-test', version: '1.0.0' }, { versionNegotiation: { mode: 'legacy' } });
     const channel = jest.fn();
     // The mistake this guards against: without a schema the newer client refuses a non-core method.
     const withoutSchema = client.setNotificationHandler.bind(client) as (method: string, handler: () => void) => void;
@@ -274,14 +274,14 @@ describe('push delivery with the newer client', () => {
     for (const method of MCP_EVENT_NOTIFICATIONS) handlers[method] = params => routeMcpEventNotification(client, method, params);
     expect(() => registerExtensionNotifications(client, 'events-test', handlers)).not.toThrow();
 
-    const [clientSide, serverSide] = BetaInMemoryTransport.createLinkedPair();
+    const [clientSide, serverSide] = V2InMemoryTransport.createLinkedPair();
     await Promise.all([fake.server.connect(serverSide), client.connect(clientSide)]);
     expect(serverSupportsEvents(client as never)).toBe(true);
 
     const { seen, handlers: streamHandlers } = recorder();
     const stream = await openMcpEventStream(client as never, { name: 'message.received', cursor: null }, streamHandlers);
     await fake.send(fake.streams[0], 'notifications/events/event', {
-      eventId: 'beta-1', name: 'message.received', timestamp: 't', data: { text: 'from beta' }, cursor: 'pos-1',
+      eventId: 'beta-1', name: 'message.received', timestamp: 't', data: { text: 'from v2' }, cursor: 'pos-1',
     });
     await fake.server.notification({ method: CLAUDE_CHANNEL_METHOD, params: { content: 'hello' } });
     // Notifications arrive in order: once the later channel message is in, the event before it is too.

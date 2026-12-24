@@ -37,6 +37,10 @@ import type { MCPStreamableConfig } from '@/shared/types/mcp';
 import { stopBackgroundWorkers } from '../helpers/backgroundWorkers';
 import { waitUntil } from '../helpers/waitFor';
 
+// Naming the chat asks the model once more, in the background (chatNames.test.ts); here only the turns count.
+jest.mock('@/backend/execution/flow/chatName', () => ({
+  ...jest.requireActual('@/backend/execution/flow/chatName'), nameChatByItsAi: () => undefined,
+}));
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
 
 const outFile = process.env.FLUJO_TURN_BENCH_OUT;

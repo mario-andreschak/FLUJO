@@ -16,7 +16,7 @@ import { FleetError, fleetProblem, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink } from './links';
-import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS } from './copyRules';
+import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS, RETIRED_SETTINGS } from './copyRules';
 import { noteItemSave, settingContent } from './machineChanges';
 import { missingPrograms } from './programCheck';
 import { receiveCopiedLogin } from './loginRoaming';
@@ -229,6 +229,7 @@ async function storeFlow(transfer: FleetTransferItem, from: string): Promise<Out
 }
 
 async function storeSetting(transfer: FleetTransferItem): Promise<Outcome> {
+  if (RETIRED_SETTINGS.includes(transfer.item.id)) return {};
   const key = COPYABLE_SETTINGS.find(candidate => candidate === transfer.item.id);
   if (!key) throw FleetError.of('INVALID_REQUEST', 'This setting cannot be copied here.', { detail: transfer.item.id });
   const before = await loadItem<unknown>(key, null);

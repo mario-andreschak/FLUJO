@@ -34,6 +34,20 @@ describe('Connected Apps card for keyboard and screen-reader users', () => {
     expect(screen.getByRole('switch', { name: 'mcp.card.toggle filesystem' })).toBeChecked();
   });
 
+  it.each([
+    ['nothing saved', {}, true],
+    ['turned off', { enableMcpApps: false, enableMcpSkills: false }, false],
+    ['a separated app whose switches were never approved', { isolation: {} }, false],
+  ])('shows what is really in effect for views and skills: %s', (_name, saved, on) => {
+    const serverConfig = { name: 'filesystem', transport: 'stdio', disabled: false, ...saved } as unknown as MCPServerConfig;
+    render(<ServerCard name="filesystem" status="connected" path="" enabled transport="stdio" onClick={jest.fn()} serverConfig={serverConfig} />);
+    fireEvent.click(screen.getByRole('button', { name: /advanced/i }));
+    for (const name of ['mcp.card.apps', 'mcp.card.skills']) {
+      const shown = screen.getByRole('switch', { name });
+      if (on) expect(shown).toBeChecked(); else expect(shown).not.toBeChecked();
+    }
+  });
+
   it('adds no inner button where the whole card is already the picker button', () => {
     render(<ServerCard name="filesystem" status="connected" path="" enabled transport="stdio" pickerMode onClick={jest.fn()} />);
     expect(screen.queryByRole('button', { name: 'mcp.card.open filesystem' })).not.toBeInTheDocument();

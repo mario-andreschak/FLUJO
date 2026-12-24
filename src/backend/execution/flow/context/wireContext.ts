@@ -17,7 +17,7 @@ import {
 } from '@/backend/execution/flow/executionAuthority';
 import applicationPackage from '../../../../../package.json';
 import { isConversationDeleted } from '../cancellation';
-import { outsideConversationExecutionLock, withConversationExecutionLock } from '../conversationExecutionLock';
+import { saveBetweenRuns } from '../conversationChange';
 import { getConversationStates } from '../conversationStateRegistry';
 import { toApiMessages } from '../buildNodeContext';
 import { isManualCompactionPending, markManualCompactionAttempted } from '../compaction/manualRequest';
@@ -251,7 +251,8 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
   };
   foldsInPreparation.set(key, preparation);
   preparation.written
-    .then(fold => (fold && !savedByItsRunOnly ? savePreparedFold(conversationId, scope, fold) : undefined))
+    .then(fold => (fold && !savedByItsRunOnly
+      ? saveBetweenRuns(conversationId, (saved): saved is SharedState => keepPreparedFold(saved, scope, fold)) : undefined))
     .catch(error => log.warn('Could not prepare the next fold; the request that needs it writes its own summary', { conversationId, nodeId, error }));
 }
 
@@ -260,21 +261,6 @@ function keepPreparedFold(state: SharedState | undefined, scope: string, fold: P
   if (!state || state.contextCheckpoints?.[scope]?.boundaryId !== fold.after) return false;
   state.preparedFolds = { ...state.preparedFolds, [scope]: fold };
   return true;
-}
-
-/** Saves a prepared fold once no run is using the chat. */
-async function savePreparedFold(conversationId: string, scope: string, fold: PreparedFold): Promise<void> {
-  await outsideConversationExecutionLock(() => withConversationExecutionLock(conversationId, async () => {
-    const [{ loadConversationState }, { persistConversationState }, { markTerminal }] = await Promise.all([
-      import('@/backend/execution/flow/loadConversationState'),
-      import('@/backend/execution/flow/persistConversationState'),
-      import('@/backend/execution/flow/conversationStateCache'),
-    ]);
-    const state = await loadConversationState(conversationId);
-    if (!keepPreparedFold(state, scope, fold)) return;
-    await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
-    await markTerminal(conversationId, state, async () => undefined);
-  }));
 }
 
 /**
