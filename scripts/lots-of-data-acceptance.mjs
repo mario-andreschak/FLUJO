@@ -22,7 +22,7 @@ const USAGE = `Usage: node scripts/lots-of-data-acceptance.mjs [--size little|mu
 
 Starts a throwaway FLUJO from the production build with that much data (default: huge), opens every page at 1440 px and
 390 px, works in its longest chat, and writes results.json, results.md and a screenshot of each page to DIR
-(default: lots-of-data/<size> in flujo-drive's evidence folder). Fails when a page fails, shows nothing for
+(default: lots-of-data/<size> in flujo-drive's evidence folder). Fails when a page or a step in the chat fails, shows nothing for
 ${FIRST_CONTENT_MS / 1000} s, or blocks the server for more than ${SERVER_BLOCKED_MS / 1000} s; the other numbers are there to compare.`;
 
 /** What the server did between two moments, from the lines watch-server.cjs writes. */
@@ -37,6 +37,7 @@ export function serverBetween(lines, from, to) {
 export function problemsOf(result) {
   return [
     ...(result.error ? [result.error] : []),
+    ...(result.reached === false && !result.error ? [`did not get there: ${result.note}`] : []),
     ...(result.pageErrors ?? []),
     ...(result.firstContentMs > FIRST_CONTENT_MS ? [`the first content took ${(result.firstContentMs / 1000).toFixed(1)} s`] : []),
     ...(result.serverBlockedMs > SERVER_BLOCKED_MS ? [`the server was blocked for ${(result.serverBlockedMs / 1000).toFixed(1)} s`] : []),
@@ -180,13 +181,14 @@ function chatSteps(route, seeded, baseUrl) {
         await where.click();
         await page.getByRole('option', { name: 'Content' }).click();
       }
+      const listed = (wanted) => page.waitForFunction((expected) => /A chat with \d+ messages/.test(document.body.innerText) === expected, wanted, { timeout: PATIENCE_MS })
+        .then(() => true, () => false);
+      await field.fill('no chat says this');
+      if (!(await listed(false))) return { reached: false, note: `the list still shows every chat after ${PATIENCE_MS / 1000} s` };
       await field.fill(seeded.words.once);
       const asked = Date.now();
-      await page.waitForFunction(() => {
-        const shown = document.body.innerText;
-        return /A chat with \d+ messages/.test(shown) && !shown.includes('one enormous answer');
-      }, null, { timeout: PATIENCE_MS });
-      return { reached: true, note: `found ${Date.now() - asked} ms after the word was typed` };
+      const found = await listed(true);
+      return { reached: found, note: found ? `found ${Date.now() - asked} ms after the word was typed` : 'the chat that says it is not found' };
     } },
     { name: 'send a message and watch the answer', async prepare() {
       opened = randomUUID();

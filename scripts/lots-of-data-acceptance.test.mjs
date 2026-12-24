@@ -14,6 +14,7 @@ test('fails only what is plainly wrong: an error, five seconds without content, 
   assert.deepEqual(problemsOf(fine), []);
   assert.deepEqual(problemsOf({ ...fine, firstContentMs: 5_200, serverBlockedMs: 1_100, pageErrors: ['500 from /api/x'] }),
     ['500 from /api/x', 'the first content took 5.2 s', 'the server was blocked for 1.1 s']);
+  assert.deepEqual(problemsOf({ name: '/chat: jump to its start', reached: false, note: 'not there after 60 s' }), ['did not get there: not there after 60 s']);
   const [, , row] = tableOf([{ ...fine, quietMs: 6_000, moving: true }]).split('\n');
   assert.match(row, /^\| \/ \| 1440 \| 4900 \| 6000\+ \| 3 \| 8000 \| 900 \|/);
 });
