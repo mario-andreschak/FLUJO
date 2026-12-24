@@ -1,6 +1,8 @@
 import type OpenAI from 'openai';
 import { ToolBindings } from '../openaiResponses/toolBindings';
+import { demandedToolMessage, leftOutToolLabels, withLeftOutToolsNote, type LeftOutTool } from '../leftOutTools';
 import { toolResultContentLabel } from '../toolResultLabels';
+import { browserStateText, providerTools } from './providerTools';
 import { MessagesRequestError } from './wire';
 
 type ChatMessage = OpenAI.ChatCompletionMessageParam;
@@ -21,6 +23,7 @@ export interface TranslatedMessagesRequest {
     tools?: ChatFunctionTool[];
   };
   bindings: ToolBindings;
+  /** The request's tools the model was not offered, by name. */
   ignoredTools: string[];
 }
 
@@ -131,6 +134,9 @@ function convertBlocks(content: unknown, param: string): ConvertedBlocks {
         converted.texts.push([heading, ...inner.texts].filter(Boolean).join('\n'));
         return;
       }
+      case 'browser_state':
+        converted.texts.push(browserStateText(block));
+        return;
       default:
         return;
     }
@@ -198,7 +204,7 @@ function appendAssistant(messages: ChatMessage[], content: unknown, bindings: To
       toolCalls.push({
         id,
         type: 'function',
-        function: { name: bindings.chatNameFor({ name }), arguments: JSON.stringify(isObject(block.input) ? block.input : {}) },
+        function: { name: bindings.chatNameFor({ name, namespace: text(block.toolset_name) }), arguments: JSON.stringify(isObject(block.input) ? block.input : {}) },
       });
     } else if (typeof block.type === 'string' && SKIPPED_BLOCKS.has(block.type)) {
       return;
@@ -224,17 +230,26 @@ function systemText(system: unknown): string {
   throw new MessagesRequestError('system: must be a string or an array of text blocks.', 'system');
 }
 
-function convertTools(tools: unknown, bindings: ToolBindings): { tools: ChatFunctionTool[]; ignored: string[] } {
+interface ConvertedTools {
+  tools: ChatFunctionTool[];
+  leftOut: LeftOutTool[];
+}
+
+function convertTools(tools: unknown, bindings: ToolBindings): ConvertedTools {
   const out: ChatFunctionTool[] = [];
-  const ignored: string[] = [];
-  if (tools === undefined || tools === null) return { tools: out, ignored };
+  const leftOut: LeftOutTool[] = [];
+  if (tools === undefined || tools === null) return { tools: out, leftOut };
   if (!Array.isArray(tools)) throw new MessagesRequestError('tools: must be an array.', 'tools');
   tools.forEach((tool, index) => {
     const param = `tools[${index}]`;
     if (!isObject(tool)) throw new MessagesRequestError(`${param}: each tool must be an object.`, param);
     const type = text(tool.type);
     if (type !== undefined && type !== 'custom') {
-      ignored.push(type);
+      const provided = providerTools(type, tool, param);
+      leftOut.push(...provided.leftOut);
+      for (const { name, toolset, description, parameters } of provided.offered) {
+        out.push({ type: 'function', function: { name: bindings.register({ kind: 'function', name, namespace: toolset }), description, parameters } });
+      }
       return;
     }
     const name = text(tool.name);
@@ -249,7 +264,15 @@ function convertTools(tools: unknown, bindings: ToolBindings): { tools: ChatFunc
       },
     });
   });
-  return { tools: out, ignored };
+  return { tools: out, leftOut };
+}
+
+/** Refuses a request that demands a tool the model cannot be given: any answer would pretend that tool had run. */
+function refuseDemandedLeftOutTool(toolChoice: unknown, { tools, leftOut }: ConvertedTools): void {
+  if (!isObject(toolChoice)) return;
+  const demanded = toolChoice.type === 'any' ? (tools.length === 0 ? leftOut : [])
+    : toolChoice.type === 'tool' ? leftOut.filter(({ name }) => name === toolChoice.name) : [];
+  if (demanded.length > 0) throw new MessagesRequestError(`tool_choice: ${demandedToolMessage(leftOutToolLabels(demanded))}`, 'tool_choice');
 }
 
 function toolsDisabled(toolChoice: unknown): boolean {
@@ -264,7 +287,8 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
   if (!Array.isArray(body.messages)) throw new MessagesRequestError('messages: must be an array of messages.', 'messages');
 
   const bindings = new ToolBindings();
-  const converted = toolsDisabled(body.tool_choice) ? { tools: [], ignored: [] } : convertTools(body.tools, bindings);
+  const converted = toolsDisabled(body.tool_choice) ? { tools: [], leftOut: [] } : convertTools(body.tools, bindings);
+  refuseDemandedLeftOutTool(body.tool_choice, converted);
 
   const messages: ChatMessage[] = [];
   const system = systemText(body.system);
@@ -281,6 +305,7 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
     throw new MessagesRequestError('messages: at least one user message with content is required.', 'messages');
   }
 
+  const ignoredTools = leftOutToolLabels(converted.leftOut);
   const maxTokens = positiveInteger(body.max_tokens);
   const temperature = finiteNumber(body.temperature);
   const topP = finiteNumber(body.top_p);
@@ -288,7 +313,7 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
   return {
     chat: {
       model,
-      messages,
+      messages: withLeftOutToolsNote(messages, ignoredTools),
       stream: body.stream === true,
       ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
       ...(temperature !== undefined ? { temperature } : {}),
@@ -297,6 +322,6 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
       ...(converted.tools.length > 0 ? { tools: converted.tools } : {}),
     },
     bindings,
-    ignoredTools: converted.ignored,
+    ignoredTools,
   };
 }
