@@ -16,15 +16,20 @@ jest.mock('@/backend/services/fleet/links', () => ({
 jest.mock('@/backend/services/fleet/identity', () => ({ getThisMachine: async () => ({ card: { name: 'Laptop' } }) }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { callTool: jest.fn() } }));
 
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Model } from '@/shared/types/model';
 import type { FleetAgentMark } from '@/shared/fleetModels';
 import { FLEET_CALLER_TOOLS_SINCE, FLEET_STEP_RESULT_CHARS } from '@/shared/fleetModels';
 import { fleetAgentStep } from '@/app/v1/agentRuns/fleetRun';
+import { prepareProviderWire } from '@/backend/execution/flow/handlers/providerWire';
 import { shapeCompletionError } from '@/backend/execution/flow/handlers/providerErrorShape';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import { classifyRecoveryFailure } from '@/backend/execution/flow/recoveryCheckpoint';
+import { tellWorkingFolder } from '@/backend/execution/flow/workingFolder';
+import { addProject, bindChatProject } from '@/backend/services/projects/projectStore';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
 import { getLink } from '@/backend/services/fleet/links';
 import { mcpService } from '@/backend/services/mcp';
@@ -160,6 +165,25 @@ describe('what is sent', () => {
         { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Thanks. And now?' }] },
       ],
     });
+  });
+
+  it('names the folder of the chat only with the tools that run here, never as a folder of the other machine', async () => {
+    const folder = await addProject(await fs.mkdtemp(path.join(process.env.FLUJO_DATA_DIR!, 'folder-')));
+    await bindChatProject('fleet-in-folder', folder);
+    const [question] = await tellWorkingFolder([{ id: 'u1', timestamp: 1, role: 'user', content: 'Tidy up.' }], 'fleet-in-folder');
+    expect(question.workingFolder).toBe(folder);
+    const wire = await prepareProviderWire('fleet', fleetModel(), [question], undefined, undefined);
+    if (!('apiMessages' in wire)) throw new Error('No wire');
+
+    const done: There = { chunks: [delta('Done.'), ended('completed'), '[DONE]'], mark: {} };
+    machineAnswers(done, done);
+    await run(fleetModel(), { messages: wire.apiMessages, conversationId: 'fleet-in-folder' });
+    expect(sent(0).input).toEqual([{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Tidy up.' }] }]);
+    await run(fleetModel(), { messages: wire.apiMessages, conversationId: 'fleet-in-folder',
+      tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } });
+    expect(sent(1).input).toEqual(sent(0).input);
+    expect(sent(1).tools).toEqual([expect.objectContaining({
+      description: `Reads the marker here. Runs on Laptop, the machine the person chats from. The chat's folder there is ${folder}.` })]);
   });
 
   it('never speaks Chat Completions', async () => {
@@ -490,6 +514,48 @@ describe('what comes back', () => {
 });
 
 describe('a run that did not simply finish there', () => {
+  /** Sends what the machine wrote so far, and then the line breaks. */
+  function brokenLine(...events: Array<Record<string, unknown>>): Response {
+    const pieces = events.map(event => new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+    return new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const piece = pieces.shift();
+        if (piece) controller.enqueue(piece);
+        else controller.error(new TypeError('terminated'));
+      },
+    }), { headers: { 'content-type': 'text/event-stream' } });
+  }
+  const begun = (id: string) => ({ type: 'response.created', response: { id, status: 'in_progress', output: [], flujo_fleet_agent: { conversationId: 'b-7' } } });
+
+  it('keeps what came when the line breaks in the middle, and says that the connection ended', async () => {
+    machineAnswers(brokenLine(begun('resp_1'), { type: 'response.output_text.delta', delta: 'First we' }));
+    const { result } = await run(fleetModel());
+    expect(result.transcript!.at(-1)).toMatchObject({ content: 'First we', fleetRun: { notice: 'cut-off', conversationId: 'b-7' } });
+  });
+
+  it('says so too when the line breaks before the first word, also after a step taken here', async () => {
+    machineAnswers(brokenLine());
+    expect((await run(fleetModel())).result.transcript!.at(-1)).toMatchObject({ content: '', fleetRun: { notice: 'cut-off' } });
+
+    const agent = fleetModel({ fleet: { machineId: ONE, offered: 'Builder', callAs: 'flow-Builder', kind: 'agent' } });
+    machineAnswers(
+      { chunks: [...callsBack({ id: 'call_1', name: 'local_tool', arguments: '{}' }), '[DONE]'], mark: { conversationId: 'b-7' } },
+      brokenLine(),
+    );
+    const { result } = await run(agent, { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } });
+    expect(result.transcript!.at(-1)).toMatchObject({ content: '', fleetRun: { notice: 'cut-off', conversationId: 'b-7' } });
+  });
+
+  it('ends as stopped, not as a broken line, when the person stops it', async () => {
+    const stop = new AbortController();
+    machineAnswers(new Response(new ReadableStream<Uint8Array>({
+      start(controller) { stop.signal.addEventListener('abort', () => controller.error(stop.signal.reason)); },
+    }), { headers: { 'content-type': 'text/event-stream' } }));
+    const running = run(fleetModel(), { signal: stop.signal });
+    stop.abort(new DOMException('stopped', 'AbortError'));
+    await expect(running).rejects.toThrow('stopped');
+  });
+
   it('keeps what the other machine wrote and says it stopped the run there', async () => {
     machineAnswers({ chunks: [delta('Half an answer'), { choices: [{ delta: { content: '' }, finish_reason: 'error' }], flujo_status: 'stopped' }, '[DONE]'], mark: { conversationId: 'b-4' } });
     const { result } = await run(fleetModel());

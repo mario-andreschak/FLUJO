@@ -6,7 +6,7 @@
 encryption-unlock and strict-local boundary still applies. Successful responses
 are no-store. Browser/model text grants no control authority.
 
-The fence supports `pause`, `stop` and `retry` on ongoing Goals only. It rejects
+The fence supports `pause`, `stop`, `retry` and `restart` on ongoing Goals only. It rejects
 ordinary Tasks and queue movement rather than implying those controls have the
 same atomic guarantee. The service checks the version under its existing native
 Persona runtime lock before persisting any new intent. Fenced callers skip the

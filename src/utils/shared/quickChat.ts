@@ -21,7 +21,9 @@
  * services and passes it in.
  */
 import { Flow } from '@/shared/types/flow';
-import { FLEET_MODEL_PROVIDER } from '@/shared/fleetModels';
+import { whichOne } from '@/shared/apiNames';
+import { modelsMeantBy } from '@/shared/types/model/apiName';
+import { runsElsewhere } from '@/shared/a2aModels';
 import {
   FlowSpec,
   FlowSpecServerRef,
@@ -135,12 +137,8 @@ export function resolveModelId(
   ref: string,
   models: NonNullable<CompileContext['models']>
 ): string | null {
-  if (models.some((m) => m.id === ref)) return ref;
-  const lower = ref.toLowerCase();
-  const byDisplay = models.find((m) => m.displayName?.toLowerCase() === lower);
-  if (byDisplay) return byDisplay.id;
-  const byName = models.find((m) => m.name?.toLowerCase() === lower);
-  return byName ? byName.id : null;
+  const meant = modelsMeantBy(ref, models);
+  return meant.length === 1 ? meant[0].id : null;
 }
 
 /**
@@ -175,7 +173,8 @@ export function synthesizeQuickChatFlow(
 
   const resolvedModelId = resolveModelId(selection.modelId, context.models);
   if (!resolvedModelId) {
-    return { flow: null, error: `Unknown model "${selection.modelId}".` };
+    const meant = modelsMeantBy(selection.modelId, context.models);
+    return { flow: null, error: meant.length ? whichOne(selection.modelId, meant) : `Unknown model "${selection.modelId}".` };
   }
   if (!identity && context.discoveryServer
     && context.models.find(model => model.id === resolvedModelId)?.supportsTools === false) {
@@ -185,8 +184,8 @@ export function synthesizeQuickChatFlow(
   // A Fleet model runs on its own machine as that machine's agent, with that machine's tools, checklist and
   // workflows (#1954). This chat adds none of its own; tools a person adds still travel to it. Its answer ends the
   // chat's turn by itself (a step without a next step ends the run), so no hand-off to a Finish step travels to it.
-  const runsElsewhere = context.models.find(model => model.id === resolvedModelId)?.provider === FLEET_MODEL_PROVIDER;
-  const answerEndsTurn = runsElsewhere && !identity && !selection.runArtifactName;
+  const elsewhere = runsElsewhere(context.models.find(model => model.id === resolvedModelId));
+  const answerEndsTurn = elsewhere && !identity && !selection.runArtifactName;
 
   const knownServers = new Set(context.servers.map((s) => s.name));
   const serverTools = context.serverTools ?? {};
@@ -218,7 +217,7 @@ export function synthesizeQuickChatFlow(
   }
 
   // Saved-model conversion shares this builder but keeps its authored selection.
-  const discoveryServer = identity || runsElsewhere ? undefined : context.discoveryServer;
+  const discoveryServer = identity || elsewhere ? undefined : context.discoveryServer;
   if (discoveryServer) {
     if (!knownServers.has(discoveryServer)) {
       return { flow: null, error: 'The FLUJO discovery connection is unavailable.' };
@@ -248,7 +247,7 @@ export function synthesizeQuickChatFlow(
         // A Quick Chat keeps a checklist for multi-step work (#1706); saved
         // agents converted from a model keep their authored setting.
         // ... and offers workflows when the person asks for them (#1706).
-        ...(identity || runsElsewhere ? {} : { enableTodoTool: true, ultracode: 'when-asked' as const }),
+        ...(identity || elsewhere ? {} : { enableTodoTool: true, ultracode: 'when-asked' as const }),
         ...(discoveryServer ? { prompt: DISCOVERY_PROMPT } : {}),
         ...(serverRefs.length > 0 ? { servers: serverRefs } : {}),
       },

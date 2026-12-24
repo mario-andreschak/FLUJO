@@ -13,6 +13,7 @@ const mockService = {
   addPrivateNote: jest.fn(),
   subscribe: jest.fn(),
 };
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(window.location.search) }));
 jest.mock('@/frontend/services/meetings', () => ({
   get meetingsService() { return mockService; },
 }));

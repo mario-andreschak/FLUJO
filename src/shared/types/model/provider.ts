@@ -21,6 +21,7 @@ export const MODEL_PROVIDERS = [
   'codex',
   'antigravity-cli',
   'fleet',
+  'a2a',
 ] as const;
 export type ModelProvider = typeof MODEL_PROVIDERS[number];
 
@@ -60,6 +61,8 @@ export const AZURE_OPENAI_DEFAULT_API_VERSION = '2024-10-21';
  * - 'fleet'      -> FleetAdapter, a model of another machine of the fleet ("Use here",
  *                   #1954). It runs there as that machine's agent, with that machine's
  *                   tools; this FLUJO sends the chat through its relay and shows the answer.
+ * - 'a2a'        -> A2AAdapter, an outside agent the person connected. It gets the chat as text and
+ *                   works with the tools it has where it runs.
  */
 export const MODEL_ADAPTERS = [
   'openai',
@@ -72,6 +75,7 @@ export const MODEL_ADAPTERS = [
   'codex-cli',
   'antigravity-cli',
   'fleet',
+  'a2a',
 ] as const;
 export type ModelAdapter = typeof MODEL_ADAPTERS[number];
 
@@ -80,15 +84,23 @@ export function isModelAdapter(value: unknown): value is ModelAdapter {
   return MODEL_ADAPTERS.some((adapter) => adapter === value);
 }
 
-/** CLI adapters that can use a host login when no API key was configured (Claude Code since #1740). */
+/**
+ * Adapters that work when no API key was configured: a CLI uses its login on this computer (Claude Code since #1740),
+ * and an outside agent has its access key saved with the agent.
+ */
 export function supportsLocalModelAuth(adapter?: string): boolean {
-  return adapter === 'codex-cli' || adapter === 'antigravity-cli' || adapter === 'claude-cli';
+  return adapter === 'codex-cli' || adapter === 'antigravity-cli' || adapter === 'claude-cli' || adapter === 'a2a';
+}
+
+/** Adapters whose model works with the tools and files of another computer: a linked machine or an outside agent. */
+export function worksOnAnotherComputer(adapter: ModelAdapter): boolean {
+  return adapter === 'fleet' || adapter === 'a2a';
 }
 
 /** Gateways use Responses, including connections saved before that became their default. */
 export function resolveModelAdapter(provider?: ModelProvider, adapter?: ModelAdapter): ModelAdapter {
   if (provider === 'antigravity-cli' && !adapter) return 'antigravity-cli';
-  if (provider === 'fleet') return 'fleet';
+  if (provider === 'fleet' || provider === 'a2a') return provider;
   if ((provider === 'requesty' || provider === 'openrouter') && (!adapter || adapter === 'openai')) {
     return 'openai-responses';
   }
@@ -384,8 +396,8 @@ export function getModelConfigurationCapabilities(
   const resolvedProvider = provider || 'openai';
   const name = modelName.trim();
 
-  // The machine the model runs on owns its settings.
-  if (resolvedAdapter === 'fleet') return { maxOutputTokens: false };
+  // The machine or program the model runs on owns its settings.
+  if (resolvedAdapter === 'fleet' || resolvedAdapter === 'a2a') return { maxOutputTokens: false };
 
   if (resolvedAdapter === 'openrouter-agent') {
     return {
@@ -476,7 +488,7 @@ export function getModelConfigurationCapabilities(
  * `transcript` — so ModelHandler skips its wire-side compaction/refit for them.
  */
 export function isSelfOrchestratingAdapter(adapter?: string): boolean {
-  return adapter === 'claude-cli' || adapter === 'fleet' || supportsLocalModelAuth(adapter);
+  return adapter === 'fleet' || supportsLocalModelAuth(adapter);
 }
 
 /**
@@ -550,6 +562,10 @@ export const PROVIDER_INFO: Record<ModelProvider, Omit<ProviderInfo, 'id'>> = {
   },
   fleet: {
     label: 'Fleet',
+    baseUrl: ''
+  },
+  a2a: {
+    label: 'Outside agent',
     baseUrl: ''
   }
 };
@@ -856,6 +872,17 @@ export const PROVIDER_PROFILES: ProviderProfile[] = [
     provider: 'fleet',
     adapter: 'fleet',
     sdkLabel: 'Fleet',
+    baseUrl: '',
+    showBaseUrl: false,
+    supportsModelDiscovery: false,
+  },
+  {
+    // An outside agent. Only connecting one makes it, so the model dialog offers this profile only for such a model.
+    id: 'a2a',
+    label: 'Outside agent',
+    provider: 'a2a',
+    adapter: 'a2a',
+    sdkLabel: 'A2A',
     baseUrl: '',
     showBaseUrl: false,
     supportsModelDiscovery: false,

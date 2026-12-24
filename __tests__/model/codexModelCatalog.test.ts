@@ -4,7 +4,7 @@ import { promises as fs } from 'fs';
 import { readStableFile } from '@/utils/readStableFile';
 import { prepareCodexModelCatalogSnapshot } from '@/backend/services/model/adapters/codexModelCatalog';
 
-jest.mock('os', () => ({ ...jest.requireActual<typeof import('os')>('os'), homedir: jest.fn() }));
+jest.mock('os', () => ({ ...jest.requireActual('os'), homedir: jest.fn() }));
 jest.mock('fs', () => ({ promises: {
   mkdir: jest.fn(), mkdtemp: jest.fn(), chmod: jest.fn(), writeFile: jest.fn(), rm: jest.fn(),
 } }));

@@ -3,6 +3,7 @@
 import { Box, CircularProgress, Typography } from '@mui/material';
 import type { Translator } from '@/frontend/i18n/core';
 import type { ModelStatusEvent } from '@/shared/types/execution/events';
+import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
 import { ANTIGRAVITY_RUN_WAIT_STATUS } from '@/shared/types/model/antigravitySignIn';
 import { ANTIGRAVITY_RESTART_STATUS } from '@/shared/types/model/antigravityProblems';
 
@@ -21,6 +22,7 @@ export function modelStatusLine(event: ModelStatusEvent, t: Translator): ModelSt
   if (event.kind === 'api_retry') return line(t('chat.sdk.retry', { attempt: event.attempt ?? 1 }));
   if (event.kind === 'rate_limit_event' && event.state === 'rejected') return line(t('chat.sdk.rateLimit'));
   if (event.kind === ANTIGRAVITY_RUN_WAIT_STATUS && event.state === 'waiting') return line(t('chat.sdk.antigravityWait'));
+  if (event.kind === A2A_UNREACHABLE_STATUS && event.state === 'waiting') return line(t('chat.sdk.agentUnreachable'));
   if (event.kind === ANTIGRAVITY_RESTART_STATUS && event.state === 'restarting') return line(t('chat.sdk.antigravityRestart'));
   return null;
 }

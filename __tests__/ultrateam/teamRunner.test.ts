@@ -545,6 +545,8 @@ describe('the Ultrateam runner (#1706)', () => {
     expect(deliverTeamMessageToChat).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'team-c' }), expect.objectContaining({
       id: 'ultrateam-result-team-c', kind: 'completion', senderConversationId: 'c-boss', content: expect.stringContaining('# Guide'),
     }));
+    // Saved with the team's end, so a restart before the delivery still brings it.
+    expect(records.get('team-c')!.outbox).toEqual([expect.objectContaining({ id: 'ultrateam-result-team-c', kind: 'completion' })]);
   });
 
   it('calls a file of the answer cut short only when part of it was read, not when it holds accents (#1893)', async () => {

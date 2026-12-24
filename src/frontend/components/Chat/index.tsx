@@ -1,4 +1,5 @@
 "use client";
+import { flowApiName } from '@/shared/types/flow/apiName';
 import { cancelPendingElicitation, clearPendingQuestion, shouldHydratePendingInputs } from './elicitationState';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 
@@ -35,7 +36,7 @@ import ChatMessages from './ChatMessages';
 import type { CanvasLaunchInfo, PendingElicitation, PendingQuestion } from './ChatMessages';
 import type { HumanTaskAnswerResult } from './HumanTaskCard';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
-import type { CapturedToolResource } from './toolCallPairing';
+import { groupToolCallsByAnchor, type CapturedToolResource } from './toolCallPairing';
 import { buildSplitMessages, type SplitHalf } from './conversationSplit';
 import ChatInput, { type ChatInputHandle } from './ChatInput';
 import ChatProjectChip from '@/frontend/components/Projects/ChatProjectChip';
@@ -83,8 +84,10 @@ import ChatGoalBar from './ChatGoalBar';
 import WorkflowDock from './WorkflowDock';
 import { useChatWorkflows } from './useChatWorkflows';
 import UltrateamCard from './UltrateamCard';
+import ChatConsultCard from './ChatConsultCard';
 import type { ChatSlashContext } from './chatSlashCommands';
-import ChatTargetSelector from './ChatTargetSelector';
+import ChatTargetSelector, { type StartConsultPayload } from './ChatTargetSelector';
+import { meetingsService } from '@/frontend/services/meetings';
 import { personaChatRoutingMetadata } from './personaChatTarget';
 import QuickChatDialog, { QuickChatStartSelection } from './QuickChatDialog';
 import QuickChatModelControls from './QuickChatModelControls';
@@ -1006,6 +1009,11 @@ const Chat: React.FC = () => {
     readLocalOnlyConversationCount,
     readLocalOnlyConversationCount,
   );
+  const readChatIsLocalOnly = useCallback(
+    () => Boolean(currentConversationId) && localOnlyConversationIdsRef.current.has(currentConversationId!),
+    [currentConversationId],
+  );
+  const chatIsLocalOnly = useSyncExternalStore(subscribeLocalOnlyConversations, readChatIsLocalOnly, readChatIsLocalOnly);
   // Silent sidebar refreshes share one request. If an event arrives while that
   // request is in flight, coalesce all such events into one trailing refresh
   // rather than overlapping list scans or losing the latest state.
@@ -1610,6 +1618,7 @@ const Chat: React.FC = () => {
   const viewedConversation = detailedConversation?.id === currentConversationId ? detailedConversation : null;
   const viewedFlowId = currentConversationSummary?.flowId || viewedConversation?.flowId || null;
   const viewedPersonaId = currentConversationSummary?.personaId || viewedConversation?.personaId || null;
+  const hasSavedMessages = Boolean(viewedConversation?.messages.length) && !chatIsLocalOnly;
   const viewingQuickChat = Boolean(currentConversationId) && isQuickChatFlowId(viewedFlowId);
   const quickChatRunning = viewingQuickChat && runningConvs.has(currentConversationId!);
   const quickChatAllowed = settings?.modelAccess?.quickChat !== false;
@@ -3742,7 +3751,7 @@ const Chat: React.FC = () => {
         if (!flow) {
           throw new Error(`Flow with ID ${conversation.flowId} not found`);
         }
-        modelName = `flow-${flow.name}`;
+        modelName = `flow-${flowApiName(flow)}`;
         log.debug('Sending to chat completions', { flowId: conversation.flowId, flowName: flow.name, conversationId: conversation.id });
       }
 
@@ -3753,7 +3762,7 @@ const Chat: React.FC = () => {
       const messages = (appendOnly && options?.appendMessage
         ? [options.appendMessage]
         : conversation.messages)
-        .filter(msg => !msg.disabled && !((msg.depth ?? 0) > 0))
+        .filter(msg => !((msg.depth ?? 0) > 0))
         .map(msg => {
           // Collapse text/doc/audio to a string or, for image attachments, a
           // multipart array (so vision models receive the image).
@@ -3764,7 +3773,7 @@ const Chat: React.FC = () => {
           // Carry the client message id/timestamp: the backend preserves them,
           // so the canonical copy keeps the SAME id as the optimistic bubble
           // and the live view merges instead of duplicating (dedupe is by id).
-          const identity = { id: msg.id, timestamp: msg.timestamp };
+          const identity = { id: msg.id, timestamp: msg.timestamp, ...(msg.disabled ? { disabled: true } : {}) };
 
           // Create properly typed message based on role
           if (msg.role === 'user') {
@@ -3969,17 +3978,27 @@ const Chat: React.FC = () => {
     return success; // Return if the API call itself was successful
   };
 
-  // Toggle message disabled state (operates on detailedConversation)
-  const toggleMessageDisabled = (messageId: string) => {
-    if (!detailedConversation) return;
-    log.debug('Toggling message disabled state', { messageId });
-    const updatedMessages = detailedConversation.messages.map(msg =>
-      msg.id === messageId ? { ...msg, disabled: !msg.disabled } : msg
-    );
-    updateDetailedConversationState({
-      ...detailedConversation,
-      messages: updatedMessages
-    });
+  const toggleMessageDisabled = async (messageId: string) => {
+    const chat = detailedConversation;
+    const message = chat?.messages.find(({ id }) => id === messageId);
+    if (!chat || !message) return;
+    const disabled = !message.disabled;
+    // One row shows the tool calls of all its steps, so they are disabled together.
+    const row = groupToolCallsByAnchor(chat.messages).groups.find(({ memberIds }) => memberIds.includes(messageId));
+    const ids = row?.memberIds ?? [messageId];
+    const show = (value: boolean) => setDetailedConversation((current) => (current?.id === chat.id
+      ? { ...current, messages: current.messages.map((msg) => (ids.includes(msg.id) ? { ...msg, disabled: value } : msg)) }
+      : current));
+    show(disabled);
+    if (localOnlyConversationIdsRef.current.has(chat.id)) return;
+    try {
+      await chatService.setMessagesDisabled(chat.id, ids, disabled);
+      show(disabled);
+    } catch (error) {
+      log.warn('Could not save which messages are disabled', { conversationId: chat.id, error });
+      show(!disabled);
+      if (currentConversationIdRef.current === chat.id) setError(t('chat.page.disableSaveFailed'));
+    }
   };
 
   // #97: stable MCP App -> conversation return channels. ui/message starts a
@@ -5304,6 +5323,7 @@ const Chat: React.FC = () => {
   });
   // Bumped by "/goal" so the goal bar reads the chat's goal again at once (#1225).
   const [goalVersion, setGoalVersion] = useState(0);
+  const [consultVersion, setConsultVersion] = useState(0);
   const slashGoalChanged = useCallback(() => setGoalVersion(version => version + 1), []);
   // FLUJO starts goal turns itself, so a short one can finish before this page
   // notices it ran: read the chat again whenever the goal moves on.
@@ -5311,6 +5331,13 @@ const Chat: React.FC = () => {
     void fetchConversations(undefined, { silent: true });
     const viewed = currentConversationIdRef.current;
     if (viewed) void fetchDetailedConversation(viewed);
+  });
+  const handleStartConsult = useStableCallback(async (payload: StartConsultPayload) => {
+    const conversationId = currentConversationIdRef.current;
+    if (!conversationId) return;
+    await meetingsService.startConsult({ conversationId, ...payload });
+    setConsultVersion((v) => v + 1);
+    refreshAfterGoalProgress();
   });
   const slashSendMessage = useStableCallback((text: string) => handleSendMessageRef.current?.(text));
   const slashActions = useMemo(() => ({
@@ -5679,6 +5706,7 @@ const Chat: React.FC = () => {
                     onSelectFlow={handleFlowSelect}
                     onSelectPersona={handlePersonaSelect}
                     onSelectModel={quickChatAllowed ? handleTargetModelSelect : undefined}
+                    onStartConsult={hasSavedMessages ? handleStartConsult : undefined}
                     disabled={Boolean(
                       isDebugPaused
                       || currentConversationSummary?.personaArchived
@@ -5991,7 +6019,6 @@ const Chat: React.FC = () => {
                         messages={selectedModelTurnChatMessages}
                         availableNodes={availableNodes}
                         conversationId={detailedConversation.id}
-                        onToggleDisabled={() => undefined}
                         onSplitConversation={() => undefined}
                       />
                     ) : (
@@ -6016,7 +6043,7 @@ const Chat: React.FC = () => {
                 isLoadingEarlierMessages={isLoadingFullTranscript}
                 onLoadEarlierMessages={loadFullTranscript}
                 editingMessageId={editingMessage?.messageId ?? null} // Bubble being edited (in the input)
-                onToggleDisabled={toggleMessageDisabled}
+                onToggleDisabled={detailedConversation.personaId ? undefined : toggleMessageDisabled}
                 onSplitConversation={splitConversationAtMessage}
                 onSplitConversationFromHere={splitConversationFromMessage}
                 onRevertToHere={() => {
@@ -6450,6 +6477,14 @@ const Chat: React.FC = () => {
               conversationId={currentConversationId}
               version={chatWorkflows.version}
               onOpenConversation={setCurrentConversationId}
+              onProgress={refreshAfterGoalProgress}
+            />
+          )}
+
+          {currentConversationId && (
+            <ChatConsultCard
+              conversationId={currentConversationId}
+              refreshKey={`${currentConversationSummary?.status ?? ''}|${viewedConversationRunning}|${consultVersion}`}
               onProgress={refreshAfterGoalProgress}
             />
           )}

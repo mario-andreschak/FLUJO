@@ -12,6 +12,7 @@ import { getLink } from '@/backend/services/fleet/links';
 import { ensureAwake } from '@/backend/services/fleet/machines';
 import { MEMBER_NAME, ULTRATEAM_EFFORTS } from './teamSpec';
 import { createTeamChat, resolveTeamModel } from './teamChat';
+import { UltrateamActionError } from './teamErrors';
 
 /**
  * Ultrateam members on other machines (#1889). The team's board stays on the
@@ -288,7 +289,11 @@ export function remoteTeamChatId(homeMachineId: string, teamId: string): string 
 
 async function runServedTurn(homeMachineId: string, request: RemoteTurnRequest, signal: AbortSignal, started: (line: RemoteTurnLine) => void): Promise<HelperResult> {
   const base = { childConversationId: request.childConversationId };
-  const model = await resolveTeamModel(request.model);
+  const model = await resolveTeamModel(request.model).catch((error: unknown) => {
+    if (error instanceof UltrateamActionError) return error;
+    throw error;
+  });
+  if (model instanceof UltrateamActionError) return { ...base, status: 'failed', error: model.message };
   if (!model) {
     return { ...base, status: 'failed', error: request.model
       ? `This machine has no AI called "${request.model}". Pick one of its AIs for the member.`
