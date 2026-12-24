@@ -159,7 +159,7 @@ describe('chat slash commands (#1225)', () => {
       ]),
     });
     const notice = await host.run('goal', '');
-    expect(notice?.title).toBe('Goals of this Persona');
+    expect(notice?.title).toBe('Goals of this agent');
     expect(notice?.lines?.slice(0, 2)).toEqual(['New (Ongoing goal)', 'Old (Goal paused)']);
   });
 
@@ -344,7 +344,7 @@ describe('chat slash commands (#1225)', () => {
 
     it('never turns a control word into a Persona goal', async () => {
       const { host, services } = setup(personaChat);
-      expect((await host.run('goal', 'clear'))?.lines).toEqual(["Pause, change or stop goals on the Persona's page."]);
+      expect((await host.run('goal', 'clear'))?.lines).toEqual(["Pause, change or stop goals on the agent’s page."]);
       expect(services.createGoal).not.toHaveBeenCalled();
       expect(services.clearChatGoal).not.toHaveBeenCalled();
     });

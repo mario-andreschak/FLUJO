@@ -9,6 +9,7 @@ import {
   readWorkspacePageRequest,
   withWorkspaceUrl,
   workspacePageUrl,
+  workspaceSessionKey,
   workspaceStorageNavigationUrl,
 } from '@/frontend/utils/workspaceSelection';
 import {
@@ -19,9 +20,7 @@ import {
   FLOW_CLIPBOARD_STORAGE_KEY,
   flowClipboardStorageKey,
   migrateLegacyBrowserWorkspaceContent,
-  ticketDraftStorageKey,
 } from '@/frontend/utils/workspaceContentKeys';
-import { TICKET_DRAFT_STORAGE_KEY } from '@/shared/types/ticket';
 
 class FakeEventSource {
   static urls: string[] = [];
@@ -138,17 +137,17 @@ describe('browser workspace propagation', () => {
     expect(isValidWorkspaceName('console')).toBe(true);
   });
 
-  it('moves legacy flow clipboard and ticket draft into default-workspace exactly once', () => {
+  it('moves legacy flow clipboard and unlocked session into default-workspace exactly once', () => {
     window.localStorage.setItem(WORKSPACE_STORAGE_KEY, DEFAULT_WORKSPACE);
     window.localStorage.setItem(FLOW_CLIPBOARD_STORAGE_KEY, '{"nodes":[],"edges":[]}');
-    window.sessionStorage.setItem(TICKET_DRAFT_STORAGE_KEY, 'ticket text');
+    window.sessionStorage.setItem('encryption_token', 'token');
 
     expect(migrateLegacyBrowserWorkspaceContent()).toMatchObject({ copied: 2, conflicts: 0 });
     expect(window.localStorage.getItem(flowClipboardStorageKey()))
       .toBe('{"nodes":[],"edges":[]}');
-    expect(window.sessionStorage.getItem(ticketDraftStorageKey())).toBe('ticket text');
+    expect(window.sessionStorage.getItem(workspaceSessionKey('encryption_token'))).toBe('token');
     expect(window.localStorage.getItem(FLOW_CLIPBOARD_STORAGE_KEY)).toBeNull();
-    expect(window.sessionStorage.getItem(TICKET_DRAFT_STORAGE_KEY)).toBeNull();
+    expect(window.sessionStorage.getItem('encryption_token')).toBeNull();
     expect(migrateLegacyBrowserWorkspaceContent()).toEqual({ copied: 0, conflicts: 0 });
   });
 

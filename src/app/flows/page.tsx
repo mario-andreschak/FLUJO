@@ -240,8 +240,6 @@ const FlowsPage = () => {
     }
   }, [requestedAuthoringMode, searchParams, router]);
 
-  // Start a new chat conversation bound to a flow (#148). The Chat page reads
-  // the `?flow=<id>` param, creates a conversation for it, then clears the param.
   const handleOpenInChat = useCallback((flowId: string) => {
     log.debug('Opening flow in chat', { flowId });
     router.push(`/chat?flow=${encodeURIComponent(flowId)}`);

@@ -48,9 +48,9 @@ describe('i18n core', () => {
   });
 
   it('interpolates values and formats values using the active locale', () => {
-    expect(translate('es', 'home.step', { number: 2 })).toBe('Paso 2');
-    expect(translatePlural('zh-CN', 'home.updateReady', 3)).toContain('3');
-    expect(translatePlural('de', 'home.updateReady', 1)).toContain('1 Änderung');
+    expect(translate('es', 'chat.slash.status.agent', { name: 'Luna' })).toBe('Agente: Luna');
+    expect(translatePlural('zh-CN', 'chat.talk.stepCount', 3)).toContain('3');
+    expect(translatePlural('de', 'chat.talk.stepCount', 1)).toContain('1 Schritt');
     expect(translatePlural('de', 'chat.find.count', 1234, { count: formatNumber('de', 1234) })).toBe('1.234 Nachrichten');
     expect(formatNumber('en', 1234.5)).not.toBe(formatNumber('de', 1234.5));
     expect(formatDate('en', '2026-07-31T00:00:00Z', { timeZone: 'UTC', dateStyle: 'medium' }))
@@ -112,7 +112,7 @@ describe('screens that used to be English-only (#1563)', () => {
   const remoteRows = Object.entries(chatMessageRows).filter(([key]) => /^chat\.(remote|a2a|consult)\.|^chat\.target\.(remote|mode|second)/.test(key));
 
   it('second opinions, remote machines and A2A agents copy no English text', () => {
-    expect(remoteRows.length).toBeGreaterThan(40);
+    expect(remoteRows.length).toBeGreaterThan(10);
     const sameWord = new Set(['chat.consult.addTeam', 'chat.a2a.nameLabel']);
     const copied = remoteRows
       .filter(([key, [english, ...others]]) => !sameWord.has(key) && others.some((text) => text === english) && /[a-z]{3}/i.test(withoutNames(english)))

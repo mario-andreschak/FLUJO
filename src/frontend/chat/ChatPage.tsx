@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, type CSSProperties, type RefObject } from 'react';
-import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
+import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { MenuButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
