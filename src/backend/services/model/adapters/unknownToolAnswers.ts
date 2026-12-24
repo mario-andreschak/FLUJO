@@ -16,7 +16,7 @@ export function answerOpenToolCalls(
     const asked = transcript.findIndex(message => message.role === 'assistant'
       && message.tool_calls?.some(call => call.id === callId));
     if (asked < 0) continue;
-    const answer = { role: 'tool', tool_call_id: callId, content: UNKNOWN_TOOL_ANSWER,
+    const answer = { role: 'tool', tool_call_id: callId, content: UNKNOWN_TOOL_ANSWER, toolFailed: true,
       id: `m_${uuidv4()}`, timestamp: transcript[asked].timestamp } as FlujoChatMessage;
     transcript.splice(asked + 1, 0, answer);
     onTranscriptMessage?.(answer);

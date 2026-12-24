@@ -87,6 +87,7 @@ export type FleetErrorCode =
   | 'INTERNAL'
   | 'ROUTE_MISMATCH'
   | 'PROGRAM_MISSING'
+  | 'APP_PROGRAM_MISSING'
   | 'IMAGE_NOT_PUBLISHED'
   | 'KEY_STORE_LOCKED'
   | 'KEY_SECRET_MISSING';
@@ -521,6 +522,7 @@ export interface FleetEvent {
     | 'copy'
     | 'swarm'
     | 'change'
+    | 'in-step'
     | 'problem';
   text: string;
   problem?: FleetProblem;
@@ -541,18 +543,20 @@ export interface FleetEvent {
   named?: { name: string; of: 'this' | 'machine' };
   /** `change`: what the work of the machine in `machineId` changed here. */
   changed?: Pick<MachineChangeView, 'kind' | 'what' | 'name'>;
+  /** `in-step`: how many things the machine in `machineId` got, or kept as they are there, and the only one's name. */
+  inStep?: { outcome: 'sent' | 'left-alone'; count: number; only?: { kind: FleetKeptKind; name: string } };
 }
 
 // ---------- Changes made by the work of linked machines (#1926) ----------
 
 /** `app` is a tool server, `persona` an agent with memory, `files` a project folder. */
-export type MachineChangeKind = 'agent' | 'model' | 'app' | 'persona' | 'files';
+export type MachineChangeKind = 'agent' | 'model' | 'app' | 'persona' | 'files' | 'setting';
 
 /** `GET /api/fleet/changes` lists these: what linked machines' work changed here since the person last looked. */
 export interface MachineChangeView {
   id: string;
   kind: MachineChangeKind;
-  /** The agent's, AI model's or persona's id, the app's name, or the folder. */
+  /** The agent's, AI model's or persona's id, the app's name, the folder, or the setting's storage key. */
   itemId: string;
   name: string;
   what: 'added' | 'changed' | 'deleted';
@@ -750,6 +754,81 @@ export interface FleetTransferItem {
 export interface FleetReceiveRequest {
   withSecrets: boolean;
   items: FleetTransferItem[];
+}
+
+// ---------- Keeping another machine in step (#1892) ----------
+
+/** What a machine can be kept in step with. Logins follow on their own once copied. */
+export const FLEET_KEPT_KINDS = ['model', 'mcp-server', 'flow', 'setting'] as const satisfies readonly FleetCopyItemKind[];
+export type FleetKeptKind = (typeof FLEET_KEPT_KINDS)[number];
+/** What the things kept in step are in the list of changes. */
+export const KEPT_AS = { model: 'model', 'mcp-server': 'app', flow: 'agent', setting: 'setting' } as const satisfies Record<FleetKeptKind, MachineChangeKind>;
+
+/** Tells two states of one item apart. Only the machine that made it can compare it with what it holds now. */
+export interface FleetItemFingerprint {
+  content: string;
+  /** The same with the item's keys and passwords, when they travel too. */
+  keys?: string;
+}
+
+/**
+ * Why an item stays as it is on the other machine: it was there before anything was sent (`different`), or it was
+ * changed or deleted there since the last time it was sent.
+ */
+export type FleetLeftAloneReason = 'different' | 'changed' | 'deleted';
+
+/** One item of `POST /api/fleet/receive/in-step`. */
+export interface FleetInStepItem extends FleetTransferItem {
+  /** The sender's item now, when it is the one the receiver sends its own changes back to. */
+  mine?: FleetItemFingerprint;
+  /** The receiver's item after the last time it was sent. Absent when it never was. */
+  theirs?: FleetItemFingerprint;
+  /** The person chose "Replace there". */
+  replace?: boolean;
+  /** An agent needs it, but its kind is not kept in step: it is only added when it is missing. */
+  onlyIfMissing?: boolean;
+}
+
+export interface FleetInStepRequest {
+  /** The sender's workspace: each one keeps the receiver in step on its own. */
+  workspace: string;
+  withSecrets: boolean;
+  items: FleetInStepItem[];
+}
+
+export interface FleetInStepResultItem extends FleetCopyResultItem {
+  /** The receiver's item now, when it holds what was sent. */
+  now?: FleetItemFingerprint;
+  /** The receiver did not hold it before. */
+  stored?: boolean;
+  leftAlone?: FleetLeftAloneReason;
+}
+
+export interface FleetInStepResult {
+  results: FleetInStepResultItem[];
+}
+
+/** `GET` and `PATCH /api/fleet/machines/[machineId]/in-step`: what of this workspace is kept in step there. */
+export interface FleetKeepInStepView {
+  kinds: FleetKeptKind[];
+  withKeys: boolean;
+  /** Something is being compared or sent, or will be within seconds. */
+  working: boolean;
+  /** Things the other machine does not have yet. */
+  waiting: number;
+  /** The machine is asleep or cannot be reached; it gets everything once it is back. */
+  away: boolean;
+  leftAlone: Array<{ item: FleetCopyItem; name: string; why: FleetLeftAloneReason }>;
+  failed: Array<{ item: FleetCopyItem; name: string; problem: FleetProblem }>;
+  /** Why nothing can be sent right now. */
+  problem?: FleetProblem;
+}
+
+export interface FleetKeepInStepChange {
+  kinds?: FleetKeptKind[];
+  withKeys?: boolean;
+  /** Things to replace there although they differ. */
+  replace?: FleetCopyItem[];
 }
 
 /** A login as it travels between linked machines (`codex`: the ChatGPT Codex login FLUJO uses). */

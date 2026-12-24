@@ -95,6 +95,9 @@ export interface FlowRunInput extends FlowReplayInputs {
   plannedExecutionId?: string;
   /** Display-name snapshot for scheduler-originated statistics. */
   plannedExecutionName?: string;
+  /** No other run starts in this workspace while this one works. Kept on the conversation, so the run has the same
+   *  right again when it goes on after waiting for a person. */
+  superExclusive?: boolean;
   /** Event-chain depth of this run (issue #116/#117). Set by the scheduler from
    *  the firing trigger's chainDepth so a `signal` node mid-run stamps the right
    *  depth onto what it emits, and passed by SubflowNode so a child inherits the

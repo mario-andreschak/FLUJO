@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type OpenAI from 'openai';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { callIdOfToolResultLabel } from '@/shared/toolResultLabels';
+import { TOOL_ERROR_MARK, callIdOfToolResultLabel } from '@/shared/toolResultLabels';
 import type { CompletionAdapter, CompletionInput, CompletionResult } from '../adapters/types';
 import { isCallerToolId } from './callerToolIds';
 import {
@@ -43,7 +43,11 @@ function resultPartOf(part: ChatPart): ResultPart | undefined {
 
 /** The text and pictures of a tool message, as the tool result the waiting model receives. */
 export function callToolResultOf(content: OpenAI.ChatCompletionToolMessageParam['content']): CallToolResult {
-  if (typeof content === 'string') return { content: [{ type: 'text', text: content }] };
+  if (typeof content === 'string') {
+    return content.startsWith(TOOL_ERROR_MARK)
+      ? { content: [{ type: 'text', text: content.slice(TOOL_ERROR_MARK.length) }], isError: true }
+      : { content: [{ type: 'text', text: content }] };
+  }
   const parts = (content as readonly ChatPart[] | undefined ?? []).flatMap(part => resultPartOf(part) ?? []);
   return { content: parts.length > 0 ? parts : [{ type: 'text', text: '' }] };
 }

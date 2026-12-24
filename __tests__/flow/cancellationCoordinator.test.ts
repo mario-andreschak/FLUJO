@@ -41,7 +41,6 @@ import {
   acquireWorkspaceRunBarrierWhenAvailable,
   cancelAllRunningConversations,
   registerCancellableRun,
-  takeWorkspaceRunBarrierOnStart,
   waitForWorkspaceRunAdmission,
   withWorkspaceRunAdmission,
 } from '@/backend/execution/flow/cancellationCoordinator';
@@ -207,15 +206,14 @@ describe('workspace cancellation coordinator', () => {
     expect(entered).toBe(true);
   });
 
-  it('takes the barrier only when an announced run starts, and gives it back when that run ends', async () => {
-    const withdraw = takeWorkspaceRunBarrierOnStart('announced');
+  it('takes the barrier only when a Super-Exclusive run starts, and gives it back when that run ends', async () => {
     (await registerCancellableRun({ runId: 'work-ahead-of-it' })).release();
 
     let strangerIn = false;
     let started!: () => void;
     const running = new Promise<void>((resolve) => { started = resolve; });
     const stranger = running.then(() => withWorkspaceRunAdmission({}, async () => { strangerIn = true; }));
-    await withWorkspaceRunAdmission({ runId: 'announced' }, async () => {
+    await withWorkspaceRunAdmission({ runId: 'announced', superExclusive: true }, async () => {
       started();
       (await registerCancellableRun({ conversationId: 'subflow-of-the-announced-run' })).release();
       await new Promise((resolve) => setImmediate(resolve));
@@ -224,7 +222,6 @@ describe('workspace cancellation coordinator', () => {
     await stranger;
     expect(strangerIn).toBe(true);
 
-    withdraw();
     await withWorkspaceRunAdmission({ runId: 'announced' }, async () => {
       (await registerCancellableRun({ runId: 'nothing-is-held-any-more' })).release();
     });
@@ -232,16 +229,14 @@ describe('workspace cancellation coordinator', () => {
 
   it('does not wait for a barrier its own parent holds, even when the run is Super-Exclusive itself', async () => {
     const release = acquireWorkspaceRunBarrier('parent');
-    const withdraw = takeWorkspaceRunBarrierOnStart('exclusive-child');
     let strangerIn = false;
     const stranger = withWorkspaceRunAdmission({}, async () => { strangerIn = true; });
 
     await withWorkspaceRunAdmission({ runId: 'parent' }, () =>
-      withWorkspaceRunAdmission({ runId: 'exclusive-child' }, async () => undefined));
+      withWorkspaceRunAdmission({ runId: 'exclusive-child', superExclusive: true }, async () => undefined));
     await new Promise((resolve) => setImmediate(resolve));
     expect(strangerIn).toBe(false);
 
-    withdraw();
     release();
     await stranger;
   });
