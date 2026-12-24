@@ -1,7 +1,9 @@
 import memoize from 'lodash/memoize';
 import once from 'lodash/once';
 import { v4 as uuid } from 'uuid';
-import type { AgentState, ChatPageApi, RestoreMode, RevertPreview, WorkflowAction } from '@/frontend/chat/api';
+import type {
+  AgentState, AskedForOpinion, ChatPageApi, OpinionAction, RestoreMode, RevertPreview, WorkflowAction,
+} from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { UltrateamAction } from '@/shared/types/ultrateam';
@@ -188,12 +190,12 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     stopStep: (chatId: string, stepId: string) => api.stopStep(chatId, stepId),
     stateOfAgent: (agentId: string) => api.stateOfAgent(agentId),
     wakeAgent: (agentId: string, state: AgentState) => api.wakeAgent(agentId, state),
-    async askAnotherAi(chatId: string, messageId: string) {
-      await api.askAnotherAi(chatId, messageId);
+    async askAnotherAi(chatId: string, messageId: string, asked: AskedForOpinion) {
+      await api.askAnotherAi(chatId, messageId, asked);
       await work.look(chatId, 'opinions');
     },
-    async stopSecondOpinion(chatId: string, id: string) {
-      await api.stopSecondOpinion(id);
+    async actOnSecondOpinion(chatId: string, id: string, action: OpinionAction) {
+      await api.actOnSecondOpinion(id, action);
       await work.look(chatId, 'opinions');
     },
     async actOnWorkflow(chatId: string, runId: string, action: WorkflowAction) {

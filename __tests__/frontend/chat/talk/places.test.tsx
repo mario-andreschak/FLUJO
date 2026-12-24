@@ -166,6 +166,8 @@ describe('a place in the talk', () => {
   it('is read by another AI: the talk says so until it has answered', async () => {
     const { server } = await openTalk();
     await chooseAction('2', 'Ask another AI about this');
+    await click('Ask');
+    expect(server.askedForOpinion).toEqual([['2', { question: '' }]]);
     expect(screen.getByText('Asking Gemini')).toBeTruthy();
     server.setWork('chat', { opinions: [] });
     server.addMessage('chat', { id: '9', role: 'user', content: 'I agree.', agentMessage: { senderName: 'Gemini', senderConversationId: 'g', recipientConversationId: 'chat', kind: 'message' } });
@@ -447,15 +449,21 @@ describe('a place in the talk', () => {
     for (const name of ['Edit', 'Go back to here', 'Branch from here']) expect(actions.queryByRole('button', { name })).toBeNull();
   });
 
-  it('is read by another AI: the page says so at once, and in plain words when that did not work', async () => {
-    const { network } = await openTalk();
-    network.held = [];
+  it('is read by the AI the person chooses, with a question of their own', async () => {
+    const { server, network } = await openTalk(undefined, on => {
+      on.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini Flash' }];
+    });
     await chooseAction('2', 'Ask another AI about this');
-    expect(screen.getByText('Asking another AI')).toBeTruthy();
+    choose(/^Who to ask/, 'Gemini Flash');
+    write('Your question (optional)', ' Is this right? ');
     network.refuseNext('askAnotherAi', 403, 'Forbidden');
-    act(() => network.release());
-    await wait();
-    expect(screen.queryByText('Asking another AI')).toBeNull();
+    await click('Ask');
     expect(screen.getByRole('alert').textContent).toContain('That did not work. Try again.');
+    await click('Ask');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(server.askedForOpinion).toEqual([
+      ['2', { answerer: { kind: 'ai', id: 'model-2', name: 'Gemini Flash' }, question: 'Is this right?' }],
+    ]);
+    expect(screen.getByText('Asking Gemini Flash')).toBeTruthy();
   });
 });

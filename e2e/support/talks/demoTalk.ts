@@ -42,9 +42,11 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
     stopStep: async () => undefined,
     stateOfAgent: async () => 'idle',
     wakeAgent: async () => undefined,
-    async askAnotherAi() { asked = ['Gemini']; },
-    secondOpinions: async () => asked.length ? [{ id: 'opinion', participantNames: [...asked] }] : [],
-    async stopSecondOpinion() { asked = []; },
+    async askAnotherAi(_chat, _message, { answerer }) { asked = [answerer?.name ?? 'Gemini']; },
+    secondOpinions: async () => asked.length
+      ? [{ id: 'opinion', participantNames: [...asked], state: 'asking', at: Date.now() }]
+      : [],
+    async actOnSecondOpinion() { asked = []; },
     goal: async () => null,
     workflows: async () => chat.workflows ?? [],
     actOnWorkflow: async () => undefined,

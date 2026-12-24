@@ -127,6 +127,7 @@ export type TalkTarget =
   | { kind: 'file'; path: string }
   | { kind: 'workflow'; runId: string }
   | { kind: 'team'; teamId: string }
+  | { kind: 'meeting'; id: string }
   /** What the AI was sent for this message. */
   | { kind: 'request'; messageId: string };
 

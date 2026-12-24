@@ -3,6 +3,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
 import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
+import type { SecondOpinion } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Matter } from '@/shared/types/chatPage';
 import { SEND_KEYS } from '@/shared/types/fleet';
@@ -411,6 +412,8 @@ describe('what is finished', () => {
     helpers: [{ position: 1, kind: 'agent', state: 'completed', label: 'Look' }, { position: 2, kind: 'agent', state: 'running' }],
     usage: { inputTokens: 0, outputTokens: 0 }, logs: [], createdAt: 2000, updatedAt: 2000, ...facts,
   });
+  const asked = (state: SecondOpinion['state'], at = 9000): SecondOpinion =>
+    ({ id: 'o', participantNames: ['Gemini'], state, at });
   const started = [asks('1'), calls('2', 'w', 'run_workflow'), results('3', 'w', '{"runId":"wf"}'), answers('4')];
 
   it('follows a workflow while it works, and asks for it only when the server says that it moved', async () => {
@@ -454,8 +457,37 @@ describe('what is finished', () => {
     expect(network.count('workflows')).toBe(first + 2);
   });
 
+  it('says who was asked and did not answer, and asks again', async () => {
+    const { server } = await openTalk(undefined, on => { on.opinions.set('chat', [asked('failed')]); });
+    await click('No answer from Gemini');
+    await click('Ask again');
+    expect(server.opinions.get('chat')).toMatchObject([{ state: 'asking' }]);
+    expect(screen.getByText('Asking Gemini')).toBeTruthy();
+    await click('Stop');
+    expect(screen.queryByText(/Gemini/)).toBeNull();
+  });
+
+  it('goes on with another AI’s answer in a meeting, or puts its line away', async () => {
+    const { server, onShow } = await openTalk(undefined, on => { on.opinions.set('chat', [asked('answered')]); });
+    await click('Answer from Gemini');
+    await click('Open as meeting');
+    expect(onShow).toHaveBeenCalledWith({ kind: 'meeting', id: 'o' });
+    server.setWork('chat', { opinions: [asked('answered')] });
+    await wait(1000);
+    await click('Put away');
+    expect(screen.queryByText('Answer from Gemini')).toBeNull();
+  });
+
+  it('shows no answer from before the last message of the person', async () => {
+    await openTalk(undefined, on => {
+      on.opinions.set('chat', [asked('answered', 1)]);
+      on.changeRow('chat', { lastUserMessageAt: 2 });
+    });
+    expect(screen.queryByText('Answer from Gemini')).toBeNull();
+  });
+
   it('does not ask again after a real no', async () => {
-    const { server, network } = await openTalk(started, on => { on.opinions.set('chat', [{ id: 'o', participantNames: ['Gemini'] }]); });
+    const { server, network } = await openTalk(started, on => { on.opinions.set('chat', [asked('asking')]); });
     expect(screen.getByText('Asking Gemini')).toBeTruthy();
     network.refuseNext('secondOpinions', 403);
     server.setWork('chat', { opinions: [] });

@@ -11,6 +11,7 @@ import { useChatActions, useChatStore } from '../store/react';
 import { SlotCard } from './cards/SlotCard';
 import { useEndCards } from './cards/useEndCards';
 import { textOf } from './messageContent';
+import { AskSheet } from './places/AskSheet';
 import { BranchSheet } from './places/BranchSheet';
 import { FindPanel } from './places/FindPanel';
 import { GoBackSheet } from './places/GoBackSheet';
@@ -69,11 +70,10 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
   const element = useRef<HTMLDivElement>(null);
   const openedAt = useOpenedAt(chatId);
   const [words, setWords] = useState<string>();
-  const [opened, setOpened] = useState<{ as: 'edit' | 'go-back' | 'branch'; message: FlujoChatMessage }>();
+  const [opened, setOpened] = useState<{ as: 'edit' | 'go-back' | 'branch' | 'compare'; message: FlujoChatMessage }>();
   const [copied, setCopied] = useState<string>();
   const [problem, setProblem] = useState<ChatProblem>();
-  const [isAsking, setAsking] = useState(false);
-  const end = useEndCards(chatId, isAsking);
+  const end = useEndCards(chatId, onShow);
   const { helpers, onReadHelper } = useHelperTalks();
   const { messageId: readAloud, read, stop } = useReadAloud();
   const isFinding = words !== undefined;
@@ -136,6 +136,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
       case 'copy-link': void copy(magicLinkUrl({ kind: 'message', id: messageId, extra: { conversation: chatId } })); break;
       case 'edit':
       case 'go-back':
+      case 'compare':
       case 'branch': setOpened({ as: action, message }); break;
       case 'leave-out':
       case 'take-in': void store.leaveOut(chatId, messageId, action === 'leave-out'); break;
@@ -144,11 +145,6 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
       case 'open-request':
         void Promise.resolve(onShow({ kind: 'request', messageId })).catch(error => setProblem(problemOf(error)));
         break;
-      case 'compare':
-        setAsking(true);
-        store.askAnotherAi(chatId, messageId)
-          .catch(error => setProblem(problemOf(error)))
-          .finally(() => setAsking(false));
     }
   }, [store, chatId, onMoved, onWriteOn, onShow, read, stop]);
 
@@ -214,6 +210,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
           onDone={close}
         />
       )}
+      {opened?.as === 'compare' && <AskSheet chatId={chatId} messageId={opened.message.id} onClose={close} />}
       {opened?.as === 'branch' && (
         <BranchSheet chatId={chatId} messageId={opened.message.id} onClose={close} onDone={goToBranch} />
       )}

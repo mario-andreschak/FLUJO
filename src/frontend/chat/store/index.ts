@@ -328,7 +328,7 @@ export function createChatStore(
     stopStep: talk.stopStep,
     stateOfAgent: talk.stateOfAgent,
     wakeAgent: talk.wakeAgent,
-    stopSecondOpinion: talk.stopSecondOpinion,
+    actOnSecondOpinion: talk.actOnSecondOpinion,
     actOnWorkflow: talk.actOnWorkflow,
     actOnTeam: talk.actOnTeam,
 

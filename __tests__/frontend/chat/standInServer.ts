@@ -4,8 +4,8 @@
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
 import type {
-  ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery, RestoreMode, RevertPreview, SecondOpinion,
-  AgentState,
+  AgentState, AskedForOpinion, ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery, RestoreMode, RevertPreview,
+  SecondOpinion,
 } from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -105,6 +105,7 @@ export class StandInServer {
   changedFiles: RevertPreview['files'] = [];
   /** Work beside the talk. `setWork` changes it and says so, as the real server does. */
   opinions = new Map<string, SecondOpinion[]>();
+  askedForOpinion: Array<[messageId: string, asked: AskedForOpinion]> = [];
   workflows = new Map<string, WorkflowRunView[]>();
   goals = new Map<string, ChatGoal>();
   /** Agents with memory, and how they are. */
@@ -962,12 +963,21 @@ export class StandInNetwork {
       stopStep: (id, step) => ask('stopStep', () => { server.stoppedSteps.push([id, step]); }),
       stateOfAgent: id => ask('stateOfAgent', () => server.agents.get(id)),
       wakeAgent: id => ask('wakeAgent', () => { server.agents.set(id, 'idle'); }),
-      askAnotherAi: id => ask('askAnotherAi', () => {
-        server.setWork(id, { opinions: [{ id: `opinion-${id}`, participantNames: ['Gemini'] }] });
+      askAnotherAi: (id, messageId, asked) => ask('askAnotherAi', () => {
+        server.askedForOpinion.push([messageId, asked]);
+        server.setWork(id, {
+          opinions: [{
+            id: `opinion-${id}`, participantNames: [asked.answerer?.name ?? 'Gemini'], state: 'asking', at: Date.now(),
+          }],
+        });
       }),
       secondOpinions: id => ask('secondOpinions', () => server.opinions.get(id) ?? []),
-      stopSecondOpinion: id => ask('stopSecondOpinion', () => {
-        for (const [chat, asked] of server.opinions) server.setWork(chat, { opinions: asked.filter(one => one.id !== id) });
+      actOnSecondOpinion: (id, action) => ask('actOnSecondOpinion', () => {
+        for (const [chat, asked] of server.opinions) {
+          const others = asked.filter(one => one.id !== id);
+          const again = action === 'go-on' ? asked.filter(one => one.id === id) : [];
+          server.setWork(chat, { opinions: [...others, ...again.map(one => ({ ...one, state: 'asking' as const }))] });
+        }
       }),
       workflows: id => ask('workflows', () => server.workflows.get(id) ?? []),
       actOnWorkflow: (id, runId, action) => ask('actOnWorkflow', () => {

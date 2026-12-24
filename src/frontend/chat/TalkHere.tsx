@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, type Ref } from 'react';
+import { useRouter } from 'next/navigation';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { useDetails, type DetailsItem, type DetailsPart } from './details/place';
@@ -21,6 +22,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onMoved, onWr
   onWriteOn?: () => void;
 }) {
   const { t } = useI18n();
+  const router = useRouter();
   const { getState } = useChatActions();
   const { open, openItem } = useDetails();
 
@@ -48,6 +50,9 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onMoved, onWr
           title: teams?.find(({ teamId }) => teamId === target.teamId)?.title ?? t('chat.details.team.title'),
         });
         break;
+      case 'meeting':
+        router.push(`/meetings?meeting=${encodeURIComponent(target.id)}`);
+        break;
       case 'request': {
         const message = messageOf(getState(), chatId, target.messageId);
         const { turns } = await chatService.getModelTurns(chatId);
@@ -57,7 +62,7 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onMoved, onWr
         else if (!isInPanel) open({ part: 'ai' });
       }
     }
-  }, [t, getState, open, openItem, chatId, isInPanel]);
+  }, [t, router, getState, open, openItem, chatId, isInPanel]);
 
   return <ChatTalk ref={ref} chatId={chatId} onOpenChat={onOpen} onMoved={onMoved} onWriteOn={onWriteOn} onShow={onShow} />;
 }
