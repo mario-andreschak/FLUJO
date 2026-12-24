@@ -1,8 +1,8 @@
 import escapeRegExp from 'lodash/escapeRegExp';
+import { replaceLinkedNames } from '@/utils/shared/linkedNames';
 import type { Mentions } from './state';
 
 const markdownSigns = /[\\`*_[\]<>]/g;
-const linkedName = /\[@((?:\\.|[^\]\\])+)\]\((\/[^)\s]+)\)/g;
 
 /** The words for something inside FLUJO: a link that people, copies and every AI understand. */
 export function wordsForAddress(name: string, address: string): string {
@@ -30,8 +30,8 @@ export function withWords(text: string, mentions: Mentions = {}): string {
 /** The text as it stood in the box, from a text that was sent. */
 export function withNames(text: string): { text: string; mentions: Mentions } {
   const mentions: Record<string, string> = {};
-  const named = text.replace(linkedName, (words, escaped: string) => {
-    const name = freeName(escaped.replace(/\\(.)/g, '$1'), words, mentions);
+  const named = replaceLinkedNames(text, (linked, words) => {
+    const name = freeName(linked, words, mentions);
     mentions[name] = words;
     return `@${name}`;
   });

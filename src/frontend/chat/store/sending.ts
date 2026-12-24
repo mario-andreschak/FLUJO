@@ -2,6 +2,7 @@ import omit from 'lodash/omit';
 import { v4 as uuid } from 'uuid';
 import type { ChatPageApi, MessagePatch } from '@/frontend/chat/api';
 import type { ChatSetup, ConversationListItem, FileReference, SendMessage } from '@/shared/types/chatPage';
+import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import type { Changes } from './changes';
 import type { Chats } from './chats';
@@ -9,7 +10,7 @@ import type { Core, OwnChange } from './core';
 import type { DeviceStorage, UnsentMessage } from './deviceStorage';
 import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
-import { withNames, withWords } from './mentions';
+import { withWords } from './mentions';
 import { findMessage } from './messagePages';
 import { NEW_CHAT, type ChatContent, type ChatDraft, type ChatProblem, type DraftFile, type OwnMessage } from './state';
 import { FileNotUploaded, type Uploads } from './uploads';
@@ -49,7 +50,7 @@ export const lifeLane = (chatId: string) => `life:${chatId}`;
 function rowOfNewChat({ chat, text, createdAt, refused, chatDeletedAt }: UnsentMessage): ConversationListItem {
   return {
     id: chat,
-    title: withNames(text).text.trim().split('\n', 1)[0],
+    title: buildConversationTitle(text),
     flowId: null,
     createdAt,
     updatedAt: createdAt,

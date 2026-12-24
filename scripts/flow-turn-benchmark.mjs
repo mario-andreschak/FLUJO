@@ -59,6 +59,7 @@ import {
   CallToolRequestSchema, ListResourcesRequestSchema, ListResourceTemplatesRequestSchema,
   ListToolsRequestSchema, ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
+import { asksForChatName } from './first-journey/stub-model.mjs';
 import { createSmokeOperator } from './smoke-bundled-operator.mjs';
 import { readTraceLines } from './turn-trace-lines.mjs';
 
@@ -198,7 +199,7 @@ const stubModel = http.createServer(async (request, response) => {
     const tool = wantsTool ? (body.tools ?? []).find(item => item.function?.name?.includes('lookup_order')) : undefined;
     const call = { arrival, firstChunk: undefined, done: undefined, stream: body.stream === true, tool: Boolean(tool),
       tools: (body.tools ?? []).length, requestBytes: Buffer.concat(parts).length };
-    current?.model.push(call);
+    if (!asksForChatName(text)) current?.model.push(call);
     const id = `bench-${randomUUID()}`;
     if (body.stream) {
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });

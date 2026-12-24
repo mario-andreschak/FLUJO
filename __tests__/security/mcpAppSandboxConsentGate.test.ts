@@ -100,7 +100,7 @@ describe('MCP App sandbox token issuance is consent-gated (#331)', () => {
     for (const key of Object.keys(consentStore)) delete consentStore[key];
     consentStore[StorageKey.SPEECH_SETTINGS] = {
       speech: { enabled: true },
-      experimental: { enabled: false, requireMcpAppLaunchClick: true },
+      mcp: { requireAppLaunchClick: true },
     };
     jest.clearAllMocks();
     loadServerConfigs.mockResolvedValue([]);
@@ -190,7 +190,7 @@ describe('MCP App sandbox token issuance is consent-gated (#331)', () => {
   it('uses the server MCP Apps grant directly when click-to-display consent is off', async () => {
     consentStore[StorageKey.SPEECH_SETTINGS] = {
       speech: { enabled: true },
-      experimental: { enabled: false, requireMcpAppLaunchClick: false },
+      mcp: { requireAppLaunchClick: false },
     };
     await setMcpAppConsent('acme', URI, 'deny-always');
     loadServerConfigs.mockResolvedValue([external('acme')]);

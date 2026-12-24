@@ -7,6 +7,7 @@ import {
   type OwnMessage,
 } from '@/frontend/chat/store';
 import { chatStateOf } from '@/shared/types/chatPage';
+import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
 import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
 
@@ -321,6 +322,14 @@ describe('the first message of a new chat', () => {
     server.write(chat, 'answer', 'Monday');
     await settle();
     expect(page.content(chat)?.open?.content).toBe('Monday');
+  });
+
+  it('gives the chat the first words as its name, as the server will', async () => {
+    const page = await openWindow(new StandInServer());
+    page.network.held = [];
+    const text = 'Plan the week for the whole team,\nwith the visit on Monday and the party on Friday';
+    const chat = page.store.startChat({ text, setup: standInSetup });
+    expect(page.state().rows.get(chat)?.title).toBe(buildConversationTitle(text));
   });
 
   it('stays on the screen until it stands in the talk, however long the chat takes to load', async () => {

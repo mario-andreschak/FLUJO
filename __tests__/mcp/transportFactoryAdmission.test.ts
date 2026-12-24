@@ -2,7 +2,7 @@ jest.mock('@/utils/storage/backend', () => ({ loadItem: jest.fn(), saveItem: jes
 
 import { loadItem } from '@/utils/storage/backend';
 import { createTransport, resolveStdioLaunch } from '@/backend/services/mcp/connection';
-import { createBetaTransport } from '@/backend/services/mcp/betaClient';
+import { createNegotiatingTransport } from '@/backend/services/mcp/negotiatingClient';
 import { resolveRuntimeHomeIsolation } from '@/backend/services/mcp/runtimeHomeIsolation';
 import { MCP_TRANSPORT_INVALID } from '@/backend/services/mcp/transportAdmission';
 import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
@@ -17,7 +17,7 @@ it.each([undefined, null, false, 0, '', 'STDIO', 'unknown-secret', ['stdio']])(
       headers: { get: readMaterial }, launch: { get: readMaterial },
     }) as MCPServerConfig;
     await expect(createTransport(config)).rejects.toThrow(MCP_TRANSPORT_INVALID);
-    await expect(createBetaTransport(config)).rejects.toThrow(MCP_TRANSPORT_INVALID);
+    await expect(createNegotiatingTransport(config)).rejects.toThrow(MCP_TRANSPORT_INVALID);
     await expect(resolveStdioLaunch(config as MCPStdioConfig)).rejects.toThrow(MCP_TRANSPORT_INVALID);
     await expect(resolveRuntimeHomeIsolation(config))
       .rejects.toThrow(MCP_TRANSPORT_INVALID);

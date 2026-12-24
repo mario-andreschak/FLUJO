@@ -36,6 +36,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import {
   createDefaultStatisticsFilters,
+  ownTimeZone,
   statisticsService,
   StatisticsDashboardFilters,
 } from '@/frontend/services/statistics';
@@ -50,6 +51,7 @@ import {
   StatisticsErrorClass,
   StatisticsPhase,
   StatisticsRankingRow,
+  StatisticsRankings,
   StatisticsRunSource,
   StatisticsSortDirection,
   StatisticsSortField,
@@ -144,6 +146,7 @@ const SORT_FIELDS: Array<{ field: StatisticsSortField; labelKey: TranslationKey 
   { field: 'toolFailures', labelKey: 'statistics.sort.toolFailures' },
   { field: 'subflowCalls', labelKey: 'statistics.sort.subflowCalls' },
   { field: 'tokens', labelKey: 'statistics.sort.tokens' },
+  { field: 'cost', labelKey: 'statistics.sort.cost' },
   { field: 'duration', labelKey: 'statistics.sort.duration' },
   { field: 'cacheHitRate', labelKey: 'statistics.sort.cacheHitRate' },
   { field: 'requestBytes', labelKey: 'statistics.sort.requestBytes' },
@@ -299,15 +302,15 @@ function TimeSeries({
       </Typography>
       <Box
         component="ul"
-        aria-label={t('statistics.byUtcDayAria', { title })}
+        aria-label={t('statistics.byDayAria', { title })}
         sx={{
           display: 'grid',
-          gridTemplateColumns: `repeat(${Math.max(buckets.length, 1)}, minmax(40px, 1fr))`,
+          overflowX: 'auto',
+          gridTemplateColumns: `repeat(${Math.max(buckets.length, 1)}, minmax(48px, 1fr))`,
           gap: 1,
           listStyle: 'none',
           m: 0,
           p: 0,
-          minWidth: Math.max(buckets.length * 48, 280),
         }}
       >
         {buckets.map((bucket, index) => {
@@ -343,7 +346,7 @@ function TimeSeries({
                       borderRadius: '4px 4px 0 0',
                     }}
                   />
-                  <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                  <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, whiteSpace: 'nowrap' }}>
                     {formatDate(`${bucket.date}T00:00:00Z`, { month: 'short', day: 'numeric', timeZone: 'UTC' })}
                   </Typography>
                 </ButtonBase>
@@ -368,9 +371,15 @@ interface RankingTableProps {
   mode: RankingMode;
   onSelect: (row: StatisticsRankingRow) => void;
   credentials?: boolean;
+  more: { available: boolean; load: () => Promise<void> };
 }
 
-function RankingTable({ title, rows, selectedIds, mode, onSelect, credentials = false }: RankingTableProps) {
+function RankingTable({ title, rows, selectedIds, mode, onSelect, credentials = false, more }: RankingTableProps) {
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMore = () => {
+    setLoadingMore(true);
+    void more.load().finally(() => setLoadingMore(false));
+  };
   const { t, tp, formatNumber } = useI18n();
   const providerMode = mode === 'providers';
   const toolMode = mode === 'tools';
@@ -511,6 +520,11 @@ function RankingTable({ title, rows, selectedIds, mode, onSelect, credentials = 
           </TableBody>
         </Table>
       </TableContainer>
+      {more.available && (
+        <Button size="small" onClick={loadMore} disabled={loadingMore} sx={{ m: 1 }}>
+          {t('statistics.loadMore')}
+        </Button>
+      )}
     </Paper>
   );
 }
@@ -549,7 +563,7 @@ function Breakdown({ title, description, rows, emptyLabel }: BreakdownProps) {
 }
 
 export default function Statistics() {
-  const { t, tp, formatNumber, locale } = useI18n();
+  const { t, tp, formatDate, formatNumber, locale } = useI18n();
   const [filters, setFilters] = useState<StatisticsDashboardFilters>(
     () => createDefaultStatisticsFilters(),
   );
@@ -563,6 +577,7 @@ export default function Statistics() {
   const [detailRows, setDetailRows] = useState<StatisticsDetailRow[]>([]);
   const [detailCursor, setDetailCursor] = useState<string | undefined>(undefined);
   const [detailTotal, setDetailTotal] = useState(0);
+  const [detailRecordsFrom, setDetailRecordsFrom] = useState<string | undefined>(undefined);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [baselineRevision, setBaselineRevision] = useState('');
@@ -637,6 +652,10 @@ export default function Statistics() {
       cacheOutcomes: t('statistics.field.cacheOutcome'),
       contentCategories: t('statistics.field.contentCategory'),
       parentRunIds: t('statistics.field.parentRun'),
+      conversationIds: t('statistics.field.chat'),
+      personIds: t('statistics.field.person'),
+      appIds: t('statistics.field.app'),
+      machineIds: t('statistics.field.machine'),
     };
     (Object.keys(fieldLabels) as ArrayFilterKey[]).forEach((field) => {
       const values = filters[field] as readonly string[] | undefined;
@@ -651,6 +670,33 @@ export default function Statistics() {
 
   const selectRanking = (field: ArrayFilterKey) => (row: StatisticsRankingRow) => {
     updateArrayFilter(field, [row.id]);
+  };
+
+  const moreRows = (dimension: keyof StatisticsRankings) => {
+    const cursor = data?.rankingCursors?.[dimension];
+    return {
+      available: cursor !== undefined,
+      load: async () => {
+        if (!cursor) return;
+        try {
+          const next = await statisticsService.getRanking(filters, { dimension, cursor });
+          setData((current) => {
+            if (!current || current.rankingCursors?.[dimension] !== cursor) return current;
+            const shown = new Set(current.rankings[dimension].map((row) => row.id));
+            return {
+              ...current,
+              rankings: {
+                ...current.rankings,
+                [dimension]: [...current.rankings[dimension], ...next.rows.filter((row) => !shown.has(row.id))],
+              },
+              rankingCursors: { ...current.rankingCursors, [dimension]: next.nextCursor },
+            };
+          });
+        } catch (requestError: unknown) {
+          setError(requestError instanceof Error ? requestError.message : t('statistics.unavailable'));
+        }
+      },
+    };
   };
 
   const reset = () => {
@@ -678,6 +724,7 @@ export default function Statistics() {
       setDetailRows((current) => (cursor ? [...current, ...response.rows] : response.rows));
       setDetailCursor(response.nextCursor);
       setDetailTotal(response.total);
+      setDetailRecordsFrom(response.recordsFrom);
     } catch (requestError: unknown) {
       setDetailError(requestError instanceof Error
         ? requestError.message
@@ -693,6 +740,7 @@ export default function Statistics() {
     setDetailRows([]);
     setDetailCursor(undefined);
     setDetailTotal(0);
+    setDetailRecordsFrom(undefined);
     void loadDetails(kind);
   };
 
@@ -813,7 +861,7 @@ export default function Statistics() {
           }}
         >
           <TextField
-            label={t('statistics.fromUtc')}
+            label={t('statistics.from')}
             type="date"
             value={filters.range.from}
             onChange={(event) => setFilters((current) => ({
@@ -825,7 +873,7 @@ export default function Statistics() {
             slotProps={{ inputLabel: { shrink: true }, htmlInput: { 'aria-label': t('statistics.startDateAria') } }}
           />
           <TextField
-            label={t('statistics.toUtc')}
+            label={t('statistics.to')}
             type="date"
             value={filters.range.to}
             onChange={(event) => setFilters((current) => ({
@@ -1001,6 +1049,9 @@ export default function Statistics() {
       </Paper>
 
       {loading && <LinearProgress aria-label={t('statistics.refreshingAria')} sx={{ mb: 2 }} />}
+      {data?.timeZone && data.timeZone !== ownTimeZone() && (
+        <Alert severity="info" sx={{ mb: 2 }}>{t('statistics.utcDays')}</Alert>
+      )}
       {error && (
         <Alert
           severity="error"
@@ -1029,11 +1080,6 @@ export default function Statistics() {
         </Paper>
       ) : (
         <>
-          {data.truncatedDimensions && data.truncatedDimensions.length > 0 && (
-            <Alert severity="info" sx={{ mb: 2 }}>
-              {t('statistics.truncatedDimensions', { dimensions: data.truncatedDimensions.join(', ') })}
-            </Alert>
-          )}
           <Box
             component="section"
             aria-label={t('statistics.summaryAria')}
@@ -1209,6 +1255,7 @@ export default function Statistics() {
               <RankingTable
                 title={t('statistics.tab.flows')}
                 rows={data.rankings.flows}
+                more={moreRows('flows')}
                 selectedIds={filters.flowIds ?? []}
                 mode="runs"
                 onSelect={selectRanking('flowIds')}
@@ -1218,6 +1265,7 @@ export default function Statistics() {
               <RankingTable
                 title={t('statistics.plannedExecutions')}
                 rows={data.rankings.plannedExecutions}
+                more={moreRows('plannedExecutions')}
                 selectedIds={filters.plannedExecutionIds ?? []}
                 mode="runs"
                 onSelect={selectRanking('plannedExecutionIds')}
@@ -1231,6 +1279,7 @@ export default function Statistics() {
                 <RankingTable
                   title={t('statistics.tab.models')}
                   rows={data.rankings.models}
+                  more={moreRows('models')}
                   selectedIds={filters.modelIds ?? []}
                   mode="providers"
                   onSelect={selectRanking('modelIds')}
@@ -1245,6 +1294,7 @@ export default function Statistics() {
                 <RankingTable
                   title={t('statistics.providers')}
                   rows={data.rankings.providers}
+                  more={moreRows('providers')}
                   selectedIds={filters.providerIds ?? []}
                   mode="providers"
                   onSelect={selectRanking('providerIds')}
@@ -1252,6 +1302,7 @@ export default function Statistics() {
                 <RankingTable
                   title={t('statistics.credentials')}
                   rows={data.rankings.credentials}
+                  more={moreRows('credentials')}
                   selectedIds={filters.credentialIds ?? []}
                   mode="providers"
                   onSelect={selectRanking('credentialIds')}
@@ -1263,6 +1314,7 @@ export default function Statistics() {
               <RankingTable
                 title={t('statistics.tab.nodes')}
                 rows={data.rankings.nodes}
+                more={moreRows('nodes')}
                 selectedIds={filters.nodeIds ?? []}
                 mode="runs"
                 onSelect={selectRanking('nodeIds')}
@@ -1273,6 +1325,7 @@ export default function Statistics() {
                 <RankingTable
                   title={t('statistics.tab.tools')}
                   rows={data.rankings.tools}
+                  more={moreRows('tools')}
                   selectedIds={filters.toolIds ?? []}
                   mode="tools"
                   onSelect={selectRanking('toolIds')}
@@ -1291,7 +1344,8 @@ export default function Statistics() {
                 </Typography>
                 <RankingTable
                   title={t('statistics.tab.subflows')}
-                  rows={data.rankings.subflows ?? []}
+                  rows={data.rankings.subflows}
+                  more={moreRows('subflows')}
                   selectedIds={filters.subflowIds ?? []}
                   mode="subflows"
                   onSelect={selectRanking('subflowIds')}
@@ -1458,6 +1512,11 @@ export default function Statistics() {
           </IconButton>
         </Stack>
         <Alert severity="info" sx={{ mb: 2 }}>{t('statistics.metadataOnlyNote')}</Alert>
+        {detailRecordsFrom && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            {t('statistics.recordsFrom', { day: formatDate(`${detailRecordsFrom}T00:00:00Z`, { dateStyle: 'medium', timeZone: 'UTC' }) })}
+          </Alert>
+        )}
         {detailLoading && <LinearProgress aria-label={t('statistics.refreshingAria')} sx={{ mb: 2 }} />}
         {detailError && <Alert severity="error" sx={{ mb: 2 }}>{detailError}</Alert>}
         <TableContainer>
@@ -1480,7 +1539,7 @@ export default function Statistics() {
                           : `${row.subflowName ?? row.subflowId} · ${row.mode} · ${row.outcome}`}
                     </Typography>
                     <Typography variant="caption" color="text.secondary" component="div">
-                      {row.timestamp}
+                      {formatDate(row.timestamp, { dateStyle: 'medium', timeStyle: 'medium' })}
                       {row.kind === 'run' && row.durationMs !== undefined && ` · ${duration(row.durationMs)}`}
                       {row.kind !== 'run' && ` · ${duration(row.durationMs)}`}
                       {row.kind === 'run' && ` · ${t('statistics.sort.toolCalls')}: ${formatNumber(row.toolCalls)}`}
