@@ -34,7 +34,7 @@ export interface CopyResult {
 
 export type CopyAnswer =
   | { readonly ok: true; readonly result: CopyResult }
-  | { readonly ok: false; readonly error: string; readonly missingDependencies: readonly CopyDependency[] };
+  | { readonly ok: false; readonly error: string; readonly missingDependencies: readonly CopyDependency[]; readonly hostAccessRequired?: boolean };
 
 const UNREACHABLE = 'Could not reach FLUJO. Check that it is still running, then try again.';
 
@@ -98,6 +98,7 @@ export async function copyToWorkspace(kind: SharedItemKind, id: string, targetWo
       ok: false,
       error: isRecord(body) && typeof body.error === 'string' ? body.error : 'The copy did not work. Try again.',
       missingDependencies: isRecord(body) ? dependencies(body.missingDependencies) : [],
+      hostAccessRequired: isRecord(body) && body.code === 'HOST_ACCESS_REQUIRED',
     };
   }
   const copied = body.copied;

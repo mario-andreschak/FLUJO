@@ -130,7 +130,13 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
       requests.push(JSON.parse(Buffer.concat(chunks).toString()));
       response.setHeader('Content-Type', 'application/json');
       if (responsesMode) {
-        const failed = responsesMode === 'refuse' || responsesMode === 'unavailable' || requests.length === 1;
+        if (responsesMode === 'unavailable') {
+          response.statusCode = 503;
+          response.setHeader('Retry-After', '0');
+          response.end(JSON.stringify({ error: { code: 'server_error', message: 'Provider did not complete the response' } }));
+          return;
+        }
+        const failed = responsesMode === 'refuse' || requests.length === 1;
         const envelope = { id: 'response-' + requests.length, object: 'response',
           status: failed ? 'failed' : 'completed', model: 'offline-model',
           error: failed ? { code: responsesMode === 'refuse' ? 'invalid_prompt' : 'server_error', message: 'Provider did not complete the response' } : null,
@@ -343,11 +349,16 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     expect(requests).toHaveLength(1);
   });
 
-  it('bounds persistent provider interruptions to the initial attempt and three retries', async () => {
+  it('keeps retrying a persistent provider interruption until the person cancels', async () => {
     responsesMode = 'unavailable';
     getModelMock.mockResolvedValue({ ...(await getModelMock()), adapter: 'openai-responses' });
-    expect((await invoke([message])).success).toBe(false);
-    expect(requests).toHaveLength(4);
+    const onRecoveryRetry = jest.fn(({ attempt }: { attempt: number }) => {
+      if (attempt === 5) cancelAllToolCalls('memory-conversation');
+    });
+    expect(await invoke([message], [message], { onRecoveryRetry }))
+      .toMatchObject({ success: false, error: { code: 'cancelled' } });
+    expect(onRecoveryRetry).toHaveBeenLastCalledWith(expect.objectContaining({ attempt: 5 }));
+    expect(requests.length).toBeGreaterThanOrEqual(4);
   });
 
   it('does not retry a provider refusal disguised as HTTP 200', async () => {

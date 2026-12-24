@@ -1,7 +1,8 @@
 /**
- * One background child from place to terminal record (#1706): the stall check
- * replaces the 30-minute stop, continues a quiet child once, then ends it with
- * a clear message; the place is always given back.
+ * One background child from place to terminal record (#1706): a quiet child
+ * with nothing under way is continued after growing pauses, one with an open
+ * request is left alone, a real circle ends with a clear message; the place is
+ * always given back.
  */
 const tasks = new Map<string, Record<string, unknown>>();
 jest.mock('@/backend/services/subflowTasks', () => ({
@@ -24,7 +25,9 @@ jest.mock('@/backend/execution/flow/subflowCommunication', () => ({
 import { runBackgroundChildJob, WAITING_FOR_A_PLACE, type BackgroundAttempt } from '@/backend/execution/flow/backgroundChildJob';
 import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacityNow';
 import { acquireBackgroundPlace, backgroundPlaceDiagnostics } from '@/backend/execution/flow/backgroundPlaces';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
+import { registerToolCall, releaseToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { waitUntil } from '../helpers/waitFor';
 
 function task(id: string): SubflowTaskRecord {
@@ -39,6 +42,7 @@ function task(id: string): SubflowTaskRecord {
 beforeEach(() => {
   tasks.clear();
   publish.mockClear();
+  getConversationStates().clear();
   setAgentCapacitySettings({ maxHelpers: 4 });
 });
 afterEach(() => {
@@ -82,31 +86,130 @@ it('marks a waiting child and clears the note once it runs', async () => {
   expect(tasks.get('t3')!.waitingSince).toBeUndefined();
 });
 
-it('continues a stalled child once, then stops it with a message that says so', async () => {
-  const attempts: BackgroundAttempt[] = [];
-  const run = jest.fn((attempt: BackgroundAttempt) => {
-    attempts.push(attempt);
-    return new Promise<{ status: 'cancelled' }>((resolve) => attempt.signal.addEventListener('abort', () => resolve({ status: 'cancelled' })));
-  });
-  const done = await runBackgroundChildJob({
-    task: task('t4'), owner: 'parent', controller: new AbortController(), stallMs: 300, deliverToParent: true, run,
-  });
-  expect(run).toHaveBeenCalledTimes(2);
-  expect(attempts.map(attempt => attempt.restart)).toEqual([false, true]);
-  expect(done).toMatchObject({ status: 'failed', failureReason: 'stalled' });
-  expect(done.error).toContain('no progress');
-  expect(done.error).toContain('continued once');
+it('continues past the old one-restart ceiling while the work changes', async () => {
+  jest.useFakeTimers();
+  try {
+    const attempts: BackgroundAttempt[] = [];
+    const run = jest.fn((attempt: BackgroundAttempt) => {
+      attempts.push(attempt);
+      if (attempts.length === 3) return Promise.resolve({ status: 'completed' as const, outputText: 'done' });
+      return new Promise<{ status: 'cancelled' }>((resolve) => attempt.signal.addEventListener('abort', () => {
+        getConversationStates().set('child-t4', {
+          status: 'running', updatedAt: Date.now(), currentNodeId: 'worker',
+          messages: [{ role: 'assistant', content: `new work ${attempts.length}` }],
+        } as any);
+        resolve({ status: 'cancelled' });
+      }));
+    });
+    const job = runBackgroundChildJob({
+      task: task('t4'), owner: 'parent', controller: new AbortController(), stallMs: 300, deliverToParent: true, run,
+    });
+    await jest.advanceTimersByTimeAsync(3_000);
+    expect(await job).toMatchObject({ status: 'completed', outputText: 'done' });
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(attempts.map(attempt => attempt.restart)).toEqual([false, true, true]);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
-it('does not continue a stalled child that may not be repeated', async () => {
+it('ends an actual circle of the same tool call and result with a clear message', async () => {
+  const state = { status: 'running', updatedAt: 1, currentNodeId: 'worker', messages: [] as any[] };
+  getConversationStates().set('child-t5', state as any);
   const run = jest.fn((attempt: BackgroundAttempt) =>
-    new Promise<{ status: 'cancelled' }>((resolve) => attempt.signal.addEventListener('abort', () => resolve({ status: 'cancelled' }))));
+    new Promise<{ status: 'cancelled' }>((resolve) => attempt.signal.addEventListener('abort', () => {
+      const callId = `call-${state.messages.length}`;
+      state.messages.push(
+        { role: 'assistant', content: '', tool_calls: [{ id: callId, type: 'function', function: { name: 'look_up', arguments: '{"item":"same"}' } }] },
+        { role: 'tool', tool_call_id: callId, content: 'same result' },
+      );
+      resolve({ status: 'cancelled' });
+    })));
   const done = await runBackgroundChildJob({
-    task: task('t5'), owner: 'parent', controller: new AbortController(), stallMs: 300, deliverToParent: false,
-    canRestart: async () => false, run,
+    task: task('t5'), owner: 'parent', controller: new AbortController(), stallMs: 300, deliverToParent: false, run,
   });
-  expect(run).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledTimes(2);
   expect(done).toMatchObject({ status: 'failed', failureReason: 'stalled' });
+  expect(done.error).toContain('same tool call returned the same result');
+});
+
+it('leaves a child that cannot safely be repeated running until Stop', async () => {
+  jest.useFakeTimers();
+  try {
+    const controller = new AbortController();
+    const run = jest.fn((attempt: BackgroundAttempt) =>
+      new Promise<{ status: 'cancelled' }>((resolve) => attempt.signal.addEventListener('abort', () => resolve({ status: 'cancelled' }))));
+    const job = runBackgroundChildJob({
+      task: task('t9'), owner: 'parent', controller, stallMs: 300, deliverToParent: false,
+      canRestart: async () => false, run,
+    });
+    await jest.advanceTimersByTimeAsync(700);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(tasks.get('t9')!.statusMessage).toMatch(/^no news since \d{4}-/);
+    expect(backgroundPlaceDiagnostics().running).toBe(0);
+    run.mock.calls[0][0].touch();
+    await jest.advanceTimersByTimeAsync(260);
+    expect(tasks.get('t9')!.statusMessage).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(700);
+    expect(tasks.get('t9')!.statusMessage).toMatch(/^no news since/);
+    controller.abort();
+    expect(await job).toMatchObject({ status: 'cancelled' });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it.each(['a slow answer of its AI', 'a child of its own'])('never cuts off a quiet child that waits for %s', async (kind) => {
+  jest.useFakeTimers();
+  try {
+    const open = 'child-t12';
+    const grandchild = new AbortController();
+    const release = kind === 'a child of its own'
+      ? () => grandchild.abort()
+      : () => releaseToolCall(open, 'model-1');
+    if (kind === 'a child of its own') {
+      void runBackgroundChildJob({
+        task: { ...task('t13'), originConversationId: open }, owner: 'parent', controller: grandchild, stallMs: 60 * 60_000, deliverToParent: false,
+        run: (attempt) => new Promise((resolve) => attempt.signal.addEventListener('abort', () => resolve({ status: 'cancelled' }))),
+      });
+    } else registerToolCall(open, 'model-1');
+    const run = jest.fn((attempt: BackgroundAttempt) => attempt.restart
+      ? Promise.resolve({ status: 'completed' as const, outputText: 'continued' })
+      : new Promise<{ status: 'cancelled' }>((resolve) => attempt.signal.addEventListener('abort', () => resolve({ status: 'cancelled' }))));
+    const job = runBackgroundChildJob({
+      task: task('t12'), owner: 'parent', controller: new AbortController(), stallMs: 300, deliverToParent: false, run,
+    });
+    await jest.advanceTimersByTimeAsync(25 * 60_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(tasks.get('t12')!.statusMessage).toMatch(/^no news since/);
+    release();
+    await jest.advanceTimersByTimeAsync(2_000);
+    expect(await job).toMatchObject({ status: 'completed', outputText: 'continued' });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('gives a continued child ever more time to stay quiet', async () => {
+  jest.useFakeTimers();
+  try {
+    const startedAt: number[] = [];
+    const quietFor: number[] = [];
+    const controller = new AbortController();
+    const job = runBackgroundChildJob({
+      task: task('t14'), owner: 'parent', controller, stallMs: 1_000, deliverToParent: false,
+      run: (attempt) => new Promise((resolve) => {
+        startedAt.push(Date.now());
+        attempt.signal.addEventListener('abort', () => { quietFor.push(Date.now() - startedAt.at(-1)!); resolve({ status: 'cancelled' }); });
+      }),
+    });
+    await jest.advanceTimersByTimeAsync(20_000);
+    controller.abort();
+    await job;
+    expect(quietFor.slice(0, 3)).toEqual([1_000, 2_000, 4_000]);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('a child that keeps reporting progress is never stopped', async () => {

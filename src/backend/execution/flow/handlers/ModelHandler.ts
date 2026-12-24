@@ -58,7 +58,7 @@ import { fingerprintPrefix, classifyDrift, logCacheOutcome, derivePromptCacheKey
 import { mcpService } from '@/backend/services/mcp';
 import { withTurnServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
-import { mayFollowRetryPlan, noteRetryPlanFollowed, planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
+import { planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import { withSubflowOutputConsumption } from '../subflowOutputBudget';
 import type { ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
@@ -423,16 +423,12 @@ export class ModelHandler {
       beforeModelDispatch: input.beforeModelDispatch ?? (() => assertFlowExecutionCurrent(durableContext)),
       durableContext,
       flushTranscriptProjection: flushLiveProjection,
-      // Issue #400: project the handler's bounded session-limit wait onto the
-      // existing recovery:retry execution event, so the chat shows a live
-      // countdown (and keeps Stop working) instead of a terminal error while
-      // the server waits. Non-terminal: no run:done is emitted here.
-      onRecoveryRetry: ({ attempt, retryAt, maxAttempts, failure }) => {
+      onRecoveryRetry: ({ attempt, waitingSince, retryAt, failure }) => {
         emit?.({
           type: 'recovery:retry',
           attempt,
+          waitingSince,
           retryAt,
-          maxAttempts,
           failure,
           node: nodeId ? { nodeId } : undefined,
         });
@@ -536,11 +532,8 @@ export class ModelHandler {
     // Issue #400 (automatic session-limit retry). Replaying a provider call is
     // only safe while the failed attempt produced NOTHING observable: any
     // streamed delta, transcript message, or in-loop tool execution flips this
-    // flag and permanently disables replay for that attempt. `automaticRetryUse`
-    // (tries and time waited) is one budget for the whole logical model call, so
-    // the context-overflow refit below can never multiply the waits.
+    // flag and permanently disables replay for that attempt.
     let attemptProducedOutput = false;
-    const automaticRetryUse = { retries: 0, waitedMs: 0 };
     let singlePhysicalAttempt = false;
     let archiveSnapshotReservation: ReturnType<typeof reserveArchiveSnapshot> | undefined;
 
@@ -1371,28 +1364,11 @@ export class ModelHandler {
       };
 
       /**
-       * Bounded, abort-aware session-limit retry around ONE provider call
-       * (issue #400).
+       * Abort-aware provider recovery around one provider call.
        *
-       * When the provider answers "you've hit your session limit" AND hands
-       * back a valid, small `Retry-After`, the chat turn should wait rather
-       * than fail: we emit `recovery:retry` (so the UI can count down while the
-       * run stays alive and cancellable), sleep on an abort-aware timer tied to
-       * the same AbortSignal the Stop button drives, then replay the SAME
-       * request. Exactly one timer and one provider attempt exist at a time.
-       *
-       * Deliberately conservative — replay is skipped when:
-       *  - the run was cancelled (Stop) before or during the wait;
-       *  - the attempt already produced observable output or ran a tool, so a
-       *    replay could duplicate a side effect;
-       *  - the adapter runs its own connection retries (codex-cli), which would
-       *    multiply attempts beyond the approved cap;
-       *  - the failure is not a session/rate limit, carries no usable
-       *    `Retry-After`, or asks for a wait beyond the configured maximum;
-       *  - the per-call retry budget (tries, or time waited) is exhausted.
-       * In every one of those cases the original normalized provider error is
-       * returned unchanged, so runFlow's existing recovery classification,
-       * persistence, and terminal `run:done` handling stay exactly as they were.
+       * Replay stays inside the safe no-output boundary. Provider-named waits
+       * are exact; other transient waits grow to five minutes and continue
+       * until Stop.
        */
       const discardedUsage = createDiscardedUsageLedger();
       const attemptWithLimitRetry = async (
@@ -1400,6 +1376,8 @@ export class ModelHandler {
         attemptTools: OpenAI.ChatCompletionFunctionTool[] | undefined,
         attemptTemperature = temperature,
       ): Promise<Result<ModelCallResult>> => {
+        let automaticRetryAttempts = 0;
+        let retryWaitingSince: number | undefined;
         for (;;) {
           attemptProducedOutput = false;
           const attemptResult = await attempt(attemptMessages, attemptTools, attemptTemperature);
@@ -1415,18 +1393,12 @@ export class ModelHandler {
           // a disabled trigger or steering/approval activity observed inside it).
           if (model.fallbackPolicy) return attemptResult;
           if (['codex-cli', 'antigravity-cli', 'fleet'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
-          const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryUse.retries });
+          const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
           if (!plan) return attemptResult;
-          if (!mayFollowRetryPlan(plan, automaticRetryUse)) {
-            log.warn('Automatic session-limit retries exhausted; returning the provider error', {
-              modelId,
-              ...automaticRetryUse,
-            });
-            return attemptResult;
-          }
 
-          noteRetryPlanFollowed(automaticRetryUse, plan);
-          const nextAttempt = automaticRetryUse.retries + 1;
+          retryWaitingSince ??= Date.now();
+          automaticRetryAttempts += 1;
+          const nextAttempt = automaticRetryAttempts + 1;
           log.warn('Provider call can recover; waiting before an automatic retry', {
             modelId,
             attempt: nextAttempt,
@@ -1438,8 +1410,8 @@ export class ModelHandler {
           try {
             opts?.onRecoveryRetry?.({
               attempt: nextAttempt,
+              waitingSince: retryWaitingSince,
               retryAt: plan.retryAt,
-              ...(plan.waitBudgetMs === undefined ? { maxAttempts: plan.maxRetries + 1 } : {}),
               failure: {
                 category: plan.reason === 'session_limit' ? 'rate_limit' : 'provider_failure',
                 message: attemptResult.error.message,

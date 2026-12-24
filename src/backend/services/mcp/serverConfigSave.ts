@@ -6,9 +6,10 @@ import { createLogger } from "@/utils/logger";
 import { getWorkspaceDataDir } from "@/utils/workspace";
 import { shippedDescriptorForConfig } from './shippedServers';
 import { MCPServerConfig, MCPHeaderValue, EnvVarValue } from "@/shared/types/mcp";
-import { encryptApiKey } from "@/backend/services/model/encryption";
+import { decryptApiKey, encryptApiKey } from "@/backend/services/model/encryption";
 import { isSecretEnvVar } from "@/utils/shared/common";
 import { mcpValueRecord } from "@/utils/mcp/values";
+import { ownMcpStringValue } from "@/utils/mcp/connectionData";
 import { normalizeHeaderValue, isMaskedHeaderValue, isGlobalBinding } from "@/utils/mcp/headers";
 import { McpRuntimeAuthorityRetirementError } from "./connection";
 
@@ -78,6 +79,23 @@ export async function resolveEnvForSave(
     };
   }
   return result;
+}
+
+/**
+ * The values an app receives as its environment, whether they are stored plain
+ * or encrypted. `${global:NAME}` stays as written: pointing at another variable
+ * is a change even when both hold the same value today.
+ */
+export async function receivedEnvironment(
+  env: Record<string, EnvVarValue> | undefined,
+): Promise<Record<string, string>> {
+  const received = new Map<string, string>();
+  for (const [key, raw] of Object.entries(env ?? {})) {
+    const value = ownMcpStringValue(raw);
+    if (!value || isMaskedHeaderValue(value)) continue;
+    received.set(key, value.startsWith("encrypted:") ? await decryptApiKey(value) ?? value : value);
+  }
+  return Object.fromEntries(received);
 }
 
 /**
