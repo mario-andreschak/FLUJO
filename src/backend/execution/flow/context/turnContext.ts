@@ -167,6 +167,18 @@ function mergeRules(previous: readonly StandingRule[], next: readonly StandingRu
   return [...previous.map(rule => standingRule(rule.id, rule.text)).filter(rule => !newer.has(ruleKey(rule.text))), ...next];
 }
 
+/** The turns with messages from `from` through `boundary`, each from its first message to its last (`end`). */
+function turnsWithin(messages: readonly FlujoChatMessage[], leading: number, from: number, boundary: number): Array<{ start: number; end: number }> {
+  const turns: Array<{ start: number; end: number }> = [];
+  for (let start = turnStartAtOrBefore(messages, from, leading) ?? from; start <= boundary;) {
+    let next = start + 1;
+    while (next < messages.length && !isTurnStart(messages[next])) next++;
+    turns.push({ start, end: next - 1 });
+    start = next;
+  }
+  return turns;
+}
+
 /** Characters a layer share holds, sized by the folded messages' own text. */
 function layerSizer(messages: readonly FlujoChatMessage[], start: number, boundary: number, budget: ContextBudget): (share: number) => number {
   const sample = messages.slice(Math.max(start, boundary - 8), boundary + 1).map(messageText).join('\n').slice(0, 4_096);
@@ -213,6 +225,92 @@ async function archiveFolded(
   return stored ? { archiveUri: stored.uri, archiveRanges: stored.ranges, archivedThroughId: messages[boundary].id } : kept;
 }
 
+/** What the running summary is told about one folded turn, or one step of the turn under way. */
+interface FoldRecord {
+  text: string;
+  /** Index of the last message it covers. */
+  end: number;
+}
+
+/** The records of the messages `from` through `boundary`; `start` is the first one this fold adds. */
+function foldRecords(
+  messages: readonly FlujoChatMessage[],
+  leading: number,
+  from: number,
+  start: number,
+  boundary: number,
+  previous: ContextCheckpoint | undefined,
+): FoldRecord[] {
+  const turns = turnsWithin(messages, leading, from, boundary);
+  let ordinal = (previous?.foldedTurns ?? 0) - turns.filter(turn => turn.end < start).length;
+  return turns.flatMap((turn): FoldRecord[] => {
+    if (turn.end <= boundary) return [{ text: turnEntry(messages.slice(turn.start, turn.end + 1), ++ordinal), end: turn.end }];
+    const request = isTurnStart(messages[turn.start]) ? messages[turn.start] : undefined;
+    const underWay = `Still under way: "${request ? clip(messageText(request), 2_000, 'the archive') : ''}"`;
+    let end = Math.max(from, turn.start + (request ? 1 : 0)) - 1;
+    const done = steps(messages.slice(end + 1, boundary + 1)).flatMap((step): FoldRecord[] => {
+      end += step.length;
+      const receipts = stepReceipt(step);
+      return receipts.length ? [{ text: receipts.join('\n'), end }] : [];
+    });
+    if (!done.length) return [{ text: underWay, end: boundary }];
+    return [{ text: `${underWay}\n${done[0].text}`, end: done[0].end }, ...done.slice(1)];
+  });
+}
+
+type SummaryFields = Pick<ContextCheckpoint, 'summary' | 'summarizedThroughId'>;
+
+/**
+ * Brings the running summary up to `boundary`, from where it last reached
+ * rather than from this fold's start, so the turns of a fold whose summary
+ * failed are in the next one: oldest first, in as many requests as their
+ * size needs. When the older ones fail again and the new ones alone do not,
+ * the model refuses what they say, and the summary goes on without them.
+ */
+async function summarizeFolded(
+  messages: readonly FlujoChatMessage[],
+  leading: number,
+  start: number,
+  boundary: number,
+  previous: ContextCheckpoint | undefined,
+  budget: ContextBudget,
+  deps: TurnContextDeps,
+): Promise<{ fields: SummaryFields; summarized: boolean }> {
+  const chars = layerSizer(messages, start, boundary, budget);
+  let summary = previous?.summary ?? '';
+  let reached = previous?.summarizedThroughId ?? (summary ? previous?.boundaryId : undefined);
+  let summarized = false;
+  if (deps.summarize) {
+    const known = reached === undefined ? leading - 1 : findIndexFromEnd(messages, reached, leading, start - 1);
+    const from = known < 0 && reached !== undefined ? start : known + 1;
+    const records = foldRecords(messages, leading, from, start, boundary, previous);
+    const firstNew = records.findIndex(record => record.end >= start);
+    const room = chars(SUMMARY_INPUT_SHARE);
+    for (let next = 0; next < records.length;) {
+      let end = next + 1;
+      for (let used = records[next].text.length; end < records.length && used + records[end].text.length + 1 <= room; end++) {
+        used += records[end].text.length + 1;
+      }
+      const written = await deps.summarize({
+        previousSummary: summary,
+        folded: records.slice(next, end).map(record => record.text).join('\n'),
+        maxCharacters: chars(LAYER_SHARES.summary),
+      });
+      if (written?.trim()) {
+        summary = clip(written, Math.min(chars(LAYER_SHARES.summary), MAX_STORED_TEXT - 1_024), 'the archive');
+        reached = messages[end === records.length ? boundary : records[end - 1].end].id;
+        summarized = true;
+        next = end;
+      } else if (next < firstNew) {
+        next = firstNew;
+      } else {
+        break;
+      }
+    }
+  }
+  return { fields: { summary, ...(reached ? { summarizedThroughId: reached } : {}) }, summarized };
+}
+
 async function fold(
   messages: readonly FlujoChatMessage[],
   leading: number,
@@ -224,29 +322,23 @@ async function fold(
 ): Promise<{ checkpoint: ContextCheckpoint; summarized: boolean }> {
   const chars = layerSizer(messages, start, boundary, budget);
   const entries: string[] = [];
-  const newReceipts: string[] = [];
   let ordinal = previous?.foldedTurns ?? 0;
   let open: ContextCheckpoint['open'];
-  for (let turnStart = turnStartAtOrBefore(messages, start, leading) ?? start; turnStart <= boundary;) {
-    let turnEnd = turnStart + 1;
-    while (turnEnd < messages.length && !isTurnStart(messages[turnEnd])) turnEnd++;
-    const turn = messages.slice(turnStart, turnEnd);
-    if (turnEnd - 1 <= boundary) {
-      entries.push(turnEntry(turn, ++ordinal));
-    } else {
-      const request = isTurnStart(turn[0]) ? turn[0] : undefined;
-      const id = request?.id ?? turn[0].id;
-      const continuing = previous?.open?.id === id ? previous.open : undefined;
-      const done = steps(messages.slice(Math.max(start, turnStart + (request ? 1 : 0)), boundary + 1)).flatMap(stepReceipt);
-      newReceipts.push(...done);
-      open = {
-        id,
-        request: request ? clip(messageText(request), 65_536, 'the archive') : '',
-        receipts: [...(continuing?.receipts ?? []), ...done],
-        olderReceipts: continuing?.olderReceipts ?? 0,
-      };
+  for (const turn of turnsWithin(messages, leading, start, boundary)) {
+    if (turn.end <= boundary) {
+      entries.push(turnEntry(messages.slice(turn.start, turn.end + 1), ++ordinal));
+      continue;
     }
-    turnStart = turnEnd;
+    const request = isTurnStart(messages[turn.start]) ? messages[turn.start] : undefined;
+    const id = messages[turn.start].id;
+    const continuing = previous?.open?.id === id ? previous.open : undefined;
+    open = {
+      id,
+      request: request ? clip(messageText(request), 65_536, 'the archive') : '',
+      receipts: [...(continuing?.receipts ?? []),
+        ...steps(messages.slice(Math.max(start, turn.start + (request ? 1 : 0)), boundary + 1)).flatMap(stepReceipt)],
+      olderReceipts: continuing?.olderReceipts ?? 0,
+    };
   }
 
   const rules = foldedRules(messages, start, boundary, previous, chars);
@@ -258,18 +350,7 @@ async function fold(
     open = { id: open.id, request: open.request, receipts: receipts.kept, ...(olderReceipts ? { olderReceipts } : {}) };
   }
 
-  let summary = previous?.summary ?? '';
-  let summarized = false;
-  const material = [...entries, ...(open ? [`Still under way: "${clip(open.request, 2_000, 'the archive')}"`, ...newReceipts] : [])];
-  if (deps.summarize && material.length) {
-    const folded = newestWithin(material, item => item.length, chars(SUMMARY_INPUT_SHARE)).kept.join('\n');
-    const next = await deps.summarize({ previousSummary: summary, folded, maxCharacters: chars(LAYER_SHARES.summary) });
-    if (next?.trim()) {
-      summary = clip(next, Math.min(chars(LAYER_SHARES.summary), MAX_STORED_TEXT - 1_024), 'the archive');
-      summarized = true;
-    }
-  }
-
+  const { fields, summarized } = await summarizeFolded(messages, leading, start, boundary, previous, budget, deps);
   const { archiveUri, archiveRanges, archivedThroughId } = await archiveFolded(messages, leading, start, boundary, previous, deps);
 
   return {
@@ -278,14 +359,14 @@ async function fold(
       boundaryId: messages[boundary].id,
       foldedMessages: boundary + 1 - leading,
       foldedTurns: ordinal,
-      summary,
+      ...fields,
       rules,
       turns,
       ...(open ? { open } : {}),
       ...(archiveUri ? { archiveUri } : {}),
       ...(archiveRanges ? { archiveRanges } : {}),
       ...(archivedThroughId ? { archivedThroughId } : {}),
-      layerChars: layerCharacters({ summary, turns }, budget),
+      layerChars: layerCharacters({ summary: fields.summary, turns }, budget),
       createdAt: (deps.now ?? Date.now)(),
     },
     summarized,
