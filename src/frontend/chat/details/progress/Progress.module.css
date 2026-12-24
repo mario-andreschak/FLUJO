@@ -7,6 +7,10 @@
   margin-bottom: 0;
 }
 
+.progress section + p {
+  margin-top: 16px;
+}
+
 /* What nobody has set yet stands behind what goes on, without starting anew when it is set. */
 .last {
   order: 1;

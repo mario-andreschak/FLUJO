@@ -164,7 +164,7 @@ test('leads from the map to the chat of a helper, and from the card of this chat
   const openMap = panel(page).getByRole('button', { name: 'Open the whole map' });
   await openMap.click();
   await panel(page).getByRole('button', { name: 'Open conversation: Pictures' }).click();
-  await expect(panel(page).getByText('Make the pictures smaller')).toBeVisible();
+  await expect(panel(page).getByText(/Everything is smaller now/)).toBeVisible();
   await panel(page).getByRole('button', { name: 'Back' }).click();
   await panel(page).getByRole('button', { name: 'Open conversation: Make the start page faster' }).click();
   await expect(panel(page)).toBeHidden();

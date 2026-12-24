@@ -130,7 +130,9 @@ often the stream said that something is another one. A part reads its answer wit
 the server at rest. The server says a changed goal and a changed team with the
 live events `goal:update` and `team:update` (`executionEventBus.announce`). They
 are sent where the goal and the team are saved, carry no content, are not kept
-in the log and go nowhere when nobody has the chat open.
+in the log and go nowhere when nobody has the chat open. Helpers in the
+background say nothing on the stream of the chat; its row counts them, so what
+shows helpers uses `useChangesOfHelpers`.
 
 What grows with the chat is not read again for each change. The requests to an
 AI and the steps of the work are read once and then changed by the words of the
@@ -155,7 +157,9 @@ in it, its app views and a goal somebody has begun to write. The page
 gives it the talk of another chat and the steps of the work (`ChatWithDetails`),
 because the parts of the page do not know each other. Other parts lead into it
 with `useDetails().open({ part, section })`, and to the view of an app with
-`openApp`. An app has one view, which gets each newer result.
+`openApp`. An app has one view, which gets each newer result. The way to the
+opened chat itself closes the panel: two talks of one chat would share its pages,
+and each would let go of what the other one shows.
 
 ## Drafts
 
