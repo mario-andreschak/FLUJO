@@ -48,6 +48,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { saveApprovalSettingDuringRun } from '@/backend/execution/flow/approvalSetting';
+import { saveDuringRun } from '@/backend/execution/flow/conversationChange';
 import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -367,20 +368,20 @@ async function PATCH_handler(
 
   const storageKey = `conversations/${conversationId}` as StorageKey;
 
-  // Only "Require tool approvals" changed while a run is going: save it into
-  // that run now instead of after it ends, so its next batch uses it (#1284, R8).
-  if (Object.keys(allowedUpdates).length === 1 && !hasQuickChatConfigUpdate && typeof allowedUpdates.requireApproval === 'boolean'
+  // The name and "Require tool approvals" are saved into a run that is going,
+  // not after it ends, so its next batch uses the setting (#1284, R8).
+  if (!hasQuickChatConfigUpdate && Object.keys(allowedUpdates).every(key => key === 'title' || key === 'requireApproval')
     && hasRegisteredRun(conversationId)) {
     try {
-      const saved = await saveApprovalSettingDuringRun(conversationId, allowedUpdates.requireApproval,
-        (state) => persistConversationState(storageKey, state));
+      const saveNow = 'requireApproval' in allowedUpdates ? saveApprovalSettingDuringRun : saveDuringRun;
+      const saved = await saveNow(conversationId, allowedUpdates, (state) => persistConversationState(storageKey, state));
       if (saved) {
-        log.info('Saved the approval setting into the running conversation', { requestId, conversationId });
+        log.info('Saved the change into the running conversation', { requestId, conversationId });
         return NextResponse.json(conversationSummaryOf(conversationId, saved), { status: 200 });
       }
     } catch (error) {
       if (error instanceof ConversationLogReadPressureError) throw error;
-      log.error('Could not save the approval setting during a run', { requestId, conversationId,
+      log.error('Could not save the change during a run', { requestId, conversationId,
         error: error instanceof Error ? { name: error.name, message: error.message } : error });
       return NextResponse.json({ error: 'Internal server error during update' }, { status: 500 });
     }
