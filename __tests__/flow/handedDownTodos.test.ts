@@ -21,6 +21,8 @@ describe('handed-down to-do lists (#1706 step 6)', () => {
     expect(checklistFrom(undefined)).toBeUndefined();
     expect(checklistFrom([' a ', 'a', '', { content: 'b' }])).toEqual(['a', 'b']);
     expect(checklistFrom('a')).toEqual({ error: 'checklist is a list of short texts.' });
+    const backlog = Array.from({ length: 300 }, (_, index) => `${index} ${'word '.repeat(300)}`.trim());
+    expect(checklistFrom(backlog)).toEqual(backlog);
   });
 
   it('starts only a new child conversation with the checklist, and tells who the child is', async () => {

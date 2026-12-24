@@ -34,8 +34,8 @@ import {
  * Deliberately dependency-light: this module must never import mcpService or
  * flow modules (both import THIS), to stay out of the internalTools import cycle.
  *
- * Writes NEVER throw at a run: `kvSet` returns a `{ skipped }` marker when a cap
- * or the master switch refuses the write, and call sites treat that as a no-op.
+ * Writes NEVER throw at a run: `kvSet` returns a `{ skipped }` marker when
+ * the master switch is off, and call sites treat that as a no-op.
  */
 
 const log = createLogger('backend/services/kvStore');
@@ -73,7 +73,7 @@ const chainKey = (scope: KvScopeId) => `kv-store/${scope}`;
 // --- Settings ---------------------------------------------------------------
 
 // Keyed by workspace: kv-store settings are ordinary workspace-owned storage, so
-// caching a single value would leak workspace A's caps into workspace B.
+// caching a single value would leak workspace A's switch into workspace B.
 const settingsCache = new Map<string, { value: KvStoreSettings; at: number }>();
 registerWorkspaceCache(settingsCache);
 const SETTINGS_TTL_MS = 30_000;
@@ -236,12 +236,12 @@ function isLive(entry: KvEntry, now: number): boolean {
 
 export type KvSetResult =
   | KvEntry
-  | { skipped: 'disabled' | 'size-cap' | 'scope-cap' | 'keys-cap' };
+  | { skipped: 'disabled' };
 
 /**
  * Set (create or overwrite) a key on a board. Last-write-wins, mirroring
  * captureVariable/captureResource. Returns a `{ skipped }` marker (never throws)
- * when the master switch or a cap refuses the write.
+ * when the master switch is off.
  */
 export async function kvSet(
   scope: KvScopeId,
@@ -258,27 +258,10 @@ export async function kvSet(
 
   const str = typeof value === 'string' ? value : String(value ?? '');
   const size = Buffer.byteLength(str, 'utf8');
-  if (size > settings.maxValueBytes) {
-    log.warn(`kv write skipped (size ${size} > cap ${settings.maxValueBytes})`, { scope, name });
-    return { skipped: 'size-cap' };
-  }
-
-  // The read (loadIndex), the cap checks that depend on the current index, and
-  // the compute of `next` all run INSIDE one per-scope critical section, so a
+  // The read (loadIndex) and the compute of `next` both run INSIDE one per-scope critical section, so a
   // concurrent writer to the same scope can never clobber this write.
   return mutateIndex<KvSetResult>(scope, (entries) => {
     const existing = entries.find(e => e.name === name);
-
-    if (!existing && entries.length >= settings.maxKeysPerScope) {
-      log.warn(`kv write skipped (keys ${entries.length} >= cap ${settings.maxKeysPerScope})`, { scope, name });
-      return { next: entries, result: { skipped: 'keys-cap' } };
-    }
-
-    const usedBytes = entries.reduce((sum, e) => sum + (e === existing ? 0 : e.size), 0);
-    if (usedBytes + size > settings.maxScopeBytes) {
-      log.warn(`kv write skipped (scope budget ${usedBytes}+${size} > ${settings.maxScopeBytes})`, { scope, name });
-      return { next: entries, result: { skipped: 'scope-cap' } };
-    }
 
     const now = Date.now();
     const entry: KvEntry = {

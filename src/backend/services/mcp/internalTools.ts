@@ -635,7 +635,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'kv_set',
       description:
-        'Write a value to FLUJO\'s PERSISTENT key-value store (the ${kv:NAME} store) — state that survives ACROSS flow runs. Last-write-wins. Defaults to the instance-global board; pass "scope" to target another board. Values are plain strings (never secrets — use ${global:} for those) and are size-capped; an oversized write is refused with { saved:false, skipped }.',
+        'Write a value to FLUJO\'s PERSISTENT key-value store (the ${kv:NAME} store) — state that survives ACROSS flow runs. Last-write-wins. Defaults to the instance-global board; pass "scope" to target another board. Values are plain strings of any length (never secrets — use ${global:} for those).',
       inputSchema: {
         type: 'object',
         properties: {

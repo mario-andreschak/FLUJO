@@ -27,19 +27,12 @@ jest.mock('@/backend/services/ticket', () => ({
   ticketService: { createTicket: jest.fn(async () => ({ success: true })) },
 }));
 
-// Pin settings to defaults but with TIGHT caps so the cap paths are testable
-// without large payloads.
 jest.mock('@/utils/storage/backend', () => {
   const actual = jest.requireActual('@/utils/storage/backend');
   return {
     ...actual,
     writeFileAtomic: jest.fn(actual.writeFileAtomic),
-    loadItem: jest.fn(async (_key: unknown, defaultValue: unknown) => ({
-      ...(defaultValue as Record<string, unknown>),
-      maxValueBytes: 16,
-      maxKeysPerScope: 3,
-      maxScopeBytes: 32,
-    })),
+    loadItem: jest.fn(async (_key: unknown, defaultValue: unknown) => defaultValue),
   };
 });
 
@@ -79,26 +72,16 @@ describe('set / get / overwrite', () => {
   });
 });
 
-describe('caps refuse with a skip marker (never throw)', () => {
-  it('per-value size cap', async () => {
-    const res = await kvSet('cap1', 'k', 'x'.repeat(64)); // > 16 bytes
-    expect(res).toEqual({ skipped: 'size-cap' });
-    expect(await kvGet('cap1', 'k')).toBeUndefined();
+describe('saves whatever an agent gives it', () => {
+  it('keeps a value of any size', async () => {
+    const value = 'x'.repeat(9 * 1024 * 1024);
+    expect(await kvSet('large', 'k', value)).toMatchObject({ name: 'k', size: value.length });
+    expect(await kvGet('large', 'k')).toBe(value);
   });
 
-  it('per-scope key-count cap (but overwrite of an existing key still works)', async () => {
-    await kvSet('cap2', 'a', '1');
-    await kvSet('cap2', 'b', '2');
-    await kvSet('cap2', 'c', '3');
-    expect(await kvSet('cap2', 'd', '4')).toEqual({ skipped: 'keys-cap' });
-    expect('skipped' in (await kvSet('cap2', 'a', '9'))).toBe(false);
-    expect(await kvGet('cap2', 'a')).toBe('9');
-  });
-
-  it('per-scope byte budget cap', async () => {
-    await kvSet('cap3', 'a', 'x'.repeat(16)); // 16
-    await kvSet('cap3', 'b', 'y'.repeat(16)); // 32 total == budget
-    expect(await kvSet('cap3', 'c', 'z')).toEqual({ skipped: 'scope-cap' });
+  it('keeps any number of values', async () => {
+    for (let index = 0; index < 600; index++) await kvSet('many', `k${index}`, String(index));
+    expect(await listKv('many')).toHaveLength(600);
   });
 });
 

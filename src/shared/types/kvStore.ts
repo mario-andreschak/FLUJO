@@ -51,17 +51,8 @@ export interface KvEntry {
 export interface KvStoreSettings {
   /** Master switch. When false, reads resolve to '' and writes are skipped. */
   enabled: boolean;
-  /** Per-value byte cap; larger writes are refused (returns a skip marker). */
-  maxValueBytes: number;
-  /** Max number of keys per board; writes beyond it are refused. */
-  maxKeysPerScope: number;
-  /** Total byte budget per board (sum of value sizes); writes beyond it refused. */
-  maxScopeBytes: number;
 }
 
 export const DEFAULT_KV_STORE_SETTINGS: KvStoreSettings = {
   enabled: true,
-  maxValueBytes: 64 * 1024,
-  maxKeysPerScope: 512,
-  maxScopeBytes: 8 * 1024 * 1024,
 };
