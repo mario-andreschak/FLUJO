@@ -1,42 +1,57 @@
-import type { ModelAllowance } from '@/shared/types/model/allowance';
+import type { Flow } from '@/shared/types/flow';
+import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import { STATISTICS_THIS_MACHINE, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
+import { distinctFlowNames, distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
 
 const log = createLogger('backend/services/statistics/names');
 
-export async function allowanceRows(): Promise<ModelAllowance[] | null> {
-  try {
-    const { workspaceAllowance } = await import('@/backend/services/model/allowance');
-    return (await workspaceAllowance()).models;
-  } catch (error) {
-    log.warn('What is left of the plans could not be read', { error });
-    return null;
-  }
+type Known = Pick<StatisticsRankingRow, 'name' | 'billing'>;
+const named = (names: ReadonlyMap<string, string>): Map<string, Known> => new Map([...names].map(([id, name]) => [id, { name }]));
+
+async function savedFlows(): Promise<Flow[]> {
+  const { flowService } = await import('@/backend/services/flow');
+  return flowService.loadFlows();
 }
 
-/** The names machines have now; one that is no longer linked keeps its id. */
-async function machineNames(): Promise<Map<string, string>> {
-  try {
+/** Steps of many agents have the same name, so each also says whose it is. A copied agent shares the steps of the first. */
+function stepNames(flows: readonly Flow[]): Map<string, string> {
+  const agents = distinctFlowNames(flows);
+  const places = flows.flatMap(({ id, nodes }) =>
+    [...distinctNames(nodes, node => node.data.label)].map(([step, name]) => ({ step, name, agent: agents.get(id) })));
+  return new Map([...Map.groupBy(places, ({ step }) => step)].map(([step, [first, ...copies]]) =>
+    [step, `${first.name} · ${first.agent}${copies.length > 0 ? ` +${copies.length}` : ''}`]));
+}
+
+/** What is known now about the things rows are about, each with a name that means only this one. */
+const KNOWN: Partial<Record<StatisticsDimension, () => Promise<Map<string, Known>>>> = {
+  async models() {
+    const [{ modelService }, { modelBilling }] = await Promise.all([
+      import('@/backend/services/model'), import('@/backend/services/model/allowance/projection'),
+    ]);
+    const models = await modelService.loadModels();
+    const names = distinctModelNames(models);
+    return new Map(models.map(model => [model.id, { name: names.get(model.id), billing: modelBilling(model) }]));
+  },
+  flows: async () => named(distinctFlowNames(await savedFlows())),
+  subflows: async () => named(distinctFlowNames(await savedFlows())),
+  nodes: async () => named(stepNames(await savedFlows())),
+  async machines() {
     const { linkName, listLinks } = await import('@/backend/services/fleet/links');
-    return new Map((await listLinks({ includeRevoked: true })).map(link => [link.machineId, linkName(link)]));
-  } catch (error) {
-    log.warn('The names of the machines could not be read', { error });
-    return new Map();
-  }
-}
+    return named(new Map((await listLinks({ includeRevoked: true })).map(link => [link.machineId, linkName(link)])));
+  },
+};
 
-/** Adds what the records do not hold: how an AI model is paid, and what a machine is called. */
-export async function describedRows(
-  dimension: StatisticsDimension, rows: StatisticsRankingRow[], known?: ModelAllowance[] | null,
-): Promise<StatisticsRankingRow[]> {
-  if (dimension === 'models' && rows.length > 0) {
-    const models = known === undefined ? await allowanceRows() : known;
-    const billing = new Map(models?.map(model => [model.modelId, model.billing]));
-    return rows.map(row => ({ ...row, ...(billing.get(row.id) ? { billing: billing.get(row.id) } : {}) }));
+/** Adds what the records do not hold: the name a thing has now, and how an AI model is paid. What is gone keeps its recorded name. */
+export async function describedRows(dimension: StatisticsDimension, rows: StatisticsRankingRow[]): Promise<StatisticsRankingRow[]> {
+  if (dimension === 'providers') return rows.map(row => ({ ...row, name: serviceNameOf(row.id) ?? row.name }));
+  const read = KNOWN[dimension];
+  if (!read || rows.every(({ id }) => id === STATISTICS_THIS_MACHINE)) return rows;
+  try {
+    const known = await read();
+    return rows.map(row => ({ ...row, ...known.get(row.id) }));
+  } catch (error) {
+    log.warn('The names things have now could not be read', { dimension, error });
+    return rows;
   }
-  if (dimension === 'machines' && rows.some(row => row.id !== STATISTICS_THIS_MACHINE)) {
-    const names = await machineNames();
-    return rows.map(row => ({ ...row, ...(names.has(row.id) ? { name: names.get(row.id) } : {}) }));
-  }
-  return rows;
 }

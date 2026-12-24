@@ -13,6 +13,18 @@ export function allowancePlanProvider(model: Model): 'claude' | 'codex' | 'antig
   return undefined;
 }
 
+/** An Ollama address that cannot be read never counts as this computer. */
+function runsHere({ provider, baseUrl }: Model): boolean {
+  if (provider !== 'ollama') return false;
+  const address = baseUrl || 'http://localhost:11434';
+  return URL.canParse(address) && ['localhost', '127.0.0.1', '[::1]', '::1'].includes(new URL(address).hostname.toLowerCase());
+}
+
+export function modelBilling(model: Model): NonNullable<ModelAllowance['billing']> {
+  if (allowancePlanProvider(model)) return 'subscription';
+  return runsHere(model) ? 'local' : 'api';
+}
+
 export function projectModelAllowance(model: Model, accountGroup: string | undefined,
   snapshot: AllowanceSnapshot | undefined, now = Date.now()): ModelAllowance {
   const adapter = resolveModelAdapter(model.provider, model.adapter);
@@ -20,14 +32,9 @@ export function projectModelAllowance(model: Model, accountGroup: string | undef
   const provider = plan ?? (adapter === 'claude-cli' ? 'claude' : adapter === 'codex-cli' ? 'codex' : model.provider ?? 'unknown');
   // Antigravity uses a Google account plan, but has no usage reading FLUJO can use.
   const supported = plan === 'claude' || plan === 'codex';
-  let localInference = false;
-  if (model.provider === 'ollama') {
-    try { localInference = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(new URL(model.baseUrl || 'http://localhost:11434').hostname.toLowerCase()); }
-    catch { /* An unrecognized endpoint must not imply local inference. */ }
-  }
   const base: ModelAllowance = {
     modelId: model.id, modelName: model.displayName || model.name, provider,
-    billing: plan ? 'subscription' : localInference ? 'local' : 'api',
+    billing: modelBilling(model),
     ...(model.fallbackPolicy ? { policyModelIds: [...model.fallbackPolicy.modelIds] } : {}),
     accountGroup, status: supported ? 'unknown' : 'unavailable',
     observedAt: snapshot?.observedAt ?? null, source: snapshot?.source ?? null,

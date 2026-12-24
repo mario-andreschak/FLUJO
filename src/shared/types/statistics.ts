@@ -1,6 +1,6 @@
 import type { PersonaAttribution } from './enduringAgent/enduringAgent';
 import { isFlujoNoticeKind, type FlujoNoticeKind } from './flujoNotice';
-import type { AllowanceWindow, ModelAllowance } from './model/allowance';
+import type { ModelAllowance } from './model/allowance';
 
 export const STATISTICS_SCHEMA_VERSION = 1 as const;
 
@@ -1024,37 +1024,15 @@ export interface StatisticsComparisonResponse {
   warnings: StatisticsComparisonWarning[];
 }
 
-export interface StatisticsUsageRequest extends StatisticsRankingRequest {
-  /** 1 is Monday, 7 is Sunday. */
-  weekStartsOn?: number;
-}
-
-/** One account and what is left of its plan; several AI models can share it. */
-export interface StatisticsPlan {
-  provider: string;
-  modelIds: string[];
-  modelNames: string[];
-  status: ModelAllowance['status'];
-  reason?: ModelAllowance['reason'];
-  observedAt: string | null;
-  /** The lowest of all windows, or null while it is not known. */
-  remainingPercent: number | null;
-  windows: AllowanceWindow[];
-}
-
-/** Everything the Usage page shows, in one answer. */
+/** What the Usage page shows of the chosen days, in one answer. */
 export interface StatisticsUsageResponse {
   range: StatisticsDateRange;
   timeZone: string;
   filters: StatisticsFilters;
   /** The first day there are numbers for. */
   firstDay: string | null;
-  /** Null when the AI models could not be read. */
-  plans: StatisticsPlan[] | null;
-  today: StatisticsNumbers;
-  week: StatisticsNumbers;
-  month: StatisticsNumbers;
   total: StatisticsSummary;
+  /** The days on which something happened. */
   daily: StatisticsDailyBucket[];
   /** AI services that reported prices in this range. */
   costs: Array<{ id: string; name?: string } & StatisticsCost>;

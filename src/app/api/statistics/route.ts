@@ -28,7 +28,7 @@ function answer(query: StatisticsQuery): Promise<unknown> {
  * Returns metadata-only numbers for any range of days in the person's time
  * zone (`timeZone`, UTC without it).
  *
- * `view=usage` is everything the Usage page shows in one answer,
+ * `view=usage` is what the Usage page shows of the chosen days in one answer,
  * `view=aggregate` (default) the full page with all rankings, `view=ranking`
  * further rows of one ranking, `view=detail` single runs or calls, and
  * `view=compare` two revisions side by side. Every view keeps the

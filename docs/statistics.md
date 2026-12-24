@@ -114,12 +114,14 @@ Ranking order is user-selectable (`sort` and `direction`) and always determinist
 
 `GET /api/statistics` keeps the local-request guard, the encryption-lock guard, generic error bodies, and `Cache-Control: private, no-store` for every view.
 
-- `view=usage`: everything the Usage page shows in one answer: what is left per plan (`plans`, one entry per account; `null` when it cannot be read), the numbers of `today`, this `week` (`weekStartsOn`, 1 for Monday to 7 for Sunday) and this `month`, the `total` and one entry per day of the range, reported `costs` per provider, and a table by one dimension (`by`, with `sort`, `direction`, `cursor` and `limit`). `firstDay` is the first day there are numbers for.
+- `view=usage`: what the Usage page shows of the chosen days in one answer: the `total`, one entry for each day on which something happened (`daily`), the `costs` each AI service reported, and a table by one dimension (`by`, with `sort`, `direction`, `cursor` and `limit`). `firstDay` is the first day there are numbers for. What is left of the plans comes from `/api/model/allowance`.
 - `view=aggregate` (default): aggregates, daily buckets, and the first 100 rows of every ranking except chats, with `rankingCursors` for those that go on.
 - `view=ranking`: further rows of one `dimension`, from `cursor` on.
 - `view=detail`: single runs, tool calls or subflow calls (`kind=runs|tools|subflows`), newest first, 50 per page unless `limit` says otherwise (200 at most per page), with `nextCursor` until the last one. Rows contain only allowlisted metadata — identifiers, outcomes, error classes, durations, byte counts, categories, and cache outcomes.
 - `view=compare`: exactly two cohorts, each selected by revision id and/or its own date range, evaluated under the same dimension filters. The response returns each cohort's sample size and summary plus absolute and relative deltas for run count, run failure rate, run duration P95, tokens, tool calls, tool failure rate, provider failure rate, cache hit rate, and subflow failure rate.
 
-In `usage`, `aggregate` and `ranking`, rows of AI models say how they are paid (`billing`) and rows of machines carry the name the machine has now.
+In `usage`, `aggregate` and `ranking`, rows of AI models say how they are paid (`billing`). Rows of AI models, agents, helpers, steps and machines carry the name the thing has now, with what tells it apart when another one has the same name; a step also names its agent. Rows of AI services carry the service's own name. What no longer exists keeps the name it was recorded with.
+
+A filter for an ID that nothing has is a valid question: nothing fits it.
 
 Comparisons are OBSERVATIONAL: cohorts can differ in traffic, provider, retry, and source mix. Sample sizes are always returned, a cohort below `STATISTICS_MIN_COMPARISON_SAMPLES` runs is flagged, differing cohort ranges are flagged, and a percentage delta is `null` when the baseline value is zero.

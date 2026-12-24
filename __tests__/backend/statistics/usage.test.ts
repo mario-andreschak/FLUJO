@@ -1,25 +1,33 @@
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
-import type { ModelAllowance } from '@/shared/types/model/allowance';
 
-const workspaceAllowance = jest.fn();
+const loadModels = jest.fn();
+const loadFlows = jest.fn();
 const listLinks = jest.fn();
-jest.mock('@/backend/services/model/allowance', () => ({ workspaceAllowance: () => workspaceAllowance() }));
+jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: () => loadModels() } }));
+jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: () => loadFlows() } }));
 jest.mock('@/backend/services/fleet/links', () => ({
   listLinks: () => listLinks(),
   linkName: (link: { localName: string }) => link.localName,
 }));
 
-import { _setStatisticsDirForTests, createStatisticsEvent } from '@/backend/services/statistics';
+import { createProviderAttemptRecorder } from '@/backend/execution/flow/handlers/providerAttemptStatistics';
+import { _setStatisticsDirForTests, createStatisticsEvent, flushStatisticsEvents, readStatisticsEvents } from '@/backend/services/statistics';
 import { _clearStatisticsAggregateCacheForTests, aggregateStatistics, statisticsRanking } from '@/backend/services/statistics/aggregation';
 import { parseStatisticsQuery } from '@/backend/services/statistics/requests';
 import { statisticsUsage } from '@/backend/services/statistics/usage';
-import type { StatisticsAggregateRequest, StatisticsRankingRequest, StatisticsUsageRequest } from '@/shared/types/statistics';
+import type { Model } from '@/shared/types/model';
+import type { StatisticsAggregateRequest, StatisticsEvent, StatisticsRankingRequest } from '@/shared/types/statistics';
 
 const MACHINE = `m_${'a'.repeat(26)}`;
 /** A Wednesday, late in the evening in Berlin. */
 const NOW = new Date('2026-07-15T21:30:00.000Z');
+const NOON = '2026-07-15T10:00:00.000Z';
+
+const ai = (id: string, known: Partial<Model> = {}) => ({ id, name: `${id}-technical`, displayName: id.toUpperCase(), ApiKey: '', ...known }) as Model;
+const agent = (id: string, name: string, steps: Array<[string, string]> = [], folder?: string) =>
+  ({ id, name, folder, nodes: steps.map(([step, label]) => ({ id: step, data: { label } })), edges: [] });
 
 describe('the numbers of the Usage page', () => {
   let folder: string;
@@ -29,7 +37,8 @@ describe('the numbers of the Usage page', () => {
     folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-usage-page-'));
     previous = _setStatisticsDirForTests(folder);
     _clearStatisticsAggregateCacheForTests();
-    workspaceAllowance.mockResolvedValue({ models: [], observedAt: NOW.toISOString() });
+    loadModels.mockResolvedValue([]);
+    loadFlows.mockResolvedValue([]);
     listLinks.mockResolvedValue([{ machineId: MACHINE, localName: 'Office PC' }]);
   });
 
@@ -38,94 +47,95 @@ describe('the numbers of the Usage page', () => {
     await fs.rm(folder, { recursive: true, force: true });
   });
 
-  async function calls(...list: Array<{ at: string; tokens: number; usd?: number; ai?: string }>) {
-    for (const [index, { at, tokens, usd, ai = 'ai-1' }] of list.entries()) {
-      const event = createStatisticsEvent({
-        type: 'model.attempt', runId: `run-${index}`, timestamp: at, model: { id: ai, name: ai.toUpperCase() },
-        provider: { id: 'openrouter', name: 'OpenRouter' }, attempt: 1, outcome: 'completed', durationMs: 5,
-        usage: { totalTokens: tokens, ...(usd === undefined ? {} : { reportedCostUsd: usd }) },
-      });
-      await fs.appendFile(path.join(folder, `${at.slice(0, 10)}.jsonl`), `${JSON.stringify(event)}\n`);
-    }
+  async function record(...events: StatisticsEvent[]) {
+    for (const event of events) await fs.appendFile(path.join(folder, `${event.timestamp.slice(0, 10)}.jsonl`), `${JSON.stringify(event)}\n`);
   }
+  const calls = (...list: Array<{ at?: string; tokens: number; usd?: number; ai?: string; provider?: { id: string; name?: string }; step?: string }>) =>
+    record(...list.map(({ at = NOON, tokens, usd, ai: id = 'ai-1', provider = { id: 'openrouter' }, step }, index) => createStatisticsEvent({
+      type: 'model.attempt', runId: `run-${index}`, timestamp: at, model: { id, name: 'Claude' }, provider,
+      ...(step ? { node: { id: step, name: 'Process' } } : {}), attempt: 1, outcome: 'completed', durationMs: 5,
+      usage: { totalTokens: tokens, ...(usd === undefined ? {} : { reportedCostUsd: usd }) },
+    })));
 
-  const ask = (query: string) => {
-    const parsed = parseStatisticsQuery(new URLSearchParams(`view=usage&${query}`), NOW);
-    return statisticsUsage(parsed.request as StatisticsUsageRequest, NOW.getTime());
-  };
+  const parsed = (query: string) => parseStatisticsQuery(new URLSearchParams(query), NOW).request;
+  const ask = (query: string) => statisticsUsage(parsed(`view=usage&${query}`) as StatisticsRankingRequest);
+  const all = (query = '') => aggregateStatistics(parsed(query) as StatisticsAggregateRequest);
 
-  it('gives today, this week and this month whatever range the table shows', async () => {
-    await calls(
-      { at: '2026-06-30T21:59:00.000Z', tokens: 1 },
-      { at: '2026-06-30T22:00:00.000Z', tokens: 10 },
-      { at: '2026-07-12T22:00:00.000Z', tokens: 100 },
-      { at: '2026-07-14T22:00:00.000Z', tokens: 1000 },
-    );
-    const answer = await ask('timeZone=Europe/Berlin&from=2026-06-30&to=2026-06-30');
-    expect([answer.today, answer.week, answer.month, answer.total].map(numbers => numbers.usage.totalTokens))
-      .toEqual([1000, 1100, 1110, 1]);
+  it('gives the sum and the days on which something happened', async () => {
+    await calls({ at: '2026-06-30T22:00:00.000Z', tokens: 10 }, { at: '2026-07-14T22:00:00.000Z', tokens: 1000 });
+    const answer = await ask('timeZone=Europe/Berlin&from=1970-01-01&to=2026-07-15');
+    expect(answer.total.usage.totalTokens).toBe(1010);
+    expect(answer.daily.map(({ date, summary }) => [date, summary.usage.totalTokens])).toEqual([['2026-07-01', 10], ['2026-07-15', 1000]]);
     expect(answer.firstDay).toBe('2026-06-30');
-    expect((await ask('timeZone=Europe/Berlin&weekStartsOn=3')).week.usage.totalTokens).toBe(1000);
   });
 
-  it('reaches back into last month for a week that began there', async () => {
-    await calls({ at: '2026-06-29T12:00:00.000Z', tokens: 5 }, { at: '2026-07-01T12:00:00.000Z', tokens: 7 });
-    const request = parseStatisticsQuery(new URLSearchParams('view=usage'), new Date('2026-07-02T12:00:00Z')).request;
-    const answer = await statisticsUsage(request as StatisticsUsageRequest, Date.parse('2026-07-02T12:00:00Z'));
-    expect(answer.week.usage.totalTokens).toBe(12);
-    expect(answer.month.usage.totalTokens).toBe(7);
-  });
-
-  it('shows what is left once per plan, and the money services reported', async () => {
-    const plan = (modelId: string, accountGroup: string, remainingPercent: number): ModelAllowance => ({
-      modelId, modelName: modelId.toUpperCase(), provider: 'claude', billing: 'subscription', accountGroup,
-      status: 'available', observedAt: NOW.toISOString(), source: 'claude-sdk-usage',
-      windows: [{ id: 'week', label: 'Weekly', remainingPercent, resetAt: '2026-07-19T00:00:00.000Z' }],
-    });
-    workspaceAllowance.mockResolvedValue({
-      models: [plan('ai-1', 'one', 41), plan('ai-2', 'one', 41), plan('ai-3', 'two', 90), { ...plan('ai-4', 'x', 1), billing: 'api' }],
-    });
-    await calls({ at: '2026-07-15T10:00:00.000Z', tokens: 3, usd: 1.25 }, { at: '2026-07-15T11:00:00.000Z', tokens: 4, ai: 'ai-4', usd: 0.5 });
-    const answer = await ask('by=models');
-    expect(answer.plans?.map(({ modelIds, remainingPercent }) => ({ modelIds, remainingPercent }))).toEqual([
-      { modelIds: ['ai-1', 'ai-2'], remainingPercent: 41 }, { modelIds: ['ai-3'], remainingPercent: 90 },
-    ]);
-    expect(answer.costs).toEqual([{ id: 'openrouter', name: 'OpenRouter', usd: 1.75, calls: 2 }]);
-    expect(answer.rows.map(row => [row.id, row.billing, row.cost?.usd])).toEqual([['ai-4', 'api', 0.5], ['ai-1', 'subscription', 1.25]]);
-  });
-
-  it('names the machines, and still answers when plans and names cannot be read', async () => {
-    await calls({ at: '2026-07-15T10:00:00.000Z', tokens: 3, ai: `fleet:${MACHINE}:0123456789ab` }, { at: '2026-07-15T10:00:00.000Z', tokens: 2 });
-    expect((await ask('by=machines')).rows.map(row => row.name ?? row.id)).toEqual(['Office PC', 'this']);
-    workspaceAllowance.mockRejectedValue(new Error('locked'));
-    listLinks.mockRejectedValue(new Error('locked'));
-    const answer = await ask('by=machines');
-    expect(answer.plans).toBeNull();
-    expect(answer.rows.map(row => row.id)).toEqual([MACHINE, 'this']);
-  });
-
-  it('says how an AI is paid and what a machine is called on later pages and among all numbers too', async () => {
-    workspaceAllowance.mockResolvedValue({ models: ['ai-1', 'ai-2'].map(modelId => ({ modelId, billing: 'subscription' })) });
+  it('names each AI service as people know it, also in days recorded with the name of the connection', async () => {
+    const connection = 'openai-responses';
     await calls(
-      { at: '2026-07-15T10:00:00.000Z', tokens: 3 }, { at: '2026-07-15T10:00:00.000Z', tokens: 2, ai: 'ai-2' },
-      { at: '2026-07-15T10:00:00.000Z', tokens: 1, ai: `fleet:${MACHINE}:0123456789ab` },
+      { tokens: 3, usd: 1.25, provider: { id: 'openrouter', name: connection } },
+      { tokens: 4, usd: 0.5, provider: { id: 'openai', name: connection } },
+      { tokens: 1, provider: { id: 'claude-subscription', name: 'claude-cli' } },
+      { tokens: 1, provider: { id: connection, name: connection } },
+      { tokens: 1, provider: { id: 'something-new', name: 'Something new' } },
     );
-    const parsed = (query: string) => parseStatisticsQuery(new URLSearchParams(query), NOW).request;
-    const { nextCursor } = await ask('by=models&limit=1');
-    const later = await statisticsRanking(parsed(`view=ranking&dimension=models&sort=tokens&direction=desc&limit=1&cursor=${nextCursor}`) as StatisticsRankingRequest);
-    expect(later.rows.map(({ id, billing }) => [id, billing])).toEqual([['ai-2', 'subscription']]);
-    const { rankings } = await aggregateStatistics(parsed('') as StatisticsAggregateRequest);
-    expect(rankings.models.map(({ billing }) => billing)).toEqual(expect.arrayContaining(['subscription', 'subscription', undefined]));
-    expect(rankings.machines.map(({ name }) => name)).toContain('Office PC');
+    expect((await ask('')).costs).toEqual([
+      { id: 'openrouter', name: 'OpenRouter', usd: 1.25, calls: 1 }, { id: 'openai', name: 'OpenAI', usd: 0.5, calls: 1 },
+    ]);
+    const { rankings } = await all();
+    expect(Object.fromEntries(rankings.providers.map(({ id, name }) => [id, name]))).toEqual({
+      openrouter: 'OpenRouter', openai: 'OpenAI', 'claude-subscription': 'Claude', [connection]: 'OpenAI', 'something-new': 'Something new',
+    });
+  });
+
+  it('records the name of the service from now on', async () => {
+    const model = ai('ai-1', { provider: 'openrouter', adapter: 'openai-responses' });
+    createProviderAttemptRecorder({ runId: 'run-1', invocationId: 'call-1', contextWindow: undefined, routing: () => ({ model, credentialId: undefined }) } as never)(
+      { outcome: 'completed', durationMs: 5, result: {} } as never,
+    );
+    await flushStatisticsEvents();
+    const events = await readStatisticsEvents(new Date().toISOString().slice(0, 10));
+    expect(events).toEqual([expect.objectContaining({ provider: { id: 'openrouter', name: 'OpenRouter' } })]);
+  });
+
+  it('gives things with the same name what tells them apart, on every page of rows and with filters', async () => {
+    loadModels.mockResolvedValue([
+      ai('ai-1', { displayName: 'Claude', provider: 'claude-subscription', adapter: 'claude-cli' }),
+      ai('ai-2', { displayName: 'Claude', provider: 'openrouter', adapter: 'openai-responses' }),
+    ]);
+    loadFlows.mockResolvedValue([
+      agent('flow-1', 'New agent', [['step-1', 'Process'], ['step-2', 'Process']], 'Bakery'), agent('flow-2', 'New agent', [['step-3', 'Process']], 'Workshop'),
+      agent('flow-3', 'Copy', [['step-3', 'Process']]),
+    ]);
+    await calls({ tokens: 3, step: 'step-1' }, { tokens: 2, ai: 'ai-2', step: 'step-2' }, { tokens: 1, ai: 'gone', step: 'step-3' });
+    const first = await ask('by=models&limit=1');
+    expect(first.rows.map(({ name, billing }) => [name, billing])).toEqual([['Claude (Claude Subscription)', 'subscription']]);
+    const later = await statisticsRanking(parsed(`view=ranking&dimension=models&sort=tokens&limit=1&cursor=${first.nextCursor}`) as StatisticsRankingRequest);
+    expect(later.rows.map(({ name, billing }) => [name, billing])).toEqual([['Claude (OpenRouter)', 'api']]);
+    const { rankings } = await all('modelId=ai-1&modelId=gone&sort=tokens');
+    expect(rankings.models.map(({ name, billing }) => [name, billing])).toEqual([['Claude (Claude Subscription)', 'subscription'], ['Claude', undefined]]);
+    expect(rankings.nodes.map(({ name }) => name)).toEqual(['Process · New agent (Bakery)', 'Process · New agent (Workshop) +1']);
+  });
+
+  it('names the machines, and still answers when names cannot be read', async () => {
+    await calls({ tokens: 3, ai: `fleet:${MACHINE}:0123456789ab` }, { tokens: 2 });
+    expect((await ask('by=machines')).rows.map(row => row.name ?? row.id)).toEqual(['Office PC', 'this']);
+    loadModels.mockRejectedValue(new Error('locked'));
+    listLinks.mockRejectedValue(new Error('locked'));
+    expect((await ask('by=machines')).rows.map(row => row.id)).toEqual([MACHINE, 'this']);
+    expect((await ask('by=models')).rows.map(row => row.name)).toEqual(['Claude', 'Claude']);
   });
 
   it('calls a version of an agent by the name of the agent', async () => {
-    const started = createStatisticsEvent({
-      type: 'run.started', runId: 'run-1', timestamp: '2026-07-15T10:00:00.000Z', source: 'chat',
-      flow: { id: 'flow-1', name: 'Newsletter' }, revisions: { flowRevisionId: 'rev_one' },
-    });
-    await fs.writeFile(path.join(folder, '2026-07-15.jsonl'), `${JSON.stringify(started)}\n`);
-    const { rankings } = await aggregateStatistics(parseStatisticsQuery(new URLSearchParams(), NOW).request as StatisticsAggregateRequest);
-    expect(rankings.revisions.map(({ id, name }) => [id, name])).toEqual([['rev_one', 'Newsletter']]);
+    await record(createStatisticsEvent({
+      type: 'run.started', runId: 'run-1', timestamp: NOON, source: 'chat', flow: { id: 'flow-1', name: 'Newsletter' }, revisions: { flowRevisionId: 'rev_one' },
+    }));
+    expect((await all()).rankings.revisions.map(({ id, name }) => [id, name])).toEqual([['rev_one', 'Newsletter']]);
+  });
+
+  it('answers that nothing fits an ID nothing can have', async () => {
+    await calls({ tokens: 3 });
+    for (const query of ['flowId=Agent number 7', 'credentialId=my key', 'personaId=Ada%20L.', 'appId=']) {
+      expect((await all(query)).summary.providerAttempts).toBe(0);
+    }
   });
 });
