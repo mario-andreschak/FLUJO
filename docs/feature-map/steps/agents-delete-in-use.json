@@ -7,7 +7,7 @@
   { "do": "click", "role": "button", "name": "Use Research", "exact": true },
   { "do": "expect-no-text", "text": "Choose an agent" },
   { "do": "goto", "route": "/flows" },
-  { "do": "click", "role": "link", "name": "Research" },
+  { "do": "click", "role": "link", "name": "Research Local stand-in AI" },
   { "do": "expect-text", "text": "Coordinator" },
   { "do": "expect-text", "text": "Morning research" },
   { "do": "click", "role": "button", "name": "More for Research" },
@@ -17,7 +17,7 @@
   { "do": "shot", "out": "agents/delete-in-use.png" },
   { "do": "aria", "out": "agents/delete-in-use.yml" },
   { "do": "click", "role": "button", "name": "Undo" },
-  { "do": "click", "role": "link", "name": "Research" },
+  { "do": "click", "role": "link", "name": "Research Local stand-in AI" },
   { "do": "click", "role": "button", "name": "More for Research" },
   { "do": "click", "role": "menuitem", "name": "Delete", "exact": true },
   { "do": "expect-text", "text": "Deleted." },
@@ -33,5 +33,5 @@
   { "do": "click", "role": "button", "name": "Restore", "within": { "role": "dialog", "name": "Recently deleted" } },
   { "do": "expect-no-text", "text": "Research", "within": { "role": "dialog", "name": "Recently deleted" } },
   { "do": "click", "role": "button", "name": "Close", "within": { "role": "dialog", "name": "Recently deleted" } },
-  { "do": "wait-for", "role": "link", "name": "Research" }
+  { "do": "wait-for", "role": "link", "name": "Research Local stand-in AI" }
 ]

@@ -27,7 +27,7 @@
   { "do": "expect-text", "text": "May I send this?" },
   { "do": "expect-text", "text": "Write a short answer." },
   { "do": "click", "role": "button", "name": "Map", "exact": true },
-  { "do": "wait-for", "role": "link", "name": "May I send this?" },
+  { "do": "wait-for", "role": "group", "name": "Ask me" },
   { "do": "shot", "out": "agents/built-map.png" },
   { "do": "goto", "route": "/flows" },
   { "do": "click", "role": "link", "name": "Letter writer" },

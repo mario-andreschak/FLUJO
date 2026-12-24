@@ -14,8 +14,8 @@ import { readInstalled, readUpdates, uninstall, type InstalledPackage } from './
 /** Packages that are here already: what they brought, a newer version, and taking them away. */
 export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDeleted }: {
   onInstall: (item: PackageToInstall) => void;
-  onRemoved: (name: string, deleted: DeletedSummary) => void;
-  onRecentlyDeleted: () => void;
+  onRemoved: (name: string, deleted: DeletedSummary, onRestored: () => void) => void;
+  onRecentlyDeleted: (onRestored: () => void) => void;
 }) {
   const { t, tp, formatDate, formatList } = useI18n();
   const installed = useLoaded(readInstalled, 'installed');
@@ -25,7 +25,7 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
 
   const remove = (name: string) => doing.run(() => uninstall(name), result => {
     setLeft(result.left);
-    if (result.deleted) onRemoved(name, result.deleted);
+    if (result.deleted) onRemoved(name, result.deleted, installed.readAgain);
     installed.readAgain();
   });
   const contentOf = ({ entityCounts, version, installedAt }: InstalledPackage) => [
@@ -35,7 +35,7 @@ export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDele
   ].join(' · ');
 
   return (
-    <Section title={t('agents.package.installed')} action={<QuietButton size="small" onClick={onRecentlyDeleted}>{t('trash.recentlyDeleted')}</QuietButton>}>
+    <Section title={t('agents.package.installed')} action={<QuietButton size="small" onClick={() => onRecentlyDeleted(installed.readAgain)}>{t('trash.recentlyDeleted')}</QuietButton>}>
       <Failed reason={doing.failed}>{t('agents.package.notRemoved')}</Failed>
       {left.length > 0 && <Alert severity="warning" onClose={() => setLeft([])}>{t('agents.package.left', { names: formatList(left) })}</Alert>}
       <Loaded from={installed} failed={t('agents.package.notRead')}>

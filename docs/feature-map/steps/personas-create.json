@@ -3,7 +3,7 @@
   { "do": "fill", "label": "What is it there for?", "value": "Keeps the garden notes." },
   { "do": "shot", "out": "personas/new.png" },
   { "do": "click", "role": "button", "name": "Close", "exact": true },
-  { "do": "expect-text", "text": "Not finished" },
+  { "do": "expect-text", "text": "not finished" },
   { "do": "shot", "out": "personas/unfinished.png" },
   { "do": "click", "role": "button", "name": "Go on", "exact": true },
   { "do": "expect-text", "text": "Keeps the garden notes." },
@@ -12,7 +12,7 @@
   { "do": "expect-text", "text": "Keeps the garden notes." },
   { "do": "goto", "route": "/flows?show=memory" },
   { "do": "wait-for", "role": "link", "name": "Bea" },
-  { "do": "expect-no-text", "text": "Not finished" },
+  { "do": "expect-no-text", "text": "not finished" },
   { "do": "shot", "out": "personas/list.png" },
   { "do": "aria", "out": "personas/list.yml" }
 ]

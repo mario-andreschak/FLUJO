@@ -14,7 +14,7 @@ const agentListMessageRows = {
   'agents.view.ai': ['By AI', 'Por IA', 'Nach KI', 'Par IA', 'Per IA', 'Por IA', '按 AI'],
   'agents.view.memory': ['With memory', 'Con memoria', 'Mit Gedächtnis', 'Avec mémoire', 'Con memoria', 'Com memória', '有记忆'],
   'agents.withMemory': ['with memory', 'con memoria', 'mit Gedächtnis', 'avec mémoire', 'con memoria', 'com memória', '有记忆'],
-  'agents.unfinished': ['Not finished', 'Sin terminar', 'Noch nicht fertig', 'Pas terminés', 'Non finiti', 'Não terminados', '未完成'],
+  'agents.unfinished': ['not finished', 'sin terminar', 'noch nicht fertig', 'pas terminé', 'non finito', 'não terminado', '未完成'],
   'agents.goOn': ['Go on', 'Continuar', 'Weitermachen', 'Continuer', 'Continua', 'Continuar', '继续'],
   'agents.noName': ['No name yet', 'Aún sin nombre', 'Noch ohne Namen', 'Pas encore de nom', 'Ancora senza nome', 'Ainda sem nome', '还没有名称'],
   'agents.untitled': ['Untitled agent', 'Agente sin título', 'Unbenannter Agent', 'Agent sans titre', 'Agente senza titolo', 'Agente sem título', '未命名智能体'],

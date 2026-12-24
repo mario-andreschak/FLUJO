@@ -4,9 +4,12 @@ import { act, configure, fireEvent, screen, waitFor, within } from '@testing-lib
 import '@testing-library/jest-dom';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
+import { mcpService } from '@/frontend/services/mcp';
+import { rolesService } from '@/frontend/services/roles';
+import { trashService } from '@/frontend/services/trash';
 import type { PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
 import { startAfresh, type navigationOfTheWindow } from '../models/aiModelsPage';
-import { ai, app, renderAgents } from './agentsPage';
+import { ai, answered, app, notFound, renderAgents, template } from './agentsPage';
 import { agentOf, simpleAgent, step } from './testAgent';
 
 jest.mock('next/navigation', () => {
@@ -114,6 +117,17 @@ describe('the page of an agent', () => {
     await waitFor(() => expect(valuesOf(flujo.agents[0], 'ask')).toEqual({ mode: 'approval', prompt: 'Send?' }), { timeout: 3_000 });
   });
 
+  it('shows everything an AI is told as the switches stand now', async () => {
+    renderAgents({ agents: [report()], address: page });
+    const read = jest.spyOn(flowService, 'previewInstructions').mockResolvedValueOnce('With the ones of the AI').mockResolvedValue('Without them');
+    click(await screen.findByRole('button', { name: 'More options for this step' }));
+    click(button('See everything it is told'));
+    expect(await screen.findByText('With the ones of the AI')).toBeInTheDocument();
+    click(screen.getByRole('switch', { name: 'The ones of the AI model' }));
+    expect(await screen.findByText('Without them')).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it('gives a step an app that is connected', async () => {
     const { flujo } = renderAgents({ agents: [report()], apps: [app('calendar')], address: `${page}&step=write` });
     click(await screen.findByRole('button', { name: 'Add an app' }));
@@ -160,6 +174,41 @@ describe('a new agent', () => {
     await waitFor(() => expect(flujo.agents).toHaveLength(1));
     expect(window.location.search).toContain(`flow=${flujo.agents[0].id}&mode=edit`);
     expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundModel?: string } | undefined)?.boundModel)).toContain('Claude');
+  });
+
+  it('gets the text of its template where it is written, and the apps the template names, also one that is off now', async () => {
+    const reader = { ...template('reader', 'Reader'), suggestedApps: ['books', 'gone'].map(mcpServerName => ({ mcpServerName, status: 'available' as const })) };
+    const { flujo } = renderAgents({ templates: [reader], apps: [app('books')], address: '/flows?new=template&template=reader' });
+    jest.spyOn(rolesService, 'impact').mockResolvedValue({ personaCount: 0 } as Awaited<ReturnType<typeof rolesService.impact>>);
+    jest.spyOn(mcpService, 'listServerTools').mockRejectedValue(new Error('It is off.'));
+    click(await screen.findByRole('button', { name: 'Create an agent' }));
+    expect(await screen.findByRole('textbox', { name: 'What should it do?' })).toHaveTextContent('Reader does it.');
+    expect(flujo.agents[0]).toMatchObject({ name: 'Reader' });
+    expect(flujo.agents[0].nodes.map(node => (node.data.properties as { boundServer?: string } | undefined)?.boundServer).filter(Boolean)).toEqual(['books']);
+  });
+
+  it('shows a package again after Undo', async () => {
+    let isHere = true;
+    const helpers = { packageName: 'Helpers', version: '1.0.0', installedAt: '2026-12-21T08:00:00.000Z', entityCounts: { flows: 1, models: 0, servers: 0, plannedExecutions: 0 } };
+    const deleted = { trashId: 'trash-package', kind: 'package', name: 'Helpers', runningChats: 0, needsReplacement: 0, needsReplacementNames: [] };
+    renderAgents({ address: '/flows?new=package', answer: async asked => {
+      if (asked.startsWith('/api/packages/installed')) return answered({ packages: isHere ? [helpers] : [] });
+      if (!asked.startsWith('/api/packages/uninstall')) return notFound;
+      isHere = false;
+      return answered({ deleted });
+    } });
+    jest.spyOn(trashService, 'restore').mockImplementation(async () => { isHere = true; });
+    click(await screen.findByRole('button', { name: 'More for Helpers' }));
+    click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(await screen.findByText('Nothing from the directory is installed yet.')).toBeInTheDocument();
+    click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByRole('button', { name: 'More for Helpers' })).toBeInTheDocument();
+  });
+
+  it('says of an agent with memory that it is not finished', async () => {
+    const payload = { step: 0, name: 'Mina', mission: 'Keeps the garden notes.', avatarUrl: '', roleVersionId: '', coreFlowRef: '', behaviorFlowRefs: [], appRefs: [], appsEdited: false, memories: [], idempotencyKey: 'key' };
+    renderAgents({ agents: [report()], unfinished: [{ id: 'draft_1', payload } as never] });
+    expect(await screen.findByRole('link', { name: /Mina.*not finished/ })).toBeInTheDocument();
   });
 
   it('asks for a missing AI right there', async () => {

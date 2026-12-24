@@ -47,7 +47,7 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
   const isChoosing = isChosen !== undefined;
   const isUnfinished = item.kind === 'unfinished';
   const name = item.name || t('agents.noName');
-  const kind = item.kind === 'agent' ? '' : t('agents.withMemory');
+  const kind = item.kind === 'agent' ? '' : t(isUnfinished ? 'agents.unfinished' : 'agents.withMemory');
   const Icon = isUnfinished ? EditNoteRounded : PersonOutlineRounded;
   const ai = aiText(item);
 

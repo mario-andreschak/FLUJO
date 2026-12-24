@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { v4 as uuidv4 } from 'uuid';
 import { Box } from '@mui/material';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { Situation } from '@/frontend/chat/setup/useDoing';
@@ -20,12 +19,13 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import type { DeletedSummary, TrashEntry } from '@/shared/types/trash';
 import { appLabel } from '../steps/editor';
+import { toolsOfApp } from '../steps/forms/StepApps';
 import type { AgentsNavigation, NewPage } from '../useAgentsAddress';
 import DescribeAgent from './DescribeAgent';
-import { emptyAgent } from './emptyAgent';
 import FindPackages, { type PackageToInstall } from './FindPackages';
 import InstalledPackages from './InstalledPackages';
 import MakeMemoryAgent from './MakeMemoryAgent';
+import { newAgent, type FirstStep } from './newAgent';
 import TemplateDetails from './TemplateDetails';
 import TemplateForm from './TemplateForm';
 import TemplateList from './TemplateList';
@@ -47,7 +47,7 @@ export interface NewAgentSheetProps {
   onChanged: () => void;
   /** An agent was built while the sheet was closed. */
   onReady: (id: string, name: string) => void;
-  onPackageRemoved: (name: string, deleted: DeletedSummary) => void;
+  onPackageRemoved: (name: string, deleted: DeletedSummary, onRestored: () => void) => void;
   onTemplateDeleted: (deleted: TrashEntry, onRestored: () => void) => void;
   /** Shows what of this kind was deleted, in the place of this sheet. */
   onRecentlyDeleted: (trash: { kind: string; onRestored: () => void }) => void;
@@ -93,23 +93,22 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
 
   const open = (next: NewPage, template?: string) => navigation.open({ creating: next, template });
   const readyModels = async () => models ?? modelService.loadModels();
-  const makeEmpty = async () => {
-    const agent = emptyAgent({ name: t('agents.untitled'), stepName: t('agentEdit.kind.process'), model: (await readyModels())[0] });
+  const make = async (name: string, step: Omit<FirstStep, 'name'>) => {
+    const agent = newAgent(name, { ...step, name: t('agentEdit.kind.process') });
     const saved = await flowService.addFlow(agent);
     if (!saved.success) throw new Error(saved.error);
     showAgent(agent.id);
   };
-  const makeFrom = async (template: PublicRole) => {
+  const makeEmpty = async () => make(t('agents.untitled'), { model: (await readyModels())[0] });
+  const makeFrom = async ({ name, prompt, suggestedApps }: PublicRole) => {
     const model = (await readyModels())[0];
     if (!model) return onConnectAi();
-    const { flowId } = await flowService.createModelAgent({
-      creationId: uuidv4(),
-      modelId: model.id,
-      name: template.name,
-      servers: template.suggestedApps.filter(({ status }) => status !== 'missing').map(({ mcpServerName }) => ({ name: mcpServerName })),
-      systemPrompt: template.prompt,
+    const wanted = apps.filter(app => suggestedApps.some(({ mcpServerName }) => mcpServerName === app.name));
+    await make(name, {
+      model,
+      instructions: prompt,
+      apps: await Promise.all(wanted.map(async app => ({ server: app.name, name: appLabel(app), tools: await toolsOfApp(app.name) }))),
     });
-    showAgent(flowId);
   };
   const appName = (server: string) => {
     const app = apps.find(({ name }) => name === server);
@@ -158,7 +157,7 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
     template: () => <Loaded from={all} failed={t('agents.templates.notRead')}>{templatePage}</Loaded>,
     package: () => (
       <Box sx={{ display: 'grid', gap: 4 }}>
-        <InstalledPackages onInstall={setToInstall} onRemoved={props.onPackageRemoved} onRecentlyDeleted={() => props.onRecentlyDeleted({ kind: 'package', onRestored: onChanged })} />
+        <InstalledPackages onInstall={setToInstall} onRemoved={props.onPackageRemoved} onRecentlyDeleted={readAgain => props.onRecentlyDeleted({ kind: 'package', onRestored: () => { onChanged(); readAgain(); } })} />
         <FindPackages search={search} onSearch={setSearch} onInstall={setToInstall} />
         <Fold title={t('agents.package.account')} open={showsAccount} onToggle={setShowsAccount}><RegistryAccountSettings /></Fold>
       </Box>

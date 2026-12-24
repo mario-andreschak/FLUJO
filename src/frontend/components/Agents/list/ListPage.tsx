@@ -123,7 +123,7 @@ export default function ListPage({ navigation, list, memory, models, actions }: 
       return (
         <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
           <Typography component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{open.name || t('agents.noName')}</Typography>
-          <Typography color="textSecondary">{t('agents.unfinished')}</Typography>
+          <Typography color="textSecondary" sx={{ '&::first-letter': { textTransform: 'uppercase' } }}>{t('agents.unfinished')}</Typography>
           <Stack direction="row" spacing={1}>
             <MainButton onClick={() => goOn(open.id)}>{t('agents.goOn')}</MainButton>
             <QuietButton onClick={() => actions.remove([open])}>{t('ui.list.delete')}</QuietButton>

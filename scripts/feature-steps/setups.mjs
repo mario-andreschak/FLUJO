@@ -278,7 +278,7 @@ export const SETUPS = {
       return {};
     },
     async after({ baseUrl }) {
-      const { personas } = await api(baseUrl, '/v1/personas');
+      const personas = await api(baseUrl, '/v1/personas');
       const bea = personas.find(({ name }) => name === 'Bea');
       expect(bea?.mission === 'Keeps the garden notes.', `"Bea" should keep the garden notes, but there is ${JSON.stringify(bea)}`);
       await deletePersona(baseUrl, bea.id);

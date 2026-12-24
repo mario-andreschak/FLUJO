@@ -17,8 +17,10 @@ const withoutView = <Item extends object>(item: Item): Item =>
   Object.fromEntries(Object.entries(item).filter(([key]) => !OF_THE_VIEW.has(key))) as Item;
 
 /** The steps as the map draws them. What only concerns looking at them stays here and is never saved. */
-export function useMapSteps({ agent, change, shown }: {
+export function useMapSteps({ agent, nameOf, change, shown }: {
   agent: Flow;
+  /** What a screen reader calls a step or a connection. */
+  nameOf: (item: FlowNode | Edge) => string;
   change: (edit: (agent: Flow) => Flow, group?: string) => void;
   /** The step or connection that is open beside the map. */
   shown?: string;
@@ -32,14 +34,15 @@ export function useMapSteps({ agent, change, shown }: {
     }
   }
 
-  const nodes = useMemo(() => agent.nodes.map(node => ({ ...withoutView(node), type: node.data.type, ...looks.get(node.id) })), [agent.nodes, looks]);
+  const nodes = useMemo(() => agent.nodes.map(node => ({ ...withoutView(node), type: node.data.type, ariaLabel: nameOf(node), ...looks.get(node.id) })), [agent.nodes, nameOf, looks]);
   const edges = useMemo(() => agent.edges.filter(edge => edge.source && edge.target && edge.sourceHandle && edge.targetHandle).map(edge => ({
     ...withoutView(edge),
+    ariaLabel: nameOf(edge),
     markerEnd: ARROW,
     markerStart: edge.markerStart && ARROW,
     selected: looks.get(edge.id)?.selected === true,
     ...((edge.data as { edgeType?: string } | undefined)?.edgeType === 'resource' ? { type: 'resourceEdge' } : {}),
-  })), [agent.edges, looks]);
+  })), [agent.edges, nameOf, looks]);
 
   const onNodesChange = (set: NodeChangeset<FlowNode>) => {
     const changes = set.toArray();

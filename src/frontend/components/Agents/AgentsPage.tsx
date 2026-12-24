@@ -158,8 +158,8 @@ export default function AgentsPage() {
         onConnectAi={() => setConnecting(true)}
         onChanged={() => { void readAgain(); void ais.readAgain(); void apps.readAgain(); }}
         onReady={(id, name) => setReady({ id, name })}
-        onPackageRemoved={(name, deleted) => {
-          offerUndo(<DeletedMessage name={name} message={messageOf(deleted)} />, () => trashService.restore(deleted.trashId));
+        onPackageRemoved={(name, deleted, readPackages) => {
+          offerUndo(<DeletedMessage name={name} message={messageOf(deleted)} />, () => trashService.restore(deleted.trashId).then(readPackages));
           void readAgain();
         }}
         onTemplateDeleted={({ label, id }, readTemplates) => offerUndo(<DeletedMessage name={label} message={t('trash.deleted')} />, () => trashService.restore(id).then(readTemplates))}

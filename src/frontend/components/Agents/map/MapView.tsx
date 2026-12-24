@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useState, type KeyboardEvent } from 'react';
 import { Box, useMediaQuery, useTheme } from '@mui/material';
 import {
   ConnectionLineType, ConnectionMode, Panel, ReactFlow, ReactFlowProvider, useReactFlow, useReactFlowStoreApi,
@@ -61,7 +61,15 @@ function TheMap({ shown }: { shown?: string }) {
   const isSmall = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const { agent, change, open, models, apps, agents } = useAgentEditor();
   const actionsFor = useStepActions();
-  const steps = useMapSteps({ agent, change, shown });
+  const textOf = useCallback((id: string) => {
+    const step = agent.nodes.find(node => node.id === id);
+    return step && stepText(step, { agent, models, apps, agents }, { t, formatList });
+  }, [agent, models, apps, agents, t, formatList]);
+  const nameOf = useCallback((item: FlowNode | Edge) => {
+    const name = (id: string) => textOf(id)?.name ?? '';
+    return 'source' in item ? t('agentEdit.way.title', { from: name(item.source), to: name(item.target) }) : name(item.id);
+  }, [textOf, t]);
+  const steps = useMapSteps({ agent, nameOf, change, shown });
   const { screenToFlowPosition, fitView } = useReactFlow();
   const store = useReactFlowStoreApi<FlowNode, Edge>();
   const onNextFrame = useAnimationFrame();
@@ -110,14 +118,11 @@ function TheMap({ shown }: { shown?: string }) {
     'handle.ariaLabel': t('agentEdit.map.handle'),
   }), [t]);
   const onMap = useMemo((): MapEditing => ({
-    textOf: id => {
-      const step = agent.nodes.find(node => node.id === id);
-      return step && stepText(step, { agent, models, apps, agents }, { t, formatList });
-    },
+    textOf,
     canAddFrom: id => !hasItsOnlyWay(agent, id),
     addFrom: (...asked) => doing.current.addFrom(...asked),
     bend: (...asked) => doing.current.bend(...asked),
-  }), [agent, models, apps, agents, t, formatList, doing]);
+  }), [agent, textOf, doing]);
 
   const onConnectEnd: OnConnectEnd = (event, { fromNode, fromHandle, toHandle }) => {
     if (!fromNode || !fromHandle?.id || !shouldOpenNodePicker({
