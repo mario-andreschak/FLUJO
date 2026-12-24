@@ -58,7 +58,10 @@ From the map the person can:
    machine's agent, start a team there and check on it. The person starts a
    team from the machine's panel too ("Start a team": a goal and its members,
    each with a name, a role and an AI on that machine); the new team opens on
-   the map.
+   the map. A meeting is started there the same way ("New meeting" in the
+   Meetings tab of the panel): the setup of a new meeting opens on that
+   machine, in its own window. AI models and agents of other machines take
+   part in meetings here ("Other machines" in the setup of a meeting).
 5. **Control swarms**: pause, resume, add or remove members, change each
    member's AI model and effort, move a member to another machine, hand a
    failed member's work to a fresh agent, read the board and messages, and
@@ -1502,9 +1505,11 @@ like every other owner write.
   asked for at most 3 seconds). A part that could not be read is listed in
   `problems` instead of failing the whole answer.
 - `resources.meetings` lists the newest 200 meetings (id, title, last change,
-  `running`), as `resources.chats` does for chats. A machine on a FLUJO from
-  before meetings were listed leaves it out; the Fleet page then shows no
-  Meetings tab for it.
+  `running`), as `resources.chats` does for chats; `resources.older` says how
+  many more of each there are. Second opinions of chats are left out, as on
+  the Meetings page: they belong to their chat. A new meeting is in the next
+  answer at once. A machine on a FLUJO from before meetings were listed leaves
+  `meetings` out; the Fleet page then shows no Meetings tab for it.
 - Unlinking tells the other machine first (at most 8 seconds), then revokes
   the link here whatever the answer: `peerTold: false` with the `problem`
   means the other machine still shows the link until it next calls. Revoked
@@ -1987,7 +1992,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `GET /api/fleet/introductions` | | `FleetIntroductionsView {enabled}` ("Introduce my machines to each other" under This FLUJO; also in `FleetOverview.introductions`) | #1945 |
 | `PATCH /api/fleet/introductions` | `{ enabled }` | `FleetIntroductionsView` | #1945 |
 | `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves` for FACTORY) | `FleetOpenResult` | #1884 |
-| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only | #1884 |
+| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only. Wakes a machine that sleeps when idle; with `?wake=0` it does not | #1884, #1912 |
 | `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
 | `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
@@ -2096,7 +2101,12 @@ on any machine); the page calls the team and FACTORY routes above directly.
   that machine at its page (`/chat?conversation=<id>`, `/flows?flow=<id>`,
   `/personas/<id>`, `/meetings?meeting=<id>`) through
   `POST /api/fleet/machines/[machineId]/open`, while "Open" is allowed for
-  it.
+  it. "New meeting" in the Meetings tab (#1912) opens `/meetings?new=1` there
+  the same way: that machine's own setup of a meeting, with everything that is
+  on it. Without the right to open that machine the tab says how to allow it.
+  "Older ones: n" at the end of the chats or meetings opens the page there that
+  has them all. When the person comes back to the Fleet page after opening
+  something, the list is read again (`?wake=0`).
 - Copying asks first when keys, passwords or sign-ins would travel and names
   each one; "Copy without them" leaves sign-ins here. Each item answers on its
   own. Antigravity sign-ins never travel: the picker offers "Open … to sign
@@ -2108,5 +2118,8 @@ on any machine); the page calls the team and FACTORY routes above directly.
 - `node scripts/fleet-ui-real.mjs --out <folder>` (after a production build)
   starts two throwaway FLUJOs, links them through the page in a real browser
   and photographs the result on a desktop and a phone.
+  `node scripts/fleet-meetings-real.mjs` does the same for meetings: one
+  started on the other machine from the Fleet page, and one here with an agent
+  of the other machine.
   `node scripts/fleet-two-machines.mjs --keep` leaves its linked pair running
   until Ctrl+C.
