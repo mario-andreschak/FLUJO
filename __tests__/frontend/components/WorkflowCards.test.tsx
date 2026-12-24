@@ -8,7 +8,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import WorkflowPlanCard from '@/frontend/components/Chat/WorkflowPlanCard';
-import { helpersByPhase, isLargeWorkflow } from '@/frontend/components/Chat/WorkflowDock';
+import { helpersByPhase, isLargeWorkflow } from '@/frontend/components/Chat/WorkflowRun';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 
 const script = "export const meta = { name: 'Three checks', description: 'Checks three things.', phases: [{ title: 'Check', detail: 'one helper each' }, { title: 'Sum up' }] };\nphase('Check');\nreturn 1;";

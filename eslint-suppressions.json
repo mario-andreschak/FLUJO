@@ -239,11 +239,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/Chat/WorkflowDock.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Chat/WorkflowPlanCard.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 1

@@ -46,7 +46,7 @@ export function teamStatusColor(status: UltrateamView['status']): 'success' | 'i
 }
 
 /** The team's whole history, read once and then only what is new. */
-function useTeamHistory(teamId: string, place: TeamPlace, live: boolean) {
+function useTeamHistory(teamId: string, place: TeamPlace, live: boolean, host: TeamViewHost | undefined) {
   const [state, setState] = useState<{ teamId: string; events: UltrateamEvent[]; problem: string | null }>({ teamId, events: [], problem: null });
   const cursor = useRef<{ teamId: string; value: string | null }>({ teamId, value: null });
   const reading = useRef(false);
@@ -68,8 +68,8 @@ function useTeamHistory(teamId: string, place: TeamPlace, live: boolean) {
       problem: null,
     }));
   }, (error) => setState((current) => ({ ...current, problem: errorText(error) }))), [read]);
-  useEffect(() => { void load(); }, [load]);
-  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, live ? WORKING_REFRESH_MS : RESTING_REFRESH_MS);
+  useEffect(() => { void load(); }, [load, host?.version]);
+  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, host ? null : live ? WORKING_REFRESH_MS : RESTING_REFRESH_MS);
   return state.teamId === teamId ? state : { teamId, events: [], problem: null };
 }
 
@@ -89,6 +89,11 @@ const LeadMessage: React.FC<{ act: (action: UltrateamAction) => Promise<boolean>
   );
 };
 
+/** A panel that shows the view under its own title and knows when the team changed, so the view asks only then. */
+export interface TeamViewHost {
+  version: unknown;
+}
+
 export interface UltrateamTeamViewProps {
   teamId: string;
   /** The team's workspace, when it is not the one this page shows. */
@@ -98,6 +103,7 @@ export interface UltrateamTeamViewProps {
   /** The tab to start on. */
   initialTab?: TabId;
   onClose?: () => void;
+  host?: TeamViewHost;
   /** Called after every change, with the team as it is now. */
   onChanged?: (team: UltrateamView) => void;
 }
@@ -124,7 +130,7 @@ export function teamMachines(
   };
 }
 
-export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = 'members', onClose, onChanged }: UltrateamTeamViewProps) {
+export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = 'members', onClose, onChanged, host }: UltrateamTeamViewProps) {
   const { t } = useI18n();
   const place = useMemo<TeamPlace>(() => ({ workspace, machineId }), [workspace, machineId]);
   const [tab, setTab] = useState<TabId>(initialTab);
@@ -140,8 +146,8 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
     (next) => { setTeam({ teamId, view: next.team, machines: next.machines, machinesProblem: next.machinesProblem }); setReadProblem(null); },
     (error) => setReadProblem(errorText(error)),
   ), [teamId, place]);
-  useEffect(() => { void load(); }, [load]);
-  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, view?.status === 'working' ? WORKING_REFRESH_MS : RESTING_REFRESH_MS);
+  useEffect(() => { void load(); }, [load, host?.version]);
+  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, host ? null : view?.status === 'working' ? WORKING_REFRESH_MS : RESTING_REFRESH_MS);
   useEffect(() => {
     let cancelled = false;
     // Members can move to linked machines and the graph groups them by machine; without Fleet every member is here.
@@ -154,7 +160,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   const hostMachines = team?.teamId === teamId ? team.machines : undefined;
   const machines = useMemo(() => teamMachines(place, fleet, t('ultrateam.member.thisMachine'), hostMachines), [place, fleet, t, hostMachines]);
   const machinesProblem = fleet.problem ?? (machineId && team?.teamId === teamId ? team.machinesProblem ?? null : null);
-  const history = useTeamHistory(teamId, place, live);
+  const history = useTeamHistory(teamId, place, live, host);
   const messages = messagesOf(history.events);
 
   const act = useCallback(async (action: UltrateamAction): Promise<boolean> => {
@@ -175,9 +181,9 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   return (
     <Box data-ultrateam-view={teamId}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-        <Typography variant="h6" component="h2" id={titleId(teamId)} sx={{ flex: 1, minWidth: 200 }}>
+        {!host && <Typography variant="h6" component="h2" id={titleId(teamId)} sx={{ flex: 1, minWidth: 200 }}>
           {view ? (view.title ?? (view.goal.length > 120 ? `${view.goal.slice(0, 119)}…` : view.goal)) : t('ultrateam.card.label')}
-        </Typography>
+        </Typography>}
         {view && <Chip size="small" color={teamStatusColor(view.status)} label={teamStatusText(view, t)} />}
         {machineId && <Chip size="small" variant="outlined" label={t('ultrateam.view.onMachine', { machine: machines.teamMachineName })} />}
         {live && working > 0 && <Chip size="small" variant="outlined" label={t('ultrateam.card.working', { count: working })} />}
