@@ -46,11 +46,11 @@ type Step =
 function targetLabel(target: CopyTarget, t: Translator): string {
   if (target.ownerType === 'team') {
     return target.teamName
-      ? t('teamCopy.target.namedTeam', { team: target.teamName, workspace: target.workspace })
-      : t('teamCopy.target.team', { workspace: target.workspace });
+      ? t('teamCopy.target.namedTeam', { team: target.teamName, workspace: target.shownName })
+      : t('teamCopy.target.team', { workspace: target.shownName });
   }
-  if (target.mine) return t('teamCopy.target.yours', { workspace: target.workspace });
-  return t('teamCopy.target.workspace', { workspace: target.workspace });
+  if (target.mine) return t('teamCopy.target.yours', { workspace: target.shownName });
+  return t('teamCopy.target.workspace', { workspace: target.shownName });
 }
 
 function DependencyList({ items }: { items: readonly CopyDependency[] }) {

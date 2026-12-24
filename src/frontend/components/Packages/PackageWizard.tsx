@@ -35,6 +35,7 @@ import {
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
+import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderActions';
 import RegistryAccountSettings from './RegistryAccountSettings';
 import { flowService } from '@/frontend/services/flow';
@@ -198,8 +199,8 @@ export default function PackageWizard({ open, onClose }: Props) {
         if (cancelled) return;
         const serverList = Array.isArray(serverConfigs) ? serverConfigs : [];
         setEntities({
-          flows: (flows ?? []).map((f) => ({ id: f.id, label: f.name || f.id })),
-          models: (models ?? []).map((m) => ({ id: m.id, label: m.displayName || m.name || m.id })),
+          flows: [...distinctFlowNames(flows ?? [])].map(([id, name]) => ({ id, label: name || id })),
+          models: [...distinctModelNames(models ?? [])].map(([id, name]) => ({ id, label: name || id })),
           mcpServers: serverList.map((s: { name: string }) => ({ id: s.name, label: s.name })),
           plannedExecutions: (planned?.executions ?? []).map((e) => ({
             id: e.execution.id,

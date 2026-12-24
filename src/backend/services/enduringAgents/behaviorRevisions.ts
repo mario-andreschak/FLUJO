@@ -30,6 +30,7 @@ const EDITOR_ONLY_FLOW_FIELDS = new Set([
   'updatedAt',
   'folder',
   'favorite',
+  'apiName',
 ]);
 
 /**

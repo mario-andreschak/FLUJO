@@ -32,8 +32,7 @@ export function useWorkspaces(): {
   selected: string;
   select: (workspace: string) => void;
   create: (workspace: string) => Promise<void>;
-  rename: (workspace: string, newName: string) => Promise<void>;
-  edit: (workspace: string, newName: string, roots: string[]) => Promise<void>;
+  edit: (workspace: string, title: string, roots: string[]) => Promise<void>;
   remove: (workspace: string) => Promise<void>;
   loading: boolean;
 } {
@@ -135,21 +134,9 @@ export function useWorkspaces(): {
     select(result.workspace?.name ?? workspace);
   }, [mutate, select]);
 
-  const rename = useCallback(async (workspace: string, newName: string) => {
-    const wasSelected = getSelectedWorkspace() === workspace;
-    const result = await mutate('PATCH', { name: workspace, newName });
-    if (wasSelected) select(result.workspace?.name ?? newName);
-  }, [mutate, select]);
-
-  const edit = useCallback(async (workspace: string, newName: string, roots: string[]) => {
-    const wasSelected = getSelectedWorkspace() === workspace;
-    const result = await mutate('PATCH', {
-      name: workspace,
-      newName,
-      roots,
-    });
-    if (wasSelected && newName !== workspace) select(result.workspace?.name ?? newName);
-  }, [mutate, select]);
+  const edit = useCallback(async (workspace: string, title: string, roots: string[]) => {
+    await mutate('PATCH', { name: workspace, title, roots });
+  }, [mutate]);
 
   const remove = useCallback(async (workspace: string) => {
     const wasSelected = getSelectedWorkspace() === workspace;
@@ -157,5 +144,5 @@ export function useWorkspaces(): {
     if (wasSelected) select(DEFAULT_WORKSPACE);
   }, [mutate, select]);
 
-  return { workspaces, selected, select, create, rename, edit, remove, loading };
+  return { workspaces, selected, select, create, edit, remove, loading };
 }

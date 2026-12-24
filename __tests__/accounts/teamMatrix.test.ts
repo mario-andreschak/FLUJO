@@ -8,7 +8,7 @@ jest.mock('@/utils/workspace', () => {
     ...actual,
     ensureWorkspaceDirs: async () => undefined,
     // A real workspace copies the bundled MCP servers, which are not built in unit tests.
-    createWorkspace: async (name: string) => {
+    createNamedWorkspace: async (name: string) => {
       await jest.requireActual('node:fs/promises').mkdir(actual.getWorkspaceDir(name), { recursive: true });
       return { name };
     },
@@ -26,6 +26,7 @@ import { POST as createWorkspaceRoute } from '@/app/api/workspaces/route';
 import { DELETE as clearStorageRoute, POST as saveStorageRoute } from '@/app/api/storage/route';
 import { decideBackgroundAccess, decideWorkspaceAccess, workspaceActions } from '@/backend/services/accounts/access';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
+import { shownTeamNames } from '@/backend/services/accounts/teams';
 import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { loadEnabledAccounts, mutateAccounts } from '@/backend/services/accounts/store';
 import { hashPassword } from '@/backend/services/accounts/passwords';
@@ -228,6 +229,17 @@ describe('three-role team matrix', () => {
       const accepted = await call(patchTeamRoute, 'PATCH', 'ivan', { teamId: ids.sales, answer: 'accept' });
       expect(accepted.status).toBe(200);
       expect((await wrapped(request('POST', '/api/flow', 'ivan'))).status).toBe(200);
+    });
+
+    it('gives a team a name another team has, and renames one to it', async () => {
+      const made = await call(postTeamRoute, 'POST', 'admin', { name: 'sales' });
+      expect(made.status).toBe(201);
+      const { team } = await made.json();
+      const renamed = await call(patchTeamRoute, 'PATCH', 'admin', { teamId: team.id, name: 'Sales' });
+      expect(renamed.status).toBe(200);
+      const accounts = (await loadEnabledAccounts())!;
+      expect(accounts.teams.map(({ id, name }) => ({ id, name }))).toEqual([{ id: ids.sales, name: 'Sales' }, { id: team.id, name: 'Sales' }]);
+      expect(new Set(shownTeamNames(accounts).values()).size).toBe(2);
     });
 
     it('only admins make and delete teams; only team owners and admins make team workspaces', async () => {

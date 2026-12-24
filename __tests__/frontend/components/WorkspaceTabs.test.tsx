@@ -4,7 +4,6 @@ import WorkspaceTabs from '@/frontend/components/Navigation/WorkspaceTabs';
 
 const selectWorkspace = jest.fn();
 const createWorkspace = jest.fn(async (_name: string) => undefined);
-const renameWorkspace = jest.fn(async (_name: string, _newName: string) => undefined);
 const editWorkspace = jest.fn(async (_name: string, _newName: string, _roots: string[]) => undefined);
 const removeWorkspace = jest.fn(async (_name: string) => undefined);
 
@@ -13,11 +12,11 @@ jest.mock('@/frontend/hooks/useWorkspaces', () => ({
     workspaces: [
       { name: 'default-workspace', color: '#6656E8', isDefault: true, roots: [] },
       { name: 'research', color: '#10A8C3', isDefault: false, roots: ['/projects/research'] },
+      { name: 'research-2', title: 'research', color: '#10A8C4', isDefault: false, roots: [] },
     ],
     selected: 'research',
     select: selectWorkspace,
     create: createWorkspace,
-    rename: renameWorkspace,
     edit: editWorkspace,
     remove: removeWorkspace,
     loading: false,
@@ -74,6 +73,16 @@ describe('WorkspaceTabs workspace menu', () => {
       'planning',
       ['/projects/research'],
     ));
+  });
+
+  it('renames the first workspace, also to a name another one has, and tells equal names apart', async () => {
+    render(<WorkspaceTabs />);
+    openMenu();
+    expect(screen.getByText('research (research-2)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit default-workspace' }));
+    fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: 'research' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(editWorkspace).toHaveBeenCalledWith('default-workspace', 'research', []));
   });
 
   it('requires confirmation before permanently deleting a workspace', async () => {

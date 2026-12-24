@@ -1,5 +1,7 @@
 import type { Flow } from '@/shared/types/flow';
+import { theOneMeant } from '@/shared/apiNames';
 import type { Model } from '@/shared/types/model';
+import { modelsMeantBy } from '@/shared/types/model/apiName';
 import { compileFlowSpec, flowToSpec, type FlowSpec, type FlowSpecNode, type FlowSpecServerRef } from '@/utils/shared/flowSpecCompiler';
 import { helperFlowId, isHelperFlowId } from '@/utils/shared/helperFlowId';
 
@@ -57,12 +59,7 @@ export function narrowApps(parent: readonly FlowSpecServerRef[], requested: read
 
 /** Resolve a model the way the compiler does: id, then display name, then name. */
 export function resolveHelperModel(ref: string | undefined, models: readonly Model[]): Model | undefined {
-  if (!ref) return undefined;
-  const byId = models.find((model) => model.id === ref);
-  if (byId) return byId;
-  const lower = ref.toLowerCase();
-  return models.find((model) => model.displayName?.toLowerCase() === lower)
-    ?? models.find((model) => model.name?.toLowerCase() === lower);
+  return ref ? theOneMeant(ref, modelsMeantBy(ref, models)) : undefined;
 }
 
 export { helperFlowId, isHelperFlowId };
