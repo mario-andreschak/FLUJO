@@ -9,6 +9,7 @@ import { knownBranch } from '@/backend/services/projects/projectBranches';
 import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
 import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
+import { hasAllAnswers, shownStatus } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
@@ -19,9 +20,14 @@ export function lineOf(value: unknown): string | undefined {
   return [...value.replace(/\s+/g, ' ').trim()].slice(0, 200).join('') || undefined;
 }
 
-/** What a run that is saved and parked waits for. A run that is still going asks through the open-question registries. */
+/** What a chat waits for, whether its run is still there or not. */
 export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'waitingFor' | 'waitingSince' | 'waitingText'> {
-  if (state.status !== 'awaiting_tool_approval') return {};
+  const asked = state.pendingInputs?.[0];
+  if (asked) {
+    const text = lineOf(asked.text);
+    return { waitingFor: asked.kind, waitingSince: asked.askedAt, ...(text ? { waitingText: text } : {}) };
+  }
+  if (state.status !== 'awaiting_tool_approval' || hasAllAnswers(state)) return {};
   const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || state.pendingToolCalls?.[0]?.function?.name);
   return {
     waitingFor: state.humanTask ? 'question' : 'approval',
@@ -91,7 +97,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     id: state.conversationId || fallbackId,
     title: conversationSidebarTitle(state),
     flowId: state.flowId || null,
-    ...(state.status ? { status: state.status } : {}),
+    ...(state.status ? { status: shownStatus(state) } : {}),
     createdAt: state.createdAt || 0,
     updatedAt: state.updatedAt || 0,
     ...(state.lastUserMessageAt !== undefined ? { lastUserMessageAt: state.lastUserMessageAt } : {}),

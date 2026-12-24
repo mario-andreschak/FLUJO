@@ -288,7 +288,7 @@ describe('native broker journal', () => {
     callerArgs.nested.value = 'mutated';
     release();
     await pending;
-    expect(executor).toHaveBeenCalledWith({ nested: { value: 'original' }, a: 1 });
+    expect(executor).toHaveBeenCalledWith({ nested: { value: 'original' }, a: 1 }, { signal: expect.any(AbortSignal), toolCallId: 'sdk-snapshot' });
     expect(approved).toHaveBeenCalledTimes(1);
     // Key order is JSON-insignificant, so the exact-ID callback is cached.
     await port.dispatch({ ...call, args: { a: 1, nested: { value: 'original' } } });

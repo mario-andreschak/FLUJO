@@ -18,7 +18,7 @@ import { toolTimeoutMessage } from './toolTimeout';
  *     the server's structured failure text, `cancelled` → FLUJO's distinct
  *     cancelled response;
  *  4. handle `input_required` through the attended-run elicitation UX, with a
- *     documented policy for unattended runs and expiry;
+ *     documented policy for unattended runs;
  *  5. send `tasks/cancel` at most once on abort/timeout/expiry and stop the
  *     loop deterministically. Cancellation is cooperative: a terminal result
  *     that lands first wins (terminal records are immutable).
@@ -56,7 +56,6 @@ import { cancelRemoteTask, fetchTaskPayload, fetchTaskStatus, getTaskNegotiation
 import { getElicitationContext, type ElicitationRunContext } from './elicitationContext';
 import {
   clearTaskInputState,
-  getTaskInputState,
   outstandingTaskInputKeys,
 } from './taskInputRegistry';
 import { getTasksExtensionSession, handleTasksInputRequest } from './tasksExtensionSession';
@@ -260,7 +259,6 @@ export async function runRemoteTaskLifecycle(
     let currentTask = initialTask;
     let transientFailures = 0;
     let pollMs = basePollMs;
-    let inputRequiredSince: number | undefined;
     let pollCount = 0;
 
     while (true) {
@@ -319,14 +317,13 @@ export async function runRemoteTaskLifecycle(
       }
 
       if (currentTask.generation === '2026-07-28' && currentTask.status === 'input_required' && currentTask.inputRequests) {
-        inputRequiredSince ??= Date.now();
         const inputContext = getElicitationContext(serverName);
         if (!ownership.conversationId || inputContext?.conversationId !== ownership.conversationId ||
             (options.originatingInputContext && inputContext !== options.originatingInputContext)) {
           return await abandonInput({ action: 'abandon', error: `Task ${currentTask.taskId} has no matching attended conversation.`,
             errorType: 'task-input-required-unattended', diagnostic: 'input-required-unattended' });
         }
-        const decision = evaluateInputRequired(serverName, currentTask.taskId, inputRequiredSince, settings.inputRequiredTimeoutMs);
+        const decision = evaluateInputRequired(serverName, currentTask.taskId);
         if (decision.action === 'abandon') return await abandonInput(decision);
         const extension = getTasksExtensionSession(client);
         try {
@@ -337,42 +334,30 @@ export async function runRemoteTaskLifecycle(
             if (previous && previous !== digest) throw new Error('MCP task reused an input key for different input');
             if (previous) continue;
             if (answeredInputKeys.size >= 32) throw new Error('MCP task exceeded the input exchange budget');
-            const remaining = Math.max(1, settings.inputRequiredTimeoutMs - (Date.now() - inputRequiredSince));
-            const inputController = new AbortController();
-            const inputTimer = setTimeout(() => inputController.abort(), remaining);
-            const inputSignal = AbortSignal.any([pollSignal, inputController.signal]);
             const inputMeta = request.params?._meta;
             const withRelatedTask = InputRequestV2Schema.parse({ ...request, params: { ...request.params,
               _meta: { ...(inputMeta && typeof inputMeta === 'object' && !Array.isArray(inputMeta) ? inputMeta : {}),
                 'io.modelcontextprotocol/related-task': { taskId: currentTask.taskId } } } });
-            try {
-              await assertCurrent();
-              const response = options.handleInputRequest
-                ? await boundedInput(options.handleInputRequest(withRelatedTask, { signal: inputSignal, assertCurrent }), inputSignal)
-                : await handleTasksInputRequest(client, withRelatedTask, inputSignal, ownership.conversationId);
-              await assertCurrent();
-              if (getElicitationContext(serverName) !== inputContext || inputContext.getUnattended() ||
-                  (taskTransport && client.transport !== taskTransport)) {
-                return await abandonInput({ action: 'abandon', error: `Task ${currentTask.taskId} attended input authority changed.`,
-                  errorType: 'task-input-required-unattended', diagnostic: 'input-required-unattended' });
-              }
-              // Responses stay in this ephemeral request only; no response or
-              // embedded prompt/schema/result enters the durable task record.
-              const updateRemaining = Math.min(remaining, lifetimeMs - (Date.now() - startedAt), settings.inputRequiredTimeoutMs - (Date.now() - inputRequiredSince));
-              if (updateRemaining <= 0) throw new Error('Task input deadline elapsed');
-              await updateRemoteTask(client, currentTask.taskId, { [key]: response }, {
-                generation, signal: inputSignal, timeout: Math.min(10_000, updateRemaining),
-              });
-              await assertCurrent();
-              answeredInputKeys.set(key, digest);
-            } finally { clearTimeout(inputTimer); inputController.abort(); }
+            await assertCurrent();
+            const response = options.handleInputRequest
+              ? await boundedInput(options.handleInputRequest(withRelatedTask, { signal: pollSignal, assertCurrent }), pollSignal)
+              : await handleTasksInputRequest(client, withRelatedTask, pollSignal, ownership.conversationId);
+            await assertCurrent();
+            if (getElicitationContext(serverName) !== inputContext || inputContext.getUnattended() ||
+                (taskTransport && client.transport !== taskTransport)) {
+              return await abandonInput({ action: 'abandon', error: `Task ${currentTask.taskId} attended input authority changed.`,
+                errorType: 'task-input-required-unattended', diagnostic: 'input-required-unattended' });
+            }
+            // Responses stay in this ephemeral request only; no response or
+            // embedded prompt/schema/result enters the durable task record.
+            await updateRemoteTask(client, currentTask.taskId, { [key]: response }, {
+              generation, signal: pollSignal, timeout: Math.max(1, Math.min(10_000, lifetimeMs - (Date.now() - startedAt))),
+            });
+            await assertCurrent();
+            answeredInputKeys.set(key, digest);
           }
         } catch (error) {
           if (pollSignal.aborted) continue;
-          if (Date.now() - inputRequiredSince >= settings.inputRequiredTimeoutMs) {
-            return await abandonInput({ action: 'abandon', error: `Task ${currentTask.taskId} input deadline elapsed.`,
-              errorType: 'task-input-timeout', diagnostic: 'input-required-unattended' });
-          }
           await cancelOnce('protocol-invalid');
           await patch({ status: 'failed', diagnostic: 'protocol-invalid', errorMessage: 'MCP Tasks input exchange failed.' });
           return { success: false, error: `MCP Tasks input exchange failed: ${String(error)}`,
@@ -475,13 +460,7 @@ export async function runRemoteTaskLifecycle(
       }
 
       if (currentTask.status === 'input_required') {
-        inputRequiredSince ??= Date.now();
-        const decision = evaluateInputRequired(
-          serverName,
-          currentTask.taskId,
-          inputRequiredSince,
-          settings.inputRequiredTimeoutMs,
-        );
+        const decision = evaluateInputRequired(serverName, currentTask.taskId);
         if (decision.action === 'abandon') {
           await cancelOnce(decision.diagnostic);
           await patch({
@@ -499,8 +478,6 @@ export async function runRemoteTaskLifecycle(
         }
         // Keep polling: answering the related elicitation is what advances the
         // task, and the poll loop observes the resulting status change.
-      } else {
-        inputRequiredSince = undefined;
       }
     }
   } finally {
@@ -644,18 +621,13 @@ type InputRequiredDecision =
 /**
  * Documented `input_required` policy. FLUJO only waits for human input inside an
  * ATTENDED run: outside one (no active context, an unattended run, or no UI
- * able to answer) the task is cancelled instead of being polled forever. A task
- * that stays in `input_required` past the configured window is also abandoned.
+ * able to answer) the task is cancelled instead of being polled forever.
  */
 export function evaluateInputRequired(
   serverName: string,
   taskId: string,
-  since: number,
-  timeoutMs: number,
-  now = Date.now(),
 ): InputRequiredDecision {
   const ctx = getElicitationContext(serverName);
-  const inputState = getTaskInputState(serverName, taskId);
 
   if (!ctx) {
     return {
@@ -670,16 +642,6 @@ export function evaluateInputRequired(
       action: 'abandon',
       error: `Task ${taskId} on '${serverName}' requires input, but the run is unattended.`,
       errorType: 'task-input-required-unattended',
-      diagnostic: 'input-required-unattended',
-    };
-  }
-  if (now - since >= timeoutMs) {
-    return {
-      action: 'abandon',
-      error: `Task ${taskId} on '${serverName}' was waiting for input for longer than the configured window (${Math.round(
-        timeoutMs / 1000,
-      )}s)${inputState ? `; ${inputState.outstanding.size} request(s) unanswered` : ''}.`,
-      errorType: 'task-input-timeout',
       diagnostic: 'input-required-unattended',
     };
   }

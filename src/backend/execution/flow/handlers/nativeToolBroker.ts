@@ -4,7 +4,7 @@ import type OpenAI from 'openai';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { DecodedTool, ToolIdentityService } from './toolNamespace';
 import { assertToolIdentityFresh } from './toolNamespace';
-import type { NativeToolPort, NativeToolPortResult } from '@/backend/services/model/adapters/types';
+import type { LocalToolExecutors, NativeToolPort, NativeToolPortResult } from '@/backend/services/model/adapters/types';
 import type { NativeInvocationReceipt } from './nativeToolJournal';
 import { beginNativeTool, finishNativeTool, markNativeToolEffectMayHaveStarted, nativeToolFingerprint } from './nativeToolJournal';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
@@ -70,7 +70,7 @@ function deepFreeze<T>(value: T): T {
 export function nativeToolInventoryDigest(
   tools: OpenAI.ChatCompletionFunctionTool[],
   toolNameMap?: Record<string, DecodedTool>,
-  localToolExecutors?: Record<string, (args: Record<string, unknown>) => Promise<unknown>>,
+  localToolExecutors?: LocalToolExecutors,
   terminationProtocol?: NativeHandoffProtocol,
 ): string {
   if (terminationProtocol !== undefined && !isNativeHandoffProtocol(terminationProtocol)) {
@@ -108,7 +108,7 @@ export interface NativeBrokerInput {
   receipt: NativeInvocationReceipt;
   tools: OpenAI.ChatCompletionFunctionTool[];
   toolNameMap?: Record<string, DecodedTool>;
-  localToolExecutors?: Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
+  localToolExecutors?: LocalToolExecutors;
   service: BrokerService;
   requestToolApproval?: (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean>;
   beforeToolDispatch?: () => Promise<void>;
@@ -240,7 +240,7 @@ export function createNativeToolPort(input: NativeBrokerInput): NativeToolPort {
         await markNativeToolEffectMayHaveStarted(entry);
         await assertCurrent();
         try {
-          const output = await executors[name](callArgs);
+          const output = await executors[name](callArgs, { signal: combined, toolCallId: toolInvocationId });
           result = { content: [{ type: 'text', text: JSON.stringify(output) }] };
         } catch (error) {
           // Only the trusted reader's returned application failure is handled.
