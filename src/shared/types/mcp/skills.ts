@@ -339,7 +339,7 @@ export function validateMcpSkillEntry(value: unknown): McpSkillEntry {
     entry.resources.length > MCP_SKILLS_MAX_RESOURCES
   ) {
     fail(
-      `skill resources must contain 1-${MCP_SKILLS_MAX_RESOURCES} entries`,
+      `This skill lists ${entry.resources.length} files. A skill from an app needs 1 to ${MCP_SKILLS_MAX_RESOURCES} files.`,
     );
   }
 
@@ -372,7 +372,7 @@ export function validateMcpSkillEntry(value: unknown): McpSkillEntry {
     totalBytes += resource.size;
     if (totalBytes > MCP_SKILLS_MAX_TOTAL_BYTES) {
       fail(
-        `skill resources exceed the ${MCP_SKILLS_MAX_TOTAL_BYTES}-byte limit`,
+        `The files of this skill are larger than ${MCP_SKILLS_MAX_TOTAL_BYTES / 1024 ** 2} MB together, more than FLUJO takes from an app.`,
       );
     }
 
