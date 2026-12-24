@@ -34,9 +34,8 @@ export default function AccountRow({ account, page, onChanged }: { account: Flee
   const { t, formatList, localeInfo } = words;
   const [failure, setFailure] = useState<{ problem: FleetProblem; checkedAt?: string } | null>(null);
   const { actions, unlessUndone, say } = page;
-  const { accountId, label, status, failedRead } = account;
+  const { accountId, label, status, failedRead, machines: madeWithIt = [] } = account;
   const isChecking = actions.isPending(`check:${accountId}`);
-  const madeWithIt = page.machines.filter(({ managed }) => managed?.accountId === accountId).map(({ name }) => name);
   const isFailureCurrent = failure && (account.checkedAt ?? '') <= (failure.checkedAt ?? '');
   const problem = (isFailureCurrent ? failure.problem : undefined) ?? (status === 'invalid' ? account.problem : undefined);
 

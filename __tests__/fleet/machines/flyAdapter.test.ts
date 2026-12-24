@@ -133,3 +133,15 @@ test('update replaces the image in the machine\'s configuration, which starts it
   expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ config: { ...configured, image: next } });
   expect(entries).toEqual(['before update-machine', 'after update-machine']);
 });
+
+test('an account has a machine as long as its app is there; an app of somebody else is not its own', async () => {
+  fake([
+    { method: 'GET', match: /\/v1\/apps\/flujo-mine$/, reply: json(200, { name: 'flujo-mine' }) },
+    { method: 'GET', match: /\/v1\/apps\/flujo-gone$/, reply: json(404, { error: 'app not found' }) },
+    { method: 'GET', match: /\/v1\/apps\/flujo-theirs$/, reply: json(403, { error: 'unauthorized' }) },
+  ]);
+  expect(await flyAdapter.holds?.(account, 'fkey123456', { app: 'flujo-mine' })).toBe(true);
+  expect(await flyAdapter.holds?.(account, 'fkey123456', { app: 'flujo-gone' })).toBe(false);
+  expect(await flyAdapter.holds?.(account, 'fkey123456', { app: 'flujo-theirs' })).toBe(false);
+  expect(await flyAdapter.holds?.(account, 'fkey123456', {})).toBe(false);
+});

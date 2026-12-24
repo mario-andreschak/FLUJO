@@ -727,6 +727,11 @@ export const runpodAdapter: FleetProviderAdapter = {
     } satisfies ProviderMachine;
   },
 
+  async holds(account, machineKey, partial, options = {}) {
+    if (await runpodAdapter.find(account, machineKey, partial, options)) return true;
+    return (await listVolumes(account, options)).some(({ id, name }) => id === partial.volume || name === `flujo-fleet-${machineKey}`);
+  },
+
   async cleanup(account, machineKey, partial, options = {}) {
     const podIds = new Set(Object.entries(partial).filter(([key]) => key === 'pod' || key.startsWith('pod:')).map(([, value]) => value));
     if (machineKey) {

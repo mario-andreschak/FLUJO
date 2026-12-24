@@ -29,6 +29,7 @@ const mockLinkWithInvite = jest.fn();
 const mockOfficialImage = jest.fn(async () => 'ghcr.io/mario-andreschak/flujo:3.50.3@sha256:abc');
 const mockCopyToMachine = jest.fn();
 const mockReadAccountSoon = jest.fn();
+const mockOpenAccount = jest.fn(async (accountId: string) => ({ accountId, provider: 'runpod', secret: { apiKey: 'k' } }));
 
 jest.mock('@/backend/services/fleet/providers', () => ({
   adapterFor: () => mockAdapter,
@@ -40,7 +41,7 @@ jest.mock('@/backend/services/fleet/providers/image', () => ({
   flujoVersion: async () => '3.50.4',
 }));
 jest.mock('@/backend/services/fleet/accounts', () => ({
-  openAccount: async (accountId: string) => ({ accountId, provider: 'runpod', secret: { apiKey: 'k' } }),
+  openAccount: (accountId: string) => mockOpenAccount(accountId),
   readAccountSoon: (accountId: string) => mockReadAccountSoon(accountId),
 }));
 jest.mock('@/backend/services/fleet/copy', () => ({ copyToMachine: (...args: unknown[]) => mockCopyToMachine(...args) }));
@@ -528,6 +529,16 @@ describe('after FLUJO restarts', () => {
     expect((await listCreations())[0].state).toBe('cleaning-up');
     expect(await resumeCreations()).toBe(true);
     expect((await listCreations())[0]).toMatchObject({ state: 'cleaned-up', problem: { code: 'MACHINE_BOOT_FAILED', message: 'The machine did not answer within 8 minutes.' } });
+  });
+
+  test('a removal waits until the account it needs is connected again', async () => {
+    await writeJournal({ creationId: 'create_wait', calls: [{ key: 'create-pod', state: 'done', at: 'x' }], resources: { pod: 'pod-1' } });
+    mockOpenAccount.mockRejectedValueOnce(FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not connected here any more.'));
+    expect(await resumeCreations()).toBe(false);
+    expect((await listCreations())[0]).toMatchObject({ state: 'cleaning-up', problem: { detail: expect.stringContaining('not connected here') } });
+    expect(await resumeCreations()).toBe(true);
+    expect((await listCreations())[0].state).toBe('cleaned-up');
+    expect(mockAdapter.cleanup).toHaveBeenCalledTimes(1);
   });
 
   test('a removal the provider refuses for good ends as failed, names what is left, and is not tried again', async () => {

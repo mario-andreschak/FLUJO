@@ -267,10 +267,10 @@ export function fleetFixture(now = Date.now()): FleetFixture {
   ];
 
   const accounts: FleetProviderAccountView[] = [
-    { accountId: 'acc-docker', provider: 'docker', label: 'Docker on this PC', status: 'linked', identity: 'Docker Desktop 4.52', checkedAt: ago(3) },
-    { accountId: 'acc-modal', provider: 'modal', label: 'Modal', status: 'linked', identity: 'workspace studio-lab', balanceUsd: 23.4, checkedAt: ago(12) },
-    { accountId: 'acc-runpod', provider: 'runpod', label: 'RunPod', status: 'invalid', checkedAt: ago(42), problem: runpodRefusal },
-    { accountId: 'acc-fly', provider: 'fly', label: 'Fly.io personal', status: 'linked', identity: 'personal org', checkedAt: ago(30) },
+    { accountId: 'acc-docker', provider: 'docker', label: 'Docker on this PC', status: 'linked', identity: 'Docker Desktop 4.52', checkedAt: ago(3), machines: ['Docker sandbox'] },
+    { accountId: 'acc-modal', provider: 'modal', label: 'Modal', status: 'linked', identity: 'workspace studio-lab', balanceUsd: 23.4, checkedAt: ago(12), machines: ['Modal worker'] },
+    { accountId: 'acc-runpod', provider: 'runpod', label: 'RunPod', status: 'invalid', checkedAt: ago(42), problem: runpodRefusal, machines: ['RunPod GPU'] },
+    { accountId: 'acc-fly', provider: 'fly', label: 'Fly.io personal', status: 'linked', identity: 'personal org', checkedAt: ago(30), machines: ['Fly edge', 'Fly backup'] },
   ];
 
   const events: FleetEvent[] = [

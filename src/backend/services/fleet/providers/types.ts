@@ -111,6 +111,11 @@ export interface FleetProviderAdapter {
    * `null` when nothing exists.
    */
   find(account: ProviderAccount, machineKey: string, partial: Record<string, string>, options?: ProviderCallOptions): Promise<ProviderMachine | null>;
+  /**
+   * Whether the account has this machine or its data, also while the machine is off. Absent where there is only one
+   * account.
+   */
+  holds?(account: ProviderAccount, machineKey: string, partial: Record<string, string>, options?: ProviderCallOptions): Promise<boolean>;
   /** Removes what `find` found or `create` left behind when it failed half way. */
   cleanup(account: ProviderAccount, machineKey: string, partial: Record<string, string>, options?: ProviderCallOptions): Promise<void>;
   /**
