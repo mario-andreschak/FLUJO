@@ -1,6 +1,7 @@
+import { NEW_CHAT } from '@/frontend/chat/store';
 import { isUnread } from '@/shared/types/chatPage';
 import { aWhile, openWindow, settle } from '../../chat/chatWindow';
-import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
+import { StandInDevice, standInSetup, StandInServer, type StandInNetwork } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -173,6 +174,111 @@ describe('deleting', () => {
     expect([...page.device.drafts.keys()]).toEqual(['chat-1']);
   });
 
+  describe('a chat whose first message is not with the server yet', () => {
+    const offer = 'Send the offer to everybody';
+    async function newChat(trouble: (network: StandInNetwork) => void) {
+      const server = new StandInServer();
+      const page = await openWindow(server);
+      trouble(page.network);
+      const chat = page.store.startChat({ text: offer, setup: standInSetup });
+      page.store.openChat(chat);
+      await settle(20);
+      return { server, page, chat };
+    }
+    const offline = (network: StandInNetwork) => { network.offline = true; };
+
+    it.each([
+      ['offline', offline],
+      ['while the server restarts', (network: StandInNetwork) => network.refuseNext('sendMessage', 503)],
+      ['after the server said no', (network: StandInNetwork) => network.refuseNext('sendMessage', 400)],
+    ])('%s: the message never goes out', async (_name, trouble) => {
+      const { server, page, chat } = await newChat(trouble);
+      void page.store.deleteChats([chat]);
+      expect(page.state().list.order).toEqual([]);
+      page.network.offline = false;
+      await settle(aWhile);
+      expect(server.gotText(offer)).toBe(false);
+      expect(page.state().list.order).toEqual([]);
+      expect(page.device.unsent.size).toBe(0);
+      expect(page.problems()).toEqual([]);
+    });
+
+    it('never goes out after a reload either', async () => {
+      const { server, page, chat } = await newChat(offline);
+      void page.store.deleteChats([chat]);
+      await settle();
+      page.stop();
+      const after = await openWindow(server, { device: page.device });
+      await settle(aWhile);
+      expect(server.gotText(offer)).toBe(false);
+      expect(after.state().list.order).toEqual([]);
+      expect(after.state().drafts.has(NEW_CHAT)).toBe(false);
+    });
+
+    it('is deleted on the server when only the answer got lost', async () => {
+      const { server, page, chat } = await newChat(network => network.loseNextAnswer('sendMessage'));
+      expect(server.wholeList()).toEqual([chat]);
+      void page.store.deleteChats([chat]);
+      await settle(aWhile);
+      expect(server.wholeList()).toEqual([]);
+      expect(page.state().list.order).toEqual([]);
+    });
+
+    it('comes back with the message in the talk when only the answer got lost', async () => {
+      const { server, page, chat } = await newChat(network => network.loseNextAnswer('sendMessage'));
+      void page.store.deleteChats([chat]);
+      await settle();
+      void page.store.restoreChats([chat]);
+      await settle(aWhile);
+      expect(server.wholeList()).toEqual([chat]);
+      expect(page.texts(chat)).toEqual([offer]);
+      expect(page.own(chat)).toEqual([]);
+      expect(page.device.unsent.size).toBe(0);
+    });
+
+    it('is deleted behind the message when that is under way', async () => {
+      const { server, page, chat } = await newChat(network => { network.held = []; });
+      void page.store.deleteChats([chat]);
+      await settle();
+      expect(page.network.count('deleteChats')).toBe(0);
+      page.network.release();
+      await settle();
+      expect(server.wholeList()).toEqual([]);
+      expect(page.state().list.order).toEqual([]);
+    });
+
+    it('comes back with Undo, and its message waits for the person', async () => {
+      const { server, page, chat } = await newChat(offline);
+      void page.store.deleteChats([chat]);
+      await settle();
+      void page.store.restoreChats([chat]);
+      expect(page.state().list.order).toEqual([chat]);
+      page.network.offline = false;
+      await settle(aWhile);
+      expect(server.gotText(offer)).toBe(false);
+      expect(page.problems()).toEqual([]);
+      expect(page.own(chat)).toEqual([[offer, 'failed']]);
+      const reloaded = await openWindow(server, { chat, device: page.device });
+      expect(reloaded.own()).toEqual([[offer, 'failed']]);
+      await page.store.tryAgain(chat, page.content(chat)!.outbox[0].clientId);
+      await settle();
+      expect(page.texts(chat)).toEqual([offer]);
+      expect(page.state().list.order).toEqual(server.wholeList());
+    });
+
+    it('has the name and the marks that were given to it meanwhile', async () => {
+      const { server, page, chat } = await newChat(offline);
+      void page.store.renameChat(chat, 'Offer for June');
+      void page.store.markChats([chat], { pinned: true });
+      await settle();
+      page.network.offline = false;
+      await settle(aWhile);
+      expect(server.row(chat)).toMatchObject({ title: 'Offer for June', pinned: true });
+      expect(page.state().rows.get(chat)).toEqual(server.row(chat));
+      expect(page.problems()).toEqual([]);
+    });
+  });
+
   it('that is refused leaves the chat open and in the list', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a', messages: [{ id: 'm', role: 'user', content: 'Hello', timestamp: 1 }] });
@@ -237,6 +343,41 @@ describe('stopping', () => {
     await settle();
     expect(page.content()).toMatchObject({ run: undefined });
     expect(page.content()?.stopping).toBeUndefined();
+  });
+
+  it.each([
+    ['the opened chat', 'a'],
+    ['a chat of the list', undefined],
+  ])('%s does not end the work that began after it, however late the request is made again', async (_name, chat) => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    server.send('a', { clientId: 'first', text: 'First', when: 'now' });
+    const page = await openWindow(server, { chat });
+    page.network.loseNextAnswer('stopChat');
+    void page.store.stopChat('a');
+    await settle(20);
+    expect(server.talk('a').run).toBeUndefined();
+    server.send('a', { clientId: 'phone', text: 'From the phone', when: 'now' });
+    await settle(20);
+    expect(page.content('a')?.stopping).toBeUndefined();
+    await settle(aWhile);
+    expect(page.network.count('stopChat')).toBe(2);
+    expect(server.talk('a').run).toBeDefined();
+  });
+
+  it('ends the work on a new message before the page has heard that it began', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const page = await openWindow(server, { chat: 'a' });
+    page.network.heldWords = [];
+    page.store.send('a', { text: 'Wrong', when: 'now' });
+    page.store.send('a', { text: 'And this after it', when: 'after' });
+    await settle();
+    expect(page.content()?.run).toBeUndefined();
+    void page.store.stopChat('a');
+    await settle();
+    expect(server.talk('a').run).toBeUndefined();
+    expect(server.talk('a').outbox).toMatchObject([{ text: 'And this after it', state: 'waiting' }]);
   });
 
   it('shows until the agent has really stopped, not only until the server knows', async () => {

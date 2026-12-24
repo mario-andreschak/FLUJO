@@ -1,7 +1,7 @@
 import { applyModelDeltaBatch } from '@/frontend/components/Chat/modelDeltaBatch';
 import type { ChatPageWord, ChatRun, ChatSnapshot, StepLine } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
-import { keepKnownMessages, leaveEndOpen, placeMessage, takeMessageOut } from './messagePages';
+import { keepKnownMessages, leaveEndOpen, placeMessage } from './messagePages';
 import type { ChatContent } from './state';
 
 export type ChatWord = Extract<ChatPageWord, { type: 'chat' | 'outbox' | 'setup' | 'chat-reset' }>;
@@ -12,6 +12,12 @@ export function chatOfWord(word: ChatWord): string {
 
 export function seqOfWord(word: ChatWord): number {
   return word.type === 'chat' ? word.data.event.seq : word.data.seq;
+}
+
+/** The person took messages out of the chat. One that only left the memory of the AI stays in the talk. */
+export function makesAnotherChat(word: ChatWord): boolean {
+  if (word.type !== 'chat') return word.type === 'chat-reset';
+  return word.data.event.type === 'message:removed' && word.data.event.fromChat === true;
 }
 
 export function contentOf(snapshot: ChatSnapshot, before: ChatContent | undefined): ChatContent {
@@ -47,7 +53,12 @@ function withHelperEvent(chat: ChatContent, event: ExecutionEvent): ChatContent 
     ...(event.laneConversationId ? { helperChat: event.laneConversationId } : {}),
     ...(event.laneTitle ? { helperName: event.laneTitle } : {}),
     ...(event.type === 'subflow:start'
-      ? { ...(event.laneTitle || !event.subflowName ? {} : { helperName: event.subflowName }) }
+      ? {
+          startedAt: event.timestamp,
+          endedAt: undefined,
+          state: 'working',
+          ...(event.laneTitle || !event.subflowName ? {} : { helperName: event.subflowName }),
+        }
       : { endedAt: event.timestamp, state: event.status === 'error' ? 'failed' : 'done' }),
   });
 }
@@ -70,12 +81,6 @@ function withEvent(chat: ChatContent, event: ExecutionEvent): ChatContent {
         ? { ...chat, open, pages }
         : { ...chat, open, pages: leaveEndOpen(chat.pages), unplacedSeq: event.seq };
     }
-    case 'message:removed':
-      return {
-        ...chat,
-        open: chat.open?.id === event.messageId ? undefined : chat.open,
-        pages: takeMessageOut(chat.pages, event.messageId),
-      };
     case 'run:start':
       return { ...chat, run: { id: `run-${event.seq}`, startedAt: event.timestamp, steps: [] } };
     case 'run:done':
