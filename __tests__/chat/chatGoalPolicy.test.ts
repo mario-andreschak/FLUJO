@@ -16,7 +16,7 @@ import {
 } from '@/backend/services/chatGoals/chatGoalPolicy';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { CHAT_GOAL_FAILED_ROUNDS, CHAT_GOAL_QUIET_ROUNDS, type ChatGoal } from '@/shared/types/chatGoal';
+import type { ChatGoal } from '@/shared/types/chatGoal';
 
 const NOW = 1_000_000;
 
@@ -39,8 +39,9 @@ describe('the goal turn the agent receives', () => {
     expect(first).toContain('end your reply with the line GOAL ACHIEVED');
     expect(first).toContain('GOAL BLOCKED:');
     expect(first).not.toContain('took no action');
-    expect(chatGoalTurnText(goal({ quietRounds: 1 }), 3)).toMatch(/^Goal \(round 3\):[\s\S]*Your last reply took no action; the goal pauses after 3 in a row\./);
-    expect(chatGoalTurnText(goal({ quietRounds: 2 }), 4)).toContain('Your last 2 replies took no action; the goal pauses after 3 in a row.');
+    expect(chatGoalTurnText(goal({ quietRounds: 1 }), 3)).toMatch(/^Goal \(round 3\):[\s\S]*Your last reply took no action\./);
+    expect(chatGoalTurnText(goal({ quietRounds: 2 }), 4)).toContain('Your last 2 replies took no action.');
+    expect(chatGoalTurnText(goal({ quietRounds: 2 }), 4)).not.toContain('pauses after');
   });
 
   it('keeps the Full turn word for word and gives Light one plain instruction with the same GOAL lines (#1701)', () => {
@@ -93,7 +94,7 @@ describe('looking at the chat since the last review', () => {
   it('sees the goal turn, the tool use, the verdict and the agent’s words', () => {
     expect(reviewChatTurn(messages, goal({ reviewedMessageId: 'a1', turn: { messageId: 'g2', round: 2, startedAt: 1 } }))).toEqual({
       lastMessageId: 'a3', personWrote: false, goalTurnSeen: true, pendingTurnLanded: true, usedTools: true,
-      verdict: { kind: 'achieved' }, note: 'Listed the files.',
+      verdict: { kind: 'achieved' }, note: 'Listed the files.', answerFingerprint: 'Listed the files.',
     });
   });
 
@@ -160,27 +161,54 @@ describe('the goal after a turn', () => {
       .toMatchObject({ state: 'paused', pause: { reason: 'blocked', detail: 'Need a key', at: NOW } });
   });
 
-  it('pauses after several goal turns in a row that did nothing', () => {
+  it('continues no-action turns while their answers change and pauses only on an exact repeat', () => {
     let current = goal();
-    for (let round = 1; round < CHAT_GOAL_QUIET_ROUNDS; round += 1) {
-      current = settleChatGoal(current, review(), { kind: 'done' }, NOW);
+    for (let round = 1; round <= 5; round += 1) {
+      current = settleChatGoal(current, review({ note: `different answer ${round}` }), { kind: 'done' }, NOW);
       expect(current).toMatchObject({ state: 'active', quietRounds: round });
     }
-    expect(settleChatGoal(current, review(), { kind: 'done' }, NOW)).toMatchObject({ state: 'paused', pause: { reason: 'no_progress' } });
+    const firstRepeat = settleChatGoal(current, review({ note: 'same answer' }), { kind: 'done' }, NOW);
+    expect(firstRepeat.state).toBe('active');
+    const circle = settleChatGoal(firstRepeat, review({ note: 'same answer' }), { kind: 'done' }, NOW);
+    expect(circle).toMatchObject({ state: 'paused', pause: { reason: 'no_progress' } });
+    expect(circle.pause).not.toHaveProperty('detail');
     expect(settleChatGoal(goal({ quietRounds: 2 }), review({ usedTools: true }), { kind: 'done' }, NOW).quietRounds).toBe(0);
     expect(settleChatGoal(goal({ quietRounds: 2 }), review({ goalTurnSeen: false }), { kind: 'done' }, NOW).quietRounds).toBe(2);
   });
 
-  it('waits longer after each failed turn, honours the provider’s wait, then pauses with the error', () => {
+  it('does not call long answers a circle when they differ after the displayed note', () => {
+    const prefix = 'same opening '.repeat(30);
+    const turn = (id: string, ending: string) => reviewChatTurn([
+      message(`goal-${id}`, 'user', 'Keep going', { goalTurn: { goalId: 'goal_1', round: 2 } }),
+      message(`answer-${id}`, 'assistant', `${prefix}${ending}`),
+    ], goal());
+    const firstReview = turn('one', 'first ending');
+    const secondReview = turn('two', 'second ending');
+    expect(firstReview.note).toBe(secondReview.note);
+    const first = settleChatGoal(goal(), firstReview, { kind: 'done' }, NOW);
+    expect(settleChatGoal(first, secondReview, { kind: 'done' }, NOW).state).toBe('active');
+  });
+
+  it('keeps retrying temporary failures with growing waits and honours the provider’s wait', () => {
     const failure = { kind: 'failed' as const, retryable: true, message: 'Server overloaded' };
     const first = settleChatGoal(goal(), review(), failure, NOW);
     expect(first).toMatchObject({ state: 'active', failedRounds: 1, retryAt: NOW + GOAL_RETRY_BASE_MS });
     expect(settleChatGoal(first, review(), failure, NOW).retryAt).toBe(NOW + 2 * GOAL_RETRY_BASE_MS);
+    expect(settleChatGoal(goal(), review(), { ...failure, retryAfterAt: NOW + 5_000 }, NOW).retryAt)
+      .toBe(NOW + 5_000);
     expect(settleChatGoal(goal(), review(), { ...failure, retryAfterAt: NOW + 10 * GOAL_RETRY_MAX_MS }, NOW).retryAt)
       .toBe(NOW + 10 * GOAL_RETRY_MAX_MS);
-    expect(settleChatGoal(goal({ failedRounds: CHAT_GOAL_FAILED_ROUNDS }), review(), failure, NOW))
-      .toMatchObject({ state: 'paused', pause: { reason: 'error', detail: 'Server overloaded' } });
+    expect(settleChatGoal(goal({ failedRounds: 40 }), review(), failure, NOW))
+      .toMatchObject({ state: 'active', failedRounds: 41, retryAt: NOW + GOAL_RETRY_MAX_MS });
     expect(settleChatGoal(goal(), review(), { ...failure, retryable: false }, NOW).state).toBe('paused');
+  });
+
+  it('waits longer when the AI refuses again at the time it named', () => {
+    const failure = { kind: 'failed' as const, retryable: true, message: 'Too many requests', retryAfterAt: NOW + 5_000 };
+    const first = settleChatGoal(goal(), review(), failure, NOW);
+    expect(first.retryAt).toBe(NOW + 5_000);
+    expect(settleChatGoal(first, review(), failure, NOW).retryAt).toBe(NOW + 2 * GOAL_RETRY_BASE_MS);
+    expect(settleChatGoal(first, review(), { ...failure, retryAfterAt: NOW + 10 * GOAL_RETRY_MAX_MS }, NOW).retryAt).toBe(NOW + 10 * GOAL_RETRY_MAX_MS);
   });
 
   it('counts a goal turn that never started as a failed turn', () => {

@@ -8,7 +8,6 @@ import {
   listPersonaAppGrants,
   listPersonas,
 } from '@/backend/services/enduringAgents/store';
-import { withAutomationStarter } from '@/backend/services/accounts/automationStarter';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import type { Flow } from '@/shared/types/flow';
@@ -291,7 +290,7 @@ export async function deleteMcpServerAndMoveUses(
       const execution = await scheduler.get(use.place.executionId);
       if (!execution || !automationRole(execution, serverName)) continue;
       const patch = automationPatch(execution, effectivePlan.choices[use.key]);
-      const result = await scheduler.update(execution.id, withAutomationStarter(patch));
+      const result = await scheduler.update(execution.id, patch);
       if (result.error) {
         return { status: 'refused', error: notDeleted(`Could not change automation "${execution.name}": ${result.error}.`) };
       }

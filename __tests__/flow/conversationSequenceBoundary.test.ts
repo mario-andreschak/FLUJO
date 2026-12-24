@@ -4,8 +4,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { allocateSeq, _setConversationLogDirForTests } from '@/backend/execution/flow/conversationLog';
 
-// These controls use only the predecessor's public API. The exact old module
-// must fail on the bounded-memory/numeric/key-count boundary, not a missing API.
+// These controls use only the predecessor's public API and exercise cold-start
+// streaming, numeric safety, and the removed key-count boundary.
 let directory: string, previous: string;
 beforeEach(async () => {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-sequence-boundary-'));
@@ -32,8 +32,7 @@ it('refuses unsafe persisted arithmetic instead of repeatedly allocating the sam
   expect(() => allocateSeq('unsafe')).toThrow(expect.objectContaining({ code: 'CONVERSATION_SEQUENCE_EXHAUSTED' }));
 });
 
-it('refuses the 4097th newly owned key and preserves an existing transient high-water mark', () => {
-  for (let index = 0; index < 4096; index++) expect(allocateSeq(`transient-${index}`)).toBe(0);
-  expect(() => allocateSeq('refused-new-owner')).toThrow(expect.objectContaining({ code: 'CONVERSATION_SEQUENCE_REGISTRY_FULL' }));
+it('admits new owners beyond the former 4096-key boundary', () => {
+  for (let index = 0; index <= 4096; index++) expect(allocateSeq(`transient-${index}`)).toBe(0);
   expect(allocateSeq('transient-0')).toBe(1);
 });

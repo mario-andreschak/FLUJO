@@ -17,6 +17,8 @@ export interface ProblemReport {
   kind: ProblemReportKind;
   /** What blocks the run, in the model's words, with secrets masked. */
   detail: string;
+  /** A host message the app translates instead of showing `detail`. */
+  systemDetail?: { kind: 'step_circle'; step: string };
   /** Whether the model said it could keep going without a fix. */
   canContinue: boolean;
   /** The step that reported it. */
