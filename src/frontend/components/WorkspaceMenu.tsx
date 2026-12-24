@@ -183,12 +183,12 @@ export default function WorkspaceMenu({ onSwitch }: { onSwitch?: () => void }) {
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         slotProps={{ paper: { role: 'dialog', 'aria-label': t('workspace.all'), sx: { width: 320, maxWidth: 'calc(100vw - 24px)' } } }}
       >
-        <List aria-label={t('workspace.all')} dense>
+        <List aria-label={t('workspace.all')} dense sx={{ p: 0.5 }}>
           {workspaces.map(workspace => {
             const { name, color, isDefault } = workspace;
             const isSelected = name === selected;
             return (
-              <ListItem key={name} disablePadding sx={{ pr: 0.5 }}>
+              <ListItem key={name} disablePadding>
                 <ListItemButton
                   selected={isSelected}
                   autoFocus={isSelected}

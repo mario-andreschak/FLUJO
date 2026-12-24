@@ -102,8 +102,8 @@
 
 .badge {
   position: absolute;
-  top: 4px;
-  right: 2px;
+  bottom: 50%;
+  left: 50%;
   display: grid;
   place-items: center;
   min-width: 17px;

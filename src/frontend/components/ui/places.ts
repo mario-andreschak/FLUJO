@@ -60,7 +60,7 @@ const otherPages: Page[] = [
   { name: 'chat.list.new', path: '/chat' },
   { name: 'meetings.title', path: '/meetings' },
   { name: 'chat.list.menu.connected', path: '/chain-chat' },
-  { name: 'settings.world', path: '/world' },
+  { name: 'frame.world', path: '/world' },
 ];
 
 export const isAt = ({ path, others = [] }: Page, pathname: string): boolean =>
