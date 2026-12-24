@@ -27,6 +27,7 @@ import type {
   PlaygroundTriggerData,
 } from './playgroundGraph';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import CutText from '@/frontend/components/ui/CutText';
 
 const PACKAGE_TONES = ['#0ea5e9', '#8b5cf6', '#14b8a6', '#f59e0b', '#ec4899', '#6366f1'];
 
@@ -300,9 +301,9 @@ function PlaygroundSimpleFlowNodeComponent({ data: node }: NodeProps<Node<Playgr
                       borderColor: alpha(theme.palette.divider, 0.75),
                     }}
                   >
-                    <Typography variant="caption" noWrap sx={{ display: 'block', fontWeight: 650 }}>
+                    <CutText variant="caption" sx={{ display: 'block', fontWeight: 650 }}>
                       {label}
-                    </Typography>
+                    </CutText>
                   </Box>
                 </React.Fragment>
               ))

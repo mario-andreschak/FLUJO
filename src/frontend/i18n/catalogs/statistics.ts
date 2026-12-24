@@ -1,7 +1,6 @@
 import type { MessageRow } from '../schema';
 
 export const statisticsMessageRows = {
-  'statistics.header.eyebrow': ['Observe', 'Observar', 'Beobachten', 'Observer', 'Osserva', 'Observar', '观察'],
   'statistics.header.title': ['Statistics', 'Estadísticas', 'Statistiken', 'Statistiques', 'Statistiche', 'Estatísticas', '统计'],
   'statistics.header.description': ['Redacted execution analytics that reveal how your agent systems are behaving.', 'Análisis de ejecución anonimizados que muestran cómo se comportan tus sistemas de agentes.', 'Bereinigte Ausführungsanalysen zeigen, wie sich deine Agentensysteme verhalten.', 'Des analyses d’exécution expurgées révèlent le comportement de vos systèmes d’agents.', 'Analisi di esecuzione oscurate che mostrano il comportamento dei tuoi sistemi di agenti.', 'Análises de execução editadas que revelam o comportamento dos seus sistemas de agentes.', '经过脱敏的执行分析，揭示智能体系统的运行状况。'],
   'statistics.experimental': ['Experimental', 'Experimental', 'Experimentell', 'Expérimental', 'Sperimentale', 'Experimental', '实验性'],

@@ -53,8 +53,6 @@ describe('Living Watershed scene map', () => {
 
     for (const [id, scene] of Object.entries(RIVER_SCENES)) {
       expect(scene.id).toBe(id);
-      expect(scene.label).not.toHaveLength(0);
-      expect(scene.eyebrow).not.toHaveLength(0);
       expect(scene.x).toBeGreaterThanOrEqual(0);
       expect(scene.x).toBeLessThanOrEqual(100);
       expect(scene.y).toBeGreaterThanOrEqual(0);

@@ -69,14 +69,14 @@ describe('markdown links in chat', () => {
     const theme = createAppTheme('light');
     render(
       <ThemeProvider theme={theme}>
-        <Paper data-testid="accent-bubble" sx={(t) => ({ ...markdownLinkVars(t, true) })}>
+        <Paper data-testid="bubble" sx={(t) => ({ ...markdownLinkVars(t) })}>
           <MarkdownLink href="https://example.com">link</MarkdownLink>
         </Paper>
       </ThemeProvider>,
     );
 
-    expect(screen.getByTestId('accent-bubble')).toBeInTheDocument();
-    expect(injectedCss()).toMatch(new RegExp(`${LINK_COLOR_VAR}:\\s*inherit`));
+    expect(screen.getByTestId('bubble')).toBeInTheDocument();
+    expect(injectedCss()).toMatch(new RegExp(`${LINK_COLOR_VAR}:\\s*${theme.palette.primary.dark}`));
   });
 
   it('keeps non-colour affordances: hover underline, focus-visible outline, safe wrapping', () => {
@@ -94,10 +94,9 @@ describe('markdown links in chat', () => {
     expect(css).toMatch(/overflow-wrap:\s*anywhere/);
   });
 
-  it('publishes an accessible link colour on neutral surfaces and inherits on accent ones', () => {
+  it('publishes an accessible link colour', () => {
     const theme = createAppTheme('light');
     expect(markdownLinkVars(theme)[LINK_COLOR_VAR]).toBe(theme.palette.primary.dark);
     expect(surfaceLinkColor(createAppTheme('dark'))).toBe(createAppTheme('dark').palette.primary.light);
-    expect(markdownLinkVars(theme, true)[LINK_COLOR_VAR]).toBe('inherit');
   });
 });
