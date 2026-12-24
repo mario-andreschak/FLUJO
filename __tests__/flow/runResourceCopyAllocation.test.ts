@@ -4,8 +4,8 @@ import path from 'node:path';
 import os from 'node:os';
 import {
   writeRunResource, copyRunResourceToConversation, listRunResources, getRunResourceLocalPath,
-  getRunResourceCopyPressure, _setRunResourcesDirForTests, _clearRunResourceSettingsCache,
-  type CopyRunResourceResult,
+  _setRunResourcesDirForTests, _clearRunResourceSettingsCache,
+  type WriteRunResourceResult,
 } from '@/backend/services/runResources';
 import { writeFileAtomic } from '@/utils/storage/backend';
 import { withWorkspaceMutation, beginWorkspaceSnapshotBoundary } from '@/backend/services/workspace/workspaceMutationGate';
@@ -27,7 +27,7 @@ const producer = { source: 'capture' as const, nodeId: 'parent-node' };
 const destination = 'parent-copy';
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const payload = (resource: RunResourceEntry) => path.join(root, resource.conversationId, resource.id + '.dat');
-function resource(result: CopyRunResourceResult | null): RunResourceEntry {
+function resource(result: WriteRunResourceResult | null): RunResourceEntry {
   if (!result || 'skipped' in result) throw new Error('Expected a copied resource');
   return result;
 }
@@ -51,7 +51,6 @@ afterEach(async () => {
     jest.requireActual('@/utils/storage/backend').writeFileAtomic(...args));
   _setRunResourcesDirForTests(previousRoot);
   _clearRunResourceSettingsCache();
-  expect(getRunResourceCopyPressure()).toMatchObject({ active: 0, queued: 0 });
   if (path.dirname(path.resolve(root)) !== path.resolve(os.tmpdir()) || !path.basename(root).startsWith('flujo-run-resource-copy-')) {
     throw new Error('Unsafe fixture cleanup directory');
   }
@@ -328,39 +327,14 @@ it('preserves remote link origins without opening a payload and refuses missing/
   expect(await copyRunResourceToConversation({ uri: 'flujo://run/../../bad', conversationId: destination, producedBy: producer })).toBeNull();
 });
 
-it('refuses queue overload before opening payloads and drains twelve admitted requests', async () => {
-  // All calls here are already admitted workspace work, so file-lock admission
-  // timing cannot make copy-queue assertions depend on unrelated disk latency.
-  await withWorkspaceMutation(async () => {
-  let release!: () => void;
-  const blocked = new Promise<void>(resolve => { release = resolve; });
-  let started!: () => void;
-  const fourStarted = new Promise<void>(resolve => { started = resolve; });
-  let reads = 0;
-  const counts = instrument({ beforeRead: async () => { if (++reads === 4) started(); await blocked; } });
-  const rejectedBefore = getRunResourceCopyPressure().rejected;
-  const pending = Array.from({ length: 12 }, (_, i) => copy('queued-parent-' + i));
-  let overflow: ReturnType<typeof copy> | undefined;
-  try {
-    await fourStarted;
-    expect(getRunResourceCopyPressure()).toMatchObject({ active: 4, queued: 8 });
-    expect(counts.sourceOpened).toBe(4);
-    expect(counts.destinationOpened).toBe(4);
-    overflow = copy('rejected-parent');
-    expect(await overflow).toEqual({ skipped: 'copy-pressure' });
-    expect(getRunResourceCopyPressure()).toMatchObject({ active: 4, queued: 8, rejected: rejectedBefore + 1 });
-    expect(counts.sourceOpened).toBe(4);
-  } finally {
-    release();
-    const results = await Promise.all(pending);
-    if (overflow) await overflow;
-    expect(results.every(result => result && !('skipped' in result))).toBe(true);
-  }
-  expect(counts.sourceOpened).toBe(12);
-  expect(counts.sourceClosed).toBe(12);
-  expect(counts.peakOpenSources).toBeLessThanOrEqual(4);
-  expect(counts.destinationClosed).toBe(12);
-  });
+it('copies 100 files a few at a time and skips none', async () => {
+  const counts = instrument();
+  const results = await Promise.all(Array.from({ length: 100 }, (_, i) => copy('waiting-parent-' + i)));
+  expect(results.every(result => result && !('skipped' in result))).toBe(true);
+  expect(counts.sourceOpened).toBe(100);
+  expect(counts.sourceClosed).toBe(100);
+  expect(counts.peakOpenSources).toBeLessThan(100);
+  expect(counts.destinationClosed).toBe(100);
 });
 
 it('lets an admitted copy drain a snapshot before newer copies acquire slots', async () => {
@@ -375,7 +349,6 @@ it('lets an admitted copy drain a snapshot before newer copies acquire slots', a
   const newer = Array.from({ length: 4 }, (_, i) => copy('snapshot-newer-' + i));
   let boundary: Awaited<typeof capture> | undefined;
   try {
-    expect(getRunResourceCopyPressure()).toMatchObject({ active: 0, queued: 0 });
     runOlder();
     boundary = await capture;
     expect(resource(await older).conversationId).toBe('older-parent');

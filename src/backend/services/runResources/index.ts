@@ -21,10 +21,9 @@ import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMut
 import { readPayloadProjection } from './readPayloadProjection';
 import { copyPayloadSnapshot, fingerprintPayloadSnapshot } from './copyPayloadSnapshot';
 import { prepareJsonPayload } from './jsonPayload';
-import { withRunResourceCopyAdmission } from './copyAdmission';
+import { waitingLine } from '@/utils/waitingLine';
 import { clearRunResourceIndexCache, invalidateRunResourceIndex, loadRunResourceIndex, publishRunResourceIndex } from './indexCache';
-export { getRunResourceCopyPressure } from './copyAdmission';
-export { getRunResourceIndexPressure, RunResourceIndexPressureError } from './indexCache';
+export { getRunResourceIndexPressure } from './indexCache';
 
 /**
  * Run-scoped resource store (Tier 3 data flow).
@@ -45,6 +44,7 @@ export { getRunResourceIndexPressure, RunResourceIndexPressureError } from './in
  */
 
 const log = createLogger('backend/services/runResources');
+const copies = waitingLine('run resources: copies');
 
 // Mutable so tests can point the store at a temp directory (same seam pattern
 // as conversationLog's _setConversationLogDirForTests).
@@ -244,7 +244,6 @@ export type WriteRunResourceInput = {
 };
 
 export type WriteRunResourceResult = RunResourceEntry | { skipped: 'size-cap' | 'conversation-cap' };
-export type CopyRunResourceResult = WriteRunResourceResult | { skipped: 'copy-pressure' };
 
 export class RunResourceIdempotencyError extends Error {
   constructor() { super('Run-resource idempotency key conflicts with different content or metadata'); this.name = 'RunResourceIdempotencyError'; }
@@ -628,13 +627,13 @@ export async function readRunResourceRange(
  */
 export async function copyRunResourceToConversation(
   input: CopyRunResourceInput,
-): Promise<CopyRunResourceResult | null> {
+): Promise<WriteRunResourceResult | null> {
   assertSafeId(input.conversationId, 'conversationId');
   const parsed = parseRunResourceUri(input.uri);
   if (!parsed) return null;
   // Enter the workspace gate first: a copy blocked behind a snapshot must not
   // hold a slot needed by an already admitted mutation that the snapshot drains.
-  return withWorkspaceMutation(() => withRunResourceCopyAdmission(async () => {
+  return withWorkspaceMutation(() => copies.run(async () => {
     const entries = await loadIndex(parsed.conversationId);
     const source = entries.find(entry => entry.id === parsed.id);
     if (!source) return null;

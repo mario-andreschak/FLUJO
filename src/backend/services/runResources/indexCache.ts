@@ -1,19 +1,16 @@
 import type { RunResourceEntry } from '@/shared/types/runResources';
+import { waitingLine } from '@/utils/waitingLine';
 
 const MAX_CACHED = 200;
 const MAX_SERIALIZED_BYTES = 8 * 1024 * 1024;
 const IDLE_MS = 30 * 60 * 1000;
-const MAX_READS = 4;
-const MAX_PENDING = 64;
+const line = waitingLine('run resources: index reads');
 interface CachedIndex { entries: RunResourceEntry[]; serializedBytes: number; touched: number }
 interface PendingIndex { promise: Promise<RunResourceEntry[]>; invalidated: boolean }
 interface IndexCacheState {
   cached: Map<string, CachedIndex>;
   pending: Map<string, PendingIndex>;
   serializedBytes: number;
-  active: number;
-  queued: Array<() => void>;
-  rejected: number;
   evicted: number;
   bypassed: number;
 }
@@ -27,20 +24,9 @@ const state: IndexCacheState = global.__flujo_run_resource_indexes ?? (() => {
   global.__flujo_run_resources?.clear();
   global.__flujo_run_resources = undefined;
   return global.__flujo_run_resource_indexes = {
-    cached: new Map(), pending: new Map(), serializedBytes: 0, active: 0,
-    queued: [], rejected: 0, evicted: 0, bypassed: 0,
+    cached: new Map(), pending: new Map(), serializedBytes: 0, evicted: 0, bypassed: 0,
   };
 })();
-
-export class RunResourceIndexPressureError extends Error {
-  readonly code = 'RUN_RESOURCE_INDEX_PRESSURE';
-  readonly retryable = true;
-  constructor() { super('Resource index reads are busy. Retry after current reads finish.'); }
-}
-export function isRunResourceIndexPressureError(error: unknown): error is RunResourceIndexPressureError {
-  // The same request can cross independently instantiated Next route bundles.
-  return error instanceof Error && 'code' in error && error.code === 'RUN_RESOURCE_INDEX_PRESSURE';
-}
 
 function remove(key: string) {
   const entry = state.cached.get(key);
@@ -126,19 +112,11 @@ export async function loadRunResourceIndex(key: string, load: () => Promise<stri
   if (current) return current;
   const existing = state.pending.get(key);
   if (existing) return existing.promise;
-  if (state.active + state.queued.length >= MAX_PENDING) {
-    state.rejected = Math.min(Number.MAX_SAFE_INTEGER, state.rejected + 1);
-    throw new RunResourceIndexPressureError();
-  }
   const pending: PendingIndex = { invalidated: false, promise: Promise.resolve([]) };
-  const admitted = state.active < MAX_READS
-    ? (state.active++, Promise.resolve())
-    : new Promise<void>(resolve => state.queued.push(resolve));
-  pending.promise = admitted.then(async () => {
-    // Repeated same-index publications can invalidate a cold disk snapshot.
-    // Use the committed cache when available, otherwise retry a fresh read
-    // at most twice. Never feed the obsolete snapshot to a later mutator.
-    for (let attempt = 0; attempt < 3; attempt++) {
+  pending.promise = line.run(async () => {
+    // A publication during the read makes the disk snapshot obsolete, and a
+    // later mutator must never see it: use what was committed, or read again.
+    for (;;) {
       pending.invalidated = false;
       const loaded = await load();
       if (state.pending.get(key) !== pending) return parseEntries(loaded);
@@ -146,12 +124,8 @@ export async function loadRunResourceIndex(key: string, load: () => Promise<stri
       const committed = cached(key);
       if (committed) return committed;
     }
-    state.rejected = Math.min(Number.MAX_SAFE_INTEGER, state.rejected + 1);
-    throw new RunResourceIndexPressureError();
   }).finally(() => {
     if (state.pending.get(key) === pending) state.pending.delete(key);
-    const next = state.queued.shift();
-    if (next) next(); else state.active--;
   });
   state.pending.set(key, pending);
   return pending.promise;
@@ -159,8 +133,8 @@ export async function loadRunResourceIndex(key: string, load: () => Promise<stri
 
 export function getRunResourceIndexPressure() {
   prune();
-  return { cached: state.cached.size, serializedBytes: state.serializedBytes, activeReads: state.active,
-    queuedReads: state.queued.length, rejected: state.rejected, evicted: state.evicted, bypassed: state.bypassed,
-    maxCached: MAX_CACHED, maxSerializedBytes: MAX_SERIALIZED_BYTES, idleMs: IDLE_MS,
-    maxActiveReads: MAX_READS, maxQueuedReads: MAX_PENDING - MAX_READS };
+  const { working, waiting } = line.state;
+  return { cached: state.cached.size, serializedBytes: state.serializedBytes, activeReads: working,
+    queuedReads: waiting, evicted: state.evicted, bypassed: state.bypassed,
+    maxCached: MAX_CACHED, maxSerializedBytes: MAX_SERIALIZED_BYTES, idleMs: IDLE_MS };
 }
