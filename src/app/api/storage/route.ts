@@ -55,9 +55,16 @@ async function GET_handler(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
   }
 
+  let fallback: unknown = null;
+  try {
+    if (defaultValue) fallback = JSON.parse(defaultValue);
+  } catch {
+    return NextResponse.json({ error: 'defaultValue is not valid JSON.' }, { status: 400 });
+  }
+
   try {
     log.debug(`Loading item with key: ${key} [${requestId}]`);
-    const value = await loadItem(key as StorageKey, defaultValue ? JSON.parse(defaultValue) : null);
+    const value = await loadItem(key as StorageKey, fallback);
     log.info(`Successfully loaded item with key: ${key} [${requestId}]`);
     return NextResponse.json({ value });
   } catch (error) {
