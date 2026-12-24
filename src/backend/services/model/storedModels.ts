@@ -2,6 +2,7 @@ import { v5 as uuidv5 } from 'uuid';
 import type { Model } from '@/shared/types/model';
 import { asFleetModel } from '@/shared/fleetModels';
 import { StorageKey } from '@/shared/types/storage';
+import { withModelApiNames } from '@/shared/types/model/apiName';
 import { loadItem } from '@/utils/storage/backend';
 
 /** Namespace of the ids given to models that were saved without one (#1350). */
@@ -58,5 +59,5 @@ export function withCurrentFleetModels(stored: Model[]): { models: Model[]; heal
 export async function loadStoredModels(): Promise<{ models: Model[]; healed: number }> {
   const withIds = withStoredModelIds(await loadItem<Model[]>(StorageKey.MODELS, []));
   const current = withCurrentFleetModels(withIds.models);
-  return { models: current.models, healed: withIds.healed + current.healed };
+  return { models: withModelApiNames(current.models), healed: withIds.healed + current.healed };
 }

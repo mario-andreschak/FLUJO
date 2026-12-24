@@ -5,6 +5,7 @@ import { harnessModelUsable } from '@/shared/harnessModelPolicy';
 import { resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
 import type { Model } from '@/shared/types/model';
 import type { HarnessRuntimeSnapshot } from '@/shared/types/harnessIntegration';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { internalOutputCap } from '@/backend/execution/flow/handlers/maxTokens';
 import type { HarnessOperation } from './engine';
 import { HarnessError } from './errors';
@@ -50,7 +51,8 @@ export async function completeHarnessOperation(model: Model, operation: HarnessO
 
 export async function harnessModelOptions() {
   const models = await modelService.loadModels();
+  const names = distinctModelNames(models);
   return models.filter(model => harnessModelUsable(model, models)).map(model => ({
-    id: model.id, name: model.name, label: model.displayName || model.name, adapter: resolveCompletionAdapterRoute(model),
+    id: model.id, name: model.name, label: names.get(model.id)!, adapter: resolveCompletionAdapterRoute(model),
   })).sort((a, b) => a.label.localeCompare(b.label));
 }

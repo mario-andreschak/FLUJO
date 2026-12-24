@@ -27,6 +27,7 @@ import {
   TextField,
 } from '@mui/material';
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderActions';
 import { Flow } from '@/frontend/types/flow/flow';
 import { Model } from '@/shared/types/model';
@@ -170,11 +171,7 @@ const ImproveFlowDialog = ({ open, onClose, currentFlow, onImproved, initialDesc
             value={modelId}
             onChange={(e) => setModelId(e.target.value)}
           >
-            {models.map((m) => (
-              <MenuItem key={m.id} value={m.id}>
-                {m.displayName?.trim() || m.name}
-              </MenuItem>
-            ))}
+            {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
           </Select>
         </FormControl>
         <FormControlLabel

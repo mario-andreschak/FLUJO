@@ -11,6 +11,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
 import { stampTurnClock } from './messageClock';
+import { tellWorkingFolder } from './workingFolder';
 import { giveToolCallsOwnIds } from './toolCallIds';
 import { nameByFirstWords } from './chatName';
 
@@ -44,6 +45,7 @@ export type TurnAdmission = {
  */
 export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowRunResult | undefined> {
   const { sharedState, stateSource, input, data, effectiveConvId, storageKey, userTurn, flujodebug, admittedMessageIds, finalizeRun } = admission;
+  const previous = [...sharedState.messages];
   // --- Configure State Based on Source ---
   if (stateSource === 'new') {
     // Quick-Chats (issue #61): an in-memory flow definition is snapshotted onto
@@ -74,6 +76,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
       }
       resolvedFlowId = reactFlow.id;
       resolvedFlow = reactFlow;
+      sharedState.statisticsFlowName = reactFlow.name;
     }
     if (!resolvedFlowId) {
       log.error('No flow specified for run (neither flowId nor model provided).');
@@ -118,6 +121,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
         return normalized;
       }), []);
     sharedState.messages = initialMessages;
+    await tellWorkingFolder(initialMessages, effectiveConvId, { previous, rootConversationId: sharedState.rootConversationId });
     // Stamp lastUserMessageAt for the initial user turn
     const _initLastUser = [...initialMessages].reverse().find(m => m.role === 'user');
     if (_initLastUser) {
@@ -168,6 +172,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
         }
       }
     }
+    await tellWorkingFolder(sharedState.messages, effectiveConvId, { previous, rootConversationId: sharedState.rootConversationId });
     nameByFirstWords(sharedState);
     if (userTurn || sharedState.debugMode === undefined) {
       sharedState.debugMode = flujodebug;

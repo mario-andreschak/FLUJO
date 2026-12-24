@@ -16,6 +16,7 @@ export const globalMessageRows = {
   'common.tryAgain': ['Try again', 'Intentar de nuevo', 'Erneut versuchen', 'Réessayer', 'Riprova', 'Tentar novamente', '重试'],
   'common.title': ['Title', 'Título', 'Titel', 'Titre', 'Titolo', 'Título', '标题'],
   'common.description': ['Description', 'Descripción', 'Beschreibung', 'Description', 'Descrizione', 'Descrição', '描述'],
+  'common.programName': ['For other programs: {name}', 'Para otros programas: {name}', 'Für andere Programme: {name}', 'Pour d’autres programmes : {name}', 'Per altri programmi: {name}', 'Para outros programas: {name}', '供其他程序使用：{name}'],
   'common.model': ['Model', 'Modelo', 'Modell', 'Modèle', 'Modello', 'Modelo', '模型'],
   'common.next': ['Next', 'Siguiente', 'Weiter', 'Suivant', 'Avanti', 'Avançar', '下一步'],
   'common.back': ['Back', 'Atrás', 'Zurück', 'Retour', 'Indietro', 'Voltar', '返回'],
