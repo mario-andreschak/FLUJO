@@ -10,6 +10,7 @@ import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flo
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
 import { listAllPendingElicitations, listPendingElicitations, type PendingElicitationSnapshot } from '@/backend/services/mcp/elicitationRegistry';
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
@@ -20,6 +21,7 @@ import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './ans
 const log = createLogger('backend/services/pendingInputs/openMatters');
 
 type WaitingChat = Readonly<Omit<SharedState, 'messages'>>;
+type AppNames = Awaited<ReturnType<typeof shownAppNames>>;
 
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
@@ -75,7 +77,7 @@ function sourceOf(state: WaitingChat): Matter['source'] {
   return state.unattended || state.plannedExecutionId ? 'automation' : 'chat';
 }
 
-function detailsOf(input: PendingInput, state: WaitingChat | undefined): Pick<Matter, 'text' | 'actions' | 'options' | 'schema' | 'takesReason'> {
+function detailsOf(input: PendingInput, state: WaitingChat | undefined, appNames: AppNames): Pick<Matter, 'text' | 'actions' | 'options' | 'schema' | 'takesReason'> {
   const { text } = input;
   if (input.kind === 'question') return { text, options: input.questions satisfies MatterOptions['question'], actions: ['answer', 'decline'] };
   if (input.kind === 'approval') {
@@ -83,7 +85,7 @@ function detailsOf(input: PendingInput, state: WaitingChat | undefined): Pick<Ma
     const known = state?.toolNameMap?.[name];
     const { tool, app } = asks ?? { tool: known?.tool ?? name, app: known?.server };
     return {
-      text: tool, options: { tool, app, arguments: args, asks } satisfies MatterOptions['approval'],
+      text: tool, options: { tool, app: app && (appNames.get(app) ?? app), arguments: args, asks } satisfies MatterOptions['approval'],
       actions: ['approve', ...(asks?.always ? ['always'] : []), 'reject'], takesReason: true,
     };
   }
@@ -93,8 +95,8 @@ function detailsOf(input: PendingInput, state: WaitingChat | undefined): Pick<Ma
     : { text, options, schema: input.requestedSchema ?? {}, actions: ['submit', 'decline', 'cancel'] };
 }
 
-function matterOf(conversationId: string, state: WaitingChat | undefined, input: PendingInput): Matter {
-  return { ...placeOf(conversationId, state), id: matterId(conversationId, input.id), kind: input.kind, askedAt: input.askedAt, ...detailsOf(input, state) };
+function matterOf(conversationId: string, state: WaitingChat | undefined, input: PendingInput, appNames: AppNames): Matter {
+  return { ...placeOf(conversationId, state), id: matterId(conversationId, input.id), kind: input.kind, askedAt: input.askedAt, ...detailsOf(input, state, appNames) };
 }
 
 function placeOf(conversationId: string, state: WaitingChat | undefined): Pick<Matter, 'source' | 'chat' | 'title' | 'helper'> {
@@ -102,8 +104,8 @@ function placeOf(conversationId: string, state: WaitingChat | undefined): Pick<M
   return { source: state ? sourceOf(state) : 'chat', chat, title: state?.title ?? '', ...(chat !== conversationId ? { helper: conversationId } : {}) };
 }
 
-function mattersOf(conversationId: string, state: WaitingChat, waitingSince?: number): Matter[] {
-  const matters = [...(state.pendingInputs ?? []), ...heldApprovals(state, waitingSince)].filter((input) => !input.helper).map((input) => matterOf(conversationId, state, input));
+function mattersOf(conversationId: string, state: WaitingChat, waitingSince: number | undefined, appNames: AppNames): Matter[] {
+  const matters = [...(state.pendingInputs ?? []), ...heldApprovals(state, waitingSince)].filter((input) => !input.helper).map((input) => matterOf(conversationId, state, input, appNames));
   const task = state.status === 'awaiting_tool_approval' && !state.humanTask?.decision ? state.humanTask : undefined;
   if (!task) return matters;
   return [...matters, {
@@ -144,20 +146,20 @@ async function waitingChat(id: string): Promise<WaitingChat | undefined> {
 
 /** Only the person at this computer sees and answers what a Persona asks. */
 export async function listOpenMatters(fromThisComputer: boolean): Promise<MattersAnswer> {
-  const chats = await openConversationIndex();
+  const [chats, appNames] = await Promise.all([openConversationIndex(), shownAppNames()]);
   const { version } = chats;
   const matters: Matter[] = [];
   for (const id of [...chats.ids()]) {
     const row = chats.get(id);
     const state = row?.waitingFor && await waitingChat(id);
-    if (state && (fromThisComputer || !isPersonaOwnedConversationState(state))) matters.push(...mattersOf(id, state, row.waitingSince));
+    if (state && (fromThisComputer || !isPersonaOwnedConversationState(state))) matters.push(...mattersOf(id, state, row.waitingSince, appNames));
   }
   const known = new Set(matters.map((matter) => matter.id.slice(matter.id.indexOf('~') + 1)));
   for (const id of new Set([...listLiveApprovals(), ...listAllPendingQuestions(), ...listAllPendingElicitations()].map((wait) => wait.conversationId))) {
     const unsaved = liveInputs(id).filter((input) => !known.has(input.id));
     const state = unsaved.length > 0 ? await waitingChat(id) : undefined;
     if (!fromThisComputer && (!state || isPersonaOwnedConversationState(state))) continue;
-    matters.push(...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((saved) => saved.id === input.id) ?? input)));
+    matters.push(...unsaved.map((input) => matterOf(id, state, state?.pendingInputs?.find((saved) => saved.id === input.id) ?? input, appNames)));
   }
   return { version, matters: matters.sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id)) };
 }

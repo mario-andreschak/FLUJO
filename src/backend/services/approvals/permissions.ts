@@ -4,9 +4,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { openConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { shownAppNames } from '@/backend/services/fleet/shownServerName';
 import { APPROVAL_LEVELS, type ApprovalLevel, type Permission, type PermissionsAnswer, type PermissionScope, type PermissionView } from '@/shared/types/approval';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem, runInWriteChain, saveItem } from '@/utils/storage/backend';
+import { realFolderOf } from './chatPlace';
 
 interface Stored {
   permissions: Permission[];
@@ -61,17 +63,25 @@ export async function setAtLeast(atLeast: ApprovalLevel): Promise<void> {
   await change((now) => ({ ...now, atLeast }));
 }
 
-/** The permissions of this person, newest first. One for a chat ends with the chat. */
-export async function permissionsView(): Promise<PermissionsAnswer> {
-  const [{ permissions, atLeast }, chats, mayChangeAtLeast] = await Promise.all([read(), openConversationIndex(), mayStartHostProgram()]);
+/** The permissions of this person, newest first; with `chat` only the ones that count there. One for a chat ends with the chat. */
+export async function permissionsView(chat?: string): Promise<PermissionsAnswer> {
+  const [{ permissions, atLeast }, chats, mayChangeAtLeast, names] = await Promise.all([
+    read(), openConversationIndex(), mayStartHostProgram(), shownAppNames(),
+  ]);
   const mine = person();
+  const root = chat && (chats.get(chat)?.rootConversationId ?? chat);
+  const folder = chat && await realFolderOf(chat, root);
+  const countsHere = ({ place }: Permission) =>
+    !chat || ('folder' in place ? place.folder === folder : !folder && place.chat === root);
   return {
     atLeast,
     mayChangeAtLeast,
-    permissions: permissions.filter((given) => given.person === mine).sort((a, b) => b.allowedAt - a.allowedAt).flatMap(({ id, app, tool, reason, only, allowedAt, place }): PermissionView[] => {
-      if ('folder' in place) return [{ id, app, tool, reason, only, allowedAt, place }];
-      const chat = chats.get(place.chat);
-      return chat ? [{ id, app, tool, reason, only, allowedAt, place: { ...place, title: chat.title } }] : [];
+    permissions: permissions.filter((given) => given.person === mine && countsHere(given)).sort((a, b) => b.allowedAt - a.allowedAt).flatMap((given): PermissionView[] => {
+      const { id, app, tool, reason, only, allowedAt, place } = given;
+      const shown = { id, app: app && (names.get(app) ?? app), tool, reason, only, allowedAt };
+      if ('folder' in place) return [{ ...shown, place }];
+      const title = chats.get(place.chat)?.title;
+      return title === undefined ? [] : [{ ...shown, place: { ...place, title } }];
     }),
   };
 }

@@ -10,6 +10,8 @@ jest.mock('@/backend/services/humanTasks/answerHumanTask', () => ({
   answerHumanTask: (...args: unknown[]) => mockAnswerTask(...args), continueAnsweredHumanTask: jest.fn(),
 }));
 
+jest.mock('@/backend/services/fleet/shownServerName', () => ({ shownAppNames: async () => new Map([['files', 'Shop files']]) }));
+
 import { GET } from '@/app/api/needs-you/route';
 import { POST } from '@/app/api/needs-you/[id]/route';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
@@ -93,7 +95,7 @@ describe('GET /api/needs-you', () => {
     expect(listed[1]).toMatchObject({ options: { tool: 'send_email', arguments: '{"to":"Ada"}' }, actions: ['approve', 'reject'] });
     expect(listed[2]).toMatchObject({ schema: form.requestedSchema, options: { app: 'crm' }, actions: ['submit', 'decline', 'cancel'], askedAt: 20 });
     expect(listed[3]).toMatchObject({ title: 'Plan launch', text: 'Which day?', options: question.questions, actions: ['answer', 'decline'] });
-    expect(listed[4]).toMatchObject({ text: 'write_file', options: { tool: 'write_file', app: 'files' } });
+    expect(listed[4]).toMatchObject({ text: 'write_file', options: { tool: 'write_file', app: 'Shop files' } });
     expect(await matters()).toEqual(listed);
   });
 });

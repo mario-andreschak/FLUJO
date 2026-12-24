@@ -54,7 +54,7 @@ export interface Permission extends PermissionScope {
   allowedAt: number;
 }
 
-/** A permission as the settings show it. */
+/** A permission as a person sees it, with the shown name of the app. */
 export interface PermissionView extends Pick<Permission, 'id' | 'app' | 'tool' | 'reason' | 'only' | 'allowedAt'> {
   place: { folder: string } | { chat: string; title: string };
 }

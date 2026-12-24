@@ -42,10 +42,15 @@ function ownPort(): string | undefined {
   }
 }
 
+/** The folder a chat, or a helper of it, works in, as the disk spells it. */
+export async function realFolderOf(conversationId: string, rootConversationId?: string): Promise<string | undefined> {
+  const { folder } = await readChatFolder(conversationId, rootConversationId);
+  return folder && canonicalRealpath(folder).catch(() => undefined);
+}
+
 /** Where a chat, or a helper of it, works on this computer. */
 export async function chatPlaceOf(conversationId: string | undefined, rootConversationId?: string): Promise<ChatPlace> {
-  const folder = conversationId ? (await readChatFolder(conversationId, rootConversationId)).folder : undefined;
-  const real = folder && await canonicalRealpath(folder).catch(() => undefined);
+  const real = conversationId ? await realFolderOf(conversationId, rootConversationId) : undefined;
   const share = real && shareOf(real);
   const kept = [...new Set([getDataDir(), getWorkspaceDataDir()])].flatMap((data) => ['db', 'keys', 'mcp-servers'].map((part) => path.join(data, part)));
   return {

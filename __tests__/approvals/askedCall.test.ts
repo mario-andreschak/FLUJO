@@ -211,6 +211,14 @@ describe('"always allow this here"', () => {
     expect((await permissionsView()).permissions).toEqual([]);
   });
 
+  it('is listed in the chats where it counts', async () => {
+    await allow(await shell('git push'));
+    mockFolders.set('other-chat', outside);
+    const [here, there] = [await permissionsView('chat'), await permissionsView('other-chat')];
+    expect(here.permissions).toEqual([expect.objectContaining({ only: 'git push' })]);
+    expect(there.permissions).toEqual([]);
+  });
+
   it('can be read and taken back', async () => {
     await allow(await shell('git push'));
     const { permissions: [given] } = await permissionsView();
