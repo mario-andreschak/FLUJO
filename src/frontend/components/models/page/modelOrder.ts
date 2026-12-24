@@ -26,7 +26,7 @@ function grouped(models: readonly Model[], titleOf: (model: Model) => string): M
   return [...groups].map(([title, items]) => ({ title, models: items }));
 }
 
-/** The first one answers new chats and stands on top. Then come the starred ones, the others, and the folders. */
+/** The first one stands on top. Then come the starred ones, the others, and the folders. */
 function inOrder([first, ...others]: readonly Model[]): ModelSection[] {
   if (!first) return [];
   const starredFirst = [...others.filter(({ favorite }) => favorite), ...others.filter(({ favorite }) => !favorite)];
@@ -51,6 +51,12 @@ export function sectionsOf(
       sizeOf,
     );
   }
+}
+
+/** The one a step up or down goes past. A step never leaves the starred ones or the folder without a word. */
+export function neighbourOf(sections: readonly ModelSection[], model: Model, direction: -1 | 1): Model | undefined {
+  const items = sections.find(({ models }) => models.some(({ id }) => id === model.id))?.models ?? [];
+  return items[items.findIndex(({ id }) => id === model.id) + direction];
 }
 
 /**

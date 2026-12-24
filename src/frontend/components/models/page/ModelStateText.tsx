@@ -10,7 +10,7 @@ export default function ModelStateText({ state }: { state: ModelState }) {
   const textOf = useStateText();
   return (
     <Box sx={{ textAlign: 'right' }}>
-      <Typography component="span" variant="body2" color={IS_WRONG.has(state.kind) ? 'error' : 'textSecondary'} sx={{ display: 'block' }}>
+      <Typography component="span" variant="body2" color={IS_WRONG.has(state.kind) ? 'error' : state.kind === 'usedUp' ? 'textPrimary' : 'textSecondary'} sx={{ display: 'block', fontWeight: state.kind === 'usedUp' ? 570 : undefined }}>
         {textOf(state)}
       </Typography>
       {state.kind === 'left' && (

@@ -4,14 +4,13 @@ import { useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { GuidanceField, ReasoningPatternNotice } from '@/frontend/components/models/GuidanceField';
 import PromptBuilder from '@/frontend/components/shared/PromptBuilder';
-import { Field } from '@/frontend/components/ui';
+import { Field, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import {
   normalizeReasoningEffortOptions, parseReasoningEffortOptionsInput, type ModelConfigurationCapabilities, type OpenAiReasoningEffortWire,
 } from '@/shared/types/model/provider';
-import NumberField from './NumberField';
 
 const WIRES: OpenAiReasoningEffortWire[] = ['reasoning_effort', 'chat_template_kwargs', 'both'];
 
@@ -95,10 +94,11 @@ export default function MoreSettings({ model, capabilities, onChange }: {
           name="thinkingBudget"
           label={t('models.modal.thinkingBudget')}
           help={t('models.modal.thinkingBudgetHelp')}
+          isWhole
           wrong={wholeNumber}
           min={-1}
           value={model.thinkingBudget}
-          onNumber={value => onChange({ thinkingBudget: value === null ? null : Math.floor(value) })}
+          onNumber={value => onChange({ thinkingBudget: value })}
         />
       )}
       {capabilities.priority && (
@@ -121,30 +121,33 @@ export default function MoreSettings({ model, capabilities, onChange }: {
         name="contextWindow"
         label={t('aiModels.memory.label')}
         help={t('models.modal.contextWindowHelp')}
+        isWhole
         wrong={wholeNumber}
         placeholder={formatNumber(200_000)}
         min={1}
         value={model.contextWindow}
-        onNumber={value => onChange({ contextWindow: value === null ? null : Math.floor(value) })}
+        onNumber={value => onChange({ contextWindow: value })}
       />
       <NumberField
         name="maxTurns"
         label={t('models.modal.maxTurns')}
         help={t('models.modal.maxTurnsHelp')}
+        isWhole
         wrong={wholeNumber}
         min={1}
         value={model.maxTurns}
-        onNumber={value => onChange({ maxTurns: value === null ? null : Math.floor(value) })}
+        onNumber={value => onChange({ maxTurns: value })}
       />
       {capabilities.maxOutputTokens && (
         <NumberField
           name="maxTokens"
           label={t('models.modal.maxOutputTokens')}
           help={t('models.modal.maxOutputTokensHelp')}
+          isWhole
           wrong={wholeNumber}
           min={1}
           value={model.maxTokens}
-          onNumber={value => onChange({ maxTokens: value === null ? null : Math.floor(value) })}
+          onNumber={value => onChange({ maxTokens: value })}
         />
       )}
       <div>

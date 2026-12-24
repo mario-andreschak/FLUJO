@@ -1237,7 +1237,7 @@ export class ModelHandler {
               error: createModelError(
                 'api_error',
                 choice.finish_reason === 'length'
-                  ? 'The model reached its length limit before it wrote any answer. Raise "Max output tokens" or lower the "Thinking level" in the model settings, then retry.'
+                  ? 'The model reached its length limit before it wrote any answer. Raise "Longest answer" or lower "How hard it thinks" in its settings on the page "AI models", then retry.'
                   : `Model ended the response (finish_reason "${choice.finish_reason}") with an empty message, no media and no tool calls.`,
                 modelId,
                 undefined,

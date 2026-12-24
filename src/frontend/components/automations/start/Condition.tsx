@@ -1,8 +1,7 @@
 'use client';
 
 import { Autocomplete, FormControlLabel, Stack, Switch } from '@mui/material';
-import NumberField from '@/frontend/components/models/page/NumberField';
-import { Field } from '@/frontend/components/ui';
+import { Field, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { AutomationAiGate } from '@/shared/types/plannedExecution';

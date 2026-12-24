@@ -6,7 +6,8 @@ import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { v4 as uuid } from 'uuid';
 import { ConnectMenu, ConnectPage, useConnectionTitle, type Connection } from '@/frontend/chat/setup/ConnectPages';
 import { FoundHere } from '@/frontend/chat/setup/FoundHere';
-import { useSetupServices } from '@/frontend/chat/setup/services';
+import { signingInAgain } from '@/frontend/chat/setup/connecting';
+import { SetupServicesContext, useSetupServices } from '@/frontend/chat/setup/services';
 import { SheetPages, useSheetPages } from '@/frontend/chat/setup/sheetPages';
 import { ConnectFailed } from '@/frontend/chat/setup/SignInPages';
 import { useDoing } from '@/frontend/chat/setup/useDoing';
@@ -17,6 +18,7 @@ import { modelService } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
 import { changedModel, type ModelChanges } from '@/shared/types/model/changes';
 import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
+import type { ConnectionDraft } from './connectionDraft';
 import ConnectionForm from './ConnectionForm';
 import { connectionOf } from './modelFacts';
 import { nameOfModel } from './modelOrder';
@@ -33,6 +35,14 @@ export function addPageOf(add: string | null, setup: string | null): AddPage | u
   return add === null ? undefined : SETUPS[setup ?? ''] ?? 'menu';
 }
 
+const SIGN_INS = { claude: 'claude', chatgpt: 'chatgpt', antigravity: 'google' } as const;
+
+/** Whether this way to add an AI is the sign-in of the plan `model` uses, so it signs that one in again. */
+export function isSignInOf(at: AddPage | undefined, model: Model): boolean {
+  const connection = connectionOf(model);
+  return connection.kind === 'plan' && at !== undefined && at in SIGN_INS && SIGN_INS[at as keyof typeof SIGN_INS] === connection.plan;
+}
+
 const PLAN_OF = { 'claude-subscription': 'claude', codex: 'chatgpt', 'antigravity-cli': 'google' } as const;
 
 const blank = (): Model => ({ id: uuid(), name: '', ApiKey: '', provider: 'openai', adapter: 'openai-responses', baseUrl: 'https://api.openai.com/v1' });
@@ -42,6 +52,7 @@ function OtherWay({ onAdded }: { onAdded: (id: string) => void }) {
   const { t } = useI18n();
   const [model] = useState(blank);
   const [name, setName] = useState('');
+  const [draft, setDraft] = useState<ConnectionDraft>();
   const connect = async (changes: ModelChanges) => {
     const wanted = changedModel(model, changes);
     const answer = await modelService.addModel({ ...wanted, displayName: name.trim() || wanted.name });
@@ -52,7 +63,7 @@ function OtherWay({ onAdded }: { onAdded: (id: string) => void }) {
   return (
     <Stack spacing={2}>
       <Field name="displayName" label={t('aiModels.name.label')} help={t('aiModels.add.nameHelp')} value={name} onChange={event => setName(event.target.value)} />
-      <ConnectionForm model={model} isNew onSave={connect} />
+      <ConnectionForm model={model} isNew draft={draft} onDraft={setDraft} onSave={connect} />
     </Stack>
   );
 }
@@ -107,19 +118,33 @@ function Ways({ at, found, models, onAdded }: {
   );
 }
 
+function SignInAgain({ at, model, onDone }: { at: Connection; model: Model; onDone: () => void }) {
+  const services = useSetupServices();
+  const [again] = useState(() => ({ ...services, ...signingInAgain(model) }));
+  return (
+    <SetupServicesContext.Provider value={again}>
+      <ConnectPage connection={at} onConnected={onDone} />
+    </SetupServicesContext.Provider>
+  );
+}
+
 /** Every way to add an AI: what is on this computer first, then the well-known ones, then any other. */
-export default function AddModelSheet({ at, onClose, ...ways }: {
+export default function AddModelSheet({ at, signsIn, onClose, onSignedIn, ...ways }: {
   /** Closed when missing. */
   at: AddPage | undefined;
+  /** This AI is signed in again, and none is added. */
+  signsIn?: Model;
   onClose: () => void;
+  onSignedIn: () => void;
   found: Loadable<DetectedSubscription[]>;
   models: readonly Model[];
   onAdded: (id: string) => void;
 }) {
   const { t } = useI18n();
   return (
-    <Sheet open={at !== undefined} title={t('aiModels.add')} onClose={onClose}>
-      {at !== undefined && <Ways key={at} at={at} {...ways} />}
+    <Sheet open={at !== undefined} title={t(signsIn ? 'aiModels.repair.signedOut' : 'aiModels.add')} onClose={onClose}>
+      {signsIn && at !== undefined && <SignInAgain at={at as Connection} model={signsIn} onDone={onSignedIn} />}
+      {!signsIn && at !== undefined && <Ways key={at} at={at} {...ways} />}
     </Sheet>
   );
 }

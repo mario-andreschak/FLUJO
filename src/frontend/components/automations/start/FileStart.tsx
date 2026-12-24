@@ -2,9 +2,8 @@
 
 import { useState } from 'react';
 import { Checkbox, FormControlLabel, FormGroup, FormLabel, Stack, Typography } from '@mui/material';
-import NumberField from '@/frontend/components/models/page/NumberField';
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
-import { Field, Fold, QuietButton } from '@/frontend/components/ui';
+import { Field, Fold, NumberField, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FileWatchEvent, FileWatchTriggerConfig } from '@/shared/types/plannedExecution';
 

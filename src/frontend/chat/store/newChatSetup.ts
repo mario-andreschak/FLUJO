@@ -4,11 +4,11 @@ import { writeWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
 import type { ChatSetup } from '@/shared/types/chatPage';
 
-const place = 'flujo-new-chat-setup';
+export const NEW_CHAT_SETUP = 'flujo-new-chat-setup';
 
 function readPlace(): string {
   try {
-    return window.localStorage.getItem(workspaceLocalStorageKey(place)) ?? '';
+    return window.localStorage.getItem(workspaceLocalStorageKey(NEW_CHAT_SETUP)) ?? '';
   } catch {
     return '';
   }
@@ -29,8 +29,11 @@ export function useLastSetup(): Partial<ChatSetup> {
 }
 
 export function rememberSetup({ answerer, folder, level }: Partial<ChatSetup>) {
-  writeWorkspaceUiPreference(place, { answerer, folder, level });
+  writeWorkspaceUiPreference(NEW_CHAT_SETUP, { answerer, folder, level });
 }
+
+/** New chats begin with the AI for new chats again, not with who answered the last one. */
+export const forgetLastAnswerer = () => rememberSetup({ ...parse(readPlace()), answerer: undefined });
 
 /** Everything a chat needs, once somebody is there who answers. */
 export function completeSetup(chosen: Partial<ChatSetup>): ChatSetup | undefined {

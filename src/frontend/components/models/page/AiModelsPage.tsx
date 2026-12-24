@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
 import { v4 as uuid } from 'uuid';
+import { forgetLastAnswerer } from '@/frontend/chat/store/newChatSetup';
+import { Failed } from '@/frontend/chat/setup/Failed';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
@@ -15,30 +17,34 @@ import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useUiPreference } from '@/frontend/hooks/useUiPreference';
 import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
+import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
-import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { canAnswerChats } from '@/shared/types/model/newChats';
 import type { DetectedSubscription } from '@/shared/types/model/subscriptions';
 import { collectFolders } from '@/utils/shared/cardGrouping';
 import { modelUsage } from '@/utils/shared/whereUsed';
-import AddModelSheet from './AddModelSheet';
+import AddModelSheet, { isSignInOf } from './AddModelSheet';
+import type { ConnectionDraft } from './connectionDraft';
 import { ChosenBar, ListTools } from './ListTools';
 import { MakeAgentDialog, StartChatDialog } from './ModelChatDialogs';
-import ModelDetails from './ModelDetails';
+import ModelDetails, { type Repairing } from './ModelDetails';
 import { connectionLine, connectionOf } from './modelFacts';
 import ModelList from './ModelList';
 import ModelMenu, { type ModelActions } from './ModelMenu';
-import { MODEL_VIEWS, folderOf, nameOfModel, placedNextTo, sectionsOf, type ModelView } from './modelOrder';
+import { MODEL_VIEWS, folderOf, nameOfModel, neighbourOf, placedNextTo, sectionsOf, type ModelView } from './modelOrder';
 import { useModelStates, type ModelState } from './modelState';
 import { useAskFlujoModels } from './useAskFlujoModels';
 import { useModelAddress } from './useModelAddress';
 import { useModelDeletion } from './useModelDeletion';
 import { useModels } from './useModels';
+import { useNewChatAi } from './useNewChatAi';
 
 const NO_SIGN_INS: DetectedSubscription[] = [];
+const NO_AGENTS: Flow[] = [];
 const SETUP_OF_PLAN = { claude: 'claude-subscription', chatgpt: 'codex-subscription', google: 'antigravity-cli' } as const;
 
-const loadFlows = () => flowService.loadFlows();
+const loadFlows = () => flowService.loadFlows({ refresh: true });
 
 /** The AIs chats and agents use: the list on the left, the open one on the right. */
 export default function AiModelsPage() {
@@ -46,21 +52,27 @@ export default function AiModelsPage() {
   const { t, formatNumber } = i18n;
   const { settings } = useStorage();
   const address = useModelAddress();
-  const { models, isLoaded, loadFailed, problems, load, save, change, saveNow } = useModels();
+  const { models: known, isLoaded, loadFailed, problems, gone, load, save, change, saveTogether, forgetGone } = useModels();
   useAfterMachineChangeUndone('model', load);
   const { subscriptions } = useSetupServices();
   const found = useLoaded(subscriptions, 'found');
   const flows = useLoaded(loadFlows, 'flows');
   const [tested, setTested] = useState<Record<string, boolean>>({});
   const stateOf = useModelStates(found.value ?? NO_SIGN_INS, tested);
-  const deletion = useModelDeletion({ save, reload: load });
+  const [focusId, setFocusId] = useState<string>();
+  const onFocused = useCallback(() => setFocusId(undefined), []);
+  const deletion = useModelDeletion({ save, reload: load, onBack: ([first]) => setFocusId(first) });
+  const { leaving } = deletion;
+  const models = useMemo(() => known.filter(({ id }) => !leaving.has(id)), [known, leaving]);
+  const answerer = useNewChatAi(models, flows.value ?? NO_AGENTS);
   const [undos, setUndos] = useState<UndoToastItem[]>([]);
   const [failed, setFailed] = useState<string>();
   const [search, setSearch] = useState('');
   const [savedView, setView] = useUiPreference<ModelView>('flujo-ui:models:view', 'order');
   const view = MODEL_VIEWS.includes(savedView) ? savedView : 'order';
   const [isTechnicalOpen, setIsTechnicalOpen] = useUiPreference('flujo-ui:advanced:model-form', false);
-  const [keyFor, setKeyFor] = useState<string>();
+  const [repairing, setRepairing] = useState<Repairing>();
+  const [drafts, setDrafts] = useState<Record<string, ConnectionDraft | undefined>>({});
   const [chosen, setChosen] = useState<ReadonlySet<string>>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   const [dialog, setDialog] = useState<{ kind: 'chat' | 'agent'; model: Model }>();
@@ -84,7 +96,10 @@ export default function AiModelsPage() {
   const folders = useMemo(() => collectFolders([...models], folderOf), [models]);
 
   const wanted = models.find(({ id }) => id === address.openId);
-  const open = wanted ?? sections[0]?.models[0];
+  // What is open beside the list stays open while a new name or place moves its row.
+  const [lastOpenId, setLastOpenId] = useState<string>();
+  const open = wanted ?? models.find(({ id }) => id === lastOpenId) ?? sections[0]?.models[0];
+  if (open?.id !== lastOpenId) setLastOpenId(open?.id);
 
   const changeForPerson = useCallback((model: Model, changes: ModelChanges) => {
     const before = Object.fromEntries(Object.keys(changes).map(field => [field, model[field as keyof Model] ?? null]));
@@ -110,33 +125,44 @@ export default function AiModelsPage() {
 
   const repair = (model: Model, state: ModelState) => {
     const connection = connectionOf(model);
-    if (state.kind === 'signedOut' && connection.kind === 'plan') return address.add(SETUP_OF_PLAN[connection.plan]);
-    if (state.kind === 'noKey') setKeyFor(model.id);
-    else setIsTechnicalOpen(true);
-    address.openModel(model.id);
+    if (state.kind === 'signedOut' && connection.kind === 'plan') return address.signIn(model.id, SETUP_OF_PLAN[connection.plan]);
+    setRepairing({ id: model.id, what: state.kind === 'noKey' ? 'key' : 'settings' });
+    if (address.openId !== model.id) address.openModel(model.id);
+  };
+  const move = async (model: Model, changes: ModelChanges) => {
+    if (changes.before === models[0].id && canAnswerChats(model, models)) forgetLastAnswerer();
+    change(model.id, changes);
+    await save();
+    flows.readAgain();
   };
   const duplicate = async ({ favorite: _starred, ...source }: Model) => {
+    setFailed(undefined);
     const copy = { ...source, id: uuid(), displayName: t('models.duplicateName', { name: nameOfModel(source) }), credentialSourceId: source.id };
     const answer = await modelService.addModel(copy);
-    if (!answer.success || !answer.model) { setFailed(answer.error ?? t('models.saveFailed')); return; }
+    if (!answer.success || !answer.model) { setFailed(answer.error ?? ''); return; }
     await load();
     address.openModel(answer.model.id);
   };
   const remove = (ids: readonly string[]) => {
+    const rows = sections.flatMap(({ models: items }) => items);
+    const last = rows.findLastIndex(({ id }) => ids.includes(id));
+    const next = rows[last + 1] ?? rows.findLast(({ id }) => !ids.includes(id));
+    setLastOpenId(next?.id);
+    setFocusId(next?.id);
     if (address.openId && ids.includes(address.openId)) address.close();
-    void deletion.remove(models.filter(({ id }) => ids.includes(id)));
+    void deletion.remove(models.filter(({ id }) => ids.includes(id))).then(flows.readAgain);
   };
   const actionsOf = (model: Model): ModelActions => {
-    const rows = sections.flatMap(({ models: items }) => items);
-    const at = rows.findIndex(({ id }) => id === model.id);
-    const move = (target: Model | undefined, side: 'above' | 'below') =>
-      view === 'order' && target ? () => change(model.id, placedNextTo(models, model, target, side)) : undefined;
+    const step = (direction: -1 | 1) => {
+      const target = view === 'order' ? neighbourOf(sections, model, direction) : undefined;
+      return target && (() => void move(model, placedNextTo(models, model, target, direction < 0 ? 'above' : 'below')));
+    };
     return {
-      useForNewChats: model.id === models[0].id ? undefined : () => change(model.id, { before: models[0].id }),
-      moveUp: move(rows[at - 1], 'above'),
-      moveDown: move(rows[at + 1], 'below'),
+      useForNewChats: model.id === answerer?.id || !canAnswerChats(model, models) ? undefined : () => void move(model, { before: models[0].id }),
+      moveUp: step(-1),
+      moveDown: step(1),
       test: model.fallbackPolicy ? undefined : test.openTest,
-      startChat: settings?.modelAccess?.quickChat === false || materializeFallbackPolicy(model, [...models]).supportsTools === false
+      startChat: settings?.modelAccess?.quickChat === false || !canAnswerChats(model, models)
         ? undefined : () => setDialog({ kind: 'chat', model }),
       makeAgent: () => setDialog({ kind: 'agent', model }),
       duplicate: model.fallbackPolicy ? undefined : () => void duplicate(model),
@@ -146,14 +172,20 @@ export default function AiModelsPage() {
     };
   };
   const select = (model: Model) => {
-    if (!chosen) { setKeyFor(undefined); address.openModel(model.id); return; }
+    setFailed(undefined);
+    if (!chosen) { setRepairing(undefined); address.openModel(model.id); return; }
     const next = new Set(chosen);
     if (!next.delete(model.id)) next.add(model.id);
     setChosen(next);
   };
   const changeChosen = (changes: ModelChanges) => chosen?.forEach(id => change(id, changes));
+  const chosenModels = models.filter(({ id }) => chosen?.has(id));
+  const shown = sections.flatMap(({ models: items }) => items);
   const openState = open && stateOf(open);
-  const problemText = failed ?? deletion.failed ?? (address.openId && !wanted ? t('magicLink.notFound') : undefined);
+  const missingId = wanted ? undefined : address.openId;
+  const forgetMissing = () => { forgetGone(); if (missingId) address.close(); };
+  const problemText = deletion.failed
+    ?? (missingId && !gone && !leaving.has(missingId) ? t('magicLink.notFound') : undefined);
 
   return (
     <>
@@ -163,11 +195,18 @@ export default function AiModelsPage() {
         action={models.length > 0 && <MainButton data-tour="add-model" onClick={() => address.add()}>{t('aiModels.add')}</MainButton>}
       />
       <Box sx={{ mt: 3 }}>
+        {gone && (
+          <Alert severity="warning" sx={{ mb: 2 }} onClose={forgetMissing}>
+            {t('aiModels.goneElsewhere', { name: nameOfModel(gone) })}
+            <div><QuietButton onClick={() => setIsTrashOpen(true)}>{t('trash.recentlyDeleted')}</QuietButton></div>
+          </Alert>
+        )}
         {problemText && (
-          <Alert severity="error" sx={{ mb: 2 }} onClose={address.openId && !wanted ? address.close : () => { setFailed(undefined); deletion.forgetFailure(); }}>
+          <Alert severity="error" sx={{ mb: 2 }} onClose={missingId ? address.close : deletion.forgetFailure}>
             {problemText}
           </Alert>
         )}
+        <Failed reason={failed}>{t('models.saveFailed')}</Failed>
         {models.length === 0 ? (
           <EmptyState
             title={t('aiModels.empty')}
@@ -194,19 +233,24 @@ export default function AiModelsPage() {
                   sections={sections}
                   models={models}
                   openId={open?.id}
+                  answererId={answerer?.id}
+                  focusId={focusId}
+                  onFocused={onFocused}
                   chosen={chosen}
                   stateOf={stateOf}
                   hrefOf={({ id }) => address.hrefOfModel(id)}
                   canMove={view === 'order' && !search.trim()}
                   onSelect={select}
                   onRepair={repair}
-                  onMove={(model, changes) => change(model.id, changes)}
+                  onMove={(model, changes) => void move(model, changes)}
                 />
                 {chosen && (
                   <ChosenBar
                     count={chosen.size}
                     folders={folders}
-                    onStar={() => changeChosen({ favorite: true })}
+                    areStarred={chosenModels.every(({ favorite }) => favorite)}
+                    onAll={shown.every(({ id }) => chosen.has(id)) ? undefined : () => setChosen(new Set([...chosen, ...shown.map(({ id }) => id)]))}
+                    onStar={() => changeChosen({ favorite: chosenModels.every(({ favorite }) => favorite) ? null : true })}
                     onFolder={folder => changeChosen({ folder: folder ?? null })}
                     onDelete={() => { remove([...chosen]); setChosen(undefined); }}
                     onDone={() => setChosen(undefined)}
@@ -224,10 +268,12 @@ export default function AiModelsPage() {
                 usedBy={usage && (usage[open.id] ?? [])}
                 menu={<ModelMenu model={open} folders={folders} actions={actionsOf(open)} />}
                 isTechnicalOpen={isTechnicalOpen}
-                onTechnical={isOpen => { setKeyFor(undefined); setIsTechnicalOpen(isOpen); }}
-                isEnteringKey={keyFor === open.id}
+                onTechnical={isOpen => { setRepairing(undefined); setIsTechnicalOpen(isOpen); }}
+                repairing={wanted && repairing?.id === wanted.id ? repairing : undefined}
+                draft={drafts[open.id]}
+                onDraft={draft => setDrafts(others => ({ ...others, [open.id]: draft }))}
                 onChange={changes => change(open.id, changes)}
-                onSaveConnection={changes => saveNow(open.id, changes)}
+                onSaveConnection={changes => saveTogether(open.id, changes)}
                 onRepair={() => { if (openState) repair(open, openState); }}
                 onTest={test.openTest}
                 onRestored={() => void load()}
@@ -240,10 +286,12 @@ export default function AiModelsPage() {
         at={address.addPage}
         found={found}
         models={models}
-        onClose={address.close}
+        signsIn={wanted && isSignInOf(address.addPage, wanted) ? wanted : undefined}
+        onClose={address.closeAdd}
+        onSignedIn={() => void load().then(() => { found.readAgain(); address.closeAdd(); })}
         onAdded={id => void load().then(() => { found.readAgain(); address.openModel(id); })}
       />
-      <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={load} />
+      <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); if (gone) forgetMissing(); }} onRestored={load} />
       {dialog?.kind === 'chat' && <StartChatDialog model={dialog.model} onClose={() => setDialog(undefined)} />}
       {dialog?.kind === 'agent' && <MakeAgentDialog model={dialog.model} onClose={() => setDialog(undefined)} />}
       {test.dialog}

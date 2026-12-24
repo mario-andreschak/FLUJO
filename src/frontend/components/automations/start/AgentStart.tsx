@@ -2,8 +2,7 @@
 
 import { useMemo } from 'react';
 import { Autocomplete, Checkbox, FormControlLabel, FormGroup, FormLabel, MenuItem, Stack, Typography } from '@mui/material';
-import NumberField from '@/frontend/components/models/page/NumberField';
-import { Field, Fold } from '@/frontend/components/ui';
+import { Field, Fold, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import type { Flow } from '@/frontend/types/flow/flow';

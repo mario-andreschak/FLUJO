@@ -13,6 +13,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { Model } from '@/shared/types/model';
 import { modelNotAway, validateStandIn } from '@/shared/types/model/standIn';
 import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
+import { codexTurnFailure } from '@/backend/services/model/adapters/codexProtocol';
 import { OpenAiAdapter } from '@/backend/services/model/adapters/openaiAdapter';
 import { ProcessNode } from '@/backend/execution/flow/nodes/ProcessNode';
 import type { ProcessNodeParams, SharedState } from '@/backend/execution/flow/types';
@@ -75,6 +76,36 @@ it('lets the stand-in answer the same step, and goes to it at once for the next 
   await ask();
   expect(asked()).toEqual(['claude', 'gpt', 'gpt']);
 }));
+
+/** As the adapters really throw them. */
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
+const codexDay = (day: Date) => `${day.toLocaleString('en-US', { month: 'short' })} ${day.getDate()}th, ${day.getFullYear()} 12:00 AM`;
+it.each([
+  ['a weekly limit of Claude', () => Object.assign(new Error("You've hit your weekly limit · resets Dec 4, 12pm"), { status: 429, code: 'rate_limit', headers: { 'retry-after': '172800' } }), 1.9],
+  ['an overloaded Claude', () => Object.assign(new Error('Overloaded'), { status: 529 }), 0],
+  ['a Claude that is signed out', () => Object.assign(new Error('Please run /login'), { status: 401 }), 0],
+  ['a used-up ChatGPT plan', () => {
+    const { message, ...facts } = codexTurnFailure({ message: `You’ve hit your usage limit. Try again at ${codexDay(inDays(3))}.`, codexErrorInfo: 'usageLimitExceeded' });
+    return Object.assign(new Error(message), facts);
+  }, 1.9],
+  ['a ChatGPT whose connection broke', () => {
+    const { message, ...facts } = codexTurnFailure({ message: 'stream closed', codexErrorInfo: { responseStreamDisconnected: {} } });
+    return Object.assign(new Error(message), facts);
+  }, 0],
+] as const)('goes on with the stand-in after %s and leaves the first one out until its time', (_what, error, days) => isolated([model('claude', 'gpt'), model('gpt')], async () => {
+  answers.mockImplementation(async (id: string) => {
+    if (id === 'claude') throw error();
+    return answered('From GPT');
+  });
+  expect((await ask()).lastResponse).toBe('From GPT');
+  const now = jest.spyOn(Date, 'now').mockReturnValue(inDays(days).getTime());
+  try {
+    await ask();
+  } finally {
+    now.mockRestore();
+  }
+  expect(asked()).toEqual(['claude', 'gpt', 'gpt']);
+})());
 
 it('goes on to the stand-in of the stand-in', isolated([model('claude', 'gpt'), model('gpt', 'local'), model('local', 'claude')], async () => {
   answers.mockImplementation(async (id: string) => {
