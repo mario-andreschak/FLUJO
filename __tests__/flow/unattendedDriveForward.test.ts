@@ -13,6 +13,8 @@
  * so there is no model/network call; flowService.getFlow returns the graph the
  * drive-forward logic inspects.
  */
+import { translate } from '@/frontend/i18n';
+import { problemReportLine } from '@/frontend/utils/ticketText';
 import type { SharedState } from '@/backend/execution/flow/types';
 
 const START = 'start-node';
@@ -277,6 +279,24 @@ describe('unattended drive-forward (#218/#339)', () => {
     expect(state.stalled).toEqual({ nodeId: PROCESS });
     expect(JSON.stringify(state.problemReports)).toContain('same answer');
     expect(state.problemReports?.[0].systemDetail).toEqual({ kind: 'step_circle', step: longLabel.trim() });
+  });
+
+  it('leaves the name out of the report when the step in the circle has none', async () => {
+    getFlowMock.mockResolvedValue({
+      ...flowGraph,
+      nodes: [...flowGraph.nodes.map(node => node.id === PROCESS ? { ...node, data: { label: ' ' } } : node), { id: 'alternate-node', type: 'process' }],
+      edges: [...flowGraph.edges, { source: PROCESS, target: 'alternate-node', type: 'custom', data: { edgeType: 'standard' } }],
+    } as any);
+    const state = {
+      unattended: true, flowId: FLOW_ID, conversationId: 'unnamed-circle', currentNodeId: PROCESS,
+      messages: [], lastResponse: 'I am done.',
+    } as unknown as SharedState;
+    const progress = new Map();
+    await unattendedDriveForward(state, jest.fn(), progress);
+    await unattendedDriveForward(state, jest.fn(), progress);
+    const [report] = state.problemReports!;
+    expect(report.systemDetail).toEqual({ kind: 'step_circle' });
+    expect(problemReportLine(report, (key, values) => translate('en', key, values))).toBe(`Other · it could not go on: ${report.detail}`);
   });
 
   it('does not auto-advance into a terminal one-way Subflow sub-agent', async () => {

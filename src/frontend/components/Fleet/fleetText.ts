@@ -110,6 +110,12 @@ export const ADDRESS_KIND_KEYS: Record<FleetRouteView['kind'], TranslationKey> =
   loopback: 'fleet.reach.kind.loopback',
 };
 
+export const NOT_ENCRYPTED_KEYS: Record<NonNullable<FleetMachineView['homeNetworkNotEncrypted']>, TranslationKey> = {
+  'older-version': 'fleet.address.olderVersion',
+  'its-address': 'fleet.address.noEncryptedAddress',
+  'our-address': 'fleet.address.reachesUsPlain',
+};
+
 /** The address a signed call last went through on, if any did. */
 export function lastUsedAddress(routes: readonly FleetRouteView[]): string | null {
   let best: FleetRouteView | null = null;

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { isBufferedRoute } from './addressKinds';
+import type { FleetFetch } from './patientFetch';
 import { hasNoBody, recordToHeaders } from './wire';
 
 /**
@@ -250,8 +251,8 @@ function abortableDelay(ms: number, signal?: AbortSignal | null): Promise<void> 
  * `fetcher`, except that calls to a buffering route (a Cloudflare quick tunnel) are read in pieces, so streamed
  * answers (chat streams, the open line, team turns) arrive while they are produced. Everything else passes through.
  */
-export function pullingFetch(fetcher: typeof fetch): typeof fetch {
-  return (async (input: string | URL | Request, init: RequestInit = {}) => {
+export function pullingFetch(fetcher: FleetFetch): FleetFetch {
+  return async (input, init = {}) => {
     const url = urlOf(input);
     if (!url || !isBufferedRoute(url.origin)) return fetcher(input, init);
     const headers = new Headers(init.headers);
@@ -260,10 +261,10 @@ export function pullingFetch(fetcher: typeof fetch): typeof fetch {
     const id = first.headers.get(PULL_FIELDS.id);
     if (!id) return first;
     return readPulled(fetcher, url.origin, id, first, init.signal ?? undefined);
-  }) as typeof fetch;
+  };
 }
 
-async function readPulled(fetcher: typeof fetch, origin: string, id: string, first: Response, signal?: AbortSignal): Promise<Response> {
+async function readPulled(fetcher: FleetFetch, origin: string, id: string, first: Response, signal?: AbortSignal): Promise<Response> {
   let offset = 0;
   let head: PullHead | undefined;
   let done = false;
