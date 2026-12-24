@@ -9,7 +9,7 @@ import { formatErrorResponse } from '@/utils/mcp/utils';
 import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { parseDeletePlan } from '@/shared/types/deletePlan';
-import { json, getServerConfigByName, redactServerConfig, validateServerName } from '../../_helpers';
+import { json, getServerConfigByName, redactServerConfig, validateServerName, withoutSignIn } from '../../_helpers';
 import { readJsonBody, readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/servers/[name]/route');
@@ -86,7 +86,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     const conflict = await checkBaseRevision(request, editor, 'mcp-server', name, before);
     if (conflict) return conflict;
 
-    const result = await mcpService.updateServerConfig(name, updates);
+    const result = await mcpService.updateServerConfig(name, withoutSignIn(updates));
 
     if ('error' in result) {
       const errMsg = typeof result.error === 'string' ? result.error : '';

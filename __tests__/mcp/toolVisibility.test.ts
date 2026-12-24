@@ -116,16 +116,17 @@ describe('MCP Apps tool visibility', () => {
     expect(callToolMock).not.toHaveBeenCalled();
   });
 
-  it('hands a stored secret to FLUJO\'s own calls, never to a call an App makes', async () => {
+  it('hands a stored secret to FLUJO\'s own calls, never to a call an App makes or another program passes on', async () => {
     const { client, callToolMock } = clientWithTools([defaultTool]);
     const args = { url: 'https://app.example.test/?key=${global:API_KEY}' };
 
-    for (const source of ['app', 'host', 'model'] as const) {
+    for (const source of ['app', 'relay', 'host', 'model'] as const) {
       await expect(callTool(client, 'own-server', 'default', args, undefined, undefined, undefined, source))
         .resolves.toMatchObject({ success: true });
     }
 
     expect(callToolMock.mock.calls.map(([params]: unknown[]) => (params as { arguments: unknown }).arguments)).toEqual([
+      args,
       args,
       { url: 'https://app.example.test/?key=sk-stored-secret' },
       { url: 'https://app.example.test/?key=sk-stored-secret' },
@@ -154,14 +155,16 @@ describe('MCP Apps tool visibility', () => {
     expect(callToolMock).not.toHaveBeenCalled();
   });
 
-  it('leaves an explicit host/manual call outside model/app visibility policy', async () => {
+  it('leaves host/manual calls and calls passed on for another program outside model/app visibility policy', async () => {
     const { client, listToolsMock, callToolMock } = clientWithTools([hidden]);
 
-    const result = await callTool(client, 'own-server', 'hidden', {});
+    for (const source of ['host', 'relay'] as const) {
+      const result = await callTool(client, 'own-server', 'hidden', {}, undefined, undefined, undefined, source);
+      expect(result.success).toBe(true);
+    }
 
-    expect(result.success).toBe(true);
     expect(listToolsMock).not.toHaveBeenCalled();
-    expect(callToolMock).toHaveBeenCalledTimes(1);
+    expect(callToolMock).toHaveBeenCalledTimes(2);
   });
 
   it.each([

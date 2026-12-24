@@ -101,6 +101,46 @@ describe('StorageProvider fresh-install defaults', () => {
     expect(shown().settingsSaveProblem).toBeUndefined();
   });
 
+  it('puts a person\'s own change on top of what an admin saved meanwhile, and shows only the newest answer', async () => {
+    let saved: Record<string, unknown> = { speech: { enabled: true }, mcp: { folderAccess: 'always' } };
+    const refusals: Array<() => void> = [];
+    let holdRefusals = false;
+    global.fetch = jest.fn(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+      const url = String(input);
+      if (url === '/api/encryption/secure') return response({ initialized: true });
+      if (url === '/api/env?includeSecrets=false') return response({ variables: {} });
+      if (url.startsWith('/api/storage?')) return response({ value: saved });
+      if (url === '/api/storage' && init?.method === 'POST') {
+        const { value } = JSON.parse(String(init.body));
+        if (value.mcp.folderAccess !== (saved.mcp as { folderAccess: string }).folderAccess) {
+          if (holdRefusals) await new Promise<void>(resolve => { refusals.push(resolve); });
+          return response({ code: 'WORKSPACE_ADMIN_REQUIRED' }, false);
+        }
+        saved = value;
+      }
+      return response({ success: true });
+    }) as typeof fetch;
+    let save!: ReturnType<typeof useStorage>['updateSettings'];
+    render(<StorageProvider><SaveProbe onReady={update => { save = update; }} /></StorageProvider>);
+    const shown = () => JSON.parse(screen.getByTestId('save').textContent ?? '{}');
+    await waitFor(() => expect(shown().settingsHydrated).toBe(true));
+
+    saved = { ...saved, mcp: { folderAccess: 'off', lazyStart: true } };
+    await act(async () => save({ speech: { enabled: false }, mcp: { folderAccess: 'always' } }));
+    expect(saved).toEqual({ speech: { enabled: false }, mcp: { folderAccess: 'off', lazyStart: true } });
+    expect(shown().settings).toEqual(saved);
+    expect(shown().settingsSaveProblem).toBeUndefined();
+
+    holdRefusals = true;
+    let older!: Promise<void>;
+    act(() => { older = save({ speech: { enabled: false }, mcp: { folderAccess: 'always' } }); });
+    await act(async () => save({ speech: { enabled: true }, mcp: { folderAccess: 'off', lazyStart: true } }));
+    await waitFor(() => expect(refusals).toHaveLength(1));
+    holdRefusals = false;
+    await act(async () => { refusals[0](); await older; });
+    expect(shown().settingsSaveProblem).toBeUndefined();
+  });
+
   it('loads existing settings without merging or rewriting new defaults', async () => {
     const storedSettings = {
       speech: { enabled: false },

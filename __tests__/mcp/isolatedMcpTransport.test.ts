@@ -395,12 +395,13 @@ test('resource reads and prompts keep values literal, deny host secrets and chec
   expect(await readResource(client, config.name, 'file:///approved')).toMatchObject({ success: true });
   expect(await getPrompt(client, config.name, 'greet', { who: 'approved caller input' })).toMatchObject({ success: true });
   expect(configs).toHaveBeenCalledTimes(2);
-  const denied = { success: false, error: 'ISOLATION_POLICY_INVALID', errorType: 'mcp-isolation', statusCode: 403 };
+  const denied = { success: false, error: expect.stringContaining('does not get FLUJO’s global variables'),
+    errorCode: 'ISOLATION_POLICY_INVALID', errorType: 'mcp-isolation', statusCode: 403 };
   expect(await readResource(client, config.name, 'file:///${global:HOST_PRIVATE_KEY}')).toEqual(denied);
   expect(await getPrompt(client, config.name, 'greet', { who: '${global:HOST_PRIVATE_KEY}' })).toEqual(denied);
   approvals.approvals = []; persist();
   expect(await readResource(client, config.name, 'file:///approved'))
-    .toMatchObject({ success: false, error: 'ISOLATION_RECONSENT_REQUIRED', statusCode: 403 });
+    .toMatchObject({ success: false, error: expect.stringContaining('renew its approval'), errorCode: 'ISOLATION_RECONSENT_REQUIRED', statusCode: 403 });
   expect(sdkRead.mock.calls).toEqual([[{ uri: 'file:///approved' }]]);
   expect(sdkPrompt.mock.calls).toEqual([[{ name: 'greet', arguments: { who: 'approved caller input' } }]]);
   expect(resolveGlobalVars).not.toHaveBeenCalled();

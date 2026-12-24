@@ -7,7 +7,7 @@ import { MCPServerConfig } from '@/shared/types/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
-import { json, redactServerConfig, validateServerName } from '../_helpers';
+import { json, redactServerConfig, validateServerName, withoutSignIn } from '../_helpers';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -63,7 +63,7 @@ async function POST_handler(request: NextRequest) {
     }
 
     // POST keeps create semantics: a taken name is refused in the same turn as the save (use PUT to update).
-    const result = await mcpService.updateServerConfig(config.name, config, { createOnly: true });
+    const result = await mcpService.updateServerConfig(config.name, withoutSignIn(config), { createOnly: true });
     if ('error' in result) {
       log.warn(`Error creating config for ${config.name}:`, result.error);
       return json({ error: result.error }, result.statusCode === 409 || result.statusCode === 500 ? result.statusCode : 400);

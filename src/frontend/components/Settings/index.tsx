@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
@@ -270,7 +270,8 @@ function showSectionInAddress(id: SettingsSectionId): void {
 export default function Settings({ initialSection }: { initialSection?: string } = {}) {
   const theme = useTheme();
   const { t } = useI18n();
-  const { settingsSaveProblem } = useStorage();
+  const { settingsSaveProblem, dismissSettingsSaveProblem } = useStorage();
+  useEffect(() => dismissSettingsSaveProblem, [dismissSettingsSaveProblem]);
   const [activeSectionId, setActiveSection] = useState<SettingsSectionId>(isSectionId(initialSection) ? initialSection : 'language');
   const setActiveSectionId = (id: SettingsSectionId) => {
     setActiveSection(id);

@@ -175,6 +175,26 @@ describe('MCP REST API', () => {
     expect(before).not.toContain(MASKED_API_KEY);
   });
 
+  it('never sends a saved sign-in, only that there is one, and never takes one from the browser', async () => {
+    await createServer(req({ name: 'signed-in', transport: 'streamable', serverUrl: 'https://mcp.example.test/mcp', disabled: true, env: {} }));
+    const stored = () => (store.mcp_servers as Record<string, Record<string, unknown>>)['signed-in'];
+    const signIn = {
+      oauthTokens: { access_token: 'plain-legacy-token', token_type: 'Bearer' },
+      oauthClientInformation: { client_id: 'id', client_secret: 'plain-legacy-secret' },
+      oauthCodeVerifier: 'plain-legacy-verifier',
+      oauthState: 'plain-legacy-state',
+    };
+    Object.assign(stored(), signIn);
+    for (const response of [await getServer(req(), ctx('signed-in')), await updateServer(req({ disabled: true }), ctx('signed-in')), await listServers()]) {
+      const body = await response.json();
+      expect(JSON.stringify(body)).not.toContain('plain-legacy');
+      const config = Array.isArray(body) ? body.find(server => server.name === 'signed-in') : body;
+      expect(config.oauthTokens).toEqual({ format: 'flujo-oauth-v1', ciphertext: MASKED_API_KEY });
+      await updateServer(req(config), ctx('signed-in'));
+      expect(stored()).toMatchObject(signIn);
+    }
+  });
+
   it('answers a broken body with 400, not 500, on save and tool call (#1556)', async () => {
     await createServer(req(serverFixture()));
     for (const res of [

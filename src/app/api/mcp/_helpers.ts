@@ -3,6 +3,7 @@ import { mcpService } from '@/backend/services/mcp';
 import { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { maskServerHeaders } from '@/utils/mcp/headers';
+import { MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
 
 /**
  * Shared helpers for the MCP REST routes.
@@ -42,11 +43,18 @@ export function validateServerName(name: unknown): string | null {
   return null;
 }
 
+/** A server config without its saved sign-in. The browser never gets the sign-in, so it cannot save an old one back. */
+export function withoutSignIn<T extends Partial<MCPServerConfig>>(config: T): T {
+  const copy = { ...config };
+  for (const field of MCP_SIGN_IN_FIELDS) Reflect.deleteProperty(copy, field);
+  return copy;
+}
+
 /**
- * Never let a stored OAuth client secret reach the browser. Mirrors how model API keys are
- * masked: a saved secret is replaced with MASKED_API_KEY (which the save path interprets as
- * "keep the existing secret"), while a "${global:VAR}" binding is left intact so the edit UI
- * can show that it's bound. Encrypted/plaintext secret material is never sent out.
+ * Never let a stored OAuth client secret or sign-in reach the browser. `oauthTokens` only says
+ * that somebody signed in. The client secret mirrors how model API keys are masked: a saved
+ * secret is replaced with MASKED_API_KEY (which the save path interprets as "keep the existing
+ * secret"), while a "${global:VAR}" binding is left intact so the edit UI can show that it's bound.
  */
 export function redactServerConfig(config: MCPServerConfig): MCPServerConfig {
   if (config.transport !== 'streamable' && config.transport !== 'sse') {
@@ -55,7 +63,11 @@ export function redactServerConfig(config: MCPServerConfig): MCPServerConfig {
   const streamable = config as MCPStreamableConfig;
   // Mask any secret custom headers (#84) — a saved secret header value never reaches the
   // browser; global-variable bindings are left intact so the editor can show "bound".
-  const redacted = { ...streamable, headers: maskServerHeaders(streamable.headers) } as MCPStreamableConfig;
+  const redacted = {
+    ...withoutSignIn(streamable),
+    ...(streamable.oauthTokens === undefined ? {} : { oauthTokens: { format: 'flujo-oauth-v1', ciphertext: MASKED_API_KEY } }),
+    headers: maskServerHeaders(streamable.headers),
+  } as MCPStreamableConfig;
   const secret = redacted.oauthClientSecret;
   if (secret && !secret.startsWith('${global:')) {
     redacted.oauthClientSecret = MASKED_API_KEY;

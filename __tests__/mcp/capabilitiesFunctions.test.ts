@@ -104,9 +104,9 @@ describe('readResource', () => {
     expect(readMock).toHaveBeenCalledWith({ uri: 'file://RESOLVED/path' });
   });
 
-  it('leaves global variables as written when an MCP App asks', async () => {
+  it.each(['app', 'relay'] as const)('leaves global variables as written when the call comes from outside (%s)', async source => {
     const readMock = jest.fn(async () => ({ contents: [] }));
-    await readResource(makeClient({ readResource: readMock }), 'srv', 'file://${var}/path', 'app');
+    await readResource(makeClient({ readResource: readMock }), 'srv', 'file://${var}/path', source);
     expect(readMock).toHaveBeenCalledWith({ uri: 'file://${var}/path' });
   });
 

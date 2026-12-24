@@ -1,4 +1,4 @@
-# Every method of every API route calls `assertUnlocked` first, unless it is on the reviewed list of routes that must work while locked
+# Every method of every API route calls `assertUnlocked` before it reads workspace data, unless it is on the reviewed list of routes that must work while locked
 
 A new route that skips it serves workspace data while the workspace is locked.
 One method that asks does not cover the others in the same file: three DELETE and

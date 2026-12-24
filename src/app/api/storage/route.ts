@@ -52,6 +52,10 @@ async function savedSettings(): Promise<{ value: unknown } | undefined> {
   return loadItem<unknown>(StorageKey.SPEECH_SETTINGS, null).then(value => ({ value }), () => undefined);
 }
 
+class SettingsRefused extends Error {
+  constructor(readonly response: Response) { super('Only the owner or an admin may change these settings'); }
+}
+
 async function GET_handler(request: NextRequest) {
   const _lock = await assertUnlocked();
   if (_lock) return _lock;
@@ -100,11 +104,16 @@ async function POST_handler(request: NextRequest) {
     }
 
     const settingsSave = key === StorageKey.SPEECH_SETTINGS;
-    const settingsBefore = settingsSave ? await savedSettings() : undefined;
-    const refused = settingsSave ? await settingsChangeRefused(settingsBefore, value) : null;
-    if (refused) return refused;
+    let settingsBefore: Awaited<ReturnType<typeof savedSettings>>;
+    const compareSettings = async () => {
+      settingsBefore = await savedSettings();
+      const refused = await settingsChangeRefused(settingsBefore, value);
+      if (refused) throw new SettingsRefused(refused);
+    };
+    // Compared in this save's turn, so an earlier save cannot change the access in between.
+    let compared: Promise<void> | undefined;
     log.debug(`Saving item with key: ${key} [${requestId}]`);
-    await saveItem(key as StorageKey, value);
+    await saveItem(key as StorageKey, value, settingsSave ? () => compared ??= compareSettings() : undefined);
     log.info(`Successfully saved item with key: ${key} [${requestId}]`);
     if (settingsSave && (!settingsBefore || mcpFolderAccessOf(settingsBefore.value) !== mcpFolderAccessOf(value))) {
       // Connected servers ask for their folders again (Settings → Folder access).
@@ -117,6 +126,7 @@ async function POST_handler(request: NextRequest) {
     }
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof SettingsRefused) return error.response;
     log.error(`Failed to save data [${requestId}]`, error);
     return NextResponse.json({ error: 'Failed to save data' }, { status: 500 });
   }

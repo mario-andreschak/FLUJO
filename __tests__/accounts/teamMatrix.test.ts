@@ -29,7 +29,9 @@ import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { createAccountSession } from '@/backend/services/accounts/sessions';
 import { loadEnabledAccounts, mutateAccounts } from '@/backend/services/accounts/store';
 import { hashPassword } from '@/backend/services/accounts/passwords';
-import { getCurrentWorkspace } from '@/utils/workspace';
+import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
+import { loadItem } from '@/utils/storage/backend';
+import { StorageKey } from '@/shared/types/storage';
 import { WORKSPACE_ACTIONS, type AccountUser, type AccountsFile, type WorkspaceAction } from '@/shared/types/accounts';
 import { TEST_LOG_N, useTemporaryDataDir } from './helpers';
 
@@ -315,6 +317,12 @@ describe('three-role team matrix', () => {
       }
       await expectOutcome(await save('anna', settings({ mcp: { folderAccess: 'always' } })), 'allow', 'anna limits the folders');
       await expectOutcome(await save('ben', { speech: { enabled: false }, mcp: { folderAccess: 'always', lazyStart: true } }), 'allow', 'ben keeps the limit');
+      await Promise.all([
+        save('anna', settings({ mcp: { folderAccess: 'off' } })),
+        save('ben', settings({ mcp: { folderAccess: 'always' } })),
+      ]);
+      const saved = await runWithWorkspace('sales-ws', () => loadItem(StorageKey.SPEECH_SETTINGS, null));
+      expect(saved).toMatchObject({ mcp: { folderAccess: 'off' } });
       await expectOutcome(await clearStorageRoute(request('DELETE', '/api/storage?key=speech_settings', 'ben')), 'workspace-admin-required', 'ben resets everything');
       await expectOutcome(await clearStorageRoute(request('DELETE', '/api/storage?key=speech_settings', 'anna')), 'allow', 'anna resets everything');
     });

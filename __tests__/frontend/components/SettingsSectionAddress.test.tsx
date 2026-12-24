@@ -60,6 +60,17 @@ describe('a change that was not saved', () => {
   });
 });
 
+it('forgets a change that was not saved when the person leaves the page', () => {
+  const dismissSettingsSaveProblem = jest.fn();
+  function Page() {
+    return <StorageContext.Provider value={{ ...useStorage(), dismissSettingsSaveProblem }}><Settings /></StorageContext.Provider>;
+  }
+  const { unmount } = render(<ThemeProvider theme={createTheme()}><I18nProvider><Page /></I18nProvider></ThemeProvider>);
+  expect(dismissSettingsSaveProblem).not.toHaveBeenCalled();
+  unmount();
+  expect(dismissSettingsSaveProblem).toHaveBeenCalledTimes(1);
+});
+
 describe('Settings section in the address', () => {
   beforeEach(() => window.history.replaceState(null, '', '/settings'));
 
