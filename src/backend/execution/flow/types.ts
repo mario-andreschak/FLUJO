@@ -1260,6 +1260,8 @@ export interface SharedState extends DebuggerStateView {
     decisionLog?: FlowDecision[];
     /** Every model this user turn sent a request to, or tried to, by model id. */
     modelsUsed?: string[];
+    /** The model of the latest Process step of this user turn, which a model that only judges a Decision never is. */
+    answeringModelId?: string;
     /**
      * A Static node waiting for a person, and where it continues. Saved with the
      * conversation, so the wait survives a restart. The arguments are kept because
@@ -1427,6 +1429,8 @@ export interface SharedState extends DebuggerStateView {
     isCancelled?: boolean;
     // --- Added fields for UI listing ---
     title: string;
+    /** The title FLUJO made from the first message. While it is still the title, the AI that answers may name the chat. */
+    firstWordsTitle?: string;
     createdAt: number; // Timestamp (Date.now())
     updatedAt: number; // Timestamp (Date.now())
     /** Timestamp of the most recent user-role message. Used by the sidebar to

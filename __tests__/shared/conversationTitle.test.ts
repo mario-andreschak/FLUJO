@@ -9,6 +9,7 @@
 
 import {
   buildConversationTitle,
+  chatNameFrom,
   isDefaultConversationTitle,
   MAX_TITLE_CHARS,
   DEFAULT_CONVERSATION_TITLE,
@@ -69,10 +70,10 @@ describe('isDefaultConversationTitle', () => {
     expect(isDefaultConversationTitle('New conversation')).toBe(true);
   });
 
-  it('recognizes every localized chat.page.newTitle variant', () => {
+  it.each(['chat.page.newTitle', 'chat.page.quickChat'] as const)('recognizes every localized %s variant', (key) => {
     // Guard against locale drift: any newly added/changed translation of the
     // "new conversation" label must also be accepted by the auto-title gate.
-    const localized = chatMessageRows['chat.page.newTitle'];
+    const localized = chatMessageRows[key];
     expect(localized.length).toBeGreaterThan(1);
     for (const label of localized) {
       expect(isDefaultConversationTitle(label)).toBe(true);
@@ -91,4 +92,21 @@ describe('isDefaultConversationTitle', () => {
     expect(isDefaultConversationTitle('Deploy checklist')).toBe(false);
     expect(isDefaultConversationTitle(buildConversationTitle('why is my flow stuck'))).toBe(false);
   });
+});
+
+describe('chatNameFrom', () => {
+  it.each([
+    ['Garden plan', 'Garden plan'],
+    [' "Garden plan" \n', 'Garden plan'],
+    ['**Gartenplan für den Frühling.**', 'Gartenplan für den Frühling.'],
+    ['„Gartenplan“.', 'Gartenplan'],
+    ['《花园计划》。', '花园计划'],
+    ['<think>\nA garden.\nShort.\n</think>\n\nGarden plan', 'Garden plan'],
+    ['A garden.\n</think>\nGarden plan', 'Garden plan'],
+    ['Fix the word "foo"', 'Fix the word "foo"'],
+  ])('reads %j as %j', (reply, name) => expect(chatNameFrom(reply)).toBe(name));
+
+  it.each(['', '  ', '""', 'New conversation', 'Name:\nGarden plan',
+    'Sure, here is a name that says what this long chat about gardens is about',
+  ])('finds no name in %j', reply => expect(chatNameFrom(reply)).toBeUndefined());
 });
