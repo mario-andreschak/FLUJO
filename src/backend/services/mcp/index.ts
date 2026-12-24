@@ -2,7 +2,6 @@ import { AppStates, liveClient, scopedRegistry } from './serviceRegistries';
 import { readServerStatus, type ServerStatusHost } from './serverStatus';
 import { rememberToolCount, toolCountFor } from './toolCounts';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
-import { tellChange } from '@/utils/workspaceChanges';
 import * as serviceSkills from './serviceSkills';
 import { mcpProtocolError } from './protocolErrors';
 import { isUnparsableStdioLine, logTransportError, transportForHostInspection } from './transportInspection';
@@ -14,6 +13,7 @@ import * as serverConfigUpdate from './serverConfigUpdate';
 import { ensureManagedServerRootDir } from './serverConfigSave';
 import { subscribeModernResource, retireModernSubscriptions } from './modernSubscriptions';
 import { completeRequiredUrlElicitations, requiredUrlElicitationsOf } from './elicitation';
+import { ownToolCallInFlight, withToolCallInFlight } from './toolCallsInFlight';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import { getHarnessExecution, harnessResourceSnapshot, withHarnessOutsideWork } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
@@ -23,6 +23,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { v4 as uuidv4 } from "uuid";
 import { createLogger } from "@/utils/logger";
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace } from "@/utils/workspace";
+import { tellChange } from "@/utils/workspaceChanges";
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import { assertExecutionExtensionCurrent, assertExecutionServerConfig, assertExecutionToolDispatch, executionExtensionProtectedServer, executionProtectedServerConfig, type ExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertMcpIsolationDispatch } from './isolation';
@@ -299,6 +300,7 @@ export class MCPService {
     invalidateMcpLists(this.clients.get(serverName), 'resources');
     const prev = this.resourceListVersion.get(serverName) ?? 0;
     this.resourceListVersion.set(serverName, prev + 1);
+    tellChange('servers');
     log.debug(
       `onResourceListChanged: server=${serverName} version=${prev + 1}`,
     );
@@ -1859,32 +1861,21 @@ export class MCPService {
           errorType: 'mcp-isolation', statusCode: error instanceof McpIsolationError && error.code !== 'ISOLATION_UNAVAILABLE' ? 403 : 503 };
       }
       await assertBundledFlujoWorkloadEffectCurrent();
-      const dispatch = () => withHarnessOutsideWork(() => callToolFunction(
-        client,
-        serverName,
-        toolName,
-        effectiveArgs,
-        timeout,
-        onProgress,
-        signal,
-        source,
-        callerNodeId,
-        ownerScope,
-        executionExtensionContext,
-        protectedDispatch ? verifyProtectedRecipient : undefined,
-        trustedContext?.conversationId,
-        folders,
-      ));
-      let result = await dispatch();
-      // URLElicitationRequiredError (-32042): the server needs the person to
-      // open a link first. Ask in the calling run, then try the call again.
-      for (let round = 0; round < MAX_URL_ELICITATION_ROUNDS && !protectedDispatch; round += 1) {
-        const links = requiredUrlElicitationsOf(result.protocolError);
-        const config = links ? await this.getServerConfig(serverName) : undefined;
-        if (!links || !config || !await completeRequiredUrlElicitations(config, links, signal)) break;
-        await assertBundledFlujoWorkloadEffectCurrent();
-        result = await dispatch();
-      }
+      const result = await withToolCallInFlight(serverName, { timeout, signal, toolName }, async (limit, callSignal) => {
+        for (let round = 0; ; round += 1) {
+          const outcome = await withHarnessOutsideWork(() => callToolFunction(
+            client, serverName, toolName, effectiveArgs, limit, onProgress, callSignal, source, callerNodeId, ownerScope,
+            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, folders,
+          ));
+          // URLElicitationRequiredError (-32042): the server needs the person to
+          // open a link first. Ask in the calling run, then try the call again.
+          const links = round < MAX_URL_ELICITATION_ROUNDS && !protectedDispatch ? requiredUrlElicitationsOf(outcome.protocolError) : undefined;
+          const config = links ? await this.getServerConfig(serverName) : undefined;
+          if (!links || !config || !await completeRequiredUrlElicitations(config, links, signal)) return outcome;
+          await assertBundledFlujoWorkloadEffectCurrent();
+          ownToolCallInFlight()?.restartLimit();
+        }
+      });
       if (result.success && trustedTicketConversationId) {
         const ticketId = createdTicketIdFromMcpResult(result.data);
         if (ticketId) {

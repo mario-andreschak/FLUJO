@@ -8,6 +8,7 @@ import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { submitPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
+import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import {
@@ -155,6 +156,7 @@ async function POST_handler(
       dispatchId: submission.dispatch.id,
       routingDecision: submission.decision,
     });
+    if (relatedAction === 'steer') await endWaitsForNewMessage(conversationId);
 
     return NextResponse.json({
       status: submission.dispatch.state,
@@ -175,6 +177,7 @@ async function POST_handler(
   };
 
   enqueueSteeringMessage(conversationId, message);
+  await endWaitsForNewMessage(conversationId);
   log.info('Queued steering message for live run', { requestId, conversationId, messageId: message.id });
 
   return NextResponse.json({

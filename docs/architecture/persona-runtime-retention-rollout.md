@@ -37,7 +37,11 @@ be used as a back-door switch.
             any anomaly: back at once, fresh streak
 ```
 
-The hourly sweep (minute 47) is the only path that writes. Each run measures
+The hourly sweep (minute 47) is the only path that writes. In a workspace in
+which nothing was saved since the last run it runs once a day only. A Persona
+whose records did not change rests: until its next record is old enough to clean
+up, the run counts what it found there last time and opens nothing. A Persona
+with something to clean up rests only while measuring. Each run measures
 every Persona: which old records cleanup would rewrite and how many bytes it
 would save. A clean run in measuring mode extends the streak. After 24 clean
 runs in a row, with the first at least seven days old, the next run cleans up.

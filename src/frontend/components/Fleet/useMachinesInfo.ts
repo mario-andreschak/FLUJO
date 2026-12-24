@@ -55,14 +55,15 @@ function readMachines(t: Translate): Promise<boolean> {
   }).finally(() => { reading = null; }));
 }
 
+/** A read that is on its way may miss what was just saved, so this one begins after it. */
+async function readMachinesAgain(t: Translate): Promise<boolean> {
+  await reading;
+  return readMachines(t);
+}
+
 function keepReading(t: Translate): () => void {
   wantedBy += 1;
-  if (wantedBy === 1) {
-    stopReading = keepUpToDate(() => ['fleet'], async () => {
-      await reading;
-      return readMachines(t);
-    }, READS_APART_MS);
-  }
+  if (wantedBy === 1) stopReading = keepUpToDate(() => ['fleet'], () => readMachinesAgain(t), READS_APART_MS);
   return () => {
     wantedBy -= 1;
     if (wantedBy === 0) stopReading?.();
@@ -77,6 +78,6 @@ export function useMachinesInfo(enabled = true): MachinesInfoState {
   const { t } = useI18n();
   const state = useSyncExternalStore(follow, () => shown, () => NOTHING_READ);
   useEffect(() => (enabled ? keepReading(t) : undefined), [enabled, t]);
-  const reload = useCallback(() => { void readMachines(t); }, [t]);
+  const reload = useCallback(() => { void readMachinesAgain(t); }, [t]);
   return { ...state, reload };
 }

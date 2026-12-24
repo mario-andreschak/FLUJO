@@ -1,8 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
+import { clearPendingQuestions } from '@/backend/services/questionRegistry';
+import { clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { workspaceCacheKey } from '@/utils/workspace';
 
 const ACTIVE_FLOW_STATUSES = new Set([
@@ -122,6 +124,17 @@ export function hasRegisteredRun(conversationId: string): boolean {
     if (run.conversationId === conversationId) return true;
   }
   return false;
+}
+
+/** Ends the runs of one conversation that go on right now, with this reason. */
+export function abortConversationRuns(conversationId: string, reason: Error): boolean {
+  let aborted = false;
+  for (const run of currentRuns().values()) {
+    if (run.conversationId !== conversationId || run.controller.signal.aborted) continue;
+    run.controller.abort(reason);
+    aborted = true;
+  }
+  return aborted;
 }
 
 /**
@@ -274,7 +287,7 @@ export async function cancelAllRunningConversations(input: {
     }
   }
 
-  for (const [conversationId, state] of FlowExecutor.conversationStates) {
+  for (const [conversationId, state] of getConversationStates()) {
     if (!state || !ACTIVE_FLOW_STATUSES.has(state.status ?? '')) continue;
     if (state.logicalRunId && state.logicalRunId === input.exceptRunId) continue;
     state.isCancelled = true;
@@ -284,6 +297,8 @@ export async function cancelAllRunningConversations(input: {
       cancelAllToolCalls(state.logicalRunId);
     }
     clearPendingApprovals(scope);
+    clearPendingQuestions(scope);
+    clearPendingElicitations(scope);
     if (!report.conversationIds.includes(scope)) report.conversationIds.push(scope);
   }
 

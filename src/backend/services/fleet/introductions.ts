@@ -3,6 +3,7 @@ import {
   type FleetIntroductionsView, type FleetLinkRecord, type FleetMachineState, type FleetProblem, type FleetScope, type FleetThisMachine,
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { fleetAddressKind, isEncryptedRoute } from './addressKinds';
 import { sendAddressNotices } from './addressNotices';
 import { noteDescriptionChanged } from './describeFreshness';
@@ -32,8 +33,8 @@ const log = createLogger('backend/services/fleet/introductions');
  * FLUJO may change are told to forget it; each drops it only when this FLUJO introduced it. The same sweep gives
  * machines the name the person gave them here (#1946).
  *
- * The sweep asks only machines this FLUJO heard from in the last minutes (the Fleet page reads every machine every
- * 30 seconds while it is open), so it never wakes a sleeping machine or fills the activity list with failed calls;
+ * The sweep asks only machines this FLUJO heard from in the last minutes (while a Fleet page is open, every machine
+ * is asked at least every 5 minutes), so it never wakes a sleeping machine or fills the activity list with failed calls;
  * a machine that is away is introduced, told or named once it is back.
  */
 
@@ -360,6 +361,7 @@ async function giveNames(file: IntroductionsFile, links: FleetLinkRecord[], now:
  */
 export async function announceOwnName(name: string, by: FleetPrincipal | null): Promise<void> {
   noteDescriptionChanged();
+  tellChangeEverywhere('fleet');
   const link = by ? await getLink(by.peerId) : null;
   recordFleetEvent({
     kind: 'machine.named',
@@ -460,6 +462,7 @@ export async function changeIntroductionSettings(value: Record<string, unknown>)
   if (typeof value.enabled !== 'boolean') throw FleetError.of('INVALID_REQUEST', 'Send "enabled": true or false.');
   const enabled = value.enabled;
   await changeIntroductions(file => { file.enabled = enabled; });
+  tellChangeEverywhere('fleet');
   if (enabled) introductionsSoon();
   return { enabled };
 }

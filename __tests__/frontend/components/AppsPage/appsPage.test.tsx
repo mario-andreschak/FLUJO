@@ -2,7 +2,7 @@ import { act, configure, fireEvent, screen, waitFor, within } from '@testing-lib
 import '@testing-library/jest-dom';
 import { mcpService } from '@/frontend/services/mcp';
 import { app } from './app';
-import { renderPage, rowNames, rows, tellChange } from './appsPage';
+import { renderPage, rowNames, rows } from './appsPage';
 
 jest.mock('next/navigation', () => {
   const { navigationOfTheWindow } = jest.requireActual<typeof import('../../navigationOfTheWindow')>('../../navigationOfTheWindow');
@@ -78,10 +78,10 @@ it('fills a tool from the address and runs it only after Try', async () => {
 });
 
 it('keeps an open tool and what was typed into it while the app does not answer for a moment', async () => {
-  const { flujo } = renderPage(three(), { address: `/mcp?server=mail&tool=find&args=${encodeURIComponent('{"words":"cats"}')}` });
+  const { flujo, stream } = renderPage(three(), { address: `/mcp?server=mail&tool=find&args=${encodeURIComponent('{"words":"cats"}')}` });
   const typed = await screen.findByText('cats');
   flujo.statuses = { mail: { status: 'error', message: 'Port 80 is taken' } };
-  act(tellChange);
+  act(() => stream.changed('servers'));
   expect(await screen.findByRole('button', { name: 'Try again' }, SOON)).toBeInTheDocument();
   expect(typed).toBeInTheDocument();
 });
@@ -99,10 +99,10 @@ it('says in one line what an app has and whether it works, with the reason when 
 });
 
 it('shows by itself what was added somewhere else', async () => {
-  const { flujo } = renderPage(three());
+  const { flujo, stream } = renderPage(three());
   await heading('calendar');
   flujo.apps = [...flujo.apps, app('weather')];
-  act(tellChange);
+  act(() => stream.changed('servers'));
   await waitFor(() => expect(rowNames()).toContain('weather'), SOON);
 });
 

@@ -1,6 +1,7 @@
 // FLUJO has one tool-approval gate (#1284): runFlow pauses a run for a
 // decision, or toolApprovalGate.ts asks live, and the chat /respond route, the
-// approval inbox and the Human step apply the answer. Copies of this plumbing
+// approval inbox, the Human step and answerPendingInput.ts (every live or parked
+// wait) apply the answer. Copies of this plumbing
 // grew a second, silent path more than once: resume routes fell back to
 // `requireApproval ?? true` (and a new Human step route copied it), and
 // sub-flows ran tools unasked. Adding a decision point is a design change: add
@@ -10,14 +11,7 @@ const GATE = 'src/backend/execution/flow/toolApprovalGate.ts';
 const DECISION_POINTS = {
   registerPendingApproval: [GATE],
   withdrawPendingApproval: [GATE],
-  resolvePendingApproval: [
-    'src/app/v1/chat/conversations/[conversationId]/respond/route.ts',
-    // The approval inbox answers a live wait by its receipt, like the chat card.
-    'src/app/api/approvals/[id]/route.ts',
-    'src/backend/services/model/adapters/codexAdapter.ts',
-    // The asking machine's chat answers a Fleet run's card here (#1954), like the chat card.
-    'src/app/v1/agentRuns/waitingRuns.ts',
-  ],
+  resolvePendingApproval: ['src/backend/services/pendingInputs/answerPendingInput.ts'],
   clearPendingApprovals: [
     'src/app/v1/chat/conversations/[conversationId]/cancel/route.ts',
     'src/backend/execution/flow/cancellationCoordinator.ts',
@@ -27,13 +21,19 @@ const DECISION_POINTS = {
   applyApprovalDecision: [
     'src/app/v1/chat/conversations/[conversationId]/respond/route.ts',
     'src/app/api/approvals/[id]/route.ts',
+    // The asking machine's chat answers a Fleet run's card here (#1954), like the chat card.
     'src/app/v1/agentRuns/waitingRuns.ts',
     'src/backend/services/humanTasks/continueHumanTask.ts',
+    'src/backend/services/pendingInputs/answerPendingInput.ts',
   ],
 };
 const ANY_DECISION_POINT = new Set(Object.values(DECISION_POINTS).flat());
 const GATE_MODULE = /(^|\/)(toolApprovalRegistry|resumeAfterApproval)$/;
-const PAUSE_WRITERS = ['src/backend/execution/flow/runFlow.ts'];
+const PAUSE_WRITERS = [
+  'src/backend/execution/flow/runFlow.ts',
+  // A live wait whose process ended waits on as a saved pause.
+  'src/backend/execution/flow/pendingInputs.ts',
+];
 const SETTING_NAMES = new Set(['requireApproval', 'requireToolApproval']);
 
 function repoPath(filename) {
@@ -65,7 +65,7 @@ export default {
         + 'turns approval on or off by surprise.',
       decisionPoint:
         '{{name}} is part of the one tool-approval gate and is only used by its fixed entry points. '
-        + 'Ask through createLiveToolApproval/waitForLiveToolDecision, or let runFlow pause the run, '
+        + 'Give an answer with answerPendingInput, ask through createLiveToolApproval/waitForLiveToolDecision, or let runFlow pause the run, '
         + 'instead of adding a second approval path.',
       pauseWriter:
         "Only runFlow pauses a run for approval. Return the calls to runFlow (or ask live through "

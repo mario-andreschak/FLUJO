@@ -32,6 +32,7 @@ import {
   workflowRunStored,
   workflowRunView,
   type WorkflowCallEntry,
+  type WorkflowRunIndexEntry,
   type WorkflowRunRecord,
 } from './workflowRunLog';
 
@@ -57,7 +58,7 @@ const FIRST_USAGE_LIMIT_PAUSE_MS = 5_000;
 const MAX_USAGE_LIMIT_PAUSE_MS = 5 * 60_000;
 const ACTIVE_STATUSES = new Set<WorkflowRunStatus>(['running', 'paused']);
 
-type ApproveFn = (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean>;
+type ApproveFn = NonNullable<import('../toolSets').ToolSetCallContext['approve']>;
 
 interface LiveHelper {
   controller: AbortController;
@@ -359,7 +360,7 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
     toolNameMap: run.stepTools.toolNameMap,
     identities: run.toolIdentities,
     allowedNames: allowedStepToolNames(run.stepTools),
-    approve: run.approve,
+    approve: run.approve && ((call) => run.approve!({ ...call, background: { signal: run.controller.signal } })),
     service: mcpService,
     conversationId: run.record.conversationId,
     nodeId: run.record.nodeId,
@@ -694,9 +695,10 @@ export function restartWorkflowHelper(runId: string, position: number, conversat
  */
 export async function resumeInterruptedWorkflowRuns(): Promise<{ resumed: number }> {
   const owner = await currentOwner();
+  const interrupted = (run: WorkflowRunIndexEntry) => ACTIVE_STATUSES.has(run.status) && run.ownerId !== owner;
   let resumed = 0;
-  for (const record of await listWorkflowRuns((run) => ACTIVE_STATUSES.has(run.status) && run.ownerId !== owner)) {
-    if (runs.has(runKey(record.runId))) continue;
+  for (const record of await listWorkflowRuns(interrupted)) {
+    if (runs.has(runKey(record.runId)) || !interrupted(record)) continue;
     try {
       await resumeRecord(record, {});
       resumed++;

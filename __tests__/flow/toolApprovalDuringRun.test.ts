@@ -285,7 +285,7 @@ describe('real runs', () => {
         const entry = listed.approvals.find((approval: { conversationId: string }) => approval.conversationId === viewed);
         expect(entry).toMatchObject({ live: true, pendingToolCalls: [{ id: 'call_0_0', name: READ_TOOL }] });
         expect(entry.approvalId).toMatch(/^apr_/);
-        expect(Date.parse(entry.expiresAt)).toBeGreaterThan(Date.now());
+        expect(entry).not.toHaveProperty('expiresAt');
         expect(JSON.stringify(entry)).not.toContain('arguments');
         const decide = () => decideApproval(new NextRequest(`http://localhost/api/approvals/${entry.approvalId}`, {
           method: 'POST', headers: { host: 'localhost', 'content-type': 'application/json' }, body: JSON.stringify({ action: 'approve' }),

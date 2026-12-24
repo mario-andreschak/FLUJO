@@ -47,6 +47,13 @@ Goals, workflows, teams and questions to people are checked every minute from th
 nothing. The improvement worker sets one timer for the time the next work is due. Fleet's checks use `lookRegularly`:
 after a look that found nothing to look after they rest until a Fleet file is written.
 
+The hourly jobs that pack and clean up use `lookWhenSaved`: a job rests in a workspace in which nothing was saved since
+it ran last, and looks there once a day for what became too old meanwhile. The cleanup of the history of Personas also
+rests for each Persona by itself, until one of its records is saved or the next one is old enough.
+
+All of this follows what FLUJO itself saves. When a second FLUJO works in the same folder, or somebody changes a file by
+hand, the regular checks of the first one see it after its next start.
+
 A start follows the same rule: it repairs only the Personas whose last work may not have ended, and their indexes tell
 which these are. Automations and the page of Waves wait for this step, so it must not grow with finished work.
 
@@ -54,11 +61,11 @@ which these are. Automations and the page of Waves wait for this step, so it mus
 
 Cloud machines and linked FLUJOs cannot tell us what changed. `services/fleet/watching.ts` asks them once for all open
 Fleet windows, only while one is open, and with pauses that grow from 30 seconds to 5 minutes while the answers stay the
-same.
+same. It keeps what they said last, so a window that is opened later hears of what changed while nobody looked. What a
+person changes here, such as an account or a name, says `fleet` where it is saved.
 
 ## Checking it
 
 `npm run journey:at-rest` fills a throwaway FLUJO with 10,000 chats, 200 personas with 1,000 records each, 500 finished
-teams and workflows and 50 meetings, opens four windows and counts for ten minutes what is read and asked. It prints
-where each read came from. New data costs FLUJO some work once, so the count begins after a minute in which nothing was
-read. The ten minutes lie between two of the hourly cleanups of old records, which do read files.
+teams and workflows and 50 meetings, opens four windows and counts for an hour what is read and asked. It prints where
+each read came from. New data costs FLUJO some work once, so the count begins when each hourly job has looked at it.

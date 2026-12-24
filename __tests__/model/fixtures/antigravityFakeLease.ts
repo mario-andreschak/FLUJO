@@ -13,8 +13,8 @@ export interface FakePrompt {
   cancelled: Promise<void>;
   /** Stream answer text the way agy does. */
   say(text: string): void;
-  /** Call one of the session's bridge tools the way agy's MCP client does. */
-  callTool(name: string, args?: Record<string, unknown>): Promise<CallToolResult>;
+  /** Call one of the session's bridge tools the way agy's MCP client does; the signal aborts when agy lets go of the call. */
+  callTool(name: string, args?: Record<string, unknown>, signal?: AbortSignal): Promise<CallToolResult>;
 }
 
 export const fakeUsage = { inputTokens: 20, outputTokens: 10, thoughtTokens: 4, cachedReadTokens: 80, cachedWriteTokens: 0, totalTokens: 110 };
@@ -43,11 +43,11 @@ export function fakeAntigravityLease(options: OpenAntigravitySessionOptions, scr
       return script({
         binding: bound, text, index: prompts.length - 1, options, cancelled: cancelSignal,
         say: chunk => bound.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: chunk } } satisfies AgySessionUpdate),
-        callTool: (name, args = {}) => {
+        callTool: (name, args = {}, signal) => {
           const handler = bound.tools.get(name);
           if (!handler) throw new Error(`No bridge tool ${name}`);
           bound.update({ sessionUpdate: 'tool_call', toolCallId: `call-${name}-${prompts.length}`, name: `mcp_flujo_${name}`, title: `Run mcp_flujo_${name}`, kind: 'other' });
-          return handler(args);
+          return handler(args, undefined, signal);
         },
       });
     },

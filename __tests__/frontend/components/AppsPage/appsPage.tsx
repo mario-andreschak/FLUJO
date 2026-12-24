@@ -8,14 +8,7 @@ import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
-
-let ears: EventTarget[] = [];
-class Ear extends EventTarget {
-  constructor() { super(); ears.push(this); }
-  close() { ears = ears.filter(ear => ear !== this); }
-}
-/** FLUJO says to the page that something about the apps is different. */
-export const tellChange = () => ears.forEach(ear => ear.dispatchEvent(new MessageEvent('changed', { data: JSON.stringify({ topics: ['servers'] }) })));
+import { installChangeStream } from '../../../helpers/changeStream';
 
 type Answer<Name extends keyof typeof mcpService> = (typeof mcpService)[Name] extends (...args: never[]) => infer Result ? Awaited<Result> : never;
 
@@ -51,10 +44,9 @@ export function renderPage(saved: MCPServerConfig[], { address = '/mcp', statuse
   const callTool = jest.spyOn(mcpService, 'callTool').mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'three things' }] } } as Answer<'callTool'>);
   jest.spyOn(flowService, 'loadFlows').mockResolvedValue([]);
   global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ cache: null, servers: [], metadata: {} }) })) as unknown as typeof fetch;
-  Object.defineProperty(globalThis, 'EventSource', { value: Ear, configurable: true, writable: true });
   window.history.replaceState(null, '', address);
   return {
-    flujo, update, create, remove, restart, callTool,
+    flujo, update, create, remove, restart, callTool, stream: installChangeStream(),
     ...render(<I18nProvider><ThemeProvider theme={createAppTheme('light')}><AppsPage /></ThemeProvider></I18nProvider>),
   };
 }
