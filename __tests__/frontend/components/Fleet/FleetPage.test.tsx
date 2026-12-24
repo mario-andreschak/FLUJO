@@ -742,11 +742,19 @@ describe('the cloud form', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Modal' }));
     fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.account.useModalLogin') }));
-    fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.cloud.start', { provider: 'Modal' }) }));
-    expect(await within(dialog).findByText(t('fleet.cloud.canClose'))).toBeInTheDocument();
-    expect(await within(dialog).findByText('The machine did not answer within 6 minutes.', {}, { timeout: 9_000 })).toBeInTheDocument();
-    expect(within(dialog).queryByText(t('fleet.cloud.canClose'))).toBeNull();
-  }, 20_000);
+    const start = await within(dialog).findByRole('button', { name: t('fleet.cloud.start', { provider: 'Modal' }) });
+    jest.useFakeTimers();
+    try {
+      fireEvent.click(start);
+      await act(() => jest.advanceTimersByTimeAsync(0));
+      expect(within(dialog).getByText(t('fleet.cloud.canClose'))).toBeInTheDocument();
+      for (let read = 0; read < 2; read += 1) await act(() => jest.advanceTimersByTimeAsync(4_000));
+      expect(within(dialog).getByText('The machine did not answer within 6 minutes.')).toBeInTheDocument();
+      expect(within(dialog).queryByText(t('fleet.cloud.canClose'))).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   it('reads out what each way to add a machine does, and which provider accounts work', async () => {
     showPage({ empty: true });

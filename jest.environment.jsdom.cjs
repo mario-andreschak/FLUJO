@@ -1,0 +1,30 @@
+'use strict';
+
+// jsdom matches every CSS rule of the page for every element a role or name
+// query looks at. Its selector engine, nwsapi, keeps the last 1,000 compiled
+// rules. MUI pages have more, and going through them in the same order each
+// time finds none of them kept, so every rule was compiled again for every
+// element: four of the five minutes the Fleet page's tests took.
+// This keeps all compiled rules for as long as the page of one test file lives,
+// and asks `:has()`, which searches the page, only of elements with the class
+// the rule names.
+const createSelectorEngine = require('nwsapi');
+
+const CLASS_THAT_HAS = /^\.([\w-]+):has\((?:[^()]|\([^()]*\))*\)$/;
+
+require.cache[require.resolve('nwsapi')].exports = (host) => {
+  const engine = createSelectorEngine(host);
+  const compiled = new Map();
+  engine.matchResolvers.get = (selector) => compiled.get(selector);
+  engine.matchResolvers.set = (selector, resolver) => {
+    const required = CLASS_THAT_HAS.exec(selector)?.[1];
+    if (required) {
+      const [matches] = resolver.factory;
+      resolver.factory = [(element, ...rest) => element.classList.contains(required) && matches(element, ...rest)];
+    }
+    compiled.set(selector, resolver);
+  };
+  return engine;
+};
+
+module.exports = require('jest-environment-jsdom');
