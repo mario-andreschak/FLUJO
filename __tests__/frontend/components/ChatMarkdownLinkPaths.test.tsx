@@ -106,7 +106,7 @@ describe('chat markdown links (#402)', () => {
     expect(injectedCss()).toContain(`var(${LINK_COLOR_VAR}, inherit)`);
   });
 
-  it('publishes an inherited link colour on accent bubbles and a tinted one on neutral bubbles', () => {
+  it('publishes the readable link colour on every kind of bubble', () => {
     const theme = createAppTheme('light');
     renderChat([
       {
@@ -133,13 +133,7 @@ describe('chat markdown links (#402)', () => {
       injectedCss().matchAll(new RegExp(`${LINK_COLOR_VAR}:\\s*([^;}]+)`, 'g')),
     ).map((match) => match[1].trim().toLowerCase());
 
-    // Accent-filled system bubble: no brand tint can win there, so the link takes
-    // the bubble's own contrast text colour.
-    expect(values).toContain('inherit');
-    // The lightly tinted user bubble and the neutral assistant bubble: the
-    // surface-aware primary shade, never the old hard-coded `primary.main`.
-    expect(values.filter((value) => value !== 'inherit')).toHaveLength(2);
-    expect(values).not.toContain(theme.palette.primary.main.toLowerCase());
-    expect(markdownLinkVars(theme)[LINK_COLOR_VAR]).toBe(theme.palette.primary.dark);
+    expect(values).toHaveLength(3);
+    expect(new Set(values)).toEqual(new Set([markdownLinkVars(theme)[LINK_COLOR_VAR].toLowerCase()]));
   });
 });

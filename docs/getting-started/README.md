@@ -39,7 +39,7 @@ The [model connection guide](../features/models/connecting.md) covers credential
 2. If asked whether AI should help build the agent, choose **No, I’ll build it myself** for this first manual setup.
 3. In **Workflow goal**, enter `Answer the user's question clearly.` and select **Create goal step**.
 4. Select the new **AI step**. In its settings panel, use **Choose an AI** under **AI for this step**, then select the model you tested.
-5. Set **Agent name** to `My first assistant`. Choose **Try my agent** (or **Try it** in the toolbar). FLUJO saves the agent and opens a chat. To open it again later, use **Talk → New** and select the saved agent.
+5. Set **Agent name** to `My first assistant`. Choose **Try my agent** (or **Try it** in the toolbar). FLUJO saves the agent and opens a chat. To open it again later, use **Chats → New** and select the saved agent.
 6. Send `Reply with one sentence explaining what you can help me with.`
 
 Success means an actual assistant reply appears and the run completes. A saved agent, empty message, spinner, or error does not count. The longer tutorial is optional: open **Settings → Onboarding → Start Stage 1** when you are ready to add web tools. Paused tutorials can be resumed there; a saved active tutorial resumes after a reload.
