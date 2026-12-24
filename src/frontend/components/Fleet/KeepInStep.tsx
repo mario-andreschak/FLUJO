@@ -137,9 +137,11 @@ export default function KeepInStep({ machine }: { machine: FleetMachineView }) {
                 })}
               </Box>
               {view.leftAlone.length > 1 && (
-                <QuietButton size="small" disabled={saving} onClick={() => { void save({ replace: view.leftAlone.map(entry => entry.item) }); }}>
-                  {t('fleet.inStep.replaceAll')}
-                </QuietButton>
+                <Box sx={{ textAlign: 'right' }}>
+                  <QuietButton size="small" disabled={saving} onClick={() => { void save({ replace: view.leftAlone.map(entry => entry.item) }); }}>
+                    {t('fleet.inStep.replaceAll')}
+                  </QuietButton>
+                </Box>
               )}
               <Typography variant="body2" color="textSecondary">{t('fleet.inStep.replaceHelp', { name })}</Typography>
             </Box>

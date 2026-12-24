@@ -7,6 +7,7 @@ import type { StorageKey } from '@/shared/types/storage';
 import { FLEET_MODEL_PROVIDER } from '@/shared/fleetModels';
 import { identityDigest } from '@/backend/utils/identityDigest';
 import { flowService } from '@/backend/services/flow';
+import { isShippedAgentUnedited } from '@/backend/services/flow/defaultAgent';
 import { mcpService } from '@/backend/services/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
 import { modelService } from '@/backend/services/model';
@@ -62,7 +63,7 @@ export function belongsToItsMachine({ kind, data }: ItemContent): boolean {
       return (config.transport === 'stdio' && shippedDescriptorForConfig(config) !== undefined)
         || ('serverUrl' in config && serverRelayOf(config.serverUrl) !== null);
     }
-    case 'flow': return Boolean((data as Flow).personaOwnership);
+    case 'flow': return Boolean((data as Flow).personaOwnership) || isShippedAgentUnedited(data as Flow);
     case 'setting': return false;
   }
 }

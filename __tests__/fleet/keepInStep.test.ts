@@ -38,6 +38,7 @@ jest.mock('@/backend/services/fleet/client', () => ({
 }));
 
 import { flowService } from '@/backend/services/flow';
+import { adoptFirstModelForDefaultAgent, DEFAULT_FLUJO_AGENT_ID, ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { mcpService } from '@/backend/services/mcp';
 import { modelService } from '@/backend/services/model';
 import { decryptApiKey } from '@/backend/services/model/encryption';
@@ -166,6 +167,22 @@ describe('what is changed here', () => {
     expect(mockCalls[0]).toMatchObject({ to: mockLaptop, path: '/api/fleet/receive/in-step?keys=none', background: true });
     jest.useRealTimers();
     expect(await on(laptop, () => promptOf())).toBe('draft 11');
+  });
+
+  it('leaves the agent that comes with FLUJO alone until the person edits it', async () => {
+    for (const machine of [desk, laptop]) await on(machine, ensureDefaultFlujoAgent);
+    await on(desk, () => adoptFirstModelForDefaultAgent({ id: 'gpt' }));
+    await choose({ kinds: ['flow'] });
+    expect(mockCalls).toHaveLength(0);
+    expect((await view()).leftAlone).toEqual([]);
+
+    await on(desk, async () => {
+      const shipped = (await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID))!;
+      await saveAgent({ ...shipped, nodes: shipped.nodes.map(node => node.type === 'process'
+        ? { ...node, data: { ...node.data, properties: { ...node.data.properties, promptTemplate: 'Answer in rhymes.' } } } : node) });
+    });
+    await pass();
+    expect((await view()).leftAlone).toMatchObject([{ item: { id: DEFAULT_FLUJO_AGENT_ID }, why: 'different' }]);
   });
 
   it('is only what differs, of the kinds that were chosen, and says so once in the activity', async () => {

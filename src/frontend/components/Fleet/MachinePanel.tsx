@@ -236,7 +236,7 @@ export default function MachinePanel({
         </Stack>
       </Box>
 
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 2.25, py: 1.75 }}>
+      <Box sx={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'auto', px: 2.25, py: 1.75 }}>
         <Stack spacing={2}>
           {(machine.slowDescriptionAt || machine.stillReading) && (
             <Typography role="status" variant="body2" color="text.secondary">

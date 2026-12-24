@@ -362,7 +362,7 @@ async function keepsInStep(a, b, cardA, cardB) {
   await put(b, 'written on B');
   await put(a, 'written on A');
   const left = await waitFor('the conflict', () => call(a.port, inStep), (answer) => answer.json?.leftAlone?.some((entry) => entry.item.id === id), 120_000);
-  check('an agent changed on both stays as it is on B', left?.json?.leftAlone?.some((entry) => entry.item.id === id && entry.why === 'changed') && await promptOnB() === 'written on B', left?.text?.slice(0, 200));
+  check('only the agent changed on both stays as it is on B', left?.json?.leftAlone?.length === 1 && left.json.leftAlone[0].why === 'changed' && await promptOnB() === 'written on B', left?.text?.slice(0, 200));
   await patch({ replace: [{ kind: 'flow', id }] });
   await arrives('"Replace there" brings A\'s agent to B', 'written on A');
   await patch({ kinds: [] });

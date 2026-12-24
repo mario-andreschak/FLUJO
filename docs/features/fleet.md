@@ -1004,8 +1004,8 @@ repeated in one direction, not a merge:
   was copied, and Antigravity sign-ins are never copied.
 - An AI model or app that an agent needs, of a kind that is not kept in step,
   is added once when it is missing there and never replaced.
-- Apps that come with FLUJO, and models and apps made by "Use here", belong
-  to their machine and are left out. Agents with memory are not copied yet
+- Apps that come with FLUJO, its FLUJO agent as long as nobody edited it, and
+  models and apps made by "Use here" belong to their machine and are left out. Agents with memory are not copied yet
   (#1916).
 - It never wakes a machine. A machine made by Fleet that sleeps is not called;
   one that cannot be reached is tried again after a minute, then less often,
