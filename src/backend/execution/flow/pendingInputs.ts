@@ -73,9 +73,11 @@ export interface PendingInputAnswer {
   /** With this answer the tool did not do its work. */
   toolFailed?: true;
   answeredAt: number;
+  /** The linked machine the answer came from. */
+  answeredOn?: string;
 }
 
-export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn' | 'toolFailed'>;
+export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn' | 'toolFailed' | 'answeredOn'>;
 
 export function isWaitingForPerson(state: Pick<SharedState, 'pendingInputs'> | undefined): boolean {
   return Boolean(state?.pendingInputs?.length);

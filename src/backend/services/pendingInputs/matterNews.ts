@@ -1,5 +1,7 @@
 import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
-import type { ChatPageWord, Matter, MattersAnswer } from '@/shared/types/chatPage';
+import { isMachineId } from '@/backend/services/fleet/identity';
+import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
+import { machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace } from '@/utils/workspace';
 import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
@@ -7,6 +9,14 @@ import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
 const log = createLogger('backend/services/pendingInputs/matterNews');
 
 type MatterWord = Extract<ChatPageWord, { type: 'matters' }>['data'];
+
+/** Who looks at the open matters. */
+export interface MatterViewer {
+  /** What a Persona asks is only for the person at this computer. */
+  personas: boolean;
+  /** What waits on the linked machines is for the person who may use them from here. */
+  machines: boolean;
+}
 
 /** The open matters of a workspace as they were told last. Every change of them has a number. */
 interface MatterNews {
@@ -20,7 +30,7 @@ interface MatterNews {
   /** One reading after the other, so that an older one never replaces a newer one. */
   turn: Promise<unknown>;
   loaded: boolean;
-  /** Chats that changed since they were looked at. */
+  /** Chats, and linked machines, that changed since they were looked at. */
   changed: Set<string>;
 }
 
@@ -68,7 +78,7 @@ function take(news: MatterNews, chat: string, { matters: read, onlyHere }: Await
 }
 
 async function readAll(news: MatterNews): Promise<void> {
-  for (const chat of [...await chatsThatAsk(), ...[...news.matters.keys()].map(chatOfMatter)]) news.changed.add(chat);
+  for (const chat of [...await chatsThatAsk(), ...await machinesThatAsk(), ...[...news.matters.keys()].map(chatOfMatter)]) news.changed.add(chat);
   await lookAtChanged(news);
   news.loaded = true;
 }
@@ -77,7 +87,7 @@ async function lookAtChanged(news: MatterNews): Promise<void> {
   for (const chat of [...news.changed]) {
     news.changed.delete(chat);
     try {
-      take(news, chat, await openMattersOf(chat));
+      take(news, chat, isMachineId(chat) ? { matters: await mattersOfMachine(chat), onlyHere: false } : await openMattersOf(chat));
     } catch (error) {
       news.changed.add(chat);
       throw error;
@@ -94,23 +104,26 @@ async function openNews(): Promise<MatterNews> {
   }
   await inTurn(news, async () => {
     if (news.loaded) return;
-    watchConversationIndex(bindToCurrentWorkspace((chat: string) => {
+    const lookAgain = bindToCurrentWorkspace((chat: string) => {
       news.changed.add(chat);
       void inTurn(news, () => lookAtChanged(news))
         .catch(error => log.warn('Could not look at what waits for a person. The next change looks again.', error));
-    }));
+    });
+    watchConversationIndex(lookAgain);
+    followMachineMatters(lookAgain);
     await readAll(news);
   });
   return news;
 }
 
-const seenFrom = (news: MatterNews, fromThisComputer: boolean) => (id: string) => fromThisComputer || !news.onlyHere.has(id);
+const seenBy = (news: MatterNews, { personas, machines }: MatterViewer) => (id: string) =>
+  machineInId(id) ? machines : personas || !news.onlyHere.has(id);
 
 /** Everything that waits for a person now, read anew from every chat, and the number it was read at. */
-export async function listOpenMatters(fromThisComputer: boolean): Promise<MattersAnswer> {
+export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnswer> {
   const news = await openNews();
   await inTurn(news, () => readAll(news));
-  const isSeen = seenFrom(news, fromThisComputer);
+  const isSeen = seenBy(news, viewer);
   return {
     version: news.version,
     matters: [...news.matters.values()].filter(matter => isSeen(matter.id)).sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id)),
@@ -137,9 +150,9 @@ export interface MatterView {
 }
 
 /** The open matters as they are told. Read what belongs together in one go. */
-export async function followMatters(fromThisComputer: boolean): Promise<MatterView> {
+export async function followMatters(viewer: MatterViewer): Promise<MatterView> {
   const news = await openNews();
-  const isSeen = seenFrom(news, fromThisComputer);
+  const isSeen = seenBy(news, viewer);
   const seenOf = (word: MatterWord): MatterWord =>
     ({ ...word, opened: word.opened.filter(matter => isSeen(matter.id)), closed: word.closed.filter(isSeen) });
   return {

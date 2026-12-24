@@ -57,6 +57,8 @@ export interface ConversationListItem {
   ai?: string;
   agentName?: string;
   machine?: string;
+  /** The chat is on a linked machine. Only what waits there is known here. */
+  elsewhere?: MatterMachine;
   resumesAt?: number;
   pinned?: boolean;
   archivedAt?: number;
@@ -346,6 +348,20 @@ export interface Matter {
   /** The no may come with a word to the AI: `reason`. */
   takesReason?: true;
   askedAt: number;
+  /** The linked machine it waits on. Its id stands in front of the ids of the matter and of its chats. */
+  machine?: MatterMachine;
+}
+
+/** The linked machine in front of the id of a matter or a chat that is not here. */
+export function machineInId(id: string): string | undefined {
+  return /^(m_[a-z2-7]{26})~/.exec(id)?.[1];
+}
+
+export interface MatterMachine {
+  id: string;
+  name: string;
+  /** The machine does not answer right now: when it said this last. */
+  knownAt?: number;
 }
 
 /** What a card reads from the `options` of a matter, by its kind. */
@@ -378,6 +394,8 @@ export interface MattersAnswer {
 export interface AnsweredMatter extends ChangeAnswer {
   /** The answer that counts: the first one the server got. It may leave out what the person wrote. */
   answer: MatterAnswer;
+  /** The machine on which somebody gave that answer before, when it is not the one that asks now. */
+  by?: string;
 }
 
 /** What was changed for the answers from here on. */

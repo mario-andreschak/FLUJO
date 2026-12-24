@@ -16,7 +16,10 @@ import { conversationStateFile } from '@/backend/execution/flow/conversationFile
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { PendingInput } from '@/backend/execution/flow/pendingInputs';
+import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { getThisMachine } from '@/backend/services/fleet/identity';
+import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import type { StorageKey } from '@/shared/types/storage';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { MattersAnswer } from '@/shared/types/chatPage';
@@ -173,6 +176,20 @@ describe('POST /api/needs-you/{id}', () => {
     expect(await post(`chat-1~${input}`, body)).toEqual(reply(counts));
   });
 
+  it('names the machine on which the earlier answer was given, to everybody but that machine', async () => {
+    const { card } = await getThisMachine();
+    const phone = `m_${'p'.repeat(26)}`;
+    await mutateLinks(() => ({ links: [{ machineId: phone, card: { ...card, machineId: phone, name: 'Phone' }, scopesGranted: ['chat'], scopesHeld: [], pairedAt: 'x' }], result: undefined }));
+    const twice = async (answeredOn: string | undefined, asks: string | undefined) => {
+      mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { action: 'decline', answeredAt: 7, answeredOn }, repeat: true });
+      return (await runForLinkedMachine(asks, () => post('chat-1~question-1', { action: 'decline' }))).body.by;
+    };
+    expect(await twice(phone, undefined)).toBe('Phone');
+    expect(await twice(undefined, phone)).toBe(card.name);
+    expect(await twice(undefined, undefined)).toBeUndefined();
+    expect(await twice(phone, phone)).toBeUndefined();
+  });
+
   it('says from which version of the list the answer is in', async () => {
     await save('chat-2', { status: 'awaiting_tool_approval', pendingInputs: [question, form] });
     const before = await read();
@@ -194,6 +211,12 @@ describe('POST /api/needs-you/{id}', () => {
     mockAnswerTask.mockResolvedValue({ kind: 'saved', receipt: { decidedAt: '1970-01-01T00:00:00.009Z', outcome: 'accepted' } });
     expect(await post('step~task-1', { action: 'submit', digest: 'd', value: { ok: true } })).toEqual(reply({ action: 'submit', digest: 'd', value: { ok: true } }));
     expect(mockAnswerTask).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'task-1', conversationId: 'step', accept: true, answer: expect.objectContaining({ digest: 'd', value: { ok: true } }) }));
+  });
+
+  it('gives the earlier answer of a Human step back when a different one comes', async () => {
+    await save('step', { status: 'awaiting_tool_approval', humanTask: { requestId: 'task-1', toolCallId: 't', mode: 'approval', title: '', prompt: '', digest: 'd', createdAt: '' } });
+    mockAnswerTask.mockResolvedValue({ kind: 'refused', status: 409, error: 'This step already has a different answer.', earlier: { requestId: 'task-1', decisionId: '1', outcome: 'rejected', decidedAt: '' } });
+    expect(await post('step~task-1', { action: 'approve', digest: 'd' })).toEqual(reply({ action: 'reject' }));
   });
 
   it.each([

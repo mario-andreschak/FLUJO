@@ -24,6 +24,7 @@ type WaitingChat = Readonly<Omit<SharedState, 'messages'>>;
 /** The chat that asked and the matter in it. It stays the same until the matter ends. */
 const matterId = (conversationId: string, inputId: string) => `${conversationId}~${inputId}`;
 
+/** The chat of a matter, or the linked machine it waits on. */
 export const chatOfMatter = (id: string): string => id.slice(0, id.indexOf('~'));
 
 /** The cards a chat shows: what it saved, and what a run asks that saves no chat of its own. */

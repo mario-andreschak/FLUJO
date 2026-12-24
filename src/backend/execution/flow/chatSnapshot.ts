@@ -96,7 +96,7 @@ export async function readChatSnapshot(
       const page = await readTalkPage(chat, query);
       if (!page) throw new ChatRequestError(404, 'There is no such chat.');
       const setup = await setupOf(chat, page.state);
-      const matters = await followMatters(personas);
+      const matters = await followMatters({ personas, machines: false });
       const marks = await loadConversationMarks();
       const seen = await lastSeen(chat, page.state, rowMaker(await visibleChats(chat, personas), marks)(chat));
       const chats = await visibleChats(chat, personas);

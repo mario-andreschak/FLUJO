@@ -23,7 +23,7 @@ import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
-import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
+import { continueLinkedWork, linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { reconcileScheduledRun } from '@/backend/services/humanTasks/continueHumanTask';
 import { formResult } from '@/backend/services/mcp/elicitation';
 import {
@@ -72,17 +72,19 @@ async function askingChat(conversationId: string, inputId: string): Promise<Shar
 
 /** What the answer means for the open call. `programIsGone`: the AI program or tool that asked ended before the answer came. */
 function resolutionOf({ conversationId = '' }: SharedState, input: PendingInput, answer: PersonAnswer, programIsGone: boolean): PendingInputResolution {
+  const from = linkedMachineAtWork();
+  const answeredOn = from ? { answeredOn: from } : {};
   if (input.kind === 'question' && answer.kind === 'question') {
     if (answer.resolution.action === 'answer') validateQuestionAnswers(input.questions, answer.resolution.answers);
-    return questionResult(input.questions, answer.resolution);
+    return { ...questionResult(input.questions, answer.resolution), ...answeredOn };
   }
   if (input.kind === 'form' && answer.kind === 'form') {
     const checked = validateElicitationResponse(input.mode === 'url'
       ? { conversationId, message: input.text, mode: 'url', url: input.url ?? '' }
       : { conversationId, message: input.text, mode: 'form', requestedSchema: input.requestedSchema ?? {} }, answer.result);
-    return formResult(checked, programIsGone);
+    return { ...formResult(checked, programIsGone), ...answeredOn };
   }
-  if (input.kind === 'approval' && answer.kind === 'approval') return approvalResult(answer.approved, input, programIsGone);
+  if (input.kind === 'approval' && answer.kind === 'approval') return { ...approvalResult(answer.approved, input, programIsGone), ...answeredOn };
   throw new InvalidQuestionAnswerError();
 }
 
