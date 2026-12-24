@@ -104,7 +104,7 @@ per-App sandbox origin without publishing the child's loopback port.
 
 This broker is a FLUJO host/deployment extension, not an MCP protocol message.
 The App remains specification-compliant: its resource declares the resulting
-HTTPS origin in `_meta.ui.csp.frameDomains` (and any required connection/resource
+origin in `_meta.ui.csp.frameDomains` (and any required connection/resource
 domains) in the normal way.
 
 For each managed stdio connection where MCP Apps were turned on by hand
@@ -156,10 +156,29 @@ server follows this version-1 contract before it exposes a public URL:
 {
   "version": 1,
   "originKey": "app<60 lowercase hex characters>",
-  "publicOrigin": "https://app….sandbox.example.com",
-  "publicBaseUrl": "https://app….sandbox.example.com/"
+  "publicOrigin": "http://app….localhost:4201",
+  "publicBaseUrl": "http://app….localhost:4201/"
 }
 ```
+
+`publicOrigin` is one lasting address, the same for every viewer. The chat swaps
+it (`http` and `ws` form) for the address the viewing browser reaches the sandbox
+at in everything the App receives: its HTML, its CSP, tool input and results, and
+answers to its own calls. A phone on the home network gets
+`http://<computer>:4201`, a hosted dashboard its configured HTTPS address, and the
+computer itself keeps `<app>.localhost`. So build every address from
+`publicOrigin` as given and never cut it into parts, and do not check a request's
+`Origin` header against it.
+
+On an address shared by all Apps (home network, or one hosted address without
+`{app}`) the links inside a sidecar's own pages do not name the App. FLUJO then
+finds the runtime by its path, and refuses the request when two running sidecars
+registered the same one; the log then names both servers. Use an unguessable path
+prefix, as in the example. With an `{app}` address every App has its own hostname
+and is never found by path alone.
+
+The swap goes one way: an address the App sends back to its server is the one its
+browser uses. Compare such an address by its path.
 
 Registration succeeds only for an explicit loopback HTTP origin that passes the
 nonce proof. Paths must be absolute, normalized, non-reserved, and individually

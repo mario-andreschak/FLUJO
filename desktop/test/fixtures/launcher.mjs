@@ -1,4 +1,5 @@
 // Stands in for bin/flujo.mjs: the same messages and a small web server, steered by PLAY.
+import { spawn } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import http from 'node:http';
 
@@ -12,6 +13,11 @@ if (play === 'shared') {
   process.exit(0);
 }
 if (play === 'broken') process.exit(3);
+
+if (play === 'deaf') {
+  const tool = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true });
+  console.log(`started tool ${tool.pid}`);
+}
 
 const server = http.createServer((_request, response) => response.end('FLUJO'));
 server.listen(0, '127.0.0.1', () => void say({ type: 'flujo:starting', url: `http://127.0.0.1:${server.address().port}` }));
