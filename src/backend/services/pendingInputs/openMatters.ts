@@ -58,6 +58,13 @@ export function openCardsOf(conversationId: string, saved: PendingInput[] = []) 
   };
 }
 
+/** The approvals a chat that stands still waits for: the calls it holds itself and those its helpers asked for. */
+export function approvalsOf(conversationId: string, state: Pick<SharedState, 'status' | 'pendingToolCalls' | 'pendingInputs'> | undefined) {
+  const held = state?.status === 'awaiting_tool_approval' ? state.pendingToolCalls ?? [] : [];
+  const { toolCalls = [] } = openCardsOf(conversationId, state?.pendingInputs);
+  return [...held, ...toolCalls.filter((asked) => !held.some((call) => call.id === asked.id))];
+}
+
 /** Calls an API model's chat holds for a person: they wait in `pendingToolCalls` alone until one is answered here. */
 function heldApprovals(state: Readonly<SharedState>): PendingApprovalInput[] {
   if (state.status !== 'awaiting_tool_approval' || state.pendingInputs) return [];

@@ -46,7 +46,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { saveApprovalSettingDuringRun } from '@/backend/execution/flow/approvalSetting';
 import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
-import { openCardsOf } from '@/backend/services/pendingInputs/openMatters';
+import { approvalsOf, openCardsOf } from '@/backend/services/pendingInputs/openMatters';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -228,9 +228,8 @@ async function GET_handler(
       const cards = openCardsOf(conversationId, inputClosed ? [] : sharedState.pendingInputs);
       // A run waiting for a person has no live stream left after a reload or a restart,
       // so the chat rebuilds its approval prompt from this: its own calls and its helpers'.
-      const heldCalls = sharedState.status === 'awaiting_tool_approval' ? sharedState.pendingToolCalls ?? [] : [];
-      const pendingToolCalls = heldCalls.length === 0 ? undefined
-        : [...heldCalls, ...(cards.toolCalls ?? []).filter((asked) => !heldCalls.some((call) => call.id === asked.id))];
+      const pendingToolCalls = sharedState.status === 'awaiting_tool_approval' && sharedState.pendingToolCalls?.length
+        ? approvalsOf(conversationId, sharedState) : undefined;
       return NextResponse.json({ ...conversationData, pendingToolCalls, pendingInputs: {
         ...cards,
         ...(inputClosed ? { questions: [], elicitations: [] } : {}),

@@ -59,6 +59,21 @@ it('hands the answer to a restarted Persona through the Activity that owns its c
   }
 });
 
+it('says that a chat whose run is gone still waits while one of its questions is open', async () => {
+  const question = (id: string) => ({ id, kind: 'question', toolCallId: `call-${id}`, askedAt: 1, askedBy: { kind: 'chat' }, text: 'Pick', questions: [{ prompt: 'Pick', options: ['A'], custom: false }] });
+  const chat = { conversationId: 'input-one', status: 'awaiting_tool_approval', messages: [], pendingInputs: [question('first'), question('second')] } as unknown as SharedState;
+  loadConversationState.mockResolvedValue(chat);
+  try {
+    const answer = async (questionId: string) => (await respond('input-one', { action: 'question-answer', questionId, answers: [['A']] })).json();
+    await expect(answer('first')).resolves.toMatchObject({ status: 'awaiting_tool_approval', answer: { inputId: 'first' } });
+    chat.pendingInputAnswers = [];
+    chat.isCancelled = true;
+    await expect(answer('second')).resolves.toMatchObject({ status: 'running', answer: { inputId: 'second' } });
+  } finally {
+    loadConversationState.mockImplementation(async (conversationId: string) => ({ conversationId, status: 'running', messages: [] } as unknown as SharedState));
+  }
+});
+
 it.each(['completed', 'error', 'capped'] as const)('rejects orphaned inputs from a %s run without releasing its server', async (status) => {
   const question = registerPendingQuestion('input-one', 'orphan-question', [{ prompt: 'Pick', options: ['A'], custom: false }]);
   const form = registerPendingElicitation('orphan-form', {

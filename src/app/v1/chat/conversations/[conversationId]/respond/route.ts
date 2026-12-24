@@ -12,7 +12,7 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
+import { hasAllAnswers } from '@/backend/execution/flow/pendingInputs';
 import { cancelToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { applyApprovalDecision, refusedHumanStepAnswer } from '@/backend/execution/flow/resumeAfterApproval';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
@@ -30,6 +30,7 @@ import {
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { answerPendingInput, type PersonAnswer } from '@/backend/services/pendingInputs/answerPendingInput';
+import { approvalsOf } from '@/backend/services/pendingInputs/openMatters';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/respond/route');
 
@@ -192,12 +193,14 @@ async function POST_handler(
   const answered = await answerPendingInput(conversationId, given.inputId, given.answer);
   if (answered.outcome === 'refused') return NextResponse.json({ error: answered.error }, { status: answered.status });
   if (answered.outcome === 'answered') {
-    const remaining = given.answer.kind === 'approval' ? listPendingToolCalls(conversationId) : [];
+    const state = await loadConversationState(conversationId);
+    const remaining = approvalsOf(conversationId, state);
+    const waitsForMore = remaining.length > 0 || (state?.status === 'awaiting_tool_approval' && !hasAllAnswers(state));
     // A team asks in its chat also when the chat's own run is over: then nothing goes on in the chat itself (#1965).
     const chatStatus = responseState?.status ?? 'completed';
     const chatIsDone = given.answer.kind === 'approval' && ['completed', 'error', 'capped'].includes(chatStatus);
     return NextResponse.json({
-      status: remaining.length > 0 ? 'awaiting_tool_approval' : 'running', conversation_id: conversationId, answer: answered.answer,
+      status: waitsForMore ? 'awaiting_tool_approval' : 'running', conversation_id: conversationId, answer: answered.answer,
       ...(remaining.length > 0 ? { pendingToolCalls: remaining } : chatIsDone ? { chat_status: chatStatus } : {}),
     });
   }

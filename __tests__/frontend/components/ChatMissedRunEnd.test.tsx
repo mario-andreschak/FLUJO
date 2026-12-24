@@ -104,9 +104,10 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
 jest.mock('@/frontend/components/Chat/ChatHistory', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/ChatMessages', () => {
   const React = jest.requireActual<typeof import('react')>('react');
-  function ChatMessages({ messages, onLoadEarlierMessages, pendingToolCalls, onApproveToolCall }: {
+  function ChatMessages({ messages, onLoadEarlierMessages, pendingToolCalls, onApproveToolCall, pendingQuestion, onAnswerQuestion }: {
     messages: { id: string; content: string }[]; onLoadEarlierMessages: () => void;
     pendingToolCalls?: { id: string }[] | null; onApproveToolCall: (id: string) => void;
+    pendingQuestion?: { questionId: string } | null; onAnswerQuestion: (id: string, answers: string[][]) => void;
   }) {
     const [open, setOpen] = React.useState(false);
     return (
@@ -115,6 +116,7 @@ jest.mock('@/frontend/components/Chat/ChatMessages', () => {
         <button type="button" aria-pressed={open} onClick={() => setOpen(true)}>Tool details</button>
         {messages.map(message => <p key={message.id} data-testid="message">{message.content}</p>)}
         {pendingToolCalls?.map(({ id }) => <button type="button" key={id} onClick={() => onApproveToolCall(id)}>Approve {id}</button>)}
+        {pendingQuestion && <button type="button" onClick={() => onAnswerQuestion(pendingQuestion.questionId, [['Blue']])}>Answer {pendingQuestion.questionId}</button>}
       </>
     );
   }
@@ -273,6 +275,80 @@ describe('a run whose end this page never heard about', () => {
 
       await waitSeconds(45);
       expect(chatStatus()).toBe('running');
+    } finally { view.unmount(); }
+  });
+});
+
+describe('a chat whose run ended while it waited for the person', () => {
+  const waiting = (...ids: string[]) => ({
+    ...running, status: 'awaiting_tool_approval',
+    pendingInputs: { questions: ids.map((questionId) => ({ questionId, questions: [] })), elicitations: [], nextSeq: 9 },
+  });
+  const send = jest.fn();
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: jest.fn() });
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: jest.fn() });
+    mockSubscribeToEvents.mockReset().mockImplementation((_id: string, handlers: EventStreamHandlers) => {
+      queueMicrotask(() => handlers.onOpen?.());
+      return { close: jest.fn() };
+    });
+    send.mockReset();
+    globalThis.fetch = jest.fn(async (url, init) => {
+      if (!String(url).includes('/respond')) throw new Error('Nothing answers here.');
+      return send(url, init);
+    });
+  });
+  afterEach(() => { globalThis.fetch = originalFetch; });
+
+  it('follows the run that goes on with the answer, from before the answer is sent', async () => {
+    serverReports(waiting('question-1') as never);
+    send.mockImplementation(async () => {
+      expect(mockSubscribeToEvents).toHaveBeenCalledTimes(1);
+      serverReports({ ...finished, status: 'running' });
+      return { ok: true, json: async () => ({ status: 'running', conversation_id: CONVERSATION_ID }) };
+    });
+    const view = render(<Chat />);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Answer question-1' }));
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(send.mock.calls[0][1].body)).toEqual({ action: 'question-answer', questionId: 'question-1', answers: [['Blue']] });
+      expect(chatStatus()).toBe('running');
+
+      serverReports(finished);
+      await act(async () => latestStream().onEvent({
+        type: 'run:done', conversationId: CONVERSATION_ID, seq: 12, timestamp: 4, status: 'completed',
+      } as Parameters<EventStreamHandlers['onEvent']>[0]));
+      await waitFor(() => expect(chatStatus()).toBe('completed'));
+      expect(await screen.findByText(answer.content)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Answer/ })).toBeNull();
+    } finally { view.unmount(); }
+  });
+
+  it('shows the next question and no run while one is still open', async () => {
+    serverReports(waiting('question-1') as never);
+    send.mockImplementation(async () => {
+      serverReports(waiting('question-2') as never);
+      return { ok: true, json: async () => ({ status: 'awaiting_tool_approval', conversation_id: CONVERSATION_ID }) };
+    });
+    const view = render(<Chat />);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Answer question-1' }));
+      expect(await screen.findByRole('button', { name: 'Answer question-2' })).toBeInTheDocument();
+      await waitFor(() => expect(chatStatus()).toBe('awaiting_tool_approval'));
+    } finally { view.unmount(); }
+  });
+
+  it('keeps the question when the answer did not arrive', async () => {
+    serverReports(waiting('question-1') as never);
+    send.mockRejectedValue(new Error('offline'));
+    const view = render(<Chat />);
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: 'Answer question-1' }));
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(chatStatus()).toBe('awaiting_tool_approval'));
+      expect(screen.getByRole('button', { name: 'Answer question-1' })).toBeInTheDocument();
     } finally { view.unmount(); }
   });
 });
