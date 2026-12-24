@@ -2,4 +2,5 @@
 
 Enforced by:
 - `__tests__/architecture/chatDeletionCleanup.test.ts`
+- `__tests__/flow/conversationTrash.test.ts`
 - `__tests__/projects/projectStore.test.ts`, `__tests__/projects/chatProjectMigration.test.ts`
