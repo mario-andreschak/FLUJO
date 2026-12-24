@@ -113,11 +113,13 @@ it('reloads after an invalidating oversized publication that bypasses the cache'
   expect(getRunResourceIndexPressure()).toMatchObject({ cached: 0, serializedBytes: 0 });
 });
 
-it('refuses continually invalidated snapshots after three loads', async () => {
-  const load = jest.fn(async () => { invalidateRunResourceIndex('busy'); return encoded('obsolete-record'); });
-  await expect(loadRunResourceIndex('busy', load)).rejects.toMatchObject({ code: 'RUN_RESOURCE_INDEX_PRESSURE', retryable: true });
-  expect(load).toHaveBeenCalledTimes(3);
-  expect(getRunResourceIndexPressure().cached).toBe(0);
+it('reads again until no publication interrupts it, however often that happens', async () => {
+  let reads = 0;
+  const load = async () => {
+    if (++reads <= 500) invalidateRunResourceIndex('busy');
+    return encoded(`record-${reads}`);
+  };
+  expect(await loadRunResourceIndex('busy', load)).toMatchObject([{ id: 'record-501' }]);
 });
 
 it('preserves read errors and releases their admission slot', async () => {
@@ -138,46 +140,24 @@ it('detaches reset reads without allowing them to repopulate or erase a fresh ca
   expect(await loadRunResourceIndex('reset', forbiddenLoad)).toMatchObject([{ id: 'fresh' }]);
 });
 
-it('admits four active and sixty queued distinct reads, then refuses before loader IO', async () => {
-  const gate = deferred<void>(), firstFour = deferred<void>();
+it('lets 1,000 distinct reads wait for their turn instead of refusing one', async () => {
+  const gate = deferred<void>(), entered = deferred<void>();
   const started: number[] = [];
   let active = 0, peak = 0;
-  const reads = Array.from({ length: 64 }, (_, i) => loadRunResourceIndex('private-key-' + i, async () => {
-    started.push(i); active++; peak = Math.max(peak, active);
-    if (started.length === 4) firstFour.resolve();
+  const reads = Array.from({ length: 1000 }, (_, i) => loadRunResourceIndex('private-key-' + i, async () => {
+    started.push(i); active++; peak = Math.max(peak, active); entered.resolve();
     try { await gate.promise; return encoded('private-record-' + i); }
     finally { active--; }
   }));
-  const overflow = jest.fn(async () => '[]');
-  let overflowSettled = false, overflowError: unknown;
-  const overflowDone = loadRunResourceIndex('overflow-private-key', overflow).then(
-    () => { overflowSettled = true; },
-    error => { overflowSettled = true; overflowError = error; },
-  );
-  let joined: Promise<unknown> | undefined;
-  try {
-    await firstFour.promise;
-    expect(started).toEqual([0, 1, 2, 3]);
-    expect(getRunResourceIndexPressure()).toMatchObject({ activeReads: 4, queuedReads: 60 });
-    // The refusal must settle while all admitted loaders are still held. Drain
-    // its immediate promise reaction, rather than await an accidentally queued
-    // overflow until the test times out. The control then fails on admission.
-    await Promise.resolve();
-    expect(overflowSettled).toBe(true);
-    expect(overflowError).toMatchObject({ code: 'RUN_RESOURCE_INDEX_PRESSURE', retryable: true });
-    joined = loadRunResourceIndex('private-key-0', overflow);
-    expect(overflow).not.toHaveBeenCalled();
-    const pressure = JSON.stringify(getRunResourceIndexPressure());
-    expect(pressure).not.toMatch(/private-key|private-record|overflow/);
-  } finally {
-    gate.resolve();
-    await Promise.all(reads);
-    await overflowDone;
-    await joined;
-  }
-  expect(peak).toBe(4);
-  expect(started).toEqual(Array.from({ length: 64 }, (_, i) => i));
-  expect(getRunResourceIndexPressure()).toMatchObject({ maxActiveReads: 4, maxQueuedReads: 60 });
+  await entered.promise;
+  const { activeReads, queuedReads } = getRunResourceIndexPressure();
+  expect(activeReads).toBeGreaterThanOrEqual(4);
+  expect(activeReads + queuedReads).toBe(1000);
+  expect(JSON.stringify(getRunResourceIndexPressure())).not.toMatch(/private-key|private-record/);
+  gate.resolve();
+  await Promise.all(reads);
+  expect(peak).toBe(activeReads);
+  expect(started).toEqual(Array.from({ length: 1000 }, (_, i) => i));
 });
 
 it('owns a frozen snapshot of the exact encoded metadata', async () => {

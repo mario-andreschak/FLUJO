@@ -4,12 +4,12 @@
  * Given a handoff *target* node, assemble a {@link HandoffNodeSummary} by
  * walking what the target actually does — its bound model, a snippet of its
  * prompt, the MCP servers/tools it can use — and, for a Subflow node, recursing
- * into the referenced flow (bounded by {@link MAX_SUBFLOW_DEPTH}). The pure
+ * into the referenced flow, each flow once. The pure
  * formatter in `@/shared/utils/handoffDescription` turns the summary into the
  * final string, so the FlowBuilder preview can reuse the exact same renderer.
  *
  * Guardrails (all confirmed for #38):
- *  - depth cap = MAX_SUBFLOW_DEPTH (the same ceiling runFlow enforces),
+ *  - a flow that comes up again anywhere in one description is named, not walked again,
  *  - a bound MCP server is enumerated ONLY when already connected — we never
  *    spawn/connect a server just to introspect it; an offline server is listed
  *    by name only,
@@ -21,9 +21,8 @@ import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { createLogger } from '@/utils/logger';
-import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
 import { verifyBehaviorDependencies } from '@/backend/services/enduringAgents/behaviorRevisions';
-import { HandoffNodeSummary, HandoffServerSummary, formatHandoffDescription, formatFlowToolDescription, handoffDescriptionHeader, type HandoffToolUse } from '@/shared/utils/handoffDescription';
+import { HandoffNodeSummary, HandoffServerSummary, MAX_SUBFLOW_CHILDREN_LISTED, formatHandoffDescription, formatFlowToolDescription, handoffDescriptionHeader, type HandoffToolUse } from '@/shared/utils/handoffDescription';
 
 const log = createLogger('backend/execution/flow/buildHandoffDescription');
 
@@ -120,16 +119,28 @@ async function summariseServers(properties: Record<string, unknown>, caches: Bui
   return servers;
 }
 
+/** The steps of one flow. Only those the text lists are looked at, the rest are just counted. */
+async function summariseSteps(flow: Flow, caches: BuildCaches, describedFlows: Set<string>): Promise<HandoffNodeSummary[]> {
+  const steps = (flow.nodes || []).filter(
+    (n) => n.data?.type === 'process' || n.data?.type === 'subflow' || n.type === 'process' || n.type === 'subflow',
+  );
+  const summaries: HandoffNodeSummary[] = [];
+  for (const [index, step] of steps.entries()) {
+    summaries.push(index < MAX_SUBFLOW_CHILDREN_LISTED
+      ? await summariseNode(step, caches, describedFlows)
+      : { label: step.data?.label || 'Unknown Node', type: step.data?.type || step.type || 'unknown' });
+  }
+  return summaries;
+}
+
 /**
- * Recursively summarise a node. `depth` is the current subflow nesting level
- * (0 = the handoff target itself). `visitedFlows` breaks cycles where a flow
- * references itself directly or transitively.
+ * Recursively summarise a node. `describedFlows` is shared by the whole
+ * description, so each flow is walked once however many others use it.
  */
 async function summariseNode(
   node: Pick<FlowNode, 'data'> & { type?: string },
-  depth: number,
   caches: BuildCaches,
-  visitedFlows: Set<string>,
+  describedFlows: Set<string>,
 ): Promise<HandoffNodeSummary> {
   const type = (node.data?.type || node.type || 'unknown') as string;
   const label = node.data?.label || 'Unknown Node';
@@ -147,8 +158,8 @@ async function summariseNode(
       summary.subflowMissing = true;
       return summary;
     }
-    if (depth + 1 > MAX_SUBFLOW_DEPTH || visitedFlows.has(subflowId)) {
-      summary.depthCapReached = true;
+    if (describedFlows.has(subflowId)) {
+      summary.alreadyDescribed = true;
       const flow = await loadFlow(subflowId, caches);
       summary.subflowName = flow?.name;
       return summary;
@@ -159,15 +170,8 @@ async function summariseNode(
       return summary;
     }
     summary.subflowName = flow.name;
-    const nextVisited = new Set(visitedFlows);
-    nextVisited.add(subflowId);
-    const childNodes = (flow.nodes || []).filter(
-      (n) => n.data?.type === 'process' || n.data?.type === 'subflow' || n.type === 'process' || n.type === 'subflow',
-    );
-    summary.children = [];
-    for (const child of childNodes) {
-      summary.children.push(await summariseNode(child, depth + 1, caches, nextVisited));
-    }
+    describedFlows.add(subflowId);
+    summary.children = await summariseSteps(flow, caches, describedFlows);
     return summary;
   }
 
@@ -189,7 +193,7 @@ async function summariseNode(
  */
 export async function buildHandoffDescription(targetNode: FlowNode, pinnedParent?: Flow, use: HandoffToolUse = 'handoff'): Promise<string> {
   try {
-    const summary = await summariseNode(targetNode, 0, newCaches(pinnedParent), new Set());
+    const summary = await summariseNode(targetNode, newCaches(pinnedParent), new Set());
     return formatHandoffDescription(summary, use);
   } catch (err) {
     const label = targetNode.data?.label || 'Unknown Node';
@@ -203,23 +207,14 @@ export async function buildHandoffDescription(targetNode: FlowNode, pinnedParent
  * Build the MCP-tool description for a whole Flow exposed by the built-in FLUJO
  * MCP server (issue #38, Item D). The flow's Process/Subflow nodes are summarised
  * with the same live synthesizer used for handoff tools (bounded model + prompt
- * snippet + connected MCP servers/tools, recursing into subflows up to
- * MAX_SUBFLOW_DEPTH). A user-authored *node* description still wins verbatim for
+ * snippet + connected MCP servers/tools, recursing into subflows, each
+ * once). A user-authored *node* description still wins verbatim for
  * that node (Flow has no top-level description field). Falls back to a minimal
  * one-liner on any error so tool listing can never break.
  */
 export async function buildFlowToolDescription(flow: Flow): Promise<string> {
   try {
-    const caches = newCaches();
-    const visited = new Set<string>([flow.id]);
-    const childNodes = (flow.nodes || []).filter(
-      (n) => n.data?.type === 'process' || n.data?.type === 'subflow' || n.type === 'process' || n.type === 'subflow',
-    );
-    const children: HandoffNodeSummary[] = [];
-    for (const child of childNodes) {
-      children.push(await summariseNode(child, 1, caches, visited));
-    }
-    return formatFlowToolDescription(flow.name, children);
+    return formatFlowToolDescription(flow.name, await summariseSteps(flow, newCaches(), new Set([flow.id])));
   } catch (err) {
     log.warn('buildFlowToolDescription failed; falling back to basic description', { flow: flow?.name, err });
     return `Runs the FLUJO flow "${flow?.name ?? 'unknown'}".`;

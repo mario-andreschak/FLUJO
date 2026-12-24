@@ -166,7 +166,7 @@ describe('captureToolResult decision matrix', () => {
   });
 
   it('keeps the original item when the store skips (cap) or throws', async () => {
-    writeRunResourceMock.mockResolvedValueOnce({ skipped: 'size-cap' });
+    writeRunResourceMock.mockResolvedValueOnce({ skipped: 'disk-full' });
     const img: CallToolResult = { content: [{ type: 'image', data: 'QUJD', mimeType: 'image/png' }] };
     let outcome = await captureToolResult({ ...base, result: img });
     expect(outcome.captured).toHaveLength(0);

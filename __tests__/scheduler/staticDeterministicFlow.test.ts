@@ -103,13 +103,12 @@ describe('Static-only scheduled flows (#537/#538)', () => {
     if (!saveConversations) expect(FlowExecutor.conversationStates.has(record.conversationId)).toBe(false);
   });
 
-  it('applies existing scheduler history size limits to captured output', async () => {
+  it('keeps the whole captured output in the run history', async () => {
     (mcpService.callTool as jest.Mock).mockResolvedValue({ success: true, data: {
       content: [{ type: 'text', text: 'observed-'.repeat(2_000) }],
     } });
     const { record, retained } = await scheduledRun();
-    expect(record.outputText).toHaveLength(4097);
-    expect(record.outputText!.endsWith('…')).toBe(true);
+    expect(record.outputText).toBe('observed-'.repeat(2_000));
     expect(retained[0].outputText).toBe(record.outputText);
   });
 

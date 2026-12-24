@@ -4,9 +4,7 @@ import path from 'path';
 import { _setModelTurnArchiveDirForTests, archiveModelDispatch, preparePagedCanonicalArchive } from '@/backend/execution/flow/modelTurnArchive';
 import { getArchiveWritePressure } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 
-// Quarantine intentionally survives for this test environment's lifetime.
-// Keep this in a separate Jest environment; do not reset production ledgers.
-it('quarantines writer admission when a canonical page descriptor reports an uncertain close', async () => {
+it('gives its place back when a canonical page descriptor reports an uncertain close', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-byte-close-'));
   const previous = _setModelTurnArchiveDirForTests(directory);
   try {
@@ -32,9 +30,7 @@ it('quarantines writer admission when a canonical page descriptor reports an unc
       adapter: 'openai', operation: 'create', attempt: 1, canonicalArchive,
       canonicalMessages: [], genericWire: [], sdkRequest: {},
     })).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_WRITE_CLEANUP' });
-    expect(getArchiveWritePressure().quarantined).toBe(1);
-    expect(getArchiveWritePressure().bytes).toBeGreaterThan(0);
-    expect(getArchiveWritePressure().writers).toBe(1);
+    expect(getArchiveWritePressure()).toEqual({ writers: 0, waiting: 0, bytes: 0 });
     expect((await fs.readdir(path.join(directory, 'close-failure'))).some(name => name.endsWith('.v2.json.gz'))).toBe(false);
   } finally {
     jest.restoreAllMocks();

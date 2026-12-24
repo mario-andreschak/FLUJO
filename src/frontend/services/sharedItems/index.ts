@@ -241,14 +241,18 @@ function errorOf(body: Record<string, unknown>, fallback: string): string {
   return typeof body.error === 'string' && body.error ? body.error : fallback;
 }
 
-/** Who changed the item, newest first. `enabled: false` while multi-user mode is off. */
-export async function loadHistory(kind: SharedItemKind, id: string):
-  Promise<{ enabled: boolean; entries: HistorySummary[]; error?: string }> {
-  const response = await fetch(`/api/history?${itemQuery(kind, id)}`, { credentials: 'same-origin', cache: 'no-store' });
+/** Who changed the item, newest first; `older` asks for the changes before these. `enabled: false` while multi-user mode is off. */
+export async function loadHistory(kind: SharedItemKind, id: string, before?: number):
+  Promise<{ enabled: boolean; entries: HistorySummary[]; older?: number; error?: string }> {
+  const response = await fetch(`/api/history?${itemQuery(kind, id)}${before === undefined ? '' : `&before=${before}`}`, { credentials: 'same-origin', cache: 'no-store' });
   const body = await readJson(response);
   if (!response.ok) return { enabled: true, entries: [], error: errorOf(body, 'Could not read the change history.') };
   if (body.enabled !== true) return { enabled: false, entries: [] };
-  return { enabled: true, entries: Array.isArray(body.entries) ? body.entries as HistorySummary[] : [] };
+  return {
+    enabled: true,
+    entries: Array.isArray(body.entries) ? body.entries as HistorySummary[] : [],
+    ...(typeof body.older === 'number' ? { older: body.older } : {}),
+  };
 }
 
 export async function loadHistoryEntry(kind: SharedItemKind, id: string, entryId: string):

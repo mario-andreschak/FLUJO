@@ -32,7 +32,7 @@ export const isMainFullCheck = (run) => run?.path === `.github/workflows/${WORKF
   && ['schedule', 'workflow_dispatch'].includes(run.event);
 
 /** A full check on a release tag checks what main held when the release was cut. */
-export const isReleaseFullCheck = (run) => run?.path === `.github/workflows/${WORKFLOW}` && /^v\d/.test(run.head_branch ?? '');
+export const isReleaseFullCheck = (run) => run?.path === `.github/workflows/${WORKFLOW}` && /^v\d+\.\d+\.\d+$/.test(run.head_branch ?? '');
 
 /** The night a full check started now belongs to: the newest 02:23 UTC whose hour of grace has passed. */
 export function nightOf(now) {
