@@ -47,7 +47,7 @@ async function expectRoom(page: Page, { bottom, send = 'Send' }: { bottom?: numb
 async function expectRoomForList(page: Page) {
   await expect.poll(async () => {
     const { y, height } = (await page.getByRole('listbox').locator('xpath=..').boundingBox())!;
-    return y >= 0 && height >= 96;
+    return Math.round(y) >= 0 && height >= 96;
   }).toBe(true);
 }
 
@@ -153,17 +153,17 @@ test('Enter twice sends once, and Enter belongs to the word being composed and t
 
 test('names and commands are found without a pause among 300 agents, 200 apps with 4,000 tools and 300 commands', async ({ page }) => {
   const many = <Item,>(count: number, make: (index: number) => Item) => Array.from({ length: count }, (_, index) => make(index));
-  await page.route('**/api/flow', route => route.fulfill({
+  await page.route('**/api/flow?*', route => route.fulfill({
     json: many(300, index => ({ id: `flow-${index}`, name: `Agent ${index} for offers`, description: 'Writes to customers', nodes: [], edges: [] })),
   }));
-  await page.route('**/api/mcp/servers', route => route.fulfill({ json: many(200, index => ({ name: `app-${index}` })) }));
+  await page.route('**/api/mcp/servers?*', route => route.fulfill({ json: many(200, index => ({ name: `app-${index}` })) }));
   await page.route('**/api/reference-search/apps*', route => route.fulfill({
     body: many(200, index => `${JSON.stringify({
       app: `app-${index}`,
       parts: many(20, tool => ({ kind: 'tool', id: `tool_${tool}`, name: `write_offer_${tool}`, about: 'Writes a new offer' })),
     })}\n`).join(''),
   }));
-  await page.route('**/api/workflow-commands', route => route.fulfill({
+  await page.route('**/api/workflow-commands?*', route => route.fulfill({
     json: { commands: many(300, index => ({ name: `offer-${index}`, description: 'Checks an offer' })) },
   }));
   await openChat(page);

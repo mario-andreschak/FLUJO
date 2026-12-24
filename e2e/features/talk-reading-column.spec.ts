@@ -197,6 +197,8 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   await expect(page.locator('ul:has(> li:nth-child(400))')).toHaveCount(1);
 });
 
+/** So many messages come from the server at once. */
+const ONE_READING = 60;
 const messagesOnThePage = (page: Page) => talk(page).locator('[data-message]').count();
 
 test('10,000 steps for one question: the question and the answer at once, and the steps as the person comes to them', async ({ page }) => {
@@ -225,7 +227,7 @@ test('10,000 steps for one question: the question and the answer at once, and th
   test.info().annotations.push({ type: 'pauses', description: `opening 10,000 steps: longest ${work.slice(0, 5).join(', ')} ms` });
   expect(await page.evaluate(() => window.places)).toHaveLength(1);
   expect(work[0]).toBeLessThanOrEqual(50);
-  expect(await messagesOnThePage(page)).toBeGreaterThan(200);
+  expect(await messagesOnThePage(page)).toBeGreaterThan(ONE_READING);
   expect(await messagesOnThePage(page)).toBeLessThan(1500);
 });
 

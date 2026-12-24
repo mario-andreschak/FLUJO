@@ -16,7 +16,7 @@ export function Notices() {
   const { t } = useI18n();
   const { settings } = useStorage();
   const services = useSetupServices();
-  const hasNoPassword = useLoaded(services.hasNoPassword, 'password').value;
+  const keysHaveNoPassword = useLoaded(services.keysHaveNoPassword, 'password').value;
   const updateIsReady = useLoaded(services.updateIsReady, settings?.update?.checkOnStartup ? 'update' : null).value === true;
   const [state, setState] = useState<'ready' | 'restarting' | 'done'>('ready');
   const updating = useDoing();
@@ -25,7 +25,7 @@ export function Notices() {
   return (
     <>
       <UsageSignalNotice />
-      {hasNoPassword && (
+      {keysHaveNoPassword && (
         <Alert severity="warning" action={<QuietButton href="/settings?section=encryption">{t('chat.start.setPassword')}</QuietButton>}>
           {t('chat.start.noPassword')}
         </Alert>

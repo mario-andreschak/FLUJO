@@ -192,13 +192,18 @@ describe('what waits for the person', () => {
   it('says what an error means and what the person can do', async () => {
     const { given } = await withMatter({
       kind: 'decision', text: 'Failed', actions: ['retry'],
-      options: { error: { message: '401 bad key', errorClass: 'authentication', httpStatus: 401 }, ai: { id: 'm 1', name: 'Claude' } },
+      options: { error: { message: '401 bad key', errorClass: 'authentication', httpStatus: 401, details: { type: 'invalid_api_key' } }, ai: { id: 'm 1', name: 'Claude' } },
     });
     const card = screen.getByRole('region', { name: 'The AI did not accept your sign-in' });
     expect(within(card).getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe('/models?edit=m%201');
     expect(within(card).queryByText(/401 bad key/)).toBeNull();
     await click('Details');
     expect(within(card).getByText(/401 bad key/)).toBeTruthy();
+    const writeText = jest.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await click('Copy');
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/401 bad key[^]*HTTP 401[^]*invalid_api_key/));
+    expect(within(card).getByRole('button', { name: 'Copied' })).toBeTruthy();
     await click('Try again');
     expect(given()).toEqual({ action: 'retry' });
   });

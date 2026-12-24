@@ -70,7 +70,7 @@ export interface SetupServices extends Connecting {
   folder(path: string): Promise<FolderContent>;
   /** The same `creationId` makes no second agent, for trying again after an answer that got lost. */
   saveAsAgent(creationId: string, name: string, setup: Omit<ChatSetup, 'level'>): Promise<AgentChoice>;
-  hasNoPassword(): Promise<boolean>;
+  keysHaveNoPassword(): Promise<boolean>;
   updateIsReady(): Promise<boolean>;
   /** Resolves with whether this server now goes away for a moment and comes back. */
   update(): Promise<boolean>;
@@ -169,7 +169,7 @@ export function createSetupServices(): SetupServices {
       return { id: flowId, name: savedAs };
     },
 
-    async hasNoPassword() {
+    async keysHaveNoPassword() {
       const { initialized, protection, systemKey } = await jsonOf<{
         initialized: boolean;
         protection: string;
