@@ -159,6 +159,9 @@ const DispatchErrorSchema = z.object({
   at: z.number().int().nonnegative(),
 }).strict();
 
+/** The chat of the work holds the whole answer. */
+export const DISPATCH_OUTPUT_MAX_CHARS = 20_000;
+
 export const DispatchOutcomeSchema = z.object({
   status: z.enum([
     'completed',
@@ -172,7 +175,7 @@ export const DispatchOutcomeSchema = z.object({
   ]),
   conversationId: EnduringAgentIdSchema.optional(),
   runId: EnduringAgentIdSchema.optional(),
-  outputText: z.string().max(20_000).optional(),
+  outputText: z.string().max(DISPATCH_OUTPUT_MAX_CHARS).optional(),
   finalAction: z.string().max(512).optional(),
   personaId: EnduringAgentIdSchema,
   activityId: EnduringAgentIdSchema,
@@ -205,7 +208,7 @@ export const PersonaFlowDispatchRecordSchema = z.object({
   startedBy: z.string().regex(USER_ID_PATTERN).optional(),
   maintenancePlan: MemoryMaintenancePlanSchema.optional(),
   maintenanceResult: MemoryMaintenanceResultSchema.optional(),
-  memoryCandidateLimit: z.number().int().min(0).max(3).optional(),
+  memoryCandidateLimit: z.number().int().min(0).optional(),
   waitingReason: z.enum(['delivery', 'approval', 'debug', 'running', 'interrupted']).optional(),
   cancellationRequestedAt: z.number().int().nonnegative().optional(),
   cancellationReason: z.string().trim().min(1).max(512).optional(),

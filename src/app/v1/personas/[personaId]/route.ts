@@ -17,6 +17,7 @@ import {
   type MemoryMaintenanceResult,
   updatePersonaSettings,
 } from '@/backend/services/enduringAgents';
+import { describeReading } from '@/backend/services/enduringAgents/memoryUpkeepReading';
 import { interruptedTasks } from '@/backend/services/originalOwner/interrupted';
 import { EnduringAgentIdSchema, type PersonaMemoryUpkeepResult } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -81,7 +82,13 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
         const activityId = dispatch.activityId ?? dispatch.outcome?.activityId;
         if (activityId && dispatch.maintenanceResult) {
           const { status, createdCount } = dispatch.maintenanceResult;
-          memoryUpkeepByActivityId.set(activityId, { status, createdCount });
+          const read = dispatch.maintenancePlan?.read;
+          memoryUpkeepByActivityId.set(activityId, {
+            status,
+            createdCount,
+            ...(read && read.done < read.of ? { read: describeReading(read) } : {}),
+            ...(read?.passedOver ? { passedOver: read.passedOver } : {}),
+          });
           resultByActivityId.set(activityId, maintenanceResultSummary(dispatch.maintenanceResult));
         }
         continue;

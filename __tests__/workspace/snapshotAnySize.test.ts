@@ -1,11 +1,11 @@
 import { promises as fs } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { captureWorkspaceSnapshot, copyWorkspaceAhead, writeWorkspaceSnapshotArchive } from '@/backend/services/workspace/snapshotArchive';
 import { restoreConfiguredWorkerSnapshot } from '@/backend/services/workspace/snapshotRestore';
 import { sweepSnapshotFolders } from '@/backend/services/workspace/snapshotInput';
 import { getWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
+import { placeForLargeFiles } from '../helpers/placeForLargeFiles';
 
 const MB = 1024 ** 2;
 const NAMES = ['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_WORKER_MODE', 'FLUJO_WORKER_SNAPSHOT', 'FLUJO_WORKER_SNAPSHOT_SHA256',
@@ -20,7 +20,7 @@ describe('a snapshot of a workspace of any size', () => {
   beforeEach(async () => {
     before = NAMES.map(name => process.env[name]);
     for (const name of NAMES) delete process.env[name];
-    root = await fs.mkdtemp(path.join(tmpdir(), 'flujo-any-size-'));
+    root = await fs.mkdtemp(path.join(await placeForLargeFiles(3000 * MB), 'flujo-any-size-'));
     process.env.FLUJO_DATA_DIR = path.join(root, 'source');
     process.env.CODEX_HOME = path.join(root, 'codex');
     userdata = path.join(root, 'source', 'workspaces', 'research', 'userdata');
@@ -38,11 +38,15 @@ describe('a snapshot of a workspace of any size', () => {
     await fs.writeFile(path.join(userdata, name), 'start');
     await fs.truncate(path.join(userdata, name), size);
   }
-  async function snapshot(envelopeVersion: 2 | 3) {
-    const ahead = await copyWorkspaceAhead('research');
-    const captured = await captureWorkspaceSnapshot('research', 1, { recipientKey: key, envelopeVersion, ahead })
-      .catch(async error => { await ahead.store.close().catch(() => undefined); throw error; });
-    try { return { archive: await writeWorkspaceSnapshotArchive(captured), manifest: captured.manifest, copied: ahead.store.size }; } finally { await captured.dispose?.(); }
+  /** The copy that is made while the workspace is in use, of files that were written a while ago. */
+  async function copyOfOldFiles() {
+    const now = Date.now;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + 3_000);
+    try { return await copyWorkspaceAhead('research'); } finally { clock.mockRestore(); }
+  }
+  async function snapshot() {
+    const captured = await captureWorkspaceSnapshot('research', 1, { recipientKey: key, envelopeVersion: 3, ahead: await copyOfOldFiles() });
+    try { return await writeWorkspaceSnapshotArchive(captured); } finally { await captured.dispose?.(); }
   }
   async function restore(archivePath: string, sha256: string, withKey = key) {
     Object.assign(process.env, { FLUJO_DATA_DIR: path.join(root, 'target'), FLUJO_WORKER_MODE: '1', FLUJO_WORKER_SNAPSHOT: archivePath,
@@ -54,9 +58,9 @@ describe('a snapshot of a workspace of any size', () => {
     await hollow('film.bin', 600 * MB);
     await hollow('second.bin', 500 * MB);
     await fs.writeFile(path.join(userdata, 'note.txt'), 'small');
-    await expect(snapshot(2)).rejects.toMatchObject({ code: 'SIZE_LIMIT', message: expect.stringContaining('"envelopeVersion": 3') });
+    await expect(captureWorkspaceSnapshot('research', 1, { recipientKey: key, envelopeVersion: 2 })).rejects.toMatchObject({ code: 'SIZE_LIMIT', message: expect.stringContaining('"envelopeVersion": 3') });
 
-    const { archive } = await snapshot(3);
+    const archive = await snapshot();
     expect(archive.encryptionVersion).toBe(3);
     await restore(archive.archivePath, archive.sha256);
     const target = path.join(root, 'target', 'workspaces', 'research', 'userdata');
@@ -69,10 +73,7 @@ describe('a snapshot of a workspace of any size', () => {
   it('copies only what changed while the writers wait', async () => {
     await fs.writeFile(path.join(userdata, 'film.bin'), randomBytes(5 * MB));
     await fs.writeFile(path.join(userdata, 'chat.json'), 'first');
-    const now = Date.now;
-    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + 3_000);
-    const ahead = await copyWorkspaceAhead('research');
-    clock.mockRestore();
+    const ahead = await copyOfOldFiles();
     const copied = ahead.store.size;
     await fs.writeFile(path.join(userdata, 'chat.json'), 'second');
     const captured = await captureWorkspaceSnapshot('research', 1, { recipientKey: key, envelopeVersion: 3, ahead });
@@ -86,7 +87,7 @@ describe('a snapshot of a workspace of any size', () => {
 
   it.each(['cut off', 'changed', 'wrong key'])('refuses an archive that is not the one that was written (%s)', async kind => {
     await fs.writeFile(path.join(userdata, 'noise.bin'), randomBytes(3 * MB));
-    const { archive } = await snapshot(3);
+    const archive = await snapshot();
     const { createHash } = await import('node:crypto');
     let wire = await fs.readFile(archive.archivePath);
     if (kind === 'cut off') wire = wire.subarray(0, wire.indexOf('\n') + 1 + 2 * (MB + 16));

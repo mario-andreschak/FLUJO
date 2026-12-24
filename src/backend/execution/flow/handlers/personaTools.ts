@@ -28,6 +28,7 @@ const TOOL_DEFINITIONS: Record<PersonaToolName, ToolDefinition> = {
       properties: {
         statuses: { type: 'array', items: { type: 'string', enum: ['open', 'in_progress', 'blocked', 'completed', 'cancelled'] } },
         parent_goal_id: { type: 'string', description: 'Optionally show only the tasks belonging to this ongoing goal.' },
+        attempts_of: { type: 'string', description: 'Instead of tasks, list every finished attempt at this goal or task ID and the tasks under it, newest first: what came of it and what went wrong.' },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
         offset: { type: 'integer', minimum: 0, default: 0, description: 'Continue from next_offset when a previous list was truncated.' },
       },
@@ -238,6 +239,14 @@ export async function executePersonaTool(
         );
         const limit = z.number().int().min(1).max(100).parse(args.limit ?? 50);
         const offset = z.number().int().min(0).parse(args.offset ?? 0);
+        const attemptsOf = stringArg(args, 'attempts_of');
+        if (attemptsOf) {
+          await trusted.executionAuthority.assertCurrent();
+          const { listGoalAttempts } = await import('@/backend/services/enduringAgents/goalAttempts');
+          const { total, items } = await listGoalAttempts(trusted.personaId, attemptsOf, { offset, limit });
+          const truncated = total > offset + limit;
+          return { success: true, data: { items, total, truncated, ...(truncated ? { next_offset: offset + limit } : {}) } };
+        }
         const records = await withPersonaDomainMutation(trusted.personaId, options, async ({ activity }) => {
           if (activity?.id !== trusted.activityId) throw new Error('Task access crossed Activity ownership.');
           return queryPersonaWorkItems(trusted.personaId, {

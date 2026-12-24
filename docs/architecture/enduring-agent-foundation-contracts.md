@@ -40,8 +40,8 @@ live Persona Activity fence; model writes remain `model_inference` candidates an
 untrusted external content cannot activate. Core memory is frozen into the same
 per-Activity instruction context as identity. After a non-maintenance Activity
 completes, a Role-authored restricted `maintain_memory` Behavior may inspect
-bounded transcript evidence (including existing compaction summaries) and propose
-zero to three candidate memories without recursively scheduling itself.
+the transcript since its last run (including existing compaction summaries), part by
+part, and propose candidate memories without recursively scheduling itself.
 The completed Phase 1 service surface also provides a workspace-scoped deletion
 preview and explicit-confirmation operation. It disables admission, cancels live
 Activity state, expires active fencing authority, erases Persona-owned Behaviors,

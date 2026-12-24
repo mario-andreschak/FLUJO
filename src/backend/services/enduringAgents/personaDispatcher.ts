@@ -169,6 +169,7 @@ import {
 import { stableEnduringAgentId } from './ids';
 import { buildPersonaInstructionContext } from './personaInstructionContext';
 import {
+  DISPATCH_OUTPUT_MAX_CHARS,
   DispatchAdmissionSchema,
   DispatchOutcomeSchema,
   PERSONA_FLOW_DISPATCH_SCHEMA_VERSION,
@@ -190,11 +191,13 @@ import {
   buildMemoryMaintenancePlan,
   persistMemoryMaintenanceOutput,
   persistMemoryMaintenanceProposal,
+  planForRecord,
   renderMemoryMaintenanceConversationMessage,
   renderMemoryMaintenancePrompt,
   type MemoryMaintenancePlan,
   type MemoryMaintenanceResult,
 } from './memoryMaintenance';
+import { conversationOfDispatch, upkeepOfConversation } from './memoryUpkeepReading';
 import { getPersonaRuntimeClock, type PersonaRuntimeTimer } from './runtimeClock';
 import {
   withPersonaRuntimeLock,
@@ -219,7 +222,6 @@ export {
 } from './personaFlowDispatchSchema';
 
 export const DEFAULT_PERSONA_FLOW_LEASE_TTL_MS = 30_000;
-const MAX_OUTCOME_TEXT = 20_000;
 const MAX_ERROR_TEXT = 4_000;
 const PERSONA_OUTCOME_TAG = /<persona_activity_outcome>([\s\S]{1,12000}?)<\/persona_activity_outcome>/i;
 const PersonaOutcomeClaimSchema = z.object({
@@ -1003,7 +1005,8 @@ export class PersonaFlowDispatcher {
   private readonly heartbeatIntervalMs: number;
   private readonly dependencies: PersonaFlowDispatcherDependencies;
   private readonly pumps = new Map<string, PumpControl>();
-  private readonly wakeTimers = new Map<string, PersonaRuntimeTimer>();
+  private readonly wakeTimers = new Map<string, { at: number; timer: PersonaRuntimeTimer }>();
+  private readonly upkeepPauses = new Map<string, number>();
   private readonly quiescedPersonas = new Set<string>();
   private readonly waiters = new Map<string, Set<() => void>>();
   private readonly terminalCommits = new Map<string, number>();
@@ -1653,7 +1656,8 @@ export class PersonaFlowDispatcher {
   private scheduleWake(personaId: string, at: number): void {
     if (this.quiescedPersonas.has(personaId)) return;
     const existing = this.wakeTimers.get(personaId);
-    if (existing) existing.clear();
+    if (existing && existing.at <= at) return;
+    existing?.timer.clear();
     const delay = Math.max(1, Math.min(at - runtimeClock.now() + 5, 0x7fffffff));
     const timer = runtimeClock.setTimer(() => {
       this.wakeTimers.delete(personaId);
@@ -1662,7 +1666,7 @@ export class PersonaFlowDispatcher {
       });
     }, delay);
     timer.unref();
-    this.wakeTimers.set(personaId, timer);
+    this.wakeTimers.set(personaId, { at, timer });
   }
 
   private steeringMessage(record: PersonaFlowDispatchRecord): FlujoChatMessage | null {
@@ -2393,7 +2397,7 @@ export class PersonaFlowDispatcher {
       ...(result.conversationId ? { conversationId: result.conversationId } : {}),
       ...(result.runId ? { runId: result.runId } : {}),
       ...(result.outputText
-        ? { outputText: sanitizeText(result.outputText, MAX_OUTCOME_TEXT, '') }
+        ? { outputText: sanitizeText(result.outputText, DISPATCH_OUTPUT_MAX_CHARS, '') }
         : {}),
       ...(result.finalAction
         ? { finalAction: sanitizeText(result.finalAction, 512, '') }
@@ -2404,25 +2408,33 @@ export class PersonaFlowDispatcher {
     }) as PersonaFlowDispatchOutcome;
   }
 
+  /** 'later' when the AI could not read a part and the pause before the next try is not over. */
   private async ensurePostActivityMaintenance(
-    source: PersonaFlowDispatchRecord,
-  ): Promise<PersonaFlowDispatchRecord | null> {
-    if (
-      source.state !== 'completed'
-      || source.admission.kind === 'maintenance'
-      || !source.activityId
-      || !source.completedAt
-    ) return null;
-    const idempotencyKey = `post-activity-maintenance:${source.id}`;
+    after: PersonaFlowDispatchRecord,
+  ): Promise<PersonaFlowDispatchRecord | 'later' | null> {
+    const continues = after.admission.kind === 'maintenance';
+    const failed = continues && after.state === 'error';
+    if ((after.state !== 'completed' && !failed) || !after.activityId || !after.completedAt) return null;
+    const conversationId = continues ? after.maintenancePlan?.read?.conversationId : conversationOfDispatch(after);
+    if (continues && !conversationId) return null;
+    const later = (at: number) => {
+      this.upkeepPauses.set(after.id, at);
+      this.scheduleWake(after.personaId, at);
+      return 'later' as const;
+    };
+    const pausedUntil = this.upkeepPauses.get(after.id) ?? 0;
+    if (pausedUntil > runtimeClock.now()) return later(pausedUntil);
+    this.upkeepPauses.delete(after.id);
+    const idempotencyKey = `post-activity-maintenance:${after.id}`;
     const existing = await this.get(personaFlowDispatchId(
-      source.personaId, idempotencyKey, this.workspaceId,
+      after.personaId, idempotencyKey, this.workspaceId,
     ));
     if (existing) {
       if (
-        existing.personaId !== source.personaId
+        existing.personaId !== after.personaId
         || existing.admission.kind !== 'maintenance'
         || existing.admission.source.kind !== 'maintenance'
-        || existing.admission.source.sourceId !== source.activityId
+        || (!continues && existing.admission.source.sourceId !== after.activityId)
       ) {
         throw new PersonaFlowDispatchCorruptionError(existing.id, 'Post-Activity maintenance has mismatched source identity.');
       }
@@ -2435,20 +2447,30 @@ export class PersonaFlowDispatcher {
         ? existing
         : (await this.routeStored(existing)).dispatch;
     }
-    const persona = await this.inWorkspace(() => this.dependencies.getPersona(source.personaId));
+    const persona = await this.inWorkspace(() => this.dependencies.getPersona(after.personaId));
     if (!persona || persona.autonomyLevel === 'locked') return null;
-    const candidateLimit = source.memoryCandidateLimit ?? 0;
+    const candidateLimit = after.memoryCandidateLimit ?? 0;
     if (candidateLimit === 0) return null;
+    // One run reads a chat at a time. When it ends, it asks here again for what is still unread.
+    const upkeep = conversationId ? upkeepOfConversation(conversationId, await this.list(after.personaId)) : undefined;
+    if (upkeep?.underWay || (failed && upkeep?.lastFailure?.id !== after.id)) return null;
+    const pause = failed && upkeep!.tryAgainAt > runtimeClock.now();
+    if (pause && !upkeep!.progress.passOver) return later(upkeep!.tryAgainAt);
+    const source = continues ? upkeep?.newestWork : after;
+    if (!source) return null;
     const plan = await this.inWorkspace(() => buildMemoryMaintenancePlan({
       sourceDispatchId: source.id,
       sourceActivityId: source.activityId!,
       sourceKind: source.admission.source.kind,
-      conversationId: source.outcome?.conversationId ?? source.flowInput?.conversationId,
+      conversationId,
       personaId: source.personaId,
-      fallbackOutput: source.outcome?.outputText,
+      upkeep: upkeep?.progress,
+      fallbackOutput: continues ? undefined : source.outcome?.outputText,
       candidateLimit,
       completedAt: source.completedAt,
     }));
+    if (!plan) return null;
+    if (pause && !plan.read?.passedOver) return later(upkeep!.tryAgainAt);
     const prompt = renderMemoryMaintenancePrompt(plan);
     const submission = await this.submit({
       workspaceId: this.workspaceId,
@@ -2458,7 +2480,7 @@ export class PersonaFlowDispatcher {
       priority: 'low',
       source: {
         kind: 'maintenance',
-        sourceId: source.activityId,
+        sourceId: plan.sourceActivityId,
         idempotencyKey,
       },
       behaviorSlotKey: 'maintain_memory',
@@ -2472,16 +2494,17 @@ export class PersonaFlowDispatcher {
         onApprovalRequired: 'pause',
         messages: [{
           id: stableEnduringAgentId('message', {
-            dispatchId: source.id,
+            dispatchId: after.id,
             purpose: 'maintenance-evidence',
           }),
           role: 'user',
           content: prompt,
-          timestamp: source.completedAt,
+          timestamp: after.completedAt,
         }],
       },
-      maintenancePlan: plan,
+      maintenancePlan: planForRecord(plan),
     }, { startPump: false });
+    if (failed || !this.pumps.has(after.personaId)) this.scheduleWake(after.personaId, runtimeClock.now());
     return submission.dispatch;
   }
 
@@ -2509,7 +2532,7 @@ export class PersonaFlowDispatcher {
     if (source.activityId && !taskProjectionSettled) return source;
 
     try {
-      await this.ensurePostActivityMaintenance(source);
+      if (await this.ensurePostActivityMaintenance(source) === 'later') return source;
     } catch (error) {
       log.warn(`Deferred post-Activity maintenance for ${source.id}:`, error);
       return source;
@@ -2633,7 +2656,7 @@ export class PersonaFlowDispatcher {
         ));
         if (!roleVersion) throw new Error('Persona-pinned Role version no longer exists.');
         memoryCandidateLimit = roleVersion.behaviorSlots.some((slot) => slot.key === 'maintain_memory')
-          ? Math.max(0, Math.min(roleVersion.defaults?.memory?.candidateLimitPerActivity ?? 3, 3))
+          ? roleVersion.defaults?.memory?.candidateLimitPerActivity ?? 3
           : 0;
         instructionContext = buildPersonaInstructionContext({
           persona,
@@ -2810,25 +2833,6 @@ export class PersonaFlowDispatcher {
         },
         proposePersonaMemoryMaintenance: (proposal: Record<string, unknown>) => {
           const submission = maintenanceProposalChain.then(async () => {
-            if (maintenanceCreatedIds.size >= record.maintenancePlan!.candidateLimit) {
-              const limited = MemoryMaintenanceResultSchema.parse({
-                status: 'rejected',
-                proposedCount: 1,
-                createdCount: 0,
-                rejectedCount: 1,
-                created: [],
-                issues: [{
-                  code: 'invalid_schema',
-                  path: 'remember',
-                  message: `This maintenance run accepts at most ${record.maintenancePlan!.candidateLimit} candidate memories.`,
-                }],
-              }) as MemoryMaintenanceResult;
-              maintenanceProposalResults.push(limited);
-              return {
-                success: false,
-                error: renderMemoryMaintenanceConversationMessage(limited),
-              };
-            }
             let persisted: MemoryMaintenanceResult;
             try {
               persisted = await this.inWorkspace(() => persistMemoryMaintenanceProposal({
@@ -3206,7 +3210,7 @@ export class PersonaFlowDispatcher {
           {
             id: `memory_maintenance_result_${record.id}`,
             role: 'assistant',
-            content: renderMemoryMaintenanceConversationMessage(maintenanceResult!),
+            content: renderMemoryMaintenanceConversationMessage(maintenanceResult!, record.maintenancePlan!.read),
             timestamp: runtimeClock.now(),
             ...(result.sharedState.currentNodeId
               ? { processNodeId: result.sharedState.currentNodeId }
@@ -3762,10 +3766,10 @@ export class PersonaFlowDispatcher {
           log.warn(`Failed to reconcile Behavior maintenance admission for ${record.id}:`, error);
         }
       }
-      if (record.state === 'completed') {
+      if (record.state === 'completed' && record.terminalProjectionsSettledAt === undefined) {
         try {
           const maintenance = await this.ensurePostActivityMaintenance(record);
-          if (maintenance?.state === 'queued' || maintenance?.state === 'running') {
+          if (maintenance && maintenance !== 'later' && (maintenance.state === 'queued' || maintenance.state === 'running')) {
             personas.add(maintenance.personaId);
           }
         } catch (error) {
@@ -3786,11 +3790,8 @@ export class PersonaFlowDispatcher {
   async quiesce(personaId: string): Promise<void> {
     EnduringAgentIdSchema.parse(personaId);
     this.quiescedPersonas.add(personaId);
-    const timer = this.wakeTimers.get(personaId);
-    if (timer) {
-      timer.clear();
-      this.wakeTimers.delete(personaId);
-    }
+    this.wakeTimers.get(personaId)?.timer.clear();
+    this.wakeTimers.delete(personaId);
     const control = this.pumps.get(personaId);
     if (!control) return;
     control.cancelRequested = true;

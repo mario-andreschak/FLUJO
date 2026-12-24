@@ -150,6 +150,7 @@ export async function executeBehaviorToolCall(
       completeBehaviorCallPin,
       createBehaviorCallPin,
       getBehaviorCallPin,
+      wholeBehaviorCallPin,
     } = await import('@/backend/services/enduringAgents/behaviorCallPins');
     const pinId = behaviorCallPinId({
       personaId: target.personaId,
@@ -160,9 +161,13 @@ export async function executeBehaviorToolCall(
     });
 
     await executionAuthority.assertCurrent();
-    durablePin = await getBehaviorCallPin(pinId) ?? undefined;
+    const knownPin = await getBehaviorCallPin(pinId);
+    durablePin = knownPin ? await wholeBehaviorCallPin(knownPin) : undefined;
     if (durablePin?.compactedAt !== undefined) {
-      return { success: false, error: 'This Behavior call is archived; its detailed result has expired.' };
+      return {
+        success: false,
+        error: 'This call ran before and is not repeated. An earlier FLUJO version removed its result, so it cannot be shown.',
+      };
     }
     if (durablePin?.status === 'completed') {
       return {

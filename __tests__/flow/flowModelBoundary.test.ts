@@ -28,6 +28,10 @@ jest.mock('@/backend/services/model', () => ({
     resolveAndDecryptApiKey: async () => 'loopback-fixture-key',
   },
 }));
+// Naming the chat asks the model once more, in the background (chatNames.test.ts); here only the turns count.
+jest.mock('@/backend/execution/flow/chatName', () => ({
+  ...jest.requireActual('@/backend/execution/flow/chatName'), nameChatByItsAi: () => undefined,
+}));
 jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
   validateFlowForRun: async () => ({ isRunnable: true, issues: [] }),
   validateFlowObjectForRun: async () => ({ isRunnable: true, issues: [] }),

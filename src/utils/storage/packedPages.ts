@@ -110,14 +110,15 @@ export function inPages<T>(entries: readonly T[], limit = Infinity): T[][] {
   return pages;
 }
 
+/** Fills up the newest page first. An entry packed before is replaced. */
 export async function packEntries<T>(directory: string, entries: readonly T[], idOf: (entry: T) => string, limit?: number): Promise<void> {
   const packed = new Set(entries.map(idOf));
   const pages = await listPackedPages(directory);
   let next = (pages[0] ?? 0) + 1;
   let stayed: T[] = [];
-  for (const page of pages) {
+  for (const [index, page] of pages.entries()) {
     const stored = await readPackedPage<T>(directory, page);
-    if (!stored.some((entry) => packed.has(idOf(entry)))) break;
+    if (!stored.length || (index > 0 && !stored.some((entry) => packed.has(idOf(entry))))) break;
     stayed = [...stored.filter((entry) => !packed.has(idOf(entry))), ...stayed];
     next = page;
   }
