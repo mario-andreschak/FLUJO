@@ -2,9 +2,10 @@ import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { RUNTIME_ENVIRONMENT_DEFINITIONS } from '@/shared/runtimeEnvironment';
+import { isLiveAddressName, RUNTIME_ENVIRONMENT_DEFINITIONS } from '@/shared/runtimeEnvironment';
 import {
   readRuntimeEnvironmentFile,
+  saveLiveAddress,
   writeRuntimeEnvironmentFile,
 } from '@/backend/services/runtimeEnvironment';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -67,4 +68,22 @@ export async function PUT(request: NextRequest) {
       { status: 400 },
     );
   }
+}
+
+/** Change one address that FLUJO reads on every use, without a restart. */
+export async function PATCH(request: NextRequest) {
+  const notLocal = assertLocalRequest(request);
+  if (notLocal) return notLocal;
+  const locked = await assertUnlocked();
+  if (locked) return locked;
+
+  const jsonBody = await readJsonBody(request);
+  if (!jsonBody.ok) return jsonBody.response;
+  const { name, value } = (jsonBody.value ?? {}) as { name?: unknown; value?: unknown };
+  if (!isLiveAddressName(name) || typeof value !== 'string') {
+    return NextResponse.json({ error: 'name must be an address that can change while FLUJO runs' }, { status: 400 });
+  }
+  const result = await saveLiveAddress(name, value);
+  if (result === 'saved') return NextResponse.json({ success: true });
+  return NextResponse.json({ error: result }, { status: result === 'invalid' ? 400 : 409 });
 }

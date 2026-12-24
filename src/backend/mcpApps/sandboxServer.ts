@@ -545,8 +545,8 @@ function configuredSandboxUrlFor(originKey: string): string | undefined {
  *   - A configured public URL WITHOUT `{app}` serves every app from that one
  *     TLS-terminated shared origin (one DNS record, one certificate). The
  *     scoped key travels in the authenticated URL like the LAN fallback.
- *   - Plain-HTTP LAN requests reuse the already-working request hostname and
- *     sandbox port. The scoped key travels in the authenticated URL because a
+ *   - Every other request reuses its already-working protocol and hostname with
+ *     the sandbox port. The scoped key travels in the authenticated URL because a
  *     server cannot create DNS records for invented LAN subdomains.
  *
  * In Localhost mode this computer always gets `<originKey>.localhost`. Only a
@@ -587,9 +587,9 @@ export function deriveSandboxPublicUrl(
   const configured = configuredSandboxUrlFor(originKey);
   if (configured) return configured;
 
-  // Browsers block an HTTP iframe inside an HTTPS page. HTTPS deployments need
-  // a real TLS endpoint, but ordinary HTTP LAN use needs no DNS/proxy config.
-  if (hostUrl.protocol !== 'http:') return undefined;
+  // The same name on the sandbox port, with the page's own protocol because a
+  // browser blocks an HTTP frame inside an HTTPS page. When a proxy serves only
+  // the main port, the frame stays silent and the app view points to Settings.
   hostUrl.port = String(port);
   hostUrl.pathname = '/sandbox.html';
   hostUrl.search = '';

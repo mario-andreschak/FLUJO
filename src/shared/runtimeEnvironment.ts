@@ -63,3 +63,21 @@ export const RUNTIME_ENVIRONMENT_DEFINITIONS: RuntimeEnvironmentDefinition[] = [
 export const RUNTIME_ENVIRONMENT_NAMES = new Set(
   RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => name),
 );
+
+/** Addresses read on every use, so a change in the app works without a restart. */
+export const LIVE_ADDRESS_NAMES = ['FLUJO_OLLAMA_URL', 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL'] as const;
+export type LiveAddressName = typeof LIVE_ADDRESS_NAMES[number];
+
+export function isLiveAddressName(name: unknown): name is LiveAddressName {
+  return LIVE_ADDRESS_NAMES.some((candidate) => candidate === name);
+}
+
+/** The process runs with a value that did not come from FLUJO's own settings file. */
+export function isSetByAdministrator(
+  name: string,
+  active: Readonly<Record<string, string | undefined>>,
+  configured: Readonly<Record<string, string | undefined>>,
+): boolean {
+  const value = active[name]?.trim();
+  return Boolean(value) && value !== configured[name]?.trim();
+}

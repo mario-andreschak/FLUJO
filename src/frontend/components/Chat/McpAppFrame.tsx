@@ -57,6 +57,7 @@ import {
   type ResizeDirection,
 } from './floatingPanel';
 import { useKeyedState } from './hooks/useKeyedState';
+import AppFrameError from './AppFrameError';
 import { withDeadline } from './deadline';
 import { useTimeout } from '@/frontend/hooks/timing';
 
@@ -1330,7 +1331,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
           window.addEventListener('message', onProxyMessage);
         }),
         PROXY_READY_TIMEOUT_MS,
-        () => { throw new Error(t('chat.app.proxyTimeout')); },
+        () => { throw new Error(t(window.location.protocol === 'https:' ? 'chat.app.addressHelp' : 'chat.app.proxyTimeout')); },
       ).finally(() => {
         if (onProxyMessage) window.removeEventListener('message', onProxyMessage);
       });
@@ -1912,7 +1913,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
             <Typography variant="body2" color="text.secondary">{t('chat.app.loading')}</Typography>
           </Box>
         )}
-        {error && <Alert severity="error" sx={{ m: 1 }}>{error}</Alert>}
+        {error && <AppFrameError message={error} sx={{ m: 1 }} />}
         <Box ref={containerRef} sx={{ flex: 1, minHeight: 0, width: '100%', display: error ? 'none' : 'block' }} />
       </Box>
     );
@@ -2073,7 +2074,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
               <Typography variant="body2" color="text.secondary">{t('chat.app.loading')}</Typography>
             </Box>
           )}
-          {error && <Alert severity="error" sx={{ my: 1 }}>{error}</Alert>}
+          {error && <AppFrameError message={error} sx={{ my: 1 }} />}
           <Box ref={containerRef} sx={{ width: '100%', flex: displayMode === 'fullscreen' ? 1 : undefined, minHeight: 0, height: displayMode === 'fullscreen' ? '100%' : 'auto', display: error ? 'none' : 'block' }} />
         </Box>
       </Collapse>

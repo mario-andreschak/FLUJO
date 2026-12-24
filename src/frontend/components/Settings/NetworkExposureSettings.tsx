@@ -17,6 +17,7 @@ import PublicRoundedIcon from '@mui/icons-material/PublicRounded';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ExposureMode } from '@/shared/types/storage';
+import ServerAddressField from './ServerAddressField';
 
 const OPTIONS: Array<{
   value: ExposureMode;
@@ -47,6 +48,7 @@ const OPTIONS: Array<{
 interface RuntimeExposure {
   active: ExposureMode;
   installMode: 'git' | 'container' | 'npm' | 'desktop';
+  appViewPort: number;
 }
 
 function isExposureMode(value: unknown): value is ExposureMode {
@@ -187,6 +189,16 @@ export default function NetworkExposureSettings() {
 
       {runtime?.installMode === 'container' && selected !== 'localhost' && (
         <Alert severity="warning">{t('settings.network.containerPorts')}</Alert>
+      )}
+
+      {runtime && runtime.active !== 'localhost' && selected !== 'localhost' && (
+        <ServerAddressField
+          name="FLUJO_MCP_APP_SANDBOX_PUBLIC_URL"
+          label={t('settings.network.appViewAddress')}
+          help={t('settings.network.appViewAddressHelp', { port: runtime.appViewPort })}
+          placeholder="https://apps.example.com"
+          onSaved={() => persist(selected)}
+        />
       )}
 
       <Box sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>

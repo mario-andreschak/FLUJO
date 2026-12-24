@@ -73,4 +73,21 @@ describe('NetworkExposureSettings', () => {
 
     expect(screen.getByText(/turn on sign-in under Users and sign-in first/)).toBeInTheDocument();
   });
+
+  it('saves the address for app views at once and keeps the chosen access', async () => {
+    const calls: Array<[string, RequestInit | undefined]> = [];
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      calls.push([url, init]);
+      return { ok: true, json: async () => url === '/api/network-exposure'
+        ? { active: 'public', installMode: 'git', appViewPort: 4201 } : { active: {}, configured: {} } };
+    }) as never;
+    render(<NetworkExposureSettings />);
+    const field = await screen.findByLabelText('Address for app views');
+    fireEvent.change(field, { target: { value: 'https://apps.example.com' } });
+    fireEvent.blur(field);
+    expect(await screen.findByText('Saved. FLUJO uses it now.')).toBeInTheDocument();
+    const patch = calls.find(([, init]) => init?.method === 'PATCH')!;
+    expect(JSON.parse(String(patch[1]!.body))).toEqual({ name: 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL', value: 'https://apps.example.com' });
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({ network: { exposure: 'public' } }));
+  });
 });

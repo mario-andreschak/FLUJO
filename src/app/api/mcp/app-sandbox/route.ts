@@ -26,10 +26,10 @@ import {
  *
  * Local requests use `http://<originKey>.localhost:<port>/sandbox.html` on a
  * shared listener. Plain-HTTP LAN requests automatically reuse the requested
- * hostname on the sandbox port; hosted HTTPS installs provide
- * FLUJO_MCP_APP_SANDBOX_PUBLIC_URL as either a per-app `{app}` hostname
- * template or a single shared sandbox origin (the app key then travels in the
- * authenticated URL, mirroring the LAN fallback).
+ * hostname on the sandbox port; HTTPS requests do the
+ * same over HTTPS unless an address for app views is set (in Settings or
+ * FLUJO_MCP_APP_SANDBOX_PUBLIC_URL): a per-app `{app}` hostname template or a
+ * single shared sandbox origin, where the app key travels in the URL.
  *
  * Response shape:
  *   - port: Port number for the sandbox listener
@@ -166,9 +166,7 @@ async function GET_handler(request: NextRequest) {
   if (!publicUrl) {
     return NextResponse.json(
       {
-        error: 'No sandbox origin is reachable from this HTTPS host. Set '
-          + 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL to a per-app "{app}" hostname '
-          + 'template or to a single shared sandbox origin.',
+        error: 'App views cannot be shown from the address of this page.',
       },
       { status: 503, headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' } },
     );

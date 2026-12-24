@@ -15,6 +15,7 @@ jest.mock('@/utils/paths', () => ({
 import {
   readRuntimeEnvironmentFile,
   runtimeEnvironmentFile,
+  saveLiveAddress,
   writeRuntimeEnvironmentFile,
 } from '@/backend/services/runtimeEnvironment';
 
@@ -70,6 +71,38 @@ describe('runtime environment settings file', () => {
     await expect(writeRuntimeEnvironmentFile({ PATH: 'nope' })).rejects.toThrow(
       'Unsupported environment variable: PATH',
     );
+  });
+
+  describe('an address changed in the app', () => {
+    const before = process.env.FLUJO_OLLAMA_URL;
+    beforeEach(() => { delete process.env.FLUJO_OLLAMA_URL; });
+    afterEach(() => {
+      if (before === undefined) delete process.env.FLUJO_OLLAMA_URL;
+      else process.env.FLUJO_OLLAMA_URL = before;
+    });
+
+    it('works at once, survives a restart and leaves the other values alone', async () => {
+      await writeRuntimeEnvironmentFile({ FLUJO_PORT: '4310' });
+      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', ' http://box:11434 ')).resolves.toBe('saved');
+      expect(process.env.FLUJO_OLLAMA_URL).toBe('http://box:11434');
+      await expect(readRuntimeEnvironmentFile()).resolves.toMatchObject({
+        configured: { FLUJO_PORT: '4310', FLUJO_OLLAMA_URL: 'http://box:11434' },
+      });
+      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', '')).resolves.toBe('saved');
+      expect(process.env.FLUJO_OLLAMA_URL).toBeUndefined();
+    });
+
+    it('never replaces the address the administrator gave', async () => {
+      process.env.FLUJO_OLLAMA_URL = 'http://admin:11434';
+      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', 'http://box:11434')).resolves.toBe('set-by-administrator');
+      await writeRuntimeEnvironmentFile({ FLUJO_OLLAMA_URL: 'http://box:11434' });
+      expect(process.env.FLUJO_OLLAMA_URL).toBe('http://admin:11434');
+    });
+
+    it.each(['box:11434', 'file:///etc/passwd', 'http://name:secret@box'])('refuses %s', async (value) => {
+      await expect(saveLiveAddress('FLUJO_OLLAMA_URL', value)).resolves.toBe('invalid');
+      expect(process.env.FLUJO_OLLAMA_URL).toBeUndefined();
+    });
   });
 
   it('loads .env.local before launcher-level values are read', async () => {
