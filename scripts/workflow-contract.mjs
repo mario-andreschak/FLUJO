@@ -26,6 +26,7 @@ const PRODUCTION_BUILD_PATHS = Object.freeze(['.next/', '!.next/cache/', 'mcp-se
 const QUALIFICATION_IF = '${{ !cancelled() }}';
 const isQualificationJob = (file, id, job) => file === 'verify.yml' && PRODUCTION_QUALIFICATION_JOB_IDS.includes(id) && job?.if === QUALIFICATION_IF;
 const SMOKE_COMMAND = 'set -euo pipefail\nnpm run smoke:mcp-artifacts\n';
+const WINDOWS_MCP_CHECKS = Object.freeze(['node --test mcp-servers/browser/scripts/install-browser.test.mjs', 'npm run test:mcp-process-boundary']);
 const SUPPORTED_NODES = Object.freeze([...new Set(Object.values(CI_NODE_PROFILES))].slice(1));
 /** Main's build job checks both supported Nodes at the same time; the broad run has a job for each. */
 const SMOKE_EACH_NODE = `npm run smoke:mcp-artifacts:each-node -- ${SUPPORTED_NODES.join(' ')}`;
@@ -401,6 +402,12 @@ export function assertNodeRuntimeWorkflowContract(workflows, { mainIntegration =
       throw new Error(`mcp-artifact-smoke must enforce actual packed-process acceptance of the built artifacts on Node ${profiles.slice(1).join(' and ')}, `
         + `right after selecting and verifying ${MATRIX_NODE}, with shell failure propagation ("${SMOKE_COMMAND.trim().replaceAll('\n', '; ')}").`);
     }
+    for (const command of WINDOWS_MCP_CHECKS) {
+      if (smoke.findIndex((step) => step.run === command) <= index) {
+        throw new Error(`mcp-artifact-smoke must run "${command}" on both systems. No other check runs it on Windows, and the installer is signed relying on it: `
+          + 'a release is cut only after this full check passed (scripts/release-readiness.mjs).');
+      }
+    }
     if (!keepsRuntimeEvidence(smoke)) throw new Error('mcp-artifact-smoke must retain its runtime measurement evidence even after a failure.');
   }
   if (!keepsRuntimeEvidence(steps)) {
@@ -474,7 +481,7 @@ function assertInstallerProvenance(workflow) {
   if (!build || (build.permissions && Object.values(build.permissions).some((value) => value !== 'read' && value !== 'none'))
       || build.outputs?.artifact_id !== '${{ steps.installer-artifact.outputs.artifact-id }}'
       || build.outputs?.sha256 !== '${{ steps.installer-digest.outputs.sha256 }}'
-      || attest?.if !== tagOnly || JSON.stringify(attest.needs) !== JSON.stringify(['installer-build', 'artifact-smoke', 'installer-acceptance'])
+      || attest?.if !== tagOnly || JSON.stringify(attest.needs) !== JSON.stringify(['installer-build', 'installer-acceptance'])
       || publish?.if !== tagOnly || JSON.stringify(publish.needs) !== JSON.stringify(['installer-build', 'installer-attest'])
       || attest.permissions?.['id-token'] !== 'write' || attest.permissions?.attestations !== 'write'
       || attest.permissions?.['artifact-metadata'] !== 'write' || attest.permissions?.contents !== 'read'

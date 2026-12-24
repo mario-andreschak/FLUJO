@@ -178,6 +178,10 @@ jobs:
         run: |
           set -euo pipefail
           npm run smoke:mcp-artifacts
+      - name: Verify the browser installer helpers on Node ${{ matrix.node }}
+        run: node --test mcp-servers/browser/scripts/install-browser.test.mjs
+      - name: Exercise the MCP process boundaries on Node ${{ matrix.node }}
+        run: npm run test:mcp-process-boundary
       - name: Retain exact runtime measurements
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
