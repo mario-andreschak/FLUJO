@@ -1,3 +1,4 @@
+import { waitUntil } from '../helpers/waitFor';
 import type { NextRequest } from 'next/server';
 import path from 'node:path';
 
@@ -313,7 +314,9 @@ describe('conversation revert route', () => {
       message('m1', 'user'), changedFiles('before', 'after', ['file.ts']), message('m2'),
     ]);
     const snapshots = ['undo-files', 'redo-files'];
-    revertMock.mockImplementation(() => new Promise(resolve => { setTimeout(() => resolve(snapshots.shift() ?? 'one too many'), 20); }));
+    let goOn = () => {};
+    const held = new Promise<void>(resolve => { goOn = resolve; });
+    revertMock.mockImplementation(() => held.then(() => snapshots.shift() ?? 'one too many'));
     const { previewId } = await (await preview('m1')).json();
     const operationId = '7b0f6b0e-3a0e-4d0c-9d5e-2f6a4b1c8d90';
     appendAsOneMock.mockImplementation(async (_state, raws) => {
@@ -323,7 +326,10 @@ describe('conversation revert route', () => {
     const goBack = { messageId: 'm1', previewId, mode: 'chat-and-files', operationId };
     const undo = { action: 'undo', operationId };
 
-    const [first, second, ...undone] = await Promise.all([goBack, goBack, undo, undo].map(restore));
+    const asked = [goBack, goBack, undo, undo].map(restore);
+    await waitUntil(() => revertMock.mock.calls.length > 0);
+    goOn();
+    const [first, second, ...undone] = await Promise.all(asked);
     expect([first.status, second.status, ...undone.map(({ status }) => status)]).toEqual([200, 200, 204, 204]);
     expect(await second.json()).toEqual(await first.json());
     expect(revertMock.mock.calls).toEqual([[ROOT, 'before', ['file.ts']], [ROOT, 'undo-files', ['file.ts']]]);
