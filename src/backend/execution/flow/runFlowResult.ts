@@ -29,6 +29,7 @@ export function describeRunError(sharedState: SharedState): { errorMessage: stri
           status: typeof details.status === 'number' ? details.status : undefined,
           stack: typeof details.stack === 'string' ? details.stack : undefined,
           name: typeof details.name === 'string' ? details.name : undefined,
+          ...(details.fleet ? { fleet: details.fleet } : {}),
         };
         if (errorDetails.status) {
           statusCode = errorDetails.status;
