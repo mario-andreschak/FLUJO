@@ -17,6 +17,7 @@ import { isConversationDeleted } from './cancellation';
 import { savedAnswerFor } from './pendingInputs';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
+import { tellLogLine } from './chatNews';
 import { conversationLogFiles, loadConversationFileMetadata } from './conversationFiles';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { scanConversationLogSequence, scanConversationLogSequenceAsync, requireAllocatableSequence, getConversationSequenceScanDiagnostics } from './conversationLogSequence';
@@ -147,6 +148,7 @@ declare global {
     nextSeq: Map<string, number>;
     pendingCommits: Map<string, Set<Promise<unknown>>>;
     sequenceReleaseRequests?: Set<string>;
+    aheadOfLog?: Set<string>;
   } | undefined;
 }
 // Next's request and execution bundles can evaluate this module independently.
@@ -154,10 +156,11 @@ declare global {
 // separate chains also fail to serialize their writes. Share both for the whole
 // process, retaining the existing workspace-qualified keys and disk cold start.
 const processLogState = globalThis.__flujo_conversation_log_state_v1
-  ??= { appendChains: new Map(), nextSeq: new Map(), pendingCommits: new Map(), sequenceReleaseRequests: new Set() };
+  ??= { appendChains: new Map(), nextSeq: new Map(), pendingCommits: new Map(), sequenceReleaseRequests: new Set(), aheadOfLog: new Set() };
 const appendChains = processLogState.appendChains;
 const pendingCommits = processLogState.pendingCommits;
 const sequenceReleaseRequests = processLogState.sequenceReleaseRequests ??= new Set();
+const aheadOfLog = processLogState.aheadOfLog ??= new Set();
 
 function trackCommit(conversationId: string, pending: Promise<void>): Promise<void> {
   const key = ck(conversationId);
@@ -183,13 +186,14 @@ function trackCommit(conversationId: string, pending: Promise<void>): Promise<vo
 // active conversation) seeds the counter by scanning the existing .jsonl and
 // resuming at max(seq)+1, ignoring legacy sentinel/non-numeric values. Once its
 // live replay channel and pending writes are gone, the entry is released and a
-// later run reads the chat's own log again.
+// later run reads the chat's own log again. A chat whose last number was told
+// without a line in its log keeps the entry, so no number is given twice.
 const nextSeq = processLogState.nextSeq;
 
 function forgetReleasedSequence(key: string): void {
   if (!sequenceReleaseRequests.has(key) || appendChains.has(key) || pendingCommits.get(key)?.size) return;
   sequenceReleaseRequests.delete(key);
-  nextSeq.delete(key);
+  if (!aheadOfLog.has(key)) nextSeq.delete(key);
 }
 
 export function releaseConversationSequence(conversationId: string): void {
@@ -269,6 +273,18 @@ export function allocateSeq(conversationId: string): number {
   requireAllocatableSequence(seq);
   nextSeq.set(key, seq + 1);
   return seq;
+}
+
+/** The number of a change that is told to those who follow the chat and leaves no line in its log. */
+export function allocateSeqWithoutLine(conversationId: string): number {
+  const seq = allocateSeq(conversationId);
+  aheadOfLog.add(ck(conversationId));
+  return seq;
+}
+
+/** The last number of a chat at this moment, or -1 before its first. Warm the sequence first. */
+export function currentSequence(conversationId: string): number {
+  return nextSeq.get(initSeqIfNeeded(conversationId))! - 1;
 }
 
 /**
@@ -353,6 +369,7 @@ export function appendFromBus(event: ExecutionEvent): void {
   const state = persistableState(event.conversationId);
   if (!state) return;
   const conversationId = event.conversationId;
+  aheadOfLog.delete(ck(conversationId));
   // Synchronous capture/admission can reject the emit before it acknowledges a
   // required event. Async failures leave a finite fence that flush must surface.
   const pending = publishConversationBatch(publicationKey(conversationId), event, async owned => {
@@ -391,6 +408,7 @@ export async function appendRawForState(state: SharedState, raws: RawExecutionEv
   if (!conversationId || !SAFE_ID.test(conversationId)) return;
   if (isConversationDeleted(conversationId)) return;
   try {
+    let lines: ExecutionEvent[] = [];
     const pending = publishConversation(publicationKey(conversationId), raws,
       owned => retryConversationPublication(() => commitConversationWrite(state, () => withWorkspaceMutation(() =>
         withConversationPublicationIntent(conversationId, () =>
@@ -401,8 +419,11 @@ export async function appendRawForState(state: SharedState, raws: RawExecutionEv
           }))))),
       undefined, owned => {
         for (const raw of owned) Object.assign(raw, { conversationId, seq: allocateSeq(conversationId), timestamp: Date.now() });
+        lines = owned as ExecutionEvent[];
       });
+    aheadOfLog.delete(ck(conversationId));
     noteChatEvents(state, raws);
+    lines.forEach(tellLogLine);
     await trackCommit(conversationId, pending);
   } catch (err) {
     log.warn(`Failed to append ${raws.length} event(s) to conversation log ${conversationId}`, { err });
