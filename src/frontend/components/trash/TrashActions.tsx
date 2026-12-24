@@ -66,6 +66,7 @@ export function TrashUndoToast({
         key={notice?.trashId}
         open={notice !== null}
         autoHideDuration={15_000}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
         onClose={(_event, reason) => {
           if (reason !== 'clickaway') onClose();
         }}
