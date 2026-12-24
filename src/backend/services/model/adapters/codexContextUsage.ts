@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { constants as zstdConstants, createZstdDecompress } from 'node:zlib';
 import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
 import type { CodexUsageLike } from './codexUsage';
+import { realpath } from '@/utils/realpath';
 
 export interface CodexTokenSnapshot {
   timestamp: number;
@@ -82,7 +83,7 @@ async function safeParents(home: string, file: string): Promise<void> {
   for (const component of ['', ...path.dirname(relative).split(path.sep).filter(value => value !== '.')]) {
     if (component) directory = path.join(directory, component);
     const stats = await fs.lstat(directory);
-    if (!stats.isDirectory() || stats.isSymbolicLink() || !samePath(await fs.realpath(directory), directory)) {
+    if (!stats.isDirectory() || stats.isSymbolicLink() || !samePath(await realpath(directory), directory)) {
       throw new Error('Rollout directory is not a regular owned directory.');
     }
   }
@@ -94,7 +95,7 @@ async function representation(home: string, plain: string): Promise<string | und
   for (const file of [plain, `${plain}.zst`]) {
     try {
       const stats = await fs.lstat(file);
-      if (!stats.isFile() || stats.isSymbolicLink() || !samePath(await fs.realpath(file), file)) {
+      if (!stats.isFile() || stats.isSymbolicLink() || !samePath(await realpath(file), file)) {
         throw new Error('Rollout is not a regular owned file.');
       }
       return file;
@@ -248,7 +249,7 @@ export async function readCodexTokenSnapshot(home: string, threadId: string): Pr
         const stats = await handle.stat();
         if (!stats.isFile() || before.dev !== stats.dev || before.ino !== stats.ino) return undefined;
         await safeParents(path.resolve(home), file);
-        if (!samePath(await fs.realpath(file), file)) return undefined;
+        if (!samePath(await realpath(file), file)) return undefined;
         const { size } = stats;
         if (!Number.isSafeInteger(size) || size < 0) return undefined;
         if (file.endsWith('.zst')) {

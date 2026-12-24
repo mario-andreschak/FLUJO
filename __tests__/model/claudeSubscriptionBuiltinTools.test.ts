@@ -31,7 +31,7 @@ const getToolSchemaHashMock = jest.fn();
 const listServerToolsMock = jest.fn();
 let sdkToolsMock: Array<{
   name: string;
-  handler: (args: Record<string, unknown>) => Promise<unknown>;
+  handler: (args: Record<string, unknown>, extra?: unknown) => Promise<unknown>;
 }> = [];
 let autoToolSequence = 0;
 
@@ -184,6 +184,9 @@ it('routes a native Claude tool-use ID through the durable Worker port without h
       expect(await sdkToolsMock[0].handler({ q: 'test' })).toMatchObject({ content: [{ type: 'text' }] });
       await permission('mcp__flujo__worker_search', { q: 'same' }, { toolUseID: 'sdk-claude-2' });
       await permission('mcp__flujo__worker_search', { q: 'same' }, { toolUseID: 'sdk-claude-3' });
+      expect(await sdkToolsMock[0].handler({ q: 'same' }, { _meta: { 'claudecode/toolUseId': 'sdk-claude-3' } }))
+        .toMatchObject({ content: [{ type: 'text' }] });
+      await permission('mcp__flujo__worker_search', { q: 'same' }, { toolUseID: 'sdk-claude-4' });
       await sdkToolsMock[0].handler({ q: 'same' });
       yield* successStream();
     })());
@@ -196,7 +199,7 @@ it('routes a native Claude tool-use ID through the durable Worker port without h
     expect(observedLive).not.toHaveBeenCalled();
     expect(observedFinished).toHaveBeenCalledTimes(1);
     expect(outcome).toHaveBeenCalledWith({ dispatchId: receipt.invocationId, outcome: 'error' });
-    expect(executor).toHaveBeenCalledTimes(1);
+    expect(executor).toHaveBeenCalledTimes(2);
     expect(callToolMock).not.toHaveBeenCalled();
   } finally {
     _setNativeToolJournalRootForTests(undefined);

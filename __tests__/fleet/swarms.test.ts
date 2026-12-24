@@ -6,17 +6,19 @@ jest.mock('@/utils/workspace', () => {
   const actual = jest.requireActual('@/utils/workspace');
   return { ...actual, listWorkspaces: async () => [{ name: 'default-workspace' }, { name: 'studio' }] };
 });
-const teamsByWorkspace: Record<string, Array<{ teamId: string; status: string; updatedAt: number; finishedAt?: number }>> = {};
+type TeamRecord = { teamId: string; status: string; updatedAt: number; finishedAt?: number };
+const teamsByWorkspace: Record<string, TeamRecord[]> = {};
 const views = new Map<string, UltrateamView>();
 jest.mock('@/backend/services/ultrateam', () => ({
   listUltrateams: async () => {
     const { getCurrentWorkspace } = jest.requireActual('@/utils/workspace');
     return teamsByWorkspace[getCurrentWorkspace()] ?? [];
   },
-  viewUltrateam: async (record: { teamId: string }) => {
-    const view = views.get(record.teamId);
-    if (!view) throw new Error('board is busy');
-    return view;
+  hasUltrateamEnded: jest.requireActual('@/backend/services/ultrateam/teamStore').hasUltrateamEnded,
+  ultrateamFleetSummary: async (record: { teamId: string }) => {
+    const teamView = views.get(record.teamId);
+    if (!teamView) throw new Error('board is busy');
+    return jest.requireActual('@/backend/services/ultrateam/teamFleetSummary').fleetSummaryOf(teamView);
   },
 }));
 let fleetsConfig: unknown = null;
@@ -24,7 +26,7 @@ jest.mock('@/backend/services/factory/fleetsConfig', () => ({ resolveFleetsConfi
 const readFactoryFleets = jest.fn();
 jest.mock('@/backend/services/factory/fleetsSnapshot', () => ({ readFactoryFleets: (...args: unknown[]) => readFactoryFleets(...args) }));
 
-import { listFleetSwarms } from '@/backend/services/fleet/swarms';
+import { isAnyUltrateamWorking, listFleetSwarms } from '@/backend/services/fleet/swarms';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
 
 const NOW = Date.parse('2026-12-20T12:00:00Z');
@@ -77,6 +79,16 @@ describe('the swarms this machine hosts, for the Fleet map (#1889)', () => {
     });
     expect(swarms[1]).toMatchObject({ title: 'Write a guide', workspace: 'studio', status: 'paused', members: expect.arrayContaining([expect.objectContaining({ name: 'ana', state: 'paused' })]) });
     expect(swarms[0].workspace).toBeUndefined();
+  });
+
+  it('knows from the team records alone whether a team works in any workspace', async () => {
+    teamsByWorkspace['default-workspace'] = [{ teamId: 'team-a', status: 'finished', updatedAt: NOW }];
+    teamsByWorkspace.studio = [{ teamId: 'team-b', status: 'paused', updatedAt: NOW }];
+    fleetsConfig = { url: new URL('https://fleets.example') };
+    expect(await isAnyUltrateamWorking()).toBe(false);
+    teamsByWorkspace.studio.push({ teamId: 'team-c', status: 'working', updatedAt: NOW });
+    expect(await isAnyUltrateamWorking()).toBe(true);
+    expect(readFactoryFleets).not.toHaveBeenCalled();
   });
 
   it('adds the FACTORY fleets when a fleet server is set up, and names a fleet server it cannot read without hiding the teams', async () => {

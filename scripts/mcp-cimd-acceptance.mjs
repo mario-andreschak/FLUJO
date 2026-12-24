@@ -113,7 +113,7 @@ try{
   const postCode=await authorize(await initiate('CIMD acceptance'));const postResult=await callback(new URL(postCode),{method:'POST'});check(postResult.searchParams.get('oauth_success')==='CIMD acceptance','Cross-origin form POST callback preserves the body and workspace');
   const postReplay=await callback(new URL(postCode),{method:'POST'});check(postReplay.searchParams.get('oauth_error')==='invalid_state'&&receipt.tokenExchanges.length===before+2,'Replayed POST callback makes no second token exchange');
   await helper.stopOwnedCandidate(owned);await start(config);const resumed=await request('/api/oauth/initiate',{serverName:'CIMD acceptance'});check(resumed.alreadyAuthorized===true,'Stored CIMD credentials survive application restart without new consent');
-  const saved=await request('/api/storage?key=mcp_servers');const credentials=saved.value['CIMD acceptance'];check(credentials.oauthClientInformation?.ciphertext?.startsWith('v2:')&&credentials.oauthTokens?.ciphertext?.startsWith('v2:')&&!credentials.oauthState,'CIMD client and tokens persist encrypted with consumed state cleared');
+  const saved=JSON.parse(await fs.readFile(path.join(profile,'workspaces/team-a/db/mcp_servers.json'),'utf8'));const credentials=saved['CIMD acceptance'];check(credentials.oauthClientInformation?.ciphertext?.startsWith('v2:')&&credentials.oauthTokens?.ciphertext?.startsWith('v2:')&&!credentials.oauthState,'CIMD client and tokens persist encrypted with consumed state cleared');
   await request('/api/oauth/reset',{serverName:'CIMD acceptance'});const browserAuthorization=await initiate('CIMD acceptance');
   browser=await chromium.launch({headless:true,channel:'msedge'});receipt.browserVersion=browser.version();
   for(const width of [320,390]){

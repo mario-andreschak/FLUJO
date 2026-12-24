@@ -194,6 +194,7 @@ jobs:
     # Keep required check labels stable while holding Linux on the qualified OS.
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:

@@ -69,15 +69,28 @@ export interface FlowDeleteResult {
   summary?: FlowDeleteSummary;
 }
 
+function withFlow(flows: Flow[], saved: Flow): Flow[] {
+  return flows.some(flow => flow.id === saved.id)
+    ? flows.map(flow => (flow.id === saved.id ? saved : flow))
+    : [...flows, saved];
+}
+
 /**
  * FlowService class provides a client-side API for UI components
  * This service makes API calls to the server-side API layer
  */
 class FlowService {
   private flowsCache: Flow[] | null = null;
+  private savedChanges = 0;
+
+  /** Every saved change ends here, so a list the server read before it is never shown after it. */
+  private recordSavedChange(updateCache: (flows: Flow[]) => Flow[] | null): void {
+    this.savedChanges += 1;
+    if (this.flowsCache) this.flowsCache = updateCache(this.flowsCache);
+  }
 
   /**
-   * Load all flows
+   * Load all flows. A list asked for before a change was saved is asked for again.
    */
   async loadFlows(options: { refresh?: boolean } = {}): Promise<Flow[]> {
     log.debug('loadFlows: Entering method');
@@ -88,21 +101,25 @@ class FlowService {
         return this.flowsCache;
       }
 
-      // Call the API to list flows
-      const response = await fetch('/api/flow');
+      let flows: Flow[];
+      let changesBefore: number;
+      do {
+        changesBefore = this.savedChanges;
+        const response = await fetch('/api/flow');
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to load flows');
-      }
+        if (!response.ok) {
+          const errorData = await response.json();
+          throw new Error(errorData.error || 'Failed to load flows');
+        }
 
-      const flows = (await response.json()) as Flow[];
+        flows = (await response.json()) as Flow[];
+      } while (changesBefore !== this.savedChanges);
       log.debug('loadFlows: Loaded flows from API', { count: flows.length });
       this.flowsCache = flows;
       return flows;
     } catch (error) {
       log.warn('loadFlows: Failed to load flows:', error);
-      return [];
+      return this.flowsCache ?? [];
     }
   }
 
@@ -275,7 +292,7 @@ class FlowService {
     }
     // The endpoint persisted a new flow outside the generic addFlow path.
     // Invalidate the list cache so /flows loads the saved record after navigation.
-    this.flowsCache = null;
+    this.recordSavedChange(() => null);
     return { flowId: data.flowId, name: data.name };
   }
 
@@ -311,10 +328,7 @@ class FlowService {
       if (typeof savedFlow.updatedAt === 'number') flow.updatedAt = savedFlow.updatedAt;
       if (typeof savedFlow.createdAt === 'number') flow.createdAt = savedFlow.createdAt;
 
-      // Update cache
-      if (this.flowsCache) {
-        this.flowsCache.push(savedFlow);
-      }
+      this.recordSavedChange(flows => withFlow(flows, savedFlow));
 
       log.debug('addFlow: Flow added successfully', { flowId: flow.id });
       return { success: true };
@@ -511,14 +525,7 @@ class FlowService {
       }
       const savedParent = data.parentFlow as Flow;
       const savedChild = data.childFlow as Flow;
-      if (this.flowsCache) {
-        const parentIndex = this.flowsCache.findIndex(flow => flow.id === savedParent.id);
-        if (parentIndex >= 0) this.flowsCache[parentIndex] = savedParent;
-        else this.flowsCache.push(savedParent);
-        if (!this.flowsCache.some(flow => flow.id === savedChild.id)) {
-          this.flowsCache.push(savedChild);
-        }
-      }
+      this.recordSavedChange(flows => withFlow(withFlow(flows, savedParent), savedChild));
       return { success: true, parentFlow: savedParent, childFlow: savedChild };
     } catch (error) {
       return {
@@ -573,15 +580,7 @@ class FlowService {
       if (typeof savedFlow.updatedAt === 'number') flow.updatedAt = savedFlow.updatedAt;
       if (typeof savedFlow.createdAt === 'number') flow.createdAt = savedFlow.createdAt;
 
-      // Update cache
-      if (this.flowsCache) {
-        const existingFlowIndex = this.flowsCache.findIndex(f => f.id === flow.id);
-        if (existingFlowIndex >= 0) {
-          this.flowsCache[existingFlowIndex] = savedFlow;
-        } else {
-          this.flowsCache.push(savedFlow);
-        }
-      }
+      this.recordSavedChange(flows => withFlow(flows, savedFlow));
 
       log.debug('updateFlow: Flow updated successfully', { flowId: flow.id });
       return { success: true };
@@ -608,10 +607,7 @@ class FlowService {
       });
       const body = await response.json().catch(() => null) as (Flow & { error?: string }) | null;
       if (!response.ok || !body) return { success: false, error: body?.error };
-      if (this.flowsCache) {
-        const index = this.flowsCache.findIndex(f => f.id === flowId);
-        if (index >= 0) this.flowsCache[index] = body;
-      }
+      this.recordSavedChange(flows => withFlow(flows, body));
       return { success: true, flow: body };
     } catch (error) {
       log.warn('setFlowLabels: Failed to update flow:', error);
@@ -653,9 +649,9 @@ class FlowService {
         ? await response.json().catch(() => null) as { summary?: FlowDeleteSummary } | null
         : null;
       // Flows that called the deleted one may have changed too; reload them next time.
-      this.flowsCache = body?.summary?.flows.length
+      this.recordSavedChange(flows => body?.summary?.flows.length
         ? null
-        : this.flowsCache?.filter(flow => flow.id !== flowId) ?? null;
+        : flows.filter(flow => flow.id !== flowId));
 
       log.debug('deleteFlow: Flow deleted successfully', { flowId });
       return { success: true, ...(body?.summary ? { summary: body.summary } : {}) };

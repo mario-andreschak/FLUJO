@@ -1,5 +1,5 @@
 import { constants as fsConstants, promises as fs, type BigIntStats } from 'node:fs';
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -217,20 +217,28 @@ function allowedOrigins(): Set<string> {
   return origins;
 }
 
-function isPrivateAddress(address: string): boolean {
-  const normalized = address.toLowerCase().replace(/^::ffff:/, '');
-  if (normalized === '::1' || normalized === '::' || normalized.startsWith('fe80:')) return true;
-  if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
-  if (isIP(normalized) !== 4) return false;
-  const parts = normalized.split('.').map(Number);
-  return parts[0] === 0
-    || parts[0] === 10
-    || parts[0] === 127
-    || (parts[0] === 169 && parts[1] === 254)
-    || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31)
-    || (parts[0] === 192 && parts[1] === 168)
-    || (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127)
-    || parts[0] >= 224;
+const PRIVATE_IPV4: ReadonlyArray<readonly [address: string, bits: number]> = [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16],
+  ['172.16.0.0', 12], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3],
+];
+const PRIVATE_IPV6: ReadonlyArray<readonly [address: string, bits: number]> = [
+  ['::', 128], ['::1', 128], ['64:ff9b:1::', 48], ['fc00::', 7], ['fe80::', 9], ['ff00::', 8],
+];
+/** IPv6 forms that lead to an IPv4 address written in their last 32 bits. The `::ffff:` form matches IPv4 rules by itself. */
+const IPV4_IN_IPV6 = ['::', '::ffff:0:', '64:ff9b::'];
+
+const privateAddresses = new BlockList();
+for (const [address, bits] of PRIVATE_IPV4) {
+  privateAddresses.addSubnet(address, bits, 'ipv4');
+  for (const prefix of IPV4_IN_IPV6) privateAddresses.addSubnet(`${prefix}${address}`, 96 + bits, 'ipv6');
+  const [a, b, c, d] = address.split('.').map((part) => Number(part).toString(16).padStart(2, '0'));
+  privateAddresses.addSubnet(`2002:${a}${b}:${c}${d}::`, 16 + bits, 'ipv6');
+}
+for (const [address, bits] of PRIVATE_IPV6) privateAddresses.addSubnet(address, bits, 'ipv6');
+
+export function isPrivateAddress(address: string): boolean {
+  const plain = address.split('%', 1)[0];
+  return privateAddresses.check(plain, isIP(plain) === 6 ? 'ipv6' : 'ipv4');
 }
 
 const DNS_CACHE_TTL_MS = 60_000;
@@ -301,7 +309,7 @@ export async function assertNavigationAllowed(input: string): Promise<URL> {
     throw new BrowserMcpError('INVALID_ARGUMENT', 'Remove embedded credentials from the URL and authenticate in the page instead.');
   }
 
-  if (!navigationRestricted() || url.protocol === 'file:' || url.protocol === 'about:') return url;
+  if (!navigationRestricted() || url.protocol === 'about:') return url;
 
   const configuredOrigins = allowedOrigins();
   if (configuredOrigins.size > 0 && !configuredOrigins.has(url.origin)) {
@@ -309,6 +317,9 @@ export async function assertNavigationAllowed(input: string): Promise<URL> {
   }
 
   if (!allowPrivateHosts()) {
+    if (url.protocol === 'file:') {
+      throw new BrowserMcpError('NAVIGATION_BLOCKED', 'Files on this computer are blocked together with private destinations.');
+    }
     const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     if (hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local')) {
       throw new BrowserMcpError('NAVIGATION_BLOCKED', 'Private and local network destinations are blocked.');

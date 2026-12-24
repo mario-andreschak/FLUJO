@@ -51,7 +51,15 @@ beforeAll(async () => {
     };
     if (body.stream) {
       response.setHeader('Content-Type', 'text/event-stream');
-      response.end(`data: ${JSON.stringify({ ...completion, object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: 'pong' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ ...completion, object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
+      if (toolCalls) {
+        const chunk = (delta: object, finish_reason: string | null = null) =>
+          `data: ${JSON.stringify({ ...completion, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+        const [call] = toolCalls;
+        response.write(chunk({ role: 'assistant', tool_calls: [{ ...call, index: 0, function: { ...call.function, arguments: '' } }] }));
+        // Some servers repeat an empty id with every further piece of a call.
+        response.write(chunk({ tool_calls: [{ index: 0, id: '', function: { arguments: call.function.arguments } }] }));
+        response.end(chunk({}, 'tool_calls') + 'data: [DONE]\n\n');
+      } else response.end(`data: ${JSON.stringify({ ...completion, object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: 'pong' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ ...completion, object: 'chat.completion.chunk', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`);
     } else response.end(JSON.stringify(completion));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -98,6 +106,14 @@ it('streams through the same adapter and emits live text', async () => {
   expect(result.completion.choices[0].message.content).toBe('pong');
   expect(onModelDelta).toHaveBeenCalledWith(expect.objectContaining({ contentDelta: 'pong' }));
   expect(requests[0].body?.stream).toBe(true);
+});
+
+it('keeps the id of a streamed tool call whose later pieces carry an empty one', async () => {
+  const result = await new OpenAiAdapter().createStreamCompletion({ model: model(), apiKey: key, messages: [{ role: 'user', content: 'ping' }],
+    tools: [{ type: 'function', function: { name: 'lookup', parameters: { type: 'object', properties: {} } } }] });
+  expect(result.completion.choices[0].message.tool_calls).toEqual([
+    { id: 'fixture_tool_call', type: 'function', function: { name: 'lookup', arguments: '{"value":7}' } },
+  ]);
 });
 
 it('runs the actual connection test and diagnostic tool round trip over loopback HTTP', async () => {

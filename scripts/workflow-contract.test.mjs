@@ -81,6 +81,8 @@ for (const [label, change] of [
   ['floating direct Linux runner', files => { files['verify.yml'].jobs.test['runs-on'] = 'ubuntu-latest'; }],
   ['unqualified direct Linux runner', files => { files['verify.yml'].jobs.codeql['runs-on'] = 'ubuntu-26.04'; }],
   ['changed Windows matrix runner', files => { files['verify.yml'].jobs['release-safety']['runs-on'] = "${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || 'ubuntu-24.04' }}"; }],
+  ['one system of release safety cancelled by a failure on the other', files => { delete files['verify.yml'].jobs['release-safety'].strategy['fail-fast']; }],
+  ['one system of the production build cancelled by a failure on the other', files => { files['verify.yml'].jobs['production-build'].strategy['fail-fast'] = true; }],
   ['additional matrix combinations', files => { files['verify.yml'].jobs['release-safety'].strategy.matrix.include = [{ os: 'ubuntu-latest' }]; }],
   ['excluded Windows matrix coverage', files => { files['verify.yml'].jobs['release-safety'].strategy.matrix.exclude = [{ os: 'windows-latest' }]; }],
   ['renamed required platform check', files => { files['verify.yml'].jobs['production-build'].name = 'Production build (${{ matrix.runner }})'; }],
@@ -133,7 +135,9 @@ for (const [label, change] of [
   ['filtered canonical runtime fixtures', (files) => { files['verify.yml'].jobs['workflow-contract'].steps.find((step) => step.run?.startsWith('node --test')).run += ' --test-name-pattern=embedding'; }],
   ['tolerated canonical runtime failure', (files) => { files['verify.yml'].jobs['workflow-contract'].steps.find((step) => step.run?.startsWith('node --test')).run += ' || true'; }],
   ['omitted installed npm package acceptance', files => { const job = files['verify.yml'].jobs['npm-package-acceptance']; job.steps = job.steps.filter(step => !step.run?.includes('packaged-acceptance.mjs')); }],
-  ['installed npm package acceptance without upgrade', files => { const step = files['verify.yml'].jobs['npm-package-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')); step.run = step.run.replace(' --from npm:latest', ''); }],
+  ['installed npm package acceptance without upgrade', files => { const step = files['verify.yml'].jobs['npm-package-acceptance'].steps.find(step => step.run?.includes('packaged-acceptance.mjs')); step.run = step.run.replace(/ --from npm:.*?(?= --report)/, ''); }],
+  ...[['verify.yml', 'npm-package-acceptance'], ['verify.yml', 'installed-windows-acceptance'], ['installer.yml', 'installer-acceptance'], ['publish-npm.yml', 'prepare']].map(([file, id]) =>
+    [`a release upgraded to itself in ${file}/${id}`, files => { const step = files[file].jobs[id].steps.find(step => step.run?.includes('packaged-acceptance.mjs')); step.run = step.run.replace(/--from npm:(?:previous|\$\{\{.*?\}\})/, '--from npm:latest'); }]),
   ['installed npm package acceptance before the build is unpacked', files => { const steps = files['verify.yml'].jobs['npm-package-acceptance'].steps; const index = steps.findIndex(step => step.run?.includes('packaged-acceptance.mjs')); steps.splice(steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@')), 0, ...steps.splice(index, 1)); }],
   ['skipped release package acceptance', files => { files['publish-npm.yml'].jobs.prepare.steps.find(step => step.run?.includes('packaged-acceptance.mjs')).if = 'false'; }],
   ['release package acceptance after upload', files => { const steps = files['publish-npm.yml'].jobs.prepare.steps; const index = steps.findIndex(step => step.run?.includes('packaged-acceptance.mjs')); steps.push(...steps.splice(index, 1)); }],
@@ -915,7 +919,7 @@ test('every check the Windows production build ran one after another still runs,
   const commands = PRODUCTION_QUALIFICATION_JOB_IDS.flatMap(id => full.jobs[id].steps.map(step => step.run?.trim()).filter(Boolean));
   for (const command of [
     'set -euo pipefail\nnpm run smoke:mcp-artifacts',
-    'node scripts/packaged-acceptance.mjs --form npm --pack --from npm:latest --report "$env:RUNNER_TEMP/packaged-acceptance/npm.json"',
+    `node scripts/packaged-acceptance.mjs --form npm --pack --from npm:\${{ startsWith(github.ref, 'refs/tags/v') && 'previous' || 'latest' }} --report "$env:RUNNER_TEMP/packaged-acceptance/npm.json"`,
     'set -euo pipefail\nnode scripts/operator-runbook.mjs --pack --report "$RUNNER_TEMP/packaged-acceptance/operator-runbook.json"',
     'node --test scripts/antigravity-cli-consumer.test.mjs',
   ]) assert.ok(commands.includes(command), command);
