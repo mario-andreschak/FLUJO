@@ -5,7 +5,7 @@ import {
   completePersonaActivity, enqueuePersonaMailboxItem,
 } from '@/backend/services/enduringAgents/activityRuntime';
 import {
-  BEHAVIOR_CALL_PINS_COLLECTION, BehaviorCallPinSchema, compactBehaviorCallPin,
+  BEHAVIOR_CALL_PINS_COLLECTION, BehaviorCallPinSchema, compactBehaviorCallPin, wholeBehaviorCallPin,
   completeBehaviorCallPin, createBehaviorCallPin, getBehaviorCallPin, listBehaviorCallPins,
   saveCompactedBehaviorCallPin,
 } from '@/backend/services/enduringAgents/behaviorCallPins';
@@ -198,6 +198,7 @@ describe('specialist call persistence and privacy', () => {
     expect(archived?.payloadDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(archived?.flowSnapshot).toBeUndefined();
     expect(archived?.outputText).toBeUndefined();
+    expect(await wholeBehaviorCallPin(archived!)).toEqual(completed);
     expect(BehaviorCallPinSchema.safeParse({ ...archived, outputText: 'leak' }).success).toBe(false);
     expect((await getPersonaStorageStats(persona.id)).kinds.behaviorCallPins.compacted).toBe(1);
     await expect(completeBehaviorCallPin(pin, 'completed', authority)).rejects.toThrow();

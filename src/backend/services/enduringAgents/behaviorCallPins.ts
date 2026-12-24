@@ -16,6 +16,7 @@ import { canonicalJson } from './behaviorRevisions';
 import { withPersonaDomainMutation } from './domainMutation';
 import { withIssuedPersonaRuntimeLockOperation, type PersonaRuntimeLock } from './runtimeLock';
 import { getBehaviorRevision, getPersonaActivity, getPersonaDeletionTombstone } from './store';
+import { readWholeRecord } from './wholeRecords';
 
 export const BEHAVIOR_CALL_PINS_COLLECTION = 'persona-behavior-call-pins';
 
@@ -190,8 +191,7 @@ export async function createBehaviorCallPin(input: {
       ) {
         throw new Error('Behavior call pin identity collision.');
       }
-      if (existing.compactedAt !== undefined) throw new Error('Behavior call detail has expired.');
-      return existing;
+      return wholeBehaviorCallPin(existing);
     }
 
     const now = Date.now();
@@ -252,8 +252,7 @@ export async function completeBehaviorCallPin(
     ) {
       throw new Error('Behavior call pin failed immutable identity validation.');
     }
-    if (current.compactedAt !== undefined) throw new Error('Behavior call detail has expired.');
-    if (current.status !== 'running') return current;
+    if (current.status !== 'running' || current.compactedAt !== undefined) return current;
 
     const now = Math.max(Date.now(), current.updatedAt);
     const completed: BehaviorCallPin = {
@@ -267,6 +266,12 @@ export async function completeBehaviorCallPin(
     await saveCollectionItem(BEHAVIOR_CALL_PINS_COLLECTION, completed.id, completed);
     return completed;
   });
+}
+
+/** The call with its result, also when only its short form is still in the daily files. */
+export async function wholeBehaviorCallPin(pin: BehaviorCallPin): Promise<BehaviorCallPin> {
+  if (pin.compactedAt === undefined) return pin;
+  return await readWholeRecord<BehaviorCallPin>(pin.personaId, 'behavior-call-pins', pin.id, pin.compactedAt) ?? pin;
 }
 
 export function compactBehaviorCallPin(pin: BehaviorCallPin, compactedAt: number): BehaviorCallPin {

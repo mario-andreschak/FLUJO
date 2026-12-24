@@ -26,7 +26,7 @@ export interface PersonaSchedulerProjection {
   >;
   payload: Pick<
     TriggerFirePayload,
-    'kind' | 'summary' | 'chainDepth' | 'parentConversationId' | 'deliveryId'
+    'kind' | 'summary' | 'cause' | 'chainDepth' | 'parentConversationId' | 'deliveryId'
   >;
   submission: SubmitPersonaFlowDispatchInput;
   runId: string;

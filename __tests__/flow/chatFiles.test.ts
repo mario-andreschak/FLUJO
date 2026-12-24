@@ -13,7 +13,7 @@ import {
   restoreConversationFile,
   savedConversationMessages,
 } from '@/backend/execution/flow/conversationFiles';
-import { appendRawForState, listWholeConversations, readConversationLog } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState, wholeConversation, readConversationLog } from '@/backend/execution/flow/conversationLog';
 import { readConversationPage } from '@/backend/execution/flow/conversationPage';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
@@ -379,13 +379,13 @@ describe('chats that move', () => {
     expect(ids((await opened('elsewhere')).messages)).toEqual([...range(0, 250), 'next']);
   });
 
-  it('lists every chat with its messages, and reads them in either direction', async () => {
+  it('reads a chat as a whole, and its messages in either direction', async () => {
     await addAndSave(newChat('listed'), manySay(0, 250));
-    const entry = (await listWholeConversations()).find(({ id }) => id === 'listed')!;
-    expect(entry).toMatchObject({ complete: true, item: { conversationId: 'listed' } });
-    expect(entry.item.messages).toHaveLength(250);
-
     const saved = (await loadConversationFileMetadata<SharedState>('listed'))!;
+    const whole = await wholeConversation('listed', saved);
+    expect(whole).toMatchObject({ complete: true, item: { conversationId: 'listed' } });
+    expect(whole.item.messages).toHaveLength(250);
+
     const read = async (order: 'forwards' | 'backwards') => {
       const groups: string[][] = [];
       for await (const messages of savedConversationMessages('listed', saved, order)) groups.push(ids(messages));

@@ -68,7 +68,6 @@ import { normalizeMemorySourceRefs } from './provenance';
 import {
   getMemoryItem,
   getPersona,
-  getRoleVersion,
   listMemoryItems,
   saveMemoryItem,
   saveMemoryItems,
@@ -86,7 +85,8 @@ const MemorySearchQuerySchema = z.object({
   mode: z.enum(['lexical', 'hybrid']).optional(),
   order: z.enum(['review']).optional(),
   asOf: z.number().int().nonnegative().optional(),
-  limit: z.number().int().min(1).max(200).optional(),
+  limit: z.number().int().min(1).optional(),
+  offset: z.number().int().min(0).optional(),
 }).strict();
 
 const CorrectMemoryInputSchema = z.object({
@@ -121,6 +121,8 @@ export interface MemorySearchQuery {
   order?: 'review';
   asOf?: number;
   limit?: number;
+  /** Leaves out the first ones. Ask for one more than you show to learn whether there is a rest. */
+  offset?: number;
 }
 
 export interface MemoryConflictSummary {
@@ -792,7 +794,8 @@ export async function searchPersonaMemory(
   const asOf = parsed.asOf ?? Date.now();
   const reviewOrder = parsed.order === 'review';
   const defaultStatuses: MemoryStatus[] = ['active'];
-  const limit = parsed.limit ?? (reviewOrder ? 20 : 50);
+  const offset = parsed.offset ?? 0;
+  const end = offset + (parsed.limit ?? (reviewOrder ? 20 : 50));
   const itemLoadStartedAt = performance.now();
   const items = await listMemoryItems(personaId, {
     statuses: reviewOrder ? ['candidate'] : parsed.statuses ?? defaultStatuses,
@@ -804,7 +807,7 @@ export async function searchPersonaMemory(
     // Review order must inspect the complete eligible candidate set before
     // applying top-N. Recall can use the metadata index for term-free queries.
     ...(!reviewOrder && terms.length === 0 ? {
-      limit,
+      limit: end,
       order: 'memory_relevance' as const,
       coreIds: [...coreIds],
     } : {}),
@@ -823,7 +826,7 @@ export async function searchPersonaMemory(
         ))
       ))
       .sort((left, right) => compareMemoryReviewCandidates(left, right, asOf))
-      .slice(0, limit)
+      .slice(offset, end)
       .map(item => ({
         item,
         core: coreIds.has(item.id),
@@ -855,11 +858,11 @@ export async function searchPersonaMemory(
       }) });
     }
     recordSemanticRecallCandidates(items.length, results.length);
-    ordered = terms.length === 0 ? results : results.sort((left, right) => (
+    ordered = (terms.length === 0 ? results : results.sort((left, right) => (
       right.score - left.score
       || right.item.updatedAt - left.item.updatedAt
       || left.item.id.localeCompare(right.item.id)
-    )).slice(0, limit);
+    ))).slice(offset, end);
   }
   recordSemanticRecallStage('filter_rank', performance.now() - rankStartedAt);
   const conflictIds = [...new Set(ordered.flatMap(
@@ -1107,18 +1110,6 @@ export async function pinMemoryToCore(
       throw new PersonaDomainConflictError('Core memory requires active explicit-user or verified-tool trust.');
     }
     const ids = [...new Set([...(persona.coreMemoryItemIds ?? []), item.id])];
-    const role = await getRoleVersion(persona.roleVersionId);
-    const maxItems = role?.defaults?.memory?.coreMemoryMaxItems ?? 32;
-    if (ids.length > maxItems) {
-      throw new PersonaDomainConflictError(
-        `Core memory is limited to ${maxItems} items.`,
-        'core_memory_capacity',
-        {
-          maxCoreItems: maxItems,
-          currentCoreItems: persona.coreMemoryItemIds?.length ?? 0,
-        },
-      );
-    }
     if (ids.length !== (persona.coreMemoryItemIds ?? []).length) {
       await updatePersona({
         ...persona,

@@ -3,6 +3,7 @@ import type {
   McpEventStream,
   McpEventStreamHandlers,
 } from '@/backend/services/mcp/serverEventStream';
+import type { AutomationReason } from '@/shared/types/plannedExecution';
 import { createHeldEventQueue, type HeldDeliveryOutcome } from './heldEventQueue';
 import type { ArmedTrigger } from './types';
 
@@ -29,7 +30,7 @@ export interface McpEventStreamDeps {
   pin: () => void | Promise<void>;
   unpin: () => void | Promise<void>;
   /** A note on the automation card; cleared by `onSuccess`. */
-  onError: (message: string) => void;
+  onError: (message: string, reason?: AutomationReason) => void;
   onSuccess: () => void;
   now?: () => number;
   random?: () => number;
@@ -103,7 +104,7 @@ export function armMcpEventStream(deps: McpEventStreamDeps): ArmedTrigger {
       livenessTimer = undefined;
       if (disposed || !stream) return;
       if (now() - lastMessageAt >= heartbeatMs * DEAD_AFTER_HEARTBEATS) {
-        deps.onError('The event stream went quiet. Reconnecting.');
+        deps.onError('The event stream went quiet. Reconnecting.', { kind: 'reconnecting' });
         stream.close();
         return;
       }
@@ -132,7 +133,7 @@ export function armMcpEventStream(deps: McpEventStreamDeps): ArmedTrigger {
       if (granted) heartbeatMs = granted;
       failures = 0;
       deps.onSuccess();
-      if (truncated && replayable) deps.onError('The server skipped some events. Runs for them did not happen.');
+      if (truncated && replayable) deps.onError('The server skipped some events. Runs for them did not happen.', { kind: 'events-lost' });
       saveQuietCursor(cursor);
       watchLiveness();
     },
@@ -181,11 +182,11 @@ export function armMcpEventStream(deps: McpEventStreamDeps): ArmedTrigger {
             scheduleReconnect(0);
             return;
           case 'terminated':
-            deps.onError(`The server ended the subscription (${end.error.message}). FLUJO subscribes again.`);
+            deps.onError(`The server ended the subscription (${end.error.message}). FLUJO subscribes again.`, { kind: 'reconnecting' });
             scheduleReconnect(backoff());
             return;
           case 'failed':
-            deps.onError(`The event stream was interrupted (${end.message}). Reconnecting.`);
+            deps.onError(`The event stream was interrupted (${end.message}). Reconnecting.`, { kind: 'reconnecting' });
             scheduleReconnect(backoff());
             return;
         }

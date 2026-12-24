@@ -149,9 +149,9 @@ describe('global MCP Apps host', () => {
     }
   });
 
-  it('bounds globally docked live Views with the shared LRU cap', async () => {
+  it('keeps a tab for every app, however many are opened', async () => {
     renderHost();
-    for (let index = 0; index < 17; index += 1) {
+    for (let index = 0; index < 40; index += 1) {
       act(() => emitLaunchGlobalMcpApp({
         serverName: 'server',
         uri: `ui://app/${index}`,
@@ -159,9 +159,8 @@ describe('global MCP Apps host', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'request pip' }));
     }
 
-    await waitFor(() => expect(screen.getByTestId('global-dock-entry-count')).toHaveTextContent('16'));
-    expect(screen.getByTestId('global-dock-entries')).not.toHaveTextContent('ui://app/0|');
-    expect(screen.getByTestId('global-dock-entries')).toHaveTextContent('ui://app/16|');
+    await waitFor(() => expect(screen.getByTestId('global-dock-entry-count')).toHaveTextContent('40'));
+    expect(screen.getByTestId('global-dock-entries')).toHaveTextContent('ui://app/0|');
   });
 
   it('publishes four-edge layout reservations to the app shell and cleans them up', async () => {

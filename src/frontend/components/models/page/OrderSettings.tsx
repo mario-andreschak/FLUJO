@@ -6,13 +6,12 @@ import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
 import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { GuidanceField } from '@/frontend/components/models/GuidanceField';
-import { Field, Fold } from '@/frontend/components/ui';
+import { Field, Fold, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { DEFAULT_FALLBACK_TRIGGERS, MAX_FALLBACK_MODELS, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
-import NumberField from './NumberField';
 
 const PROGRAM_NAME = /^policy\/[a-z0-9][a-z0-9_-]{0,63}$/;
 

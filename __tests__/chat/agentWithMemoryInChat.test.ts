@@ -69,7 +69,7 @@ it('answers between others, with the whole talk before it, and remembers its own
   const plan = await buildMemoryMaintenancePlan({
     sourceDispatchId: 'dispatch', sourceActivityId: 'activity', sourceKind: 'chat', conversationId: 'mixed', personaId: jim,
   });
-  expect(plan.evidence.map(({ content }) => content)).toEqual(['Hello Jim', 'Answer of two']);
+  expect(plan?.evidence.map(({ content }) => content)).toEqual(['Hello Jim', 'Answer of two']);
 
   const state = await saved('mixed');
   expect(isAnsweredByPersona(state)).toBe(false);

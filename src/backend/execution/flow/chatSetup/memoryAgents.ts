@@ -1,7 +1,6 @@
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import type { AnsweredBy } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { answersOfChat } from '@/shared/utils/answersOfChat';
 import type { SharedState } from '../types';
 
 type ChatWithMemory = Pick<SharedState, 'memoryAgents'>;
@@ -30,13 +29,4 @@ export async function withNamesOfMemoryAgents(messages: FlujoChatMessage[], chat
     const id = message.answeredBy && memoryAgentOfRecord(message.answeredBy, chat);
     return id ? { ...message, answeredBy: { ...message.answeredBy!, id, name: names.get(id) ?? '' } } : message;
   });
-}
-
-/** What an agent with memory may remember of a chat: the answers it gave itself, and what it was asked. */
-export function messagesOfMemoryAgent(messages: FlujoChatMessage[], chat: ChatWithMemory, id: string): FlujoChatMessage[] {
-  if (!chat.memoryAgents) return messages;
-  const answers = answersOfChat(messages);
-  const before = chat.memoryAgents[0] === id ? messages.slice(0, answers[0]?.start) : [];
-  return [...before, ...answers.flatMap(({ by, start }, index) =>
-    memoryAgentOfRecord(by, chat) === id ? messages.slice(start, answers[index + 1]?.start) : [])];
 }

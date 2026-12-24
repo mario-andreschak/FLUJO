@@ -108,15 +108,19 @@ test('resizing and menus preserve the unsent draft and retained failure', async 
   await expect(page.getByText(/Failed to resolve or decrypt API key/).first()).toBeVisible();
 });
 
-test('existing calendar entry remains keyboard reachable in compact navigation', async ({ page }, testInfo) => {
+test('the day of the automations is keyboard reachable in compact navigation', async ({ page }, testInfo) => {
   const trigger = page.getByRole('button', { name: 'Open navigation menu', exact: true });
   await trigger.focus();
   await page.keyboard.press('Enter');
-  const calendar = page.getByRole('dialog', { name: 'Primary navigation' }).locator('[data-tour="nav-waves"]');
-  await calendar.focus();
+  const automations = page.getByRole('dialog', { name: 'Primary navigation' }).locator('[data-tour="nav-executions"]').last();
+  await automations.focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/automation\/waves/);
-  await expect(page.getByRole('button', { name: 'Day', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/automation\/triggers/);
+  await page.getByRole('tab', { name: 'List' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/view=day/);
+  await expect(page.getByRole('tab', { name: 'Day', exact: true })).toHaveAttribute('aria-selected', 'true');
   await fit(page, testInfo, 'calendar-navigation', false);
 });
 

@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
 import { NextRequest, NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
@@ -8,7 +11,9 @@ import { PersonaRecoveryError } from '@/backend/services/enduringAgents/personaR
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
 import { previewPersonaRecovery, restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
-import { PERSONA_RECOVERY_ZIP_LIMITS } from '@/backend/services/enduringAgents/personaRecoveryZip';
+import { isDiskFull } from '@/backend/services/backups/layout';
+import { discardUpload, DiskFullError, newUploadPath, receiveUpload, uploadPath } from '@/backend/services/uploads';
+import { ZipFormatError } from '@/backend/utils/zip/zipReader';
 import type { PersonaRecoveryBackupSummary } from '@/shared/types/personaRecovery';
 import { contentDisposition } from '@/shared/contentDisposition';
 
@@ -17,32 +22,25 @@ export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
 const NAMES_IN_A_HEADER = 5;
 
-async function readArchive(request: NextRequest): Promise<Buffer> {
-  const limit = PERSONA_RECOVERY_ZIP_LIMITS.archiveBytes;
-  const length = request.headers.get('content-length');
-  if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) throw new PersonaRecoveryError('Recovery archive exceeds the upload limit.');
+async function receiveArchive(request: NextRequest, upload: string): Promise<string> {
   if (!request.body) throw new PersonaRecoveryError('Select a Persona recovery archive.');
-  const reader = request.body.getReader();
-  const chunks: Buffer[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      request.signal.throwIfAborted();
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > limit) throw new PersonaRecoveryError('Recovery archive exceeds the upload limit.');
-      chunks.push(Buffer.from(value));
-    }
-  } catch (error) {
-    await reader.cancel().catch(() => undefined);
-    throw error;
-  } finally { reader.releaseLock(); }
+  const size = await receiveUpload(upload, request.body, { totalBytes: Number(request.headers.get('content-length')) || 0 });
   if (!size) throw new PersonaRecoveryError('Select a non-empty Persona recovery archive.');
+  const length = request.headers.get('content-length');
   if (length !== null && Number(length) !== size) throw new PersonaRecoveryError('Recovery upload was incomplete; select the original archive and retry.');
-  return Buffer.concat(chunks, size);
+  return uploadPath(upload);
 }
 
+/** The bytes of a file that is not needed any more once they are read. */
+async function* readOnce(archive: string, remove: () => Promise<void>): AsyncGenerator<Buffer> {
+  try { yield* createReadStream(archive); } finally { await remove(); }
+}
+
+/**
+ * POST /api/persona-recovery with the action in `x-persona-recovery-action`, for programs: `capture` answers with the
+ * whole archive, `inspect` and `restore` take it as the body. People use /api/backups with the selection "agents",
+ * where the work goes on by itself and can be interrupted.
+ */
 async function POST_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request, { strictLoopback: true });
   if (notLocal) return notLocal;
@@ -54,16 +52,21 @@ async function POST_handler(request: NextRequest) {
     return NextResponse.json({ error: 'Select an explicit workspace for Persona recovery.' }, { status: 400, headers });
   }
   const action = request.headers.get('x-persona-recovery-action');
+  const upload = randomUUID();
+  const discard = () => discardUpload(upload);
+  let isSent = false;
   try {
     if (action === 'capture') {
-      const result = await capturePersonaRecovery({ signal: request.signal });
+      const archive = await newUploadPath(upload);
+      const result = await capturePersonaRecovery(archive, { signal: request.signal });
       const summary: PersonaRecoveryBackupSummary = {
         sourceWorkspace: result.manifest.sourceWorkspace, captureId: result.manifest.captureId,
-        capturedAt: result.manifest.capturedAt, counts: result.manifest.counts, archiveBytes: result.bytes.length,
-        leftOut: { count: result.leftOut.length, names: result.leftOut.slice(0, NAMES_IN_A_HEADER) },
+        capturedAt: result.manifest.capturedAt, counts: result.manifest.counts, archiveBytes: result.size,
+        leftOut: { count: result.leftOut.length, names: result.leftOut.slice(0, NAMES_IN_A_HEADER).map(({ name }) => name) },
       };
-      return new NextResponse(new Uint8Array(result.bytes), { headers: {
-        ...headers, 'Content-Type': 'application/zip',
+      isSent = true;
+      return new NextResponse(Readable.toWeb(Readable.from(readOnce(archive, discard), { objectMode: false })) as ReadableStream<Uint8Array>, { headers: {
+        ...headers, 'Content-Type': 'application/zip', 'Content-Length': String(result.size),
         'Content-Disposition': contentDisposition('attachment', `flujo-persona-recovery-${result.manifest.captureId}.zip`),
         'X-Flujo-Persona-Recovery-Summary': encodeURIComponent(JSON.stringify(summary)),
       } });
@@ -72,15 +75,16 @@ async function POST_handler(request: NextRequest) {
       return NextResponse.json({ error: 'Choose capture, inspect or restore.' }, { status: 400, headers });
     }
     const destination = assertValidWorkspaceName(url.searchParams.get('destination'));
-    const archive = await readArchive(request);
-    if (action === 'inspect') return NextResponse.json(await previewPersonaRecovery(archive, destination), { headers });
-    return NextResponse.json(await restorePersonaRecovery(archive, destination, { signal: request.signal }), { headers });
+    const archive = await receiveArchive(request, upload);
+    if (action === 'inspect') return NextResponse.json(await previewPersonaRecovery(archive, destination, { signal: request.signal }), { headers });
+    return NextResponse.json(await restorePersonaRecovery(archive, destination, { signal: request.signal, giveArchive: true }), { headers });
   } catch (error) {
-    const expected = error instanceof PersonaRecoveryError || error instanceof ZodError || error instanceof InvalidWorkspaceNameError;
+    if (error instanceof DiskFullError || isDiskFull(error)) return NextResponse.json({ error: 'There is not enough free space on the disk.' }, { status: 507, headers });
+    const expected = [PersonaRecoveryError, ZodError, InvalidWorkspaceNameError, ZipFormatError].some(kind => error instanceof kind);
     const message = error instanceof ZodError ? 'The recovery archive contains invalid or unsupported records.'
-      : expected ? error.message : 'Persona recovery could not finish.';
+      : expected ? (error as Error).message : 'Persona recovery could not finish.';
     return NextResponse.json({ error: message }, { status: expected ? 400 : 500, headers });
-  }
+  } finally { if (!isSent) await discard(); }
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

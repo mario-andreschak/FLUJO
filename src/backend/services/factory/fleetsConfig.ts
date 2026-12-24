@@ -5,7 +5,7 @@ import { decryptApiKey, encryptApiKey } from '@/utils/encryption';
 
 /**
  * Where the Waves FACTORY view finds the swarm fleets (#1817): FACTORY's fleet view server (`factory operator present`)
- * and its two tokens. A FLUJO setting (Waves → FACTORY → the fleets' connection), tokens encrypted like model keys;
+ * and its two tokens. A FLUJO setting (Automations → Teams at work → the fleets' connection), tokens encrypted like model keys;
  * without one, the environment as before:
  *
  *   FACTORY_FLEETS_URL=http://127.0.0.1:4344/v1/fleets
@@ -64,7 +64,7 @@ const cleanBy = (value: unknown): string => typeof value === 'string' && value.t
 export function cleanFleetLinks(value: unknown): Record<string, FactoryFleetLinks> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const links: Record<string, FactoryFleetLinks> = {};
-  for (const [fleet, raw] of Object.entries(value as Record<string, unknown>).slice(0, 64)) {
+  for (const [fleet, raw] of Object.entries(value as Record<string, unknown>)) {
     if (!FLEET_NAME.test(fleet) || !raw || typeof raw !== 'object') continue;
     const { policy, repo } = raw as Record<string, unknown>;
     const entry: FactoryFleetLinks = {

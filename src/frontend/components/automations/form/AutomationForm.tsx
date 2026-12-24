@@ -1,0 +1,113 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { Alert, Stack } from '@mui/material';
+import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { plannedExecutionsService, type SaveAnswer } from '@/frontend/services/plannedExecutions';
+import type { Flow } from '@/frontend/types/flow/flow';
+import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
+import TechnicalText from '../page/TechnicalText';
+import type { Agents } from '../page/useAutomationNames';
+import { changesOf, inputOf, missingIn, patchOf, suggestedName, type AutomationDraft } from './automationDraft';
+import RulesPart from './RulesPart';
+import { useMemoryAgent } from './useMemoryAgent';
+import WhatPart, { useAgentChoices } from './WhatPart';
+import WhenPart from './WhenPart';
+
+/** One automation while a person fills it in. */
+export interface AutomationWork {
+  /** Known before it is saved, because its address for other programs holds it. */
+  id: string;
+  isSaved: boolean;
+  /** The automation being changed or copied, as it was when the form opened. */
+  source?: PlannedExecution;
+  draft: AutomationDraft;
+  /** Holds something the person filled in and did not save. */
+  isChanged?: boolean;
+}
+
+export interface AutomationFormProps {
+  work: AutomationWork;
+  agents: Agents;
+  onWork: (work: AutomationWork) => void;
+  onSaved: (id: string) => void;
+  onCancel: () => void;
+  /** The person's time zone, when FLUJO runs in another one. */
+  timezone?: string;
+  save: (send: () => Promise<SaveAnswer>) => Promise<SaveAnswer>;
+}
+
+const NO_FLOWS: readonly Flow[] = [];
+const NO_ONE: NonNullable<Agents['withMemory']> = [];
+
+export default function AutomationForm({ work, agents, onWork, onSaved, onCancel, timezone, save }: AutomationFormProps) {
+  const { t } = useI18n();
+  const [opened] = useState(work);
+  const [filledIn, setFilledIn] = useState(work.draft);
+  const [isAsked, setIsAsked] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [refused, setRefused] = useState<string>();
+  const whatPart = useRef<HTMLDivElement>(null);
+  const known = agents.flows ?? NO_FLOWS;
+  const choices = useAgentChoices(known, agents.withMemory ?? NO_ONE);
+  const memoryAgent = useMemoryAgent(filledIn.personaId);
+  const skill = memoryAgent.skills?.find(({ key }) => key === filledIn.behaviorSlotKey);
+  const draft = memoryAgent.skills ? { ...filledIn, flowId: skill?.isReady ? skill.flowId : '' } : filledIn;
+  const agent = choices.find(({ id }) => id === (draft.personaId ?? draft.flowId))?.name;
+  const name = draft.name.trim() || suggestedName(draft, agent) || t(`automations.form.when.${draft.trigger.type}`);
+  const isAskingSkills = Boolean(draft.personaId) && !memoryAgent.skills && !memoryAgent.isFailed;
+  const missing = missingIn(draft);
+
+  const change = (changes: Partial<AutomationDraft>) => {
+    const next = { ...filledIn, ...changes };
+    setFilledIn(next);
+    onWork({ ...opened, draft: next, isChanged: true });
+  };
+  const send = async () => {
+    if (work.isSaved && opened.source) return plannedExecutionsService.update(work.id, changesOf(draft, name, opened.source));
+    const made = await plannedExecutionsService.create({ ...inputOf(draft, name, opened.source), id: work.id });
+    // An earlier try arrived although its answer did not.
+    return made.exists ? plannedExecutionsService.update(work.id, patchOf(draft, name)) : made;
+  };
+  const submit = async () => {
+    setIsAsked(true);
+    if (missing === 'agent') whatPart.current?.querySelector('input')?.focus();
+    if (missing) return;
+    setIsSaving(true);
+    setRefused(undefined);
+    const answer = await save(send);
+    if (answer.success) return onSaved(answer.execution?.id ?? work.id);
+    setIsSaving(false);
+    setRefused(answer.error ?? '');
+  };
+
+  return (
+    <Stack component="form" noValidate spacing={3} onSubmit={event => { event.preventDefault(); void submit(); }}>
+      <WhenPart
+        trigger={draft.trigger}
+        onChange={(trigger: TriggerConfig) => change({ trigger })}
+        flows={agents.flows}
+        automationId={work.id}
+        isSaved={work.isSaved}
+        timezone={timezone}
+      />
+      <div ref={whatPart}>
+        <WhatPart draft={draft} onChange={change} choices={choices} agents={agents} memoryAgent={memoryAgent} isMissing={isAsked && missing === 'agent'} />
+      </div>
+      <RulesPart draft={draft} onChange={change} flows={known} />
+      <Field label={t('automations.form.name')} placeholder={name} help={t('automations.form.nameHelp')} value={draft.name} onChange={({ target }) => change({ name: target.value })} />
+      {isAsked && missing && missing !== 'agent' && <Alert severity="error">{t(`automations.form.missing.${missing}`)}</Alert>}
+      {refused !== undefined && (
+        <Alert severity="error">
+          {t('automations.form.notSaved')}
+          {refused && <TechnicalText>{refused}</TechnicalText>}
+        </Alert>
+      )}
+      <Stack direction="row" spacing={1}>
+        <MainButton type="submit" loading={isSaving || isAskingSkills}>{t('automations.form.save')}</MainButton>
+        <QuietButton onClick={onCancel}>{t('common.cancel')}</QuietButton>
+      </Stack>
+    </Stack>
+  );
+}

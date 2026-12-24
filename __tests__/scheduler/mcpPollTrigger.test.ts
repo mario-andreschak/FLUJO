@@ -421,7 +421,7 @@ describe('armMcpPoll', () => {
     // On the 3rd failure the baseline is committed anyway to stop the loop.
     expect(getState().lastHash).toBe(hashResult({ v: 2 }));
     expect(getState().pendingFailures).toBe(0);
-    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('failed to process it 3'));
+    expect(deps.onError).toHaveBeenCalledWith(expect.stringContaining('failed to process it 3'), { kind: 'gave-up', tries: 3 });
 
     // The dropped change no longer re-fires.
     const firedSoFar = (deps.onFire as jest.Mock).mock.calls.length;
