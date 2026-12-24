@@ -6,7 +6,9 @@ answers with what a chat recorded or a person wrote, or really runs when the per
 test. A person, a signal and other agents are stood in for, and the evidence says who answered.
 
 An empty plan, a busy AI or a restart leaves the test waiting with every answer kept. It only asks a
-person when a real tool may have been running in the middle. Next to a better version stands how many
+person when a real tool may have run in a try that did not end: no try with a real tool is repeated by
+itself. An AI that is only slow gets more time with every try, and an example the agent fails on is
+left out instead of ending the test. Next to a better version stands how many
 new examples it was checked on and in how many other requests it can still be worse.
 
 A new kind of step needs its answer for tests in `src/backend/services/harness/executionScope.ts` and
@@ -16,4 +18,5 @@ Enforced by:
 - `__tests__/harness/service.test.ts`
 - `__tests__/harness/engine.test.ts`
 - `__tests__/harness/examples.test.ts`
+- `__tests__/harness/quiet.test.ts`
 - `docs/feature-map/steps/improve-agents-journey.json`

@@ -3,18 +3,27 @@ import { acquireFlowRunAdmissionWhenAvailable, withFlowRunAdmission } from '@/ba
 import { hashBehaviorFlow } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { authorizePersonaCoreAppAccess } from '@/backend/services/enduringAgents/personaCoreApps';
 import { isUnattendedFlowInvocation } from '@/shared/types/execution/invocation';
-import type { HarnessRun } from '@/shared/types/harness';
+import type { HarnessRun, HarnessToolTrace } from '@/shared/types/harness';
 import type { HarnessOperation } from './engine';
 import { evaluationRunsToolForReal, whileActive, type QuietRecord } from './comparisonTools';
 import { givenToolAnswers } from './toolAnswers';
 import { harnessCandidateFlow } from './targets';
 import { getHarnessModel } from './model';
-import { HarnessError } from './errors';
 import { withHarnessExecution, type HarnessExecutionScope } from './executionScope';
 
 /** The agent cannot be tried on this example because a tool or document has no answer. */
 export class HarnessUntestable extends Error {
   constructor(public readonly missing: string) { super(`There is no answer for ${missing}.`); }
+}
+
+/** The agent itself ended with an error on this example. */
+export class HarnessAgentStopped extends Error {
+  constructor(message: string, public readonly details: unknown) { super(message); }
+}
+
+/** The try did not end, and a tool of the outside world was already called. `cause` says what went wrong. */
+export class HarnessRealToolRan extends Error {
+  constructor(cause: unknown) { super('A real tool ran in a try that did not end.', { cause }); }
 }
 
 export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<HarnessOperation, { kind: 'probe' }>,
@@ -33,9 +42,10 @@ export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<Ha
     ...(run.caseMessages?.[example.id] ? { messages: run.caseMessages[example.id] } : { prompt: operation.user }) };
   const permit = await acquireFlowRunAdmissionWhenAvailable(input, { signal: driver.signal });
   const started = Date.now();
-  return withFlowRunAdmission(permit, () => whileActive(driver.signal, driver.quiet, async (signal, activity) => {
-    const scope: HarnessExecutionScope = { signal, activity, beforeCall: driver.beforeCall, afterCall: driver.afterCall,
-      runtime, calls: 0, replayed: 0, prompts: [], trace: [],
+  const trace: HarnessToolTrace[] = [];
+  return withFlowRunAdmission(permit, () => whileActive(driver.signal, driver.quiet, async (signal, activity, outsideWork) => {
+    const scope: HarnessExecutionScope = { signal, activity, outsideWork, beforeCall: driver.beforeCall, afterCall: driver.afterCall,
+      runtime, calls: 0, replayed: 0, prompts: [], trace,
       resourceSnapshots: run.resourceSnapshots ??= {},
       personaToolPolicy: run.casePersonaToolPolicies?.[example.id],
       tools: structuredClone(run.toolReplays?.[example.id] ?? []),
@@ -63,11 +73,13 @@ export async function probeHarnessRuntime(run: HarnessRun, operation: Extract<Ha
     if (scope.failureKind === 'dispatch') throw scope.failure;
     if (scope.unanswered && operation.candidateId === 'baseline') throw new HarnessUntestable(scope.unanswered);
     if (result.status === 'error' && !scope.failed && operation.candidateId === 'baseline') {
-      throw Object.assign(new HarnessError(result.error?.message ?? 'The agent stopped with an error.', 409, 'agent-failed'), { details: result.error?.details });
+      throw new HarnessAgentStopped(result.error?.message ?? 'The agent stopped with an error.', result.error?.details);
     }
     const evaluationFailure = scope.failed ?? (result.status === 'completed' ? undefined
       : result.error?.message ?? `The run ended as ${result.status}.`);
     return { output: result.outputText || evaluationFailure || '', evaluationFailure, durationMs: Date.now() - started, tokens: result.usage?.totalTokens ?? null,
-      systemPrompts: scope.prompts, replayedTools: scope.replayed, toolTrace: scope.trace };
-  }));
+      systemPrompts: scope.prompts, replayedTools: scope.replayed, toolTrace: trace };
+  })).catch(error => {
+    throw trace.some(call => call.answeredBy === 'real') ? new HarnessRealToolRan(error) : error;
+  });
 }

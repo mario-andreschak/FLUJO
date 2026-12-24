@@ -67,6 +67,10 @@ export const HarnessInputSchema = z.object({
 /** Every second example is kept back for the final check; a single one can only be learned from. */
 export const harnessSplitAt = (index: number): HarnessCase['split'] => index % 2 ? 'holdout' : 'train';
 
+/** A test needs an example to learn from, also after the person took some out. */
+export const withHarnessLearning = (cases: HarnessCase[]): HarnessCase[] => cases.some(item => item.split === 'train') ? cases
+  : cases.map((item, index) => index ? item : { ...item, split: 'train' });
+
 /** Finds repetitions that differ only in case and spaces, not the same question in other words. */
 export function normalizeHarnessTask(input: string): string {
   return input.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -137,7 +141,7 @@ export interface HarnessRun {
   lessonScope?: string;
   /** The step at work. Still set when a run is loaded, FLUJO ended in the middle of it. */
   pendingOperation?: string;
-  /** The person paused the run, or FLUJO ended while a real tool may have been at work and asks before it repeats that step. */
+  /** The person paused the run, or a try did not end after a real tool may have run and FLUJO asks before it repeats that try. */
   paused?: 'person' | 'real-tools';
   /** The AI is busy or its plan is used up; the run goes on by itself at `until`. */
   waiting?: { reason: 'plan' | 'busy'; until: number; tries: number };
@@ -147,6 +151,10 @@ export interface HarnessRun {
   unjudged?: { candidateId: string; probe: HarnessProbe };
   /** Examples the present version could not be tried on, with the tool that had no answer. */
   untestable?: Record<string, string>;
+  /** Examples on which the present version ended with an error, with what the error said. They are left out too. */
+  stoppedOn?: Record<string, string>;
+  /** The longest silence of the AIs of this test. It says how long the next one may be. */
+  quiet?: { longestMs: number };
   /** Examples kept back for the check that an earlier test had already seen. */
   seenBefore?: string[];
   callsStarted: number;
@@ -174,11 +182,11 @@ export interface HarnessRun {
   resourceSnapshots?: Record<string, unknown>;
 }
 
-export const HARNESS_ERROR_CODES = ['ai-unusable', 'ai-sign-in', 'ai-refused', 'answers-unusable', 'agent-gone', 'agent-failed',
+export const HARNESS_ERROR_CODES = ['ai-unusable', 'ai-sign-in', 'ai-refused', 'answers-unusable', 'agent-gone',
   'agent-changed', 'step-gone', 'step-without-ai', 'locked', 'test-gone', 'no-better-version', 'version-gone', 'not-saved', 'stopped'] as const;
 export type HarnessErrorCode = typeof HARNESS_ERROR_CODES[number];
 
-export const HARNESS_REASONS = ['nothing-testable', 'present-is-best', 'worse-on-learned', 'worse-on-new', 'no-gain', 'better'] as const;
+export const HARNESS_REASONS = ['nothing-testable', 'agent-stopped', 'present-is-best', 'worse-on-learned', 'worse-on-new', 'no-gain', 'better'] as const;
 
 /** The fewest questions to an AI this test needs; every tool an agent uses adds one or more. */
 export function harnessRequestCount(input: Pick<HarnessInput, 'cases' | 'rounds' | 'rubric'>): number {
@@ -202,6 +210,7 @@ export interface HarnessRunRow {
   waiting?: HarnessRun['waiting'];
   createdAt: number;
   profileId?: string;
+  lessonScope?: string;
   origin?: HarnessRun['origin'];
   eligible: boolean;
   used: boolean;
@@ -220,7 +229,7 @@ export interface HarnessExamplePage { examples: HarnessExample[]; next: string |
 
 /** What the page shows of a run. The full texts of one example are asked for when it is opened. */
 export interface HarnessRunView extends Pick<HarnessRun, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'paused' | 'waiting' | 'errorCode' | 'error'
-  | 'model' | 'profileId' | 'origin' | 'selectedId' | 'decision' | 'lesson' | 'untestable' | 'seenBefore' | 'promotedFlowId' | 'activatedVersionId'
+  | 'model' | 'profileId' | 'origin' | 'selectedId' | 'decision' | 'lesson' | 'untestable' | 'stoppedOn' | 'seenBefore' | 'promotedFlowId' | 'activatedVersionId'
   | 'totalTokens' | 'modelCallsStarted' | 'modelTimeMs'> {
   used: boolean;
   input: Pick<HarnessInput, 'name' | 'target' | 'rounds' | 'rubric' | 'basePrompt' | 'realTools' | 'realReads'>;

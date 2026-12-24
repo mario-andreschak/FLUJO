@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { HarnessCandidate, HarnessCase, HarnessRun, HarnessScope } from '@/shared/types/harness';
-import { HarnessPromptSchema, harnessBindingsUnchanged } from '@/shared/types/harness';
+import { HarnessPromptSchema, harnessBindingsUnchanged, withHarnessLearning } from '@/shared/types/harness';
 import { decideHarnessAdoption, harnessFrontier, selectHarnessCandidate } from './evaluation';
 import { contrastHarnessCandidates } from './contrast';
 import { extractJson } from '@/backend/execution/flow/helperAgents/helperAnswer';
@@ -96,16 +96,25 @@ function nextProbe(candidate: HarnessCandidate, cases: HarnessCase[]): HarnessOp
   } : undefined;
 }
 
+/**
+ * The examples the present version could be tried on. When none is left to learn from, the first one that was to be
+ * kept back is learned from instead.
+ */
+export function testableHarnessCases(run: Pick<HarnessRun, 'input' | 'untestable' | 'stoppedOn'>): HarnessCase[] {
+  return withHarnessLearning(run.input.cases.filter(item => !run.untestable?.[item.id] && run.stoppedOn?.[item.id] === undefined));
+}
+
 /** One control step per advance; real-engine probes can contain multiple instrumented calls. */
 export function nextHarnessOperation(run: HarnessRun): HarnessOperation | undefined {
-  const testable = run.input.cases.filter(item => !run.untestable?.[item.id]);
+  const testable = testableHarnessCases(run);
   const training = testable.filter(item => item.split === 'train');
   const baseline = run.candidates[0];
   if (!run.selectedId) {
     const initial = nextProbe(baseline, training);
     if (initial) return initial;
     if (!training.length) {
-      run.decision = { eligible: false, reasons: ['nothing-testable'] };
+      run.decision = { eligible: false, reasons: [
+        ...(run.stoppedOn ? ['agent-stopped'] : []), ...(run.untestable ? ['nothing-testable'] : [])] };
       run.status = 'completed';
       return undefined;
     }

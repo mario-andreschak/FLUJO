@@ -70,8 +70,9 @@ export interface HarnessObservation {
   sourceRunId: string;
   createdAt: number;
   input: string;
-  output: string;
-  tools: HarnessToolReplay[];
+  /** Where the history and the tool answers of this request are saved. Without it they are kept here. */
+  from?: { conversationId: string; messageId: string };
+  tools?: HarnessToolReplay[];
   messages?: import('@/shared/types/chat').FlujoChatMessage[];
   executionInputs?: import('./execution/flowInputs').FlowReplayInputs;
   invocation?: HarnessRuntimeSnapshot['invocation'];

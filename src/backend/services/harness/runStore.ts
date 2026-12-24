@@ -94,16 +94,22 @@ export async function saveHarnessRun(run: HarnessRun): Promise<void> {
   }
   await deleteCollectionItem(LEGACY, run.id);
   const row: HarnessRunRow = { id: run.id, name: run.input.name, status: run.status, paused: run.paused, waiting: run.waiting,
-    createdAt: run.createdAt, profileId: run.profileId, origin: run.origin, eligible: run.decision?.eligible === true,
+    createdAt: run.createdAt, profileId: run.profileId, lessonScope: run.lessonScope, origin: run.origin, eligible: run.decision?.eligible === true,
     used: Boolean(run.promotedPromptHash) };
   await saveCollectionItem(LIST, listId(run), row);
 }
 
-export async function deleteHarnessRunFiles(run: Pick<HarnessRun, 'id' | 'createdAt'>): Promise<void> {
-  await removeOpen(run.id);
-  await withWorkspaceMutation(() => fs.rm(finishedFile(run.id), { force: true }));
-  await deleteCollectionItem(LEGACY, run.id);
-  await deleteCollectionItem(LIST, listId(run));
+/** Works without the test being readable. The row goes last, so that a deletion that was cut off can be repeated. */
+export async function deleteHarnessRunFiles(id: string, row?: Pick<HarnessRun, 'id' | 'createdAt'>): Promise<void> {
+  await removeOpen(id);
+  await withWorkspaceMutation(() => fs.rm(finishedFile(id), { force: true }));
+  await deleteCollectionItem(LEGACY, id);
+  if (row) await deleteCollectionItem(LIST, listId(row));
+}
+
+export async function findHarnessRunRow(id: string): Promise<HarnessRunRow | null> {
+  const row = (await listCollectionItemIds(LIST)).find(item => item.endsWith(`-${id}`));
+  return row === undefined ? null : loadCollectionItem<HarnessRunRow | null>(LIST, row, null);
 }
 
 /** Tests that are not finished, also the ones a person paused. */

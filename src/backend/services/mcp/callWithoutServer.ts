@@ -14,10 +14,11 @@ export async function answerWithoutServer(
 ): Promise<MCPServiceResponse | null> {
   if (getHarnessExecution()) {
     const output = answerHarnessTool(`${serverName}::${toolName}`, args);
-    if (output === null) return null;
-    let recorded: unknown;
-    try { recorded = JSON.parse(output); } catch { /* a plain text answer */ }
-    return { success: true, data: recorded && typeof recorded === 'object' ? recorded : { content: [{ type: 'text', text: output }] } };
+    if (output !== null) {
+      let recorded: unknown;
+      try { recorded = JSON.parse(output); } catch { /* a plain text answer */ }
+      return { success: true, data: recorded && typeof recorded === 'object' ? recorded : { content: [{ type: 'text', text: output }] } };
+    }
   }
   if (!linkedMachineCaller()) return null;
   const refusal = fleetToolRefusal(toolName, await loadConfig().catch(() => null));

@@ -4,6 +4,7 @@ import {
   busyRetryDelayMs, extractRetryErrorFacts, isProviderBusyFailure, looksLikeUsageLimit, planAutomaticRetry, usageLimitResetAt, waitForRetryWindow,
 } from '@/backend/execution/flow/retryAfter';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
+import { isContextOverflowText } from '@/backend/services/model/adapters/contextOverflow';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
 import type { HarnessProbe, HarnessRun } from '@/shared/types/harness';
@@ -11,8 +12,8 @@ import { acceptHarnessLesson, acceptHarnessProposal, nextHarnessOperation, type 
 import { scoreHarnessOutput } from './evaluation';
 import { harnessAssessmentOperation, parseHarnessAssessment } from './assessment';
 import { completeHarnessOperation, getHarnessModel } from './model';
-import { HarnessUntestable, probeHarnessRuntime } from './runtimeProbe';
-import { HarnessQuiet, whileActive, type QuietRecord } from './comparisonTools';
+import { HarnessAgentStopped, HarnessRealToolRan, HarnessUntestable, probeHarnessRuntime } from './runtimeProbe';
+import { HarnessQuiet, whileActive } from './comparisonTools';
 import { assertHarnessEnabled, HarnessError } from './errors';
 import { getHarnessProfile } from './profiles';
 import { harnessRunChangedAt, loadHarnessRun, openHarnessRunIds, saveHarnessRun } from './runStore';
@@ -57,7 +58,6 @@ export async function resumeHarnessRuns() {
 
 async function drive(id: string, driver: Driver) {
   const { signal } = driver.controller;
-  const quiet: QuietRecord = { longestMs: 0 };
   let troubles = 0;
   while (!signal.aborted) {
     let wait = 0;
@@ -65,7 +65,7 @@ async function drive(id: string, driver: Driver) {
       const { provider, adapter, baseUrl } = driver.run ? await getHarnessModel(driver.run.input.modelId).catch(() => ({} as Record<string, undefined>)) : {};
       const place = await acquireBackgroundPlace({ owner: `improve:${driver.run?.profileId ?? id}`, signal,
         provider: providerPlaceKey({ provider, adapter, baseUrl }) });
-      try { driver.run = await harnessRunLock(id, lock => step(id, driver.run, lock, signal, quiet)); }
+      try { driver.run = await harnessRunLock(id, lock => step(id, driver.run, lock, signal)); }
       finally { place.release(); }
       troubles = 0;
       if (!driver.run || driver.run.status !== 'pending' || driver.run.paused) return;
@@ -80,7 +80,7 @@ async function drive(id: string, driver: Driver) {
 }
 
 /** One question to an AI, or one try of the agent, with its answer saved. */
-async function step(id: string, known: HarnessRun | undefined, lock: Lock, signal: AbortSignal, quiet: QuietRecord): Promise<HarnessRun | undefined> {
+async function step(id: string, known: HarnessRun | undefined, lock: Lock, signal: AbortSignal): Promise<HarnessRun | undefined> {
   const current = known && await harnessRunChangedAt(id) === known.updatedAt;
   const run = current ? known : await loadHarnessRun(id) ?? undefined;
   if (!run || run.status !== 'pending' || run.paused || (run.waiting?.until ?? 0) > Date.now()) return run;
@@ -105,7 +105,7 @@ async function step(id: string, known: HarnessRun | undefined, lock: Lock, signa
   run.callsStarted++;
   await save();
   try {
-    await perform(run, operation, signal, quiet, save);
+    await perform(run, operation, signal, save);
     run.callsCompleted++;
     run.waiting = undefined;
     run.unusableAnswers = undefined;
@@ -134,7 +134,8 @@ function understood<T>(read: () => T): T {
   catch (error) { throw new UnusableAnswer(error instanceof Error ? error.message : String(error)); }
 }
 
-async function perform(run: HarnessRun, operation: HarnessOperation, signal: AbortSignal, quiet: QuietRecord, save: () => Promise<void>) {
+async function perform(run: HarnessRun, operation: HarnessOperation, signal: AbortSignal, save: () => Promise<void>) {
+  const quiet = run.quiet ??= { longestMs: 0 };
   const beforeCall = async () => {
     signal.throwIfAborted();
     run.modelCallsStarted = (run.modelCallsStarted ?? 0) + 1;
@@ -173,7 +174,13 @@ async function perform(run: HarnessRun, operation: HarnessOperation, signal: Abo
 /** After this many answers in a row that cannot be used, the same question will not help. The person can still go on. */
 const UNUSABLE_ANSWERS = 3;
 
-function settleFailure(run: HarnessRun, operation: HarnessOperation, error: unknown) {
+/** Asking the same again brings the same: the request itself is refused, or the agent ends with an error on it. */
+const failsForGood = (error: unknown, { status, message }: ReturnType<typeof extractRetryErrorFacts>) =>
+  error instanceof HarnessAgentStopped || [400, 413, 422].includes(status ?? 0) || isContextOverflowText(message);
+
+function settleFailure(run: HarnessRun, operation: HarnessOperation, thrown: unknown) {
+  const realToolRan = thrown instanceof HarnessRealToolRan;
+  const error = realToolRan ? thrown.cause : thrown;
   if (error instanceof HarnessUntestable) {
     run.untestable = { ...run.untestable, [(operation as Extract<HarnessOperation, { kind: 'probe' }>).example.id]: error.missing };
     return;
@@ -191,8 +198,20 @@ function settleFailure(run: HarnessRun, operation: HarnessOperation, error: unkn
   const retry = planAutomaticRetry(error, { retriesUsed: tries });
   const usedUp = looksLikeUsageLimit(facts) && !isProviderBusyFailure(error);
   if (retry || usedUp || error instanceof HarnessQuiet) {
+    if (realToolRan) { run.paused = 'real-tools'; return; }
     run.waiting = { reason: usedUp ? 'plan' : 'busy', tries: tries + 1,
       until: retry?.retryAt ?? usageLimitResetAt(facts.message) ?? Date.now() + busyRetryDelayMs(tries) };
+    return;
+  }
+  if (operation.kind === 'probe' && failsForGood(error, facts)) {
+    const { example, candidateId } = operation;
+    if (candidateId === 'baseline') run.stoppedOn = { ...run.stoppedOn, [example.id]: facts.message };
+    else {
+      const candidate = run.candidates.find(item => item.id === candidateId)!;
+      candidate.probes.push({ caseId: example.id, split: example.split, promptHash: candidate.promptHash, output: facts.message,
+        evaluationFailure: facts.message, evaluatorReason: facts.message, quality: 0, compliance: 0, missing: [], violations: [],
+        durationMs: 0, tokens: null });
+    }
     return;
   }
   fail(run, facts.status === 401 || facts.status === 403 ? 'ai-sign-in'

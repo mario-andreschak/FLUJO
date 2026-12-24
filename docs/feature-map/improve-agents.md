@@ -13,7 +13,7 @@ FLUJO writes better instructions for one step of an agent, tries them on example
 - `improve-agents-result`: what was found and what it proves, both versions side by side, each example with every answer; "Use the better version" (an agent) or "Make an agent from it" (only instructions).
 - `improve-agents-versions`: "Go back to this version", "Use this version", "Show its test", "What happened when".
 - `improve-agents-by-itself`: the switch "Improve by itself" and its settings.
-- `improve-agents-list`: "All tests" with "Show older ones".
+- `improve-agents-list`: "All tests" with "Show older ones"; each test can be deleted from the list.
 
 ## How to get to it (user POV)
 

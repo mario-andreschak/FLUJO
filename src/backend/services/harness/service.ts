@@ -9,7 +9,7 @@ import {
 } from '@/shared/types/harness';
 import { DEFAULT_HARNESS_RUBRIC } from '@/shared/types/harnessIntegration';
 import type { Flow } from '@/shared/types/flow';
-import { promptHash } from './engine';
+import { promptHash, testableHarnessCases } from './engine';
 import { harnessMetrics } from './evaluation';
 import { getHarnessModel, modelFingerprint } from './model';
 import { captureHarnessTarget, harnessTargetId, harnessTargetPrompt } from './targets';
@@ -17,7 +17,7 @@ import { configureHarnessProfile, getHarnessProfile, publishHarnessVersion } fro
 import { findRecordedTurn, type RecordedTurn } from './examples';
 import { harnessDigest } from './executionScope';
 import { assertHarnessEnabled, HarnessError } from './errors';
-import { deleteHarnessRunFiles, listHarnessRunRows, loadHarnessRun, saveHarnessRun } from './runStore';
+import { deleteHarnessRunFiles, findHarnessRunRow, listHarnessRunRows, loadHarnessRun, saveHarnessRun } from './runStore';
 import { harnessLessons, hasSeenHarnessTask, initializeHarnessHistory, keepHarnessLesson, LESSONS, lessonId, reserveHarnessTasks } from './history';
 import { drivenHarnessRun, driveHarnessRun, harnessRunLock, stopHarnessDriver } from './driver';
 
@@ -130,19 +130,20 @@ export const cancelHarnessRun = (id: string) => changeHarnessRun(id, run => {
   if (run.status === 'pending') Object.assign(run, { status: 'cancelled', paused: undefined, waiting: undefined, pendingOperation: undefined });
 });
 
+/** Deletes a test by its place in the list, also when its files are damaged or already gone. */
 export async function deleteHarnessRun(id: string) {
   await stopHarnessDriver(id);
   await harnessRunLock(id, async () => {
-    const run = await getHarnessRun(id);
-    await deleteHarnessRunFiles(run);
-    if (run.lessonScope) await deleteCollectionItem(`${LESSONS}/${run.lessonScope}`, lessonId(run));
+    const row = await findHarnessRunRow(id);
+    if (row?.lessonScope) await deleteCollectionItem(`${LESSONS}/${row.lessonScope}`, lessonId(row));
+    await deleteHarnessRunFiles(id, row ?? undefined);
   });
 }
 
 /** Everything kept about tests of one step, when its agent is deleted. */
 export async function deleteHarnessRunsOfProfile(profileId: string) {
   for (;;) {
-    const { runs } = await listHarnessRunRows({ profileId });
+    const { runs } = await listHarnessRuns({ profileId });
     if (!runs.length) return;
     for (const run of runs) await deleteHarnessRun(run.id);
   }
@@ -194,10 +195,11 @@ const mark = (probe: HarnessProbe | undefined) => probe && Math.min(probe.qualit
 export function harnessRunView(run: HarnessRun): HarnessRunView {
   const { input } = run, baseline = run.candidates[0];
   const selected = run.candidates.find(candidate => candidate.id === run.selectedId);
+  const testable = testableHarnessCases(run);
   return {
     id: run.id, createdAt: run.createdAt, updatedAt: run.updatedAt, status: run.status, paused: run.paused, waiting: run.waiting,
     errorCode: run.errorCode, error: run.error, model: run.model, profileId: run.profileId, origin: run.origin, selectedId: run.selectedId,
-    decision: run.decision, lesson: run.lesson, untestable: run.untestable, seenBefore: run.seenBefore, promotedFlowId: run.promotedFlowId,
+    decision: run.decision, lesson: run.lesson, untestable: run.untestable, stoppedOn: run.stoppedOn, seenBefore: run.seenBefore, promotedFlowId: run.promotedFlowId,
     activatedVersionId: run.activatedVersionId, totalTokens: run.totalTokens, modelCallsStarted: run.modelCallsStarted, modelTimeMs: run.modelTimeMs,
     used: Boolean(run.promotedPromptHash),
     input: { name: input.name, target: input.target, rounds: input.rounds, rubric: input.rubric, basePrompt: input.basePrompt,
@@ -208,7 +210,7 @@ export function harnessRunView(run: HarnessRun): HarnessRunView {
     }),
     examples: input.cases.map(item => {
       const of = (candidate: typeof baseline | undefined) => mark(candidate?.probes.find(probe => probe.caseId === item.id));
-      return { id: item.id, split: item.split, input: item.input, before: of(baseline), after: selected === baseline ? undefined : of(selected) };
+      return { id: item.id, split: testable.find(({ id }) => id === item.id)?.split ?? item.split, input: item.input, before: of(baseline), after: selected === baseline ? undefined : of(selected) };
     }),
   };
 }

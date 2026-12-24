@@ -79,14 +79,43 @@ describe('Improve agents', () => {
   it('shows older tests on request', async () => {
     await open();
     await click('Show older ones');
-    expect(within(screen.getByRole('list')).getAllByRole('button').map(item => item.textContent)).toEqual([expect.stringContaining('new test'), expect.stringContaining('old test')]);
+    expect(within(screen.getByRole('list')).getAllByRole('listitem').map(item => item.textContent)).toEqual([expect.stringContaining('new test'), expect.stringContaining('old test')]);
     expect(screen.queryByRole('button', { name: 'Show older ones' })).not.toBeInTheDocument();
+  });
+
+  it('deletes a test from the list without opening it', async () => {
+    await open();
+    await click('Delete the test “new test”');
+    answers['DELETE /api/harness/new%20test'] = answers['DELETE /api/harness/new test'] = { deleted: true };
+    await click('Delete the test');
+    await waitFor(() => expect(screen.queryByText('new test')).not.toBeInTheDocument());
+  });
+
+  it('keeps one example to learn from when the others are taken out', async () => {
+    await open();
+    await click('Make examples from my last chats');
+    for (let left = 3; left > 1; left--) await act(async () => { fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0]); });
+    expect(screen.getAllByRole('combobox', { name: 'Used for' }).map(item => item.textContent)).toEqual(['Learning']);
+  });
+
+  it('keeps the list up to date while a test is at work', async () => {
+    jest.useFakeTimers({ advanceTimers: true });
+    try {
+      answers['/api/harness'] = { models: [], runs: [{ ...row('new test', 9), status: 'pending' }], next: null };
+      await open();
+      answers['/api/harness'] = { models: [], runs: [row('new test', 9)], next: null };
+      await act(async () => { await jest.advanceTimersByTimeAsync(10_000); });
+      expect(within(screen.getByRole('list')).getByText('Done')).toBeInTheDocument();
+      const asked = requests.length;
+      await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+      expect(requests).toHaveLength(asked);
+    } finally { jest.useRealTimers(); }
   });
 
   it('explains a failure in plain words with the technical text under Details, and can go on', async () => {
     answers['/api/harness/new%20test'] = answers['/api/harness/new test'] = view({ status: 'failed', decision: undefined, errorCode: 'ai-sign-in', error: '401 invalid x-api-key' });
     await open();
-    await click(/new test/);
+    await click(/^new test/);
     expect(screen.getByText(/The AI did not accept the sign-in or key/)).toBeInTheDocument();
     expect(screen.getByText('401 invalid x-api-key').closest('details')).not.toHaveAttribute('open');
     const failure = new Error('gone'); failure.name = 'agent-gone';

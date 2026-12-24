@@ -38,7 +38,7 @@ A test runs the whole agent in the real engine, with every kind of step: AI step
 | Tools of apps and helpers | The answer your chat recorded for the same call, else the answer you wrote for this example. |
 | A tool without an answer | The example is left out and the page names the tool. When only a new version calls it, that counts against the new version. |
 | Tools you name under **Tools that really run in this test** | Really run, for every try again. This holds for this one test. |
-| Attached documents | Read once and then the same for every version. You can switch the reading off. |
+| Attached documents | Read once and then the same for every version. The switch **Read attached documents from their apps** turns the reading off for this test. |
 | A person who has to approve or answer | Acted out as approved. Nobody is asked. |
 | A signal to other automations | Not sent. |
 | Notes and values an agent keeps | Kept for the try only. |
@@ -51,11 +51,14 @@ A test keeps no chat, starts no automation and gives no other test new examples.
 A test runs in FLUJO, not in the page. Several agents can be tested at the same time; each try waits in the same line as your chats, so the machine and your plan decide how many run at once.
 
 - **The plan is empty or the AI is busy:** the test waits until the time the provider names, or with growing pauses, and goes on by itself.
-- **FLUJO is closed in the middle:** the test goes on after the next start. Answers that are already there are never asked for again. If a tool may really have been running, the test asks before it repeats that try.
+- **The AI says nothing for a long time:** the test asks again and gives the next answer more time, so a slow AI gets through. The time a tool takes never counts.
+- **FLUJO is closed in the middle:** the test goes on after the next start. Answers that are already there are never asked for again.
+- **A tool may really have run in a try that did not end**, for whatever reason: the test asks you before it repeats that try.
+- **The agent stops with an error on an example**, for example because the chat is too long for its AI: the example is left out and the page shows the error. The test goes on with the others. After you have put the agent right, **Change and test again** takes the agent as it is then.
 - **Something only you can solve**, such as an expired sign-in: the test stops with what to do. **Go on** continues it with all answers kept.
 - **Pause**, **Stop** and **Delete** work at any time, also during a try.
 
-All answers of a test are kept, packed, until you delete the test or the agent. Deleting an agent deletes its tests, versions and collected requests.
+All answers of a test are kept, packed, until you delete the test or the agent. A test whose files are damaged can be deleted from the list. Deleting an agent deletes its tests, versions and collected requests.
 
 ## Improve by itself
 

@@ -108,26 +108,37 @@ export function costPerPassed(cost: HarnessComparisonCost, passed: number): numb
 export const FIRST_QUIET_ALLOWANCE_MS = 180_000;
 export const QUIET_FACTOR = 3;
 
-/** Longest quiet stretch seen in one comparison. */
+/** Longest quiet stretch seen in one comparison or test. */
 export interface QuietRecord { longestMs: number }
+/** Runs something that is not the AI's work, such as a tool; the time it takes is not the AI's silence. */
+export type OutsideWork = <T>(work: () => Promise<T>) => Promise<T>;
 
 export function watchQuiet(record: QuietRecord, onQuiet: (allowanceMs: number) => void) {
   let last = Date.now();
+  let outside = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const allowance = () => Math.max(FIRST_QUIET_ALLOWANCE_MS, QUIET_FACTOR * record.longestMs);
   const check = () => {
-    const quiet = Date.now() - last;
+    const quiet = outside ? 0 : Date.now() - last;
     const limit = allowance();
     if (quiet >= limit) onQuiet(limit);
     else timer = setTimeout(check, limit - quiet);
   };
   timer = setTimeout(check, allowance());
+  const activity = () => {
+    const now = Date.now();
+    if (!outside) record.longestMs = Math.max(record.longestMs, now - last);
+    last = now;
+  };
+  const outsideWork: OutsideWork = async work => {
+    activity();
+    outside++;
+    try { return await work(); }
+    finally { last = Date.now(); outside--; }
+  };
   return {
-    activity: () => {
-      const now = Date.now();
-      record.longestMs = Math.max(record.longestMs, now - last);
-      last = now;
-    },
+    activity,
+    outsideWork,
     stop: () => clearTimeout(timer),
   };
 }
@@ -137,16 +148,23 @@ export class HarnessQuiet extends Error {
   constructor(allowanceMs: number) { super(`Nothing happened for ${Math.round(allowanceMs / 1000)} seconds.`); }
 }
 
-/** Runs a task for as long as it shows activity, and stops it when it goes quiet. */
+/**
+ * Runs a task for as long as it shows activity, and stops it when it goes quiet. A silence that was cut counts as
+ * seen, so the next try may be quiet for longer and an AI that is only slow gets its answer through.
+ */
 export async function whileActive<T>(signal: AbortSignal, record: QuietRecord,
-  task: (signal: AbortSignal, activity: () => void) => Promise<T>): Promise<T> {
+  task: (signal: AbortSignal, activity: () => void, outsideWork: OutsideWork) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   const cancel = () => controller.abort(signal.reason);
   if (signal.aborted) cancel();
   signal.addEventListener('abort', cancel, { once: true });
   let quiet: HarnessQuiet | undefined;
-  const watch = watchQuiet(record, allowanceMs => { quiet = new HarnessQuiet(allowanceMs); controller.abort(quiet); });
-  try { return await task(controller.signal, watch.activity); }
+  const watch = watchQuiet(record, allowanceMs => {
+    record.longestMs = Math.max(record.longestMs, allowanceMs);
+    quiet = new HarnessQuiet(allowanceMs);
+    controller.abort(quiet);
+  });
+  try { return await task(controller.signal, watch.activity, watch.outsideWork); }
   catch (error) { throw quiet ?? error; }
   finally {
     watch.stop();

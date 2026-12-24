@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Box, Button, Checkbox, CircularProgress, FormControlLabel, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { harnessSplitAt, normalizeHarnessTask, type HarnessCase, type HarnessExample, type HarnessExamplePage } from '@/shared/types/harness';
+import { harnessSplitAt, normalizeHarnessTask, withHarnessLearning, type HarnessCase, type HarnessExample, type HarnessExamplePage } from '@/shared/types/harness';
 import type { HarnessTarget } from '@/shared/types/harnessIntegration';
 import { harnessRequest, problemOf, type Problem } from './harnessApi';
 import ProblemNote from './ProblemNote';
@@ -24,7 +24,7 @@ export default function ChatExamples({ workspace, target, cases, disabled, onCha
     const list = cases.filter(item => item.input.trim());
     for (const { from, input } of examples) {
       if (list.some(item => normalizeHarnessTask(item.input) === normalizeHarnessTask(input))) continue;
-      list.push({ id: from.messageId, split: harnessSplitAt(list.length), input, required: [], forbidden: [], from });
+      list.push({ id: crypto.randomUUID(), split: harnessSplitAt(list.length), input, required: [], forbidden: [], from });
     }
     onChange(list);
   };
@@ -53,7 +53,7 @@ export default function ChatExamples({ workspace, target, cases, disabled, onCha
         {found.map(example => <FormControlLabel key={example.from.messageId} sx={{ display: 'flex', alignItems: 'flex-start', mr: 0 }} disabled={disabled}
           control={<Checkbox size="small" checked={chosen(example)} onChange={event => {
             if (event.target.checked) add([example]);
-            else onChange(cases.filter(item => normalizeHarnessTask(item.input) !== normalizeHarnessTask(example.input)));
+            else onChange(withHarnessLearning(cases.filter(item => normalizeHarnessTask(item.input) !== normalizeHarnessTask(example.input))));
           }} />}
           label={<Box sx={{ py: 0.75, minWidth: 0 }}>
             <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{example.input.length > 200 ? `${example.input.slice(0, 200)}…` : example.input}</Typography>

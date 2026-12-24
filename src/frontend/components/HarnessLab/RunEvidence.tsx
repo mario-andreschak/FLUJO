@@ -30,6 +30,7 @@ function ExampleRow({ run, example, workspace }: { run: HarnessRunView; example:
   const [problem, setProblem] = useState<Problem>();
   const [open, setOpen] = useState(false);
   const untestable = run.untestable?.[example.id];
+  const stoppedOn = run.stoppedOn?.[example.id];
   const load = () => harnessRequest<HarnessExampleEvidence>(workspace, `/${run.id}?${new URLSearchParams({ example: example.id })}`)
     .then(found => { setEvidence(found); setProblem(undefined); }, cause => setProblem(problemOf(cause)));
   return <Box component="details" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }} onToggle={event => {
@@ -42,6 +43,7 @@ function ExampleRow({ run, example, workspace }: { run: HarnessRunView; example:
       <Typography variant="body2" color="text.secondary" component="div">
         {t(example.split === 'train' ? 'harness.train' : 'harness.holdout')}
         {untestable ? ` · ${t('harness.untestable', { tool: untestable.replace('::', ' · ') })}` : ''}
+        {stoppedOn !== undefined && ` · ${t('harness.stoppedOn')}`}
         {example.before !== undefined && ` · ${t('harness.now')}: ${percent(example.before)}`}
         {example.after !== undefined && ` · ${t('harness.better')}: ${percent(example.after)}`}
       </Typography>
@@ -49,6 +51,7 @@ function ExampleRow({ run, example, workspace }: { run: HarnessRunView; example:
     <Stack spacing={2} sx={{ mt: 2 }}>
       {problem && <ProblemNote problem={problem} />}
       {open && !evidence && !problem && <CircularProgress size={20} aria-label={t('common.loading')} />}
+      {stoppedOn && <Typography variant="body2" sx={text}>{stoppedOn}</Typography>}
       {evidence && evidence.case.input.length > 160 && <Typography variant="body2" sx={text}>{evidence.case.input}</Typography>}
       {evidence?.probes.map(probe => <Box key={probe.candidateId} sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 2 }}>
         <Typography variant="subtitle2">{versionName(probe.candidateId)} · {percent(Math.min(probe.quality, probe.compliance))}</Typography>

@@ -73,12 +73,12 @@ export default function NewTest({ workspace, option, models, draft, busy, onChan
     {tools.length > 0 && <Autocomplete multiple disabled={busy} options={tools} value={draft.realTools} getOptionLabel={tool => tool.replace('::', ' · ')}
       onChange={(_, realTools) => set({ realTools })}
       renderInput={params => <TextField {...params} label={t('harness.realTools')} helperText={t('harness.realTools.help')} />} />}
+    {option && <FormControlLabel label={t('harness.realReads')} control={<Switch checked={draft.realReads} disabled={busy} onChange={event => set({ realReads: event.target.checked })} />} />}
     <AdvancedSection id="improve-agents">
       <Stack spacing={2} sx={{ pt: 1 }}>
         <TextField type="number" label={t('harness.rounds')} helperText={t('harness.rounds.help')} value={draft.rounds} disabled={busy} slotProps={{ htmlInput: { min: 1 } }}
           onChange={event => set({ rounds: Math.max(1, Math.round(Number(event.target.value)) || 1) })} />
         <FormControlLabel label={t('harness.reuse')} control={<Switch checked={draft.reuseLessons} disabled={busy} onChange={event => set({ reuseLessons: event.target.checked })} />} />
-        {option && <FormControlLabel label={t('harness.realReads')} control={<Switch checked={draft.realReads} disabled={busy} onChange={event => set({ realReads: event.target.checked })} />} />}
       </Stack>
     </AdvancedSection>
     {draft.cases.length > 0 && <Alert severity="info">

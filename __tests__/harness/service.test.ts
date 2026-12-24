@@ -63,7 +63,7 @@ import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { getFlowRunEventBus } from '@/backend/services/scheduler/flowRunEventBus';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { saveCollectionItem, saveItem } from '@/utils/storage/backend';
+import { listCollectionItemIds, saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -221,6 +221,18 @@ describe('steps that reach the outside world', () => {
     expect(mockRealToolCall).toHaveBeenCalledWith('srv', 'fetch_hours');
   });
 
+  it('asks before it repeats a try whose tool really ran, whatever cut the try off', async () => {
+    let busy = true;
+    reply = question => question.answered.length && busy ? { status: 503, say: 'Busy', headers: { 'retry-after': '0' } } : asksForHours(question);
+    const run = await finished(input({ realTools: ['srv::fetch_hours'], cases: [example('a', 'train')] }));
+    expect(run).toMatchObject({ status: 'pending', paused: 'real-tools' });
+    expect(mockRealToolCall).toHaveBeenCalledTimes(1);
+    busy = false;
+    await continueHarnessRun(run.id);
+    await driveHarnessRun(run.id);
+    expect(await getHarnessRun(run.id)).toMatchObject({ status: 'completed', decision: { eligible: true } });
+  });
+
   it('goes through a step for a person and a signal without asking anyone or starting an automation', async () => {
     reply = question => ({ ...kinder(question), call: tool(question, 'handoff_to_ask') });
     agent('shop', [node('ask', 'human', { mode: 'approval', name: 'Boss', prompt: 'Fine?' }), node('tell', 'signal', { topic: 'orders', payloadTemplate: 'new' })]);
@@ -293,6 +305,24 @@ describe('waits, stops and restarts', () => {
     await driveHarnessRun(run.id);
     expect(await getHarnessRun(run.id)).toMatchObject({ status: 'completed', decision: { eligible: true } });
     expect((await getHarnessRun(run.id)).errorCode).toBeUndefined();
+  });
+
+  it('leaves out an example the agent fails on and goes on with the others', async () => {
+    const refused = { status: 400, say: 'This request is not accepted.' };
+    reply = question => question.user.includes('Question a') && !question.system.startsWith('You improve') ? refused : kinder(question);
+    const run = await finished(input({ cases: [example('a', 'train'), example('b', 'holdout'), example('c', 'holdout')] }));
+    expect(run).toMatchObject({ status: 'completed', stoppedOn: { a: expect.stringContaining('This request is not accepted.') },
+      decision: { eligible: true, checked: 1 } });
+    expect(harnessRunView(run).examples.map(item => item.split)).toEqual(['train', 'train', 'holdout']);
+    const none = await finished(input({ cases: [example('a', 'train')] }));
+    expect(none).toMatchObject({ status: 'completed', decision: { eligible: false, reasons: ['agent-stopped'] } });
+  });
+
+  it('counts it against a new version when only that one fails on an example', async () => {
+    reply = question => question.system.includes('Say please.') && question.tools.length ? { status: 400, say: 'Refused.' } : kinder(question);
+    const run = await finished(input({ cases: [example('a', 'train')] }));
+    expect(run).toMatchObject({ status: 'completed', decision: { eligible: false, reasons: ['present-is-best'] } });
+    expect(run.candidates[1].probes[0]).toMatchObject({ quality: 0, evaluationFailure: expect.stringContaining('Refused.') });
   });
 
   it('asks again when an answer cannot be used, and finishes without a lesson when only that is missing', async () => {
@@ -381,5 +411,42 @@ describe('what is kept', () => {
     await expect(getHarnessRun(id)).rejects.toMatchObject({ status: 404 });
     expect((await listHarnessRuns()).runs).toEqual([]);
     expect(await getHarnessProfile(profileId!)).toBeNull();
+  });
+
+  it('deletes tests whose files are damaged or already gone, alone and with their agent', async () => {
+    const file = (id: string) => path.join(dataDir, 'workspaces', 'default-workspace', 'db', 'harness-evidence', `${id}.json.gz`);
+    const kept = await finished(input());
+    const runs = [kept, await finished(input()), await finished(input())];
+    await fs.writeFile(file(runs[0].id), 'damaged');
+    await fs.writeFile(file(runs[1].id), 'damaged');
+    await fs.rm(file(runs[2].id));
+    await deleteHarnessRun(runs[0].id);
+    expect((await listHarnessRuns()).runs.map(run => run.id)).toEqual([runs[2].id, runs[1].id]);
+    await saveCollectionItem('harness-queues', kept.profileId!, { pending: [] });
+    await deleteHarnessOwner({ kind: 'flow', flowId: 'shop' });
+    expect((await listHarnessRuns()).runs).toEqual([]);
+    expect(await getHarnessProfile(kept.profileId!)).toBeNull();
+    expect(await listCollectionItemIds('harness-queues')).toEqual([]);
+  });
+
+  it('keeps the settings of a deleted agent until everything else is gone, so that deleting again finishes the job', async () => {
+    const { id, profileId } = await finished(input());
+    const remove = jest.spyOn(fs, 'rm').mockRejectedValueOnce(new Error('in use'));
+    await expect(deleteHarnessOwner({ kind: 'flow', flowId: 'shop' })).rejects.toThrow('in use');
+    remove.mockRestore();
+    expect(await getHarnessProfile(profileId!)).not.toBeNull();
+    await deleteHarnessOwner({ kind: 'flow', flowId: 'shop' });
+    expect((await listHarnessRuns()).runs).toEqual([]);
+    await expect(getHarnessRun(id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('deletes the tests of an earlier FLUJO with their agent, also when the page was never opened since', async () => {
+    const old = await createHarnessRun({ id: randomUUID(), input: input() });
+    await deleteHarnessRun(old.id);
+    await saveCollectionItem('harness-experiments', old.id, { ...old, status: 'completed' });
+    await saveCollectionItem('harness-index-state', 'ready', { version: 1 });
+    await deleteHarnessOwner({ kind: 'flow', flowId: 'shop' });
+    expect(await listCollectionItemIds('harness-experiments')).toEqual([]);
+    expect((await listHarnessRuns()).runs).toEqual([]);
   });
 });

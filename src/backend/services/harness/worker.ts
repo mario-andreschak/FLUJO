@@ -9,13 +9,13 @@ import type { HarnessObservation, HarnessProfile } from '@/shared/types/harnessI
 import { harnessSplitAt, normalizeHarnessTask, type HarnessErrorCode, type HarnessRun } from '@/shared/types/harness';
 import { isFlowInvocationSource, type FlowInvocationSource } from '@/shared/types/execution/invocation';
 import {
-  deleteHarnessProfiles, getHarnessProfile, harnessProfilesForTarget, listHarnessProfiles, updateHarnessProfile, type HarnessOwner,
+  deleteHarnessProfile, getHarnessProfile, harnessProfilesForTarget, listHarnessProfiles, updateHarnessProfile, type HarnessOwner,
 } from './profiles';
 import { assertHarnessEnabled, HarnessError } from './errors';
 import { createHarnessRun, deleteHarnessRunsOfProfile, promoteHarnessRun } from './service';
 import { driveHarnessRun } from './driver';
 import { loadHarnessRun } from './runStore';
-import { isRequest, recordedTurn } from './examples';
+import { findRecordedTurn, isRequest, recordedTurn, turnContext } from './examples';
 import { hasSeenHarnessTask } from './history';
 import { getHarnessExecution, harnessDigest } from './executionScope';
 
@@ -29,6 +29,8 @@ const observations = (profileId: string) => `harness-observations/${profileId}`;
 const getQueue = (id: string) => loadCollectionItem<Queue>(queues, id, { pending: [] });
 const withQueue = <T>(id: string, task: (queue: Queue) => Promise<T>) =>
   withWorkspaceRuntimeLock(harnessDigest({ lock: 'queue', id }), async () => task(await getQueue(id)));
+/** Call it under `withQueue`. What was at work when its agent was deleted leaves nothing behind. */
+const saveQueue = async (id: string, queue: Queue) => { if (await getHarnessProfile(id)) await saveCollectionItem(queues, id, queue); };
 
 /** Durable admission after an actual conversation turn. Evaluations never enqueue themselves. */
 export async function observeHarnessConversation(state: SharedState, admission: { completedBehaviorCall?: boolean; variables?: Record<string, string>; source?: FlowInvocationSource } = {}) {
@@ -49,25 +51,26 @@ export async function observeHarnessConversation(state: SharedState, admission: 
   if (!owner) return;
   const profiles = (await harnessProfilesForTarget(owner)).filter(profile => profile.policy.automatic);
   if (!profiles.length) return;
-  const { output, ...turn } = recordedTurn(state, userIndex, admission.variables);
+  const turn = state.ephemeral ? recordedTurn(state, userIndex, admission.variables)
+    : { ...turnContext(state, userIndex, admission.variables), from: { conversationId: state.conversationId!, messageId: messages[userIndex].id } };
   if (await hasSeenHarnessTask(turn.input)) return;
   let queuedEvidence = false;
   for (const profile of profiles) {
     const sourceRunId = state.logicalRunId ?? `${state.conversationId}:${messages[userIndex].id}`;
     const id = harnessDigest({ profile: profile.id, task: normalizeHarnessTask(turn.input) });
     const queued = await withQueue(profile.id, async queue => {
-      if (await loadCollectionItem(observations(profile.id), id, null)) return false;
+      if (await loadCollectionItem(observations(profile.id), id, null) || !await getHarnessProfile(profile.id)) return false;
       if (queue.pending.length >= 128) {
         const oldest = queue.pending.shift()!;
         await deleteCollectionItem(observations(profile.id), oldest);
         log.info('More tasks wait than automatic improvement gets to; the newest one takes the place of the oldest', { profileId: profile.id });
       }
-      const observation: HarnessObservation = { id, profileId: profile.id, sourceRunId, createdAt: Date.now(), ...turn, output, source: admission.source };
+      const observation: HarnessObservation = { id, profileId: profile.id, sourceRunId, createdAt: Date.now(), ...turn, source: admission.source };
       await saveCollectionItem(observations(profile.id), id, observation);
       queue.pending.push(id);
       // Leave the same post-conversation quiet period for Persona memory maintenance.
       if (queue.pending.length === ROUND && !queue.job) queue.nextRunAt = Math.max(queue.nextRunAt ?? 0, Date.now() + profile.policy.cooldownMinutes * 60000);
-      await saveCollectionItem(queues, profile.id, queue);
+      await saveQueue(profile.id, queue);
       return true;
     });
     queuedEvidence ||= queued;
@@ -89,7 +92,7 @@ export async function drainHarnessProfile(profile: HarnessProfile): Promise<bool
     if ((queue.nextRunAt ?? 0) > Date.now()) return undefined;
     if (!queue.job && queue.pending.length >= ROUND) {
       queue.job = { id: randomUUID(), observations: queue.pending.splice(0, ROUND) };
-      await saveCollectionItem(queues, profile.id, queue);
+      await saveQueue(profile.id, queue);
     }
     return queue.job;
   });
@@ -108,13 +111,21 @@ export async function drainHarnessProfile(profile: HarnessProfile): Promise<bool
   }
   await withQueue(profile.id, async queue => {
     if (queue.job?.id !== job.id) return;
-    await saveCollectionItem(queues, profile.id, { pending: queue.pending, nextRunAt: Date.now() + profile.policy.cooldownMinutes * 60000 });
+    await saveQueue(profile.id, { pending: queue.pending, nextRunAt: Date.now() + profile.policy.cooldownMinutes * 60000 });
   });
   return true;
 }
 
+/** A waiting request with its history, or nothing when the person deleted that chat or message since. */
+async function withHistory(item: HarnessObservation | null): Promise<HarnessObservation | null> {
+  if (!item?.from) return item;
+  const turn = await findRecordedTurn(item.from);
+  return turn ? { ...item, input: turn.input, tools: turn.tools, messages: turn.messages } : null;
+}
+
 async function createRound(profile: HarnessProfile, job: NonNullable<Queue['job']>): Promise<boolean> {
-  const found = (await Promise.all(job.observations.map(id => loadCollectionItem<HarnessObservation | null>(observations(profile.id), id, null))))
+  const found = (await Promise.all(job.observations.map(async id =>
+    withHistory(await loadCollectionItem<HarnessObservation | null>(observations(profile.id), id, null)))))
     .filter((item): item is HarnessObservation => item !== null && isFlowInvocationSource(item.source));
   if (found.length) {
     await createHarnessRun({ id: job.id, input: {
@@ -148,12 +159,15 @@ async function endRound(profileId: string, run: HarnessRun) {
 
 /** Forgets everything about improving an agent that was deleted. */
 export async function deleteHarnessOwner(owner: HarnessOwner) {
-  const profiles = await harnessProfilesForTarget(owner);
-  await deleteHarnessProfiles(owner);
-  for (const profile of profiles) {
-    await deleteHarnessRunsOfProfile(profile.id);
-    await deleteCollection(observations(profile.id));
-    await deleteCollectionItem(queues, profile.id);
+  for (const { id } of await harnessProfilesForTarget(owner)) {
+    await updateHarnessProfile(id, profile => { profile.policy.automatic = false; });
+    await deleteHarnessRunsOfProfile(id);
+    await withQueue(id, async () => {
+      await deleteCollection(observations(id));
+      await deleteCollectionItem(queues, id);
+      // The profile goes last: when something fails before, deleting the agent again finds it and finishes the job.
+      await deleteHarnessProfile(id);
+    });
   }
 }
 
@@ -186,7 +200,7 @@ function startRound(profile: HarnessProfile) {
     await withQueue(profile.id, async queue => {
       queue.failures = (queue.failures ?? 0) + 1;
       queue.nextRunAt = Date.now() + retryPause(queue.failures);
-      await saveCollectionItem(queues, profile.id, queue);
+      await saveQueue(profile.id, queue);
     });
   }).catch(error => log.warn('Automatic improvement could not note when to try again', { profileId: profile.id, error })).finally(() => {
     rounds.delete(key);

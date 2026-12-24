@@ -45,11 +45,17 @@ export async function updateHarnessProfile(id: string, change: (profile: Harness
     await saveHarnessProfile(profile);
   });
 }
-/** Removes what FLUJO kept about improving an agent, once that agent is gone. */
-export async function deleteHarnessProfiles(owner: HarnessOwner) {
-  for (const profile of await harnessProfilesForTarget(owner)) await profileLock(profile.id, () => deleteCollectionItem(COLLECTION, profile.id));
-  await deleteCollectionItem(INDEX, ownerKey(owner));
-}
+/** Removes what FLUJO kept about improving one step, once its agent is gone. */
+export const deleteHarnessProfile = (id: string) => profileLock(id, async () => {
+  const profile = await getHarnessProfile(id);
+  if (!profile) return;
+  const key = ownerKey(profile.target);
+  await withWorkspaceRuntimeLock(harnessDigest({ lock: 'target-index', id: key }), async () => {
+    const others = (await loadCollectionItem<string[]>(INDEX, key, [])).filter(other => other !== id);
+    await (others.length ? saveCollectionItem(INDEX, key, others) : deleteCollectionItem(INDEX, key));
+  });
+  await deleteCollectionItem(COLLECTION, id);
+});
 function event(profile: HarnessProfile, action: HarnessEventAction, versionId?: string, experimentId?: string) {
   profile.events.push({ at: Date.now(), action, versionId, experimentId });
 }

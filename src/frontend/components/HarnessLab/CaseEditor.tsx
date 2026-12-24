@@ -1,7 +1,7 @@
 'use client';
 
 import { Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material';
-import { harnessSplitAt, type HarnessCase } from '@/shared/types/harness';
+import { harnessSplitAt, withHarnessLearning, type HarnessCase } from '@/shared/types/harness';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 const answerText = (answer: NonNullable<HarnessCase['answers']>[string]) => typeof answer === 'string' ? answer : JSON.stringify(answer, null, 2);
@@ -40,7 +40,7 @@ export default function CaseEditor({ cases, tools = [], disabled, onChange }: {
             onChange={event => update(index, { split: event.target.value as HarnessCase['split'] })}>
             <MenuItem value="train">{t('harness.train')}</MenuItem><MenuItem value="holdout">{t('harness.holdout')}</MenuItem>
           </TextField>
-          <Button disabled={disabled} onClick={() => onChange(cases.filter((_, i) => i !== index))}>{t('harness.remove')}</Button>
+          <Button disabled={disabled} onClick={() => onChange(withHarnessLearning(cases.filter((_, i) => i !== index)))}>{t('harness.remove')}</Button>
         </Stack>
         <TextField fullWidth multiline minRows={2} maxRows={10} label={t('harness.input')} value={example.input} disabled={disabled}
           helperText={example.from && t('harness.fromChat')} onChange={event => update(index, { input: event.target.value, from: undefined })} />

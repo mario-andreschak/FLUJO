@@ -39,6 +39,21 @@ it('gives the answered requests of chats with this agent, newest first, and name
   ]);
 });
 
+it('goes through one long chat page by page without copying it', async () => {
+  const messages = Array.from({ length: 45 }, (_, index) => [user(`m${index}`, `Question ${index}`), answer(`a${index}`)]).flat();
+  mockChats.set('long', { flowId: 'shop', updatedAt: 1, messages });
+  mockChats.set('older', { flowId: 'shop', updatedAt: 0, messages: [user('last', 'The oldest question'), answer('x')] });
+  const copy = jest.spyOn(global, 'structuredClone');
+  const pages: HarnessExamplePage[] = [];
+  do pages.push(await page(`flowId=shop${pages.length ? `&cursor=${encodeURIComponent(pages.at(-1)!.next!)}` : ''}`));
+  while (pages.at(-1)!.next !== null);
+  expect(copy).not.toHaveBeenCalled();
+  copy.mockRestore();
+  expect(pages.map(({ examples }) => examples.length)).toEqual([20, 20, 6]);
+  expect(pages.flatMap(({ examples }) => examples.map(example => example.input)))
+    .toEqual([...Array.from({ length: 45 }, (_, index) => `Question ${44 - index}`), 'The oldest question']);
+});
+
 it('reaches every chat page by page, also when chats changed at the same moment', async () => {
   for (let index = 0; index < 45; index++) mockChats.set(`chat-${index}`, { flowId: 'shop', updatedAt: 7, messages: [user(`m${index}`, `Question ${index}`), answer(`a${index}`)] });
   const seen: string[] = [];

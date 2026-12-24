@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Button, ButtonBase, Chip, CircularProgress, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Box, Button, ButtonBase, Chip, CircularProgress, IconButton, MenuItem, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { AutoFixHighRounded } from '@mui/icons-material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { HarnessInput, HarnessRun, HarnessRunPage, HarnessRunRow, HarnessRunView } from '@/shared/types/harness';
 import PageHeader from '@/frontend/components/shared/PageHeader';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
 import RunEvidence, { runStateKey, type RunAction } from './RunEvidence';
 import TargetVersions from './TargetVersions';
@@ -16,6 +17,7 @@ import ProblemNote from './ProblemNote';
 import { harnessRequest, problemOf, type ModelOption, type Problem, type ProfileAction, type ProfileView, type TargetOption } from './harnessApi';
 
 const REFRESH_MS = 2_000;
+const LIST_REFRESH_MS = 10_000;
 const card = { p: { xs: 2, md: 3 } };
 
 function optionFromAddress(targets: TargetOption[]): TargetOption | undefined {
@@ -38,7 +40,7 @@ export default function ImproveAgents() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useState<{ id: string; name: string }>();
   const older = useRef(false);
   const option = targets.find(item => item.id === selected);
 
@@ -75,6 +77,8 @@ export default function ImproveAgents() {
       if (latest.status !== 'pending' || latest.paused) await Promise.all([loadRuns(), loadProfiles()]);
     }).catch(() => undefined);
   }, working ? REFRESH_MS : null);
+  useInterval(() => { if (!busy && !document.hidden) void loadRuns().catch(() => undefined); },
+    runs.some(row => row.status === 'pending' && !row.paused) ? LIST_REFRESH_MS : null);
 
   async function perform(action: () => Promise<void>) {
     setBusy(true); setProblem(undefined);
@@ -101,11 +105,11 @@ export default function ImproveAgents() {
     setDraft({ ...full.input, target: same?.target, basePrompt: same?.prompt ?? full.input.basePrompt });
     setRun(undefined);
   });
-  const remove = () => perform(async () => {
-    setDeleting(false);
-    await harnessRequest(workspace, `/${run!.id}`, { method: 'DELETE' });
-    setRuns(shown => shown.filter(row => row.id !== run!.id));
-    setRun(undefined);
+  const remove = ({ id }: { id: string }) => perform(async () => {
+    setDeleting(undefined);
+    await harnessRequest(workspace, `/${id}`, { method: 'DELETE' });
+    setRuns(shown => shown.filter(row => row.id !== id));
+    setRun(shown => shown?.id === id ? undefined : shown);
   });
 
   return <Box sx={{ minHeight: '100%' }}>
@@ -131,7 +135,7 @@ export default function ImproveAgents() {
           {run ? <Stack spacing={2}>
             <Button sx={{ alignSelf: 'flex-start' }} onClick={() => setRun(undefined)}>{t('harness.new')}</Button>
             <RunEvidence key={run.id} run={run} modelName={models.find(model => model.id === run.model.id)?.label ?? run.model.name}
-              inUse={profiles.some(({ versions, activeVersionId }) => versions.some(version => version.id === activeVersionId && version.experimentId === run.id))} busy={busy} workspace={workspace} onAction={action => void act(action)} onAgain={() => void again()} onDelete={() => setDeleting(true)} />
+              inUse={profiles.some(({ versions, activeVersionId }) => versions.some(version => version.id === activeVersionId && version.experimentId === run.id))} busy={busy} workspace={workspace} onAction={action => void act(action)} onAgain={() => void again()} onDelete={() => setDeleting({ id: run.id, name: run.input.name })} />
           </Stack> : draft && <NewTest workspace={workspace} option={option} models={models} draft={draft} busy={busy} onChange={setDraft}
             onStart={request => void perform(async () => {
               setRun(await harnessRequest<HarnessRunView>(workspace, '', { body: request }));
@@ -141,16 +145,19 @@ export default function ImproveAgents() {
         {runs.length > 0 && <Paper variant="outlined" sx={card}>
           <Typography variant="h5" component="h2" gutterBottom>{t('harness.history')}</Typography>
           <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', p: 0, m: 0 }}>
-            {runs.map(row => <li key={row.id}>
+            {runs.map(row => <Box component="li" key={row.id} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
               <ButtonBase disabled={busy} onClick={() => void open(row.id)} aria-current={row.id === run?.id}
-                sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, flexWrap: 'wrap', textAlign: 'start', p: 1, borderRadius: 1, bgcolor: row.id === run?.id ? 'action.selected' : undefined, '&:hover': { bgcolor: 'action.hover' } }}>
+                sx={{ flex: 1, minWidth: 0, justifyContent: 'flex-start', gap: 1, flexWrap: 'wrap', textAlign: 'start', p: 1, borderRadius: 1, bgcolor: row.id === run?.id ? 'action.selected' : undefined, '&:hover': { bgcolor: 'action.hover' } }}>
                 <Typography component="span" sx={{ overflowWrap: 'anywhere' }}>{row.name}</Typography>
                 <Chip size="small" label={t(runStateKey(row))} />
                 {row.used && <Chip size="small" color="success" label={t('harness.used')} />}
                 {row.eligible && !row.used && <Chip size="small" color="primary" label={t('harness.better')} />}
                 <Typography component="span" variant="body2" color="text.secondary">{formatDate(row.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</Typography>
               </ButtonBase>
-            </li>)}
+              <Tooltip title={t('harness.delete')}><span>
+                <IconButton disabled={busy} aria-label={t('harness.deleteOne', { name: row.name })} onClick={() => setDeleting(row)}><ActionIcon.Delete /></IconButton>
+              </span></Tooltip>
+            </Box>)}
           </Stack>
           {next && <Button disabled={busy} onClick={() => void perform(async () => {
             const page = await harnessRequest<HarnessRunPage>(workspace, `?${new URLSearchParams({ cursor: next })}`);
@@ -160,6 +167,6 @@ export default function ImproveAgents() {
         </Paper>}
       </>}
     </Stack>
-    <ConfirmDeleteDialog name={deleting && run ? run.input.name : null} confirmLabel={t('harness.delete')} onCancel={() => setDeleting(false)} onConfirm={() => void remove()} />
+    <ConfirmDeleteDialog name={deleting?.name ?? null} confirmLabel={t('harness.delete')} onCancel={() => setDeleting(undefined)} onConfirm={() => void remove(deleting!)} />
   </Box>;
 }
