@@ -94,6 +94,8 @@ jest.mock('@/backend/services/scheduler', () => ({
 import { GET } from '@/app/api/approvals/route';
 import { POST } from '@/app/api/approvals/[id]/route';
 import { withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
+import { cancelAllToolCalls, listInFlightToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
+import { waitUntil } from '../helpers/waitFor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 
 const entry = () => ({
@@ -272,6 +274,25 @@ describe('POST /api/approvals/:id (#115)', () => {
     expect(order).toEqual(superExclusive
       ? ['approved tool', 'rest of the run', 'other work']
       : ['other work', 'approved tool', 'rest of the run']);
+  });
+
+  it('gives up the wait for another Super-Exclusive run when the chat is stopped, and never waits for a chat that needs no decision', async () => {
+    getPendingApprovalMock.mockResolvedValue(entry());
+    const state = { ...awaitingState(), logicalRunId: 'run-1', superExclusive: true };
+    loadConversationStateMock.mockResolvedValue(state);
+    let otherEnds!: () => void;
+    const other = withWorkspaceRunAdmission({ runId: 'other-run', superExclusive: true }, () => new Promise<void>(resolve => { otherEnds = resolve; }));
+
+    const answer = makePost('conv-1', { action: 'approve' });
+    await waitUntil(() => listInFlightToolCalls('conv-1').length === 1, { waitingFor: 'the decision to wait for its turn' });
+    cancelAllToolCalls('conv-1');
+    state.status = 'error';
+    expect((await answer).status).toBe(404);
+    expect(processToolCallsMock).not.toHaveBeenCalled();
+    expect((await makePost('conv-1', { action: 'approve' })).status).toBe(404);
+
+    otherEnds();
+    await other;
   });
 
   it('returns 202 without terminalizing or pruning a resumed Persona run', async () => {

@@ -9,8 +9,12 @@ AI process that an earlier request left ready starts it: that process calls
 back in the context of the request that uses it, not of the one that left it. A
 Super-Exclusive Persona run takes the barrier when the mailbox starts it, not
 before, because the work ahead of it in the mailbox has to finish first. A run
-that waits for a person lets others start; when the person decides, it holds
-them back again until it ends.
+that is saved and set aside until a person decides (a step with an API model, a
+Human step) lets others start; when the person decides, it holds them back again
+until it ends. If another such run is at work then, the decision waits for it,
+and Stop or deleting the chat ends that wait at once. A run that stays at work
+while it asks (Claude, Codex and Antigravity steps, a sub-agent, a question of
+the AI) keeps holding others back.
 
 Enforced by:
 - `__tests__/flow/cancellationCoordinator.test.ts`

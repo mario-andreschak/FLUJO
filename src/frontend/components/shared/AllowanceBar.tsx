@@ -86,7 +86,7 @@ export default function AllowanceBar({ modelIds, provider, entity, overview = fa
     const days = duration % 1440 === 0;
     return prefix + formatNumber(days ? duration / 1440 : duration / 60) + ' ' + t(days ? 'models.allowance.days' : 'models.allowance.hours');
   };
-  const percentOf = (row: ModelAllowance) => row.windows.some(window => window.remainingPercent === null) ? null : modelAllowancePercent(row);
+  const percentOf = (row: ModelAllowance) => row.status !== 'stale' && row.windows.some(window => window.remainingPercent === null) ? null : modelAllowancePercent(row);
   const stateOf = (row: ModelAllowance) => row.reason === 'unsupported' ? t('models.allowance.notReadable')
     : row.reason === 'rate-limited' ? t('models.allowance.rateLimited')
     : row.reason === 'usage-permission' ? t('models.allowance.usagePermission')

@@ -11,7 +11,8 @@ active Behavior model references, including captured dependency snapshots.
 A segment shows the most constrained known account window. Expand it to see
 models sharing that account, each provider window, its reset time and when it was
 observed. Separate accounts are alternatives, not percentages to add or average.
-An unknown window prevents a complete numeric summary; known window values remain
+In a current reading an unknown window prevents a numeric summary; an old reading
+shows the smallest number that is still known. All known window values are
 visible in the details. Provider quota aliases are displayed as account windows
 when their applicability to a specific model is not established.
 
@@ -84,7 +85,7 @@ available on hover.
 
 ## What the bar shows
 
-A bar appears only for a complete reading. Its colour follows the
+A bar appears for a complete reading, and for an old one as long as one of its windows has not reset. Its colour follows the
 percentage left: green above 25%, amber from 25% down to 11%, red at 10% or
 less. A reading older than five minutes also says "Checked … ago". Without a
 number the bar is replaced by plain words, never by 0%
@@ -93,7 +94,7 @@ or 100%:
 | Text | Meaning |
 |---|---|
 | No reading yet | FLUJO has not read this account since it started. |
-| Outdated, with "Checked … ago" | A window has reset since the last reading. |
+| Outdated, with "Checked … ago" | Every window has reset since the last reading. |
 | Partial reading | At least one window has no number, or it reset after the reading. |
 | Usage not exposed | Claude refused the usage page for this login (HTTP 403). |
 | Usage check paused, with "Try again …" | The provider asked FLUJO to wait (HTTP 429). |

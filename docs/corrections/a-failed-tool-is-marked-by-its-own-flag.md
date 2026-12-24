@@ -14,6 +14,7 @@ Enforced by:
 - `__tests__/model/codexAdapter.test.ts`
 - `__tests__/model/antigravityCliAdapter.test.ts`
 - `__tests__/model/fleetAdapter.test.ts`
+- `__tests__/flow/callerToolsInRuns.test.ts` (a failed tool of an outside app, with its picture)
 - `__tests__/chat/applyApprovalDecision.test.ts`
 - `__tests__/frontend/chat/talk/turns.test.ts` (what a person sees)
 - `__tests__/flow/buildNodeContext.test.ts` (the mark stays out of the request)
