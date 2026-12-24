@@ -109,7 +109,7 @@ test('a large file goes on where it was after a reload', async ({ page }) => {
   });
   await page.locator('input[type=file]').first().setInputFiles({ name: 'film.mov', mimeType: 'video/quicktime', buffer: Buffer.alloc(size) });
   await expect.poll(() => [...chats.arrived.values()]).toEqual([16 * 1024 * 1024]);
-  await expect(page.getByText('Not uploaded yet. FLUJO keeps trying.')).toBeVisible();
+  await expect(page.getByText('Not uploaded yet. FLUJO keeps trying.', { exact: true })).toBeVisible();
   await page.reload();
   cut = false;
   await expect.poll(() => chats.server.uploadedFiles()).toEqual(['film.mov']);
