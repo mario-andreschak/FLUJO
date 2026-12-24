@@ -54,6 +54,22 @@ export function stepUsesApp(node: NonNullable<FlowLike['nodes']>[number], server
     || (Array.isArray(mcpNodes) && mcpNodes.some((given) => given?.properties?.boundServer === serverName));
 }
 
+/** App name -> agents that use it in a step. */
+export function appUsage(flows: readonly FlowLike[]): Record<string, WhereUsedRef[]> {
+  const usage: Record<string, WhereUsedRef[]> = {};
+  for (const flow of flows) {
+    for (const node of flow.nodes ?? []) {
+      const { boundServer, mcpNodes } = node.data?.properties ?? {};
+      const given = Array.isArray(mcpNodes) ? mcpNodes.map((app) => app?.properties?.boundServer) : [];
+      for (const name of [boundServer, ...given]) {
+        if (typeof name === 'string' && name) add(usage, name, { kind: 'flow', id: flow.id, name: flow.name || flow.id });
+      }
+    }
+  }
+  for (const list of Object.values(usage)) list.sort(byName);
+  return usage;
+}
+
 /** The flows one subflow step calls: its single flow and every flow it runs side by side. */
 export function subflowStepTargets(node: NonNullable<FlowLike['nodes']>[number]): string[] {
   if ((node.data?.type ?? node.type) !== 'subflow') return [];

@@ -1,4 +1,4 @@
-import { modelUsage, subflowUsage, whereUsedHref } from '@/utils/shared/whereUsed';
+import { appUsage, modelUsage, subflowUsage, whereUsedHref } from '@/utils/shared/whereUsed';
 
 const flows = [
   { id: 'b', name: 'Beta agent', nodes: [
@@ -37,6 +37,15 @@ describe('where-used (#1278)', () => {
     ]);
     expect(Object.keys(usage).sort()).toEqual(['helper', 'other', 'third']);
     expect(usage.helper).toHaveLength(1);
+  });
+
+  it('lists the agents that use an app, in a step of its own or given to a step', () => {
+    const usage = appUsage([
+      { id: 'mail', name: 'Mail agent', nodes: [{ data: { type: 'mcp', properties: { boundServer: 'gmail' } } }] },
+      { id: 'all', name: 'Assistant', nodes: [{ data: { type: 'process', properties: { mcpNodes: [{ properties: { boundServer: 'gmail' } }, { properties: { boundServer: 'bash' } }] } } }] },
+    ]);
+    expect(usage.gmail.map(ref => ref.name)).toEqual(['Assistant', 'Mail agent']);
+    expect(usage.bash.map(ref => ref.name)).toEqual(['Assistant']);
   });
 
   it('links an agent to its editor and a policy to the model dialog', () => {

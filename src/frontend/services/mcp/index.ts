@@ -11,6 +11,7 @@ import {
 import { TestConnectionEvent } from '@/shared/types/streaming';
 import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import { createLogger } from '@/utils/logger';
+import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { DeletedSummary } from '@/shared/types/trash';
 
 export type McpServerDeleteResult =
@@ -782,42 +783,52 @@ class MCPService {
     return this.getServerStatus(serverName);
   }
 
-  /**
-   * Restart a server by toggling it off and then on again
-   * This forces the backend to create a new server instance because the config changed
-   */
-  async restartServer(serverName: string) {
-    log.debug(`Restarting server: ${serverName}`);
-    
+  /** Close the connection of an app and start it anew. */
+  async restartServer(serverName: string): Promise<{ success: true } | { success?: undefined; error: string }> {
+    this.clearToolsCache(serverName);
+    this.clearCapabilitiesCache(serverName);
     try {
-      // First disable the server
-      const disableResult = await this.updateServerConfig(serverName, { disabled: true });
-      if (disableResult.error) {
-        log.warn(`Failed to disable server ${serverName} during restart:`, disableResult.error);
-        return { error: `Failed to restart server: ${disableResult.error}` };
-      }
-      
-      // Wait a short time for the disconnect to complete
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      // Then enable the server again
-      const enableResult = await this.updateServerConfig(serverName, { disabled: false });
-      if (enableResult.error) {
-        log.warn(`Failed to enable server ${serverName} during restart:`, enableResult.error);
-        return { error: `Failed to restart server: ${enableResult.error}` };
-      }
-      
-      log.info(`Successfully restarted server ${serverName}`);
-      return { success: true };
+      const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}/restart`, { method: 'POST' });
+      const answer = await response.json() as { success?: boolean; error?: string };
+      return answer.success ? { success: true } : { error: answer.error || `${serverName} did not start.` };
     } catch (error) {
       log.warn(`Failed to restart server ${serverName}:`, error);
-      return { 
-        error: `Failed to restart server: ${error instanceof Error ? error.message : 'Unknown error'}`
-      };
+      return { error: error instanceof Error ? error.message : `${serverName} did not start.` };
+    }
+  }
+
+  /** How every app is doing, by name. */
+  async loadStatuses(): Promise<AppStatuses | undefined> {
+    try {
+      const response = await fetch('/api/mcp/status');
+      return response.ok ? await response.json() as AppStatuses : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The app a pasted address, GitHub link, command or config stands for. Nothing is started or saved. */
+  async resolveSource(source: string): Promise<ResolvedSource> {
+    try {
+      const response = await fetch('/api/mcp/resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source }),
+      });
+      return await response.json() as ResolvedSource;
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
     }
   }
 
   // Server events functionality has been removed
+}
+
+export interface ResolvedSource {
+  /** Missing for a repository that must be downloaded first. */
+  config?: Partial<MCPServerConfig>;
+  missingInputs?: string[];
+  error?: string;
 }
 
 interface ServerResourcesResult {

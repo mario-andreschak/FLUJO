@@ -1,5 +1,7 @@
 import { liveClient, scopedRegistry } from './serviceRegistries';
-import { readServerStatus } from './serverStatus';
+import { readServerStatus, type ServerStatusHost } from './serverStatus';
+import { currentToolCount, lastToolCount, rememberToolCount } from './toolCounts';
+import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import * as serviceSkills from './serviceSkills';
 import { isUnparsableStdioLine, transportForHostInspection } from './transportInspection';
 import { clearLegacyInferredOAuthScopesForHeaderAuth, hasConfiguredAuthorizationHeader } from './headerAuthScopes';
@@ -1669,6 +1671,9 @@ export class MCPService {
       );
     }
 
+    if (audience === 'model' && pageCursor === undefined) {
+      rememberToolCount(serverName, this.getClientGeneration(serverName), result.error ? null : result.tools.length);
+    }
     return result;
   }
 
@@ -2331,15 +2336,47 @@ export class MCPService {
    * Get the connection status of an MCP server
    */
   async getServerStatus(serverName: string): ReturnType<typeof readServerStatus> {
-    return readServerStatus({
-      getServerConfig: (name) => this.getServerConfig(name),
+    return readServerStatus(this.statusHost((name) => this.getServerConfig(name)), serverName);
+  }
+
+  /** The status of every app by name, for the page that lists them all. */
+  async getAllServerStatuses(): Promise<AppStatuses> {
+    const configs = await this.loadServerConfigs();
+    if (!Array.isArray(configs)) throw new Error(configs.error || 'The apps could not be read.');
+    const byName = new Map(configs.map((config) => [config.name, config]));
+    const host = this.statusHost(async (name) => byName.get(name) ?? null);
+    return Object.fromEntries(await Promise.all(configs.map(async ({ name }) => {
+      const status = await readServerStatus(host, name);
+      return [name, { ...status, ...this.toolCountFor(name, status.status) }] as const;
+    })));
+  }
+
+  /** Counts the tools of a running app in the background; the next look at the status has them. */
+  private toolCountFor(name: string, status: string): { toolCount?: number; countingTools?: true } {
+    if (status !== 'connected') {
+      const toolCount = lastToolCount(name);
+      return toolCount === undefined ? {} : { toolCount };
+    }
+    const counted = currentToolCount(name, this.getClientGeneration(name));
+    if (typeof counted === 'number') return { toolCount: counted };
+    if (counted === null) return {};
+    void this.listServerTools(name).catch((error) => {
+      log.debug(`The tools of ${name} could not be counted`, error);
+      rememberToolCount(name, this.getClientGeneration(name), null);
+    });
+    return { countingTools: true };
+  }
+
+  private statusHost(getServerConfig: (name: string) => Promise<MCPServerConfig | null>): ServerStatusHost {
+    return {
+      getServerConfig,
       getClient: (name) => this.getClient(name),
       isStartingUp: () => this.isStartingUp(),
       approvalFailures: () => this.approvalFailures,
       stderrLogs: () => this.stderrLogs,
       lastConnectionError: () => this.lastConnectionError,
       connectingServers: () => this.connectingServers,
-    }, serverName);
+    };
   }
 
   /** Connects every enabled server (only always-on ones with lazy start or `onlyAlwaysOn`). See connectionScheduling.ts. */

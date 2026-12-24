@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 349.
+Route files: 352.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -140,6 +140,7 @@ Route files: 349.
 | `/api/mcp/flujo/tools` | GET | [source](../../src/app/api/mcp/flujo/tools/route.ts) |
 | `/api/mcp/model-risk-assessment` | POST | [source](../../src/app/api/mcp/model-risk-assessment/route.ts) |
 | `/api/mcp/oauth-capability` | POST | [source](../../src/app/api/mcp/oauth-capability/route.ts) |
+| `/api/mcp/resolve` | POST | [source](../../src/app/api/mcp/resolve/route.ts) |
 | `/api/mcp/security-review` | POST | [source](../../src/app/api/mcp/security-review/route.ts) |
 | `/api/mcp/security-review/scanner` | GET, POST | [source](../../src/app/api/mcp/security-review/scanner/route.ts) |
 | `/api/mcp/servers` | GET, POST | [source](../../src/app/api/mcp/servers/route.ts) |
@@ -150,6 +151,7 @@ Route files: 349.
 | `/api/mcp/servers/{name}/prompts/get` | POST | [source](../../src/app/api/mcp/servers/[name]/prompts/get/route.ts) |
 | `/api/mcp/servers/{name}/resources` | GET | [source](../../src/app/api/mcp/servers/[name]/resources/route.ts) |
 | `/api/mcp/servers/{name}/resources/read` | GET | [source](../../src/app/api/mcp/servers/[name]/resources/read/route.ts) |
+| `/api/mcp/servers/{name}/restart` | POST | [source](../../src/app/api/mcp/servers/[name]/restart/route.ts) |
 | `/api/mcp/servers/{name}/skills` | GET | [source](../../src/app/api/mcp/servers/[name]/skills/route.ts) |
 | `/api/mcp/servers/{name}/skills/approve` | POST | [source](../../src/app/api/mcp/servers/[name]/skills/approve/route.ts) |
 | `/api/mcp/servers/{name}/skills/get` | POST | [source](../../src/app/api/mcp/servers/[name]/skills/get/route.ts) |
@@ -160,6 +162,7 @@ Route files: 349.
 | `/api/mcp/servers/{name}/tools` | GET | [source](../../src/app/api/mcp/servers/[name]/tools/route.ts) |
 | `/api/mcp/servers/{name}/tools/{toolName}` | POST | [source](../../src/app/api/mcp/servers/[name]/tools/[toolName]/route.ts) |
 | `/api/mcp/servers/{name}/tools/{toolName}/stream` | POST | [source](../../src/app/api/mcp/servers/[name]/tools/[toolName]/stream/route.ts) |
+| `/api/mcp/status` | GET | [source](../../src/app/api/mcp/status/route.ts) |
 | `/api/mcp/test-connection` | POST | [source](../../src/app/api/mcp/test-connection/route.ts) |
 | `/api/mcp/test-connection/stream` | POST | [source](../../src/app/api/mcp/test-connection/stream/route.ts) |
 | `/api/model` | GET, POST | [source](../../src/app/api/model/route.ts) |
