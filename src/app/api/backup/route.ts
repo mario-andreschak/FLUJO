@@ -12,6 +12,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { v4 as uuidv4 } from 'uuid';
 import { WORKSPACE_LAYOUT_VERSION } from '@/backend/services/workspace/layoutVersion';
 import { ordinaryBackupData, ORDINARY_BACKUP_SELECTIONS } from '@/backend/services/workspace/backupExport';
+import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { contentDisposition } from '@/shared/contentDisposition';
 
@@ -19,16 +20,6 @@ const log = createLogger('app/api/backup/route');
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isPersonaConversationSnapshot(value: unknown): boolean {
-  return isRecord(value) && (
-    Object.prototype.hasOwnProperty.call(value, 'personaAttribution')
-    || Object.prototype.hasOwnProperty.call(value, 'personaTargetId')
-    || Object.prototype.hasOwnProperty.call(value, 'personaInstructionContext')
-    || value.personaArchived === true
-    || value.personaOwned === true
-  );
 }
 
 function historyContainsPersonaConversation(value: unknown): boolean {

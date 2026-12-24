@@ -65,7 +65,7 @@ export const drainSteering = async (sharedState: SharedState, effectiveConvId: s
   const injected = takeSteeringMessages(effectiveConvId);
   if (injected.length === 0) return false;
   const prepared = injected.map((message) => {
-    const { executionOrigin: _discardedOrigin, ...fields } = message;
+    const { executionOrigin: _discardedOrigin, answeredBy: _discardedRecord, ...fields } = message;
     return {
       ...fields,
       id: message.id || crypto.randomUUID(),

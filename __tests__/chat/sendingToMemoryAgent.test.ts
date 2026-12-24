@@ -1,46 +1,59 @@
 /** An agent with memory has an inbox of its own. Its chat takes messages in the same safe step as every other chat. */
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
-import { RealChatServer } from '../helpers/realChatServer';
+import type { StorageKey } from '@/shared/types/storage';
+import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
 
 let flujo: RealChatServer;
-let setup: ChatSetup;
+const policies = ['queue', 'related_only', 'allow_urgent'] as const;
+const setups = {} as Record<(typeof policies)[number], ChatSetup>;
 beforeAll(async () => {
   flujo = await RealChatServer.start();
-  const { unlockPrivateFixtureInCurrentWorkspace } = require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
+  const { passphrase, unlockPrivateFixtureInCurrentWorkspace } = require('../utils/privateProfileFixture') as typeof import('../utils/privateProfileFixture');
   const { ensureTestRole, TEST_ROLE_VERSION_ID } = require('../enduringAgents/fixtures/personaFactory') as typeof import('../enduringAgents/fixtures/personaFactory');
   await unlockPrivateFixtureInCurrentWorkspace();
+  flujo.passphrase = passphrase;
   await ensureTestRole();
-  const made = await fetch('/v1/personas', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'Jim', roleVersionId: TEST_ROLE_VERSION_ID, idempotencyKey: 'jim' }),
-  });
-  const { persona } = await made.json() as { persona: { id: string; name: string } };
-  setup = { answerer: { kind: 'memory', id: persona.id, name: persona.name }, apps: [], level: 'never' };
+  for (const interruptionPolicy of policies) {
+    const made = await fetch('/v1/personas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Jim', roleVersionId: TEST_ROLE_VERSION_ID, idempotencyKey: interruptionPolicy, interruptionPolicy }),
+    });
+    const { persona } = await made.json() as { persona: { id: string; name: string } };
+    setups[interruptionPolicy] = { answerer: { kind: 'memory', id: persona.id, name: persona.name }, apps: [], level: 'never' };
+  }
 });
-afterAll(async () => {
+afterEach(async () => {
   flujo.ai.finishAll();
-  await flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>('backend/services/enduringAgents/personaDispatcher')
-    .reconcilePersonaFlowDispatches();
-  await flujo.close();
+  await flujo.rest();
+  await dispatcher().reconcilePersonaFlowDispatches();
 });
+afterAll(() => flujo.close());
 
-const chat = 'with-jim';
-const send = (clientId: string, more: Partial<SendMessage> = {}) =>
-  flujo.api().sendMessage(chat, { clientId, text: `${clientId} for Jim`, when: 'after', setup, ...more });
+const dispatcher = () =>
+  flujo.part<typeof import('@/backend/services/enduringAgents/personaDispatcher')>('backend/services/enduringAgents/personaDispatcher');
+
+let chat: string;
+let setup: ChatSetup;
+const send = (clientId: string, more: Partial<SendMessage> = {}, to = chat) =>
+  flujo.api().sendMessage(to, { clientId, text: `${clientId} for Jim`, when: 'after', setup, ...more });
 const open = () => flujo.api().openChat(chat, {});
 const said = async () => (await open()).messages.filter(({ role }) => role === 'user').map(({ id }) => id);
+const waiting = async () => (await open()).outbox.map(({ clientId, state }) => `${clientId} ${state}`);
 const isSaid = (...ids: string[]) => waitUntil(async () => (await said()).join() === ids.join(), { waitingFor: `${ids.join()} in the talk` });
+const isThinkingAbout = (text: string) => waitUntil(() => flujo.ai.isThinkingAbout(text), { waitingFor: `Jim to think about ${text}` });
 
-it('takes each message once, now or when its work is done', async () => {
+it.each(policies)('takes each message once, now or when its work is done (%s)', async policy => {
+  chat = `with-jim-${policy}`;
+  setup = setups[policy];
   flujo.ai.thinks = true;
   await send('first');
   await isSaid('first');
   expect((await open()).setup.answerer).toEqual({ kind: 'memory', id: setup.answerer.id, name: 'Jim' });
-  await waitUntil(() => flujo.ai.isThinkingAbout('first for Jim'), { waitingFor: 'Jim to think' });
+  await isThinkingAbout('first for Jim');
   await send('later');
   await send('back');
   await send('now', { when: 'now' });
@@ -55,7 +68,130 @@ it('takes each message once, now or when its work is done', async () => {
   expect(await said()).toHaveLength(3);
 });
 
+/** The message lies in the inbox of the agent from now on, and its chat still shows it as waiting. */
+const isInHisInbox = () => waitUntil(async () => (await dispatcher().listPersonaFlowDispatches(setup.answerer.id))
+  .some(({ state, flowInput, mailboxItemId }) => state === 'queued' && mailboxItemId && flowInput?.conversationId === chat), { waitingFor: 'the message in the inbox of Jim' });
+
+const change = async (method: 'PATCH' | 'DELETE', body: unknown) => {
+  const answer = await fetch(`/v1/personas/${setup.answerer.id}`, {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  expect(answer.status).toBe(200);
+};
+const turn = (lifecycleState: 'disabled' | 'idle') => change('PATCH', { lifecycleState });
+
+describe.each(['queue', 'related_only'] as const)('a message that waits for him while he is switched off (%s)', policy => {
+  let tests = 0;
+
+  beforeEach(async () => {
+    tests += 1;
+    chat = `off-${policy}-${tests}`;
+    setup = setups[policy];
+    await send('hello');
+    await isSaid('hello');
+    await flujo.rest();
+    await dispatcher().reconcilePersonaFlowDispatches();
+    await turn('disabled');
+    await send('waits');
+    await isInHisInbox();
+    await send('second');
+    expect(await waiting()).toEqual(['waits waiting', 'second waiting']);
+  });
+  afterEach(() => turn('idle'));
+
+  it('comes to him once, also after a restart', async () => {
+    await flujo.restart();
+    expect(await waiting()).toEqual(['waits waiting', 'second waiting']);
+    await turn('idle');
+    await isSaid('hello', 'waits', 'second');
+    await flujo.rest();
+    expect(await said()).toEqual(['hello', 'waits', 'second']);
+    expect(await waiting()).toEqual([]);
+  });
+
+  it('goes on waiting after Stop until the person says something', async () => {
+    await flujo.api().stopChat(chat, { messages: ['waits'] });
+    await flujo.restart();
+    await turn('idle');
+    await flujo.rest();
+    expect(await said()).toEqual(['hello']);
+    expect(await waiting()).toEqual(['waits waiting', 'second waiting']);
+    await flujo.api().patchMessage(chat, 'waits', { when: 'now' });
+    await isSaid('hello', 'waits', 'second');
+  });
+});
+
+describe.each(['queue', 'related_only'] as const)('a message that waits for him while he works elsewhere (%s)', policy => {
+  let elsewhere: string;
+  let tests = 0;
+
+  beforeEach(async () => {
+    tests += 1;
+    chat = `here-${policy}-${tests}`;
+    elsewhere = `elsewhere-${policy}-${tests}`;
+    setup = setups[policy];
+    flujo.ai.thinks = true;
+    await send(elsewhere, {}, elsewhere);
+    await isThinkingAbout(`${elsewhere} for Jim`);
+    await send('waits');
+    await isInHisInbox();
+    expect(await waiting()).toEqual(['waits waiting']);
+  });
+
+  it('is held by Stop, and he works on in the other chat', async () => {
+    await flujo.api().stopChat(chat, { messages: ['waits'] });
+    expect(await waiting()).toEqual(['waits waiting']);
+    expect(flujo.ai.isThinkingAbout(`${elsewhere} for Jim`)).toBe(true);
+    flujo.ai.finishAll();
+    await flujo.rest();
+    expect(await said()).toEqual([]);
+    await send('again');
+    await isSaid('again', 'waits');
+  });
+
+  it('can be changed and taken back', async () => {
+    await send('second');
+    await flujo.api().patchMessage(chat, 'waits', { text: 'Other words for Jim' });
+    await flujo.api().deleteMessage(chat, 'second');
+    await isInHisInbox();
+    expect((await open()).outbox).toEqual([expect.objectContaining({ clientId: 'waits', text: 'Other words for Jim', state: 'waiting' })]);
+    flujo.ai.finishAll();
+    await isSaid('waits');
+    await flujo.rest();
+    expect(await said()).toEqual(['waits']);
+    expect((await open()).messages[0].content).toBe('Other words for Jim');
+  });
+
+  it('is sent again when his work on it was called off', async () => {
+    const entry = (await dispatcher().listPersonaFlowDispatches(setup.answerer.id)).find(({ state }) => state === 'queued')!;
+    await dispatcher().cancelPersonaFlowDispatchById({ personaId: setup.answerer.id, dispatchId: entry.id, reason: 'Called off.' });
+    await waitUntil(async () => (await waiting()).join() === 'waits failed', { waitingFor: 'the message to say so' });
+    await flujo.api().patchMessage(chat, 'waits', { when: 'after' });
+    flujo.ai.finishAll();
+    await isSaid('waits');
+  });
+});
+
+it('Stop ends his work in the chat, and what waits stays', async () => {
+  chat = 'stopped';
+  setup = setups.queue;
+  flujo.ai.thinks = true;
+  await send('first');
+  await isThinkingAbout('first for Jim');
+  await send('second');
+  await flujo.api().stopChat(chat, { messages: ['first'] });
+  await flujo.rest();
+  expect((await open()).run).toBeUndefined();
+  expect(await waiting()).toEqual(['second waiting']);
+  await send('third');
+  await isThinkingAbout('third for Jim');
+  flujo.ai.finishAll();
+  await isSaid('first', 'third', 'second');
+});
+
 it('gets the result of a workflow whose helpers work in a chat beside it', async () => {
+  chat = 'with-jim-queue';
+  setup = setups.queue;
   flujo.ai.thinks = true;
   const { startWorkflowRun } = flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowEngine')>('backend/execution/flow/ultracode/workflowEngine');
   const started = await startWorkflowRun({ conversationId: chat, script: "export const meta = { name: 'Look around' };\nreturn await agent('look around for Jim');" });
@@ -67,4 +203,72 @@ it('gets the result of a workflow whose helpers work in a chat beside it', async
   expect((await open()).messages.filter(({ content }) => String(content).includes('Nobody there.'))).toHaveLength(1);
   const [beside] = await flujo.api().helpers(chat);
   expect(beside).toMatchObject({ title: 'Workflow: Look around' });
+});
+
+const answeredBy = async () => (await open()).messages.flatMap(message => message.answeredBy?.kind ?? []);
+const choose = (next: ChatSetup) => flujo.api().changeSetup(chat, next);
+
+it('gets what waits when he was chosen while somebody else answered, and leaves the next to whoever is chosen then', async () => {
+  chat = 'chosen-meanwhile';
+  setup = realSetup;
+  flujo.ai.thinks = true;
+  await send('first');
+  await isThinkingAbout('first for Jim');
+  setup = setups.queue;
+  await choose(setup);
+  await send('second');
+  await flujo.ai.goOn('first for Jim');
+  await isThinkingAbout('second for Jim');
+  await choose(realSetup);
+  await send('third');
+  flujo.ai.finishAll();
+  await isSaid('first', 'second', 'third');
+  await flujo.rest();
+  expect(await answeredBy()).toEqual(['agent', 'memory', 'agent']);
+});
+
+it('gets a new message although an answer waited for the person when he was chosen', async () => {
+  chat = 'waited-for-the-person';
+  setup = realSetup;
+  await send('first');
+  await isSaid('first');
+  await flujo.rest();
+  const { loadConversationState } = flujo.part<typeof import('@/backend/execution/flow/loadConversationState')>('backend/execution/flow/loadConversationState');
+  const { persistConversationState } = flujo.part<typeof import('@/backend/execution/flow/persistConversationState')>('backend/execution/flow/persistConversationState');
+  const state = (await loadConversationState(chat))!;
+  state.status = 'awaiting_tool_approval';
+  state.pendingToolCalls = [{ id: 'call', type: 'function', function: { name: 'write_it', arguments: '{}' } }];
+  await persistConversationState(`conversations/${chat}` as StorageKey, state);
+  setup = setups.queue;
+  await choose(setup);
+  await send('now', { when: 'now' });
+  await isSaid('first', 'now');
+  await flujo.rest();
+  expect(await answeredBy()).toEqual(['agent', 'memory']);
+});
+
+it('leaves what waits for him, when he is deleted, to whoever is chosen instead', async () => {
+  chat = 'left-behind';
+  setup = setups.allow_urgent;
+  await send('hello');
+  await isSaid('hello');
+  await flujo.rest();
+  await dispatcher().reconcilePersonaFlowDispatches();
+  await turn('disabled');
+  await send('too-late');
+  await isInHisInbox();
+  await send('second');
+  const preview = await fetch(`/v1/personas/${setup.answerer.id}/deletion-preview`);
+  const { previewToken } = await preview.json() as { previewToken: string };
+  await change('DELETE', { previewToken, archivePolicy: 'anonymize', confirmation: 'DELETE' });
+  await flujo.rest();
+  expect((await open()).setup.missing).toMatchObject({ kind: 'memory' });
+  expect(await waiting()).toEqual(['too-late failed', 'second waiting']);
+  await flujo.api().patchMessage(chat, 'too-late', {});
+  await flujo.rest();
+  expect(await waiting()).toEqual(['too-late waiting', 'second waiting']);
+  await choose(realSetup);
+  await isSaid('hello', 'too-late', 'second');
+  await flujo.rest();
+  expect(await answeredBy()).toEqual(['memory', 'agent', 'agent']);
 });

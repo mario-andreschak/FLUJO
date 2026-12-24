@@ -124,7 +124,7 @@ async function answerRequest(incoming: IncomingMessage, outgoing: ServerResponse
   }
   const gone = new AbortController();
   outgoing.on('close', () => gone.abort());
-  const hasBody = incoming.method !== 'GET' && incoming.method !== 'DELETE';
+  const hasBody = incoming.headers['transfer-encoding'] !== undefined || Number(incoming.headers['content-length'] ?? 0) > 0;
   const answer = await handler(new NextRequest(url, {
     method: incoming.method,
     headers: incoming.headers as Record<string, string>,
@@ -229,6 +229,8 @@ type Memory = Record<string, unknown>;
 
 export class RealChatServer {
   readonly ai = new PlayedAi();
+  /** Set, the data of this FLUJO is private, and its person unlocks it at every start. */
+  passphrase: string | undefined;
   private readonly provider = createServer((request, response) => void this.ai.hear(request, response).catch(() => response.destroy()));
   private server!: Server;
   private port = 0;
@@ -298,6 +300,8 @@ export class RealChatServer {
   async close(): Promise<void> {
     this.ai.finishAll();
     await this.rest();
+    await this.part<typeof import('@/backend/services/enduringAgents/behaviorMaintenance')>('backend/services/enduringAgents/behaviorMaintenance')
+      .reconcileBehaviorMaintenanceRuns();
     await this.way.close();
     for (const server of [this.server, ...this.killed, this.provider]) await shut(server);
     Object.assign(globalThis, { fetch: this.before.fetch, EventSource: this.before.EventSource });
@@ -328,6 +332,12 @@ export class RealChatServer {
       }).finally(() => { this.busy -= 1; });
     });
     this.port = await listen(this.server);
+    if (this.passphrase) {
+      await this.part<typeof import('@/utils/encryption/secure')>('utils/encryption/secure').authenticate(this.passphrase);
+    }
+    const agents = this.part<typeof import('@/backend/services/enduringAgents')>('backend/services/enduringAgents');
+    for (const { id } of await agents.listPersonas()) await agents.inspectAndReconcilePersonaRuntime(id);
+    await agents.startPersonaFlowDispatcher();
     await this.part<typeof import('@/backend/execution/flow/chatDelivery')>('backend/execution/flow/chatDelivery').startChatDelivery();
   }
 }

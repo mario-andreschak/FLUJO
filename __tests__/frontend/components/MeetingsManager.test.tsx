@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { MeetingRecord, MeetingStatus } from '@/shared/types/meeting';
+import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
+import { installChangeStream } from '../../helpers/changeStream';
 
 const mockService = {
   list: jest.fn(),
@@ -190,6 +192,35 @@ describe('MeetingsManager', () => {
     await press('Back');
     expect(screen.getByRole('alert')).toHaveTextContent('List failed');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('shows the meetings and the open one at once after the password, and a meeting another window made', async () => {
+    jest.useFakeTimers();
+    const stream = installChangeStream();
+    const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    try {
+      mockService.list.mockRejectedValue(new Error('Locked'));
+      mockService.get.mockRejectedValue(new Error('Locked'));
+      window.history.replaceState({}, '', '/meetings?meeting=a');
+      render(<MeetingsManager />);
+      await passTime(5 * 60_000);
+      expect(screen.getByRole('alert')).toHaveTextContent('Locked');
+
+      mockService.list.mockResolvedValue([alpha]);
+      mockService.get.mockResolvedValue({ meeting: alpha, events: [] });
+      window.dispatchEvent(new CustomEvent(ENCRYPTION_UNLOCKED_EVENT));
+      await passTime(100);
+      expect(openMeeting()).toContain('no error');
+      await press('Back');
+      expect(screen.queryByRole('alert')).toBeNull();
+
+      mockService.list.mockResolvedValue([alpha, beta]);
+      stream.changed('meetings');
+      await passTime(5_000);
+      expect(screen.getByRole('button', { name: 'Open Beta' })).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('does not go back to "running" when an older answer arrives after Stop', async () => {

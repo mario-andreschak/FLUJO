@@ -27,7 +27,7 @@ import { conversationNow, openChats } from '@/backend/execution/flow/conversatio
 import { chatsWithText, personaNamesOf } from '@/backend/execution/flow/conversationSearch';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
 import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
@@ -311,7 +311,7 @@ async function GET_handler(request: NextRequest) {
           let state = await withSummaryMessages(conversationIdFromFile, JSON.parse(fileContent) as SharedState);
           if (isExecutionProtectedState(state)) return null;
           if (!personaControlAllowed && isPersonaOwnedConversationState(state)) return null;
-          if (!isPersonaOwnedConversationState(state) && isInterruptedRun(state)) {
+          if (!isAnsweredByPersona(state) && isInterruptedRun(state)) {
             state = await loadConversationState(conversationIdFromFile, { throwOnReadError: true }) ?? state;
           }
 

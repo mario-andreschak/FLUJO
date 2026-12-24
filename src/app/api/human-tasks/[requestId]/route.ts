@@ -3,7 +3,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { humanTaskView } from '@/backend/execution/flow/humanTask';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { answerHumanTask, continueAnsweredHumanTask, findHumanTaskOwner } from '@/backend/services/humanTasks/answerHumanTask';
@@ -25,7 +25,7 @@ function guardState(request: Request, state: SharedState | undefined): Response 
     if (notLoopback) return notLoopback;
   }
   if (state?.personaArchived) return Response.json({ error: 'An anonymized Persona archive is read-only.' }, { status: 409 });
-  if (isPersonaOwnedConversationState(state) && !state?.personaAttribution) {
+  if (isAnsweredByPersona(state) && !state?.personaAttribution) {
     return Response.json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced answer.' }, { status: 409 });
   }
   return null;

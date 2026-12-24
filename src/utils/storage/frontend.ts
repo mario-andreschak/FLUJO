@@ -84,7 +84,7 @@ export function useLocalStorage<T>(
 
 /** A refused or failed save, with the server's reason code when it gave one. */
 export class StorageSaveError extends Error {
-  constructor(readonly code?: string) {
+  constructor(readonly status: number, readonly code?: string) {
     super('Failed to save item');
     this.name = 'StorageSaveError';
   }
@@ -106,7 +106,7 @@ export const saveItem = async <T,>(key: StorageKey, value: T): Promise<void> => 
 
     if (!response.ok) {
       const { code } = await response.json().catch(() => ({})) as { code?: string };
-      throw new StorageSaveError(code);
+      throw new StorageSaveError(response.status, code);
     }
   } catch (error) {
     log.error('Error saving to storage:', error);

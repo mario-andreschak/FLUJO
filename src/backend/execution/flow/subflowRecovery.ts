@@ -16,7 +16,7 @@ import type {
 } from './types';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { isAnsweredByPersona } from './personaConversationOwnership';
 import { latestAssistantText } from './conversationMessages';
 import { publishConversation } from './conversationPublication';
 import { FlowExecutionAuthorityError } from './executionAuthority';
@@ -222,7 +222,7 @@ async function resumeReadyParent(parent: SharedState, invocation: SubflowInvocat
     });
     return;
   }
-  if (isPersonaOwnedConversationState(parent)) {
+  if (isAnsweredByPersona(parent)) {
     log.warn('Refusing to resume a Persona-owned parent outside its dispatcher', {
       parentConversationId: parentId,
       invocationId: invocation.id,
@@ -338,7 +338,7 @@ function recoveryProjection(state: Omit<SharedState, 'messages'>): RecoveryConve
     parentRunId: state.parentRunId, parentConversationId: state.parentConversationId,
     rootConversationId: state.rootConversationId, subflowLane: state.subflowLane,
     recovery: state.recovery ? { classification: state.recovery.classification, lane: state.recovery.lane } : undefined,
-    personaOwned: isPersonaOwnedConversationState(state),
+    personaOwned: isAnsweredByPersona(state),
     activeSubflowInvocationByNode: state.activeSubflowInvocationByNode,
     subflowInvocations: state.subflowInvocations && Object.fromEntries(Object.entries(state.subflowInvocations).map(([id, invocation]) => [id, {
       id: invocation.id, parentNodeId: invocation.parentNodeId, status: invocation.status,
@@ -508,7 +508,7 @@ export async function getSubflowRecoveryOptions(conversationId: string, signal?:
   const deepest = deepestFailedStates(states, rootId);
   const hasFailedDescendant = deepest.some((state) => state.conversationId !== conversationId);
   const meetingOwned = belongsToMeetingFamily(current, byId);
-  const personaOwned = isPersonaOwnedConversationState(current);
+  const personaOwned = isAnsweredByPersona(current);
   return {
     conversationId,
     ...(parentId ? { parentConversationId: parentId } : {}),
@@ -538,7 +538,7 @@ async function runRecoveryConversation(state: RecoveryConversation, runFlow: Sub
     if (current.source === 'meeting') {
       throw new Error('Meeting participant recovery must be coordinated by MeetingEngine.');
     }
-    if (isPersonaOwnedConversationState(current)) {
+    if (isAnsweredByPersona(current)) {
       throw new Error('Persona-owned recovery must be coordinated by the Persona dispatcher.');
     }
     if (current.recovery?.manualActionRequired) {
@@ -576,7 +576,7 @@ export async function retrySubflowRecoveryScope(
   if (belongsToMeetingFamily(current, byId)) {
     throw new Error('Meeting participant recovery must be coordinated by MeetingEngine.');
   }
-  if (isPersonaOwnedConversationState(current)) {
+  if (isAnsweredByPersona(current)) {
     throw new Error('Persona-owned recovery must be coordinated by the Persona dispatcher.');
   }
 

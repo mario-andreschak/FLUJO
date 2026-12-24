@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { closeNotices, lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
+import { lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
 import { workWithoutBreak } from './workWithoutBreak.mjs';
 
 let environment;
@@ -20,7 +20,6 @@ test.afterAll(async () => {
 
 async function open(page, demo) {
   await page.addInitScript(lookAtEveryPicture);
-  await closeNotices(page);
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await page.waitForTimeout(500);

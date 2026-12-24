@@ -20,8 +20,9 @@ restart processes: connected servers receive `notifications/roots/list_changed`
 and the next roots request resolves the current workspace list.
 
 Whether these folders also limit what tool servers may touch is the
-**Settings → Folder access** choice (#1492): "Off" gives every server the whole
-computer, "Always" limits every chat to the folders, and "Auto" (the default)
+**Settings → Privacy and access → Folders apps may use** choice (#1492): "Every
+folder" gives every server the whole computer, "Only project folders" limits every
+chat to the folders, and "The folder of the chat" (the default, saved as "auto")
 limits a chat that belongs to a project and leaves a chat without a project
 free. One server connection serves every chat, so under "Auto" `roots/list`
 cannot answer per chat: the shipped `bash` and `filesystem` servers get the

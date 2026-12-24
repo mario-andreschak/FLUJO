@@ -50,6 +50,10 @@ const params = (extra: Record<string, unknown> = {}): SubflowNodeParams => ({ id
 } } as SubflowNodeParams);
 function node() { const instance = new SubflowNode(); instance.successors = new Map([['NEXT', {} as SubflowNode]]); return instance; }
 let durable: SharedState | undefined;
+/** FLUJO joins the saves of jobs that go on at the same time; a copy of all jobs for each of them would be the test's own work. */
+const copyOnlyTheFold = async (shared: SharedState, options?: { publishLive?: boolean }) => {
+  if (options?.publishLive === false) durable = structuredClone(shared);
+};
 beforeEach(() => {
   durable = undefined; FlowExecutor.conversationStates.clear();
   runMock.mockReset().mockImplementation(async ({ prompt, conversationId }) => ({ status: 'completed', outputText: `DONE:${prompt}`, conversationId, sharedState: {} }));
@@ -62,6 +66,7 @@ afterEach(() => { jest.restoreAllMocks(); });
 
 it('folds the answers of 5,000 jobs once, and a stale failure changes nothing', async () => {
   const jobs = 5_000;
+  persistMock.mockImplementation(copyOnlyTheFold);
   const shared = state(), instance = node(), config = params({ spawnBriefs: Array.from({ length: jobs }, (_, i) => `job-${i}`) });
   const prep = await instance.prep(shared, config);
   const result = await instance.execCore(prep);
@@ -72,6 +77,7 @@ it('folds the answers of 5,000 jobs once, and a stale failure changes nothing', 
   await instance.post(prep, { success: false, error: 'stale failure' }, shared, config);
   expect(shared.messages).toHaveLength(jobs + 1);
   expect(shared.subflowInvocations![prep.invocationId!].status).toBe('folded');
+  expect(durable!.messages).toHaveLength(jobs + 1);
 });
 
 it('joins answers of 70 million characters with a separator of any length', async () => {

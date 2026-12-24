@@ -10,13 +10,13 @@ import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { submitPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
 import { FlujoChatMessage } from '@/shared/types/chat';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import {
   loadPersistedConversationState as loadPersistedState,
   personaRelatedAction,
 } from '@/backend/execution/flow/conversationSteeringTarget';
 import { readJsonBody } from '@/utils/http/jsonBody';
-import { sendMessage } from '@/backend/execution/flow/chatMessages';
+import { sendMessage, sentMessageOf } from '@/backend/execution/flow/chatMessages';
 import { answerChatRequest } from '@/backend/execution/flow/chatRequestError';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 
@@ -96,7 +96,7 @@ async function POST_handler(
       { status: 409 },
     );
   }
-  if (isPersonaOwnedConversationState(sharedState) && !sharedState.personaAttribution) {
+  if (isAnsweredByPersona(sharedState) && !sharedState.personaAttribution) {
     return NextResponse.json(
       { error: 'Persona conversation attribution is incomplete.', reason: 'persona_attribution_incomplete' },
       { status: 409 },
@@ -113,7 +113,7 @@ async function POST_handler(
     || (sharedState.personaAttribution && !relatedAction)) {
     return answerChatRequest(async () => {
       const { entry } = await sendMessage(
-        conversationId, { clientId: messageId, text: content, when: 'now' }, currentAccountPrincipal()?.userId);
+        conversationId, sentMessageOf({ clientId: messageId, text: content, when: 'now' }), currentAccountPrincipal()?.userId);
       return NextResponse.json({ status: entry.state, accepted: true, conversation_id: conversationId, message_id: messageId }, { status: 202 });
     });
   }

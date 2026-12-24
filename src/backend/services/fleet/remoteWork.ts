@@ -6,7 +6,7 @@ import {
 import type { UltrateamMachineChoice } from '@/shared/types/ultrateam';
 import { normalizeWorkspaceName } from '@/utils/workspace';
 import { fleetFetch, fleetJson } from './client';
-import { FleetError } from './errors';
+import { FleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { getLink } from './links';
 import { machineOffers } from './offers';
@@ -237,6 +237,21 @@ export function validateTeamChange(value: unknown): FleetTeamChangeRequest {
     if (!name?.trim() || !text?.trim()) throw FleetError.of('INVALID_REQUEST', 'Say what to do (text) and which builder does it (name).');
     return { action: change, name, text };
   }
+  if (change === 'change-task') {
+    const taskId = changeText(body.taskId, 'taskId', false);
+    if (!taskId?.trim()) throw FleetError.of('INVALID_REQUEST', 'Say which task to change (taskId).');
+    const request: FleetTeamChangeRequest = { action: change, taskId };
+    for (const field of ['text', 'acceptance'] as const) {
+      const value = body[field];
+      if (value !== undefined && typeof value !== 'string') throw FleetError.of('INVALID_REQUEST', `"${field}" must be a text.`);
+      if (value !== undefined) request[field] = value;
+    }
+    const name = changeText(body.name, 'name', true);
+    if (name !== undefined) request.name = name;
+    if (body.takenBack !== undefined && typeof body.takenBack !== 'boolean') throw FleetError.of('INVALID_REQUEST', '"takenBack" is true or false.');
+    if (body.takenBack !== undefined) request.takenBack = body.takenBack;
+    return request;
+  }
   if (change === 'stop-member') {
     const member = changeText(body.member, 'member', false);
     if (!member?.trim()) throw FleetError.of('INVALID_REQUEST', 'Say which member to stop (member).');
@@ -285,22 +300,37 @@ export interface TeamOnMachine {
   machinesProblem?: string;
 }
 
+/** What it answers to a change: the team as it is then and, for `change-task`, the id of the changed or newly made task. */
+export interface TeamChangedOnMachine {
+  team: unknown;
+  task?: string;
+}
+
 /** A team on another machine as its card shows it (that machine's `GET /api/ultrateam/[teamId]`). */
-export async function readTeamOn(machineId: string, teamId: string, workspace?: string): Promise<TeamOnMachine> {
+export async function readTeamOn(machineId: string, teamId: string, workspace?: string, changesOf?: string): Promise<TeamOnMachine> {
   await linked(machineId);
-  return fleetJson<TeamOnMachine>(machineId, teamPath(teamId, workspace));
+  const query = changesOf ? new URLSearchParams({ changesOf }) : undefined;
+  return fleetJson<TeamOnMachine>(machineId, teamPath(teamId, workspace, '', query));
+}
+
+/** This FLUJO knows every change it passes on; one the other machine does not know means an older FLUJO there. */
+function unknownChangeThere(error: unknown, name: string): unknown {
+  const problem = problemFrom(error);
+  return problem.code === 'PEER_REFUSED' && problem.detail?.startsWith('400: Send JSON with "action"')
+    ? FleetError.of('VERSION_MISMATCH', `${name} runs an older FLUJO that cannot make this change to a team yet.`, { action: `Update FLUJO on ${name}.` })
+    : error;
 }
 
 /** A change to a team on another machine (that machine's `PATCH /api/ultrateam/[teamId]`), answered with the team. */
-export async function changeTeamOn(machineId: string, teamId: string, change: FleetTeamChangeRequest, workspace?: string): Promise<{ team: unknown }> {
+export async function changeTeamOn(machineId: string, teamId: string, change: FleetTeamChangeRequest, workspace?: string): Promise<TeamChangedOnMachine> {
   const link = await linked(machineId);
   const checked = validateTeamChange(change);
-  const answer = await fleetJson<{ team: unknown }>(machineId, teamPath(teamId, workspace), {
+  const answer = await fleetJson<TeamChangedOnMachine>(machineId, teamPath(teamId, workspace), {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(checked),
     timeoutMs: LONGEST_CALL_MS,
-  });
+  }).catch((error: unknown) => { throw unknownChangeThere(error, link.card.name); });
   recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: teamId, text: `Team ${teamId} on ${link.card.name}: ${checked.action}.` });
   return answer;
 }

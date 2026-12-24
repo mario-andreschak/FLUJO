@@ -10,7 +10,7 @@ FLUJO_HOSTED_CUSTOMER=1
 ```
 
 Set it in the environment of the FLUJO process (for example as a container or
-machine secret), not in Settings > Runtime environment, so a customer cannot
+machine secret), not in Settings → Running and limits → How FLUJO is started, so a customer cannot
 switch it off. Any other non-empty value turns it on as well (`true`, `yes`,
 even a typo), so a mistake never leaves it quietly off. Only no value, an empty
 value or a plain "off" (`0`, `false`, `no`, `off`) leaves FLUJO as it is.

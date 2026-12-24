@@ -3,7 +3,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
-import type { UltrateamSink } from '@/shared/types/ultrateam';
+import type { UltrateamChangeMaker, UltrateamSink } from '@/shared/types/ultrateam';
 import type { UltrateamMember, UltrateamProposal } from './teamSpec';
 
 export type { UltrateamSink } from '@/shared/types/ultrateam';
@@ -46,6 +46,8 @@ export interface UltrateamMemberRecord extends UltrateamMember {
   /** The AI and machine the current agent's conversation was started with; a change gives the seat a fresh agent. */
   conversationModel?: string;
   conversationMachineId?: string;
+  /** The current agent's first turn ended early because its task changed: the next one goes on in the same conversation. */
+  conversationBegun?: boolean;
   /** The instructions the current agent was last given; a change is passed on at its next turn. */
   instructionsSeen?: string;
   usage?: { inputTokens: number; outputTokens: number };
@@ -97,6 +99,8 @@ export interface UltrateamRecord {
   outbox?: TeamChatMessage[];
   /** The mark of the linked machine whose call started the team (#1894): its members' turns run as that machine's work. */
   startedByMachine?: string;
+  /** Who from outside the team made a change of a task (taskChanges.ts), by task and change. */
+  taskChangeMakers?: Record<string, UltrateamChangeMaker>;
   /** What the Fleet map shows of an ended team, so its board is never opened for that again. */
   fleetSummary?: UltrateamFleetSummary;
 }
@@ -121,20 +125,43 @@ export async function loadUltrateam(teamId: string): Promise<UltrateamRecord | n
   return record && typeof record === 'object' && record.teamId === teamId ? record : null;
 }
 
-/** Every saved team of the current workspace; an unreadable file is skipped. */
-export async function listUltrateams(): Promise<UltrateamRecord[]> {
-  const records = await teams.list();
-  return records.filter((record) => record && typeof record === 'object' && typeof record.teamId === 'string' && Array.isArray(record.members));
+export interface UltrateamIndexEntry {
+  conversationId: string;
+  /** The meeting that gets what the team made. */
+  meetingId?: string;
+  /** Has work left: it goes on by itself, or messages wait to reach its chat. */
+  open: boolean;
+  /** When it ended, or changed last. */
+  changedAt: number;
+}
+
+/** Every saved team of the current workspace by its id, without reading its record again. */
+export const ultrateamIndex = teams.index<UltrateamIndexEntry>((record) =>
+  record && typeof record.teamId === 'string' && Array.isArray(record.members)
+    ? {
+      conversationId: record.conversationId,
+      ...(record.sink?.kind === 'meeting' && { meetingId: record.sink.meetingId }),
+      open: !hasUltrateamEnded(record) || Boolean(record.outbox?.length),
+      changedAt: record.finishedAt ?? record.updatedAt,
+    }
+    : undefined);
+
+/** The saved teams of the current workspace, or only those `wanted` asks for; an unreadable one is skipped. */
+export async function listUltrateams(wanted: (team: UltrateamIndexEntry) => boolean = () => true): Promise<UltrateamRecord[]> {
+  const records: UltrateamRecord[] = [];
+  for (const [teamId, team] of [...await ultrateamIndex()]) {
+    const record = wanted(team) && await loadUltrateam(teamId).catch(() => null);
+    if (record) records.push(record);
+  }
+  return records;
 }
 
 export async function listChatUltrateams(conversationId: string): Promise<UltrateamRecord[]> {
-  return (await listUltrateams()).filter((record) => record.conversationId === conversationId).sort((a, b) => a.createdAt - b.createdAt);
+  return (await listUltrateams((team) => team.conversationId === conversationId)).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 export async function listMeetingUltrateams(meetingId: string): Promise<UltrateamRecord[]> {
-  return (await listUltrateams())
-    .filter((record) => record.sink?.kind === 'meeting' && record.sink.meetingId === meetingId)
-    .sort((a, b) => a.createdAt - b.createdAt);
+  return (await listUltrateams((team) => team.meetingId === meetingId)).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 const store = globalThis as typeof globalThis & { __flujoUltrateamChains?: Map<string, Promise<unknown>> };
@@ -169,6 +196,11 @@ export async function mutateUltrateam(
   } finally {
     if (chains.get(key) === run) chains.delete(key);
   }
+}
+
+/** The team's goal is the text of its whole job on the board, also after that changed. */
+export async function keepUltrateamGoal(teamId: string, goal: string): Promise<void> {
+  await mutateUltrateam(teamId, (current) => current.goal === goal ? undefined : { ...current, goal });
 }
 
 export async function createUltrateamRecord(record: UltrateamRecord): Promise<void> {

@@ -6,12 +6,16 @@ import { areConversationIds, openChats } from '@/backend/execution/flow/conversa
 import {
   createExecutionStream, executionStreamAdmission, executionStreamCapacityResponse, EXECUTION_SSE_HEADERS,
 } from '@/backend/execution/flow/engine/executionStream';
+import { followChanges, followOnlyChanges } from '@/backend/services/changes/changeFeed';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
 export const dynamic = 'force-dynamic';
 
-/** The one stream of a window of the chat page. Its words are described in `src/shared/types/chatPage.ts`. */
+/**
+ * The one stream of a window. Its words are described in `src/shared/types/chatPage.ts`. With `changes=too` it also
+ * says which other parts of the workspace changed (`src/shared/types/changes.ts`), and with `changes=only` just that.
+ */
 async function GET_handler(request: NextRequest) {
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
@@ -27,6 +31,10 @@ async function GET_handler(request: NextRequest) {
   if (Object.values(numbers).some(Number.isNaN) || (chat !== undefined && !areConversationIds([chat]))) {
     return NextResponse.json({ error: 'The stream does not know this list or chat.' }, { status: 400 });
   }
+  const changes = searchParams.get('changes');
+  if (changes !== null && changes !== 'only' && changes !== 'too') {
+    return NextResponse.json({ error: 'The stream says changes only, or changes too.' }, { status: 400 });
+  }
   if (chat !== undefined && (await openChats(personas)).isHidden(chat)) {
     return NextResponse.json({ error: 'There is no such chat.' }, { status: 404 });
   }
@@ -34,7 +42,11 @@ async function GET_handler(request: NextRequest) {
   if (!release) return executionStreamCapacityResponse();
   const stream = createExecutionStream(request.signal, release,
     () => ({ nextSeq: touchConversationsInIndex([]) }),
-    session => followChatPage({ personas, chat, ...numbers }, session));
+    async session => {
+      if (changes === 'only') return followOnlyChanges(session);
+      await followChatPage({ personas, chat, ...numbers }, session);
+      if (changes === 'too') followChanges(session);
+    });
   return new Response(stream, { headers: EXECUTION_SSE_HEADERS });
 }
 

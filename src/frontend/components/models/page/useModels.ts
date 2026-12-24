@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { useDebouncedCallback, useInterval } from '@/frontend/hooks/timing';
+import { useDebouncedCallback } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { modelService } from '@/frontend/services/model';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { ModelChanges } from '@/shared/types/model/changes';
@@ -7,8 +8,6 @@ import { ModelsStore } from './modelsStore';
 
 /** A person who types is done after this pause. */
 const TYPING_MS = 500;
-/** How long until the list is asked for again after it could not be read. */
-const AGAIN_MS = 5_000;
 
 const stores = new Map<string, ModelsStore>();
 
@@ -27,7 +26,6 @@ export function useModels() {
   const saveSoon = useDebouncedCallback(store.flush, TYPING_MS);
 
   useEffect(() => {
-    void store.load();
     const save = () => { void store.flush(); };
     window.addEventListener('pagehide', save);
     return () => {
@@ -35,7 +33,7 @@ export function useModels() {
       save();
     };
   }, [store]);
-  useInterval(store.load, view.loadFailed ? AGAIN_MS : null);
+  useUpToDate(['models'], store.load);
 
   const change = useCallback((id: string, changes: ModelChanges) => {
     store.change(id, changes);

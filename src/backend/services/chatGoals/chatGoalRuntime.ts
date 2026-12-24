@@ -10,7 +10,7 @@ import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState, loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow, type FlowRunMessageInput } from '@/backend/execution/flow/runFlow';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
@@ -18,7 +18,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getFlowRunEventBus, isFlowSignalEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import { listChatGoals, loadChatGoal, mutateChatGoal } from './chatGoalStore';
+import { listDueChatGoals, loadChatGoal, mutateChatGoal } from './chatGoalStore';
 import { savedGuidanceIsLight } from '@/backend/execution/flow/systemPromptFreeze';
 
 export { clearChatGoal, loadChatGoal as getChatGoal, pauseChatGoal } from './chatGoalStore';
@@ -66,7 +66,7 @@ export async function readChatGoalTarget(conversationId: string): Promise<
   const state = await loadConversationStateReadOnly(conversationId);
   if (!state) return { refusal: 'not_found', message: 'Conversation not found.' };
   if (state.personaArchived) return { refusal: 'read_only', message: 'This conversation is read-only.' };
-  if (isPersonaOwnedConversationState(state)) {
+  if (isAnsweredByPersona(state)) {
     return { refusal: 'persona_owned', message: 'Persona chats use Persona goals.' };
   }
   if (isExecutionProtectedState(state)) return { refusal: 'protected', message: 'This conversation is managed by its owner.' };
@@ -193,7 +193,7 @@ export async function checkChatGoal(conversationId: string): Promise<ChatGoalChe
       }
       return 'none';
     }
-    if (isPersonaOwnedConversationState(state) || state.personaArchived || isExecutionProtectedState(state)) return 'none';
+    if (isAnsweredByPersona(state) || state.personaArchived || isExecutionProtectedState(state)) return 'none';
     const outcome = chatTurnOutcome(state);
     if (outcome.kind === 'waiting') return 'waiting';
 
@@ -286,14 +286,11 @@ export async function resumeChatGoal(conversationId: string): Promise<ChatGoalCh
  */
 export async function sweepChatGoals(now = Date.now()): Promise<number> {
   ensureChatGoalListener();
-  if (await isEncryptionLocked()) return 0;
-  let due = 0;
-  for (const goal of await listChatGoals()) {
-    if (goal.state !== 'active' || (goal.retryAt !== undefined && goal.retryAt > now)) continue;
-    const live = FlowExecutor.conversationStates.get(goal.conversationId);
-    if (live && isLive(live)) continue;
-    scheduleChatGoalCheck(goal.conversationId, 0);
-    due += 1;
-  }
-  return due;
+  const waiting = (await listDueChatGoals(now)).filter((conversationId) => {
+    const live = FlowExecutor.conversationStates.get(conversationId);
+    return !live || !isLive(live);
+  });
+  if (waiting.length === 0 || await isEncryptionLocked()) return 0;
+  for (const conversationId of waiting) scheduleChatGoalCheck(conversationId, 0);
+  return waiting.length;
 }

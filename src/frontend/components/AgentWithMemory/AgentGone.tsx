@@ -10,7 +10,7 @@ import type { AgentLoad } from './useAgent';
 /** The page when there is no agent to show: deleted, never there, or not reached. */
 export default function AgentGone({ load, reload, listHref }: {
   load: Exclude<AgentLoad, { kind: 'loading' | 'ready' }>;
-  reload: () => Promise<void>;
+  reload: () => unknown;
   listHref: string;
 }) {
   const { t, formatDate } = useI18n();

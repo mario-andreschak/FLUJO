@@ -3,6 +3,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import { getTask, listTasks } from '@/backend/services/subflowTasks';
 import { taskTiming, type TaskTiming } from '@/backend/services/subflowTasks/timing';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { FlowExecutor } from './FlowExecutor';
@@ -10,6 +11,7 @@ import { isCancelledByAncestry } from './cancellation';
 import { goesOnByItself } from './chatDelivery';
 import { writeToAgent, type AgentLetter } from './chatMessages';
 import { commitFlowDurableMutation, assertFlowExecutionCurrent, rethrowFlowExecutionAuthorityError } from './executionAuthority';
+import { loadConversationStateReadOnly } from './loadConversationState';
 import { resultForChat } from './stepToolResults';
 import { enqueueSteeringMessage, peekSteeringMessages } from './steeringInbox';
 import { agentMessageReceipts, trackAgentMessage } from './agentMessageReceipts';
@@ -217,7 +219,7 @@ export async function waitForActiveSubflows(state: SharedState, signal?: AbortSi
 /** A Finish node cannot answer a late worker question. Return to its launcher. */
 export async function resumeSubflowOrchestrator(state: SharedState): Promise<void> {
   if (!state.subflowOrchestratorNodeId || state.currentNodeId === state.subflowOrchestratorNodeId) return;
-  const flow = state.flowSnapshot ?? await flowService.getFlow(state.flowId);
+  const flow = await agentOfChat(state);
   if (flow?.nodes.find(node => node.id === state.currentNodeId)?.type === 'finish'
     && flow.nodes.some(node => node.id === state.subflowOrchestratorNodeId && node.type === 'process')) {
     state.currentNodeId = state.subflowOrchestratorNodeId;
@@ -297,7 +299,8 @@ export async function executeSubflowCommunicationTool(
       if (!recipient) return { success: false, error: 'Recipient is not in your family (parent, child or sibling) in this workspace. Use subflow_list to discover recipients, or "family" for everyone.' };
       const receipt = await deliver(recipient, baseId, false);
       if (!receipt) {
-        const wasStopped = recipient.status === 'cancelled' || FlowExecutor.conversationStates.get(recipient.conversationId)?.isCancelled;
+        const ended = FlowExecutor.conversationStates.get(recipient.conversationId) ?? await loadConversationStateReadOnly(recipient.conversationId);
+        const wasStopped = recipient.status === 'cancelled' || ended?.isCancelled || ended?.recovery?.classification === 'cancelled';
         if (recipient.relation === 'parent' || wasStopped) {
           return { success: false, error: `Recipient is not running (status: ${recipient.status}). No message was queued.` };
         }

@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import {
   Box,
-  Typography,
   Alert,
 } from '@mui/material';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -46,11 +45,7 @@ export default function GlobalEnvSettings() {
   };
 
   return (
-    <Box sx={{ width: '100%' }}>   
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        {t('settings.globalEnv.description')}
-      </Typography>
-
+    <Box sx={{ width: '100%' }}>
       {message && (
         <Alert severity={message.type} sx={{ mb: 2 }}>
           {message.text}
@@ -58,7 +53,8 @@ export default function GlobalEnvSettings() {
       )}
 
       <EnvEditor 
-        serverName={t('settings.globalEnv.serverName')}
+        serverName="global"
+        title={t('settings.globalEnv.names')}
         initialEnv={globalEnvVars} 
         onSave={handleSave}
       />

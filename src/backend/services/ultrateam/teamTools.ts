@@ -6,6 +6,7 @@ import { checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
 import { attachTeamToMeeting } from './meetingSink';
 import { hasUltrateamEnded, listChatUltrateams, type UltrateamRecord } from './teamStore';
 import { recentUltrateamEvents, startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
+import { changeUltrateamTask } from './taskChanges';
 import { addUltrateamMember, checkMemberMachine, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember } from './teamMembers';
 import { enableUltrateamChat, isUltrateamChat, loadUltrateamSettings, withOutsideFolders } from './teamSettings';
 import { viewUltrateam } from './teamView';
@@ -34,7 +35,7 @@ export function askedForTeam(message: { role?: string; content?: unknown; inject
 }
 
 /** After a restart: a chat that has a team keeps its team tools (a typed `/ultrateam` is in its messages anyway). */
-export function loadUltrateamChats(records: UltrateamRecord[]): void {
+export function loadUltrateamChats(records: Iterable<Pick<UltrateamRecord, 'conversationId'>>): void {
   for (const record of records) enableUltrateamChat(record.conversationId);
 }
 
@@ -105,6 +106,22 @@ export function buildUltrateamTools(): ToolDefinition[] {
           teamId: teamIdSchema,
         },
         required: ['action', 'name'],
+      },
+    },
+    {
+      name: 'team_task',
+      description: 'Change a task your team already has, also while it is worked on. text and acceptance: what should be done and what counts as done, each in full. name: the member who has it from now on. takenBack: true when it is no longer to be done, false to bring it back. Whoever works on it stops and goes on with what the board says now; what was there before stays on the board. When the task is done already, a new text makes a new task from it. team_status shows the tasks.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: 'The task as team_status names it; "goal" is the whole job (only its text can change).' },
+          text: { type: 'string', description: 'What should be done, in full.' },
+          acceptance: { type: 'string', description: 'What counts as done, in full.' },
+          name: { type: 'string', description: 'The member who gets it; "" for nobody.' },
+          takenBack: { type: 'boolean' },
+          teamId: teamIdSchema,
+        },
+        required: ['taskId'],
       },
     },
     {
@@ -189,6 +206,14 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
       if (!updated) return { success: false, error: 'action is add, set, replace or retire.' };
       const member = updated.members.find((candidate) => candidate.name === args.name);
       return { success: true, data: { teamId: updated.teamId, member: member && { name: member.name, role: member.role, model: member.model, effort: member.effort, machineId: member.machineId, retired: member.retired === true } } };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+  if (name === 'team_task') {
+    try {
+      const task = await changeUltrateamTask(team.teamId, { ...args, name: args.name === '' ? null : args.name }, 'chat');
+      return { success: true, data: { teamId: team.teamId, task } };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }

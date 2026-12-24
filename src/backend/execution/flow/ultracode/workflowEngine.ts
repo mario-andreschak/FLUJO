@@ -10,8 +10,8 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { getConversationStates } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
-import { createChatBeside } from '../chatSetup';
-import { isPersonaOwnedConversationState } from '../personaConversationOwnership';
+import { createChatBeside } from '../chatSetup/createChat';
+import { isAnsweredByPersona } from '../personaConversationOwnership';
 import { runToolScript, type ScriptCallReply } from '../codeMode/sandbox';
 import { allowedStepToolNames, scriptBindingsFor } from '../toolLoading/toolLoadingExecutors';
 import { invokeStepTool } from '../toolLoading/stepToolInvoker';
@@ -34,6 +34,7 @@ import {
   workflowRunStored,
   workflowRunView,
   type WorkflowCallEntry,
+  type WorkflowRunIndexEntry,
   type WorkflowRunRecord,
 } from './workflowRunLog';
 
@@ -546,7 +547,7 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
   }
   const now = Date.now();
   const runId = randomUUID();
-  const helpersChat = isPersonaOwnedConversationState(parent) ? randomUUID() : undefined;
+  const helpersChat = isAnsweredByPersona(parent) ? randomUUID() : undefined;
   if (helpersChat) await createChatBeside(parent, helpersChat, `Workflow: ${parsed.meta.name}`);
   const task = await createTask({
     status: 'working',
@@ -593,7 +594,7 @@ export async function getWorkflowRun(runId: string): Promise<WorkflowRunView | n
 }
 
 export async function listConversationWorkflowRuns(conversationId: string): Promise<WorkflowRunView[]> {
-  const stored = await listWorkflowRuns({ conversationId });
+  const stored = await listWorkflowRuns((run) => run.conversationId === conversationId);
   return stored.map((record) => {
     const live = runs.get(runKey(record.runId));
     return live ? view(live) : workflowRunView(record);
@@ -698,9 +699,10 @@ export function restartWorkflowHelper(runId: string, position: number, conversat
  */
 export async function resumeInterruptedWorkflowRuns(): Promise<{ resumed: number }> {
   const owner = await currentOwner();
+  const interrupted = (run: WorkflowRunIndexEntry) => ACTIVE_STATUSES.has(run.status) && run.ownerId !== owner;
   let resumed = 0;
-  for (const record of await listWorkflowRuns()) {
-    if (!ACTIVE_STATUSES.has(record.status) || runs.has(runKey(record.runId)) || record.ownerId === owner) continue;
+  for (const record of await listWorkflowRuns(interrupted)) {
+    if (runs.has(runKey(record.runId)) || !interrupted(record)) continue;
     try {
       await resumeRecord(record, {});
       resumed++;

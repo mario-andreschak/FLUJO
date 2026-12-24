@@ -37,7 +37,7 @@ export function fallbackReason(error: unknown): FallbackTrigger | undefined {
   if (status === 401 || status === 403) return undefined;
   if (status === 429 || /rate[_ -]?limit|usage[_ -]?limit|session[_ -]?limit|insufficient_quota|quota[_ -]?(exceeded|exhausted)|reached your limit/i.test(signature)) return 'rate_limit';
   if (status === 408 || status === 504 || /TimeoutError|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT/i.test(signature)) return 'timeout';
-  if ((status >= 500 && status <= 599) || /APIConnectionError|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|overloaded_error/i.test(signature)) return 'unavailable';
+  if ((status >= 500 && status <= 599) || /APIConnectionError|connection_error|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|overloaded_error/i.test(signature)) return 'unavailable';
   return undefined;
 }
 

@@ -29,7 +29,6 @@ const SETTINGS_SWITCHES: Record<string, string> = {
   'OnboardingSettings.completed': 'Records that the guided tour is done; not a switch.',
   'OnboardingSettings.dashboardCardsHidden': 'The user hid the start cards.',
   'TelemetrySettings.enabled': 'Privacy: the user decides whether usage counts leave the machine.',
-  'TelemetrySettings.dailyNotice': 'Privacy: the user decides whether to see each daily report.',
   'NetworkSettings.allowAllMcpAppContent': 'Security: the owner widens what MCP Apps may load.',
   'McpSettings.requireAppLaunchClick': 'Security: the user wants every MCP App to wait for a click.',
   'ModelAccessSettings.directModelCalls': 'Security: the owner can close direct model calls on the API.',
@@ -122,7 +121,7 @@ describe('no feature switches (#1449)', () => {
 
   it('never sends a person to an environment variable', () => {
     const texts = fs.readdirSync(path.join(SOURCE, 'frontend/i18n/catalogs')).flatMap((file) =>
-      fs.readFileSync(path.join(SOURCE, 'frontend/i18n/catalogs', file), 'utf8').split('\n')
+      fs.readFileSync(path.join(SOURCE, 'frontend/i18n/catalogs', file), 'utf8').split('\n').map((line) => line.replace(/^\s*'[^']*':/, ''))
         .filter((line) => /\bFLUJO_[A-Z]|\bOPENROUTER_[A-Z]/.test(line)).map((line) => `${file}: ${line.trim().slice(0, 80)}`));
     const fix = 'Offer the choice in the app, where it is needed; a variable an administrator set wins and the page says so.';
     expect({ texts, fix }).toEqual({ texts: [], fix });

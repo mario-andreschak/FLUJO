@@ -6,6 +6,7 @@ import { machineChangeUndone } from '@/frontend/components/MachineChanges/machin
 import type { Flow } from '@/shared/types/flow';
 import { getModelService } from '@/frontend/services/model';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
+import { installChangeStream } from '../../helpers/changeStream';
 import { model, navigationOfTheWindow, renderPage, rowNames, rows, startAfresh } from './aiModelsPage';
 
 jest.mock('next/navigation', () => {
@@ -181,6 +182,15 @@ it('closes only "Add an AI" above an open one', async () => {
   click(screen.getByRole('button', { name: 'Add an AI' }));
   fireEvent.keyDown(await screen.findByRole('dialog', { name: 'Add an AI' }), { key: 'Escape' });
   await waitFor(() => expect(window.location.search).toBe('?edit=GPT'));
+});
+
+it('shows an AI that another window added', async () => {
+  const stream = installChangeStream();
+  const { flujo } = renderPage([model('Claude')]);
+  await waitFor(() => expect(rowNames()).toEqual(['Claude']));
+  flujo.models = [...flujo.models, model('GPT')];
+  stream.changed('models');
+  await waitFor(() => expect(rowNames()).toEqual(['Claude', 'GPT']), { timeout: 5_000 });
 });
 
 it('says that a changed AI was deleted somewhere else, and where to find it', async () => {

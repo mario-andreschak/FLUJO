@@ -8,6 +8,7 @@ import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { bindToCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 import { getChatProject } from '@/backend/services/projects/projectStore';
 import type { ChatActivity } from '@/shared/types/chatPage';
 import { CONVERSATION_SUMMARY_VERSION, type ConversationSummary } from '@/shared/types/conversationSummary';
@@ -396,6 +397,12 @@ export async function openConversationIndex(): Promise<ConversationIndexView> {
   };
 }
 
+/** The chats as they are known now, for a page that shows them; it looks at no chat file. */
+export async function knownConversationSummaries(): Promise<ConversationSummary[]> {
+  const known = await openConversationIndex();
+  return [...known.ids()].flatMap(id => known.get(id) ?? []);
+}
+
 /** Every chat file is looked at first. For callers that act on the answer; the list does not wait for this. */
 export async function listConversationSummaries(): Promise<ConversationSummary[]> {
   const index = currentIndex();
@@ -421,16 +428,20 @@ export async function indexSavedConversation(id: string, state: SharedState, fil
 export async function refreshConversationInIndex(id: string, earlier?: ConversationSummary): Promise<void> {
   assertSafeCollectionId(id);
   await readChat(currentIndex(), id, earlier);
+  tellChange('chats');
 }
 
 export function removeConversationFromIndex(id: string): void {
   remove(currentIndex(), id);
+  tellChange('chats');
 }
 
 /** A mark, the trash or something else beside the chat file changed what the list shows. Returns the new number. */
 export function touchConversationsInIndex(ids: Iterable<string>): number {
   const index = currentIndex();
+  const before = index.version;
   for (const id of ids) changed(index, id);
+  if (index.version !== before) tellChange('chats');
   return index.version;
 }
 

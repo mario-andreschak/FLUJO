@@ -248,6 +248,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/storage-status': 'workspace', // what could not be saved yet, for the notice on every page
   '/api/team-copy': 'workspace', // copy into another workspace without secrets; checks the target too (#575)
   '/api/telemetry/daily-active': 'admin', // installation-wide usage heartbeat
+  '/api/telemetry/daily-active/notice': 'admin',
   '/api/tickets': 'workspace',
   '/api/tickets/[id]': 'workspace',
   '/api/trash': 'workspace',
@@ -312,7 +313,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/resources/[resourceId]/content': 'workspace',
   '/v1/chat/conversations/[conversationId]/respond': 'workspace',
   '/v1/chat/conversations/[conversationId]/revert': 'workspace',
+  '/v1/chat/conversations/[conversationId]/save-as-agent': 'workspace',
   '/v1/chat/conversations/[conversationId]/search': 'workspace',
+  '/v1/chat/conversations/[conversationId]/setup': 'workspace',
   '/v1/chat/conversations/[conversationId]/stop': 'workspace',
   '/v1/chat/conversations/[conversationId]/truncate': 'workspace',
   '/v1/chat/conversations/[conversationId]/wire-preview': 'workspace',

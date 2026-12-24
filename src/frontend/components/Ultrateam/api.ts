@@ -1,5 +1,5 @@
 import type { FleetMachineView, FleetOpenResult, FleetOverview } from '@/shared/types/fleet';
-import type { UltrateamAction, UltrateamEvent, UltrateamEventsPage, UltrateamModelChoice, UltrateamView } from '@/shared/types/ultrateam';
+import type { UltrateamAction, UltrateamEvent, UltrateamEventsPage, UltrateamModelChoice, UltrateamTaskChange, UltrateamView } from '@/shared/types/ultrateam';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 
 /**
@@ -64,17 +64,25 @@ export async function readTeam(teamId: string, place: TeamPlace = {}): Promise<T
   return answer<TeamRead>(response);
 }
 
+/** What was changed about one task since it was given out, newest first. */
+export async function readTaskChanges(teamId: string, taskId: string, place: TeamPlace): Promise<UltrateamTaskChange[]> {
+  const response = await fetch(teamUrl(teamId, place, '', new URLSearchParams({ changesOf: taskId })), { cache: 'no-store' });
+  const { team } = await answer<TeamRead>(response);
+  return [...team.tasks, ...(team.takenBack ?? [])].find((task) => task.taskId === taskId)?.changes ?? [];
+}
+
 export async function readChatTeams(conversationId?: string, workspace?: string): Promise<UltrateamView[]> {
   const url = conversationId ? `/api/ultrateam?conversationId=${encodeURIComponent(conversationId)}` : '/api/ultrateam';
   const response = await fetch(withWorkspace(url, workspace), { cache: 'no-store' });
   return (await answer<{ teams: UltrateamView[] }>(response)).teams;
 }
 
-export async function actOnTeam(teamId: string, action: UltrateamAction, place: TeamPlace = {}): Promise<UltrateamView> {
+/** The team after the change; `task` is the task that `change-task` changed, or the new one it made from a finished one. */
+export async function actOnTeam(teamId: string, action: UltrateamAction, place: TeamPlace = {}): Promise<{ team: UltrateamView; task?: string }> {
   const response = await fetch(teamUrl(teamId, place), {
     method: 'PATCH', headers: place.machineId ? OWNER_ACTION_HEADERS : { 'Content-Type': 'application/json' }, body: JSON.stringify(action),
   });
-  return (await answer<{ team: UltrateamView }>(response)).team;
+  return answer<{ team: UltrateamView; task?: string }>(response);
 }
 
 export async function readEventsPage(teamId: string, after: string | null, limit: number, place: TeamPlace = {}): Promise<UltrateamEventsPage> {
@@ -82,19 +90,6 @@ export async function readEventsPage(teamId: string, after: string | null, limit
   if (after) query.set('after', after);
   const response = await fetch(teamUrl(teamId, place, '/events', query), { cache: 'no-store' });
   return answer<UltrateamEventsPage>(response);
-}
-
-/** Every event after `after`, page by page (bounded, so a huge history cannot hold the view forever). */
-export async function readAllEvents(teamId: string, after: string | null, place: TeamPlace = {}, maxPages = 50): Promise<{ events: UltrateamEvent[]; cursor: string | null }> {
-  const events: UltrateamEvent[] = [];
-  let cursor = after;
-  for (let page = 0; page < maxPages; page++) {
-    const next = await readEventsPage(teamId, cursor, 1000, place);
-    events.push(...next.events);
-    cursor = next.cursor;
-    if (!next.more) break;
-  }
-  return { events, cursor };
 }
 
 /** Where to read a machine's AIs: here (no machine), a linked machine, or a machine only the team's machine reaches. */

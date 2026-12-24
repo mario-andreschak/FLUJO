@@ -28,14 +28,21 @@ export interface ConversationDeletion {
   kept: Map<string, { reason: string; error?: unknown }>;
 }
 
-/** Ends what agents with memory do or still have to do in a chat, so nothing writes the chat again. */
+/**
+ * Ends what agents with memory do or still have to do in a chat, so nothing writes the chat again. That can also be a
+ * chat where somebody else answers by now.
+ */
 async function personaWorkEnder(): Promise<(id: string) => Promise<void>> {
   const { cancelPersonaFlowDispatchById, listPersonaFlowDispatches } = await import('@/backend/services/enduringAgents');
   const work = new Map<string | undefined, Array<{ personaId: string; dispatchId: string }>>();
-  for (const { id, personaId, state, outcome, flowInput } of await listPersonaFlowDispatches()) {
-    if (FINISHED.has(state)) continue;
-    const chat = outcome?.conversationId ?? flowInput?.conversationId;
-    work.set(chat, [...work.get(chat) ?? [], { personaId, dispatchId: id }]);
+  try {
+    for (const { id, personaId, state, outcome, flowInput } of await listPersonaFlowDispatches()) {
+      if (FINISHED.has(state)) continue;
+      const chat = outcome?.conversationId ?? flowInput?.conversationId;
+      work.set(chat, [...work.get(chat) ?? [], { personaId, dispatchId: id }]);
+    }
+  } catch (error) {
+    log.warn('Could not read what agents with memory still have to do in chats that are deleted.', error);
   }
   return async (id) => {
     await Promise.all((work.get(id) ?? []).map((dispatch) => (
@@ -52,9 +59,9 @@ async function stopForDeletion(id: string): Promise<void> {
     await stopConversationRun(id, live, `delete-${id}`)
       .catch(error => log.warn(`Could not note that chat ${id} was stopped before it is deleted.`, error));
   }
-  await holdMessages(id).catch(error => log.warn(`The waiting messages of chat ${id} go to the trash as they are.`, error));
+  await holdMessages(id);
   markConversationDeleted(id);
-  stopStart(id);
+  void stopStart(id);
   if (live) live.isCancelled = true;
 }
 
@@ -76,12 +83,12 @@ export async function deleteConversations(
   const family = [...asked, ...helpers];
   const personaFamily = new Set(family.filter(id => ofPersona(id, chats.get(id))));
   await Promise.all(family.filter(id => !personaFamily.has(id)).map(stopForDeletion));
-  const endPersonaWork = personaFamily.size && personaChats === 'with-owner-rules' ? await personaWorkEnder() : undefined;
+  const endPersonaWork = await personaWorkEnder();
 
   const deletedAt = Date.now();
   const remove = async (id: string) => {
     try {
-      if (personaFamily.has(id)) await endPersonaWork?.(id);
+      if (personaChats === 'with-owner-rules' || !personaFamily.has(id)) await endPersonaWork(id);
       await withConversationExecutionLock(id, async () => {
         const live = getConversationStates().get(id);
         const summary = chats.get(id);

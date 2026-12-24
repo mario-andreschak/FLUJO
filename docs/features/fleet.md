@@ -180,7 +180,7 @@ no workspace is unlocked.
     store does not hand it over (a locked keyring), also when
     `keys/system-key.json` is damaged, which still means a key existed. The
     advice: unlock the keyring, or unlock FLUJO with the recovery key
-    (Settings → Encryption).
+    (Settings → Privacy and access → Password and keys).
   - `KEY_SECRET_MISSING` (503): `FLUJO_ENCRYPTION_SECRET_FILE` is set and
     cannot be read, or the fleet key was moved to the operator secret file or
     to `FLUJO_FLEET_SEAL_SECRET` and FLUJO was started without it. The advice:
@@ -399,8 +399,8 @@ sees who made it and can take it back:
   so.
 - One saved state per folder holds only the noted files. It stays until the
   note is settled, however many other states are made in between, and counts
-  towards nothing but the storage space set in Settings, where it is the last
-  to go. If it does go, the change can be seen but no longer undone.
+  towards nothing but the space kept for earlier states of files, where it is
+  the last to go. If it does go, the change can be seen but no longer undone.
 - A run that waited for the person's answer goes on as the work of the
   machine that set it going (`continueLinkedWork`).
 - A message joins an agent with memory's running work only when both come
@@ -458,10 +458,10 @@ reach that machine's other machines.
   and a moment after the Fleet page reads `GET /api/fleet`, so machines linked
   before this version (two Fly machines made earlier) are introduced after an
   update without anyone doing anything. Only machines I heard from in the last
-  10 minutes are asked (the page reads them every 30 seconds while it is
-  open), and never one that sleeps, so the sweep wakes nothing and adds no
-  failed calls to the activity. A machine that is away is introduced once it
-  is back. One sweep runs at a time and nothing waits for it.
+  10 minutes are asked (an open Fleet page asks every machine at least every
+  5 minutes), and never one that sleeps, so the sweep wakes nothing and adds
+  no failed calls to the activity. A machine that is away is introduced once
+  it is back. One sweep runs at a time and nothing waits for it.
 - **Which way**: the machine with a public address makes the invite, since the
   other one has to call it; when that fails the other way is tried. Both need
   an encrypted route from I (https, Tailscale or this computer), because an
@@ -999,7 +999,7 @@ here to that machine by itself: AI models, apps, agents and settings, each
 with its own switch, for the workspace that is open. It is the copy above,
 repeated in one direction, not a merge:
 
-- Every save is noticed where files are saved (`saveNotices.ts`). Ten seconds
+- Every save is noticed where files are saved (`storedChanges.ts`). Ten seconds
   after the first one a pass compares everything of the chosen kinds with what
   went over last, and sends only what differs, in its newest state. So a
   burst of saves, a restart or a week away all end in one copy.
@@ -1105,7 +1105,8 @@ what they offer), `fleet_ask` (run an agent or model on a machine and return
 its answer), `fleet_start_team` (start a team on a machine: exactly one
 `lead`, exactly one `reviewer` and at least one `builder`, each with optional
 `instructions`), `fleet_team` (status, message, also about one task
-(`taskId`), `add-task` (`name`, `text`), pause, resume, stop, and the
+(`taskId`), `add-task` (`name`, `text`), `change-task` (`taskId` with `text`,
+`acceptance`, `name` or `takenBack`), pause, resume, stop, and the
 member changes `add-member`, `set-member`, `replace-member`, `retire-member`,
 `stop-member` with `name`, `model`, `effort`, `memberMachineId`,
 `instructions`), `fleet_copy` and `fleet_remove` (below), `fleet_power`
@@ -1217,7 +1218,7 @@ FLUJOs and a local stand-in AI (`scripts/team-journey/team-brain.mjs`, no key
 and no cost). It links them, opens B through the view server, copies a model
 to B without and with its key, uses B's model on A for a streamed chat, lists
 B's tool servers and runs one from A, starts a team on B, finds it on A's map
-and pauses, resumes and stops it from there, runs a team on A with one member
+and pauses, resumes and stops it from there, changes its members and its tasks, runs a team on A with one member
 on B until it finishes, and unlinks. Every step prints PASS or FAIL;
 `--proof-dir` keeps the results and both FLUJOs' logs. The cloud side is
 covered by `__tests__/fleet/fleetCreation.test.ts` (a whole creation against
@@ -1260,7 +1261,9 @@ home network, then loopback. The kind comes from `FLUJO_FLEET_KIND` (`docker`,
   (a new chat is created when no `conversationId` is given).
 - `PATCH /api/ultrateam/[teamId]` actions: `pause`, `resume`, `stop`,
   `message {text, taskId?}` (to the lead), `add-task {name, text}` (a further
-  part of the job for a builder), `add-member {member}`, `set-member {name,
+  part of the job for a builder), `change-task {taskId, text?, acceptance?, name?,
+  takenBack?}` (a task that is already given out: its text, who has it, `null` for
+  nobody, or whether it is taken back), `add-member {member}`, `set-member {name,
   model?, effort?, machineId?, instructions?}`, `replace-member {name, model?,
   effort?, machineId?}`, `retire-member {name}`.
 - `GET /api/ultrateam/[teamId]/events?after=<cursor>&limit=<n>` pages the
@@ -2074,12 +2077,13 @@ default one.
   `POST /api/ultrateam`.
 - `GET|PATCH /api/fleet/machines/[machineId]/teams/[teamId]` reads a team or
   sends a `FleetTeamChangeRequest` through that machine's
-  `/api/ultrateam/[teamId]`: `message {text}`, `pause`, `resume`, `stop`,
+  `/api/ultrateam/[teamId]`: `message {text}`, `add-task`, `change-task`, `pause`, `resume`, `stop`,
   `stop-member {member}`, and the member changes with the same bodies as
   `PATCH /api/ultrateam/[teamId]` (`add-member {member}`, `set-member`,
   `replace-member`, `retire-member` by `name`). The other machine checks a
   change against its `operate` scope. `?teamWorkspace=` names the team's
-  workspace there (`?workspace=` would pick this machine's own workspace).
+  workspace there (`?workspace=` would pick this machine's own workspace). A
+  change that the FLUJO there does not know yet answers `VERSION_MISMATCH` and names the machine to update.
 - `GET /api/fleet/machines/[machineId]/teams/[teamId]/events?after=&limit=&teamWorkspace=`
   pages that team's board history through that machine's
   `GET /api/ultrateam/[teamId]/events`, for the team view's Messages and
@@ -2144,7 +2148,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `GET /api/fleet/accounts/modal-profile` | | `FleetModalProfileOffer` | #1886 |
 | `POST /api/fleet/accounts/modal-profile` | `{}` | `FleetAccountAnswer` | #1886 |
 | `PATCH /api/ultrateam/[teamId]?workspace=` | `{ action: pause \| resume \| stop }` | `{ team }` (teams on this machine) | existing |
-| `PATCH /api/fleet/machines/[machineId]/teams/[teamId]?teamWorkspace=` | `FleetTeamChangeRequest` (`message`, `pause`, `resume`, `stop`, `stop-member` and the member changes) | `{ team }` (teams on another machine) | #1890, #1894 |
+| `PATCH /api/fleet/machines/[machineId]/teams/[teamId]?teamWorkspace=` | `FleetTeamChangeRequest` (`message`, `add-task`, `change-task`, `pause`, `resume`, `stop`, `stop-member` and the member changes) | `{ team }` (teams on another machine) | #1890, #1894 |
 | `GET /api/fleet/machines/[machineId]/teams/[teamId]/events?teamWorkspace=` | | `UltrateamEventsPage` of a team on another machine | #1894 |
 | `POST /api/factory-observatory/fleets` | `{ fleet, kind: pause \| resume, why }` (`why` is required for pause) | 202 `{ fleet, request }`: FACTORY takes the request on its next turn; there is no stop | existing |
 

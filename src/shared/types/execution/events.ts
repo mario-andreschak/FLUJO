@@ -197,6 +197,7 @@ export type ExecutionEventType =
   | 'resource:write'
   | 'todo:update'
   | 'workflow:update'
+  | 'setup:changed'
   | 'goal:update'
   | 'team:update'
   | 'breakpoint:hit'
@@ -683,6 +684,11 @@ export interface WorkflowUpdateEvent extends ExecutionEventBase {
   helperCount?: number;
   error?: string;
 }
+/** Who or what answers next in this chat changed. Not kept in the log; whoever shows it reads the setup again. */
+export interface SetupChangedEvent extends ExecutionEventBase {
+  type: 'setup:changed';
+}
+
 /** The goal of this chat changed. Live-view only: whoever shows the goal reads it again. */
 export interface GoalUpdateEvent extends ExecutionEventBase {
   type: 'goal:update';
@@ -737,6 +743,7 @@ export type ExecutionEvent =
   | ResourceWriteEvent
   | TodoUpdateEvent
   | WorkflowUpdateEvent
+  | SetupChangedEvent
   | BreakpointHitEvent
   | GoalUpdateEvent
   | TeamUpdateEvent

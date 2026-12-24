@@ -6,6 +6,7 @@ import { readOperatorSecret } from '@/utils/encryption/operatorSecret';
 import { getSystemKeyStatus, getSystemSecret, SystemKeyError, systemKeyWasSetUp } from '@/utils/encryption/systemKey';
 import { createLogger } from '@/utils/logger';
 import { FleetError, problemFrom } from './errors';
+import type { Found } from './regularLook';
 import { fleetDir, fleetFile, inFleetQueue, installState, readFleetFile, writePrivateFile } from './store';
 
 const log = createLogger('backend/services/fleet/sealing');
@@ -64,6 +65,8 @@ interface SealingState {
   key?: string;
   nextMoveAt: number;
   nextLeftoverCheckAt: number;
+  /** A copy was too young to be removed: it may still be written. */
+  copyLeft?: boolean;
 }
 
 const shared = (): SealingState => installState<SealingState>('sealing', () => ({ nextMoveAt: 0, nextLeftoverCheckAt: 0 }));
@@ -115,7 +118,7 @@ function keyStoreProblem(error: unknown): FleetKeysWaitingError {
       ? 'Fleet\'s keys are kept by the system key store, which cannot hand them over here.'
       : 'Fleet\'s keys are kept by the system key store, which did not answer just now.',
     detail: error instanceof Error ? error.message : String(error),
-    action: 'Unlock the keyring of this computer, or unlock FLUJO with your recovery key (Settings → Encryption). FLUJO tries again on its own and nothing is lost.',
+    action: 'Unlock the keyring of this computer, or unlock FLUJO with your recovery key (Settings, Password and keys). FLUJO tries again on its own and nothing is lost.',
     at: new Date().toISOString(),
   });
 }
@@ -253,11 +256,16 @@ async function removeLeftovers(state: SealingState): Promise<void> {
   const now = Date.now();
   if (now < state.nextLeftoverCheckAt) return;
   state.nextLeftoverCheckAt = now + LEFTOVER_AGE_MS;
+  state.copyLeft = false;
   const names = await fs.readdir(fleetDir()).catch(() => [] as string[]);
   await Promise.all(names.filter(name => LEFTOVER.test(name)).map(async name => {
     const file = fleetFile(name);
     const info = await fs.lstat(file).catch(() => null);
-    if (!info?.isFile() || now - info.mtimeMs < LEFTOVER_AGE_MS) return;
+    if (!info?.isFile()) return;
+    if (now - info.mtimeMs < LEFTOVER_AGE_MS) {
+      state.copyLeft = true;
+      return;
+    }
     await fs.unlink(file).then(() => log.info(`Removed ${name}, a copy of Fleet's key left by an interrupted write`), () => undefined);
   }));
 }
@@ -265,19 +273,13 @@ async function removeLeftovers(state: SealingState): Promise<void> {
 /**
  * Seals the fleet key with the strongest protection available now, when it still has basic protection. The copy is
  * replaced first, so once the main file has moved no copy with basic protection is left behind; copies an interrupted
- * write left are removed. Never throws: a move that fails is tried again a minute later.
+ * write left are removed. A move that fails is tried again a minute later; it throws only when the key file cannot be
+ * read.
  */
 export async function protectFleetKey(): Promise<FleetSealSource | null> {
-  let state: SealingState;
-  let existing: SealKeyFile | null;
-  try {
-    state = shared();
-    await removeLeftovers(state);
-    existing = await readFleetFile(KEY_FILE, parseKeyFile);
-  } catch (error) {
-    log.warn('Could not read Fleet\'s key file', error);
-    return null;
-  }
+  const state = shared();
+  await removeLeftovers(state);
+  const existing = await readFleetFile(KEY_FILE, parseKeyFile);
   if (!existing || existing.protection !== 'basic' || Date.now() < state.nextMoveAt) return existing?.protection ?? null;
   const strong = await strongProtector().catch(() => null);
   if (!strong) return 'basic';
@@ -304,6 +306,13 @@ export async function protectFleetKey(): Promise<FleetSealSource | null> {
   }
 }
 
+/** What there is left to do for the protection of the fleet key, after doing what can be done now. */
+export async function lookAfterFleetKey(): Promise<Found> {
+  const protection = await protectFleetKey();
+  if (shared().copyLeft) return 'something';
+  return protection === 'basic' ? 'some-day' : 'nothing';
+}
+
 /** Why Fleet's keys have basic protection: this computer has no key store FLUJO can use, or it did not answer. */
 async function basicView(): Promise<FleetSecretsView> {
   const status = await getSystemKeyStatus().catch(() => null);
@@ -312,7 +321,10 @@ async function basicView(): Promise<FleetSecretsView> {
 
 /** How Fleet's keys are protected now, for the Fleet page. Moves them to a stronger protection first when it can. */
 export async function fleetSecretsView(): Promise<FleetSecretsView> {
-  const kept = await protectFleetKey();
+  const kept = await protectFleetKey().catch((error) => {
+    log.warn('Could not read Fleet\'s key file', error);
+    return null;
+  });
   try {
     if (kept && kept !== 'basic') await secretOf(kept);
     const strong = await strongProtector();

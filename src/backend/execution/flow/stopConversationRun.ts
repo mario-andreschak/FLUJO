@@ -26,7 +26,8 @@ const log = createLogger('backend/execution/flow/stopConversationRun');
 /**
  * Stop of a conversation that no Persona owns: the chat's Stop button
  * (POST /v1/chat/conversations/:id/cancel) and an outside app that stops a run
- * waiting for it. A live run sees the flag and its live waits are taken back;
+ * waiting for it. What waits to be sent waits on then, unless it is a new
+ * message that ends what the chat asked. A live run sees the flag and its live waits are taken back;
  * a run parked for an approval or a debug pause ends here, and its open tool
  * calls get a cancelled result so the conversation stays well-formed.
  */
@@ -34,9 +35,10 @@ export async function stopConversationRun(
   conversationId: string,
   sharedState: SharedState,
   requestId: string,
+  endedBy: 'stop' | 'new-message' = 'stop',
 ): Promise<'stopped' | 'save_failed'> {
   const storageKey = `conversations/${conversationId}` as StorageKey;
-  await holdMessages(conversationId);
+  const held = endedBy === 'stop' ? holdMessages(conversationId) : undefined;
   // Stop also holds the chat's goal (#1225), so FLUJO starts no new goal turn.
   // The person's next message lets it go on.
   await pauseChatGoal(conversationId, 'stopped').catch((error) =>
@@ -56,7 +58,7 @@ export async function stopConversationRun(
   }, executionEventBus.emitterFor(conversationId));
   log.info(`Setting cancellation flag for conversation`, { requestId, conversationId });
   sharedState.isCancelled = true;
-  stopStart(conversationId);
+  if (endedBy === 'stop') void stopStart(conversationId);
   stopWaitingRuns(conversationId);
   const askingHelpers = dropPendingInputs(sharedState, 'The person stopped the run without an answer.');
   clearPendingQuestions(conversationId);
@@ -134,6 +136,8 @@ export async function stopConversationRun(
     sharedState.breakpoints = [];
     sharedState.lastBreakNodeId = undefined;
   }
+
+  await held;
 
   // 4. Save updated state (both memory and storage)
   getConversationStates().set(conversationId, sharedState); // Update memory map

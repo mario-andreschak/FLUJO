@@ -13,6 +13,7 @@ import {
 } from '@/shared/types/enduringAgent';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
@@ -95,10 +96,15 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-function stateBelongsToPersona(
-  state: Pick<SharedState, 'personaAttribution' | 'personaTargetId' | 'personaInstructionContext'>,
-  personaId: string,
-): boolean {
+type ConversationOwner = Pick<SharedState, 'personaAttribution' | 'personaTargetId' | 'personaInstructionContext'>;
+
+function namesPersona(state: ConversationOwner & Pick<SharedState, 'memoryAgents' | 'nextSetup'>, personaId: string): boolean {
+  return stateBelongsToPersona(state, personaId)
+    || state.memoryAgents?.includes(personaId) === true
+    || state.nextSetup?.fields.personaTargetId === personaId;
+}
+
+function stateBelongsToPersona(state: ConversationOwner, personaId: string): boolean {
   return state.personaAttribution?.personaId === personaId
     || state.personaTargetId === personaId
     || state.personaInstructionContext?.personaId === personaId;
@@ -127,6 +133,8 @@ function scrubPersonaDebugSnapshot(value: unknown, instruction: string | undefin
   delete record.personaTargetId;
   delete record.personaAttribution;
   delete record.personaInstructionContext;
+  delete record.memoryAgents;
+  delete record.nextSetup;
   delete record.codexSessions;
   for (const [key, item] of Object.entries(record)) {
     if (typeof item === 'string') record[key] = removeExactInstruction(item, instruction);
@@ -138,9 +146,16 @@ function scrubPersonaDebugSnapshot(value: unknown, instruction: string | undefin
  * Remove identifying Persona metadata and rendered prompt copies while keeping
  * the user-visible transcript, authored Flow snapshot, evidence, and timestamps.
  * The durable archive bit preserves the original trusted-local/read-only
- * boundary without retaining an identifier.
+ * boundary without retaining an identifier. A conversation in which somebody
+ * else answers by now goes on; only the identifier leaves it. Without a
+ * `personaId` this holds for every Persona.
  */
-export function anonymizePersonaConversationState(state: SharedState): void {
+export function anonymizePersonaConversationState(state: SharedState, personaId?: string): void {
+  const leaves = (id: string | null | undefined) => typeof id === 'string' && (personaId === undefined || id === personaId);
+  if (leaves(state.nextSetup?.fields.personaTargetId)) delete state.nextSetup;
+  state.memoryAgents = state.memoryAgents?.map(id => leaves(id) ? '' : id);
+  const answersNow = personaId === undefined ? isAnsweredByPersona(state) : stateBelongsToPersona(state, personaId);
+  if (!answersNow && !state.personaArchived) return;
   const instruction = state.personaInstructionContext?.instruction;
   if (state.frozenSystemPrompts) {
     for (const [nodeId, prompt] of Object.entries(state.frozenSystemPrompts)) {
@@ -173,10 +188,10 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
       // Rebuild every prior anonymized archive too. This makes a retry complete
       // an interrupted sidecar write even though its identifying fields were
       // deliberately removed by the already-successful snapshot write.
-      if (!stateBelongsToPersona(current, personaId) && !current.personaArchived) return;
+      if (!namesPersona(current, personaId) && !current.personaArchived) return;
       durableIds.add(id);
       const archived = (await loadConversationFile<SharedState | undefined>(id, undefined))!;
-      anonymizePersonaConversationState(archived);
+      anonymizePersonaConversationState(archived, personaId);
       await saveConversationFile(id, archived);
       await persistConversationSummaryStrict(id, archived);
       // Provider-wire snapshots can contain rendered identity/Core Memory even
@@ -186,7 +201,7 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
       await deleteModelTurnArchive(id);
 
       const live = liveStates.get(id);
-      if (live) anonymizePersonaConversationState(live);
+      if (live) anonymizePersonaConversationState(live, personaId);
     });
   }
 
@@ -198,8 +213,8 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
     if (durableIds.has(id)) continue;
     await withConversationExecutionLock(id, async () => {
       const state = liveStates.get(id);
-      if (state && stateBelongsToPersona(state, personaId)) {
-        anonymizePersonaConversationState(state);
+      if (state && namesPersona(state, personaId)) {
+        anonymizePersonaConversationState(state, personaId);
       }
     });
   }

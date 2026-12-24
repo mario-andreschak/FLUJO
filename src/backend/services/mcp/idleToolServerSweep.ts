@@ -12,7 +12,7 @@
 import { Cron } from 'croner';
 import { idleCloseMs } from '@/shared/config/mcpIdleClose';
 import { StorageKey, type Settings } from '@/shared/types/storage/storage';
-import { loadItem } from '@/utils/storage/backend';
+import { rememberedItem } from '@/utils/storage/collectionIndex';
 import { createLogger } from '@/utils/logger';
 import { runWithWorkspace } from '@/utils/workspace';
 import { mcpService } from './index';
@@ -27,11 +27,11 @@ declare global {
 
 /**
  * The workspace's idle time in milliseconds, or undefined when its tool
- * servers stay running (Settings > Tool server startup set to never).
+ * servers stay running (Settings, "Apps that stay ready").
  */
 export async function resolveIdleCloseMs(): Promise<number | undefined> {
   try {
-    const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
+    const settings = await rememberedItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
     return idleCloseMs(settings?.mcp?.idleCloseMinutes);
   } catch (error) {
     log.debug('Could not read the idle time; using the default:', error);

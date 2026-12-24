@@ -33,6 +33,7 @@ jest.mock('@/backend/execution/extensions', () => ({
 jest.mock('@/utils/storage/backend', () => ({ assertSafeCollectionId: (id: string) => { if (!/^[a-z0-9-]+$/.test(id)) throw new Error('invalid id'); } }));
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: mockStates } }));
 jest.mock('@/backend/execution/flow/personaConversationOwnership', () => ({
+  isAnsweredByPersona: (state?: { personaTargetId?: string }) => !!state?.personaTargetId,
   isPersonaOwnedConversationState: (state?: { personaTargetId?: string }) => !!state?.personaTargetId,
 }));
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({ executionEventBus: { currentSeq: () => 1 } }));

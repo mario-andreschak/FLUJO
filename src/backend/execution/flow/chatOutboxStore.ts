@@ -2,11 +2,14 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { FlujoChatMessage, McpAppModelContextMap } from '@/shared/types/chat';
 import type { OutboxEntry } from '@/shared/types/chatPage';
-import { deleteCollectionItem, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
-import { fileErrorCode } from '@/utils/transientFileRetry';
+import { createLogger } from '@/utils/logger';
+import { assertSafeCollectionId, deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
+import { fileErrorCode, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { isOwnerAlive, ownMark, type OwnerMark } from './runOwner';
+
+const log = createLogger('backend/execution/flow/chatOutboxStore');
 
 /** A message that is safe with the server and not in the talk yet. */
 export interface WaitingMessage extends OutboxEntry {
@@ -15,6 +18,8 @@ export interface WaitingMessage extends OutboxEntry {
   appContexts?: McpAppModelContextMap;
   /** Who sent it, where several people use this FLUJO. Its work is done for this person. */
   sentBy?: string;
+  /** The linked machine that sent it (`fleetCaller.ts`). Its work may do no more than that machine may. */
+  linkedMachine?: string;
   /** Another agent wrote it, not a person. */
   from?: NonNullable<FlujoChatMessage['agentMessage']>;
 }
@@ -51,9 +56,9 @@ export function inOutboxLane<Value>(chat: string, work: () => Promise<Value>): P
   return turn;
 }
 
-const readFile = (chat: string) => loadCollectionItem<Partial<OutboxFile>>(COLLECTION, chat, {});
+const NOTHING: SavedOutbox = { messages: [], takenBack: [] };
 const isOurs = ({ ownerId }: OwnerMark) => ownerId === undefined || ownerId === ownMark().ownerId;
-const contentOf = ({ messages = [], takenBack = [], held }: Partial<OutboxFile>): SavedOutbox => ({ messages, takenBack, ...(held ? { held } : {}) });
+const contentOf = ({ messages, takenBack, held }: SavedOutbox): SavedOutbox => ({ messages, takenBack, ...(held ? { held } : {}) });
 
 /** Takes over what a FLUJO that is gone had not delivered. Undefined while the one that has it still runs. */
 export async function readOutbox(chat: string): Promise<SavedOutbox | undefined> {
@@ -62,15 +67,57 @@ export async function readOutbox(chat: string): Promise<SavedOutbox | undefined>
   return withWorkspaceRuntimeLock(`run-${chat}`, async () => {
     const now = await readFile(chat);
     if (!isOurs(now) && await isOwnerAlive(now)) return undefined;
-    await saveOutbox(chat, contentOf(now));
+    await saveOutbox(chat, now);
     return contentOf(now);
   });
+}
+
+function outboxIn(content: string): OutboxFile | undefined {
+  try {
+    const outbox = JSON.parse(content) as OutboxFile;
+    return Array.isArray(outbox.messages) && Array.isArray(outbox.takenBack) ? outbox : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A damaged file is set aside once and its person is told. The chat goes on without it. */
+async function readFile(chat: string): Promise<OutboxFile> {
+  assertSafeCollectionId(chat);
+  const file = path.join(getWorkspaceDbDir(), outboxFile(chat));
+  let content: string;
+  try {
+    content = await retryTransientFileOperation(() => fs.readFile(file, 'utf8'), { label: 'chat-outbox-read' });
+  } catch (error) {
+    if (fileErrorCode(error) === 'ENOENT') return NOTHING;
+    throw error;
+  }
+  const saved = outboxIn(content);
+  if (saved) return saved;
+  const setAside = `${file}.corrupted.${Date.now()}.bak`;
+  await replaceFileWithRetry(file, setAside, { label: 'chat-outbox-set-aside' });
+  log.error(`The file with the waiting messages of chat ${chat} was damaged and is set aside.`, { setAside });
+  await reportDamagedFile(chat, setAside).catch(error => log.warn(`No ticket says that messages of chat ${chat} may be missing.`, error));
+  return NOTHING;
+}
+
+async function reportDamagedFile(chat: string, file: string): Promise<void> {
+  const { ticketService } = await import('@/backend/services/ticket');
+  const filed = await ticketService.createTicket({
+    title: 'Waiting messages could not be read',
+    message: 'The file with the messages that were waiting in a chat was damaged. FLUJO moved it aside, and the chat goes on. '
+      + `Open the chat and send again what is missing there. The damaged file is kept here: ${file}`,
+    labels: ['waiting-messages'],
+    source: 'host',
+    conversationId: chat,
+  }, { kind: 'waiting-messages-damaged', file });
+  if (!filed.success) throw new Error(filed.error);
 }
 
 /** Saves all of it or, when that does not work, nothing. */
 export async function saveOutbox(chat: string, { messages, takenBack, held }: SavedOutbox): Promise<void> {
   if (messages.length || takenBack.length) {
-    await saveCollectionItem<OutboxFile>(COLLECTION, chat, { messages, takenBack, ...(held ? { held } : {}), ...ownMark() });
+    await saveCollectionItem<OutboxFile>(COLLECTION, chat, { messages, takenBack, ...(held && messages.length ? { held } : {}), ...ownMark() });
   } else {
     await deleteCollectionItem(COLLECTION, chat);
   }
