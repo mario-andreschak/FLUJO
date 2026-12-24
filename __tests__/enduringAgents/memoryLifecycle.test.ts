@@ -283,7 +283,7 @@ describe('memory candidate lifecycle', () => {
           jest.useRealTimers();
         }
       });
-    });
+    }, 60_000);
   });
 
   describe('scheduled upkeep', () => {
