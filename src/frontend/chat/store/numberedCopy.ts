@@ -96,6 +96,8 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
     goesOnFrom,
     /** Reads the copy, or waits for the reading under way. */
     load,
+    /** Waits for the reading under way, if there is one. */
+    settled: async () => loading,
     /** What was read or said before does not count on: the next answer is the truth, also with a lower number. */
     reset() {
       resets += 1;

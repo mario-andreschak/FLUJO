@@ -1,11 +1,18 @@
 import type { ChatPageWord } from '@/shared/types/chatPage';
-import { aWhile, openWindow, settle } from '../../chat/chatWindow';
+import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
 import { StandInServer } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 const withoutFirst = (words: ChatPageWord[]) => words.slice(1);
+
+/** Lets what is on its way go one leg on, to the server or back. */
+async function letGoOn(page: ChatWindow) {
+  page.network.release();
+  page.network.held = [];
+  await settle();
+}
 
 describe('the chat list', () => {
   it('has the order, the groups and the numbers of the server', async () => {
@@ -145,6 +152,74 @@ describe('the chat list', () => {
     await settle(aWhile);
     expect(page.state().rows.get('chat-3')?.title).toBe('Other name');
     expect(page.state().list.order).toEqual(server.wholeList().slice(0, 60));
+  });
+
+  it('knows the opened chat again also when another chat changes while it is read', async () => {
+    const server = new StandInServer();
+    server.addChats(150);
+    const far = server.wholeList()[120];
+    const page = await openWindow(server, { chat: far });
+    const nextLeg = () => letGoOn(page);
+    page.network.heldWords = [];
+    server.changeRow(far, { title: 'Newest word' });
+    server.changeRow('chat-1', { title: 'Another chat' });
+    page.network.held = [];
+    page.network.deliver(words => words.slice(1));
+    await settle();
+    await nextLeg();
+    await nextLeg();
+    await nextLeg();
+    expect(page.network.count('openChat')).toBe(2);
+    server.changeRow('chat-1', { title: 'And once more' });
+    await settle();
+    page.network.release();
+    await settle();
+    expect(page.state().rows.get(far)?.title).toBe('Newest word');
+  });
+
+  it('a word about the opened chat counts more than an answer that was on its way', async () => {
+    const server = new StandInServer();
+    server.addChats(150);
+    const far = server.wholeList()[120];
+    const page = await openWindow(server, { chat: far });
+    page.network.heldWords = [];
+    server.changeRow('chat-1', { title: 'Lost' });
+    server.changeRow('chat-2', { title: 'Another chat' });
+    page.network.held = [];
+    page.network.deliver(words => words.slice(1));
+    await settle();
+    await letGoOn(page);
+    await letGoOn(page);
+    await letGoOn(page);
+    server.changeRow(far, { title: 'Newest word' });
+    await settle();
+    page.network.release();
+    await settle();
+    expect(page.state().rows.get(far)?.title).toBe('Newest word');
+  });
+
+  it('reads the opened chat again when its answer is older than the list', async () => {
+    const server = new StandInServer();
+    server.addChats(150);
+    const far = server.wholeList()[120];
+    const page = await openWindow(server);
+    page.network.held = [];
+    page.store.openChat(far);
+    await settle();
+    await letGoOn(page);
+    const [arrive] = page.network.held.splice(0, 1);
+    page.network.heldWords = [];
+    server.changeRow(far, { title: 'Newest word' });
+    server.changeRow('chat-1', { title: 'Another chat' });
+    page.network.deliver(words => words.slice(1));
+    await settle();
+    await letGoOn(page);
+    await letGoOn(page);
+    arrive();
+    await settle();
+    page.network.release();
+    await settle();
+    expect(page.state().rows.get(far)?.title).toBe('Newest word');
   });
 
   it('forgets a chat that is gone for good', async () => {

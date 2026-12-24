@@ -35,12 +35,10 @@ interface Options {
 export function createChats({ api, asking, core, list, matters, onMoved, onFollow, firstMessage, deviceIsRead }: Options) {
   const { server } = core;
   const copies = new Map<string, NumberedCopy<ChatWord>>();
-  const rowsReadAt = new Map<string, number>();
   const places = new Map<string, ReadingPlace>();
   const pageRequests = new Map<string, Promise<void>>();
   const forget = (chatId: string) => {
     copies.delete(chatId);
-    rowsReadAt.delete(chatId);
     server.setContent(chatId, undefined);
   };
 
@@ -60,7 +58,6 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
       install(snapshot) {
         if (copies.get(chatId) === copy) {
           server.setContent(chatId, contentOf(snapshot, server.content(chatId)));
-          rowsReadAt.set(chatId, snapshot.at.list);
           list.offerRow(snapshot.row, snapshot.at.list);
           matters.offer(chatId, snapshot.matters, snapshot.at.matters);
           core.setProblem('chat', chatId, undefined);
@@ -154,11 +151,11 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
         else forget(chatId);
       }
     },
-    listReadAgain(known: ReadonlySet<string>, version: number) {
+    listReadAgain(known: ReadonlySet<string>) {
       for (const [chatId, copy] of [...copies]) {
         if (known.has(chatId)) continue;
         if (chatId !== core.openedChat()) forget(chatId);
-        else if ((rowsReadAt.get(chatId) ?? version) < version) void copy.load();
+        else void copy.settled().then(() => list.isRowOld(chatId) ? copy.load() : undefined);
       }
     },
     readBefore: (chatId: string, messageId: string) => readPage(chatId, { before: messageId }),
