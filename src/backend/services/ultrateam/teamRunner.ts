@@ -356,7 +356,10 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     const turn: RunningTurn = { end: new AbortController(), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
     live.busy.set(name, turn);
     tellChange('teams');
-    const result = await runTurn(live, record, seat, handle, wait, first, !first || Boolean(seat.conversationBegun), AbortSignal.any([signal, turn.end.signal])).finally(() => { if (live.busy.get(name) === turn) live.busy.delete(name); tellChange('teams'); });
+    const result = await runTurn(live, record, seat, handle, wait, first, !first || Boolean(seat.conversationBegun), AbortSignal.any([signal, turn.end.signal])).finally(() => {
+      if (live.busy.get(name) === turn) live.busy.delete(name);
+      tellChange('teams');
+    });
     const taskChanged = turn.end.signal.aborted && result.status !== 'completed';
     if (!taskChanged && result.status === 'failed' && 'unreachable' in result && result.unreachable && !signal.aborted) {
       unreachableInARow += 1;
