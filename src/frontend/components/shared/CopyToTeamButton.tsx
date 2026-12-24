@@ -18,6 +18,7 @@ import {
   type Theme,
 } from '@mui/material';
 import GroupAddOutlinedIcon from '@mui/icons-material/GroupAddOutlined';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isMultiUserMode, type SharedItemKind } from '@/frontend/services/sharedItems';
 import { copyToWorkspace, listCopyTargets, type CopyDependency, type CopyResult, type CopyTarget } from '@/frontend/services/teamCopy';
 
@@ -68,6 +69,7 @@ export interface CopyToTeamButtonProps {
 }
 
 export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small', sx }: CopyToTeamButtonProps) {
+  const { t } = useI18n();
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>({ kind: 'loading' });
@@ -122,7 +124,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
     setStep({ kind: 'copying', targets });
     const answer = await copyToWorkspace(kind, itemId, target);
     if (answer.ok) setStep({ kind: 'done', result: answer.result });
-    else setStep({ kind: 'failed', message: answer.error, dependencies: answer.missingDependencies, targets });
+    else setStep({ kind: 'failed', message: answer.hostAccessRequired ? t('mcp.server.hostAccessNeeded', { name: itemName }) : answer.error, dependencies: answer.missingDependencies, targets });
   };
 
   // Clicks inside the dialog travel up the React tree to the card; keep them here.

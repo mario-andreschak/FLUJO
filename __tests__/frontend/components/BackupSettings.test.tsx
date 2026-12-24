@@ -41,6 +41,17 @@ it.each(['partial', 'failed', 'empty'])('retains the upload after a %s restore a
   expect(global.fetch).toHaveBeenCalledTimes(2);
 });
 
+it('says why local apps stayed as they are when this person has no host access', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({
+    success: false, status: 'partial', code: 'HOST_ACCESS_REQUIRED', selectionResults: { mcpServers: { restored: 1, failed: 2 } },
+  }) });
+  render(<BackupSettings />);
+  fireEvent.change(screen.getByLabelText('Select backup file'), { target: { files: [new File(['archive'], 'team.zip')] } });
+  fireEvent.click(screen.getByRole('button', { name: 'Restore from backup' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Restore' }));
+  expect(await screen.findByText(/^Apps that run as programs .* were left as they are now\..*Could not restore: Connected-service configuration\.$/)).toBeInTheDocument();
+});
+
 it.each(['network', 'non-JSON'])('retains the upload after a %s error and allows retry', async kind => {
   const fetchMock = jest.fn();
   if (kind === 'network') fetchMock.mockRejectedValueOnce(new Error('Failed to fetch'));
