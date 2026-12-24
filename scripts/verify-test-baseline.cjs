@@ -229,7 +229,8 @@ function compareToBaseline({ stage, baseline, summary, part }) {
 
   if (!part && entry.maxTimePercent && summary.slowest) {
     const slow = judgeSlowest(summary.slowest, entry.maxTimePercent);
-    failures.push(...slow.failures);
+    // The limits come from GitHub's Linux machines; elsewhere starting a process takes another share of the time.
+    (process.platform === 'linux' ? failures : warnings).push(...slow.failures);
     warnings.push(...slow.warnings);
   }
 

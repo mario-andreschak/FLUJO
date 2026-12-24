@@ -9,7 +9,8 @@ December 2026, and each passed when it ran alone.
 summary of every joined run, with their share of the time of all tests. The
 share is the same on a quick and on a slow machine, so it says something about
 the test and not about the machine. `maxTimePercent` in `test-baseline.json` is
-the largest share one file and one test may take. It only goes down.
+the largest share one file and one test may take. It only goes down. It is judged
+on Linux, where GitHub runs; elsewhere the run only names the test.
 
 When a test is over it, find the cause: it waits for a time instead of a state,
 a mock never answers and the app waits its full patience, it does the same

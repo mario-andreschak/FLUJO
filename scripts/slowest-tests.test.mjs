@@ -34,3 +34,18 @@ test('lists the slowest ten of both, and leaves out suites and tests without a t
   assert.equal(lines.filter((line) => /^\| .* % \|$/.test(line)).length, 20);
   assert.ok(lines.includes('| slow | 6.0 | 5.61 % |'));
 });
+
+test('a whole run says it in its summary, and one part of a run is not judged by it', () => {
+  const { compareToBaseline, formatReport, summarizeJestResults } = createRequire(import.meta.url)('./verify-test-baseline.cjs');
+  const baseline = { stages: { ci: { minSuites: 1, minTests: 1, maxTimePercent: limits } } };
+  const results = run();
+  for (const { assertionResults } of results.testResults) for (const assertion of assertionResults) assertion.status = 'passed';
+  const judge = (part) => compareToBaseline({ stage: 'ci', baseline, summary: summarizeJestResults(results), part });
+  const whole = judge();
+  assert.equal(whole.ok, process.platform !== 'linux');
+  assert.equal([...whole.failures, ...whole.warnings].filter((line) => line.startsWith('Too slow: ')).length, 2);
+  assert.match(formatReport(whole), /\| Slowest files \| Seconds \| Share of all test time \|\n.*\n\| .*slow \| 6\.0 \| 5\.66 % \|/);
+  const part = judge({ part: 1, parts: 4 });
+  assert.equal(part.ok, true);
+  assert.doesNotMatch(formatReport(part), /Slowest/);
+});
