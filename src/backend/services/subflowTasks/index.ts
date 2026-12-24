@@ -191,7 +191,9 @@ export async function getTask(taskId: string): Promise<SubflowTaskRecord | null>
   }
 }
 
-export async function patchTask(taskId: string, patch: Partial<Omit<SubflowTaskRecord, 'taskId' | 'uri' | 'version' | 'createdAt' | 'launchOwner'>>, options: { ifStatus?: SubflowTaskStatus } = {}): Promise<SubflowTaskRecord | null> {
+type TaskPatch = Partial<Omit<SubflowTaskRecord, 'taskId' | 'uri' | 'version' | 'createdAt' | 'launchOwner'>>;
+
+export async function patchTask(taskId: string, patch: TaskPatch | ((current: SubflowTaskRecord) => TaskPatch), options: { ifStatus?: SubflowTaskStatus } = {}): Promise<SubflowTaskRecord | null> {
   try {
     assertSafeCollectionId(taskId);
     return await runInWriteChain(`subflow-task:${taskId}`, async () => {
@@ -201,7 +203,7 @@ export async function patchTask(taskId: string, patch: Partial<Omit<SubflowTaskR
       const now = Date.now();
       const next: SubflowTaskRecord = {
         ...current,
-        ...patch,
+        ...(typeof patch === 'function' ? patch(current) : patch),
         taskId: current.taskId,
         uri: current.uri,
         version: 1,

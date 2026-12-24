@@ -585,8 +585,11 @@ reply.
   header or body time limit), because plain `fetch` cuts every answer that has
   not started, or that pauses, after 5 minutes. The call a machine makes to
   itself stops when its answer has not started within the caller's
-  `timeoutMs` (an hour and a minute at most) and a minute more: the caller
-  has given up by then, and nothing stays held until a restart.
+  `timeoutMs` and a minute more: the caller has given up by then, and nothing
+  stays held until a restart. A question to another machine and a change to a
+  team there have no limit of their own: the caller waits as long as the other
+  machine says it is at work (next point) and gives up when it hears nothing
+  for two minutes.
 - **Answers start at once** (`earlyAnswer.ts`): RunPod's proxy, Cloudflare
   tunnels and other gateways give up on an answer that has not started within
   about 100 seconds. Every rpc carries `x-flujo-fleet-early: 1`; the other
@@ -610,10 +613,16 @@ reply.
   posts `FleetRpcReplyChunk`s to `POST /api/fleet/protocol/reply`. A call to
   a machine with no open inbox fails at once with `PEER_UNREACHABLE` and the
   time it was last seen; it is never queued for later (no replayed changes
-  after a reconnect).
+  after a reconnect). An open line does not prove that a call is still worked
+  on (FLUJO may have restarted there), so the machine that keeps the line
+  posts every 15 seconds which calls it is working on (`working` in the same
+  POST, announced by `working=1` in the signed inbox path). A call it no
+  longer names fails after two minutes; one nobody waits for any more is
+  stopped there. An older FLUJO names none and gets 61 minutes to start its
+  answer, as on a direct call.
 - **Encrypted open lines**: the keeper says in the signed inbox path whether
   it reached the other machine over an encrypted route
-  (`/api/fleet/protocol/inbox?encrypted=1` for https and this computer
+  (`/api/fleet/protocol/inbox?encrypted=1&working=1` for https and this computer
   itself; nobody can add it without the keeper's key). Calls that can carry
   keys or logins (`carriesSecrets`) only go down such a line; a line kept
   over plain http on the home network (one of the two FLUJOs is older, see
@@ -630,8 +639,8 @@ reply.
   idle reaches a home desktop that has not used it lately: through the
   laptop that does. The caller puts its wait in the request
   (`FleetRpcRequest.timeoutMs`); the relay waits as long for the answer to
-  start, at most an hour and a minute (5 minutes for a caller that does not
-  say). A relay that cannot pass a call on (no open line and no address that
+  start (5 minutes for a caller that does not say). A caller may try every
+  relay it knows, one after the other. A relay that cannot pass a call on (no open line and no address that
   answers, or only plain ones for keys and logins) answers with the
   `x-flujo-fleet-undelivered` mark (or `undelivered` on the answer down an
   open line), so the caller may try the next relay even with a change. A
@@ -1445,8 +1454,8 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   other Hyper-V switches; switches that only reach this computer's own virtual
   machines and containers (Hyper-V's Default Switch, WSL, Docker, VirtualBox
   and VMware host-only networks) are left out when any other address exists.
-- The listener lets this FLUJO think as long as a fleet call may wait (an hour
-  and a minute without a byte); the caller going away ends the call sooner.
+- The listener lets this FLUJO think as long as it needs; the caller
+  going away ends the call.
 - **Windows may ask once whether to let FLUJO (Node.js) through the firewall.**
   Allow it for private networks; on a public network the listener stays
   unreachable from other computers.
@@ -2056,8 +2065,9 @@ default one.
 - `POST /api/fleet/machines/[machineId]/ask` takes `FleetAskRequest` and
   answers `FleetAskResult`. It asks the named agent or model (by name or
   `callAs`), else the machine's default agent, through that machine's
-  `/v1/chat/completions` without streaming, and waits `timeoutSeconds`
-  (10 to 3600, default 300). `conversationId` continues the same conversation
+  `/v1/chat/completions` without streaming, and waits as long as that
+  machine works, or `timeoutSeconds` when given. Question and answer may have
+  any length. `conversationId` continues the same conversation
   there.
 - `POST /api/fleet/machines/[machineId]/teams` takes `FleetTeamStartRequest`
   and answers `FleetTeamStartResult` (201) through that machine's

@@ -243,7 +243,7 @@ async function worker(mode, output) {
         admitted++; pendingWaiters++;
         maximumPending = Math.max(maximumPending, pendingWaiters);
         const execute = async () => {
-          if (mode === 'guarded') assert.equal(admission.claimFlowRunAdmission(input), permit);
+          if (mode === 'guarded') assert.equal(await admission.claimFlowRunAdmission(input), permit);
           await locks.withConversationExecutionLock(conversationId, async () => {
             if (mode === 'guarded') admission.recheckFlowRunAdmission(permit, input);
             assert.equal(digest(input.messages[0].content), parentHash, 'Parent changed while queued');
