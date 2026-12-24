@@ -1,4 +1,6 @@
+import { createRef } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
+import type { MessageBoxHandle } from '@/frontend/chat/box/MessageBox';
 import { answerRequests, completeWindow, messageField, openBox, openedChat, option, said, user } from './boxWindow';
 
 beforeAll(completeWindow);
@@ -70,6 +72,38 @@ describe('names and commands', () => {
     expect(network.count('list')).toBe(asked);
     await user.press('Enter');
     await waitFor(() => expect(said(server)[1]).toBe('Use @media rules in the page'));
+  });
+
+  it.each([
+    'What does @Injectable do?',
+    'Use @media rules in the page',
+  ])('Enter sends "%s" again although the first chat has these words in its name', async question => {
+    const server = openedChat();
+    server.addChat({ id: 'other', title: question });
+    const { store } = await openBox({ server, chat: 'a' });
+    await user.type(question);
+    await option(/Use @media|What does/);
+    expect(screen.queryByRole('option', { selected: true })).not.toBeInTheDocument();
+    expect(messageField()).not.toHaveAttribute('aria-activedescendant');
+    await user.press('Enter');
+    await waitFor(() => expect(said(server)).toEqual([question]));
+
+    await user.type(question);
+    await option(/Use @media|What does/);
+    await user.press('Tab');
+    expect(store.getState().drafts.get('a')?.text).toContain(`@${question.replaceAll('@', ' ').replace(/\s+/g, ' ')}`);
+  });
+
+  it.each([
+    ['begins the name', 'Ask @Sales ag', []],
+    ['is chosen with the arrow keys', 'Ask @offers writes', ['ArrowDown']],
+  ])('Enter picks a name with a space when what was typed %s', async (_name, text, keys) => {
+    await openBox({ server: openedChat(), chat: 'a' });
+    await user.type(text);
+    await option(/Sales agent/);
+    for (const key of keys) await user.press(key);
+    await user.press('Enter');
+    expect(messageField()).toHaveValue('Ask @Sales agent ');
   });
 
   it('finds apps and chats when the agents cannot be read', async () => {
@@ -145,6 +179,24 @@ describe('names and commands', () => {
     await waitFor(() => expect(asked).toHaveLength(1));
     expect(asked[0].path).toBe(`/v1/chat/conversations/${started[0]}/goal`);
     expect(talkOf().messages.map(message => message.content)).toEqual(['Ship it']);
+  });
+
+  it('a goal whose message is edited before the chat was made stands in the box as it was typed', async () => {
+    const asked: Array<{ path: string; body: unknown }> = [];
+    answerRequests(asked, { '/goal': { goal: { text: 'Ship it', state: 'active', rounds: 0 } } });
+    const box = createRef<MessageBoxHandle>();
+    const { store, started, network } = await openBox({ ref: box, onNewChat: jest.fn(), prepare: parts => { parts.network.offline = true; } });
+    await screen.findByRole('button', { name: 'Who answers: Claude' });
+    await user.type('/goal Ship it');
+    await user.press('Enter');
+    await waitFor(() => expect(store.getState().chats.get(started[0])?.outbox).toHaveLength(1));
+    await act(async () => box.current!.edit(store.getState().chats.get(started[0])!.outbox[0].clientId));
+    network.offline = false;
+    await act(async () => window.dispatchEvent(new Event('online')));
+    await waitFor(() => expect(network.count('deleteMessage')).toBeGreaterThan(0));
+    await act(async () => {});
+    expect([...store.getState().drafts].map(([chat, { text }]) => [chat, text])).toEqual([['new', '/goal Ship it']]);
+    expect(asked).toEqual([]);
   });
 
   it('a goal nobody can work on yet stays in the box', async () => {

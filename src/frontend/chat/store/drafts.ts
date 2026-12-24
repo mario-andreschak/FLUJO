@@ -19,6 +19,7 @@ export interface WrittenBefore extends Pick<DraftChange, 'files' | 'skills' | 's
 const gap = '\n\n';
 const joinTexts = (...texts: string[]) => texts.filter(Boolean).join(gap);
 const wordsOf = (draft: ChatDraft | undefined) => withWords(draft?.text ?? '', draft?.mentions);
+const withCommands = (draft: ChatDraft) => joinTexts(...draft.commands ?? [], wordsOf(draft));
 
 interface Options {
   core: Core;
@@ -78,30 +79,34 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     for (const file of files) uploads.bring(file).catch(() => undefined);
   };
 
+  /** This text and these files belong somewhere else after all. What the person changed since then stays. */
+  const takeFromFront = (chat: string, { words, files = [] }: WrittenBefore) => {
+    const draft = drafts.get(chat);
+    const { text } = withNames(words);
+    if (!draft || (text && !`${draft.text}${gap}`.startsWith(`${text}${gap}`))) return;
+    const taken = new Set(files.map(file => file.id));
+    change(chat, {
+      text: text ? draft.text.slice(text.length + gap.length) : draft.text,
+      files: draft.files.filter(file => !taken.has(file.id)),
+    });
+  };
+
   return {
     change,
     putInFront,
-    /** This text and these files belong somewhere else after all. What the person changed since then stays. */
-    takeFromFront(chat: string, { words, files = [] }: WrittenBefore) {
-      const draft = drafts.get(chat);
-      const { text } = withNames(words);
-      if (!draft || (text && !`${draft.text}${gap}`.startsWith(`${text}${gap}`))) return;
-      const taken = new Set(files.map(file => file.id));
-      change(chat, {
-        text: text ? draft.text.slice(text.length + gap.length) : draft.text,
-        files: draft.files.filter(file => !taken.has(file.id)),
-      });
-    },
-    /** The chat of the first box will never be there: what stands in it goes to the other one. */
+    takeFromFront,
+    isTrying: (chat: string) => Boolean(drafts.get(chat)?.commands?.length),
+    /** What the person wrote in one box goes to another one, with the commands that were being tried. */
     move(from: string, to: string) {
       const draft = drafts.get(from);
-      if (!draft) return;
-      putInFront(to, { ...draft, words: wordsOf(draft) });
-      change(from, { text: '', files: [], skills: undefined, setup: undefined });
+      if (!draft || isEmptyDraft(draft)) return;
+      putInFront(to, { files: draft.files, skills: draft.skills, words: withCommands(draft) });
+      change(from, { text: '', files: [], skills: undefined, setup: undefined, commands: undefined });
     },
     /**
      * The text of a command leaves the box while the command is tried. When it did nothing, or this page ended
-     * meanwhile, it stands there again, in front of what was typed since.
+     * meanwhile, it stands there again, in front of what was typed since. Another window that was opened meanwhile takes
+     * it for one whose page ended.
      */
     async tryCommand(chat: string, words: string, work: () => Promise<boolean>) {
       change(chat, { text: '', commands: [...drafts.get(chat)?.commands ?? [], words] });
@@ -110,8 +115,11 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
       try {
         isDone = await work();
       } finally {
-        change(chat, { commands: drafts.get(chat)?.commands?.filter(command => command !== words) });
-        if (!isDone) putInFront(chat, { words });
+        const { commands = [] } = drafts.get(chat)!;
+        const isInText = !commands.includes(words);
+        if (!isInText) change(chat, { commands: commands.filter(command => command !== words) });
+        if (isDone && isInText) takeFromFront(chat, { words });
+        if (!isDone && !isInText) putInFront(chat, { words });
         core.publish();
       }
     },
@@ -154,8 +162,8 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     takeSaved(saved: readonly ChatDraft[]) {
       savedOnesAreRead = true;
       for (const draft of saved) {
-        const { chat, commands = [] } = draft;
-        if (commands.length || drafts.has(chat)) putInFront(chat, { ...draft, words: joinTexts(...commands, wordsOf(draft)) });
+        const { chat } = draft;
+        if (draft.commands?.length || drafts.has(chat)) putInFront(chat, { ...draft, words: withCommands(draft) });
         else {
           keep(draft);
           for (const file of draft.files) uploads.bring(file).catch(() => undefined);

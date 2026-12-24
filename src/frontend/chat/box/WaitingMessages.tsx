@@ -14,19 +14,21 @@ interface WaitingMessageProps {
   chatId: string;
   message: OwnMessage;
   onEdit: (messageId: string) => void;
-  /** The message is not here any more: the cursor goes into the text. */
+  onTakeBack: (messageId: string) => void;
+  /** The pressed button is not here any more: the cursor goes into the text. */
   onGone: () => void;
 }
 
-function WaitingMessage({ chatId, message, onEdit, onGone }: WaitingMessageProps) {
+function WaitingMessage({ chatId, message, onEdit, onTakeBack, onGone }: WaitingMessageProps) {
   const { t, tp, formatNumber } = useI18n();
   const store = useChatActions();
   const { clientId, files, when, state, problem, reason, uploaded } = message;
   const { text } = withNames(message.text);
   const words = text.replace(/\s+/g, ' ').trim() || (files ?? []).map(file => file.name).join(', ');
+  const isFailed = state === 'failed';
   const remark = problem
     ? t(problem.key as TranslationKey)
-    : state === 'failed' ? reason ?? t('chat.page.messageRefused') : undefined;
+    : isFailed ? reason ?? t('chat.page.messageRefused') : undefined;
   const share = uploaded !== undefined && formatNumber(uploaded, { style: 'percent', maximumFractionDigits: 0 });
   return (
     <li className={styles.waiting}>
@@ -38,19 +40,18 @@ function WaitingMessage({ chatId, message, onEdit, onGone }: WaitingMessageProps
         )}
         {Boolean(text.trim() && files?.length) && <span className={styles.quiet}>{tp('chat.box.withFiles', files!.length)}</span>}
       </span>
-      {state === 'failed'
-        ? <QuietButton className={styles.act} onClick={() => void store.tryAgain(chatId, clientId)}>{t('chat.talk.tryAgain')}</QuietButton>
-        : when === 'after' && (
-          <QuietButton
-            className={styles.act}
-            onClick={() => {
-              void store.changeMessage(chatId, clientId, { when: 'now' });
-              onGone();
-            }}
-          >
-            {t('chat.box.sendNow')}
-          </QuietButton>
-        )}
+      {(isFailed || when === 'after') && (
+        <QuietButton
+          className={styles.act}
+          onClick={() => {
+            if (isFailed) void store.tryAgain(chatId, clientId);
+            else void store.changeMessage(chatId, clientId, { when: 'now' });
+            onGone();
+          }}
+        >
+          {t(isFailed ? 'chat.talk.tryAgain' : 'chat.box.sendNow')}
+        </QuietButton>
+      )}
       <IconButton
         className={styles.icon}
         aria-label={t('chat.box.changeMessage', { text: words })}
@@ -63,10 +64,7 @@ function WaitingMessage({ chatId, message, onEdit, onGone }: WaitingMessageProps
         className={styles.icon}
         aria-label={t('chat.box.removeMessage', { text: words })}
         title={t('chat.box.takeBack')}
-        onClick={() => {
-          void store.removeMessage(chatId, clientId);
-          onGone();
-        }}
+        onClick={() => onTakeBack(clientId)}
       >
         <CloseRounded />
       </IconButton>

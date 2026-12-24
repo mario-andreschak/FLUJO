@@ -42,7 +42,10 @@ function foundFiles(query: string, rest: unknown) {
   }) } } as unknown as Response;
 }
 
-/** Everything the box asks other parts of FLUJO for. `asked` gets what it changes there. An Error is a server that is away. */
+/**
+ * Everything the box asks other parts of FLUJO for. `asked` gets what it changes there. An Error is a server that is
+ * away, and only a `status` one that breaks down.
+ */
 export function answerRequests(asked: Array<{ path: string; body: unknown }> = [], own: Record<string, unknown> = {}) {
   const known = { ...answers, ...own };
   global.fetch = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) => {
@@ -52,8 +55,9 @@ export function answerRequests(asked: Array<{ path: string; body: unknown }> = [
     const answer = Object.entries(known).find(([path]) => pathname.endsWith(path))?.[1];
     if (answer instanceof Error) throw answer;
     const body = answer ?? { error: 'Nothing here' };
+    const { status = answer === undefined ? 404 : 200 } = body as { status?: number };
     return {
-      ok: answer !== undefined, status: answer === undefined ? 404 : 200, headers: new Map([['content-type', 'application/json']]), json: async () => body, text: async () => JSON.stringify(body),
+      ok: status === 200, status, headers: new Map([['content-type', 'application/json']]), json: async () => body, text: async () => JSON.stringify(body),
     } as unknown as Response;
   }) as typeof fetch;
 }

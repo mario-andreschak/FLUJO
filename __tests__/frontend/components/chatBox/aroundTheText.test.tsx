@@ -152,13 +152,16 @@ it('says above the box what goes on beyond the talk', async () => {
 
 it('keeps what goes on while the server is away, and asks again', async () => {
   jest.useFakeTimers();
+  const broken = { status: 500 };
   const runs = { runs: [{ status: 'running', helperCount: 12 }] };
   const goal = { goal: { text: 'All tests pass', state: 'active', rounds: 4 } };
   answerRequests([], { '/a/goal': new Error('away') });
   await openBox({ server: openedChat(), chat: 'a' });
   answerRequests([], { '/a/goal': goal, '/a/workflows': new Error('away') });
   expect(await screen.findByText(/^Goal: /, {}, { timeout: 5_000 })).toBeInTheDocument();
-  answerRequests([], { '/a/goal': new Error('away'), '/a/workflows': runs });
+  answerRequests([], { '/a/goal': broken, '/a/workflows': runs });
   expect(await screen.findByText('12 helpers at work', {}, { timeout: 5_000 })).toBeInTheDocument();
   expect(screen.getByText(/^Goal: /)).toBeInTheDocument();
+  answerRequests([], { '/a/workflows': runs });
+  await waitFor(() => expect(screen.queryByText(/^Goal: /)).not.toBeInTheDocument(), { timeout: 5_000 });
 });

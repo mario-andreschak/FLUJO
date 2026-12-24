@@ -6,7 +6,7 @@ import { workflowService } from '@/frontend/services/workflows';
 import type { ChatGoal } from '@/shared/types/chatGoal';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
-import { isRefusal } from '../store/asking';
+import { isRefusal, statusOf } from '../store/asking';
 
 const readAgainEvery = 4_000;
 
@@ -19,12 +19,12 @@ export interface Alongside {
 const nothing: Alongside = { workflows: [] };
 const isLive = ({ status }: { status: string }) => status === 'working' || status === 'running' || status === 'paused';
 
-/** Nothing when the server did not answer. A no is an answer: this chat has no such part. */
+/** Nothing when the server did not answer or broke down. A no is an answer: this chat has no such part. */
 async function answerOf<Part>(asked: Promise<Part>, none: Part): Promise<{ part: Part } | undefined> {
   try {
     return { part: await asked };
   } catch (error) {
-    return isRefusal(error) ? { part: none } : undefined;
+    return isRefusal(error) && statusOf(error)! < 500 ? { part: none } : undefined;
   }
 }
 

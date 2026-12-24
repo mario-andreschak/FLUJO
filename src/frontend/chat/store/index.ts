@@ -224,7 +224,7 @@ export function createChatStore(
     tryAgain: sending.tryAgain,
     editMessage: sending.edit,
     changeMessage: sending.change,
-    removeMessage: sending.takeOut,
+    removeMessage: sending.remove,
 
     /** Shows at once, not with the next frame: a text field must have what was typed. */
     changeDraft(chat: string, next: DraftChange) {

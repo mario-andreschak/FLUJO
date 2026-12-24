@@ -68,23 +68,32 @@ export function useSuggestions({ search, folder, commands, skills, onCommand, on
     })),
   ];
   const namesFor = (given: Search): Option[] => {
+    const typed = given.query.trim().toLocaleLowerCase();
+    const isSentence = /\s/.test(given.query);
     const named = items.map((item): Option => ({
       id: `${item.kind}:${item.id}`,
       name: item.name,
       note: item.note,
       icon: kinds[item.kind].icon,
       group: t(kinds[item.kind].group),
+      isGuess: isSentence && !item.name.toLocaleLowerCase().startsWith(typed),
       pick: () => onMention(item, given),
     }));
     if (folder || (given.query && !named.length)) return named;
     return [...named, {
-      id: 'folder', name: t('chat.box.folderForFiles'), icon: kinds.file.icon, group: t('chat.box.files'), pick: onChooseFolder,
+      id: 'folder',
+      name: t('chat.box.folderForFiles'),
+      icon: kinds.file.icon,
+      group: t('chat.box.files'),
+      isGuess: isSentence,
+      pick: onChooseFolder,
     }];
   };
   const options = !wanted ? [] : wanted.sign === '/' ? commandsFor(wanted) : namesFor(wanted);
 
   return {
     options,
+    typed: search && `${place}${search.query}`,
     isOpen: options.length > 0 || (isSearching && !/\s/.test(wanted?.query ?? '')),
     close: () => setClosed(place),
   };

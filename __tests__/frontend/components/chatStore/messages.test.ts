@@ -281,6 +281,24 @@ describe('the place of a message', () => {
     expect(seen).toEqual(['above the box', 'talk']);
   });
 
+  it('is above the box as soon as it shows that the agent works, also when it was sent before the chat was read', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    server.startRun('a');
+    server.isFull = true;
+    const page = await openWindow(server, { chat: 'a', prepare: network => { network.held = []; } });
+    page.network.refuseNext('sendMessage', 503);
+    page.store.send('a', { text: 'Early', when: 'now' });
+    const seen = placesOf(page, 'Early');
+    page.network.release();
+    await settle();
+    expect(page.own()).toEqual([['Early', 'sending']]);
+    await settle(aWhile);
+    server.takeMessages('a');
+    await settle();
+    expect(seen).toEqual(['above the box', 'talk']);
+  });
+
   it.each([
     ['the talk, as before', false, [['Hello'], []]],
     ['above the box, as before', true, [[], ['Hello']]],
@@ -393,7 +411,9 @@ describe('the first message of a new chat', () => {
     page.store.openChat(chat);
     await settle();
     expect(page.own(chat)).toEqual([['Hello', 'failed']]);
-    expect(await page.store.editMessage(chat, page.content(chat)!.outbox[0].clientId)).toBe(NEW_CHAT);
+    const onMove = jest.fn();
+    await page.store.editMessage(chat, page.content(chat)!.outbox[0].clientId, onMove);
+    expect(onMove.mock.calls).toEqual([[NEW_CHAT]]);
     await settle();
     expect(page.state().drafts.get(NEW_CHAT)).toMatchObject({ text: 'Hello', setup: standInSetup });
     expect(page.state().list.order).toEqual([]);
@@ -425,6 +445,102 @@ describe('the first message of a new chat', () => {
     await settle();
     expect(page.texts(chat)).toEqual(['Second']);
     expect(page.own(chat)).toEqual([['First', 'failed']]);
+  });
+
+  const setup = { ...standInSetup, folder: { path: 'C:/work/shop', name: 'shop' } };
+
+  it.each([
+    ['is edited', 'editMessage', 'Hello\n\nTyped since'],
+    ['is taken back', 'removeMessage', 'Typed since'],
+  ] as const)('that %s without a connection leaves the box of the new chat, with everything in it', async (_name, way, text) => {
+    const server = new StandInServer();
+    const page = await openWindow(server);
+    page.network.offline = true;
+    const chat = page.store.startChat({ text: 'Hello', setup });
+    page.store.openChat(chat);
+    page.store.changeDraft(chat, { text: 'Typed since' });
+    await settle();
+    const onMove = jest.fn();
+    void page.store[way](chat, page.content(chat)!.outbox[0].clientId, onMove);
+    expect(onMove.mock.calls).toEqual([[NEW_CHAT]]);
+    expect(page.state().drafts.get(NEW_CHAT)).toMatchObject({ text, setup });
+    page.store.openChat(undefined);
+    page.network.offline = false;
+    await settle(aWhile);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(page.state().chats.size).toBe(0);
+    expect(page.problems()).toEqual([]);
+    expect([...page.device.drafts.keys()]).toEqual([NEW_CHAT]);
+    expect(server.wholeList()).toEqual([]);
+  });
+
+  it('that is taken back leaves the chat to the message behind it', async () => {
+    const server = new StandInServer();
+    const page = await openWindow(server);
+    page.network.offline = true;
+    const chat = page.store.startChat({ text: 'First', setup });
+    page.store.openChat(chat);
+    page.store.send(chat, { text: 'Second', when: 'now' });
+    await settle();
+    const onMove = jest.fn();
+    void page.store.removeMessage(chat, page.content(chat)!.outbox[0].clientId, onMove);
+    page.network.offline = false;
+    await settle(aWhile);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(page.texts(chat)).toEqual(['Second']);
+  });
+
+  async function takenWithoutAnswer(isFull: boolean) {
+    const server = new StandInServer();
+    server.isFull = isFull;
+    const page = await openWindow(server);
+    page.network.loseNextAnswer('sendMessage');
+    const chat = page.store.startChat({ text: 'Hello', setup });
+    page.store.openChat(chat);
+    await settle();
+    const [{ clientId, state }] = page.content(chat)!.outbox;
+    expect(state).toBe('sending');
+    const boxes: string[] = [];
+    const onMove = (box: string) => {
+      boxes.push(box);
+      page.store.openChat(box === NEW_CHAT ? undefined : box);
+    };
+    return { server, page, chat, clientId, boxes, onMove };
+  }
+
+  it.each([
+    ['is edited', 'editMessage', undefined],
+    ['is edited and written on', 'editMessage', 'Hello, please'],
+    ['is taken back', 'removeMessage', undefined],
+  ] as const)('that the agent has already when it %s brings the page back to its chat, and says so', async (_name, way, typed) => {
+    const { page, chat, clientId, boxes, onMove } = await takenWithoutAnswer(false);
+    const leaving = page.store[way](chat, clientId, onMove);
+    if (typed) page.store.changeDraft(NEW_CHAT, { text: typed });
+    await leaving;
+    await settle();
+    expect(boxes).toEqual([NEW_CHAT, chat]);
+    expect(page.texts(chat)).toEqual(['Hello']);
+    expect(page.state().problems.get(`message:${chat}`)?.key).toBe('chat.page.messageAlreadyDelivered');
+    expect([...page.state().drafts].map(([box, { text }]) => [box, text])).toEqual(typed ? [[chat, typed]] : []);
+  });
+
+  it('that the server has and the agent has not is edited in its chat, which is there after all', async () => {
+    const { server, page, chat, clientId, boxes, onMove } = await takenWithoutAnswer(true);
+    await page.store.editMessage(chat, clientId, onMove);
+    await settle();
+    expect(boxes).toEqual([NEW_CHAT, chat]);
+    expect(server.talk(chat).outbox).toEqual([]);
+    expect([...page.state().drafts].map(([box, { text }]) => [box, text])).toEqual([[chat, 'Hello']]);
+    expect(page.problems()).toEqual([]);
+  });
+
+  it('that is edited does not call somebody back who opened another chat meanwhile', async () => {
+    const { page, chat, clientId, boxes, onMove } = await takenWithoutAnswer(false);
+    const leaving = page.store.editMessage(chat, clientId, onMove);
+    page.store.openChat('another');
+    await leaving;
+    await settle();
+    expect(boxes).toEqual([NEW_CHAT]);
   });
 });
 
@@ -461,7 +577,9 @@ describe('a refused message', () => {
 
   it('can be edited: it stands in front of what is in the box, with its files', async () => {
     const { page, file, clientId } = await refused();
-    expect(await page.store.editMessage('a', clientId)).toBe('a');
+    const onMove = jest.fn();
+    await page.store.editMessage('a', clientId, onMove);
+    expect(onMove).not.toHaveBeenCalled();
     await settle();
     expect(page.own()).toEqual([]);
     expect(page.state().drafts.get('a')).toMatchObject({
@@ -670,6 +788,22 @@ describe('the text of a command', () => {
     before.stop();
     const after = await openWindow(new StandInServer(), { device: before.device });
     expect(after.state().drafts.get('a')?.text).toBe('/goal Ship it\n\nTyped since');
+  });
+
+  it('is in no box when it worked, also when another window was opened meanwhile', async () => {
+    const server = new StandInServer();
+    const device = new StandInDevice();
+    const page = await openWindow(server, { device });
+    let answer: (isDone: boolean) => void = () => undefined;
+    const tried = page.store.tryCommand('a', '/compact', () => new Promise(resolve => { answer = resolve; }));
+    await settle();
+    const other = await openWindow(server, { device });
+    other.store.changeDraft('a', { text: `${other.state().drafts.get('a')!.text}\n\nTyped since` });
+    await settle();
+    answer(true);
+    await tried;
+    await settle();
+    for (const { state } of [page, other]) expect(state().drafts.get('a')?.text).toBe('Typed since');
   });
 });
 

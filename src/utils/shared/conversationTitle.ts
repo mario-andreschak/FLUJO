@@ -81,7 +81,8 @@ export function isDefaultConversationTitle(title: string | null | undefined): bo
   return normalized.length === 0 || PLACEHOLDER_TITLE_SET.has(normalized);
 }
 
-const linkedName = /\[@((?:\\.|[^\]\\])+)\]\((\/[^)\s]+)\)/g;
+/** No part goes over an unescaped "[": the next name may begin there, so every letter is looked at once. */
+const linkedName = /(?<!\\)\[@((?:\\.|[^\]\\[])+)\]\((\/[^)\s[]+)\)/g;
 
 /** Puts something else in place of every "[@Name](/address)", the words for something inside FLUJO. */
 export function replaceLinkedNames(text: string, change: (name: string, words: string) => string): string {

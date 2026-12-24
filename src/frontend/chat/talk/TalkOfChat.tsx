@@ -33,11 +33,7 @@ export function TalkOfChat({ chatId, onAction, ...rest }: TalkOfChatProps) {
     onSeen: (messageId: string) => store.setLastSeen(chatId, messageId),
     onUnfold: (id: string, open: boolean) => store.unfold(chatId, id, open),
     onAction: ((action, messageId) => {
-      if (action === 'try-again') {
-        void store.tryAgain(chatId, messageId);
-        return;
-      }
-      if (action === 'take-back') void store.removeMessage(chatId, messageId);
+      if (action === 'try-again') void store.tryAgain(chatId, messageId);
       onAction(action, messageId);
     }) satisfies ReadingColumnProps['onAction'],
   }), [store, chatId, onAction]);

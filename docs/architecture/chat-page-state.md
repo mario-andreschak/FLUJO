@@ -94,10 +94,18 @@ A message stands either in the pages or in `outbox`, never in both.
 or above the box when it was sent into a run that goes on. The server first answers
 `waiting` to every message, so its answer never moves a message to another place.
 
-A message that is not with the agent yet can be edited or taken back. Its text and
-files are in the box at once, also without a connection. When the server says that
-the agent already has it, they leave the box again, the message stays, and a
-sentence above the box says so.
+A message that is not with the agent yet can be edited or taken back. When it is
+edited, its text and files are in the box at once, also without a connection. When
+the server says that the agent already has it, they leave the box again, the
+message stays, and a sentence above the box says so.
+
+A chat exists when one of its messages is with the server. When the last message
+that could make it is edited or taken back, there is no chat: what stands in its
+box, a command that was being tried there, and its setup go to the box of the new
+chat, and the page shows that one (`onMove` of `editMessage` and
+`removeMessage`). When it turns out that the server has the chat after all, because
+only its answer was lost or slow, the page goes back to it with everything that
+stands in the box.
 
 ## Messages
 
@@ -165,7 +173,9 @@ box, stands in the talk as sending, and goes out when its files are on the
 server. An upload without an answer goes on by itself, also after a reload. One
 that the server refuses keeps the message on this device as failed, with "Try
 again" and "Edit". "Try again" also brings a file the server has thrown away
-because nobody used it for a long time.
+because nobody used it for a long time. When a file changed on the disk before it
+was uploaded, the copy on this device goes to the server; without a copy the
+person is asked to add it again.
 
 ## Setup
 

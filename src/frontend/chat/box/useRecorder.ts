@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import type { TranslationKey } from '@/frontend/i18n';
 import { createTranscriptionFile, transcribe } from '@/frontend/services/transcription';
 
@@ -19,8 +20,12 @@ interface Options {
   onRemark: (key: TranslationKey) => void;
 }
 
-/** Speaking instead of typing. What was said is never lost: without a text the recording stays as a file. */
-export function useRecorder({ onText, onSound, onRemark }: Options) {
+/**
+ * Speaking instead of typing. What was said is never lost: without a text the recording stays as a file, and it goes to
+ * the box that is on the screen when it is ready.
+ */
+export function useRecorder(options: Options) {
+  const latest = useLatest(options);
   const { settings } = useStorage();
   const { t } = useI18n();
   const recording = useRef<Recording>(undefined);
@@ -39,20 +44,20 @@ export function useRecorder({ onText, onSound, onRemark }: Options) {
   const write = async (sound: Blob, signal: AbortSignal) => {
     const { enabled, transcriptionModelId, language: spoken } = settings?.speech ?? {};
     const file = createTranscriptionFile(sound, t('chat.box.recording')) ?? new File([sound], t('chat.box.recording'));
+    const keepSound = (why: TranslationKey) => {
+      latest.current.onSound(file);
+      latest.current.onRemark(why);
+    };
     if (enabled === false || !transcriptionModelId) {
-      onSound(file);
-      onRemark('chat.box.noSpeechAi');
+      keepSound('chat.box.noSpeechAi');
       return;
     }
     const { success, text } = await transcribe(sound, {
       modelId: transcriptionModelId, language: spoken || navigator.language, signal,
     });
     if (signal.aborted) return;
-    if (success && text.trim()) onText(text.trim());
-    else {
-      onSound(file);
-      onRemark('chat.box.notWritten');
-    }
+    if (success && text.trim()) latest.current.onText(text.trim());
+    else keepSound('chat.box.notWritten');
   };
 
   return {
@@ -90,7 +95,7 @@ export function useRecorder({ onText, onSound, onRemark }: Options) {
       } catch {
         recording.current = undefined;
         setState('idle');
-        onRemark('chat.box.noMicrophone');
+        latest.current.onRemark('chat.box.noMicrophone');
       }
     },
     finish: () => recording.current?.recorder?.stop(),

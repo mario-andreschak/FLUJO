@@ -114,6 +114,26 @@ describe('files in the box', () => {
     const after = await openWindow(server, { chat: 'a', device: before.device });
     expect(after.state().uploads.get(file.id)).toMatchObject({ failed: true, problem: { key: 'chat.file.lost' } });
   });
+
+  it.each([
+    ['go to the server as they were', true],
+    ['have to be added again when this device has no copy', false],
+  ])('that changed on the disk since %s', async (_name, hasCopy) => {
+    const { server, page } = await chatWindow();
+    page.network.offline = true;
+    const log = plan();
+    const [file] = page.store.addDraftFiles('a', [log]);
+    const copy = plan();
+    if (hasCopy) page.device.files.set(file.id, copy);
+    log.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('It changed.', 'NotReadableError')) }) as unknown as Blob;
+    await settle();
+    if (!hasCopy) page.device.files.clear();
+    expect(await page.store.readDraftFile(file.id)).toBe(hasCopy ? copy : undefined);
+    page.network.offline = false;
+    await settle(aWhile);
+    expect(server.uploadedFiles()).toEqual(hasCopy ? ['plan.pdf'] : []);
+    expect(page.state().uploads.get(file.id)?.problem?.key).toBe(hasCopy ? undefined : 'chat.file.lost');
+  });
 });
 
 describe('a message with files', () => {

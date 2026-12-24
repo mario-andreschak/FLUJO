@@ -99,6 +99,18 @@ describe('isDefaultConversationTitle', () => {
   });
 });
 
+it.each([
+  ['[@', '[@'],
+  ['\\[@', '\\[@'],
+  ['[@a](/', '[@a](/'],
+  ['[@\\]', '[@\\]'],
+])('names a chat at once after a very long message of %j', (piece, start) => {
+  const text = piece.repeat(300_000 / piece.length);
+  const before = performance.now();
+  expect(buildConversationTitle(text).startsWith(start)).toBe(true);
+  expect(performance.now() - before).toBeLessThan(5_000);
+});
+
 describe('chatNameFrom', () => {
   it.each([
     ['Garden plan', 'Garden plan'],

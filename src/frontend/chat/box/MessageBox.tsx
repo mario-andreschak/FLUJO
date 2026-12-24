@@ -42,13 +42,16 @@ export interface MessageBoxHandle {
   send(): void;
   /** Brings a message that is not with the agent yet back into the box. */
   edit(messageId: string): void;
+  takeBack(messageId: string): void;
 }
 
 export interface MessageBoxProps {
   ref?: Ref<MessageBoxHandle>;
   /** Missing while there is no chat yet: the first message makes it. */
   chatId?: string;
+  /** This chat is there now. */
   onStarted?: (chatId: string) => void;
+  /** The box of the new chat is wanted: by a command, or because the message that would have made this chat left it. */
   onNewChat?: () => void;
   /** Somebody sends and no AI is chosen. Without it the box asks who answers. */
   onNoAnswerer?: () => void;
@@ -115,13 +118,20 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
     else deliver(commands.asText(written.text).trim());
   };
 
-  const edit = async (messageId: string) => {
-    if (chatId === undefined) return;
-    if (await store.editMessage(chatId, messageId) === NEW_CHAT) onNewChat?.();
+  const goTo = (next: string) => {
+    if (next === NEW_CHAT) onNewChat?.();
+    else onStarted?.(next);
+  };
+  const edit = (messageId: string) => {
+    if (chatId !== undefined) void store.editMessage(chatId, messageId, goTo);
     focus();
   };
+  const takeBack = (messageId: string) => {
+    if (chatId !== undefined) void store.removeMessage(chatId, messageId, goTo);
+    comeBack();
+  };
 
-  useImperativeHandle(ref, () => ({ focus: comeBack, send, edit: messageId => void edit(messageId) }));
+  useImperativeHandle(ref, () => ({ focus: comeBack, send, edit, takeBack }));
 
   const { addFiles, paste, putIntoText, isDropping, announcement, nameOfPastedText } = useAddedFiles({
     box, boxText, onRemark: setRemark,
@@ -139,7 +149,7 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
     onMention: picks.pickMention,
     onChooseFolder: () => setChooser('folder'),
   });
-  const { index, mark, onKey } = useOptionKeys(suggestions.options);
+  const { index, mark, onKey } = useOptionKeys(suggestions.options, suggestions.typed);
 
   const press = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -193,7 +203,7 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
           }}
         />
         {facts && <Alongside facts={facts} onOpen={onOpenDetails} />}
-        {chatId !== undefined && <WaitingMessages chatId={chatId} onEdit={edit} onGone={comeBack} />}
+        {chatId !== undefined && <WaitingMessages chatId={chatId} onEdit={edit} onTakeBack={takeBack} onGone={comeBack} />}
       </div>
       <div className={styles.box} data-dropping={isDropping || undefined}>
         {suggestions.isOpen && <Suggestions id={listId} options={suggestions.options} marked={index} onMark={mark} />}
@@ -210,7 +220,7 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
           aria-label={t('chat.box.message')}
           aria-autocomplete="list"
           aria-controls={suggestions.isOpen ? listId : undefined}
-          aria-activedescendant={suggestions.isOpen && suggestions.options.length ? optionId(listId, index) : undefined}
+          aria-activedescendant={suggestions.isOpen && index >= 0 ? optionId(listId, index) : undefined}
           placeholder={t(isWorking ? 'chat.box.placeholderWorking' : 'chat.box.placeholder')}
           onKeyDown={press}
           onPaste={paste}

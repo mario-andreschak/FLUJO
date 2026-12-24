@@ -14,6 +14,7 @@ import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import TerminalRounded from '@mui/icons-material/TerminalRounded';
 import { Divider, IconButton, ListItemIcon, ListItemText, Menu, MenuItem } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import type { TranslationKey } from '@/frontend/i18n';
 import { canTakeScreenPicture, takeScreenPicture } from './givenFiles';
 import styles from './MessageBox.module.css';
@@ -39,6 +40,7 @@ interface PlusMenuProps {
 
 export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, onClosed }: PlusMenuProps) {
   const { t } = useI18n();
+  const giveFiles = useLatest(onFiles);
   const [button, setButton] = useState<HTMLElement | null>(null);
   const [isNarrow, setNarrow] = useState(false);
   const [anyFiles, setAnyFiles] = useState<HTMLInputElement | null>(null);
@@ -59,7 +61,7 @@ export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, onClosed }: Plus
     ...(canTakeScreenPicture() ? [{
       icon: <ScreenshotMonitorOutlined fontSize="small" />,
       name: 'chat.box.addScreenPicture' as const,
-      act: () => void takeScreenPicture(t('chat.box.screenPicture')).then(picture => { if (picture) onFiles([picture]); }),
+      act: () => void takeScreenPicture(t('chat.box.screenPicture')).then(picture => { if (picture) giveFiles.current([picture]); }),
     }] : []),
     { icon: <AlternateEmailRounded fontSize="small" />, name: 'chat.box.addMention', act: () => onBegin('@') },
     { icon: <FlagOutlined fontSize="small" />, name: 'chat.box.addGoal', isApart: true, act: () => onBegin('/goal ') },

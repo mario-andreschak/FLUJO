@@ -11,6 +11,8 @@ export interface Option {
   /** Why it cannot be chosen now. */
   reason?: string;
   isChosen?: boolean;
+  /** It fits to what was typed, which may as well be an ordinary sentence: Enter picks it only when it was marked by hand. */
+  isGuess?: boolean;
   pick: () => void;
 }
 

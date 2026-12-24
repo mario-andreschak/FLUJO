@@ -60,6 +60,10 @@ export function createUploads({ api, asking, core, device, onArrived }: Options)
 
   const read = async (fileId: string) => bytes.get(fileId) ?? device.readFile(fileId);
 
+  /** A file that changed on the disk since it was added cannot be read any more. Its copy on this device can. */
+  const forgetUnreadable = (fileId: string) =>
+    bytes.get(fileId)?.slice(0, 1).arrayBuffer().catch(() => { bytes.delete(fileId); });
+
   const upload = async (file: DraftFile, signal: AbortSignal): Promise<FileReference> => {
     let share = 0;
     let request: Promise<FileReference> | undefined;
@@ -79,10 +83,13 @@ export function createUploads({ api, asking, core, device, onArrived }: Options)
     try {
       return await asking.until(ask, {
         isFinal: error => signal.aborted || error instanceof FileNotUploaded || isRefusal(error),
-        onTrouble: error => show(file.id, {
-          share,
-          ...(error ? { problem: { key: 'chat.file.notYetUploaded', detail: detailOf(error) } } : {}),
-        }),
+        onTrouble(error) {
+          if (error) void forgetUnreadable(file.id);
+          show(file.id, {
+            share,
+            ...(error ? { problem: { key: 'chat.file.notYetUploaded', detail: detailOf(error) } } : {}),
+          });
+        },
       });
     } catch (error) {
       if (signal.aborted || error instanceof FileNotUploaded) throw error;

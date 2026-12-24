@@ -1,14 +1,14 @@
 import omit from 'lodash/omit';
 import { v4 as uuid } from 'uuid';
 import type { ChatPageApi, MessagePatch } from '@/frontend/chat/api';
-import type { ChatSetup, ConversationListItem, FileReference, SendMessage } from '@/shared/types/chatPage';
+import type { ChangeAnswer, ChatSetup, ConversationListItem, FileReference, SendMessage } from '@/shared/types/chatPage';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import type { Changes } from './changes';
 import type { Chats } from './chats';
 import type { Core, OwnChange } from './core';
 import type { DeviceStorage, UnsentMessage } from './deviceStorage';
-import type { Drafts } from './drafts';
+import type { Drafts, WrittenBefore } from './drafts';
 import type { Lanes } from './lanes';
 import { withWords } from './mentions';
 import { findMessage } from './messagePages';
@@ -43,6 +43,7 @@ interface Sending {
 }
 
 const nothingLoaded: ChatContent = { pages: [], outbox: [] };
+const nowhere: ChangeAnswer = { at: {} };
 
 export const workLane = (chatId: string) => `work:${chatId}`;
 export const lifeLane = (chatId: string) => `life:${chatId}`;
@@ -81,6 +82,7 @@ function withOwnMessage(content: ChatContent | undefined, { message, shown }: Se
  */
 export function createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats }: Options) {
   const onTheirWay = new Map<string, Sending>();
+  const takenBackChats = new Set<string>();
   const messagesTo = (chatId: string) => [...onTheirWay.values()].filter(({ message }) => message.chat === chatId);
   const isWanted = ({ message }: Sending) => onTheirWay.has(message.clientId) && !message.refused;
 
@@ -93,7 +95,11 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     }
   };
 
-  const runOf = (chatId: string) => core.state.getState().chats.get(chatId)?.run?.id ?? null;
+  /** Nothing while the chat is still being read. */
+  const runOf = (chatId: string) => {
+    const chat = core.state.getState().chats.get(chatId);
+    return chat?.setup && (chat.run?.id ?? null);
+  };
 
   /** What the server has of a chat. */
   const isPlaced = (chatId: string, clientId: string) => {
@@ -221,7 +227,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       text: withWords(text, mentions),
       clientId: uuid(),
       chat,
-      into: runOf(chat),
+      into: given.setup ? null : runOf(chat),
       createdAt: drafts.empty(box),
     };
     const sending = show(message, false);
@@ -246,15 +252,19 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     refusedWith: { 409: 'chat.page.messageAlreadyDelivered' },
   });
 
-  /** The message leaves the talk. What the server may have of it is taken out there too. False when it stays. */
-  const takeOut = async (chatId: string, clientId: string, forget = dropped): Promise<boolean> => {
+  /**
+   * The message leaves the talk. What the server may have of it is taken out there too. Says whether it is out, and
+   * whether the server has its chat.
+   */
+  const takeOut = async (chatId: string, clientId: string, forget: typeof dropped) => {
     const sending = onTheirWay.get(clientId);
     if (sending) {
       letGo(sending);
       core.publish();
       void forget(sending.message);
-      if (!sending.asked) return true;
+      if (!sending.asked) return { isOut: true, isChatThere: false };
     }
+    let isWithAgent = false;
     const answer = await changes.make({
       chats: new Set([chatId]),
       content: content => content && {
@@ -262,14 +272,49 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
         outbox: content.outbox.filter(entry => entry.clientId !== clientId),
       },
       lanes: [workLane(chatId)],
-      request: () => api.deleteMessage(chatId, clientId),
+      request: () => api.deleteMessage(chatId, clientId).catch((error: unknown) => {
+        isWithAgent = statusOf(error) === 409;
+        throw error;
+      }),
       about: 'message',
       id: chatId,
       refused: 'chat.page.marksNotSaved',
       refusedWith: { 409: 'chat.page.messageAlreadyDelivered' },
-      whenGone: sending && { at: {} },
+      whenGone: sending && nowhere,
     });
-    return answer !== undefined || !isPlaced(chatId, clientId);
+    return {
+      isOut: answer !== undefined || !(isWithAgent || isPlaced(chatId, clientId)),
+      isChatThere: isWithAgent || (answer !== undefined && answer !== nowhere),
+    };
+  };
+
+  /**
+   * A message leaves the talk, for good or with what of it goes `back` into the box, in front of what stands there. This
+   * shows at once: the person writes on while the server is asked. When nothing is left that can make this chat, the box
+   * of the new chat takes over and `onMove` hears its name. When the server has the chat after all, everything goes back
+   * to it, without a message that the agent has already.
+   */
+  const leave = async (chatId: string, clientId: string, back: WrittenBefore | undefined, onMove?: (box: string) => void) => {
+    const setup = onTheirWay.get(clientId)?.message.setup;
+    const isNeverMade = setup !== undefined && !core.server.content(chatId)
+      && !messagesTo(chatId).some(({ message }) => message.setup && message.clientId !== clientId);
+    const box = isNeverMade ? NEW_CHAT : chatId;
+    const isOfCommand = isNeverMade && drafts.isTrying(chatId);
+    if (isNeverMade) {
+      takenBackChats.add(chatId);
+      drafts.move(chatId, box);
+      drafts.putInFront(box, { words: '', setup });
+    }
+    const written = back && { ...back, words: isOfCommand ? '' : back.words };
+    if (written) drafts.putInFront(box, written);
+    const taking = takeOut(chatId, clientId, back ? movedToBox : dropped);
+    if (isNeverMade) onMove?.(box);
+    const { isOut, isChatThere } = await taking;
+    if (!isOut && written) drafts.takeFromFront(box, written);
+    if (!isNeverMade || !isChatThere) return;
+    drafts.move(box, chatId);
+    core.publish();
+    if ([undefined, chatId].includes(core.openedChat())) onMove?.(chatId);
   };
 
   return {
@@ -313,10 +358,10 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     send(chatId: string, message: MessageToSend) {
       send(chatId, chatId, { ...message, setup: firstMessage(chatId)?.setup });
     },
-    /** Waits for the messages on their way. False when the message that makes the chat was refused. */
+    /** Waits for the messages on their way. False when the message that makes the chat was refused or taken back. */
     async isWithServer(chatId: string): Promise<boolean> {
       await lanes.idle([workLane(chatId)]);
-      return firstMessage(chatId) === undefined;
+      return firstMessage(chatId) === undefined && !takenBackChats.has(chatId);
     },
     /** Messages from before a reload. */
     goOn(unsent: readonly UnsentMessage[]) {
@@ -351,33 +396,14 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       await deliver(sending, save(sending.message));
     },
     change,
-    takeOut: (chatId: string, clientId: string) => takeOut(chatId, clientId),
-    /**
-     * Brings a message back into the box, in front of what stands there. It is there at once: the person writes on
-     * while the server is asked, and only when the agent has the message already it leaves the box again. Returns the
-     * box it is in: the one of the new chat when this message would have made its chat.
-     */
-    async edit(chatId: string, clientId: string): Promise<string | undefined> {
+    /** `onMove`: see `leave`. */
+    remove: (chatId: string, clientId: string, onMove?: (box: string) => void) => leave(chatId, clientId, undefined, onMove),
+    /** Brings a message back into the box. */
+    async edit(chatId: string, clientId: string, onMove?: (box: string) => void): Promise<void> {
       const own = onTheirWay.get(clientId)?.message;
       const entry = core.state.getState().chats.get(chatId)?.outbox.find(item => item.clientId === clientId);
-      const message = own ?? (entry && { ...entry, files: entry.files?.map(draftFileOf), skills: undefined, setup: undefined });
-      if (!message) return undefined;
-      const others = messagesTo(chatId).filter(sending => sending.message.clientId !== clientId);
-      const isNeverMade = message.setup !== undefined && !core.server.content(chatId)
-        && !others.some(sending => sending.message.setup);
-      const box = isNeverMade ? NEW_CHAT : chatId;
-      const written = {
-        words: message.text,
-        files: message.files,
-        skills: message.skills,
-        setup: isNeverMade ? message.setup : undefined,
-      };
-      if (isNeverMade) drafts.move(chatId, box);
-      drafts.putInFront(box, written);
-      void takeOut(chatId, clientId, movedToBox).then(isOut => {
-        if (!isOut) drafts.takeFromFront(box, written);
-      });
-      return box;
+      const message = own ?? (entry && { ...entry, files: entry.files?.map(draftFileOf), skills: undefined });
+      if (message) await leave(chatId, clientId, { words: message.text, files: message.files, skills: message.skills }, onMove);
     },
   };
 }
