@@ -8,6 +8,8 @@ interface ItemRowContent {
   primary: React.ReactNode;
   secondary?: React.ReactNode;
   leading?: React.ReactNode;
+  /** A row of a page has more air than one in a side list or a sheet. */
+  roomy?: boolean;
   /** A state at the end of the clickable part. It goes below the name when there is no room beside it. */
   state?: React.ReactNode;
   /** Stands beside the clickable part, so it may hold buttons, a menu or a switch of its own. */
@@ -21,7 +23,7 @@ export type ItemRowProps = ItemRowContent & (
   | { href?: never; onSelect: () => void }
 );
 
-export default function ItemRow({ primary, secondary, leading, state, trailing, selected = false, onSelect, href }: ItemRowProps) {
+export default function ItemRow({ primary, secondary, leading, state, trailing, roomy = false, selected = false, onSelect, href }: ItemRowProps) {
   return (
     <Stack
       direction="row"
@@ -40,7 +42,7 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
           onSelect();
         }) } : { component: 'button', type: 'button', onClick: onSelect })}
         aria-current={selected ? 'true' : undefined}
-        sx={{ minWidth: 0, gap: 1, textAlign: 'left', '&, &:hover': { bgcolor: 'transparent' } }}
+        sx={{ minWidth: 0, gap: roomy ? 1.5 : 1, ...(roomy ? { p: 1.5 } : {}), textAlign: 'left', '&, &:hover': { bgcolor: 'transparent' } }}
       >
         {leading ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{leading}</Box> : null}
         <Box sx={{ minWidth: 0, flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 0.5 }}>
@@ -51,7 +53,7 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
           {state}
         </Box>
       </ListItemButton>
-      {trailing ? <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, pr: 1 }}>{trailing}</Box> : null}
+      {trailing ? <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, pr: roomy ? 1.5 : 1 }}>{trailing}</Box> : null}
     </Stack>
   );
 }

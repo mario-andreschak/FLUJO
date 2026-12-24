@@ -49,6 +49,7 @@ export default function ModelRow({ model, connection, state, href, isOpen, isCho
   const Icon = ICONS[connection.kind];
   const isBroken = state?.kind === 'signedOut' || state?.kind === 'noKey' || state?.kind === 'fails';
   const isChoosing = isChosen !== undefined;
+  const canRepair = isBroken && !isChoosing;
 
   return (
     <Box
@@ -86,6 +87,7 @@ export default function ModelRow({ model, connection, state, href, isOpen, isCho
       }}
     >
       <ItemRow
+        roomy
         href={href}
         onSelect={onSelect}
         selected={isChosen ?? isOpen}
@@ -103,9 +105,14 @@ export default function ModelRow({ model, connection, state, href, isOpen, isCho
           </Stack>
         )}
         secondary={connectionLine(connection, { t })}
-        state={state && <ModelStateText state={state} />}
-        trailing={isBroken && !isChoosing ? (
-          <QuietButton size="small" sx={{ color: 'error.main' }} onClick={onRepair}>{t(`aiModels.repair.${state.kind}`)}</QuietButton>
+        state={state && !canRepair && <ModelStateText state={state} />}
+        trailing={canRepair ? (
+          <Stack sx={{ alignItems: 'flex-end' }}>
+            <ModelStateText state={state} />
+            <QuietButton size="small" sx={{ color: 'error.main', p: 0, fontWeight: 'fontWeightRegular', textDecoration: 'underline' }} onClick={onRepair}>
+              {t(`aiModels.repair.${state.kind}`)}
+            </QuietButton>
+          </Stack>
         ) : undefined}
       />
     </Box>

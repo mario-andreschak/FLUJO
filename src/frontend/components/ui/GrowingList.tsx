@@ -32,7 +32,7 @@ export default function GrowingList<Item>({ items, atLeast = 0, children }: Grow
   }, [hasMore, shown]);
 
   return (
-    <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+    <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, '& > li + li': { mt: 0.25 } }}>
       {items.slice(0, shown).map(children)}
       {hasMore ? <li ref={end} aria-hidden="true" /> : null}
     </Box>

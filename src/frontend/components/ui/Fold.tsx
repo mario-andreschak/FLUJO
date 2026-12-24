@@ -23,7 +23,7 @@ export default function Fold({ title, open, onToggle, children }: FoldProps) {
         aria-controls={regionId}
         startIcon={<ChevronRightRounded sx={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 150ms' }} />}
         onClick={() => onToggle(!open)}
-        sx={{ textAlign: 'left', color: 'text.secondary' }}
+        sx={{ textAlign: 'left', color: 'text.secondary', fontWeight: 'fontWeightRegular', pl: 0.5 }}
       >
         {title}
       </QuietButton>

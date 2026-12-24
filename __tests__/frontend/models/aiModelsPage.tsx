@@ -60,7 +60,6 @@ export function renderPage(saved: Model[], { address = '/models', setup = {} }: 
   jest.spyOn(trashService, 'restore').mockImplementation(async trashId => {
     const kept = flujo.trash.get(trashId)!;
     flujo.models = [...flujo.models.slice(0, kept.at), kept.model, ...flujo.models.slice(kept.at)];
-    return {} as Awaited<ReturnType<typeof trashService.restore>>;
   });
   jest.spyOn(flowService, 'loadFlows').mockResolvedValue([]);
   window.history.replaceState(null, '', address);
