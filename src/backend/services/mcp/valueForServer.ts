@@ -1,12 +1,18 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
-import type { MCPServiceResponse } from '@/shared/types/mcp';
+import { GLOBAL_VARIABLE_NOT_SENT, type MCPServiceResponse } from '@/shared/types/mcp';
 import { McpIsolationError } from '../security/isolatedMcp';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { fillsGlobalVariables, type ToolCallSource } from './appsProtocol';
 import { executionApprovalFailure } from './executionApproval';
 import { assertIsolatedMcpArguments, assertMcpIsolationDispatch, getManagedMcpIsolation } from './isolation';
 import { getManagedTrustedHost } from './trustedHost';
+
+class GlobalVariableNotSentError extends Error {
+  constructor(readonly errorType: 'mcp-isolation' | 'mcp-host-consent') {
+    super('This protected app does not get FLUJO’s global variables. Write the value itself instead of ${global:…}.');
+  }
+}
 
 /**
  * A resource address or prompt arguments as they go to a server. `${global:NAME}` is filled in for
@@ -18,23 +24,25 @@ export async function valueForServer<T>(client: Client, serverName: string, valu
   if (trustedHost || getManagedMcpIsolation(client.transport)) {
     await assertMcpIsolationDispatch(client, serverName);
     try { assertIsolatedMcpArguments(value); }
-    catch (error) { throw trustedHost ? new TrustedHostMcpError('HOST_POLICY_INVALID') : error; }
+    catch (error) {
+      if (JSON.stringify(value).includes('${global:')) throw new GlobalVariableNotSentError(trustedHost ? 'mcp-host-consent' : 'mcp-isolation');
+      throw trustedHost ? new TrustedHostMcpError('HOST_POLICY_INVALID') : error;
+    }
     return value;
   }
   return value === undefined || !fillsGlobalVariables(source) ? value : await resolveGlobalVars(value) as T;
 }
 
-const PROTECTED_VALUE_REFUSED = 'This protected server does not get FLUJO’s global variables. Write the value itself instead of '
-  + '${global:…}. If the server’s settings changed, renew its approval.';
-
 /** The answer when the approval of an isolated or trusted server does not cover a call. */
 export function approvalRefusal(error: unknown): MCPServiceResponse<never> | undefined {
+  if (error instanceof GlobalVariableNotSentError) {
+    return { success: false, error: error.message, errorCode: GLOBAL_VARIABLE_NOT_SENT, errorType: error.errorType, statusCode: 403 };
+  }
   const refusal = executionApprovalFailure(error);
   if (!refusal) return undefined;
-  const policy = refusal.errorCode === 'HOST_POLICY_INVALID' || refusal.errorCode === 'ISOLATION_POLICY_INVALID';
   return {
     success: false,
-    error: policy ? PROTECTED_VALUE_REFUSED : refusal.error,
+    error: refusal.error,
     errorCode: refusal.errorCode,
     errorType: error instanceof McpIsolationError ? 'mcp-isolation' : 'mcp-host-consent',
     statusCode: refusal.errorCode === 'ISOLATION_UNAVAILABLE' ? 503 : 403,

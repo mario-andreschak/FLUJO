@@ -17,14 +17,14 @@ const KIND_WORDS: Record<ProblemReportKind, string> = {
   other: 'Other',
 };
 
-/** The ticket text: one line per reported problem, newest run first. */
+/** The English text saved with the ticket; the page says the same from the reports, in the reader's language. */
 export function problemTicketMessage(reports: readonly ProblemReport[], leftOut = 0): string {
   const lines = reports.map((report) => {
-    const notes = [report.canContinue ? 'it went on' : 'it could not go on', report.count > 1 ? `${report.count} times` : '']
-      .filter(Boolean).join(', ');
-    return `- ${KIND_WORDS[report.kind]} (${notes}): ${report.detail}`;
+    const facts = [KIND_WORDS[report.kind], report.canContinue ? 'it went on' : 'it could not go on', report.count > 1 ? `${report.count} times` : '']
+      .filter(Boolean).join(' · ');
+    return `- ${facts}: ${report.detail}`;
   });
-  const more = leftOut > 0 ? [`- ${leftOut} more problem${leftOut === 1 ? '' : 's'} not listed.`] : [];
+  const more = leftOut > 0 ? [`- Other problems not listed: ${leftOut}`] : [];
   const text = ['A run nobody was watching reported problems it could not fix itself:', ...lines, ...more].join('\n');
   return text.length > MAX_MESSAGE_CHARS ? `${text.slice(0, MAX_MESSAGE_CHARS - 1)}…` : text;
 }
@@ -48,11 +48,16 @@ export async function fileProblemReportTicket(state: SharedState): Promise<void>
       conversationId,
       label: PROBLEM_REPORT_TICKET_LABEL,
       labels: [PROBLEM_REPORT_TICKET_LABEL, ...new Set(reports.map((report) => report.kind))],
-      title: (flowName ? `Problem in ${flowName}` : 'Problem in an unattended run').slice(0, 120),
+      title: (flowName ? `Problem in ${flowName}` : 'Problem in a run nobody was watching').slice(0, 120),
       message: problemTicketMessage(reports, state.problemReportsLeftOut),
       source: 'host',
       ...(state.flowId ? { flowId: state.flowId } : {}),
       ...(reports[0].nodeId ? { nodeId: reports[0].nodeId.slice(0, 128) } : {}),
+    }, {
+      kind: 'problem-report',
+      reports,
+      ...(flowName ? { agent: flowName } : {}),
+      ...(state.problemReportsLeftOut ? { leftOut: state.problemReportsLeftOut } : {}),
     });
     if (!result.success) log.warn('Problem reports were kept on the run but no ticket was filed', { conversationId, error: result.error });
   } catch (error) {

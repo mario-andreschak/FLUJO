@@ -33,6 +33,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useProjects, type ProjectGitInfo } from '@/frontend/hooks/useProjects';
 import { readUiPreference, writeUiPreference } from '@/frontend/hooks/useUiPreference';
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
+import CutText from '@/frontend/components/ui/CutText';
 
 const COLLAPSED_KEY = 'flujo-ui:chat-sidebar:projects-collapsed';
 
@@ -112,7 +113,7 @@ export function ProjectsPanel() {
                 selected={active}
                 onClick={() => { if (!active) void run('activate', { project: project.path }); }}
                 aria-current={active ? 'true' : undefined}
-                aria-label={active ? `${project.name} — ${t('projects.newChatsHere')}` : t('projects.makeActive', { project: project.name })}
+                aria-label={active ? `${project.name}: ${t('projects.newChatsHere')}` : t('projects.makeActive', { project: project.name })}
                 title={project.path}
                 sx={{
                   borderRadius: 1.5,
@@ -128,13 +129,11 @@ export function ProjectsPanel() {
                     : <FolderOutlined fontSize="small" />}
                 </ListItemIcon>
                 <ListItemText
-                  primary={project.name}
+                  primary={<CutText variant="inherit" sx={{ fontWeight: active ? 750 : 600 }}>{project.name}</CutText>}
                   secondary={git ? (
                     <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4, minWidth: 0 }}>
                       <CallSplitRounded sx={{ fontSize: '0.85rem' }} aria-hidden="true" />
-                      <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {git.branch ?? git.head}
-                      </Box>
+                      <CutText variant="inherit">{git.branch ?? git.head ?? ''}</CutText>
                       {git.changes > 0 && (
                         <Box component="span" sx={{ color: 'warning.main', fontWeight: 700 }} aria-label={t('projects.changes', { count: git.changes })}>
                           •{git.changes}
@@ -146,8 +145,8 @@ export function ProjectsPanel() {
                     </Box>
                   ) : t('projects.notGit')}
                   slotProps={{
-                    primary: { noWrap: true, sx: { fontWeight: active ? 750 : 600, fontSize: '0.84rem' } },
-                    secondary: { component: 'span', sx: { display: 'block', fontSize: '0.72rem' } },
+                    primary: { sx: { minWidth: 0 } },
+                    secondary: { component: 'span', sx: { display: 'block' } },
                   }}
                 />
                 {active && (

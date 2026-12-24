@@ -47,9 +47,10 @@ import {
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
-import { useThemeUtils } from '@/frontend/utils/theme';
 import { describeTrigger } from './triggerSummary';
+import { problemReportLine } from '@/frontend/utils/ticketText';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import CutText from '@/frontend/components/ui/CutText';
 
 /** How many run records to show before the "Load more" button. */
 const RUNS_PAGE_SIZE = 10;
@@ -99,11 +100,6 @@ const RunReportChips = ({ record, t }: { record: RunRecord; t: Translator }) => 
   );
 };
 
-const problemDetailText = (report: NonNullable<RunRecord['problemReports']>[number], t: Translator) =>
-  report.systemDetail?.kind === 'step_circle'
-    ? t('automations.card.problem.stepCircle', { step: report.systemDetail.step })
-    : report.detail;
-
 /** The problems a run reported, one per line, with a link to their ticket on Home. */
 const RunProblemList = ({ record, t, linksTicket }: { record: RunRecord; t: Translator; linksTicket: boolean }) => {
   if (!record.problemReports?.length) return null;
@@ -112,12 +108,7 @@ const RunProblemList = ({ record, t, linksTicket }: { record: RunRecord; t: Tran
       <Typography variant="subtitle2">{t('automations.card.problemsTitle')}</Typography>
       {record.problemReports.map((report) => (
         <Typography key={`${report.kind}:${report.detail}`} variant="body2" sx={{ whiteSpace: 'pre-wrap', mt: 0.5 }}>
-          {[
-            t(`automations.card.problem.kind.${report.kind}`),
-            t(report.canContinue ? 'automations.card.problem.wentOn' : 'automations.card.problem.stopped'),
-            ...(report.count > 1 ? [t('automations.card.problem.times', { count: report.count })] : []),
-          ].join(' · ')}
-          {`: ${problemDetailText(report, t)}`}
+          {problemReportLine(report, t)}
         </Typography>
       ))}
       {linksTicket && (
@@ -207,8 +198,6 @@ const ExecutionCard = ({
 }: ExecutionCardProps) => {
   const { t, tp, formatDate, formatNumber } = useI18n();
   const muiTheme = useTheme();
-  const { visualStyle } = useThemeUtils();
-  const modern = visualStyle === 'modern';
   const { execution, status, lastRun } = entry;
   const restrictions = normalizeStartRestrictions(execution);
   const [expanded, setExpanded] = useState(false);
@@ -349,190 +338,168 @@ const ExecutionCard = ({
   return (
     <Paper
       variant="outlined"
-      sx={{
-        p: modern ? 0 : 2,
-        position: modern ? 'relative' : undefined,
-        overflow: modern ? 'hidden' : undefined,
-        borderRadius: modern ? '18px' : undefined,
-        border: modern
-          ? `1px solid ${alpha(
-              muiTheme.palette.primary.main,
-              muiTheme.palette.mode === 'dark' ? 0.2 : 0.14,
-            )}`
-          : undefined,
-        background: modern
-          ? `linear-gradient(145deg, ${alpha(
-              muiTheme.palette.background.paper,
-              muiTheme.palette.mode === 'dark' ? 0.78 : 0.82,
-            )}, ${alpha(
-              muiTheme.palette.background.paper,
-              muiTheme.palette.mode === 'dark' ? 0.62 : 0.68,
-            )} 62%, ${alpha(muiTheme.palette.primary.main, 0.055)})`
-          : undefined,
-        backdropFilter: modern ? 'blur(18px) saturate(135%)' : undefined,
-        WebkitBackdropFilter: modern ? 'blur(18px) saturate(135%)' : undefined,
-        boxShadow: modern
-          ? `0 16px 45px ${alpha(
-              muiTheme.palette.common.black,
-              muiTheme.palette.mode === 'dark' ? 0.2 : 0.07,
-            )}`
-          : undefined,
-        transition: modern
-          ? 'transform 220ms cubic-bezier(0.2, 0.75, 0.2, 1), box-shadow 220ms ease, border-color 180ms ease'
-          : undefined,
-        '&::before': modern
-          ? {
-              content: '""',
-              position: 'absolute',
-              inset: '0 0 auto 0',
-              height: 2,
-              zIndex: 1,
-              background: `linear-gradient(90deg, ${muiTheme.palette.primary.main}, ${muiTheme.palette.secondary.main}, transparent 82%)`,
-              opacity: 0.68,
-            }
-          : undefined,
-        '&:hover': modern
-          ? {
-              borderColor: alpha(muiTheme.palette.primary.main, 0.38),
-              boxShadow: `0 24px 64px ${alpha(
-                muiTheme.palette.primary.main,
-                muiTheme.palette.mode === 'dark' ? 0.18 : 0.13,
-              )}`,
-              transform: 'translateY(-4px)',
-            }
-          : undefined,
-      }}
+      sx={{ overflow: 'hidden', borderRadius: 1.5, '&:hover': { borderColor: 'action.active' } }}
     >
-      {modern ? (
-        <>
-          <Box sx={{ p: 2, pb: 1.5 }}>
-            <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.4, minWidth: 0 }}>
-              <Box
-                aria-hidden="true"
-                sx={{
-                  width: 50,
-                  height: 50,
-                  borderRadius: 3,
-                  display: 'grid',
-                  placeItems: 'center',
-                  flexShrink: 0,
-                  color: muiTheme.palette.primary.main,
-                  border: `1px solid ${alpha(muiTheme.palette.primary.main, 0.18)}`,
-                  background: `linear-gradient(145deg, ${alpha(
-                    muiTheme.palette.primary.main,
-                    0.16,
-                  )}, ${alpha(muiTheme.palette.secondary.main, 0.09)})`,
-                  boxShadow: `inset 0 1px 0 ${alpha(muiTheme.palette.common.white, 0.35)}`,
-                  '& svg': { fontSize: 25 },
-                }}
-              >
-                {triggerIcon()}
-              </Box>
+      <Box sx={{ p: 2, pb: 1.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.4, minWidth: 0 }}>
+          <Box
+            aria-hidden="true"
+            sx={{
+              width: 50,
+              height: 50,
+              borderRadius: 3,
+              display: 'grid',
+              placeItems: 'center',
+              flexShrink: 0,
+              color: muiTheme.palette.primary.main,
+              border: `1px solid ${alpha(muiTheme.palette.primary.main, 0.18)}`,
+              bgcolor: 'action.selected',
+              '& svg': { fontSize: 25 },
+            }}
+          >
+            {triggerIcon()}
+          </Box>
 
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Typography variant="h6" component="h3" noWrap title={execution.name}>
-                  {execution.name}
-                </Typography>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  component="div"
-                  noWrap
-                  title={describeTrigger(execution.trigger, t)}
-                  sx={{ mt: 0.15 }}
-                >
-                  {describeTrigger(execution.trigger, t)}
-                </Typography>
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 0.55,
-                    mt: 0.65,
-                    flexWrap: 'wrap',
-                    '& .MuiChip-root': { height: 22, fontSize: '0.7rem' },
-                  }}
-                >
-                  {restrictions.startRestriction !== 'unrestricted' && (
-                    <Tooltip
-                      title={t(`automations.modal.restriction.${restrictions.startRestriction}.description`)}
-                    >
-                      <Chip
-                        size="small"
-                        color="secondary"
-                        variant="outlined"
-                        label={t(`automations.modal.restriction.${restrictions.startRestriction}.title`)}
-                      />
-                    </Tooltip>
-                  )}
-                  {restrictions.superExclusive && (
-                    <Chip
-                      size="small"
-                      color="secondary"
-                      variant="outlined"
-                      label={t('automations.modal.superExclusiveTitle')}
-                    />
-                  )}
-                  {restrictions.emergency && (
-                    <Chip
-                      size="small"
-                      color="error"
-                      variant="outlined"
-                      label={t('automations.modal.emergencyTitle')}
-                    />
-                  )}
-                  {!execution.enabled && (
-                    <Chip size="small" label={t('automations.card.off')} variant="outlined" />
-                  )}
-                  {execution.folder && (
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      icon={<FolderOutlinedIcon />}
-                      label={execution.folder}
-                      title={execution.folder}
-                      sx={{
-                        maxWidth: 180,
-                        '& .MuiChip-label': {
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        },
-                      }}
-                    />
-                  )}
-                </Box>
-              </Box>
-            </Box>
-
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography variant="h6" component="h3" noWrap title={execution.name}>
+              {execution.name}
+            </Typography>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              component="div"
+              noWrap
+              title={describeTrigger(execution.trigger, t)}
+              sx={{ mt: 0.15 }}
+            >
+              {describeTrigger(execution.trigger, t)}
+            </Typography>
             <Box
               sx={{
-                display: 'grid',
-                gridTemplateColumns: lastRun
-                  ? { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }
-                  : '1fr',
-                overflow: 'hidden',
-                mt: 1.5,
-                borderRadius: 3,
-                border: `1px solid ${alpha(muiTheme.palette.primary.main, 0.12)}`,
-                bgcolor: alpha(
-                  muiTheme.palette.background.default,
-                  muiTheme.palette.mode === 'dark' ? 0.38 : 0.34,
-                ),
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.55,
+                mt: 0.65,
+                flexWrap: 'wrap',
+                '& .MuiChip-root': { height: 22, fontSize: '0.7rem' },
               }}
             >
-              <Box
-                sx={{
-                  minWidth: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 0.85,
-                  px: 1.15,
-                  py: 0.9,
-                  borderRight: lastRun
-                    ? { sm: `1px solid ${alpha(muiTheme.palette.divider, 0.75)}` }
-                    : undefined,
-                }}
-              >
+              {restrictions.startRestriction !== 'unrestricted' && (
+                <Tooltip
+                  title={t(`automations.modal.restriction.${restrictions.startRestriction}.description`)}
+                >
+                  <Chip
+                    size="small"
+                    color="secondary"
+                    variant="outlined"
+                    label={t(`automations.modal.restriction.${restrictions.startRestriction}.title`)}
+                  />
+                </Tooltip>
+              )}
+              {restrictions.superExclusive && (
+                <Chip
+                  size="small"
+                  color="secondary"
+                  variant="outlined"
+                  label={t('automations.modal.superExclusiveTitle')}
+                />
+              )}
+              {restrictions.emergency && (
+                <Chip
+                  size="small"
+                  color="error"
+                  variant="outlined"
+                  label={t('automations.modal.emergencyTitle')}
+                />
+              )}
+              {!execution.enabled && (
+                <Chip size="small" label={t('automations.card.off')} variant="outlined" />
+              )}
+              {execution.folder && (
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  icon={<FolderOutlinedIcon />}
+                  label={<CutText variant="inherit">{execution.folder}</CutText>}
+                  sx={{
+                    maxWidth: 180,
+                    '& .MuiChip-label': {
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    },
+                  }}
+                />
+              )}
+            </Box>
+          </Box>
+        </Box>
+
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: lastRun
+              ? { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }
+              : '1fr',
+            overflow: 'hidden',
+            mt: 1.5,
+            borderRadius: 3,
+            border: `1px solid ${alpha(muiTheme.palette.primary.main, 0.12)}`,
+            bgcolor: alpha(
+              muiTheme.palette.background.default,
+              muiTheme.palette.mode === 'dark' ? 0.38 : 0.34,
+            ),
+          }}
+        >
+          <Box
+            sx={{
+              minWidth: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.85,
+              px: 1.15,
+              py: 0.9,
+              borderRight: lastRun
+                ? { sm: `1px solid ${alpha(muiTheme.palette.divider, 0.75)}` }
+                : undefined,
+            }}
+          >
+            <Box
+              sx={{
+                width: 28,
+                height: 28,
+                borderRadius: 2,
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+                color: currentStatusColor,
+                bgcolor: alpha(currentStatusColor, 0.1),
+              }}
+            >
+              {status.running
+                ? <CircularProgress size={15} thickness={6} color="inherit" />
+                : <BoltRoundedIcon sx={{ fontSize: 17 }} />}
+            </Box>
+            <Typography
+              variant="caption"
+              sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: 'text.secondary', overflowWrap: 'anywhere' }}
+            >
+              {currentStatusText}
+            </Typography>
+          </Box>
+
+          {lastRun && (
+            <Box
+              sx={{
+                minWidth: 0,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.85,
+                px: 1.15,
+                py: 0.9,
+                borderTop: { xs: `1px solid ${alpha(muiTheme.palette.divider, 0.75)}`, sm: 0 },
+              }}
+            >
+              <Tooltip title={runStatusLabel(lastRun.status, t)}>
                 <Box
                   sx={{
                     width: 28,
@@ -541,277 +508,42 @@ const ExecutionCard = ({
                     display: 'grid',
                     placeItems: 'center',
                     flexShrink: 0,
-                    color: currentStatusColor,
-                    bgcolor: alpha(currentStatusColor, 0.1),
+                    color: lastRunColor,
+                    bgcolor: alpha(lastRunColor, 0.1),
                   }}
                 >
-                  {status.running
-                    ? <CircularProgress size={15} thickness={6} color="inherit" />
-                    : <BoltRoundedIcon sx={{ fontSize: 17 }} />}
+                  <HistoryRoundedIcon sx={{ fontSize: 17 }} />
                 </Box>
-                <Typography
-                  variant="caption"
-                  title={currentStatusText}
-                  sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: 'text.secondary', overflowWrap: 'anywhere' }}
-                >
-                  {currentStatusText}
-                </Typography>
-              </Box>
-
-              {lastRun && (
-                <Box
-                  sx={{
-                    minWidth: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 0.85,
-                    px: 1.15,
-                    py: 0.9,
-                    borderTop: { xs: `1px solid ${alpha(muiTheme.palette.divider, 0.75)}`, sm: 0 },
-                  }}
-                >
-                  <Tooltip title={runStatusLabel(lastRun.status, t)}>
-                    <Box
-                      sx={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 2,
-                        display: 'grid',
-                        placeItems: 'center',
-                        flexShrink: 0,
-                        color: lastRunColor,
-                        bgcolor: alpha(lastRunColor, 0.1),
-                      }}
-                    >
-                      <HistoryRoundedIcon sx={{ fontSize: 17 }} />
-                    </Box>
-                  </Tooltip>
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    noWrap
-                    title={`${t('automations.card.lastRun', { time: formatTime(lastRun.firedAt) })}${
-                      lastRun.status === 'error' && lastRun.error ? ` — ${lastRun.error}` : ''
-                    }`}
-                    sx={{ flex: 1, minWidth: 0, fontWeight: 650 }}
-                  >
-                    {t('automations.card.lastRun', { time: formatTime(lastRun.firedAt) })}
-                    {lastRun.status === 'error' && lastRun.error ? ` — ${lastRun.error}` : ''}
-                  </Typography>
-                </Box>
-              )}
-            </Box>
-          </Box>
-
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 1,
-              px: 1.25,
-              py: 0.7,
-              borderTop: `1px solid ${alpha(muiTheme.palette.divider, 0.72)}`,
-              bgcolor: alpha(muiTheme.palette.background.paper, 0.28),
-            }}
-          >
-            <Tooltip
-              title={
-                paused
-                  ? t('automations.card.pausedHelp')
-                  : execution.enabled
-                    ? t('automations.card.turnOff')
-                    : t('automations.card.turnOn')
-              }
-            >
-              <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
-                <Switch
-                  checked={execution.enabled}
-                  onChange={(event) => onToggleEnabled(execution, event.target.checked)}
-                  size="small"
-                  slotProps={{ input: {
-                    'aria-label': execution.enabled
-                      ? t('automations.card.turnOff')
-                      : t('automations.card.turnOn'),
-                  } }}
-                />
-                <Typography
-                  variant="caption"
-                  noWrap
-                  sx={{ fontWeight: 650, color: execution.enabled ? 'primary.main' : 'text.secondary' }}
-                >
-                  {execution.enabled ? t('automations.list.active') : t('automations.card.off')}
-                </Typography>
-              </Box>
-            </Tooltip>
-
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.15 }}>
-              <Tooltip title={t('automations.card.runNow')}>
-                <span>
-                  <IconButton
-                    size="small"
-                    onClick={() => void handleRunNow()}
-                    aria-label={t('automations.card.runNow')}
-                    sx={{ color: 'primary.main' }}
-                  >
-                    {runningNow ? <CircularProgress size={18} /> : <ActionIcon.Run fontSize="small" />}
-                  </IconButton>
-                </span>
               </Tooltip>
-              <Tooltip title={t('automations.card.edit')}>
-                <IconButton
-                  size="small"
-                  onClick={onEdit}
-                  aria-label={t('automations.card.edit')}
-                  sx={{ color: 'text.secondary' }}
-                >
-                  <ActionIcon.Edit fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={execution.folder
-                ? t('automations.card.folder', { folder: execution.folder })
-                : t('automations.card.moveFolder')}>
-                <IconButton
-                  size="small"
-                  onClick={(event) => setFolderAnchorEl(event.currentTarget)}
-                  aria-label={t('automations.card.moveFolderAria')}
-                  sx={{ color: execution.folder ? 'primary.main' : 'text.secondary' }}
-                >
-                  <DriveFileMoveOutlinedIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={t('automations.card.delete')}>
-                <IconButton
-                  size="small"
-                  onClick={onDelete}
-                  aria-label={t('automations.card.delete')}
-                  sx={{
-                    color: 'text.secondary',
-                    '&:hover': {
-                      color: 'error.main',
-                      bgcolor: alpha(muiTheme.palette.error.main, 0.08),
-                    },
-                  }}
-                >
-                  <ActionIcon.Delete fontSize="small" />
-                </IconButton>
-              </Tooltip>
-              <Tooltip title={expanded
-                ? t('automations.card.hideHistory')
-                : t('automations.card.showHistory')}>
-                <IconButton
-                  size="small"
-                  onClick={() => setExpanded(value => !value)}
-                  aria-label={expanded
-                    ? t('automations.card.hideHistory')
-                    : t('automations.card.showHistory')}
-                  sx={{ color: expanded ? 'primary.main' : 'text.secondary' }}
-                >
-                  {expanded
-                    ? <ExpandLessIcon fontSize="small" />
-                    : <ExpandMoreIcon fontSize="small" />}
-                </IconButton>
-              </Tooltip>
-            </Box>
-          </Box>
-        </>
-      ) : (
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-        <Box sx={{ flexGrow: 1, minWidth: 220 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-              {execution.name}
-            </Typography>
-            <Chip size="small" label={describeTrigger(execution.trigger, t)} />
-            {restrictions.startRestriction !== 'unrestricted' && (
-              <Tooltip
-                title={t(`automations.modal.restriction.${restrictions.startRestriction}.description`)}
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                noWrap
+                title={`${t('automations.card.lastRun', { time: formatTime(lastRun.firedAt) })}${
+                  lastRun.status === 'error' && lastRun.error ? ` — ${lastRun.error}` : ''
+                }`}
+                sx={{ flex: 1, minWidth: 0, fontWeight: 650 }}
               >
-                <Chip
-                  size="small"
-                  color="secondary"
-                  label={t(`automations.modal.restriction.${restrictions.startRestriction}.title`)}
-                />
-              </Tooltip>
-            )}
-            {restrictions.superExclusive && (
-              <Chip size="small" color="secondary" label={t('automations.modal.superExclusiveTitle')} />
-            )}
-            {restrictions.emergency && (
-              <Chip size="small" color="error" label={t('automations.modal.emergencyTitle')} />
-            )}
-            {!execution.enabled && <Chip size="small" label={t('automations.card.off')} variant="outlined" />}
-            {execution.folder && (
-              <Chip
-                size="small"
-                variant="outlined"
-                icon={<FolderOutlinedIcon />}
-                label={execution.folder}
-              />
-            )}
-          </Box>
-          {status.running ? (
-            // Live "in flight" state (issue #50): shown as soon as a run starts,
-            // independent of saveConversations, and cleared within a poll of it
-            // finishing. Takes precedence over the "Next run" line.
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.5 }}>
-              <CircularProgress size={12} thickness={6} />
-              <Typography variant="body2" color="text.secondary">
-                {status.runningSince
-                  ? t('automations.card.runningSince', { time: formatTime(status.runningSince) })
-                  : t('automations.card.running')}
-              </Typography>
-            </Box>
-          ) : status.blockedByExclusive ? (
-            // A non-exclusive execution held off because an exclusive one holds
-            // (or is waiting for) the scheduler-global lock (issue #171).
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              {t('automations.card.blockedExclusive')}
-              {status.lastTriggerError
-                ? ` — ${t('automations.card.triggerError', { error: status.lastTriggerError })}`
-                : ''}
-            </Typography>
-          ) : (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              {statusLine(entry, t, formatTime)}
-              {status.lastTriggerError
-                ? ` — ${t('automations.card.triggerError', { error: status.lastTriggerError })}`
-                : ''}
-            </Typography>
-          )}
-          {waitingStatusText && (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              {waitingStatusText}
-            </Typography>
-          )}
-          {lastRun && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.5 }}>
-              <Tooltip title={runStatusLabel(lastRun.status, t)}>
-                <Box
-                  sx={{
-                    width: 10,
-                    height: 10,
-                    borderRadius: '50%',
-                    bgcolor: statusColor(lastRun.status),
-                    flexShrink: 0,
-                  }}
-                />
-              </Tooltip>
-              <Typography variant="body2" color="text.secondary">
                 {t('automations.card.lastRun', { time: formatTime(lastRun.firedAt) })}
                 {lastRun.status === 'error' && lastRun.error ? ` — ${lastRun.error}` : ''}
               </Typography>
             </Box>
           )}
         </Box>
+      </Box>
 
-        <Tooltip title={t('automations.card.runNow')}>
-          <span>
-            <IconButton onClick={() => void handleRunNow()} color="primary" aria-label={t('automations.card.runNow')}>
-              {runningNow ? <CircularProgress size={20} /> : <ActionIcon.Run />}
-            </IconButton>
-          </span>
-        </Tooltip>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 1,
+          px: 1.25,
+          py: 0.7,
+          borderTop: `1px solid ${alpha(muiTheme.palette.divider, 0.72)}`,
+          bgcolor: alpha(muiTheme.palette.background.paper, 0.28),
+        }}
+      >
         <Tooltip
           title={
             paused
@@ -821,46 +553,101 @@ const ExecutionCard = ({
                 : t('automations.card.turnOn')
           }
         >
-          <Switch
-            checked={execution.enabled}
-            onChange={(e) => onToggleEnabled(execution, e.target.checked)}
-          />
+          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+            <Switch
+              checked={execution.enabled}
+              onChange={(event) => onToggleEnabled(execution, event.target.checked)}
+              size="small"
+              slotProps={{ input: {
+                'aria-label': execution.enabled
+                  ? t('automations.card.turnOff')
+                  : t('automations.card.turnOn'),
+              } }}
+            />
+            <Typography
+              variant="caption"
+              noWrap
+              sx={{ fontWeight: 650, color: execution.enabled ? 'primary.main' : 'text.secondary' }}
+            >
+              {execution.enabled ? t('automations.list.active') : t('automations.card.off')}
+            </Typography>
+          </Box>
         </Tooltip>
-        <Tooltip title={t('automations.card.edit')}>
-          <IconButton onClick={onEdit}>
-            <ActionIcon.Edit />
-          </IconButton>
-        </Tooltip>
-        <Tooltip title={execution.folder
-          ? t('automations.card.folder', { folder: execution.folder })
-          : t('automations.card.moveFolder')}>
-          <IconButton
-            onClick={(event) => setFolderAnchorEl(event.currentTarget)}
-            color={execution.folder ? 'primary' : 'default'}
-            aria-label={t('automations.card.moveFolderAria')}
-          >
-            <DriveFileMoveOutlinedIcon />
-          </IconButton>
-        </Tooltip>
-        <Tooltip title={t('automations.card.delete')}>
-          <IconButton onClick={onDelete}>
-            <ActionIcon.Delete />
-          </IconButton>
-        </Tooltip>
-        <Tooltip title={expanded
-          ? t('automations.card.hideHistory')
-          : t('automations.card.showHistory')}>
-          <IconButton onClick={() => setExpanded(v => !v)}>
-            {expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-          </IconButton>
-        </Tooltip>
+
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.15 }}>
+          <Tooltip title={t('automations.card.runNow')}>
+            <span>
+              <IconButton
+                size="small"
+                onClick={() => void handleRunNow()}
+                aria-label={t('automations.card.runNow')}
+                sx={{ color: 'primary.main' }}
+              >
+                {runningNow ? <CircularProgress size={18} /> : <ActionIcon.Run fontSize="small" />}
+              </IconButton>
+            </span>
+          </Tooltip>
+          <Tooltip title={t('automations.card.edit')}>
+            <IconButton
+              size="small"
+              onClick={onEdit}
+              aria-label={t('automations.card.edit')}
+              sx={{ color: 'text.secondary' }}
+            >
+              <ActionIcon.Edit fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title={execution.folder
+            ? t('automations.card.folder', { folder: execution.folder })
+            : t('automations.card.moveFolder')}>
+            <IconButton
+              size="small"
+              onClick={(event) => setFolderAnchorEl(event.currentTarget)}
+              aria-label={t('automations.card.moveFolderAria')}
+              sx={{ color: execution.folder ? 'primary.main' : 'text.secondary' }}
+            >
+              <DriveFileMoveOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title={t('automations.card.delete')}>
+            <IconButton
+              size="small"
+              onClick={onDelete}
+              aria-label={t('automations.card.delete')}
+              sx={{
+                color: 'text.secondary',
+                '&:hover': {
+                  color: 'error.main',
+                  bgcolor: alpha(muiTheme.palette.error.main, 0.08),
+                },
+              }}
+            >
+              <ActionIcon.Delete fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title={expanded
+            ? t('automations.card.hideHistory')
+            : t('automations.card.showHistory')}>
+            <IconButton
+              size="small"
+              onClick={() => setExpanded(value => !value)}
+              aria-label={expanded
+                ? t('automations.card.hideHistory')
+                : t('automations.card.showHistory')}
+              sx={{ color: expanded ? 'primary.main' : 'text.secondary' }}
+            >
+              {expanded
+                ? <ExpandLessIcon fontSize="small" />
+                : <ExpandMoreIcon fontSize="small" />}
+            </IconButton>
+          </Tooltip>
+        </Box>
       </Box>
-      )}
 
       {entry.needsStarter && (
         <Alert
           severity="info"
-          sx={{ mx: modern ? 2 : 0, mb: 1, mt: modern ? 0 : 1 }}
+          sx={{ mx: 2, mb: 1 }}
           action={(
             <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => onTakeOver(execution)}>
               {t('automations.card.takeOver')}
@@ -872,7 +659,7 @@ const ExecutionCard = ({
       )}
 
       {runError && (
-        <Alert severity="error" onClose={() => setRunError(null)} sx={{ mx: modern ? 2 : 0, mb: 1 }}>
+        <Alert severity="error" onClose={() => setRunError(null)} sx={{ mx: 2, mb: 1 }}>
           {runError}
         </Alert>
       )}
@@ -880,13 +667,13 @@ const ExecutionCard = ({
       <Collapse in={expanded} timeout="auto" unmountOnExit>
         <Box
           sx={{
-            mt: modern ? 0 : 2,
+            mt: 0,
             borderTop: 1,
             borderColor: 'divider',
-            pt: modern ? 1.25 : 1.5,
-            px: modern ? 2 : 0,
-            pb: modern ? 1.5 : 0,
-            bgcolor: modern ? alpha(muiTheme.palette.background.default, 0.18) : undefined,
+            pt: 1.25,
+            px: 2,
+            pb: 1.5,
+            bgcolor: alpha(muiTheme.palette.background.default, 0.18),
           }}
         >
           {loadingRuns && !runs && (
