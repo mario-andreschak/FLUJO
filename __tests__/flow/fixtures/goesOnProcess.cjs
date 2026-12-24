@@ -36,6 +36,7 @@ async function firstStart() {
   const { sendMessage } = source('backend/execution/flow/chatMessages');
   const { startChatDelivery } = source('backend/execution/flow/chatDelivery');
   const { loadConversationState } = source('backend/execution/flow/loadConversationState');
+  const { flushConversationLog } = source('backend/execution/flow/conversationLog');
   const { shownStatus } = source('backend/execution/flow/pendingInputs');
   const { answerMatter, openMattersOf } = source('backend/services/pendingInputs/openMatters');
   const { goOnAfterRestart } = source('backend/services/pendingInputs/goOnAfterRestart');
@@ -71,6 +72,7 @@ async function firstStart() {
         })),
       };
     }
+    await Promise.all(Object.keys(seen).map((id) => flushConversationLog(id)));
     process.send({ seen });
     await new Promise((resolve) => setTimeout(resolve, 30));
   }

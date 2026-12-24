@@ -141,15 +141,18 @@ function startFlujo(chats: string[]) {
 const sentKeys = async () => (await fs.readFile(effects, 'utf8')).split('\n').filter((line) => line.startsWith('send_it ')).map((line) => line.slice(8));
 
 /** The person looks where it should have happened and says what they see. */
-async function answerAsPerson({ child, seen }: ReturnType<typeof startFlujo>, given: Set<string>): Promise<void> {
+async function answerAsPerson({ child, seen }: ReturnType<typeof startFlujo>, given: Set<string>, story: string[]): Promise<void> {
   const done = await sentKeys();
   for (const { matters } of Object.values(seen)) {
     for (const { id, kind, actions, options } of matters) {
-      expect({ kind, actions }).toEqual({ kind: 'decision', actions: ['happened', 'again', 'stop'] });
+      if (kind !== 'decision') throw new Error(`Asked for something else: ${JSON.stringify({ id, kind, actions, options })}\n${story.join('\n')}\n${digest(seen)}`);
+      expect(actions).toEqual(['happened', 'again', 'stop']);
       if (given.has(id)) continue;
       given.add(id);
       const { key } = JSON.parse(options.arguments!) as Call;
-      child.send({ id, action: done.includes(key!) ? 'happened' : 'again' });
+      const action = done.includes(key!) ? 'happened' : 'again';
+      story.push(`${action} ${key} ${id}`);
+      child.send({ id, action });
     }
   }
 }
@@ -167,6 +170,8 @@ it(`does nothing twice and loses nothing, however often it is killed`, async () 
   while (kills < KILLS) {
     round += 1;
     const names = chats.map((chat) => `${chat}${round}`);
+    const story: string[] = [];
+    let last: Record<string, SeenChat> = {};
     const isDone = (seen: Record<string, SeenChat>) => names.every((chat) => seen[chat]?.status === 'completed');
     for (let done = false; !done;) {
       const flujo = startFlujo(names);
@@ -178,12 +183,12 @@ it(`does nothing twice and loses nothing, however often it is killed`, async () 
       while (Date.now() < life && !done) {
         expect(problem()).toBeUndefined();
         if (Date.now() > stuckAt) throw new Error(`Nothing goes on any more after ${kills} kills:\n${digest(flujo.seen)}\n${flujo.output().slice(-6_000)}`);
-        await answerAsPerson(flujo, given);
+        await answerAsPerson(flujo, given, story);
         for (const [chat, { messages, status, error }] of Object.entries(flujo.seen)) {
           expect({ chat, status, error }).not.toMatchObject({ status: 'error' });
           const now = new Map(messages.map((message) => [message.id, message]));
           const lost = [...known.get(chat)?.values() ?? []].filter(({ id }) => !now.has(id));
-          if (lost.length > 0) throw new Error(`Lost after ${kills} kills: ${JSON.stringify(lost)}\n${digest(flujo.seen)}\n${flujo.output().slice(-6_000)}`);
+          if (lost.length > 0) throw new Error(`Lost in ${chat} after ${kills} kills: ${JSON.stringify(lost)}\n${digest(flujo.seen)}\n${story.join('\n')}\n${flujo.output().slice(-6_000)}`);
           known.set(chat, now);
         }
         done = isDone(flujo.seen);
@@ -198,9 +203,13 @@ it(`does nothing twice and loses nothing, however often it is killed`, async () 
           expect(messages.flatMap(({ call }) => call ? [call] : []).sort()).toEqual(calls.sort());
         }
       } else kills += 1;
+      last = flujo.seen;
       await kill(flujo.child);
+      story.push(`killed after ${(await sentKeys()).at(-1)}`);
     }
     const sent = await sentKeys();
+    const twice = sent.filter((key, index) => sent.indexOf(key) !== index);
+    if (twice.length > 0) throw new Error(`Done twice: ${twice}\n${story.join('\n')}\n${digest(last)}`);
     for (const chat of names) {
       expect(sent.filter((key) => key.startsWith(`${chat}/`)).sort()).toEqual(['1', '2', '3', '4', '5', '6', '7'].map((key) => `${chat}/${key}`));
     }
