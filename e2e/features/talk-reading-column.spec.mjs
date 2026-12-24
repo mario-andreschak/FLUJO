@@ -56,6 +56,8 @@ function lookAtEveryPicture() {
 
 async function open(page, demo) {
   await page.addInitScript(lookAtEveryPicture);
+  const notice = page.getByRole('alert').filter({ hasText: 'Anonymous daily activity' });
+  await page.addLocatorHandler(notice, () => notice.getByRole('button', { name: 'Close' }).click());
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await page.waitForTimeout(500);
