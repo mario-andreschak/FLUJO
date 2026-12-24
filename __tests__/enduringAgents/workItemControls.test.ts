@@ -350,7 +350,7 @@ describe('Persona Task work controls', () => {
       });
 
       const entry = await deletePersonaWorkItem(personaId, task.id);
-      expect(await listTrash({ kind: 'persona-task', parentId: personaId })).toEqual([entry]);
+      expect(await listTrash({ kind: 'persona-task', ownerId: personaId })).toEqual([entry]);
       expect(cancelPersonaFlowDispatchByIdMock).toHaveBeenCalledTimes(1);
       expect(await getPersonaWorkItem(personaId, task.id)).toBeNull();
       expect(await getPersonaWorkItem(personaId, next.id)).toMatchObject({ dependencyIds: [] });

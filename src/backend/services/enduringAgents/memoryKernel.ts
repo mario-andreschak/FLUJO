@@ -220,6 +220,10 @@ export function assertActivationPolicy(
   }
 }
 
+function reviewDeadline(now: number, { candidateExpiryDays }: { candidateExpiryDays: number }): number | undefined {
+  return candidateExpiryDays > 0 ? now + candidateExpiryDays * 24 * 60 * 60 * 1000 : undefined;
+}
+
 function sameConflictPair(audit: ConflictResolutionAudit, leftId: string, rightId: string): boolean {
   return audit.memoryIds.includes(leftId) && audit.memoryIds.includes(rightId);
 }
@@ -249,10 +253,6 @@ async function linkContradictions(
   ));
   for (const target of targets) await addConflictLinks(target, [note.id]);
   return addConflictLinks(note, targets.map(target => target.id));
-}
-
-function reviewDeadline(now: number, { candidateExpiryDays }: { candidateExpiryDays: number }): number | undefined {
-  return candidateExpiryDays > 0 ? now + candidateExpiryDays * 24 * 60 * 60 * 1000 : undefined;
 }
 
 async function createMemoryWithinMutation(

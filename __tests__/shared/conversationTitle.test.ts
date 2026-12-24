@@ -21,6 +21,11 @@ describe('buildConversationTitle', () => {
     expect(buildConversationTitle('Hello world')).toBe('Hello world');
   });
 
+  it('shows the name of a linked agent, file or chat, not its address', () => {
+    expect(buildConversationTitle('Ask [@Sales \\[EU\\]](/flows?flow=1&workspace=default-workspace) for an offer'))
+      .toBe('Ask @Sales [EU] for an offer');
+  });
+
   it('does not append an ellipsis when exactly at the word cap', () => {
     const ten = 'one two three four five six seven eight nine ten';
     expect(buildConversationTitle(ten)).toBe(ten);
@@ -92,6 +97,18 @@ describe('isDefaultConversationTitle', () => {
     expect(isDefaultConversationTitle('Deploy checklist')).toBe(false);
     expect(isDefaultConversationTitle(buildConversationTitle('why is my flow stuck'))).toBe(false);
   });
+});
+
+it.each([
+  ['[@', '[@'],
+  ['\\[@', '\\[@'],
+  ['[@a](/', '[@a](/'],
+  ['[@\\]', '[@\\]'],
+])('names a chat at once after a very long message of %j', (piece, start) => {
+  const text = piece.repeat(300_000 / piece.length);
+  const before = performance.now();
+  expect(buildConversationTitle(text).startsWith(start)).toBe(true);
+  expect(performance.now() - before).toBeLessThan(5_000);
 });
 
 describe('chatNameFrom', () => {

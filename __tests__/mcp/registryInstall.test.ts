@@ -209,6 +209,13 @@ describe('installRegistryServer', () => {
     expect(updateServerConfigMock).not.toHaveBeenCalled();
   });
 
+  it('installs a keyed server that waits for its key when the caller leaves it open', async () => {
+    registryGetJsonMock.mockResolvedValue({ servers: [keyedEntry('io.github.acme/keyed-voice')] });
+    const result = await installRegistryServer('io.github.acme/keyed-voice', undefined, { leaveOpen: ['EXTRA'] });
+    expect(result).toMatchObject({ installed: true, needsEnv: ['THE_API_KEY', 'EXTRA'] });
+    expect(updateServerConfigMock.mock.calls[0][1].requiredValues).toEqual(['THE_API_KEY', 'EXTRA']);
+  });
+
   it('installs a keyed server when the env value is provided', async () => {
     registryGetJsonMock.mockResolvedValue({ servers: [keyedEntry('io.github.acme/keyed-voice')] });
     const result = await installRegistryServer('io.github.acme/keyed-voice', { THE_API_KEY: 'sk-123' });

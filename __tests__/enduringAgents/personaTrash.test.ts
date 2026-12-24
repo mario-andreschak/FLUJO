@@ -57,7 +57,7 @@ describe('deleting an agent with memory', () => {
   it('erases everything it owns once the trash lets go of it', () => withWorkingPersona(async (personaId) => {
     const task = await createPersonaWorkItem({ personaId, title: 'Deleted before' });
     await deletePersonaWorkItem(personaId, task.id);
-    expect(await listTrash({ kind: 'persona-task', parentId: personaId })).toHaveLength(1);
+    expect(await listTrash({ kind: 'persona-task', ownerId: personaId })).toHaveLength(1);
     await movePersonaToTrash(personaId);
 
     expect(await listTrash({ kind: 'persona', now: Date.now() + TRASH_RETENTION_MS + 1 })).toEqual([]);

@@ -138,6 +138,25 @@ it('takes another agent for its steps, and Undo goes back to its own copy', asyn
   }));
 });
 
+it('offers the way back to a shared agent only while there is one, and tells agents with the same name apart', async () => {
+  serveSetup();
+  const more = async () => fireEvent.click(await screen.findByRole('button', { name: /^More for .*steps/i }));
+  const view = await openAgent('?area=setup');
+  await more();
+  expect(await screen.findByRole('menuitem', { name: 'Back to the shared agent' })).toBeInTheDocument();
+  view.unmount();
+
+  jest.mocked(flowService.loadFlows).mockResolvedValue([flow('a', 'Letters'), flow('b', 'Letters')] as never);
+  await openAgent('?area=setup');
+  await more();
+  expect(await screen.findByRole('menuitem', { name: 'Open the steps' })).toBeInTheDocument();
+  expect(screen.queryByRole('menuitem', { name: 'Back to the shared agent' })).not.toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: 'Change', hidden: true }));
+  const sheet = await screen.findByRole('dialog', { name: 'Choose an agent' });
+  expect(new Set(within(sheet).getAllByRole('button', { name: /^Use Letters/ }).map((button) => button.getAttribute('aria-label'))).size).toBe(2);
+});
+
 it('adds an ability as an own copy, and renames one in place', async () => {
   serveSetup();
   const add = jest.spyOn(personasService, 'addBehavior').mockResolvedValue(composition());

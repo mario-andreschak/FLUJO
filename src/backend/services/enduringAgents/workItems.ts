@@ -161,7 +161,7 @@ function assertDependencyGraph(
   };
   visit(candidate.id);
 
-  if (!ownerDecides && (candidate.status === 'in_progress' || candidate.status === 'completed')) {
+  if (candidate.status === 'in_progress' || (candidate.status === 'completed' && !ownerDecides)) {
     const unfinished = candidate.dependencyIds.filter(
       (id) => graph.get(id)?.status !== 'completed',
     );
@@ -1035,7 +1035,7 @@ export async function deletePersonaWorkItem(
       kind: 'persona-task',
       itemId: workItemId,
       label: item.title,
-      parentId: personaId,
+      ownerId: personaId,
       payload: {
         personaId,
         tasks,

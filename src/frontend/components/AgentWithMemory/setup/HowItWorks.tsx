@@ -67,7 +67,7 @@ export default function HowItWorks({ opened, onShown }: { opened?: string; onSho
   ] : []);
   const back = (card: PersonaFlowCard, target: Target): MoreMenuItem[] => {
     const shared = card.binding.mode === 'persona_copy' ? card.binding.sharedFlowRef : undefined;
-    return shared ? [{ key: 'back', label: t('agentPage.setup.backToShared'), onSelect: () => void changes.use(target, shared, composition) }] : [];
+    return shared && flows.some((flow) => flow.id === shared) ? [{ key: 'back', label: t('agentPage.setup.backToShared'), onSelect: () => void changes.use(target, shared, composition) }] : [];
   };
   const abilityName = (card: PersonaBehaviorFlowCard) => (
     localizeRoleBehavior({ key: card.slotKey, name: card.name, description: card.description }, t).name

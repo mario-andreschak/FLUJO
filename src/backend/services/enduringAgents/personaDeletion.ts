@@ -463,7 +463,7 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
     ...workItems.map(({ id }) => forgetVersions('persona-task', id)),
     deletePersonaEmbeddings(personaId),
   ]);
-  for (const task of await listTrash({ kind: 'persona-task', parentId: personaId })) {
+  for (const task of await listTrash({ kind: 'persona-task', ownerId: personaId })) {
     await deleteTrashItemForGood(task.id);
   }
 

@@ -263,6 +263,7 @@ describe('/v1/personas/[personaId]', () => {
       interruptedTaskIds: new Set(),
       resultByActivityId: new Map(),
       memoryUpkeepByActivityId: new Map(),
+      interruptedTaskIds: new Set(),
     });
 
     readPersonaRuntimeSnapshotMock.mockResolvedValueOnce(null);

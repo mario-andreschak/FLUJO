@@ -574,6 +574,23 @@ describe('memory candidate lifecycle', () => {
       });
     });
 
+    it('looks again as soon as a Persona may learn by itself', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        await setMemorySettings({ autoPromoteEnabled: true });
+        await seeInFourConversations(personaId);
+        const mayLearn = async (autonomyLevel: 'locked' | 'learn_hints') => {
+          const persona = (await getPersona(personaId))!;
+          await updatePersona({ ...persona, autonomyLevel, updatedAt: persona.updatedAt + 1 });
+        };
+        const later = Date.now() + 2 * DAY_MS;
+
+        await mayLearn('locked');
+        expect((await sweepMemoryCandidates(later)).promoted).toBe(0);
+        await mayLearn('learn_hints');
+        expect((await sweepMemoryCandidates(later)).promoted).toBe(1);
+      });
+    });
+
     it('shows the contradiction when a waiting note is repeated after its opposite was confirmed', async () => {
       await inFreshWorkspace(async (personaId) => {
         await setMemorySettings({ autoPromoteEnabled: true });
@@ -594,23 +611,6 @@ describe('memory candidate lifecycle', () => {
         });
         expect((await seeInFourConversations(personaId, { content: backup('enabled') })).conflictsWith).toBeUndefined();
         expect((await getPersonaMemory(personaId, opposite.id)).conflictsWith).toBeUndefined();
-      });
-    });
-
-    it('looks again as soon as a Persona may learn by itself', async () => {
-      await inFreshWorkspace(async (personaId) => {
-        await setMemorySettings({ autoPromoteEnabled: true });
-        await seeInFourConversations(personaId);
-        const mayLearn = async (autonomyLevel: 'locked' | 'learn_hints') => {
-          const persona = (await getPersona(personaId))!;
-          await updatePersona({ ...persona, autonomyLevel, updatedAt: persona.updatedAt + 1 });
-        };
-        const later = Date.now() + 2 * DAY_MS;
-
-        await mayLearn('locked');
-        expect((await sweepMemoryCandidates(later)).promoted).toBe(0);
-        await mayLearn('learn_hints');
-        expect((await sweepMemoryCandidates(later)).promoted).toBe(1);
       });
     });
 

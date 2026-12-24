@@ -16,20 +16,20 @@ export async function discardExpiredTrashPayload(item: StoredTrashItem): Promise
     const { getSchedulerService } = await import('@/backend/services/scheduler');
     await getSchedulerService().forgetDeleted(item.payload as PlannedExecution);
   }
-  if (item.kind === 'flow') {
-    const { flowService } = await import('@/backend/services/flow');
-    await flowService.forgetDeleted(item.itemId);
-  }
-  if (item.kind === 'persona-role') {
-    const { forgetDeletedRole } = await import('@/backend/services/enduringAgents');
-    await forgetDeletedRole(item.itemId);
+  if (item.kind === 'persona') {
+    const { erasePersonaFromTrash } = await import('@/backend/services/enduringAgents');
+    await erasePersonaFromTrash(item.payload as Persona);
   }
   if (item.kind === 'persona-task') {
     const { forgetDeletedTasks } = await import('@/backend/services/enduringAgents');
     await forgetDeletedTasks(item.payload as DeletedPersonaTasks);
   }
-  if (item.kind === 'persona') {
-    const { erasePersonaFromTrash } = await import('@/backend/services/enduringAgents');
-    await erasePersonaFromTrash(item.payload as Persona);
+  if (item.kind === 'persona-role') {
+    const { forgetDeletedRole } = await import('@/backend/services/enduringAgents');
+    await forgetDeletedRole(item.itemId);
+  }
+  if (item.kind === 'flow') {
+    const { flowService } = await import('@/backend/services/flow');
+    await flowService.forgetDeleted(item.itemId);
   }
 }

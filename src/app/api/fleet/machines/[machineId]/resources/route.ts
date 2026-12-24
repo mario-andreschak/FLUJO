@@ -11,7 +11,8 @@ type RouteContext = { params: Promise<{ machineId: string }> };
 
 /**
  * GET /api/fleet/machines/[machineId]/resources -> `FleetRemoteResources`: the models, agents, tool servers, chats,
- * personas and meetings a machine offers (names only), read through the link now (a sleeping machine is woken).
+ * personas and meetings a machine offers (names only), read through the link now. A sleeping machine is woken, unless
+ * the page only looks again (`?wake=0`).
  */
 async function GET_handler(request: Request, context: RouteContext): Promise<Response> {
   const denied = await fleetReadDenied(request);
@@ -22,7 +23,7 @@ async function GET_handler(request: Request, context: RouteContext): Promise<Res
     const { machineId } = await context.params;
     if (!isMachineId(machineId)) throw FleetError.of('INVALID_REQUEST', 'That is not a machine id.', { detail: String(machineId).slice(0, 80) });
     if (machineId === await thisMachineId()) return fleetAnswer((await describeThisMachine()).resources);
-    return fleetAnswer(await remoteResources(machineId));
+    return fleetAnswer(await remoteResources(machineId, { background: new URL(request.url).searchParams.get('wake') === '0' }));
   } catch (error) {
     return fleetFailure(error);
   }
