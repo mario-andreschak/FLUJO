@@ -20,11 +20,16 @@ import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Model } from '@/shared/types/model';
 import type { FleetAgentMark } from '@/shared/fleetModels';
-import { FLEET_CALLER_TOOLS_SINCE } from '@/shared/fleetModels';
+import { FLEET_CALLER_TOOLS_SINCE, FLEET_STEP_RESULT_CHARS } from '@/shared/fleetModels';
+import { fleetAgentStep } from '@/app/v1/agentRuns/fleetRun';
+import { shapeCompletionError } from '@/backend/execution/flow/handlers/providerErrorShape';
+import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
+import { classifyRecoveryFailure } from '@/backend/execution/flow/recoveryCheckpoint';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
 import { getLink } from '@/backend/services/fleet/links';
 import { mcpService } from '@/backend/services/mcp';
 import { FleetAdapter, fleetHistory } from '@/backend/services/model/adapters/fleetAdapter';
+import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
@@ -82,8 +87,8 @@ function answerOf({ chunks, mark = {}, continues }: There): Response {
   return new Response(toResponsesSse(source, builder), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 }
 
-function refusal(status: number, code: string, message = 'refused'): Response {
-  return new Response(JSON.stringify({ error: { message, type: 'invalid_request_error', code } }), { status, headers: { 'content-type': 'application/json' } });
+function refusal(status: number, code: string, message = 'refused', type = 'invalid_request_error'): Response {
+  return new Response(JSON.stringify({ error: { message, type, code } }), { status, headers: { 'content-type': 'application/json' } });
 }
 
 const delta = (content: string): ChatStreamChunk => ({ choices: [{ delta: { content }, finish_reason: null }] });
@@ -434,6 +439,22 @@ describe('what comes back', () => {
     expect(result.transcript!.at(-1)).toMatchObject({ content: 'MARKER-3', fleetRun: { conversationId: 'b-3' } });
   });
 
+  it('keeps with a shortened result what the chat needs to say so in the person\'s language', async () => {
+    const long = fleetAgentStep({ id: 't', role: 'tool', tool_call_id: 'c1', content: 'x'.repeat(FLEET_STEP_RESULT_CHARS + 5), timestamp: 1 })!;
+    machineAnswers({ chunks: [
+      { flujo_step: { type: 'tool_call', calls: [{ id: 'c1', name: 'read', arguments: '{}' }, { id: 'c2', name: 'read', arguments: '{}' }] } },
+      { flujo_step: long },
+      { flujo_step: { type: 'tool_result', toolCallId: 'c2', content: 'short' } },
+      delta('Read.'),
+      ended('completed'),
+      '[DONE]',
+    ], mark: { conversationId: 'b-1' } });
+    const { result } = await run(fleetModel());
+    const [shortened, whole] = result.transcript!.filter(message => message.role === 'tool');
+    expect(shortened).toMatchObject({ content: (long as { content: string }).content, fleetText: { code: 'result-shortened', machineName: 'Fly.io 1', dropped: 5 } });
+    expect(whole).not.toHaveProperty('fleetText');
+  });
+
   it('passes on why the other machine answered without its tools', async () => {
     machineAnswers({ chunks: [delta('Plain'), { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]'], mark: { toolsOff: 'quick-chat-off' } });
     const { result } = await run(fleetModel());
@@ -451,7 +472,7 @@ describe('what comes back', () => {
     expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
     const stepId = result.transcript![0].tool_calls![0].id;
     expect(result.transcript![0].mcpToolCalls).toEqual({ [stepId]: { serverName: 'Fly.io 1', toolName: 'write_file', machine: 'Fly.io 1' } });
-    expect(result.transcript![1]).toMatchObject({ tool_call_id: stepId, content: 'The result of this tool stayed on Fly.io 1.' });
+    expect(result.transcript![1]).toMatchObject({ tool_call_id: stepId, content: 'The result of this tool stayed on Fly.io 1.', fleetText: { code: 'result-stayed', machineName: 'Fly.io 1' } });
     expect(result.transcript![2].fleetRun).toMatchObject({ notice: 'awaiting-approval', conversationId: 'b-2' });
   });
 
@@ -511,6 +532,7 @@ describe('older machines', () => {
     await expect(run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } })).rejects.toMatchObject({
       code: 'fleet_machine_needs_update_for_tools',
       message: `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the Fleet page.`,
+      text: { code: 'needs-update', machineName: 'Fly.io 1', version: FLEET_CALLER_TOOLS_SINCE },
     });
   });
 
@@ -540,9 +562,63 @@ describe('failures', () => {
     await expect(run(fleetModel())).rejects.toMatchObject({ message: 'Fly.io 1 is not reachable.', status: 502 });
   });
 
+  it.each<[string, () => There | Response, unknown]>([
+    ['the run there stopped with its own words', () => ({ chunks: [{ error: { message: 'Claude is out of credits.', code: 'quota' } }], mark: {} }),
+      { code: 'run-failed', machineName: 'Fly.io 1', said: 'Claude is out of credits.' }],
+    ['the run there stopped without a word', () => ({ chunks: [ended('error'), '[DONE]'], mark: { conversationId: 'b-1' } }),
+      { code: 'run-failed', machineName: 'Fly.io 1' }],
+    ['an older machine\'s run stopped without a word', () => ({ chunks: [{ error: { message: 'The run on this machine stopped with an error before it answered.', code: 'server_error' } }], mark: {} }),
+      { code: 'run-failed', machineName: 'Fly.io 1' }],
+    ['the AI model of the run there failed', () => ({ chunks: [{ error: { message: 'Model execution failed: Claude is out of credits.' } }], mark: {} }),
+      { code: 'run-failed', machineName: 'Fly.io 1', said: 'Claude is out of credits.' }],
+    ['this FLUJO cannot reach the machine', () => refusal(502, 'PEER_UNREACHABLE', 'Fly.io 1 is not reachable.', 'fleet_error'),
+      { code: 'fleet-problem', problem: 'PEER_UNREACHABLE', said: 'Fly.io 1 is not reachable.' }],
+    ['the model is no longer offered', () => refusal(404, 'model_not_found', 'This machine no longer offers this model.'),
+      { code: 'not-offered', machineName: 'Fly.io 1' }],
+    ['the tools there cannot be read', () => refusal(503, 'fleet_agent_unavailable'), { code: 'tools-not-ready', machineName: 'Fly.io 1' }],
+    ['the run there no longer waits', () => refusal(409, 'fleet_run_ended'), { code: 'approval-gone', machineName: 'Fly.io 1' }],
+    ['the FLUJO there is locked', () => refusal(423, 'encryption_locked', 'Encryption is locked. Unlock FLUJO to continue.'), { code: 'locked', machineName: 'Fly.io 1' }],
+    ['the machine refuses for another reason', () => refusal(400, 'brand_new_code', 'No thanks.'), { code: 'refused', machineName: 'Fly.io 1', said: 'No thanks.' }],
+    ['the machine answers with nothing', () => new Response('', { status: 500 }), { code: 'refused', machineName: 'Fly.io 1' }],
+    ['the machine is too old', () => new Response('Not Found', { status: 404 }), { code: 'too-old', machineName: 'Fly.io 1' }],
+  ])('keeps what the chat needs to say in the person\'s language: %s', async (_what, answer, text) => {
+    machineAnswers(answer());
+    const failure = await run(fleetModel()).then(() => undefined, (error: unknown) => error as FleetModelError);
+    expect(failure).toBeInstanceOf(FleetModelError);
+    expect(failure!.text).toEqual(text);
+    expect(failure!.message).toMatch(/\w/);
+  });
+
+  it('keeps its code, status and words when the chat shows the failure, and hides keys in the other machine\'s words', async () => {
+    machineAnswers({ chunks: [{ error: { message: 'Refused key sk-abcdefghijklmnop.', code: 'quota' } }], mark: {} });
+    const failure = await run(fleetModel()).then(() => undefined, (error: unknown) => error);
+    const shaped = shapeCompletionError(failure, 'fleet-model', false);
+    if (shaped.success) throw new Error('expected a failure');
+    const shown = normalizeChatError(Object.assign(new Error(`Model execution failed: ${shaped.error.message}`), { details: { code: shaped.error.code, ...shaped.error.details } }));
+    expect(shown).toMatchObject({ code: 'quota', fleet: { code: 'run-failed', machineName: 'Fly.io 1', said: 'Refused key [REDACTED].' } });
+
+    machineAnswers(refusal(502, 'PEER_UNREACHABLE', 'Fly.io 1 is not reachable.', 'fleet_error'));
+    const refused = shapeCompletionError(await run(fleetModel()).then(() => undefined, (error: unknown) => error), 'fleet-model', false);
+    expect(refused).toMatchObject({ success: false, error: { code: 'PEER_UNREACHABLE', message: 'Fly.io 1 is not reachable.', details: { status: 502 } } });
+  });
+
+  it.each<[string, Response, 'retryable_failure' | 'permanent_failure']>([
+    ['cannot be reached', refusal(502, 'PEER_UNREACHABLE', 'Fly.io 1 is not reachable.', 'fleet_error'), 'retryable_failure'],
+    ['is locked until somebody unlocks it', refusal(423, 'encryption_locked', 'Encryption is locked.'), 'retryable_failure'],
+    ['restarted while the request was on its way', refusal(401, 'REPLAYED', 'This request is not run again.', 'fleet_error'), 'retryable_failure'],
+    ['no longer allows it', refusal(403, 'SCOPE_DENIED', 'Not allowed.', 'fleet_error'), 'permanent_failure'],
+    ['no longer offers the model', refusal(404, 'model_not_found'), 'permanent_failure'],
+  ])('lets work that goes on by itself try again only when that can help: the machine %s', async (_what, answer, classification) => {
+    machineAnswers(answer);
+    const shaped = shapeCompletionError(await run(fleetModel()).then(() => undefined, (error: unknown) => error), 'fleet-model', false);
+    if (shaped.success) throw new Error('expected a failure');
+    expect(classifyRecoveryFailure({ success: false, error: `Model execution failed: ${shaped.error.message}`,
+      errorDetails: { code: shaped.error.code, ...shaped.error.details } }).classification).toBe(classification);
+  });
+
   it('says plainly when the machine is no longer linked, without calling it', async () => {
     jest.mocked(getLink).mockResolvedValue(null);
-    await expect(run(fleetModel())).rejects.toThrow('no longer linked');
+    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'NOT_LINKED', message: expect.stringContaining('no longer linked'), text: { code: 'not-linked' } });
     expect(patientFetch).not.toHaveBeenCalled();
   });
 });
