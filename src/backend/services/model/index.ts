@@ -49,7 +49,7 @@ import { callerMayUseModel, outsideAppModelRefusal } from './callers';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { CompletionInput, ModelStreamDelta } from './adapters/types';
 import { historyHasCallerTools, runCallerToolCompletion } from './clientTools/directTurn';
-import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy, type FallbackPolicyRules } from '@/shared/types/model/fallbackPolicy';
 import { changedModel, movedBefore, type ModelChanges } from '@/shared/types/model/changes';
 import { validateStandIn } from '@/shared/types/model/standIn';
 import { MASKED_API_KEY } from '@/shared/types/constants';
@@ -218,15 +218,15 @@ class ModelService {
   }
 
   /** Add a new model. */
-  async addModel(model: Model): Promise<ModelOperationResponse> {
+  async addModel(model: Model, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
     try {
-      return await withModelCatalogEdit(() => this.addModelWithinLease(model));
+      return await withModelCatalogEdit(() => this.addModelWithinLease(model, rules));
     } catch (error) {
       return catalogWriteFailure(error);
     }
   }
 
-  private async addModelWithinLease(requested: Model): Promise<ModelOperationResponse> {
+  private async addModelWithinLease(requested: Model, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
     log.debug('addModel: Entering method');
     try {
       const newId = newRecordId(requested.id);
@@ -245,7 +245,7 @@ class ModelService {
       // A catalog that cannot be read is never replaced by one holding only this model.
       const { models } = await loadStoredModels();
 
-      const policyError = validateFallbackPolicy(withModelApiName(model, models), models) ?? validateStandIn(model, models);
+      const policyError = validateFallbackPolicy(withModelApiName(model, models), models, rules) ?? validateStandIn(model, models);
       if (policyError) return { success: false, error: policyError };
       if (models.some(item => item.id === model.id)) {
         return { success: false, error: `A model with the id "${model.id}" already exists` };
@@ -338,8 +338,8 @@ class ModelService {
   }
 
   /** Change a saved model at once. Steps that already work with it go on with their copy. */
-  async updateModel(model: Model): Promise<ModelOperationResponse> {
-    return this.saveUpdate(model);
+  async updateModel(model: Model, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
+    return this.saveUpdate(model, rules);
   }
 
   /** Changes only the named fields, on the model as it is saved now, so other edits stay. */
@@ -347,9 +347,9 @@ class ModelService {
     return this.saveUpdate({ id, changes });
   }
 
-  private async saveUpdate(requested: Model | SomeChanges): Promise<ModelOperationResponse> {
+  private async saveUpdate(requested: Model | SomeChanges, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
     try {
-      return await withModelCatalogEdit(() => this.updateModelWithinLease(requested));
+      return await withModelCatalogEdit(() => this.updateModelWithinLease(requested, rules));
     } catch (error) {
       return catalogWriteFailure(error);
     }
@@ -371,7 +371,7 @@ class ModelService {
     });
   }
 
-  private async updateModelWithinLease(requested: Model | SomeChanges): Promise<ModelOperationResponse> {
+  private async updateModelWithinLease(requested: Model | SomeChanges, rules?: FallbackPolicyRules): Promise<ModelOperationResponse> {
     log.debug('updateModel: Entering method', { modelId: requested.id });
     try {
       // Validate required fields
@@ -405,7 +405,7 @@ class ModelService {
       }
 
       const policyError = validateFallbackPolicy(withModelApiName(model, models), models, {
-        withDeletedMembers: String(model.fallbackPolicy?.modelIds) === String(existingModel.fallbackPolicy?.modelIds),
+        ...rules, savedMembers: existingModel.fallbackPolicy?.modelIds,
       });
       if (policyError) return { success: false, error: policyError };
       const standInError = validateStandIn(candidateForValidation, models);

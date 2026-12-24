@@ -10,12 +10,14 @@ import {
   type UpdatePersonaInput,
 } from '@/shared/types/enduringAgent';
 
+import type { PersonaParts } from '@/backend/services/fleet/machineChanges';
 import {
   PersonaDomainConflictError,
   PersonaDomainNotFoundError,
   withPersonaDomainMutation,
 } from './domainMutation';
 import { personaSettings, type PersonaSettings } from './personaChangeNotes';
+import { restorePersonaParts } from './personaCopy';
 import { whenPersonaIsFree } from './personaFlowRelease';
 import {
   BehaviorBindingActivationConflictError,
@@ -109,13 +111,14 @@ export async function updatePersonaSettings(
 }
 
 /** Gives a Persona the settings it had before a linked machine's work changed them (#1926). */
-export async function restorePersonaSettings(personaId: string, settings: PersonaSettings): Promise<Persona> {
+export async function restorePersonaSettings(personaId: string, settings: PersonaSettings, parts?: PersonaParts): Promise<Persona> {
   const current = await getPersona(personaId);
   const roleChanged = current !== null && settings.roleVersionId !== current.roleVersionId;
   return whenPersonaIsFree(() => withPersonaDomainMutation(personaId, roleChanged ? { nextRoleVersionId: settings.roleVersionId } : {},
     async ({ persona, updatePersona }) => {
+      if (parts) await restorePersonaParts(personaId, parts);
       const chosen = settings.composition?.memoryRefs;
-      const memories = chosen ? new Set((await listMemoryItems(personaId)).map(item => item.id)) : null;
+      const memories = chosen ? new Set((await listMemoryItems(personaId)).filter(item => item.status === 'active').map(item => item.id)) : null;
       return updatePersona(PersonaSchema.parse({
         ...persona,
         ...Object.fromEntries(Object.keys(personaSettings(persona)).map(key => [key, undefined])),

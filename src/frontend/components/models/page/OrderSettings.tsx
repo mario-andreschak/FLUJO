@@ -55,7 +55,7 @@ export default function OrderSettings({ model, models, isOpen, onOpen, onChange 
     order(next);
   };
   const others = models.filter(item => !modelIds.includes(item.id)
-    && !validateFallbackPolicy({ ...model, fallbackPolicy: { modelIds: [modelIds[0], item.id] } }, [...models]));
+    && !validateFallbackPolicy({ ...model, fallbackPolicy: { modelIds: [modelIds[0], item.id] } }, [...models], { savedMembers: modelIds }));
 
   return (
     <Stack spacing={2}>
