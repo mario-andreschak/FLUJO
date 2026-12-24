@@ -96,6 +96,15 @@ describe('copyableSettings', () => {
     const gathered = await gatherCopy({ items: settings.map(id => ({ kind: 'setting' as const, id })), withSecrets: false });
     expect(gathered.failures).toEqual([]);
   });
+
+  it('sends the settings in the shape an older FLUJO reads as well', async () => {
+    store.settings = { speech_settings: { context: { toolDescriptionMaxChars: 800 }, mcp: { requireAppLaunchClick: true } } };
+    const { items } = await gatherCopy({ items: [{ kind: 'setting', id: 'speech_settings' }], withSecrets: false });
+    expect(items[0].data).toMatchObject({
+      context: { toolDescriptionMaxChars: 800 },
+      experimental: { toolDescriptionMaxChars: 800, requireMcpAppLaunchClick: true },
+    });
+  });
 });
 
 describe('validateCopyRequest', () => {

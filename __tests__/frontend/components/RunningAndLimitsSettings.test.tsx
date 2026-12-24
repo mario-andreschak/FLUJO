@@ -289,7 +289,7 @@ describe('Settings > Running and limits (#184, #1449)', () => {
     render(<RunningAndLimitsSettings />);
 
     expect(screen.getByRole('switch', {
-      name: /Require a click to open allowed MCP Apps/i,
+      name: /Ask before a view of an app opens/i,
     })).not.toBeChecked();
     expect(screen.queryByText(/folder access/i)).not.toBeInTheDocument();
     expect(screen.queryByText('MCP App consent')).not.toBeInTheDocument();
@@ -383,6 +383,13 @@ describe('Settings > Running and limits (#184, #1449)', () => {
     expect(screen.queryByText(/set by hand/)).not.toBeInTheDocument();
   });
 
+  it.each([0, 1, 2])('shows a saved %i for the newest messages as the two it means, and removes it', (historyKeepRecentMessages) => {
+    mockStorageValue = { settings: { context: { historyKeepRecentMessages } }, settingsHydrated: true, updateSettings: mockUpdateSettings };
+    render(<RunningAndLimitsSettings />);
+    fireEvent.click(screen.getByRole('button', { name: /Let FLUJO decide: Only the newest 2 messages/ }));
+    expect(mockUpdateSettings).toHaveBeenLastCalledWith({ context: { historyKeepRecentMessages: undefined } });
+  });
+
   it('persists the MCP App click choice without dropping other settings', () => {
     mockStorageValue = {
       settings: {
@@ -395,7 +402,7 @@ describe('Settings > Running and limits (#184, #1449)', () => {
     render(<RunningAndLimitsSettings />);
 
     fireEvent.click(screen.getByRole('switch', {
-      name: /Require a click to open allowed MCP Apps/i,
+      name: /Ask before a view of an app opens/i,
     }));
     expect(mockUpdateSettings).toHaveBeenLastCalledWith({
       speech: { enabled: true },

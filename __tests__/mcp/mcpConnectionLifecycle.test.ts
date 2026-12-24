@@ -38,7 +38,7 @@ jest.mock("@/utils/process/killProcessTree", () => {
   };
 });
 
-import { createBetaTransport } from "@/backend/services/mcp/betaClient";
+import { createNegotiatingTransport } from "@/backend/services/mcp/negotiatingClient";
 import {
   createStdioTransport,
   shouldRecreateClient,
@@ -347,7 +347,7 @@ if (role === 'stays' || role === 'leaves') {
 }
 `;
 
-describe.each([["v1", createStdioTransport], ["v2", createBetaTransport]] as const)(
+describe.each([["v1", createStdioTransport], ["v2", createNegotiatingTransport]] as const)(
   "a tool server behind a wrapper (%s)", (_generation, createStdio) => {
     const patience = { gracePeriodMs: 300, killEscalationMs: 300 };
     let pids: number[] = [];

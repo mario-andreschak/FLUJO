@@ -46,6 +46,11 @@ export function readSavedSettings<T>(saved: T): T {
   return settings as T;
 }
 
+/** A saved number of newest messages the way it takes effect: a request always keeps the last two word for word. */
+export function newestMessagesInFull(saved: unknown): number | undefined {
+  return typeof saved === 'number' && Number.isFinite(saved) ? Math.max(2, Math.floor(saved)) : undefined;
+}
+
 /** The settings as they are saved: the running code's shape, plus what 3.51 reads. */
 export function settingsToSave<T>(value: T): T {
   const settings = readSavedSettings(value);

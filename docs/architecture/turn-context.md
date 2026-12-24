@@ -190,7 +190,9 @@ Read in `handlers/resolveEffectiveCompaction.ts`, applied in `wireContext.ts`:
 
 FLUJO works both out from the model window, so nothing asks for them. Values
 saved in the settings are used, and Settings → Running and limits shows them
-with a button that removes them.
+with a button that removes them. Every save also writes them under
+`experimental`, where FLUJO 3.51 reads them, and that record decides when the
+settings are read. Whoever edits the settings file itself changes the value there.
 
 They can only make a roll come earlier (never later than 75 %, never earlier
 than 20 %) and keep less (never more than a quarter, nor more than a third of

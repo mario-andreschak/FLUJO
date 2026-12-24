@@ -4,6 +4,7 @@ import React from 'react';
 import { Button, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
+import { newestMessagesInFull } from '@/shared/config/savedSettings';
 
 const CONTEXT_VALUES = [
   'toolDescriptionMaxChars',
@@ -37,7 +38,8 @@ export default function SavedContextValues() {
   const { settings, updateSettings } = useStorage();
   const { t, formatNumber } = useI18n();
   const saved = CONTEXT_VALUES.flatMap((name) => {
-    const value = settings?.context?.[name];
+    const stored = settings?.context?.[name];
+    const value = name === 'historyKeepRecentMessages' ? newestMessagesInFull(stored) : stored;
     return value ? [{ name, value }] : [];
   });
   if (saved.length === 0) return null;

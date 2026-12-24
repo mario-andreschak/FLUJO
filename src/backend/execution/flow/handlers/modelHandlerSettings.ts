@@ -1,4 +1,5 @@
 // Settings the model handler reads from the saved Settings blob. Each read is best-effort and falls back to the default.
+import { newestMessagesInFull } from '@/shared/config/savedSettings';
 import { loadItem } from '@/utils/storage/backend';
 import { StorageKey, type Settings } from '@/shared/types/storage/storage';
 import { createLogger } from '@/utils/logger';
@@ -63,10 +64,8 @@ export interface HistoryWireAging {
 export async function historyWireAging(): Promise<HistoryWireAging> {
   try {
     const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
-    const keep = settings?.context?.historyKeepRecentMessages;
-    if (typeof keep === 'number' && Number.isFinite(keep)) {
-      return { keepRecentMessages: Math.max(2, Math.floor(keep)), routine: true };
-    }
+    const keep = newestMessagesInFull(settings?.context?.historyKeepRecentMessages);
+    if (keep !== undefined) return { keepRecentMessages: keep, routine: true };
   } catch (err) {
     log.warn('Failed to read historyKeepRecentMessages setting; history stays append-only', { err });
   }

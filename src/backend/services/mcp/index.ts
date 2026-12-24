@@ -2243,8 +2243,9 @@ export class MCPService {
   async listServerSkills(
     serverName: string,
     cursor?: string,
+    signal?: AbortSignal,
   ): Promise<McpServerSkillsResult> {
-    return serviceSkills.listServerSkills(this.skillsHost(), serverName, cursor);
+    return serviceSkills.listServerSkills(this.skillsHost(), serverName, cursor, signal);
   }
 
   async getServerSkill(

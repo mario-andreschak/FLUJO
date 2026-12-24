@@ -4,6 +4,7 @@ import { FlowSnapshotSchema, type BehaviorRevision } from '@/shared/types/enduri
 import { normalizeBehaviorRulesInput, type Flow, type FlowNode } from '@/shared/types/flow';
 import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
 import { validateFlow } from '@/utils/shared/flowValidation';
+import { withoutPerVisitScopes } from '@/shared/utils/subflowSessions';
 
 /**
  * Properties produced by the Flow converter at runtime. They are caches of the
@@ -126,11 +127,28 @@ export function snapshotBehaviorFlow(flow: Flow): Flow {
   if (flow.executionDependencies) verifyBehaviorDependencies(flow);
   else assertNoMutableSubflowDependencies(flow);
 
-  const snapshot = jsonClone(normalizeBehaviorRulesInput(flow)) as Flow;
+  const snapshot = jsonClone(withoutPerVisitScopesInClosure(normalizeBehaviorRulesInput(flow) as Flow));
   delete snapshot.createdAt;
   delete snapshot.updatedAt;
   snapshot.nodes = snapshot.nodes.map(stripDerivedProcessProperties);
   return snapshot;
+}
+
+export function withoutPerVisitScopesInClosure(flow: Flow): Flow {
+  const graph = withoutPerVisitScopes(flow);
+  if (!graph.executionDependencies) return graph;
+  return {
+    ...graph,
+    executionDependencies: {
+      ...graph.executionDependencies,
+      flows: graph.executionDependencies.flows.map((entry) => {
+        const flowSnapshot = withoutPerVisitScopes(entry.flowSnapshot);
+        return flowSnapshot === entry.flowSnapshot
+          ? entry
+          : { ...entry, flowSnapshot, contentHash: dependencyContentHash(flowSnapshot) };
+      }),
+    },
+  };
 }
 
 function executionSignificantFlow(snapshot: Flow): unknown {
@@ -206,7 +224,7 @@ function dependencyGraphSnapshot(flow: Flow): Flow {
   // Use the ordinary validator for structural normalization, suppressing only
   // the mutable-dependency guard while building the complete closure below.
   let snapshot: Flow;
-  try { snapshot = jsonClone(FlowSnapshotSchema.parse(graph)); }
+  try { snapshot = jsonClone(withoutPerVisitScopes(FlowSnapshotSchema.parse(graph))); }
   catch { throw new BehaviorDependencyValidationError('A dependency Flow is malformed.'); }
   delete snapshot.createdAt;
   delete snapshot.updatedAt;
@@ -242,8 +260,8 @@ export function verifyBehaviorDependencies(flow: Flow): void {
     }
     const canonical = dependencyGraphSnapshot(entry.flowSnapshot);
     assertRunnableDependency(canonical);
-    if (canonicalJson(canonical) !== canonicalJson(entry.flowSnapshot)
-      || dependencyContentHash(canonical) !== entry.contentHash) {
+    if (canonicalJson(canonical) !== canonicalJson(withoutPerVisitScopes(entry.flowSnapshot))
+      || dependencyContentHash(entry.flowSnapshot) !== entry.contentHash) {
       throw new BehaviorDependencyValidationError(`Subflow dependency ${entry.flowId} is corrupt.`);
     }
     entries.set(entry.flowId, canonical);
@@ -357,9 +375,10 @@ export function hashBehaviorFlow(flow: Flow): string {
 }
 
 /**
- * Historical hash projection retained only to verify pre-#470 immutable
- * records. This deliberately snapshots the raw persisted representation: the
- * physical legacy key is part of the historical content address.
+ * Historical hash projection retained only to verify immutable records from
+ * before #470 and records that name a 'per-visit' session scope. This
+ * deliberately snapshots the raw persisted representation: the physical legacy
+ * key is part of the historical content address.
  */
 export function hashLegacyBehaviorFlow(value: unknown): string {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -388,8 +407,9 @@ export function hashLegacyBehaviorFlow(value: unknown): string {
 }
 
 /**
- * Match an execution snapshot against either the canonical Behavior hash or
- * the semantically equivalent pre-#470 `permissionRules` representation.
+ * Match an execution snapshot against either the canonical Behavior hash, the
+ * hash of the snapshot exactly as it was stored, or the semantically equivalent
+ * pre-#470 `permissionRules` representation.
  *
  * The store validates a legacy revision against its exact persisted key before
  * returning a canonical Flow whose policy key is `behaviorRules`. Runtime no
@@ -401,6 +421,7 @@ export function behaviorFlowMatchesContentHash(
   expectedContentHash: string,
 ): boolean {
   if (hashBehaviorFlow(flow) === expectedContentHash) return true;
+  if (hashLegacyBehaviorFlow(flow) === expectedContentHash) return true;
 
   const canonical = snapshotBehaviorFlow(flow);
   if (!Object.prototype.hasOwnProperty.call(canonical, 'behaviorRules')) return false;

@@ -19,7 +19,7 @@ import { approveMcpSkill, getApprovedMcpSkill } from '@/backend/services/mcp/ski
 import { formatMcpSkillModelContext } from '@/backend/services/mcp/skillModelContext';
 import { registerPendingQuestion } from '@/backend/services/questionRegistry';
 import { parseMcpSkillUri, type McpSkillEntry } from '@/shared/types/mcp';
-import { TOOL_RESULT_BYTES_PER_TOKEN, toolResultContextWindow } from '@/shared/toolResultLimit';
+import { TOOL_RESULT_BYTES_PER_TOKEN, toolResultContextWindow, toolResultSafetyBytes } from '@/shared/toolResultLimit';
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import type { MCPNodeReference, ToolDefinition } from '../types';
 
@@ -57,22 +57,44 @@ function entryOf(server: string, skill: McpSkillEntry): McpSkillCatalogEntry | u
   };
 }
 
-/** `skills/list` on every bound server that offers Skills, following cursors. */
-export async function listMcpSkillCatalog(mcpNodes: readonly MCPNodeReference[]): Promise<McpSkillCatalogEntry[]> {
+const skillName = ({ server, name, uri }: McpSkillCatalogEntry): string => `- ${server}:${name} (uri ${uri})`;
+
+/**
+ * `skills/list` on every bound server that offers Skills, page by page. A server's
+ * list ends when a page brings no skill that was not there before, so a server
+ * that never stops handing out pages cannot hold the step, and when the names
+ * alone would take half of what the AI can read.
+ */
+async function listMcpSkillCatalog(
+  mcpNodes: readonly MCPNodeReference[], contextWindow?: number, signal?: AbortSignal,
+): Promise<McpSkillCatalogEntry[]> {
   const catalog: McpSkillCatalogEntry[] = [];
   for (const server of skillServers(mcpNodes)) {
-    let cursor: string | undefined;
     const seen = new Set<string>();
+    let room = toolResultSafetyBytes(contextWindow);
+    let cursor: string | undefined;
     do {
-      const result = await mcpService.listServerSkills(server, cursor);
-      if (result.availability !== 'available' || result.error) break;
-      for (const skill of result.skills) {
-        const entry = entryOf(server, skill);
-        if (entry) catalog.push(entry);
+      const result = await mcpService.listServerSkills(server, cursor, signal);
+      if (signal?.aborted) return catalog;
+      if (result.availability !== 'available') break;
+      if (result.error) {
+        log.warn('Reading the skills of an app stopped early', { server, skillsRead: seen.size, error: result.error });
+        break;
       }
-      if (cursor) seen.add(cursor);
+      const fresh = result.skills.filter((skill) => !seen.has(skill.uri) && seen.add(skill.uri));
+      for (const skill of fresh) {
+        const entry = entryOf(server, skill);
+        room -= Buffer.byteLength(entry ? skillName(entry) : skill.uri);
+        if (entry && room >= 0) catalog.push(entry);
+      }
       cursor = result.nextCursor;
-    } while (cursor && !seen.has(cursor));
+      if (cursor !== undefined && (fresh.length === 0 || room < 0)) {
+        log.warn(room < 0 ? 'An app offers more skills than the AI can read' : 'An app keeps sending pages without new skills', {
+          server, skillsRead: seen.size,
+        });
+        break;
+      }
+    } while (cursor !== undefined);
   }
   return catalog;
 }
@@ -83,7 +105,7 @@ export async function listMcpSkillCatalog(mcpNodes: readonly MCPNodeReference[])
  * one length that fits.
  */
 function catalogLines(catalog: readonly McpSkillCatalogEntry[], contextWindow?: number): string[] {
-  const names = catalog.map((entry) => `- ${entry.server}:${entry.name} (uri ${entry.uri})`);
+  const names = catalog.map(skillName);
   const share = toolResultContextWindow(contextWindow).tokens * TOOL_RESULT_BYTES_PER_TOKEN / CATALOG_WINDOW_DIVISOR;
   let left = share - names.reduce((total, name) => total + name.length + ': …\n'.length, 0);
   let longest = 0;
@@ -119,8 +141,10 @@ export function buildLoadMcpSkillTool(catalog: readonly McpSkillCatalogEntry[], 
 }
 
 /** The tool for this step, or none when no bound server offers a skill. */
-export async function buildMcpSkillTools(mcpNodes: readonly MCPNodeReference[], contextWindow?: number): Promise<ToolDefinition[]> {
-  const catalog = await listMcpSkillCatalog(mcpNodes);
+export async function buildMcpSkillTools(
+  mcpNodes: readonly MCPNodeReference[], contextWindow?: number, signal?: AbortSignal,
+): Promise<ToolDefinition[]> {
+  const catalog = await listMcpSkillCatalog(mcpNodes, contextWindow, signal);
   return catalog.length > 0 ? [buildLoadMcpSkillTool(catalog, contextWindow)] : [];
 }
 

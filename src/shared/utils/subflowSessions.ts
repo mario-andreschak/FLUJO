@@ -38,3 +38,21 @@ export function withSessionScopes(flow: Flow, scopeOf: (step: FlowNode) => Subfl
 export function withSavedSessionScopes(flow: Flow): Flow {
   return withSessionScopes(flow, () => 'per-visit');
 }
+
+/**
+ * The agent as it was saved before 'per-visit' was written down. Both forms are
+ * the same agent, so a hash or an immutable copy is always made from this one:
+ * what an older FLUJO stored still matches.
+ */
+export function withoutPerVisitScopes(flow: Flow): Flow {
+  const isPerVisit = (node: FlowNode) => node.type === 'subflow' && node.data?.properties?.sessionScope === 'per-visit';
+  if (!flow.nodes.some(isPerVisit)) return flow;
+  return {
+    ...flow,
+    nodes: flow.nodes.map((node) => {
+      if (!isPerVisit(node)) return node;
+      const { sessionScope: _perVisit, ...properties } = node.data.properties!;
+      return { ...node, data: { ...node.data, properties } };
+    }),
+  };
+}

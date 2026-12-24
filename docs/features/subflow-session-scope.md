@@ -17,7 +17,9 @@ fix" instead of re-stating the entire task from scratch.
 Every saved node names its scope, and nothing else has to be switched on. A node saved
 before nodes named one starts a fresh child on every visit, as it always did: FLUJO
 reads it as `per-visit` and writes that down with the next save
-(`withSavedSessionScopes` in `src/shared/utils/subflowSessions.ts`).
+(`withSavedSessionScopes` in `src/shared/utils/subflowSessions.ts`). Hashes and
+immutable versions leave `per-visit` out, so an agent saved both ways counts as the
+same agent and accepted improvements and chosen earlier versions stay in place.
 
 Inline `call_subflow_*` calls honor the saved memory choice inside a persisted
 parent run. For keyed memory they accept the same optional `sessionKey` as a graph

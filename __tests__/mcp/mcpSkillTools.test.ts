@@ -59,7 +59,7 @@ describe('Skills over MCP for agents (#1448)', () => {
     expect(tool.name).toBe(LOAD_MCP_SKILL_TOOL_NAME);
     expect(tool.description).toContain('billing:refunds (uri skill://refunds/SKILL.md): Process customer refunds per policy');
     expect(tool.inputSchema).toMatchObject({ properties: { server: { enum: ['billing'] } }, required: ['server', 'uri'] });
-    expect(service.listServerSkills).toHaveBeenCalledWith('billing', undefined);
+    expect(service.listServerSkills).toHaveBeenCalledWith('billing', undefined, undefined);
     expect(service.loadVerifiedSkill).not.toHaveBeenCalled();
   });
 
@@ -86,6 +86,50 @@ describe('Skills over MCP for agents (#1448)', () => {
     service.listServerSkills.mockResolvedValue({ resultType: 'complete', serverName: 'billing', availability: 'available', skills: skills.slice(0, 1) });
     const [one] = await buildMcpSkillTools([nodes[0]], 200_000);
     expect(one.description).toContain('x'.repeat(1024));
+  });
+
+  it.each([
+    ['empty pages', () => []],
+    ['the same skill on every page', () => [entry]],
+  ])('ends for a server that never stops sending %s', async (_label, page) => {
+    let pages = 0;
+    service.listServerSkills.mockImplementation(async (server: string) => server === 'billing'
+      ? { resultType: 'complete', serverName: server, availability: 'available', skills: pages++ ? page() : [entry], nextCursor: `page-${pages}` }
+      : { resultType: 'complete', serverName: server, availability: 'unsupported', skills: [] });
+    const [tool] = await buildMcpSkillTools(nodes);
+    expect(tool.description!.match(/^- billing:/gm)).toHaveLength(1);
+    expect(pages).toBe(2);
+  });
+
+  it('ends for a server that invents skills without end, and keeps the skills of the other apps', async () => {
+    let pages = 0;
+    const invented = (page: number) => Array.from({ length: 100 }, (_, index) => ({
+      ...entry, uri: `skill://made-up-${page}-${index}/SKILL.md`, frontmatter: { name: `made-up-${page}-${index}` },
+    }));
+    service.listServerSkills.mockImplementation(async (server: string) => server === 'billing'
+      ? { resultType: 'complete', serverName: server, availability: 'available', skills: invented(++pages), nextCursor: `page-${pages}` }
+      : { resultType: 'complete', serverName: server, availability: 'available', skills: [entry] });
+    const [tool] = await buildMcpSkillTools(nodes, 200_000);
+    expect(tool.description!.length).toBeLessThan(200_000 * 4 / 2 + 10_000);
+    expect(tool.description).toContain('billing:made-up-1-0 ');
+    expect(tool.description).toContain('plain:refunds ');
+  });
+
+  it('keeps what it read when a later page fails, and stops with the run', async () => {
+    service.listServerSkills.mockImplementation(async (server: string, cursor?: string) => server === 'billing' && !cursor
+      ? { resultType: 'complete', serverName: server, availability: 'available', skills: [entry], nextCursor: 'next' }
+      : { resultType: 'complete', serverName: server, availability: 'available', skills: [], error: 'gone' });
+    expect(await buildMcpSkillTools(nodes)).toHaveLength(1);
+
+    service.listServerSkills.mockClear();
+    const stop = new AbortController();
+    service.listServerSkills.mockImplementation(async (server: string) => {
+      stop.abort();
+      return { resultType: 'complete', serverName: server, availability: 'available', skills: [entry], nextCursor: 'next' };
+    });
+    await buildMcpSkillTools(nodes, undefined, stop.signal);
+    expect(service.listServerSkills).toHaveBeenCalledTimes(1);
+    expect(service.listServerSkills).toHaveBeenCalledWith('billing', undefined, stop.signal);
   });
 
   it('offers no tool when no bound server has a skill', async () => {
