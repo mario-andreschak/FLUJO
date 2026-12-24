@@ -1,5 +1,5 @@
 import {
-  CUSTOM_OPTION_LABEL, DECLINED_QUESTION_REPLY, UNATTENDED_QUESTION_REPLY,
+  CUSTOM_OPTION_LABEL, DECLINED_QUESTION_REPLY, NEW_MESSAGE_REPLY, UNATTENDED_QUESTION_REPLY,
 } from '@/shared/questionTool';
 import { createLogger } from '@/utils/logger';
 import { ToolDefinition } from '../types';
@@ -13,7 +13,7 @@ import {
 } from '@/backend/services/questionRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { addProblemReport, liveRunState, maskSecrets, MAX_DETAIL_CHARS, offersReportProblem } from './reportProblemTool';
-import { askingChatOf, NEW_MESSAGE_RESULT, savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '../pendingInputs';
+import { askingChatOf, savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '../pendingInputs';
 import { parkRun, parkUnwatchedRun } from '../runParking';
 
 /**
@@ -211,12 +211,11 @@ function recordUnattendedQuestion(ctx: QuestionToolContext, questions: QuestionS
   return offersReportProblem(state) ? UNATTENDED_QUESTION_REPLY + UNATTENDED_QUESTION_REPORT_CLAUSE : UNATTENDED_QUESTION_REPLY;
 }
 
-
 /** What a person's answer means for the tool call that asked, live or after a restart. */
 export function questionResult(questions: QuestionSpec[], resolution: QuestionResolution): PendingInputResolution {
   return resolution.action === 'answer'
     ? { action: 'answer', value: resolution.answers, toolResult: formatAnswers(questions, resolution.answers) }
-    : { action: resolution.action, toolResult: resolution.action === 'cancel' ? NEW_MESSAGE_RESULT : DECLINED_QUESTION_REPLY };
+    : { action: resolution.action, toolResult: resolution.action === 'cancel' ? NEW_MESSAGE_REPLY : DECLINED_QUESTION_REPLY };
 }
 
 /** Format the user's answers as prose the model can act on directly. */

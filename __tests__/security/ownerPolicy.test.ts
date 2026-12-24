@@ -13,6 +13,9 @@ beforeEach(() => {
 });
 afterEach(() => { jest.restoreAllMocks(); fs.rmSync(directory, { recursive: true, force: true }); });
 
+/** Files of this test only: a write that an earlier test file of the same worker left running also ends up in the spy. */
+const openedPolicyFiles = (open: jest.SpyInstance) => open.mock.calls.map(([file]) => String(file)).filter(file => file.startsWith(directory));
+
 type Read = (...values: unknown[]) => Promise<fs.promises.FileReadResult<Buffer>>;
 /** Watches the descriptor opened for the policy bytes, optionally changing the file around it. */
 function watchPolicyHandle(hooks: { beforeOpen?: () => void; afterFirstRead?: () => void } = {}) {
@@ -49,14 +52,14 @@ test('rejects hard links and directories before opening any descriptor', async (
   const open = jest.spyOn(fs.promises, 'open');
   await expect(readOwnerPolicy(filename)).rejects.toThrow('Invalid owner policy file');
   await expect(readOwnerPolicy(directory)).rejects.toThrow('Invalid owner policy file');
-  expect(open).not.toHaveBeenCalled();
+  expect(openedPolicyFiles(open)).toEqual([]);
 });
 test('rejects a parent junction or symlink before opening policy bytes', async () => {
   const alias = path.join(directory, 'linked');
   fs.symlinkSync(directory, alias, process.platform === 'win32' ? 'junction' : 'dir');
   const open = jest.spyOn(fs.promises, 'open');
   await expect(readOwnerPolicy(path.join(alias, 'policy.json'))).rejects.toThrow('Invalid owner policy path');
-  expect(open).not.toHaveBeenCalled();
+  expect(openedPolicyFiles(open)).toEqual([]);
 });
 test('refuses a policy replaced between path admission and open at every look, closing every descriptor', async () => {
   let generation = 0;

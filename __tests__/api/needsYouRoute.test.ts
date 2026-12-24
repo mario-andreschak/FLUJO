@@ -70,7 +70,7 @@ describe('GET /api/needs-you', () => {
     await save('chat-1', { status: 'running', pendingInputs: [question, { ...form, helper: { conversationId: 'helper-1', askedIn: 'helper-1' } }] });
     await save('helper-1', { status: 'running', source: 'subflow', parentRunId: 'chat-1', parentConversationId: 'chat-1', rootConversationId: 'chat-1', pendingInputs: [form] });
     await save('nightly', { status: 'awaiting_tool_approval', plannedExecutionId: 'plan', pendingInputs: [approval] });
-    await save('paused', { status: 'awaiting_tool_approval', updatedAt: 40, pendingToolCalls: [call('call-write', 'write_file')] });
+    await save('paused', { status: 'awaiting_tool_approval', updatedAt: 40, pendingToolCalls: [call('call-write', 'mcp_write_file_x1')], toolNameMap: { mcp_write_file_x1: { server: 'files', tool: 'write_file' } } });
     await save('done', { status: 'completed' });
     await save('step', {
       status: 'awaiting_tool_approval', pendingToolCalls: [call('call-task', 'human_decision')],
@@ -92,6 +92,7 @@ describe('GET /api/needs-you', () => {
     expect(listed[1]).toMatchObject({ options: { tool: 'send_email', arguments: '{"to":"Ada"}' }, actions: ['approve', 'reject'] });
     expect(listed[2]).toMatchObject({ schema: form.requestedSchema, options: { app: 'crm' }, actions: ['submit', 'decline', 'cancel'], askedAt: 20 });
     expect(listed[3]).toMatchObject({ title: 'Plan launch', text: 'Which day?', options: question.questions, actions: ['answer', 'decline'] });
+    expect(listed[4]).toMatchObject({ text: 'write_file', options: { tool: 'write_file', app: 'files' } });
     expect(await matters()).toEqual(listed);
   });
 });
