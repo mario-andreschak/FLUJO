@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Persona } from '@/shared/types/enduringAgent';
 import { noteItemSave } from '@/backend/services/fleet/machineChanges';
+import { keepPersonaVersion } from './personaVersions';
 
 const PERSONA_SETTINGS = [
   'name', 'roleVersionId', 'mission', 'presentation', 'autonomyLevel', 'interruptionPolicy', 'lifecycleState', 'composition',
@@ -17,5 +18,6 @@ export function personaSettings(persona: Persona): PersonaSettings {
 export async function notePersonaSave(before: Persona | null, after: Persona): Promise<void> {
   const [settingsBefore, settingsAfter] = [before && personaSettings(before), personaSettings(after)];
   if (isDeepStrictEqual(settingsBefore, settingsAfter)) return;
+  if (before && before.provisioningState === after.provisioningState) await keepPersonaVersion(before, after);
   await noteItemSave('persona', { itemId: after.id, name: after.name, before: settingsBefore, after: settingsAfter });
 }

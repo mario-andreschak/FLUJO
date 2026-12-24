@@ -23,7 +23,7 @@ function whyNotStarted(error: unknown): TranslationKey {
 }
 
 function Preview({ preview }: { preview: PersonaRecoveryRestorePreview }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDate, formatList } = useI18n();
   const { sourceCounts: counts } = preview;
   return (
     <Stack component="span" spacing={2} sx={{ overflowWrap: 'anywhere' }}>
@@ -32,7 +32,9 @@ function Preview({ preview }: { preview: PersonaRecoveryRestorePreview }) {
         personas: counts.personas ?? 0, memories: counts['persona-memories'] ?? 0,
         tasks: counts['persona-work-items'] ?? 0, conversations: counts.conversations ?? 0, flows: counts.flows ?? 0,
       })}</span>
-      <span>{t('settings.personaRecovery.destination')}: <strong>{preview.destinationWorkspace}</strong></span>
+      <span>{t('settings.personaRecovery.destination')} <strong>{preview.destinationWorkspace}</strong></span>
+      {preview.destinationExists && <span>{t('settings.personaRecovery.addsMissing')}</span>}
+      {preview.keptPersonas.length > 0 && <span>{t('settings.personaRecovery.kept', { names: formatList(preview.keptPersonas) })}</span>}
       <span>{t('settings.personaRecovery.frozen')}</span>
       {!!counts.conversationLogSequenceAnomalies && <span>{t('settings.personaRecovery.historyNotice')}</span>}
       <span>{t('settings.personaRecovery.connections', { models: preview.requiredModelIds.length, apps: preview.requiredAppNames.length })}</span>
@@ -42,15 +44,15 @@ function Preview({ preview }: { preview: PersonaRecoveryRestorePreview }) {
 
 export default function PersonaRecoverySettings() {
   const { t } = useI18n();
-  const { backups, file, isSending, create, restoreKept, ask } = useBackups(true);
+  const { workspace, backups, file, isSending, create, restoreKept, ask } = useBackups(true);
   const [source, setSource] = useState<File | BackupJob | null>(null);
-  const [destination, setDestination] = useState('');
+  const [typed, setTyped] = useState<{ workspace: string; name: string } | null>(null);
   const [problem, setProblem] = useState<TranslationKey | null>(null);
   const [toReview, setToReview] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const destinationRef = useRef<HTMLInputElement>(null);
   const reviewed = backups.find(({ id, state }) => id === toReview && state === 'review');
-  const hasName = isValidWorkspaceName(destination);
+  const destination = typed?.workspace === workspace ? typed.name : workspace;
 
   const attempt = async (task: () => Promise<void>) => {
     setProblem(null);
@@ -81,7 +83,7 @@ export default function PersonaRecoverySettings() {
         onReview={({ id }) => setToReview(id)}
         onRestore={(backup) => { setSource(backup); destinationRef.current?.focus(); }}
         onSendAgain={() => { if (file) void restoreFile(file.file, file.selections, file.destination); }}
-        onAsk={(method, backup) => void ask(method, backup, method === 'POST' && hasName ? { destination } : undefined)}
+        onAsk={(method, backup) => void ask(method, backup)}
       />
       <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1, mt: 2 }}>
         <QuietButton sx={{ ml: -1 }} onClick={() => inputRef.current?.click()}>{t('settings.personaRecovery.chooseFile')}</QuietButton>
@@ -104,9 +106,9 @@ export default function PersonaRecoverySettings() {
           value={destination}
           helperText={t('settings.personaRecovery.destinationHelp')}
           slotProps={{ htmlInput: { maxLength: 64 } }}
-          onChange={(event) => setDestination(event.target.value)}
+          onChange={(event) => setTyped({ workspace, name: event.target.value })}
         />
-        <QuietButton sx={{ ml: -1 }} disabled={!source || !hasName || isSending} onClick={() => void lookInside()}>
+        <QuietButton sx={{ ml: -1 }} disabled={!source || !isValidWorkspaceName(destination) || isSending} onClick={() => void lookInside()}>
           {t('settings.personaRecovery.inspect')}
         </QuietButton>
       </Box>
@@ -116,7 +118,7 @@ export default function PersonaRecoverySettings() {
         description={reviewed?.agents?.preview && <Preview preview={reviewed.agents.preview} />}
         actionLabel={t('settings.personaRecovery.restore')}
         safeLabel={t('common.cancel')}
-        onAction={() => { setToReview(null); if (reviewed) void ask('POST', reviewed, { previewToken: reviewed.agents?.preview?.previewToken }); }}
+        onAction={() => { setToReview(null); if (reviewed) void ask('POST', reviewed, { confirmed: true }); }}
         onClose={() => setToReview(null)}
       />
     </Paper>

@@ -236,7 +236,7 @@ describe('PersonaCreationWizard', () => {
       workspaceId: 'test',
       status: 'draft',
       payload: input.payload,
-      revision: input.expectedRevision + 1,
+      revision: 5,
       createdAt: 1,
       updatedAt: 2,
     }));
@@ -330,7 +330,7 @@ describe('PersonaCreationWizard', () => {
     expect(behavior).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'personas.create.saveDraft' }));
     await waitFor(() => expect(updateDraftMock).toHaveBeenCalledWith('draft_existing', {
-      expectedRevision: 4, payload: fullPayload,
+      payload: fullPayload,
     }));
   });
 
@@ -342,7 +342,7 @@ describe('PersonaCreationWizard', () => {
     expect(screen.queryByText('personas.create.ready')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'personas.create.saveDraft' }));
     await waitFor(() => expect(updateDraftMock).toHaveBeenCalledWith('draft_existing', {
-      expectedRevision: 4, payload: { ...fullPayload, step: 4 },
+      payload: { ...fullPayload, step: 4 },
     }));
   });
 
@@ -400,7 +400,6 @@ describe('PersonaCreationWizard', () => {
 
     await waitFor(() => expect(updateDraftMock).toHaveBeenCalledTimes(1));
     expect(updateDraftMock).toHaveBeenCalledWith('draft_existing', {
-      expectedRevision: 4,
       payload: fullPayload,
     });
     expect(onDraftSaved).toHaveBeenCalledWith(expect.objectContaining({
@@ -415,7 +414,6 @@ describe('PersonaCreationWizard', () => {
     expect(await screen.findByText('personas.create.behaviorsTitle')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'personas.create.saveDraft' }));
     await waitFor(() => expect(updateDraftMock).toHaveBeenCalledWith('draft_existing', {
-      expectedRevision: 4,
       payload: fullPayload,
     }));
   });
@@ -451,7 +449,6 @@ describe('PersonaCreationWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
 
     await waitFor(() => expect(updateDraftMock).toHaveBeenCalledWith('draft_existing', {
-      expectedRevision: 4,
       payload: {
         ...fullPayload,
         step: 1,
@@ -462,7 +459,7 @@ describe('PersonaCreationWizard', () => {
     }));
   });
 
-  it('keeps local edits and the original revision when the same draft is refreshed', async () => {
+  it('keeps local edits when the same draft is refreshed, also when saving fails', async () => {
     const draft = draftRecord({ ...fullPayload, step: 0 });
     const view = render(wizard({ draft }));
     fireEvent.change(await screen.findByRole('textbox', { name: 'Name' }), {
@@ -473,11 +470,10 @@ describe('PersonaCreationWizard', () => {
 
     view.rerender(wizard({ draft: { ...draft, revision: 5, payload: { ...draft.payload, name: 'Remote Mina' } } }));
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Unsaved Mina');
-    updateDraftMock.mockRejectedValueOnce(new PersonasApiError(409, 'Draft changed elsewhere.'));
+    updateDraftMock.mockRejectedValueOnce(new PersonasApiError(500, 'The disk is full.'));
     fireEvent.click(screen.getByRole('button', { name: 'personas.create.saveDraft' }));
-    expect(await screen.findByText('personas.create.draftConflict')).toBeInTheDocument();
+    expect(await screen.findByText('The disk is full.')).toBeInTheDocument();
     expect(updateDraftMock).toHaveBeenCalledWith('draft_existing', {
-      expectedRevision: 4,
       payload: { ...fullPayload, step: 0, name: 'Unsaved Mina' },
     });
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Unsaved Mina');
@@ -760,9 +756,7 @@ describe('PersonaCreationWizard', () => {
     fireEvent.click(finish);
 
     await waitFor(() => expect(deleteDraftMock).toHaveBeenCalledTimes(1));
-    expect(deleteDraftMock).toHaveBeenCalledWith('draft_existing', {
-      expectedRevision: 4,
-    });
+    expect(deleteDraftMock).toHaveBeenCalledWith('draft_existing');
     expect(createMock.mock.invocationCallOrder[0])
       .toBeLessThan(deleteDraftMock.mock.invocationCallOrder[0]);
     expect(onDraftDiscarded).toHaveBeenCalledWith('draft_existing');
@@ -788,7 +782,6 @@ describe('PersonaCreationWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'personas.create.saveDraft' }));
     await waitFor(() => expect(updateDraftMock).toHaveBeenCalledTimes(1));
     expect(updateDraftMock).toHaveBeenCalledWith('draft_existing', {
-      expectedRevision: 4,
       payload: { ...fullPayload, step: 4 },
     });
   });

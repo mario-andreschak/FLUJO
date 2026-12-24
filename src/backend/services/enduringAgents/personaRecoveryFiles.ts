@@ -122,11 +122,8 @@ export class PersonaRecoveryFileReader {
     } finally { await handle.close(); }
   }
 
-  /**
-   * Return files only, while remembering even empty directory inventories. Whatever is no ordinary file ends the
-   * search, unless the caller takes note of it and goes on without it; that caller also takes files with several names.
-   */
-  async scan(relative: string, leaveOut?: (relative: string) => void): Promise<string[]> {
+  /** Return files only, while remembering even empty directory inventories. */
+  async scan(relative: string): Promise<string[]> {
     const target = this.resolve(relative);
     if (!await this.directory(target)) return [];
     const result: string[] = [];
@@ -144,8 +141,7 @@ export class PersonaRecoveryFileReader {
         const child = path.join(current.target, name);
         const stats = await fs.lstat(child);
         if (stats.isDirectory()) pending.push({ target: child, relative: childRelative });
-        else if (stats.isFile() && (stats.nlink === 1 || leaveOut)) { this.files.set(child, stats); result.push(childRelative); }
-        else if (leaveOut) leaveOut(childRelative);
+        else if (stats.isFile() && stats.nlink === 1) { this.files.set(child, stats); result.push(childRelative); }
         else throw new PersonaRecoveryError(`Recovery input contains a ${stats.isSymbolicLink() ? 'symbolic link or junction' : 'hard link or non-regular file'}.`);
       }
     }

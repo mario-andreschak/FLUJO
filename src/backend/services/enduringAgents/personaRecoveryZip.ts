@@ -33,6 +33,15 @@ export async function personaRecoveryBytes({ path, chunks }: PersonaRecoveryFile
   return Buffer.concat(parts);
 }
 
+/** Tells how many bytes went through so far. */
+export async function* noted(chunks: AsyncIterable<Buffer>, note: (bytes: number) => void): AsyncGenerator<Buffer> {
+  let bytes = 0;
+  for await (const chunk of chunks) {
+    yield chunk;
+    note(bytes += chunk.length);
+  }
+}
+
 export async function personaRecoveryDigest({ chunks }: PersonaRecoveryFile): Promise<{ bytes: number; sha256: string }> {
   const hash = createHash('sha256');
   let bytes = 0;

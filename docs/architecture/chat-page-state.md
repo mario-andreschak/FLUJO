@@ -20,6 +20,8 @@ server agree on what is shown.
 | `list.ts`, `matters.ts`, `chats.ts` | The three kinds of copies: the list, what needs the person, one chat |
 | `chatWords.ts`, `messagePages.ts` | What a word does to a chat; pages of messages and their gaps |
 | `changes.ts`, `actions.ts` | The person's own changes and what can be done with chats |
+| `talkActions.ts` | Going back, branches, a changed message, messages left out for the AI |
+| `work.ts` | Workflows, teams and other AIs that work beside a talk, read once for all that show them |
 | `sending.ts`, `drafts.ts`, `deviceStorage.ts` | Messages on their way, message boxes, and how both survive a reload |
 | `uploads.ts`, `mentions.ts` | Files on their way; the names in a text and the words they stand for |
 | `connection.ts`, `asking.ts`, `lanes.ts` | The stream; asking again after trouble; one after the other |
@@ -136,6 +138,72 @@ when that is more than a page back. While a chat that was opened before is being
 brought up to date it is `catchingUp`; this ends with the first `ping` that
 covers the numbers from `hello`.
 
+## What waits for the person
+
+A question, a form, an approval, a step of an agent or a decision is one matter
+with one id, whatever shows it: the list, a card in the talk, a notification.
+`MatterOptions` says what each kind shows, `actions` what can be answered. A
+card offers only the actions the server names, so a new one such as `always`
+appears with the server that knows it. With `takesReason` the server hands a
+`reason` to the AI with the no; without it the card asks for none. An approval
+names the app of its tool: in the name (`app__tool`), or in `app` when the name
+does not say it. Without that a person would take work elsewhere for work on
+this computer.
+
+The first answer counts. The server closes the matter with the next word, and
+every place that showed it is empty. An answer that comes too late gets the one
+that counted, and the page says that it was answered elsewhere. The server may
+leave out of that answer what was written, such as the content of a form: only
+what it names is compared. When the server says no, the card stays with
+everything the person typed. As long as no card is there to say it, the talks in
+`ChatProblem.chats` say what happened to an answer: not saved yet, or nobody
+waits for it any more.
+
+A matter that was asked in the chat of a helper names it in `helper` and shows
+in the chat of the person too.
+
+What was answered is read from the messages. A line that says what is different
+from here on is a message with the role `system` and `setupChange`. It never goes
+to a model.
+
+## Places in a talk
+
+`GET …/search?q=` answers with places in the whole chat, newest first, and
+without words with the messages of the person. The server and the page take the
+words apart the same way (`searchWords`), so what was found is also marked.
+`indexed` below 1 means that the server still reads older messages: the page asks
+again a while after each answer until it is done. While the server does not
+answer, the page keeps the places it knows for these words. Without any it looks
+through the messages it has. It says both.
+
+Going back takes out a message and everything behind it. The person's own
+message returns into the box with its files, in front of what stands there. Undo
+puts the messages back and takes those words and files out of the box again. When
+the person changed the words since, both stay. Undo is offered (`wentBack`) until
+the server has done it or the person puts it away. Once the chat went on it
+cannot be undone any more: the server says 410 and the page says so. A chat at
+work is stopped first.
+
+Going back and a branch carry an id made by the page (`operationId`, and `id` of
+the new chat). Asked again with the same id, the server does nothing and gives
+the same answer. The page asks again while the first request may still be at
+work, so going back and its Undo wait for each other in the lock of the chat.
+
+Whoever cancels going back while it is on its way has it undone with the same
+id, because the server may have done it. 404 means that it never happened. What
+the person sends meanwhile goes out after that.
+
+A changed message never replaces the old one: it is sent in a branch that ends
+before it. A changed first message is sent in a new chat with the same setup.
+Whoever cancels gets no branch: one that was made anyway is deleted.
+
+## Work beside a talk
+
+Workflows, teams and other AIs that were asked stand in `work`, by chat. They are
+read when somebody shows them, when the stream says that they moved, and every
+few seconds only while something works and the page is seen. There is one request
+at a time, and none after a real no.
+
 ## The list
 
 The list is read in pages. Only the first one is read when the page opens, the
@@ -212,6 +280,10 @@ again" and "Edit". "Try again" also brings a file the server has thrown away
 because nobody used it for a long time. When a file changed on the disk before it
 was uploaded, the copy on this device goes to the server; without a copy the
 person is asked to add it again.
+
+What is typed into a card or a changed message is a draft like any other, in a
+box of its own (`boxIn`, `typed`). It leaves with the matter or when the message
+is sent. A password stays in the card and is never written to the device.
 
 ## Setup
 

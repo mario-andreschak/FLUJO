@@ -12,6 +12,8 @@ export interface ZipOutput {
   write(bytes: Buffer): Promise<void>;
   /** Only where earlier bytes can still be changed: then no entry needs a trailer. */
   rewrite?(position: number, bytes: Buffer): Promise<void>;
+  /** Forgets everything from there on. Without it, an entry that could not be read to its end leaves unused bytes. */
+  rewind?(position: number): Promise<void>;
 }
 
 export interface ZipEntryOptions {
@@ -131,6 +133,12 @@ export class ZipWriter {
   member(name: string): ZipMember | undefined { return this.members.get(name); }
   names(): string[] { return [...this.members.keys()]; }
 
+  /** Keeps what the writer wants to know about an entry when it goes on after an interruption. */
+  note(member: ZipMember, note: ZipMember['note']): void {
+    member.note = note;
+    if (!this.fresh.includes(member)) this.fresh.push(member);
+  }
+
   /** The entries finished since the last call. */
   takeFinished(): ZipMember[] {
     const finished = this.fresh;
@@ -168,6 +176,9 @@ export class ZipWriter {
         member.compressed += chunk.length;
         await this.output.write(chunk);
       }
+    } catch (error) {
+      await this.output.rewind?.(member.offset);
+      throw error;
     } finally {
       chunks.destroy();
       packing.destroy();

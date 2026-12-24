@@ -26,10 +26,9 @@ export interface RestoreResponse {
  * - `missing`: the file is gone
  * - `host-access`: an app that runs on the server computer, which this person may not add or change
  * - `link`: it only points to something else
- * - `database`: a database, which cannot be copied as a file while a program may write to it
  * - `name`: other computers cannot have a file with this name
  */
-export type LeftOutReason = 'agent-memory' | 'unreadable' | 'incomplete' | 'missing' | 'host-access' | 'link' | 'database' | 'name';
+export type LeftOutReason = 'agent-memory' | 'unreadable' | 'incomplete' | 'missing' | 'host-access' | 'link' | 'name';
 
 export interface LeftOut {
   selection: string;
@@ -46,7 +45,7 @@ export interface LeftOut {
 export const AGENTS_SELECTION = 'agents';
 export const isOfAgents = ({ selections }: Pick<BackupJob, 'selections'>): boolean => selections.includes(AGENTS_SELECTION);
 
-const AT_WORK: ReadonlySet<BackupJob['state']> = new Set(['waiting', 'running', 'disk-full', 'agents-at-work']);
+const AT_WORK: ReadonlySet<BackupJob['state']> = new Set(['waiting', 'running', 'disk-full']);
 /** It goes on by itself. */
 export const isAtWork = ({ state }: Pick<BackupJob, 'state'>): boolean => AT_WORK.has(state);
 
@@ -57,10 +56,10 @@ export interface BackupJob {
   id: string;
   kind: 'backup' | 'restore';
   /**
-   * `waiting`: another one is at work. `disk-full`: it goes on by itself when there is room. `agents-at-work`: it goes on
-   * by itself when they have finished. `review`: a person has to look at what comes back.
+   * `waiting`: another one is at work. `disk-full`: it goes on by itself when there is room. `review`: a person has to
+   * look at what comes back.
    */
-  state: 'waiting' | 'running' | 'disk-full' | 'agents-at-work' | 'review' | 'finished' | 'failed';
+  state: 'waiting' | 'running' | 'disk-full' | 'review' | 'finished' | 'failed';
   createdAt: number;
   selections: string[];
   fileName: string;
@@ -73,13 +72,10 @@ export interface BackupJob {
   leftOut: LeftOut[];
   backup?: { status: 'complete' | 'partial'; selectionResults: Record<string, BackupContentResult> };
   restore?: RestoreResponse;
-  /** Agents with memory come back in a new workspace, after a person looked at what is in the file. */
+  /** Agents with memory come back into a workspace of this name, after a person looked at what is in the file. */
   agents?: { destination: string; preview?: PersonaRecoveryRestorePreview };
-  /**
-   * `failed`: `newer` was made by a newer FLUJO, `invalid` is not a backup or damaged, `destination` is the name of a
-   * workspace that is there already, `failed` is told in the log.
-   */
-  error?: 'newer' | 'invalid' | 'destination' | 'failed';
+  /** `failed`: `newer` was made by a newer FLUJO, `invalid` is not a backup or damaged, `failed` is told in the log. */
+  error?: 'newer' | 'invalid' | 'failed';
   /** Where the file lies on the computer FLUJO runs on, for people who may use its files. */
   path?: string;
 }

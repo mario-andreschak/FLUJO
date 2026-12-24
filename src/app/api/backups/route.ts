@@ -31,8 +31,8 @@ async function sourceOf(from: unknown): Promise<BackupSource | undefined> {
 /**
  * POST /api/backups
  * Body: { selections } makes a backup. { selections, from: { uploadId, fileName } | { backupId } } restores one.
- * The selection "agents", the agents with memory, stands alone. To restore them, `destination` names a new workspace;
- * the job then waits in the state "review" for POST /api/backups/{backupId}.
+ * The selection "agents", the agents with memory, stands alone. To restore them, `destination` names a workspace,
+ * a new one or one that gets what it misses; the job then waits in the state "review" for POST /api/backups/{backupId}.
  * Answers at once with 202; the work goes on by itself, also after a restart.
  */
 async function POST_handler(request: NextRequest) {
@@ -45,7 +45,7 @@ async function POST_handler(request: NextRequest) {
   if (isOfAgents) {
     const refusedForAgents = agentsBackupRefused(request);
     if (refusedForAgents) return refusedForAgents;
-    if (from && !isValidWorkspaceName(destination)) return NextResponse.json({ error: 'Give the new workspace a name.' }, { status: 400, headers: NO_STORE });
+    if (from && !isValidWorkspaceName(destination)) return NextResponse.json({ error: 'Choose a workspace.' }, { status: 400, headers: NO_STORE });
   }
   const known: readonly string[] = isOfAgents ? [AGENTS_SELECTION] : from ? RESTORE_SELECTIONS : ORDINARY_BACKUP_SELECTIONS;
   const selections = Array.isArray(wanted) ? known.filter(selection => wanted.includes(selection)) : [];

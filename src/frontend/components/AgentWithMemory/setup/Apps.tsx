@@ -61,11 +61,7 @@ export default function Apps({ opened }: { opened?: string }) {
   const free = servers.filter(({ name }) => !grants.some(({ mcpServerName }) => mcpServerName === name));
   const configured = grants.find((grant) => grant.id === opened);
 
-  const setApp = async (grantId: string, app: PersonaAppChoice) => {
-    const { appGrants } = await personasService.get(id);
-    const updatedAt = appGrants.find((grant) => grant.id === grantId)?.updatedAt ?? 0;
-    return personasService.changeApp(id, grantId, { ...app, expectedUpdatedAt: updatedAt });
-  };
+  const setApp = (grantId: string, app: PersonaAppChoice) => personasService.changeApp(id, grantId, app);
   const choose = (server: McpServerDiscovery) => {
     const replaced = grants.find((grant) => grant.id === choosing);
     setChoosing(null);

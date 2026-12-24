@@ -2,20 +2,21 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import PersonaRecoverySettings from '@/frontend/components/Settings/PersonaRecoverySettings';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { formatDate, translate } from '@/frontend/i18n/core';
+import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { LOCALE_STORAGE_KEY, SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 import type { PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';
 import { answer, job, serve } from '../../helpers/backupServer';
 
 const preview: PersonaRecoveryRestorePreview = {
   sourceWorkspace: 'source-workspace', destinationWorkspace: 'new-home', captureId: 'capture', capturedAt: 1, archiveSha256: 'a', archiveBytes: 60_000_000_000,
-  previewToken: 'looked-at', sourceCounts: { personas: 1, 'persona-memories': 2, flows: 3 }, restoredCounts: {}, changes: {},
+  destinationExists: false, keptPersonas: [], sourceCounts: { personas: 1, 'persona-memories': 2, flows: 3 }, restoredCounts: {}, changes: {},
   requiredModelIds: ['model-a'], requiredAppNames: ['App A'],
 };
 const agentsJob = (change: Parameters<typeof job>[0]) => job({ id: 'agents', selections: ['agents'], fileName: 'flujo-agents-backup-2026-12-24.zip', ...change });
 const inReview = () => agentsJob({ kind: 'restore', state: 'review', agents: { destination: 'new-home', preview } });
 
 const shown = () => act(async () => { await jest.advanceTimersByTimeAsync(500); });
-const named = (name: string) => fireEvent.change(screen.getByRole('textbox', { name: 'Name of the new workspace' }), { target: { value: name } });
+const named = (name: string) => fireEvent.change(screen.getByRole('textbox', { name: 'Into which workspace?' }), { target: { value: name } });
 const press = async (name: string) => { fireEvent.click(screen.getByRole('button', { name })); await shown(); };
 
 const originalFetch = global.fetch;
@@ -28,27 +29,27 @@ beforeEach(() => {
 });
 afterEach(() => { jest.useRealTimers(); global.fetch = originalFetch; jest.restoreAllMocks(); });
 
-test('a backup of the agents goes on by itself, tells what it waits for and is saved when it is ready', async () => {
+test('a backup of the agents goes on by itself, tells how far it is and is saved when it is ready', async () => {
   const server = serve([job()]);
   render(<PersonaRecoverySettings />);
   await shown();
   expect(screen.getByText(/The file is private and not locked/)).toBeInTheDocument();
   expect(screen.queryByText(/^Backup of/)).not.toBeInTheDocument();
   server.start = body => {
-    server.backups = [agentsJob({ state: 'agents-at-work' })];
+    server.backups = [agentsJob({ state: 'running', bytesDone: 15_000_000_000, bytesTotal: 60_000_000_000 })];
     expect(body).toEqual({ selections: ['agents'] });
     return answer({ backup: server.backups[0] }, 202);
   };
   await press('Make the file');
-  expect(screen.getByText('Waits until the agents have finished. Then it goes on by itself.')).toBeInTheDocument();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
 
   server.backups = [agentsJob({ size: 60_000_000_000, leftOut: [
-    { selection: 'agents', name: 'collector/state.db', reason: 'database' }, { selection: 'agents', name: 'collector/linked', reason: 'link' },
+    { selection: 'agents', name: 'collector/aux.txt', reason: 'name' }, { selection: 'agents', name: 'collector/linked', reason: 'link' },
   ] })];
   await act(async () => { await jest.advanceTimersByTimeAsync(1_000); });
   expect(saved.map(url => new URL(url).pathname)).toEqual(['/api/backups/agents/file']);
   fireEvent.click(screen.getByRole('button', { name: 'Not in this backup' }));
-  expect(screen.getByText(/^collector\/state\.db: a database/)).toBeInTheDocument();
+  expect(screen.getByText(/^collector\/aux\.txt/)).toBeInTheDocument();
   expect(screen.getByText('collector/linked: only points to another place.')).toBeInTheDocument();
 });
 
@@ -75,21 +76,29 @@ test('a file is sent in parts, and comes back only after a look at what is in it
   expect(within(dialog).getByText(/Nothing starts by itself/)).toBeInTheDocument();
   expect(server.calls.some(({ method, url }) => method === 'POST' && url.pathname === '/api/backups/agents')).toBe(false);
   server.backups = [agentsJob({ kind: 'restore', agents: { destination: 'new-home', preview }, restore: { success: true, status: 'complete' } })];
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Open as a new workspace' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Bring back' }));
   await shown();
-  expect(server.calls.find(({ method, url }) => method === 'POST' && url.pathname === '/api/backups/agents')?.body).toEqual({ previewToken: 'looked-at' });
+  expect(server.calls.find(({ method, url }) => method === 'POST' && url.pathname === '/api/backups/agents')?.body).toEqual({ confirmed: true });
   expect(screen.getByText(/They are in new-home now/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open this workspace' })).toHaveAttribute('href', expect.stringContaining('workspace=new-home'));
 });
 
-test('a name that is taken is told, and another one is enough to go on', async () => {
-  const server = serve([agentsJob({ kind: 'restore', state: 'failed', error: 'destination', agents: { destination: 'taken' } })]);
+test('agents come back into the open workspace unless another one is named, and those that are there stay as they are', async () => {
+  const kept = { ...preview, destinationWorkspace: getSelectedWorkspace(), destinationExists: true, keptPersonas: ['Ada', 'Grace'] };
+  const server = serve([agentsJob({ kind: 'restore', state: 'review', agents: { destination: getSelectedWorkspace(), preview: kept } })]);
   render(<PersonaRecoverySettings />);
   await shown();
-  expect(screen.getByText('There is already a workspace with this name. Choose another one.')).toBeInTheDocument();
-  named('another');
-  await press('Try again');
-  expect(server.calls.find(({ method }) => method === 'POST')).toMatchObject({ body: { destination: 'another' }, url: { pathname: '/api/backups/agents' } });
+  expect(screen.getByRole('textbox', { name: 'Into which workspace?' })).toHaveValue(getSelectedWorkspace());
+  fireEvent.click(screen.getAllByRole('button', { name: 'Look inside' })[0]);
+  await shown();
+  const dialog = screen.getByRole('dialog', { name: 'Look inside' });
+  const stay = translate('en', 'settings.personaRecovery.kept', { names: 'Ada and Grace' });
+  expect(within(dialog).getByText(translate('en', 'settings.personaRecovery.addsMissing'))).toBeInTheDocument();
+  expect(within(dialog).getByText(stay)).toBeInTheDocument();
+  server.backups = [agentsJob({ kind: 'restore', agents: { destination: getSelectedWorkspace(), preview: kept }, restore: { success: true, status: 'complete' } })];
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Bring back' }));
+  await shown();
+  expect(screen.getByText(stay)).toBeInTheDocument();
 });
 
 test.each([

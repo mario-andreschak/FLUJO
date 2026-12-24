@@ -1,13 +1,17 @@
 import { PersonaRecoveryError } from './personaRecoveryError';
 import { createHash } from 'node:crypto';
+import path from 'node:path';
 import { z } from 'zod';
 import { PersonaDeletionTombstoneSchema, type PersonaDeletionTombstone } from '@/shared/types/enduringAgent';
+import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+import { writeFileAtomic } from '@/utils/storage/backend';
 import { assertValidWorkspaceName, getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { PersonaRecoveryFileReader } from './personaRecoveryFiles';
 import { canonicalJson } from './behaviorRevisions';
 import { personaDeletionTombstoneId } from './ids';
 
 export const PERSONA_RECOVERY_ORIGIN_PATH = 'evidence/recovery-origin.json';
+const ORIGIN_FILE = 'db/persona-recovery/origin.json';
 export const PersonaRecoveryOriginsSchema = z.object({
   id: z.literal('origin'), version: z.literal(1),
   tombstones: z.array(PersonaDeletionTombstoneSchema),
@@ -43,10 +47,21 @@ export function mergePersonaRecoveryOrigins(records: readonly PersonaDeletionTom
     .sort((a, b) => a.workspaceId.localeCompare(b.workspaceId) || a.id.localeCompare(b.id)) });
 }
 
+/** A Persona that a person brings back from a backup is no longer deleted here. */
+export async function forgetRecoveredPersonaDeletion(personaId: string): Promise<void> {
+  const root = getWorkspaceDataDir();
+  const stored = await new PersonaRecoveryFileReader(root).read(ORIGIN_FILE);
+  if (!stored) return;
+  const origins = PersonaRecoveryOriginsSchema.parse(JSON.parse(stored.toString('utf8')));
+  const tombstones = origins.tombstones.filter((record) => record.personaIdHash !== recoveryPersonaHash(record.workspaceId, personaId));
+  if (tombstones.length === origins.tombstones.length) return;
+  await withWorkspaceMutation(() => writeFileAtomic(path.join(root, ORIGIN_FILE), JSON.stringify({ ...origins, tombstones })));
+}
+
 /** Only examine origin evidence physically installed in the selected workspace. */
 export async function getRecoveredPersonaDeletionTombstone(personaId: string): Promise<PersonaDeletionTombstone | null> {
   const reader = new PersonaRecoveryFileReader(getWorkspaceDataDir());
-  const stored = await reader.read('db/persona-recovery/origin.json');
+  const stored = await reader.read(ORIGIN_FILE);
   if (!stored) {
     if (await reader.read('db/persona-recovery/restore.json')) throw new PersonaRecoveryError('Recovery deletion origins are missing.');
     return null;

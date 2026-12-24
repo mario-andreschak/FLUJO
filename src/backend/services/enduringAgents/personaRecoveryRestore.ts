@@ -1,21 +1,20 @@
-import { PersonaRecoveryDestinationError, PersonaRecoveryError } from './personaRecoveryError';
+import { PersonaRecoveryError } from './personaRecoveryError';
 import { constants, promises as fs, type Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createLogger } from '@/utils/logger';
 import {
-  getWorkspaceDir, getWorkspacesDir, withWorkspaceNamespaceMutation, WORKSPACE_SUBTREES,
+  getWorkspaceDir, getWorkspacesDir, runWithWorkspace, withWorkspaceNamespaceMutation, WORKSPACE_SUBTREES,
 } from '@/utils/workspace';
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import { PersonaRecoveryFileReader } from './personaRecoveryFiles';
-import { parsePersonaRecoveryJson } from './personaRecoveryArchive';
+import type { PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';
+import { addPersonaRecovery, personasStillThere } from './personaRecoveryMerge';
 import {
   getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive, type RuntimeProcessIdentity,
 } from './runtimeLock';
-import {
-  PERSONA_RECOVERY_SOURCE, planPersonaRecoveryRestore, type PersonaRecoveryPlanOptions, type PersonaRecoveryRestorePlan, type PersonaRecoveryRestorePreview,
-} from './personaRecoveryPlan';
+import { PERSONA_RECOVERY_SOURCE, planPersonaRecoveryRestore, type PersonaRecoveryPlanOptions, type PersonaRecoveryRestorePlan } from './personaRecoveryPlan';
+import { noted } from './personaRecoveryZip';
 
 const log = createLogger('backend/services/enduringAgents/personaRecoveryRestore');
 
@@ -62,17 +61,9 @@ export async function removeAbandonedPersonaRecoveries(): Promise<void> {
 
 export type PersonaRecoveryRestoreCheckpoint = 'validated' | 'file_written' | 'staged' | 'before_publish' | 'published';
 export interface PersonaRecoveryRestoreResult {
-  status: 'restored' | 'already_restored';
   workspace: string;
-  preview: PersonaRecoveryRestorePreview;
-}
-
-async function* noted(chunks: AsyncIterable<Buffer>, note: (bytes: number) => void): AsyncGenerator<Buffer> {
-  let bytes = 0;
-  for await (const chunk of chunks) {
-    yield chunk;
-    note(bytes += chunk.length);
-  }
+  /** Personas that were still there, by name. They stayed as they were. */
+  kept: string[];
 }
 
 async function requireDirectory(directory: string): Promise<Stats> {
@@ -81,25 +72,49 @@ async function requireDirectory(directory: string): Promise<Stats> {
   return stats;
 }
 
-/** Publish a validated, frozen workspace once. Never merge with an existing tree. */
+/** The workspace a name means: one that is there under a name that differs only in capitals counts too. */
+async function existingWorkspace(name: string): Promise<string | undefined> {
+  const root = path.resolve(getWorkspacesDir());
+  await fs.mkdir(root, { recursive: true });
+  const names = (await fs.readdir(root)).filter((other) => other.toLowerCase() === name.toLowerCase());
+  const found = names.find((other) => other === name) ?? names[0];
+  if (found) await requireDirectory(path.join(root, found));
+  return found;
+}
+
+/** What a restore would do, without doing it. */
+export async function previewPersonaRecovery(archive: string, destinationWorkspace: string, options: PersonaRecoveryPlanOptions = {}): Promise<PersonaRecoveryRestorePreview> {
+  const { preview, files, close } = await planPersonaRecoveryRestore(archive, destinationWorkspace, options);
+  try {
+    const workspace = await existingWorkspace(destinationWorkspace);
+    return {
+      ...preview,
+      destinationExists: workspace !== undefined,
+      keptPersonas: workspace ? (await runWithWorkspace(workspace, () => personasStillThere(files))).map(({ name }) => name) : [],
+    };
+  } finally { await close(); }
+}
+
+/** Brings a backup back: as a new workspace, or into one that is there, where only what is missing is added. */
 export async function restorePersonaRecovery(
   archive: string,
   destinationWorkspace: string,
-  previewToken: string,
   options: PersonaRecoveryRestoreOptions = {},
 ): Promise<PersonaRecoveryRestoreResult> {
   if (isWorkerMode()) throw new PersonaRecoveryError('Persona recovery is unavailable on execution workers.');
   options.signal?.throwIfAborted();
-  const { onProgress } = options;
   let checked = 0;
   const plan = await planPersonaRecoveryRestore(archive, destinationWorkspace, {
-    ...options, onProgress: (done, total) => { checked = total; onProgress?.(done, 2 * total); },
+    ...options, onProgress: (done, total) => { checked = total; options.onProgress?.(done, 2 * total); },
   });
+  const writing = { ...options, onProgress: (done: number, total: number) => options.onProgress?.(checked + done, checked + total) };
   try {
-    if (plan.preview.previewToken !== previewToken) throw new PersonaRecoveryError('Recovery preview changed; inspect the archive and destination again.');
-    return await publish(plan, archive, destinationWorkspace, {
-      ...options, onProgress: (done, total) => onProgress?.(checked + done, checked + total),
-    });
+    await options.onCheckpoint?.('validated');
+    const workspace = await withWorkspaceNamespaceMutation(() => existingWorkspace(destinationWorkspace))
+      ?? await publish(plan, archive, destinationWorkspace, writing);
+    if (!workspace) return { workspace: destinationWorkspace, kept: [] };
+    const { kept } = await runWithWorkspace(workspace, () => addPersonaRecovery(plan, writing));
+    return { workspace, kept: kept.map(({ name }) => name) };
   } finally { await plan.close(); }
 }
 
@@ -110,36 +125,16 @@ export interface PersonaRecoveryRestoreOptions extends PersonaRecoveryPlanOption
   onCheckpoint?: (checkpoint: PersonaRecoveryRestoreCheckpoint, fileIndex?: number) => Promise<void>;
 }
 
+/** Makes the new workspace, or names the one that appeared under this name meanwhile. */
 async function publish(
   plan: PersonaRecoveryRestorePlan,
   archive: string,
   destinationWorkspace: string,
   options: PersonaRecoveryRestoreOptions,
-): Promise<PersonaRecoveryRestoreResult> {
-  await options.onCheckpoint?.('validated');
+): Promise<string | undefined> {
   const root = path.resolve(getWorkspacesDir());
-  await fs.mkdir(root, { recursive: true });
   const rootStats = await requireDirectory(root);
   const destination = getWorkspaceDir(destinationWorkspace);
-
-  const existingResult = async (): Promise<PersonaRecoveryRestoreResult | undefined> => {
-    const aliases = (await fs.readdir(root)).filter((name) => name.toLowerCase() === destinationWorkspace.toLowerCase());
-    if (!aliases.length) return undefined;
-    if (aliases.length !== 1 || aliases[0] !== destinationWorkspace) throw new PersonaRecoveryDestinationError('A case-equivalent recovery workspace already exists.');
-    await requireDirectory(destination);
-    const reader = new PersonaRecoveryFileReader(root, { signal: options.signal });
-    const receipt = await reader.read(`${destinationWorkspace}/db/persona-recovery/restore.json`);
-    if (!receipt) throw new PersonaRecoveryDestinationError('The recovery destination already exists; choose a new workspace name.');
-    const value = parsePersonaRecoveryJson(receipt, 'restore receipt');
-    if (value.version !== 1 || value.previewToken !== plan.preview.previewToken
-      || value.archiveSha256 !== plan.preview.archiveSha256 || value.destinationWorkspace !== destinationWorkspace) {
-      throw new PersonaRecoveryDestinationError('The destination contains a different recovery or existing workspace.');
-    }
-    await reader.verifyUnchanged();
-    return { status: 'already_restored', workspace: destinationWorkspace, preview: plan.preview };
-  };
-  const prior = await withWorkspaceNamespaceMutation(existingResult);
-  if (prior) return prior;
   // A leading dot fails the workspace-name grammar, so no route, worker or
   // workspace picker can select the staged files while they are incomplete.
   const staging = await fs.mkdtemp(path.join(root, STAGING_PREFIX));
@@ -170,13 +165,11 @@ async function publish(
         || stagingStats.dev !== currentStage.dev || stagingStats.ino !== currentStage.ino) {
         throw new PersonaRecoveryError('Recovery publication directory changed.');
       }
-      const existing = await existingResult();
-      if (existing) return existing;
       await options.onCheckpoint?.('before_publish');
       options.signal?.throwIfAborted();
       // Managed create/rename/delete operations hold this same namespace lock.
-      // An external filesystem mutation is outside the registered-writer contract.
-      if (await existingResult()) throw new PersonaRecoveryError('Recovery destination appeared before publication.');
+      const appeared = await existingWorkspace(destinationWorkspace);
+      if (appeared) return appeared;
       await fs.rm(path.join(staging, STAGING_OWNER_FILE));
       await fs.rename(staging, destination);
       published = true;
@@ -189,7 +182,7 @@ async function publish(
         } finally { await parent.close(); }
       }
       await options.onCheckpoint?.('published');
-      return { status: 'restored', workspace: destinationWorkspace, preview: plan.preview };
+      return undefined;
     });
   } finally {
     if (!published) {

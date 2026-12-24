@@ -5,8 +5,10 @@ import { archiveModelDispatch, updateModelDispatchOutcome } from '@/backend/exec
 import { encodeFrame, frameAt, type Frame, type FrameContent } from '@/backend/execution/flow/modelTurnFrames';
 import { PERSONA_RECOVERY_MANIFEST } from '@/backend/services/enduringAgents/personaRecoveryArchive';
 import { flowService } from '@/backend/services/flow';
+import { sleep } from '@/backend/utils/sleep';
 import { snapshotBehaviorFlowDependencies } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { ENDURING_AGENT_COLLECTIONS as c } from '@/backend/services/enduringAgents/collections';
+import { movePersonaToTrash } from '@/backend/services/enduringAgents/personaTrash';
 import { claimNextPersonaActivity, completePersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
 import { createRoleVersion, getPersonaActivity, listMemoryItems, savePersonaActivity } from '@/backend/services/enduringAgents/store';
 import { conversationMessageFiles, loadConversationFile, saveConversationFile } from '@/backend/execution/flow/conversationFiles';
@@ -24,6 +26,8 @@ import { buildTestRoleVersion, createPersonaFromRole } from './fixtures/personaF
 import {
   capturePersonaRecovery, decodePersonaRecoveryZip, inspectPersonaRecoveryFiles, validatePersonaRecoveryArchive,
 } from './fixtures/recoveryArchive';
+
+jest.mock('@/backend/utils/sleep', () => ({ sleep: jest.fn(jest.requireActual('@/backend/utils/sleep').sleep) }));
 
 jest.setTimeout(60_000);
 let sequence = 0;
@@ -182,11 +186,11 @@ describe('Persona recovery capture and complete manifest preflight', () => {
     expect(recovered.graph.records.find((record) => record.id === persona.id)?.parsed.name).toBe(persona.name);
   }));
 
-  it('fails capture during execution and succeeds after real lease release with runtime evidence', async () => fresh(async () => {
+  it('captures while a Persona works, and with the runtime evidence of what it finished', async () => fresh(async () => {
     const { persona } = await fixture();
     await enqueuePersonaMailboxItem({ personaId: persona.id, idempotencyKey: 'activity', kind: 'assignment', source: { kind: 'assignment', sourceId: 'activity' } });
     const claim = (await claimNextPersonaActivity({ personaId: persona.id, ttlMs: 120_000 }))!;
-    await expect(capturePersonaRecovery()).rejects.toThrow('active execution lease');
+    expect(validatePersonaRecoveryArchive(decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes)).manifest.counts[c.personas]).toBe(1);
     await completePersonaActivity({
       workspaceId: getCurrentWorkspace(), personaId: persona.id, activityId: claim.activity.id,
       leaseId: claim.lease.id, holderId: claim.lease.holderId, fencingToken: claim.lease.fencingToken, status: 'completed',
@@ -323,10 +327,9 @@ describe('Persona recovery capture and complete manifest preflight', () => {
       ? { ...file, bytes: Buffer.from('{"type":"message","seq":"invalid"}\n') } : file), getCurrentWorkspace())).rejects.toThrow('Invalid recovery conversation log');
   }));
 
-  it('names the home files that cannot be copied, and backs up all others', async () => fresh(async () => {
+  it('takes the home as it is and names what other computers cannot have', async () => fresh(async () => {
     const { persona, home } = await fixture();
     await fs.writeFile(path.join(home, 'state.db'), Buffer.from('SQLite format 3\0unfinished database'));
-    await fs.writeFile(path.join(home, 'state.db-wal'), 'unfinished');
     await fs.writeFile(path.join(home, 'cafe\u0301.txt'), 'another spelling of the name');
     await fs.link(path.join(home, 'notes.txt'), path.join(home, 'alias.txt'));
     await fs.mkdir(path.join(home, 'packages'));
@@ -334,12 +337,22 @@ describe('Persona recovery capture and complete manifest preflight', () => {
     const { bytes, leftOut } = await capturePersonaRecovery();
     const files = await decodePersonaRecoveryZip(bytes);
     await expect(validatePersonaRecoveryArchive(files)).resolves.toBeDefined();
-    expect(files.map(file => file.path).filter(name => name.startsWith('home/'))).toEqual([`home/${persona.id}/alias.txt`, `home/${persona.id}/notes.txt`]);
+    expect(files.map(file => file.path).filter(name => name.startsWith('home/'))).toEqual(['alias.txt', 'notes.txt', 'state.db'].map(name => `home/${persona.id}/${name}`));
     expect(leftOut.map(({ name, reason }) => [name, reason]).sort()).toEqual([
-      [`${persona.id}/cafe\u0301.txt`, 'name'], [`${persona.id}/linked`, 'link'], [`${persona.id}/state.db`, 'database'], [`${persona.id}/state.db-wal`, 'database'],
+      [`${persona.id}/cafe\u0301.txt`, 'name'], [`${persona.id}/linked`, 'link'],
     ]);
-    const database = { path: `home/${persona.id}/state.db`, bytes: Buffer.from('SQLite format 3\0') };
-    await expect(inspectPersonaRecoveryFiles([...files.filter(file => file.path !== PERSONA_RECOVERY_MANIFEST), database], getCurrentWorkspace()))
-      .rejects.toThrow('export Persona home databases');
+    expect(files.find(({ path: name }) => name.endsWith('/state.db'))?.bytes.toString()).toBe('SQLite format 3\0unfinished database');
+  }));
+
+  it('tries again while something is being written, and leaves out Personas in the trash', async () => fresh(async () => {
+    const { persona, root } = await fixture();
+    const { persona: deleted } = await createPersonaFromRole({ id: 'persona_in_trash', name: 'In the trash', initialMemories: [{ content: 'TRASHED_SENTINEL' }] });
+    await movePersonaToTrash(deleted.id);
+    const unfinished = path.join(root, 'db', c.personas, 'half.json');
+    await fs.writeFile(unfinished, '{');
+    jest.mocked(sleep).mockImplementationOnce(() => fs.unlink(unfinished));
+    const files = await decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes);
+    expect((await validatePersonaRecoveryArchive(files)).graph.records.filter(({ collection }) => collection === c.personas).map(({ id }) => id)).toEqual([persona.id]);
+    expect(files.some((file) => file.bytes.includes('TRASHED_SENTINEL'))).toBe(false);
   }));
 });

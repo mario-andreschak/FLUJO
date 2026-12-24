@@ -66,6 +66,7 @@ import OpenAI from 'openai'; // Import OpenAI types for tool calls
 import { displayToolName } from '@/utils/shared/common'; // Friendly tool-name decode
 import { HANDOFF_TOOL_PREFIX, slugifyHandoffTarget } from '@/shared/utils/handoffNaming';
 import { type CapturedToolResource, type ToolCallPair, groupToolCallsByAnchor, collectHandoffToolCallIds } from './toolCallPairing'; // #95: merge tool call + result onto the narration anchor
+import { CUSTOM_OPTION_LABEL } from '@/shared/questionTool';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import McpAppFrame from './McpAppFrame'; // #97: read-only, sandboxed MCP App (ui:// resource) renderer
 import { createLogger } from '@/utils/logger'; // Import the logger
@@ -1762,8 +1763,6 @@ interface QuestionCardProps {
   onAnswer?: (questionId: string, answers: string[][]) => void;
   onDecline?: (questionId: string) => void;
 }
-
-const CUSTOM_OPTION_LABEL = 'Type your own answer';
 
 const QuestionCard: React.FC<QuestionCardProps> = ({ question, onAnswer, onDecline }) => {
   const { t } = useI18n();

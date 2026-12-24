@@ -10,11 +10,8 @@ import { ZipFormatError } from '@/backend/utils/zip/zipReader';
 import { currentAccountPrincipal, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
-import {
-  PersonaRecoveryBusyError, PersonaRecoveryDestinationError, PersonaRecoveryError, PersonaRecoveryNewerError,
-} from '@/backend/services/enduringAgents/personaRecoveryError';
-import { previewPersonaRecoveryRestore } from '@/backend/services/enduringAgents/personaRecoveryPlan';
-import { restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
+import { PersonaRecoveryError, PersonaRecoveryNewerError } from '@/backend/services/enduringAgents/personaRecoveryError';
+import { previewPersonaRecovery, restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
 import { diskSpace } from '@/backend/services/storageCare/diskSpace';
 import { isUploadId, uploadPath } from '@/backend/services/uploads';
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
@@ -24,7 +21,7 @@ import { copyChangingFile } from '@/utils/copyChangingFile';
 import { createLogger } from '@/utils/logger';
 import { fileErrorCode, isNotThere } from '@/utils/transientFileRetry';
 import { waitingLine } from '@/utils/waitingLine';
-import { getWorkspaceDataDir, workspaceCacheKey, workspaceExists } from '@/utils/workspace';
+import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { BackupFileError, isDiskFull } from './layout';
 import { readBackup, type RestoredEntry } from './readBackup';
 import { asLines, openResumableZip, readJournal, readText } from './resumableZip';
@@ -45,8 +42,8 @@ interface StoredJob extends BackupJob {
   source?: BackupSource;
   /** The person who asked for it. It may do what this person may do, also after a restart. */
   startedBy?: string;
-  /** The preview the person agreed to. */
-  confirmed?: string;
+  /** The person agreed to what the preview shows. */
+  confirmed?: boolean;
 }
 interface Work { job: StoredJob; stop: AbortController; ended: Promise<void> }
 
@@ -142,15 +139,15 @@ async function fetchArchive({ id, source }: StoredJob): Promise<string> {
 }
 
 async function restoreAgents(job: StoredJob, archive: string, signal: AbortSignal): Promise<void> {
-  const { destination } = job.agents!;
+  const { destination, preview } = job.agents!;
   const options = { signal, onProgress: noteProgress(job) };
   if (!job.confirmed) {
-    if (await workspaceExists(destination)) throw new PersonaRecoveryDestinationError('This workspace is there already.');
-    job.agents = { destination, preview: await previewPersonaRecoveryRestore(archive, destination, options) };
+    job.agents = { destination, preview: await previewPersonaRecovery(archive, destination, options) };
     job.state = 'review';
     return save(job);
   }
-  await restorePersonaRecovery(archive, destination, job.confirmed, { ...options, giveArchive: true });
+  const { workspace, kept } = await restorePersonaRecovery(archive, destination, { ...options, giveArchive: true });
+  job.agents = { destination: workspace, preview: preview && { ...preview, keptPersonas: kept } };
   await fs.rm(archive, { force: true, maxRetries: 5, retryDelay: 200 });
   Object.assign(job, { state: 'finished', size: undefined, restore: { success: true, status: 'complete' } });
   await save(job);
@@ -186,7 +183,6 @@ async function restore(job: StoredJob, signal: AbortSignal): Promise<void> {
 function reasonOf(error: unknown, { kind }: StoredJob): BackupJob['error'] {
   if (error instanceof BackupFileError) return error.reason;
   if (error instanceof PersonaRecoveryNewerError) return 'newer';
-  if (error instanceof PersonaRecoveryDestinationError) return 'destination';
   const isAboutTheFile = error instanceof PersonaRecoveryError || error instanceof ZodError || error instanceof ZipFormatError;
   return kind === 'restore' && isAboutTheFile ? 'invalid' : 'failed';
 }
@@ -201,12 +197,6 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
       }, { signal });
     } catch (error) {
       if (signal.aborted) return;
-      if (error instanceof PersonaRecoveryBusyError) {
-        job.state = 'agents-at-work';
-        await save(job);
-        await pause(LOOK_AGAIN_MS, undefined, { signal });
-        continue;
-      }
       if (!isDiskFull(error)) {
         log.error('A backup or restore ended with an error', { id: job.id, kind: job.kind, error });
         Object.assign(job, { state: 'failed', error: reasonOf(error, job) });
@@ -237,7 +227,7 @@ async function shown({ source: _source, startedBy: _startedBy, confirmed: _confi
   return hasFile ? { ...job, path: filesOf(job.id).archive } : job;
 }
 
-/** `destination` is the new workspace for agents that come back. */
+/** `destination` is the workspace agents come back into. It can be a new one. */
 export async function startBackup(selections: string[], source?: BackupSource, destination = ''): Promise<BackupJob> {
   const now = new Date();
   const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', '-').replace(':', '');
@@ -253,17 +243,16 @@ export async function startBackup(selections: string[], source?: BackupSource, d
 }
 
 /**
- * Tries what did not work once more. What came back already stays as it is now. For agents that come back,
- * `confirmed` is the preview a person agrees to, and `destination` another name for their workspace.
+ * Tries what did not work once more. What came back already stays as it is now. Agents come back once a person
+ * `confirmed` what the preview shows.
  */
-export async function retryBackup(id: string, { confirmed, destination }: { confirmed?: string; destination?: string } = {}): Promise<BackupJob | undefined> {
+export async function retryBackup(id: string, confirmed = false): Promise<BackupJob | undefined> {
   const job = await load(id);
   if (!job) return undefined;
-  const mayStart = job.state === 'review' ? confirmed === job.agents?.preview?.previewToken : job.state === 'failed' || job.kind === 'restore';
+  const mayStart = job.state === 'review' ? confirmed : job.state === 'failed' || job.kind === 'restore';
   if (!isAtWork(job) && mayStart) {
     await atWork.get(workKey(id))?.ended;
     Object.assign(job, { bytesDone: 0, restore: undefined, startedBy: currentAccountPrincipal()?.userId, confirmed });
-    if (destination && job.agents) job.agents = { destination };
     start(job);
   }
   return shown(job);

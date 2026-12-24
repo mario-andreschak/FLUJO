@@ -12,7 +12,7 @@ export interface ZipMember {
   offset: number;
   end: number;
   /** What its writer wants to know about it when it goes on after an interruption. */
-  note?: { stamp: string; sha256: string };
+  note?: { stamp: string; sha256: string; moment?: unknown };
 }
 
 export const LOCAL = 0x04034b50;

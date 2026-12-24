@@ -1,4 +1,4 @@
-import { PersonaRecoveryBusyError, PersonaRecoveryError } from './personaRecoveryError';
+import { PersonaRecoveryError } from './personaRecoveryError';
 import { createHash } from 'crypto';
 import type { Flow } from '@/shared/types/flow';
 import type { PersonaInstructionContext } from '@/shared/types/enduringAgent';
@@ -72,14 +72,13 @@ export function validatePersonaRecoveryGraph(
     records.push(record);
   }
   const deletedPersonaHashes = new Set([...tables.get(c.deletionTombstones)!.values()]
-    .map((item) => item.personaIdHash));
+    .filter((item) => item.status === 'completed').map((item) => item.personaIdHash));
 
   for (const record of records) {
     const value = record.parsed;
     const owner = record.collection === c.personas ? record.id
       : typeof value.personaId === 'string' ? value.personaId : undefined;
     const fail = (reason: string): never => { throw new PersonaRecoveryGraphError(record.collection, record.id, reason); };
-    const busy = (reason: string): never => { throw new PersonaRecoveryBusyError(`Cannot recover ${record.collection}/${record.id}: ${reason}`); };
     const ref = (collection: PersonaRecoveryCollection, id: unknown, owned = false): RecordValue | undefined => {
       if (id === undefined) return undefined;
       const target = typeof id === 'string' ? tables.get(collection)!.get(recordKey(collection, id, owner)) : undefined;
@@ -128,7 +127,6 @@ export function validatePersonaRecoveryGraph(
         break;
       case c.personas: {
         ref(c.roleVersions, value.roleVersionId);
-        if (value.provisioningState === 'pending') fail('Persona provisioning must finish before capture');
         const personaHash = createHash('sha256').update(`${sourceWorkspace}\0${record.id}`).digest('hex');
         if (deletedPersonaHashes.has(personaHash)) {
           fail('a deletion tombstone forbids restoring this live Persona');
@@ -231,8 +229,6 @@ export function validatePersonaRecoveryGraph(
         break;
       }
       case c.behaviorMaintenanceRuns: {
-        if (['collecting', 'diagnosing', 'drafting', 'evaluating'].includes(value.state as string)
-          || value.diagnosisLeaseId !== undefined) fail('active maintenance must settle before capture');
         const base = revision(value.baseRevisionId, null)!;
         if (base.contentHash !== value.baseContentHash) fail('maintenance baseline hash does not match');
         refs(c.activities, value.sourceActivityIds, true);
@@ -261,12 +257,10 @@ export function validatePersonaRecoveryGraph(
         ref(c.mailboxItems, value.mailboxItemId, true);
         revision(value.behaviorRevisionId);
         context(value.instructionContext, value.activityId);
-        if (value.state === 'running') busy('running dispatch must settle or pause before capture');
         break;
       case c.leases:
       case c.leaseHistory:
         ref(c.activities, value.activityId, true);
-        if (value.status === 'active') busy('active execution lease must be released before capture');
         break;
       case c.runtimeRecoveryReceipts: {
         const result = value.result as RecordValue;
@@ -274,11 +268,9 @@ export function validatePersonaRecoveryGraph(
         refs(c.activities, result.closedActivityIds, true);
         refs(c.mailboxItems, result.rejectedMailboxItemIds, true);
         refs(c.mailboxItems, result.requeuedMailboxItemIds, true);
-        if (value.phase !== 'committed') fail('runtime recovery must settle before capture');
         break;
       }
       case c.deletionTombstones:
-        if (value.status !== 'completed') fail('Persona deletion must finish before capture');
         if (typeof value.retainedPersonaId === 'string' && (
           value.id !== personaDeletionTombstoneId(sourceWorkspace, value.retainedPersonaId)
           || value.personaIdHash !== createHash('sha256').update(`${sourceWorkspace}\0${value.retainedPersonaId}`).digest('hex')

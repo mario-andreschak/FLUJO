@@ -6,8 +6,8 @@ import {
   inspectPersonaRecoveryFiles as inspectFiles, validatePersonaRecoveryArchive as validateFiles,
 } from '@/backend/services/enduringAgents/personaRecoveryArchive';
 import { capturePersonaRecovery as capture, type PersonaRecoveryCaptureOptions } from '@/backend/services/enduringAgents/personaRecoveryCapture';
-import { previewPersonaRecoveryRestore as preview } from '@/backend/services/enduringAgents/personaRecoveryPlan';
-import { restorePersonaRecovery as restore, type PersonaRecoveryRestoreOptions } from '@/backend/services/enduringAgents/personaRecoveryRestore';
+import { planPersonaRecoveryRestore as plan } from '@/backend/services/enduringAgents/personaRecoveryPlan';
+import { previewPersonaRecovery as preview, restorePersonaRecovery as restore, type PersonaRecoveryRestoreOptions } from '@/backend/services/enduringAgents/personaRecoveryRestore';
 import { openPersonaRecoveryZip, personaRecoveryBytes, personaRecoveryFile, PersonaRecoveryPaths } from '@/backend/services/enduringAgents/personaRecoveryZip';
 import { blobZipInput } from '@/backend/utils/zip/zipReader';
 import { ZipWriter } from '@/backend/utils/zip/zipWriter';
@@ -54,7 +54,13 @@ export async function validatePersonaRecoveryArchive(entries: readonly RecoveryE
 }
 
 export const planPersonaRecoveryRestore = (bytes: Buffer, destination: string) =>
-  withArchive(async file => ({ preview: await preview(file, destination) }), bytes);
+  withArchive(async file => {
+    const { close, ...planned } = await plan(file, destination);
+    await close();
+    return planned;
+  }, bytes);
 
-export const restorePersonaRecovery = (bytes: Buffer, destination: string, previewToken: string, options?: PersonaRecoveryRestoreOptions) =>
-  withArchive(file => restore(file, destination, previewToken, options), bytes);
+export const previewPersonaRecovery = (bytes: Buffer, destination: string) => withArchive(file => preview(file, destination), bytes);
+
+export const restorePersonaRecovery = (bytes: Buffer, destination: string, options?: PersonaRecoveryRestoreOptions) =>
+  withArchive(file => restore(file, destination, options), bytes);

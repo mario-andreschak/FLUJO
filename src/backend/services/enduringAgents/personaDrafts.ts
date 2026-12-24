@@ -1,14 +1,11 @@
+import { putInTrash } from '@/backend/services/trash';
 import {
   CreatePersonaCreationDraftInputSchema,
-  DeletePersonaCreationDraftInputSchema,
   PERSONA_CREATION_DRAFT_SCHEMA_VERSION,
   PersonaCreationDraftSchema,
   UpdatePersonaCreationDraftInputSchema,
-  type CreatePersonaCreationDraftInput,
-  type DeletePersonaCreationDraftInput,
   type PersonaCreationDraft,
   type PersonaCreationDraftPayload,
-  type UpdatePersonaCreationDraftInput,
 } from '@/shared/types/enduringAgent';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import {
@@ -23,32 +20,6 @@ import {
 import { canonicalJson } from './behaviorRevisions';
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { randomEnduringAgentId } from './ids';
-
-export type PersonaDraftConflictReason = 'ALREADY_EXISTS' | 'STALE_REVISION';
-
-export class PersonaDraftNotFoundError extends Error {
-  readonly code = 'PERSONA_DRAFT_NOT_FOUND' as const;
-
-  constructor(readonly draftId: string) {
-    super(`Persona draft ${JSON.stringify(draftId)} was not found.`);
-    this.name = 'PersonaDraftNotFoundError';
-  }
-}
-
-export class PersonaDraftConflictError extends Error {
-  readonly code = 'PERSONA_DRAFT_CONFLICT' as const;
-
-  constructor(
-    message: string,
-    readonly details: {
-      reason: PersonaDraftConflictReason;
-      currentRevision?: number;
-    },
-  ) {
-    super(message);
-    this.name = 'PersonaDraftConflictError';
-  }
-}
 
 function draftMutation<T>(draftId: string, task: () => Promise<T>): Promise<T> {
   assertSafeCollectionId(draftId);
@@ -122,120 +93,49 @@ export async function listPersonaCreationDrafts(): Promise<PersonaCreationDraft[
   ));
 }
 
-export async function createPersonaCreationDraft(
-  value: unknown,
-): Promise<PersonaCreationDraft> {
-  const input = CreatePersonaCreationDraftInputSchema.parse(
-    value,
-  ) as CreatePersonaCreationDraftInput;
-  const draftId = input.id ?? randomEnduringAgentId('draft');
+/** The newest word counts, also for a draft another window has thrown away meanwhile. */
+function saveDraft(draftId: string, payload: PersonaCreationDraftPayload): Promise<PersonaCreationDraft> {
   const workspaceId = getCurrentWorkspace();
-
   return draftMutation(draftId, async () => {
     const existing = await readDraftRecord(draftId);
-    if (existing) {
-      if (samePayload(existing.payload, input.payload)) return existing;
-      throw new PersonaDraftConflictError(
-        `Persona draft ${JSON.stringify(draftId)} already exists.`,
-        { reason: 'ALREADY_EXISTS', currentRevision: existing.revision },
-      );
-    }
-
+    if (existing && samePayload(existing.payload, payload)) return existing;
     const now = Date.now();
     const draft = PersonaCreationDraftSchema.parse({
       schemaVersion: PERSONA_CREATION_DRAFT_SCHEMA_VERSION,
       id: draftId,
       workspaceId,
       status: 'draft',
-      payload: input.payload,
-      revision: 1,
-      createdAt: now,
-      updatedAt: now,
+      payload,
+      revision: (existing?.revision ?? 0) + 1,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: existing ? Math.max(now, existing.updatedAt + 1) : now,
     });
-    await saveCollectionItem(
-      ENDURING_AGENT_COLLECTIONS.personaCreationDrafts,
-      draft.id,
-      draft,
-    );
+    await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.personaCreationDrafts, draft.id, draft);
     return draft;
   });
 }
 
-export async function updatePersonaCreationDraft(
-  draftId: string,
-  value: unknown,
-): Promise<PersonaCreationDraft> {
-  const input = UpdatePersonaCreationDraftInputSchema.parse(
-    value,
-  ) as UpdatePersonaCreationDraftInput;
+export async function createPersonaCreationDraft(value: unknown): Promise<PersonaCreationDraft> {
+  const { id, payload } = CreatePersonaCreationDraftInputSchema.parse(value);
+  return saveDraft(id ?? randomEnduringAgentId('draft'), payload);
+}
 
-  return draftMutation(draftId, async () => {
-    const existing = await readDraftRecord(draftId);
-    if (!existing) throw new PersonaDraftNotFoundError(draftId);
+export async function updatePersonaCreationDraft(draftId: string, value: unknown): Promise<PersonaCreationDraft> {
+  return saveDraft(draftId, UpdatePersonaCreationDraftInputSchema.parse(value).payload);
+}
 
-    if (
-      input.expectedRevision === existing.revision
-      && samePayload(existing.payload, input.payload)
-    ) {
-      return existing;
-    }
-
-    // A retry after a successful update carries the previous expected revision.
-    if (
-      input.expectedRevision === existing.revision - 1
-      && samePayload(existing.payload, input.payload)
-    ) {
-      return existing;
-    }
-
-    if (input.expectedRevision !== existing.revision) {
-      throw new PersonaDraftConflictError(
-        'This Persona draft changed elsewhere. Reload it and try again.',
-        {
-          reason: 'STALE_REVISION',
-          currentRevision: existing.revision,
-        },
-      );
-    }
-
-    const updated = PersonaCreationDraftSchema.parse({
-      ...existing,
-      payload: input.payload,
-      revision: existing.revision + 1,
-      updatedAt: Math.max(Date.now(), existing.updatedAt + 1),
-    });
-    await saveCollectionItem(
-      ENDURING_AGENT_COLLECTIONS.personaCreationDrafts,
-      updated.id,
-      updated,
-    );
-    return updated;
+export async function deletePersonaCreationDraft(draftId: string): Promise<void> {
+  await draftMutation(draftId, async () => {
+    const draft = await readDraftRecord(draftId);
+    if (!draft) return;
+    await putInTrash<PersonaCreationDraft>({ kind: 'persona-draft', itemId: draftId, label: draft.payload.name, payload: draft });
+    await deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.personaCreationDrafts, draftId);
   });
 }
 
-export async function deletePersonaCreationDraft(
-  draftId: string,
-  value: unknown,
-): Promise<void> {
-  const input = DeletePersonaCreationDraftInputSchema.parse(
-    value,
-  ) as DeletePersonaCreationDraftInput;
-
-  await draftMutation(draftId, async () => {
-    const existing = await readDraftRecord(draftId);
-    if (!existing) return;
-    if (input.expectedRevision !== existing.revision) {
-      throw new PersonaDraftConflictError(
-        'This Persona draft changed elsewhere. Reload it before discarding it.',
-        {
-          reason: 'STALE_REVISION',
-          currentRevision: existing.revision,
-        },
-      );
-    }
-    await deleteCollectionItem(
-      ENDURING_AGENT_COLLECTIONS.personaCreationDrafts,
-      draftId,
-    );
+export async function restorePersonaCreationDraft(deleted: PersonaCreationDraft): Promise<void> {
+  await draftMutation(deleted.id, async () => {
+    if (await readDraftRecord(deleted.id)) return;
+    await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.personaCreationDrafts, deleted.id, deleted);
   });
 }

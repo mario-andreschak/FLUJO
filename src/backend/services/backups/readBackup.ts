@@ -6,6 +6,8 @@ import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import { restoreConversation } from '@/backend/execution/flow/copyConversation';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { anonymizePersonaConversationState } from '@/backend/services/enduringAgents/personaDeletion';
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
@@ -64,16 +66,26 @@ function historyEntryId(entry: unknown): string | undefined {
   return isRecord(entry) ? [entry.conversationId, entry.id].find((id): id is string => typeof id === 'string') : undefined;
 }
 
-/** A chat of an agent with memory stays as it is; a restored chat with the same id is added beside it. */
+/** Chats with an agent with memory come back to read: what a file says about that agent has no authority here. */
+function onlyToRead<T>(chat: T): T {
+  if (!isAgentMemoryChat(chat)) return chat;
+  const state = chat as T & SharedState;
+  anonymizePersonaConversationState(state);
+  if (!['completed', 'error', 'capped'].includes(String(state.status))) state.status = 'error';
+  return state;
+}
+
+/** A chat of an agent with memory stays as it is; another restored chat with the same id is added beside it. */
 async function historyBesideAgentMemory(restored: unknown, newId: RestoreRun['newId']): Promise<unknown> {
   const existing = await loadItem<unknown>(StorageKey.CHAT_HISTORY, null);
   const kept = (Array.isArray(existing) ? existing : [existing]).filter(isAgentMemoryChat);
   const keptIds = new Set(kept.map(historyEntryId));
-  const entries = await Promise.all((Array.isArray(restored) ? restored : [restored]).map(async entry => {
+  const entries = (await Promise.all((Array.isArray(restored) ? restored : [restored]).map(async entry => {
     const id = historyEntryId(entry);
-    if (!id || !(keptIds.has(id) || isSafeId(id) && await belongsToAgentMemory(id))) return entry;
-    return { ...entry, [entry.conversationId === id ? 'conversationId' : 'id']: newId(id) };
-  }));
+    if (!id || !(keptIds.has(id) || isSafeId(id) && await belongsToAgentMemory(id))) return [onlyToRead(entry)];
+    if (isAgentMemoryChat(entry)) return [];
+    return [{ ...entry, [entry.conversationId === id ? 'conversationId' : 'id']: newId(id) }];
+  }))).flat();
   return Array.isArray(restored) || kept.length ? [...kept, ...entries] : entries[0];
 }
 
@@ -171,12 +183,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       hostAccessNeeded ||= keptAsIs.length > 0;
       for (const name of keptAsIs) leftOut.add({ selection, name, reason: 'host-access' });
     } else if (key === StorageKey.CHAT_HISTORY) {
-      const entries = Array.isArray(data) ? data : [data];
-      const ordinary = entries.filter(entry => !isAgentMemoryChat(entry));
-      result.failed += entries.length - ordinary.length;
-      leftOut.addAgentMemoryChats(entries.length - ordinary.length);
-      if (entries.length > 0 && ordinary.length === 0) return 0;
-      await saveItem(key, await historyBesideAgentMemory(Array.isArray(data) ? ordinary : ordinary[0], newId));
+      await saveItem(key, await historyBesideAgentMemory(data, newId));
     } else if (key === StorageKey.MODELS) await withModelCatalogEdit(() => saveItem(key, data));
     else if (key === StorageKey.GLOBAL_ENV_VARS) await saveItem(key, mergeRestoredVariables(await loadItem(key, {}), data));
     else await saveItem(key, data);
@@ -203,17 +210,17 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
   const restoreChat = async (member: StoredZipMember) => {
     const id = member.name.slice(CHATS.length, -'.json'.length);
     if (!member.name.endsWith('.json') || !isSafeId(id)) throw new Error('This is no name of a chat.');
-    let target = id;
-    if (await belongsToAgentMemory(id)) target = newId(id);
+    const isBack = done.has(member.name);
+    const isBeside = isBack ? await loadConversationFileMetadata(newId(id)) !== undefined : await belongsToAgentMemory(id);
+    const target = isBeside ? newId(id) : id;
     const files = filesOfChats.get(id) ?? [];
     const others = members.get(`${SHOWN_MESSAGES}${id}.json`);
-    if (!done.has(member.name)) {
+    if (!isBack) {
       const renamed = (line: string) => target === id ? line : line.replaceAll(`${RUN_RESOURCE_SCHEME}${id}/`, `${RUN_RESOURCE_SCHEME}${target}/`);
       const chat = await readChatFile(zipMemberChunks(input, member), renamed);
       if (!isRecord(chat) || chat.conversationId !== id) throw new Error('The chat names another id.');
-      if (isAgentMemoryChat(chat)) {
-        results.chatHistory.failed++;
-        leftOut.addAgentMemoryChats(1);
+      if (isBeside && isAgentMemoryChat(chat)) {
+        results.chatHistory.restored++;
         progress(files.reduce((sum, { size }) => sum + size, others?.size ?? 0));
         return;
       }
@@ -221,7 +228,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
       const second = others && await readChatFile(zipMemberChunks(input, others), renamed) as { messages: Array<{ index: number; message: FlujoChatMessage }> };
       const shown = second && shownInBackup(messages, new Map(second.messages.map(({ index, message }) => [index, message])));
       unmarkConversationDeleted(target);
-      await restoreConversation(target, { ...chat, conversationId: target }, shown);
+      await restoreConversation(target, { ...onlyToRead(chat), conversationId: target }, shown);
       await refreshConversationInIndex(target);
       await restored(member.name, 'chatHistory', 1);
     }

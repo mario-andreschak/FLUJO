@@ -134,7 +134,7 @@ async function execute(command) {
       case 'restoreRecovery': {
         const { restorePersonaRecovery } = require(path.join(repositoryRoot, '__tests__/enduringAgents/fixtures/recoveryArchive.ts'));
         recoveryCheckpoint = undefined;
-        return restorePersonaRecovery(Buffer.from(command.archive, 'base64'), command.destination, command.previewToken, {
+        return restorePersonaRecovery(Buffer.from(command.archive, 'base64'), command.destination, {
           onCheckpoint: async (point) => {
             recoveryCheckpoint = point;
             if (point === command.holdAt) await new Promise(() => {});

@@ -11,7 +11,7 @@ const TRY_AGAIN_AFTER_MS = 5_000;
 export interface SendingFile {
   file: File;
   selections: string[];
-  /** The new workspace for agents that come back. */
+  /** The workspace agents come back into. */
   destination?: string;
   workspace: string;
   sent: number;
@@ -128,12 +128,12 @@ export function useBackups(ofAgents = false) {
     await start(getSelectedWorkspace(), { selections, destination, from: { backupId: id } });
     look();
   }, [look]);
-  const ask = useCallback(async (method: 'POST' | 'DELETE', { id }: BackupJob, body?: { previewToken?: string; destination?: string }) => {
+  const ask = useCallback(async (method: 'POST' | 'DELETE', { id }: BackupJob, body?: { confirmed: true }) => {
     const sent = body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
     await fetch(`/api/backups/${id}`, { method, ...sent }).catch(() => undefined);
     look();
   }, [look]);
 
   const isShown = file?.workspace === workspace && isOfAgents(file) === ofAgents;
-  return { backups, isSending: isSending && !file.problem, file: isShown ? file : null, create, restoreKept, ask };
+  return { workspace, backups, isSending: isSending && !file.problem, file: isShown ? file : null, create, restoreKept, ask };
 }

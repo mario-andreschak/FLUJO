@@ -10,8 +10,7 @@ import { assertValidWorkspaceName, InvalidWorkspaceNameError } from '@/utils/wor
 import { PersonaRecoveryError } from '@/backend/services/enduringAgents/personaRecoveryError';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
-import { previewPersonaRecoveryRestore } from '@/backend/services/enduringAgents/personaRecoveryPlan';
-import { restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
+import { previewPersonaRecovery, restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
 import { isDiskFull } from '@/backend/services/backups/layout';
 import { discardUpload, DiskFullError, newUploadPath, receiveUpload, uploadPath } from '@/backend/services/uploads';
 import { ZipFormatError } from '@/backend/utils/zip/zipReader';
@@ -75,15 +74,14 @@ async function POST_handler(request: NextRequest) {
     }
     const destination = assertValidWorkspaceName(url.searchParams.get('destination'));
     const archive = await receiveArchive(request, upload);
-    if (action === 'inspect') return NextResponse.json(await previewPersonaRecoveryRestore(archive, destination, { signal: request.signal }), { headers });
-    const previewToken = request.headers.get('x-persona-recovery-preview') ?? '';
-    return NextResponse.json(await restorePersonaRecovery(archive, destination, previewToken, { signal: request.signal, giveArchive: true }), { headers });
+    if (action === 'inspect') return NextResponse.json(await previewPersonaRecovery(archive, destination, { signal: request.signal }), { headers });
+    return NextResponse.json(await restorePersonaRecovery(archive, destination, { signal: request.signal, giveArchive: true }), { headers });
   } catch (error) {
     if (error instanceof DiskFullError || isDiskFull(error)) return NextResponse.json({ error: 'There is not enough free space on the disk.' }, { status: 507, headers });
     const expected = [PersonaRecoveryError, ZodError, InvalidWorkspaceNameError, ZipFormatError].some(kind => error instanceof kind);
     const message = error instanceof ZodError ? 'The recovery archive contains invalid or unsupported records.'
-      : expected ? (error as Error).message : 'Persona recovery could not finish. Retry when the workspace is idle and storage is available.';
-    return NextResponse.json({ error: message }, { status: expected ? (action === 'capture' ? 409 : 400) : 500, headers });
+      : expected ? (error as Error).message : 'Persona recovery could not finish.';
+    return NextResponse.json({ error: message }, { status: expected ? 400 : 500, headers });
   } finally { if (!isSent) await discard(); }
 }
 

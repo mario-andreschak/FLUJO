@@ -17,13 +17,11 @@ const REASONS: Readonly<Record<LeftOutReason, TranslationKey>> = {
   missing: 'settings.backup.leftOut.missing',
   'host-access': 'settings.backup.leftOut.hostAccess',
   link: 'settings.backup.leftOut.link',
-  database: 'settings.backup.leftOut.database',
   name: 'settings.backup.leftOut.name',
 };
 const ERRORS: Readonly<Record<NonNullable<BackupJob['error']>, TranslationKey>> = {
   newer: 'settings.backup.newer',
   invalid: 'settings.backup.invalid',
-  destination: 'settings.personaRecovery.destinationExists',
   failed: 'settings.backup.restoreIncomplete',
 };
 const RESTORED: Readonly<Record<'complete' | 'partial' | 'failed' | 'empty', [StatusState, TranslationKey]>> = {
@@ -74,7 +72,7 @@ interface BackupJobsProps {
 
 /** What is being saved or restored, how far it is, and the backups that are kept here. */
 export default function BackupJobs({ backups, file, optionNames = {}, onReview, onRestore, onSendAgain, onAsk }: BackupJobsProps) {
-  const { t, formatDate, formatNumber } = useI18n();
+  const { t, formatDate, formatList, formatNumber } = useI18n();
   const size = useSize();
   const [toRemove, setToRemove] = useState<BackupJob | null>(null);
   const [asking, setAsking] = useState(false);
@@ -85,7 +83,6 @@ export default function BackupJobs({ backups, file, optionNames = {}, onReview, 
 
   const resultOf = ({ kind, state, error, missingBytes, backup, restore, agents }: BackupJob): [StatusState, string] => {
     if (state === 'waiting') return ['paused', t('settings.backup.waiting')];
-    if (state === 'agents-at-work') return ['paused', t('settings.personaRecovery.waiting')];
     if (state === 'review') return ['needs-you', t('settings.personaRecovery.review')];
     if (state === 'disk-full') return ['needs-you', missingBytes ? t('settings.backup.diskFull', { size: size(missingBytes) }) : t('settings.storageUsage.short')];
     if (state === 'running') return ['working', t(kind === 'backup' ? 'settings.backup.creating' : 'settings.backup.restoring')];
@@ -109,9 +106,11 @@ export default function BackupJobs({ backups, file, optionNames = {}, onReview, 
     const atWork = isAtWork(backup);
     const isKept = kind === 'backup' && state === 'finished';
     const mayTryAgain = state === 'failed' ? error !== 'invalid' : state === 'finished' && restore !== undefined && restore.status !== 'complete';
+    const keptAgents = state === 'finished' && agents?.preview?.keptPersonas;
     const detail = atWork
       ? bytesTotal ? t('settings.backup.progress', { done: size(bytesDone), total: size(bytesTotal) }) : undefined
-      : isKept ? [size(backup.size ?? 0), path && t('settings.backup.path', { path })].filter(Boolean).join(' · ') : undefined;
+      : isKept ? [size(backup.size ?? 0), path && t('settings.backup.path', { path })].filter(Boolean).join(' · ')
+        : keptAgents && keptAgents.length > 0 ? t('settings.personaRecovery.kept', { names: formatList(keptAgents) }) : undefined;
     return (
       <Row
         title={titleOf(backup)}

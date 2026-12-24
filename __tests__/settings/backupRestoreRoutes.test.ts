@@ -646,17 +646,16 @@ describe('backup → restore round-trip', () => {
     expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, modelsData);
   });
 
-  it('leaves out a chat of an agent with memory and restores everything else', async () => {
+  it('restores the whole backup, and a chat with an agent that is gone only to read', async () => {
     const zip = new JSZip();
     zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['models', 'chatHistory'] }));
     zip.file('storage/models.json', JSON.stringify([{ id: 'imported-model' }]));
-    zip.file('storage/conversations/normal-first.json', JSON.stringify({
-      conversationId: 'normal-first',
-      messages: [],
-    }));
     zip.file('storage/conversations/persona-later.json', JSON.stringify({
       conversationId: 'persona-later',
-      messages: [],
+      status: 'running',
+      messages: [{ role: 'user', content: 'Answer the mail' }],
+      codexSessions: { node: { threadId: 'must-not-resume' } },
+      personaTargetId: 'persona_restore',
       personaAttribution: {
         personaId: 'persona_restore',
         activityId: 'activity_restore',
@@ -664,39 +663,40 @@ describe('backup → restore round-trip', () => {
       },
     }));
 
-    const response = await callRestore(
-      await zip.generateAsync({ type: 'arraybuffer' }),
-      ['models', 'chatHistory'],
-    );
-    expect(await response.json()).toMatchObject({
-      status: 'partial',
-      selectionResults: { models: { restored: 1, failed: 0 }, chatHistory: { restored: 1, failed: 1 } },
-      leftOut: [{ selection: 'chatHistory', reason: 'agent-memory', count: 1 }],
-    });
-    expect(conversationFiles.has('normal-first')).toBe(true);
-    expect(conversationFiles.has('persona-later')).toBe(false);
+    const response = await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['models', 'chatHistory']);
+    expect(await response.json()).toMatchObject({ success: true, selectionResults: { chatHistory: { restored: 1, failed: 0 } } });
+    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.MODELS, [{ id: 'imported-model' }]);
+    const chat = conversationFiles.get('persona-later');
+    expect(chat).toMatchObject({ status: 'error', personaArchived: true, messages: [{ role: 'user', content: 'Answer the mail' }] });
+    for (const field of ['personaTargetId', 'personaAttribution', 'codexSessions']) expect(chat).not.toHaveProperty(field);
   });
 
-  it.each(personaConversationMarkers)(
-    'never writes an imported %s',
-    async (_label, marker) => {
-      const zip = new JSZip();
-      zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['models', 'chatHistory'] }));
-      zip.file('storage/models.json', JSON.stringify([{ id: 'must-not-write' }]));
-      zip.file('storage/conversations/persona-state.json', JSON.stringify({
-        conversationId: 'persona-state',
-        messages: [],
-        ...marker,
-      }));
+  it.each(personaConversationMarkers)('gives an imported %s no authority', async (_label, marker) => {
+    const zip = new JSZip();
+    zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['chatHistory'] }));
+    zip.file('storage/conversations/persona-state.json', JSON.stringify({ conversationId: 'persona-state', messages: [], ...marker }));
+    zip.file('storage/history.json', JSON.stringify([{ id: 'older', messages: [], ...marker }]));
 
-      const response = await callRestore(
-        await zip.generateAsync({ type: 'arraybuffer' }),
-        ['models', 'chatHistory'],
-      );
-      expect(await response.json()).toMatchObject({ leftOut: [{ reason: 'agent-memory', count: 1 }] });
-      expect(saveCollectionItemMock).not.toHaveBeenCalled();
-    },
-  );
+    expect((await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['chatHistory'])).status).toBe(200);
+    const [, history] = saveItemMock.mock.calls.find(([key]) => key === StorageKey.CHAT_HISTORY)!;
+    for (const chat of [conversationFiles.get('persona-state'), history[0]]) {
+      expect(chat).toMatchObject({ personaArchived: true });
+      expect(chat).not.toHaveProperty('personaTargetId');
+      expect(chat).not.toHaveProperty('personaInstructionContext');
+    }
+  });
+
+  it('leaves a chat with an agent that is still there as it is', async () => {
+    const live = { conversationId: 'live', messages: [{ role: 'assistant', content: 'newest' }], personaTargetId: 'alive' };
+    conversationFiles.set('live', live);
+    const zip = new JSZip();
+    zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['chatHistory'] }));
+    zip.file('storage/conversations/live.json', JSON.stringify({ ...live, messages: [] }));
+    const before = conversationFiles.size;
+    expect((await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['chatHistory'])).status).toBe(200);
+    expect(conversationFiles.get('live')).toEqual(live);
+    expect(conversationFiles.size).toBe(before);
+  });
 
   it('restores a chat beside a Persona conversation that has the same id', async () => {
     conversationFiles.set('protected-persona', {

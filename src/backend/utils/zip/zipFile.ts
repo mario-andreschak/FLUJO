@@ -22,6 +22,10 @@ export async function openZipOutput(filename: string, position = 0): Promise<Zip
       position += bytes.length;
     },
     rewrite: (at, bytes) => writeAll(file, bytes, at),
+    async rewind(to) {
+      await file.truncate(to);
+      position = to;
+    },
     save: () => file.datasync(),
     close: () => file.close(),
   };

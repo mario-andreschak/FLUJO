@@ -5,13 +5,12 @@ import { agentsBackupRefused } from '@/backend/services/backups/agentsAccess';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
-import { isValidWorkspaceName } from '@/utils/workspace';
 
 type Params = { params: Promise<{ backupId: string }> };
 
 /**
  * POST /api/backups/{backupId}: tries what did not work once more. For agents that come back, the body
- * { previewToken } agrees to what the preview shows, and { destination } gives their workspace another name.
+ * { confirmed: true } agrees to what the preview shows.
  */
 async function POST_handler(request: NextRequest, { params }: Params) {
   const refused = await assertUnlocked() ?? assertLocalRequest(request);
@@ -19,11 +18,8 @@ async function POST_handler(request: NextRequest, { params }: Params) {
   const { backupId } = await params;
   const refusedForAgents = await isBackupOfAgents(backupId) && agentsBackupRefused(request);
   if (refusedForAgents) return refusedForAgents;
-  const { previewToken, destination } = await readJsonBodyOr(request, {}) ?? {};
-  const backup = await retryBackup(backupId, {
-    confirmed: typeof previewToken === 'string' ? previewToken : undefined,
-    destination: isValidWorkspaceName(destination) ? destination : undefined,
-  });
+  const { confirmed } = await readJsonBodyOr(request, {}) ?? {};
+  const backup = await retryBackup(backupId, confirmed === true);
   if (!backup) return NextResponse.json({ error: 'This backup is not there any more.' }, { status: 404 });
   return NextResponse.json({ backup }, { status: 202 });
 }
