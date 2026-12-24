@@ -115,5 +115,5 @@ it('bulk pressure preserves successful deletions and reports only pressure ids a
     expect(deleteConversationLog).not.toHaveBeenCalledWith(id);
     expect(deleteChatProject).not.toHaveBeenCalledWith(id);
   }
-  expect(deleteCollectionItem).toHaveBeenCalledTimes(9);
+  expect((deleteCollectionItem as jest.Mock).mock.calls.filter(([collection]) => collection === 'conversations')).toHaveLength(9);
 });

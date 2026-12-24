@@ -47,6 +47,7 @@ import { bestOtherModel } from '@/backend/execution/meeting/anotherAI';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
+import { waitUntil } from '../helpers/waitFor';
 
 const CHAT = 'chat-origin';
 const KEY = `conversations/${CHAT}` as StorageKey;
@@ -90,10 +91,6 @@ async function answersThatAreDue(): Promise<string> {
   await saveChat(messages, rest);
   await saveMeeting(due);
   return id;
-}
-
-async function waitForEnd(id: string): Promise<void> {
-  while ((await getMeeting(id))!.status !== 'completed') await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
 beforeEach(async () => {
@@ -233,7 +230,7 @@ it('a second opinion put away stays away until it is asked again, and reading th
   expect(await getMeeting(id)).toEqual(before);
 
   await meetingEngine.resume(id, 'And the cost?');
-  await waitForEnd(id);
+  await waitUntil(async () => (await getMeeting(id))!.status === 'completed');
   expect((await getMeeting(id))!.origin).not.toHaveProperty('putAway');
 });
 

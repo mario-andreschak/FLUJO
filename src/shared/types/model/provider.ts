@@ -84,9 +84,12 @@ export function isModelAdapter(value: unknown): value is ModelAdapter {
   return MODEL_ADAPTERS.some((adapter) => adapter === value);
 }
 
-/** CLI adapters that can use a host login when no API key was configured (Claude Code since #1740). */
+/**
+ * Adapters that work when no API key was configured: a CLI uses its login on this computer (Claude Code since #1740),
+ * and an outside agent has its access key saved with the agent.
+ */
 export function supportsLocalModelAuth(adapter?: string): boolean {
-  return adapter === 'codex-cli' || adapter === 'antigravity-cli' || adapter === 'claude-cli';
+  return adapter === 'codex-cli' || adapter === 'antigravity-cli' || adapter === 'claude-cli' || adapter === 'a2a';
 }
 
 /** Gateways use Responses, including connections saved before that became their default. */
@@ -480,7 +483,7 @@ export function getModelConfigurationCapabilities(
  * `transcript` — so ModelHandler skips its wire-side compaction/refit for them.
  */
 export function isSelfOrchestratingAdapter(adapter?: string): boolean {
-  return adapter === 'claude-cli' || adapter === 'fleet' || adapter === 'a2a' || supportsLocalModelAuth(adapter);
+  return adapter === 'fleet' || supportsLocalModelAuth(adapter);
 }
 
 /**

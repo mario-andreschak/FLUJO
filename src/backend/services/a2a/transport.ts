@@ -27,7 +27,7 @@ export const patientA2AFetch: typeof fetch = async (input, init) => {
  * Why a call to an outside agent has no answer.
  *
  * - `not-delivered`: the agent never got the request, so sending it again is safe.
- * - `interrupted`: the connection or the agent's server failed for now; what it already works on may go on.
+ * - `interrupted`: the connection or the agent's server failed; what the agent already works on may go on.
  * - `refused`: the agent's own last word.
  */
 export type A2AFailure = 'not-delivered' | 'interrupted' | 'refused';

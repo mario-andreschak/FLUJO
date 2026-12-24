@@ -1376,6 +1376,12 @@ describe('A2A server and connected outside agents', () => {
       expect((await modelService.loadModelsFor('outside-app')).map(({ id }) => id)).not.toContain(peer.localModelId);
     });
 
+    it('gets an id when the caller names none, and a bad one is refused (#1350)', async () => {
+      const { body: { peer } } = await connect();
+      expect(peer.id).toEqual(expect.stringMatching(/^[\w-]{8,}$/));
+      expect(await connect({ id: '../elsewhere' })).toMatchObject({ status: 400, body: { error: expect.any(String) } });
+    });
+
     it('is connected only by the person at this computer', async () => {
       const { POST } = await import('@/app/api/a2a/peers/route');
       expect((await POST(makeLocalRequest({ url: peersUrl, body: { url: site() } }) as never)).status).toBe(403);

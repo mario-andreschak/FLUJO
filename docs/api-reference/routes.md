@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 329.
+Route files: 328.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -12,8 +12,6 @@ Route files: 329.
 | `/api/a2a/peers` | GET, POST | [source](../../src/app/api/a2a/peers/route.ts) |
 | `/api/a2a/peers/{peerId}` | DELETE, GET, PATCH | [source](../../src/app/api/a2a/peers/[peerId]/route.ts) |
 | `/api/a2a/peers/{peerId}/invoke` | POST | [source](../../src/app/api/a2a/peers/[peerId]/invoke/route.ts) |
-| `/api/a2a/relay/{workspace}/{peerId}/v1/chat/completions` | POST | [source](../../src/app/api/a2a/relay/[workspace]/[peerId]/v1/chat/completions/route.ts) |
-| `/api/a2a/relay/{workspace}/{peerId}/v1/models` | GET | [source](../../src/app/api/a2a/relay/[workspace]/[peerId]/v1/models/route.ts) |
 | `/api/accounts/mode` | POST | [source](../../src/app/api/accounts/mode/route.ts) |
 | `/api/accounts/session` | DELETE, GET, POST | [source](../../src/app/api/accounts/session/route.ts) |
 | `/api/accounts/teams` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/teams/route.ts) |
@@ -254,6 +252,7 @@ Route files: 329.
 | `/v1/chat/conversations/{conversationId}/debug/continue` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/debug/continue/route.ts) |
 | `/v1/chat/conversations/{conversationId}/debug/state` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/debug/state/route.ts) |
 | `/v1/chat/conversations/{conversationId}/debug/step` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/debug/step/route.ts) |
+| `/v1/chat/conversations/{conversationId}/disabled-messages` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/disabled-messages/route.ts) |
 | `/v1/chat/conversations/{conversationId}/edit-state` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/edit-state/route.ts) |
 | `/v1/chat/conversations/{conversationId}/events` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/events/route.ts) |
 | `/v1/chat/conversations/{conversationId}/goal` | DELETE, GET, PATCH, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/goal/route.ts) |
@@ -274,7 +273,7 @@ Route files: 329.
 | `/v1/flows/{flowRef}/readiness` | GET | [source](../../src/app/v1/flows/[flowRef]/readiness/route.ts) |
 | `/v1/meetings` | GET, POST | [source](../../src/app/v1/meetings/route.ts) |
 | `/v1/meetings/consult` | POST | [source](../../src/app/v1/meetings/consult/route.ts) |
-| `/v1/meetings/{meetingId}` | GET | [source](../../src/app/v1/meetings/[meetingId]/route.ts) |
+| `/v1/meetings/{meetingId}` | GET, PATCH | [source](../../src/app/v1/meetings/[meetingId]/route.ts) |
 | `/v1/meetings/{meetingId}/cancel` | POST | [source](../../src/app/v1/meetings/[meetingId]/cancel/route.ts) |
 | `/v1/meetings/{meetingId}/events` | GET | [source](../../src/app/v1/meetings/[meetingId]/events/route.ts) |
 | `/v1/meetings/{meetingId}/interventions` | POST | [source](../../src/app/v1/meetings/[meetingId]/interventions/route.ts) |

@@ -266,6 +266,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/debug/continue': 'workspace',
   '/v1/chat/conversations/[conversationId]/debug/state': 'workspace',
   '/v1/chat/conversations/[conversationId]/debug/step': 'workspace',
+  '/v1/chat/conversations/[conversationId]/disabled-messages': 'workspace',
   '/v1/chat/conversations/[conversationId]/edit-state': 'workspace',
   '/v1/chat/conversations/[conversationId]/events': 'workspace',
   '/v1/chat/conversations/[conversationId]/goal': 'workspace',

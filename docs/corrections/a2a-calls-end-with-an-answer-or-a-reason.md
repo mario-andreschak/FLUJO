@@ -1,30 +1,18 @@
-# A call to an A2A agent ends with an answer or a reason, never with nothing
+# A question to an outside agent goes on until there is an answer, a reason or a Stop
 
-The first client took any reply as an answer: a task that was still working, had
-failed or came back empty reached the meeting as an empty answer that looked like
-success. `invokeA2AEndpoint` now asks again until the task is finished, returns
-only a non-empty answer or question, and otherwise fails with a sentence the person
-can act on. Stopping or running out of time asks the other side to cancel once its
-task id is known, and an answer larger than 4 MB is not read to its end.
+The first client took any reply as an answer: a task that was still working, had failed or
+came back empty reached the meeting as an empty answer that looked like success. Later a clock
+of 30 minutes, and a chat window that gave up, cut off agents that were still at work.
+`invokeA2AEndpoint` now follows the task the agent named until it is over. It returns only a
+real answer or question, and otherwise says why there is none. When the connection breaks or
+the agent cannot be reached it tries again, with longer and longer pauses and without an end;
+`followA2ATask` finds the same task again after a restart, so nothing is asked twice. Stop
+answers at once and tells the agent to cancel.
 
-Streaming follows A2A 0.3: submitted and working Task events identify ongoing
-work, non-final status text is progress rather than the answer, and final text
-already delivered as artifacts is not repeated. Artifact pieces themselves pass
-through unchanged, including repeated words, digits and punctuation. The one
-exception is a piece that says `append: false` and repeats all text of its artifact
-so far: only what is new in it is added. Only a whole final answer is compared with
-the text already delivered, ignoring whitespace. When an agent asks something back,
-its draft and its question both arrive. When a completed stream ends without text, the client reads that task
-once for a final artifact. Conversation-history fallback accepts an agent answer
-only after the latest user message, never an older question. A terminal event stops
-the reader immediately, even if the peer leaves the stream open. Failure text stays
-the reason for the error and is never appended to partial answer text. The A2A
-transport has no hidden five-minute inactivity cutoff; the caller's bounded timeout
-remains authoritative.
-
-The bearer token goes only to the origin the agent's card came from: a card that
-names another origin, and a redirect, are refused before the token is sent there.
+Text that already arrived in pieces is not repeated by the final answer, repeated words inside
+the pieces stay, and the text of a failure is the reason, never part of an answer.
 
 Enforced by:
 - `__tests__/a2a/a2aClient.test.ts`
-- `invokeA2AEndpoint` in `src/backend/services/a2a/client.ts`
+- `__tests__/a2a/a2aTransport.test.ts`
+- `invokeA2AEndpoint` and `followA2ATask` in `src/backend/services/a2a/client.ts`

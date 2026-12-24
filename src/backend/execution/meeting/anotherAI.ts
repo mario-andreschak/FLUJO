@@ -2,7 +2,7 @@ import type { CreateMeetingParticipantInput } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { runsElsewhere } from '@/shared/a2aModels';
-import { smallModelNamePart } from '@/shared/types/model/guidance';
+import { isSmallModel } from '@/shared/types/model/guidance';
 import { providerGroupOf } from '@/shared/types/model/providerGroups';
 import { getProviderProfile } from '@/shared/types/model/provider';
 import { flowService } from '@/backend/services/flow';
@@ -35,7 +35,7 @@ export function bestOtherModel(models: readonly Model[], answeringId: string | u
   const chosen = models.find((model) => model.id === answeringId);
   const answering = models.find((model) => model.id === (chosen?.fallbackPolicy?.modelIds[0] ?? answeringId));
   const drawbacks = (model: Model) => [
-    runsElsewhere(model), !model.favorite, Boolean(smallModelNamePart(model.name)), Boolean(answering && companyOf(model) === companyOf(answering)),
+    runsElsewhere(model), !model.favorite, isSmallModel(model), Boolean(answering && companyOf(model) === companyOf(answering)),
   ].map(Number);
   return models
     .filter((model) => model.name !== answering?.name && !model.fallbackPolicy && model.supportsTools !== false)

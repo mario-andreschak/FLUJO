@@ -1,7 +1,7 @@
 # Outside A2A calls never inherit this FLUJO's tools or Fleet models
 
 An A2A caller is an outside application. Naming a local model gives it a direct
-model answer with no FLUJO discovery tools, todo tool or Ultracode. Models hidden
+model answer with no FLUJO tools. Models hidden
 from outside applications, including Fleet models, remain unavailable even when
 the A2A call was started by a linked machine.
 
@@ -11,5 +11,5 @@ A2A peers through routes or the FLUJO tool server.
 Enforced by:
 - `__tests__/a2a/a2aRoutes.test.ts`
 - `__tests__/fleet/fleetCallerHop.test.ts`
-- `synthesizeFlowForModel` in `src/backend/services/a2a/server.ts`
+- `buildLocalAgentCard` and `resolveTargetForTurn` in `src/backend/services/a2a/localAgents.ts`
 - `fleetToolRefusal` in `src/backend/services/fleet/fleetCaller.ts`

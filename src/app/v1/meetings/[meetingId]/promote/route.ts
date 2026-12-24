@@ -46,8 +46,7 @@ async function POST_handler(
     const refused = refusedMeetingAction(error);
     if (refused) return refused;
     const message = error instanceof Error ? error.message : 'Failed to promote consult to meeting.';
-    const status = /not found/i.test(message) ? 404 : /wait for|add at least/i.test(message) ? 409 : 400;
-    return NextResponse.json({ error: message }, { status });
+    return NextResponse.json({ error: message }, { status: /not found/i.test(message) ? 404 : 400 });
   }
 }
 

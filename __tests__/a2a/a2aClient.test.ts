@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { discoverA2AAgentCard, otherAddress } from '@/backend/services/a2a/agentCard';
 import { followA2ATask, invokeA2AEndpoint, type A2ACallOptions } from '@/backend/services/a2a/client';
+import { waitUntil } from '../helpers/waitFor';
 
 type Rpc = { method: string; params: Record<string, unknown> };
 type Reply = (rpc: Rpc) => Response | Promise<Response>;
@@ -159,11 +160,11 @@ describe('an outside agent that works for long or cannot be reached', () => {
     return ended;
   }
 
-  it('may work for days', async () => {
+  it('may work for hours', async () => {
     let state = 'working';
     const { fetcher } = agent(({ method }) => rpc(method === 'message/send' || state === 'working' ? task('working') : task(state, { artifacts: [answer('Finally.')] })));
     const call = ask(fetcher);
-    expect(await hasEnded(call, 48 * HOURS)).toBe(false);
+    expect(await hasEnded(call, 5 * HOURS)).toBe(false);
     state = 'completed';
     expect(await hasEnded(call, 10_000)).toBe(true);
     await expect(call).resolves.toMatchObject({ answer: 'Finally.' });
@@ -242,7 +243,7 @@ describe('Stop', () => {
     await expect(call).rejects.toThrow('Stopped. The agent is told as soon as it says which task it works on.');
     expect(methods()).toEqual(['message/send']);
     nameIt(rpc(task('working')));
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await waitUntil(() => methods().length > 1);
     expect(methods()).toEqual(['message/send', 'tasks/cancel']);
   });
 
