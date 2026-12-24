@@ -6,6 +6,7 @@ import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
 import { saveConfig } from "./config";
+import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { pinServer, unpinServer } from "./mcpLeasePool";
 import { removeMcpbServerFiles } from "./mcpb/files";
@@ -166,6 +167,7 @@ async function saveUpdate(
 
   const configs = configsResult;
   let config = configs.find((c) => c.name === serverName);
+  const isNew = !config;
   if (options.createOnly && config) {
     return { success: false, error: `Server "${serverName}" already exists`, statusCode: 409 };
   }
@@ -295,6 +297,10 @@ async function saveUpdate(
     );
     return saveResult;
   }
+  await noteItemSave('app', {
+    itemId: updatedConfig.name, name: updatedConfig.name, before: isNew ? null : config, after: updatedConfig,
+    ...(isRename ? { renamedFrom: serverName } : {}),
+  });
 
   return { config, updatedConfig, isRename, effectiveRootsChanged };
 }
@@ -404,6 +410,7 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);
     await assertBundledFlujoWorkloadEffectCurrent();
     const saveResult = await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
+    if (saveResult.success) await noteItemSave('app', { itemId: serverName, name: serverName, before: removed, after: null });
     return { saveResult, removed };
   });
   const { saveResult, removed } = removal;

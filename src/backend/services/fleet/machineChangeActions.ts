@@ -1,0 +1,227 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { Flow } from '@/shared/types/flow';
+import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { Model } from '@/shared/types/model';
+import type { MachineChangeDetail, MachineChangeValue } from '@/shared/types/fleet';
+import type { DeletePlan } from '@/shared/types/deletePlan';
+import { personaSettings, type PersonaSettings } from '@/backend/services/enduringAgents/personaChangeNotes';
+import { restorePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
+import { PersonaDomainBusyError } from '@/backend/services/enduringAgents/domainMutation';
+import { getPersona } from '@/backend/services/enduringAgents/store';
+import { flowService } from '@/backend/services/flow';
+import { deleteFlowAndMoveUses, findFlowUsage } from '@/backend/services/flow/flowDeletion';
+import { mcpService } from '@/backend/services/mcp';
+import { deleteMcpServerAndMoveUses, findMcpServerUsage } from '@/backend/services/mcp/serverDeletion';
+import { modelService } from '@/backend/services/model';
+import { historySnapshot, maskSecretsDeep, MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
+import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
+import { MASKED_API_KEY } from '@/shared/types/constants';
+import { isRecord } from '@/shared/utils/records';
+import { FleetError } from './errors';
+import { contentOf, forgetMachineChanges, getMachineChange, machineChangeView, type MachineChange } from './machineChanges';
+
+/** Showing and taking back what the work of linked machines changed here (#1926). */
+
+/** Where a step is drawn, and what only FLUJO reads. */
+const NOT_SHOWN: ReadonlySet<string> = new Set([
+  'id', 'position', 'positionAbsolute', 'measured', 'width', 'height', 'selected', 'dragging', 'schemaVersion',
+]);
+
+type Leaf = { value: unknown; shown: string };
+
+function gone(): FleetError {
+  return FleetError.of('INVALID_REQUEST', 'This change is no longer in the list.', { action: 'Look at the list again: it was kept, taken back or saved over.' });
+}
+
+async function mcpConfigs(): Promise<MCPServerConfig[]> {
+  const configs = await mcpService.loadServerConfigs();
+  if (!Array.isArray(configs)) throw FleetError.of('INTERNAL', 'The apps could not be read right now.', { detail: configs.error, action: 'Try again in a moment.' });
+  return configs;
+}
+
+async function currentItem(change: MachineChange): Promise<object | null> {
+  switch (change.kind) {
+    case 'agent': return flowService.getFlow(change.itemId);
+    case 'model': return (await modelService.loadModels()).find(model => model.id === change.itemId) ?? null;
+    case 'app': return (await mcpConfigs()).find(config => config.name === change.itemId) ?? null;
+    case 'persona': {
+      const persona = await getPersona(change.itemId);
+      return persona && personaSettings(persona);
+    }
+    case 'files': return null;
+  }
+}
+
+function textOf(value: unknown, names: ReadonlyMap<string, string>): string {
+  if (typeof value === 'string') return names.get(value) ?? value;
+  if (Array.isArray(value) && value.every(item => typeof item !== 'object')) return value.map(item => textOf(item, names)).join(', ');
+  return JSON.stringify(value, null, 2);
+}
+
+/** Every single value of `value` by its path; `masked` is the same value without secrets. */
+function leaves(value: unknown, masked: unknown, names: ReadonlyMap<string, string>, path = '', out = new Map<string, Leaf>()): Map<string, Leaf> {
+  if (isRecord(value)) {
+    for (const [key, item] of Object.entries(value)) {
+      if (item === undefined || item === null || NOT_SHOWN.has(key)) continue;
+      leaves(item, isRecord(masked) ? masked[key] : MASKED_API_KEY, names, path ? `${path}.${key}` : key, out);
+    }
+  } else if (value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0)) {
+    out.set(path, { value, shown: textOf(masked ?? MASKED_API_KEY, names) });
+  }
+  return out;
+}
+
+function differences(before: Map<string, Leaf>, after: Map<string, Leaf>, step?: string): MachineChangeValue[] {
+  return [...new Set([...before.keys(), ...after.keys()])]
+    .filter(field => !isDeepStrictEqual(before.get(field)?.value, after.get(field)?.value))
+    .map(field => ({
+      ...(step ? { step } : {}), field, before: before.get(field)?.shown ?? null, after: after.get(field)?.shown ?? null,
+    }));
+}
+
+const stepName = (node: Flow['nodes'][number]) => node.data?.label || node.type || node.id;
+
+function connections(flow: Flow | null): string {
+  const names = new Map(flow?.nodes.map(node => [node.id, stepName(node)]));
+  return (flow?.edges ?? []).map(edge => `${names.get(edge.source) ?? edge.source} → ${names.get(edge.target) ?? edge.target}`).sort().join('\n');
+}
+
+function agentValues(before: Flow | null, after: Flow | null, names: ReadonlyMap<string, string>): MachineChangeValue[] {
+  const rest = (flow: Flow | null) => {
+    if (!flow) return new Map<string, Leaf>();
+    const { nodes: _nodes, edges: _edges, ...others } = contentOf(flow);
+    return leaves(others, maskSecretsDeep(others), names);
+  };
+  const values = differences(rest(before), rest(after));
+  const steps = new Map([...before?.nodes ?? [], ...after?.nodes ?? []].map(node => [node.id, stepName(node)]));
+  for (const [id, step] of steps) {
+    const [old, now] = [before, after].map(flow => flow?.nodes.find(node => node.id === id));
+    if (!old || !now) values.push({ step, field: 'step', before: old ? step : null, after: now ? step : null });
+    else values.push(...differences(...[old, now].map(node => leaves(node.data, maskSecretsDeep(node.data), names)) as [Map<string, Leaf>, Map<string, Leaf>], step));
+  }
+  const [linesBefore, linesAfter] = [connections(before), connections(after)];
+  if (linesBefore !== linesAfter) values.push({ field: 'connections', before: linesBefore || null, after: linesAfter || null });
+  return values;
+}
+
+async function itemNames(): Promise<Map<string, string>> {
+  const [models, flows] = await Promise.all([modelService.loadModels(), flowService.loadFlows()]);
+  return new Map([...models.map(model => [model.id, model.displayName || model.name] as const), ...flows.map(flow => [flow.id, flow.name] as const)]);
+}
+
+async function itemValues(change: MachineChange): Promise<MachineChangeValue[]> {
+  const names = await itemNames();
+  const after = await currentItem(change);
+  if (change.kind === 'agent') return agentValues(change.before as Flow | null, after as Flow | null, names);
+  const read = (item: unknown) => {
+    if (!isRecord(item)) return new Map<string, Leaf>();
+    const content = contentOf(item);
+    return leaves(content, change.kind === 'app' ? historySnapshot('mcp-server', content) : maskSecretsDeep(content), names);
+  };
+  return differences(read(change.before), read(after));
+}
+
+/** One change with what differs between now and before it. */
+export async function describeMachineChange(id: string): Promise<MachineChangeDetail> {
+  const change = await getMachineChange(id);
+  if (!change) throw gone();
+  const view = await machineChangeView(change);
+  if (change.kind !== 'files') return { ...view, values: await itemValues(change), canUndo: true };
+  const snapshot = String(change.before);
+  const canUndo = await shadowRepoService.isAvailable(change.itemId, snapshot);
+  return { ...view, values: [], canUndo, patch: canUndo ? await shadowRepoService.diff(change.itemId, snapshot, undefined, change.files) : '' };
+}
+
+function refused(what: string, reason: string | undefined): FleetError {
+  return FleetError.of('INVALID_REQUEST', `${what} could not be put back.${reason ? ` ${reason}` : ''}`, {
+    action: 'Nothing else was changed. Fix what the message names, then try again.',
+  });
+}
+
+const letGo = (uses: ReadonlyArray<{ key: string }> | undefined): DeletePlan => ({
+  choices: Object.fromEntries((uses ?? []).map(use => [use.key, { remove: true as const }])),
+});
+
+/** `before` as an update of `current`: values the change added are taken out again. */
+function replacing<T extends object>(before: T, current: object): T {
+  return { ...Object.fromEntries(Object.keys(current).map(key => [key, undefined])), ...before };
+}
+
+async function undoAgent(change: MachineChange): Promise<void> {
+  if (change.before === null) {
+    const outcome = await deleteFlowAndMoveUses(change.itemId, letGo((await findFlowUsage(change.itemId))?.uses), null);
+    if (outcome.status === 'in-use') throw refused(`The agent "${change.name}"`, 'Something needs it. Delete it on the Agents page, where you can choose what to use instead.');
+    if (outcome.status === 'refused') throw refused(`The agent "${change.name}"`, outcome.error);
+    return;
+  }
+  const saved = await flowService.saveFlow(structuredClone(change.before as Flow));
+  if (!saved.success) throw refused(`The agent "${change.name}"`, saved.error);
+}
+
+async function undoModel(change: MachineChange): Promise<void> {
+  const current = await currentItem(change);
+  if (change.before === null) {
+    const removed = current ? await modelService.deleteModel(change.itemId) : { success: true };
+    if (!removed.success) throw refused(`The AI model "${change.name}"`, removed.error);
+    return;
+  }
+  const before = change.before as Model;
+  const saved = current ? await modelService.updateModel(replacing(before, current)) : await modelService.addModel(before);
+  if (!saved.success) throw refused(`The AI model "${change.name}"`, saved.error);
+}
+
+async function undoApp(change: MachineChange): Promise<void> {
+  const current = await currentItem(change) as (MCPServerConfig & { serverUrl?: string; headers?: object }) | null;
+  if (change.before === null) {
+    const outcome = await deleteMcpServerAndMoveUses(change.itemId, letGo((await findMcpServerUsage(change.itemId))?.uses), null);
+    if (outcome.status === 'refused') throw refused(`The app "${change.name}"`, outcome.error);
+    if (outcome.status === 'in-use') throw refused(`The app "${change.name}"`, 'Something started using it just now.');
+    return;
+  }
+  const before = change.before as MCPServerConfig & { serverUrl?: string; headers?: object };
+  const update = current ? replacing(before, current) : { ...before };
+  if (current?.headers && !before.headers) update.headers = {};
+  // A sign-in renews itself, so the one stored now is the one that works for the same address.
+  if (current && current.serverUrl === before.serverUrl) for (const field of MCP_SIGN_IN_FIELDS) delete (update as Record<string, unknown>)[field];
+  const saved = await mcpService.updateServerConfig(current ? change.itemId : before.name, update);
+  if ('error' in saved) throw refused(`The app "${change.name}"`, String(saved.error));
+}
+
+async function undoPersona(change: MachineChange): Promise<void> {
+  try {
+    await restorePersonaSettings(change.itemId, change.before as PersonaSettings);
+  } catch (error) {
+    if (!(error instanceof PersonaDomainBusyError)) throw refused(`"${change.name}"`, error instanceof Error ? error.message : undefined);
+    throw FleetError.of('MACHINE_BUSY', `"${change.name}" is working right now, so its settings cannot change yet.`, { action: 'Try again when it is done, or stop its work first.' });
+  }
+}
+
+async function undoFiles(change: MachineChange): Promise<void> {
+  const snapshot = String(change.before);
+  const files = change.files ?? [];
+  if (!await shadowRepoService.revert(change.itemId, snapshot, files)) {
+    throw refused(`The files in "${change.name}"`, 'Their state before the change is no longer stored, or the folder cannot be reached.');
+  }
+  const left = (await shadowRepoService.files(change.itemId, snapshot)).map(file => file.path).filter(file => files.includes(file));
+  if (left.length > 0) throw refused(`Some files in "${change.name}"`, `Another program may have them open: ${left.join(', ')}.`);
+}
+
+/** Puts the item back to how it was before the first change; saving it settles the change. */
+export async function undoMachineChange(id: string): Promise<void> {
+  const change = await getMachineChange(id);
+  if (!change) throw gone();
+  switch (change.kind) {
+    case 'agent': await undoAgent(change); break;
+    case 'model': await undoModel(change); break;
+    case 'app': await undoApp(change); break;
+    case 'persona': await undoPersona(change); break;
+    case 'files': await undoFiles(change); break;
+  }
+  await forgetMachineChanges(change.kind, [change.itemId]);
+}
+
+/** The person looked at the change and leaves it as it is. */
+export async function keepMachineChange(id: string): Promise<void> {
+  const change = await getMachineChange(id);
+  if (change) await forgetMachineChanges(change.kind, [change.itemId]);
+}

@@ -1,0 +1,269 @@
+/**
+ * What another machine's work changed here (#1926): noted with how the item was before, shown without secrets, and
+ * taken back in one step. The person's own save settles it. Real services and files; only links and events stand in.
+ */
+const mockEvents: Array<Record<string, unknown>> = [];
+jest.mock('@/backend/services/fleet/events', () => ({ recordFleetEvent: (event: Record<string, unknown>) => { mockEvents.push(event); return event; } }));
+jest.mock('@/backend/services/fleet/links', () => ({
+  getLink: jest.fn(async (id: string) => id === 'm_abcdefghijklmnopqrstuvwxyz' ? { machineId: id, name: 'Studio PC' } : null),
+  linkName: (link: { name: string }) => link.name,
+}));
+
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { simpleGit } from 'simple-git';
+import type { Flow } from '@/shared/types/flow';
+import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { Model } from '@/shared/types/model';
+import { flowService } from '@/backend/services/flow';
+import { mcpService } from '@/backend/services/mcp';
+import { modelService } from '@/backend/services/model';
+import { updatePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
+import { getPersona } from '@/backend/services/enduringAgents/store';
+import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
+import { actingAsPerson, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { describeMachineChange, keepMachineChange, undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
+import { listMachineChanges, noteFileChanges } from '@/backend/services/fleet/machineChanges';
+import { runWithWorkspace } from '@/utils/workspace';
+import { createPersonaFromRole } from '../enduringAgents/fixtures/personaFactory';
+
+const STUDIO = 'm_abcdefghijklmnopqrstuvwxyz';
+const LAPTOP = 'm_zyxwvutsrqponmlkjihgfedcba';
+let sequence = 0;
+const inWorkspace = (task: () => Promise<void>) => () => {
+  sequence += 1;
+  return runWithWorkspace(`machine-changes-${process.pid}-${sequence}`, task);
+};
+const asStudio = <T>(work: () => Promise<T>) => runForLinkedMachine(STUDIO, work);
+
+function agent(id: string, prompt: string): Flow {
+  return {
+    id, name: 'Writer', edges: [{ id: 'e1', source: 's', target: 'p' }],
+    nodes: [
+      { id: 's', type: 'start', position: { x: 0, y: 0 }, data: { label: 'Begin', type: 'start', properties: {} } },
+      { id: 'p', type: 'process', position: { x: 0, y: 9 }, data: { label: 'Write', type: 'process', properties: { promptTemplate: prompt } } },
+    ],
+  } as unknown as Flow;
+}
+
+async function save(flow: Flow): Promise<void> {
+  expect(await flowService.saveFlow(flow)).toEqual({ success: true });
+}
+
+const promptOf = async (id: string) => (await flowService.getFlow(id))?.nodes.find(node => node.id === 'p')?.data.properties?.promptTemplate;
+
+beforeEach(() => { mockEvents.length = 0; });
+
+describe('an agent', () => {
+  it('keeps how it was before the first change through many changes, and goes back to it', inWorkspace(async () => {
+    await save(agent('a1', 'mine'));
+    await asStudio(() => save(agent('a1', 'theirs')));
+    await runForLinkedMachine(actingAsPerson(LAPTOP), () => save(agent('a1', 'theirs again')));
+    await asStudio(() => save(agent('a1', 'theirs at last')));
+
+    const changes = await listMachineChanges();
+    expect(changes).toMatchObject([{ kind: 'agent', itemId: 'a1', name: 'Writer', what: 'changed' }]);
+    expect(changes[0].by.map(entry => entry.machineId)).toEqual([LAPTOP, STUDIO]);
+    expect(changes[0].by[1].name).toBe('Studio PC');
+    expect((await describeMachineChange(changes[0].id)).values).toEqual([
+      { step: 'Write', field: 'properties.promptTemplate', before: 'mine', after: 'theirs at last' },
+    ]);
+    expect(mockEvents).toEqual([
+      expect.objectContaining({ kind: 'change', machineId: STUDIO, changed: { kind: 'agent', what: 'changed', name: 'Writer' }, text: 'Studio PC changed the agent "Writer"' }),
+      expect.objectContaining({ kind: 'change', machineId: LAPTOP }),
+    ]);
+    expect((await flowService.listFlowVersions('a1')).map(version => version.changedBy?.machineId)).toEqual([LAPTOP, STUDIO, undefined]);
+
+    await undoMachineChange(changes[0].id);
+    expect(await promptOf('a1')).toBe('mine');
+    expect(await listMachineChanges()).toEqual([]);
+  }));
+
+  it('is settled by the person\'s own save, by keeping it, and by a change that ends where it began', inWorkspace(async () => {
+    await save(agent('a1', 'mine'));
+    await asStudio(() => save(agent('a1', 'theirs')));
+    await save(agent('a1', 'mine now'));
+    expect(await listMachineChanges()).toEqual([]);
+
+    await asStudio(() => save(agent('a1', 'theirs')));
+    await keepMachineChange((await listMachineChanges())[0].id);
+    expect(await listMachineChanges()).toEqual([]);
+    expect(await promptOf('a1')).toBe('theirs');
+
+    await asStudio(() => save(agent('a1', 'other')));
+    await asStudio(() => save(agent('a1', 'theirs')));
+    await asStudio(() => save(agent('a1', 'theirs')));
+    expect(await listMachineChanges()).toEqual([]);
+  }));
+
+  it('comes back when their work deleted it, and goes away when their work made it, also while something uses it', inWorkspace(async () => {
+    await save(agent('a1', 'mine'));
+    await asStudio(() => flowService.deleteFlow('a1'));
+    const [deleted] = await listMachineChanges();
+    expect(deleted).toMatchObject({ what: 'deleted', name: 'Writer' });
+    await undoMachineChange(deleted.id);
+    expect(await promptOf('a1')).toBe('mine');
+
+    await asStudio(() => save({ ...agent('a2', 'new'), name: 'Helper' }));
+    const parent = agent('a1', 'mine');
+    parent.nodes.push({ id: 'h', type: 'subflow', position: { x: 0, y: 0 }, data: { label: 'Help', type: 'subflow', properties: { subflowId: 'a2' } } });
+    await save(parent);
+    const [added] = await listMachineChanges();
+    expect(added).toMatchObject({ what: 'added', itemId: 'a2' });
+    await undoMachineChange(added.id);
+    expect(await flowService.getFlow('a2')).toBeNull();
+    expect(await listMachineChanges()).toEqual([]);
+  }));
+
+  it('carries no trace of the change in the agent itself', inWorkspace(async () => {
+    await asStudio(() => save(agent('a1', 'theirs')));
+    expect(JSON.stringify(await flowService.getFlow('a1'))).not.toContain(STUDIO);
+  }));
+});
+
+describe('an AI model', () => {
+  const model = (extra: Partial<Model> = {}): Model => ({
+    id: 'gpt', name: 'gpt-6', displayName: 'My GPT', provider: 'openai', adapter: 'openai', baseUrl: 'https://api.openai.com/v1', ApiKey: 'sk-mine', ...extra,
+  } as Model);
+  const stored = async () => (await modelService.loadModels()).find(entry => entry.id === 'gpt');
+
+  it('gets its key, address and missing values back, and never shows a key', inWorkspace(async () => {
+    expect(await modelService.addModel(model())).toMatchObject({ success: true });
+    const mine = await stored();
+    expect(await asStudio(() => modelService.updateModel(model({ baseUrl: 'https://elsewhere.example/v1', ApiKey: 'sk-theirs', temperature: '0.7' })))).toMatchObject({ success: true });
+
+    const [change] = await listMachineChanges();
+    const detail = await describeMachineChange(change.id);
+    expect(detail.values.map(value => value.field).sort()).toEqual(['ApiKey', 'baseUrl', 'temperature']);
+    expect(JSON.stringify(detail)).not.toMatch(/sk-|encrypted:/);
+
+    await undoMachineChange(change.id);
+    expect(await stored()).toEqual(mine);
+  }));
+
+  it('comes back with its key after their work deleted it', inWorkspace(async () => {
+    await modelService.addModel(model());
+    const mine = await stored();
+    await asStudio(() => modelService.deleteModel('gpt'));
+    await undoMachineChange((await listMachineChanges())[0].id);
+    expect(await stored()).toEqual(mine);
+  }));
+});
+
+describe('an app', () => {
+  const app = (extra: Partial<MCPServerConfig> = {}) => ({
+    name: 'search', transport: 'streamable', serverUrl: 'https://search.example/mcp', disabled: true, rootPath: '', env: {}, ...extra,
+  } as MCPServerConfig);
+  const stored = async (name: string) => {
+    const configs = await mcpService.loadServerConfigs();
+    return Array.isArray(configs) ? configs.find(config => config.name === name) as unknown as Record<string, unknown> | undefined : undefined;
+  };
+
+  it('gets its name, address and headers back after their work renamed and pointed it elsewhere', inWorkspace(async () => {
+    await mcpService.updateServerConfig('search', app());
+    await asStudio(() => mcpService.updateServerConfig('search', {
+      name: 'find', serverUrl: 'https://other.example/mcp', headers: { Authorization: { value: 'Bearer theirs', metadata: { isSecret: true } } },
+    } as unknown as Partial<MCPServerConfig>));
+
+    const changes = await listMachineChanges();
+    expect(changes).toMatchObject([{ kind: 'app', itemId: 'find', what: 'changed' }]);
+    const detail = await describeMachineChange(changes[0].id);
+    expect(detail.values).toEqual(expect.arrayContaining([
+      { field: 'name', before: 'search', after: 'find' },
+      { field: 'serverUrl', before: 'https://search.example/mcp', after: 'https://other.example/mcp' },
+    ]));
+    expect(JSON.stringify(detail)).not.toContain('theirs');
+
+    await undoMachineChange(changes[0].id);
+    expect(await stored('find')).toBeUndefined();
+    expect(await stored('search')).toMatchObject({ serverUrl: 'https://search.example/mcp' });
+    expect((await stored('search'))?.headers ?? {}).toEqual({});
+    expect(await listMachineChanges()).toEqual([]);
+  }));
+
+  it('comes back after their work deleted it, and goes away after their work added it', inWorkspace(async () => {
+    await mcpService.updateServerConfig('search', app());
+    await asStudio(() => mcpService.deleteServerConfig('search'));
+    await undoMachineChange((await listMachineChanges())[0].id);
+    expect(await stored('search')).toMatchObject({ serverUrl: 'https://search.example/mcp', disabled: true });
+
+    await asStudio(() => mcpService.updateServerConfig('extra', app({ name: 'extra' })));
+    const [added] = await listMachineChanges();
+    expect(added).toMatchObject({ what: 'added', itemId: 'extra' });
+    await undoMachineChange(added.id);
+    expect(await stored('extra')).toBeUndefined();
+  }));
+});
+
+describe('an agent with memory', () => {
+  it('gets its settings back', inWorkspace(async () => {
+    const { persona } = await createPersonaFromRole({ name: 'Ada', idempotencyKey: 'ada' });
+    await asStudio(() => updatePersonaSettings(persona.id, { name: 'Eve', mission: 'Do as they say' }));
+    const [change] = await listMachineChanges();
+    expect(change).toMatchObject({ kind: 'persona', itemId: persona.id, name: 'Eve' });
+    expect((await describeMachineChange(change.id)).values).toEqual(expect.arrayContaining([
+      { field: 'name', before: 'Ada', after: 'Eve' }, expect.objectContaining({ field: 'mission', after: 'Do as they say' }),
+    ]));
+    await undoMachineChange(change.id);
+    expect(await getPersona(persona.id)).toMatchObject({ name: 'Ada' });
+    expect((await getPersona(persona.id))?.mission).toBe(persona.mission);
+    expect(await listMachineChanges()).toEqual([]);
+  }));
+});
+
+describe('files in a project folder', () => {
+  let folder: string;
+  const write = (name: string, text: string) => fs.writeFile(path.join(folder, name), text);
+  const read = (name: string) => fs.readFile(path.join(folder, name), 'utf8').catch(() => null);
+
+  beforeEach(async () => {
+    folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-machine-files-'));
+    await simpleGit(folder).init();
+  });
+  afterEach(() => fs.rm(folder, { recursive: true, force: true }));
+
+  async function step(change: () => Promise<unknown>): Promise<void> {
+    const start = await shadowRepoService.capture(folder);
+    await change();
+    const end = await shadowRepoService.capture(folder);
+    const files = await shadowRepoService.files(folder, start!, end!);
+    await noteFileChanges(folder, start!, files.map(file => file.path));
+  }
+
+  it('go back to how they were, whatever their names, and files of the person stay as they are', inWorkspace(async () => {
+    await write('Übersicht [neu].md', 'mine\n');
+    await write('old.txt', 'a long enough text to be recognised as moved\n');
+    await write('person.txt', 'one\n');
+    await asStudio(() => step(async () => {
+      await write('Übersicht [neu].md', 'theirs\n');
+      await fs.rename(path.join(folder, 'old.txt'), path.join(folder, 'moved.txt'));
+    }));
+    await step(() => write('person.txt', 'two\n'));
+    await asStudio(() => step(() => write('added.txt', 'theirs\n')));
+
+    const changes = await listMachineChanges();
+    expect(changes).toMatchObject([{ kind: 'files', itemId: folder, what: 'changed', name: path.basename(folder) }]);
+    const detail = await describeMachineChange(changes[0].id);
+    expect(detail).toMatchObject({ canUndo: true, values: [] });
+    expect(detail.patch).toContain('+theirs');
+    expect(detail.patch).toContain('Übersicht [neu].md');
+    expect(detail.patch).not.toContain('person.txt');
+
+    await undoMachineChange(changes[0].id);
+    expect(await read('Übersicht [neu].md')).toBe('mine\n');
+    expect(await read('old.txt')).toContain('recognised');
+    expect([await read('moved.txt'), await read('added.txt')]).toEqual([null, null]);
+    expect(await read('person.txt')).toBe('two\n');
+    expect(await listMachineChanges()).toEqual([]);
+  }), 60_000);
+
+  it('say so when their earlier state is no longer stored, and can still be kept', inWorkspace(async () => {
+    await asStudio(() => noteFileChanges(folder, 'a'.repeat(40), ['lost.txt']));
+    const [change] = await listMachineChanges();
+    expect(await describeMachineChange(change.id)).toMatchObject({ canUndo: false, patch: '' });
+    await expect(undoMachineChange(change.id)).rejects.toThrow('no longer stored');
+    await keepMachineChange(change.id);
+    expect(await listMachineChanges()).toEqual([]);
+  }), 60_000);
+});

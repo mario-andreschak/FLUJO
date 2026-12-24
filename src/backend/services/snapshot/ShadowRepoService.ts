@@ -90,8 +90,15 @@ function clientFor(root: string): SimpleGit {
 }
 
 function gitArgs(root: string): string[] {
-  return [`--git-dir=${gitDirFor(root)}`, `--work-tree=${path.resolve(root)}`];
+  return [
+    // File names as they are: not quoted in answers, not read as patterns in requests.
+    '--literal-pathspecs', '-c', 'core.quotepath=false',
+    `--git-dir=${gitDirFor(root)}`, `--work-tree=${path.resolve(root)}`,
+  ];
 }
+
+/** A command line holds only so many characters (32,767 on Windows), so long lists are asked for in parts. */
+const PATHS_PER_COMMAND = 100;
 
 class ShadowRepoService {
   private async isEligibleRoot(root: string): Promise<boolean> {
@@ -225,7 +232,7 @@ class ShadowRepoService {
         if (to) await this.assertSnapshotAvailable(root, to);
         const git = clientFor(root);
         const range = to ? [from, to] : [from];
-        const out = await git.raw([...gitArgs(root), 'diff', '--name-status', ...range]);
+        const out = await git.raw([...gitArgs(root), 'diff', '--no-renames', '--name-status', ...range]);
         return this.parseNameStatus(out);
       });
     } catch (err) {
@@ -234,15 +241,30 @@ class ShadowRepoService {
     }
   }
 
-  /** Per-file unified patch between two snapshots (or snapshot→worktree). */
-  async diff(root: string, from: string, to?: string): Promise<string> {
+  /** Whether the state `sha` names is still stored. */
+  async isAvailable(root: string, sha: string): Promise<boolean> {
+    try {
+      await snapshotStore.withAccess('read', () => this.assertSnapshotAvailable(root, sha));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Per-file unified patch between two snapshots (or snapshot→worktree), of the given `paths` or of every file. */
+  async diff(root: string, from: string, to?: string, paths?: readonly string[]): Promise<string> {
     try {
       return await snapshotStore.withAccess('read', async () => {
         await this.assertSnapshotAvailable(root, from);
         if (to) await this.assertSnapshotAvailable(root, to);
         const git = clientFor(root);
         const range = to ? [from, to] : [from];
-        return git.raw([...gitArgs(root), 'diff', ...range]);
+        if (!paths) return git.raw([...gitArgs(root), 'diff', ...range]);
+        let patch = '';
+        for (let index = 0; index < paths.length; index += PATHS_PER_COMMAND) {
+          patch += await git.raw([...gitArgs(root), 'diff', '--no-renames', ...range, '--', ...paths.slice(index, index + PATHS_PER_COMMAND)]);
+        }
+        return patch;
       });
     } catch (err) {
       log.warn('diff() failed', { root, from, to, err });

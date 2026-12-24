@@ -60,6 +60,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/accounts/[accountId]': 'admin',
   '/api/fleet/accounts/[accountId]/check': 'admin',
   '/api/fleet/accounts/modal-profile': 'admin', // imports this computer's Modal login
+  '/api/fleet/changes': 'admin', // what linked machines' work changed here (#1926)
+  '/api/fleet/changes/[changeId]': 'admin', // compare such a change, keep it or take it back (#1926)
   '/api/fleet/copyable-settings': 'admin', // the settings this machine can copy to another one (#1887)
   '/api/fleet/directory': 'admin', // the person's linked machines and what they offer (#1890)
   '/api/fleet/events': 'admin', // live fleet events (#1883)

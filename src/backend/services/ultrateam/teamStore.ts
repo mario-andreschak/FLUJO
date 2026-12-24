@@ -90,7 +90,7 @@ export interface UltrateamRecord {
   pausedBy?: 'person' | 'chat-stopped';
   /** Messages to the chat that could not be delivered yet; the sweep tries again. */
   outbox?: TeamChatMessage[];
-  /** The linked machine whose call started the team (#1894): its members' turns never get this machine's fleet tools. */
+  /** The mark of the linked machine whose call started the team (#1894): its members' turns run as that machine's work. */
   startedByMachine?: string;
   /** What the Fleet map shows of an ended team, so its board is never opened for that again. */
   fleetSummary?: UltrateamFleetSummary;

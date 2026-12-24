@@ -17,6 +17,7 @@ import { ResolvedNode } from '@/backend/execution/flow/engine/FlowEngine';
 import { SharedState } from '@/backend/execution/flow/types';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { writeRunResource } from '@/backend/services/runResources';
+import { noteFileChanges } from '@/backend/services/fleet/machineChanges';
 import { shadowRepoService } from './ShadowRepoService';
 import {
   assertFlowExecutionCurrent,
@@ -171,6 +172,7 @@ export async function captureAfterAndEmit(
         const changedFiles = await shadowRepoService.files(root, startSha, endSha);
         await assertFlowExecutionCurrent(sharedState);
         if (changedFiles.length > 0) {
+          await noteFileChanges(root, startSha, changedFiles.map(file => file.path));
           let patchResourceUri: string | undefined;
           const conversationId = sharedState.conversationId;
           if (conversationId) {

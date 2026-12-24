@@ -25,9 +25,10 @@ import { ConversationLogReadPressureError } from '@/backend/execution/flow/conve
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { bindAccountStream } from '@/backend/services/accounts/stream';
-import { declaredLinkedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { actingAsPerson, declaredLinkedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { checkFleetPrincipal, fleetAccountPrincipal } from '@/backend/services/fleet/internalAuth';
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
+import { startsAiWork } from '@/backend/services/fleet/scopes';
 import { fleetProblemResponse } from '@/backend/services/fleet/wire';
 import type { AccountPrincipal } from '@/shared/types/accounts';
 
@@ -264,8 +265,11 @@ export function withWorkspaceRoute<A extends unknown[]>(
       if (fleet.kind === 'refused') return fleet.response;
       if (fleet.kind === 'fleet') {
         fleetCall = true;
-        // A link that allows "impersonate" already acts as the person here; its calls are not marked.
-        fleetPeer = fleet.principal.scopes.includes('impersonate') ? declaredPeer : fleet.principal.peerId;
+        // A link that allows "impersonate" already acts as the person here: its work is never limited, and only the
+        // AI work it starts is noted as that machine's.
+        const { peerId, scopes } = fleet.principal;
+        const asPerson = startsAiWork(transportRequest) ? actingAsPerson(peerId) : undefined;
+        fleetPeer = scopes.includes('impersonate') ? declaredPeer ?? asPerson : peerId;
         try {
           const account = await fleetAccountPrincipal(fleet.principal);
           if (account.multiUser) accountPrincipal = account.principal;

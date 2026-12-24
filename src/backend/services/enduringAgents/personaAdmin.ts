@@ -15,12 +15,15 @@ import {
   PersonaDomainNotFoundError,
   withPersonaDomainMutation,
 } from './domainMutation';
+import { personaSettings, type PersonaSettings } from './personaChangeNotes';
 import {
   BehaviorBindingActivationConflictError,
   BehaviorBindingActivationNotFoundError,
   activateBehaviorBindingRevision,
   getBehaviorRevision,
+  getPersona,
   getRoleVersion,
+  listMemoryItems,
 } from './store';
 
 function editablePresentation(
@@ -102,6 +105,24 @@ export async function updatePersonaSettings(
       updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
     }));
   });
+}
+
+/** Gives a Persona the settings it had before a linked machine's work changed them (#1926). */
+export async function restorePersonaSettings(personaId: string, settings: PersonaSettings): Promise<Persona> {
+  const current = await getPersona(personaId);
+  const roleChanged = current !== null && settings.roleVersionId !== current.roleVersionId;
+  return withPersonaDomainMutation(personaId, roleChanged ? { nextRoleVersionId: settings.roleVersionId } : {},
+    async ({ persona, updatePersona }) => {
+      const chosen = settings.composition?.memoryRefs;
+      const memories = chosen ? new Set((await listMemoryItems(personaId)).map(item => item.id)) : null;
+      return updatePersona(PersonaSchema.parse({
+        ...persona,
+        ...Object.fromEntries(Object.keys(personaSettings(persona)).map(key => [key, undefined])),
+        ...settings,
+        ...(chosen && memories ? { coreMemoryItemIds: chosen.filter(id => memories.has(id)) } : {}),
+        updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
+      }));
+    });
 }
 
 export interface ActivatedPersonaBehavior {

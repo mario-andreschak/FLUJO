@@ -65,10 +65,16 @@ import {
 } from './catalogAdmission';
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadStoredModels } from './storedModels';
+import { noteItemSave } from '@/backend/services/fleet/machineChanges';
 import { newRecordId } from '@/shared/recordId';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
+
+function noteModelSave(before: Model | null, after: Model | null): Promise<void> {
+  const { id, displayName, name } = (after ?? before)!;
+  return noteItemSave('model', { itemId: id, name: displayName || name, before, after });
+}
 
 /** What a save may carry beside the model itself; neither is stored. */
 type ModelToSave = Model & {
@@ -307,6 +313,7 @@ class ModelService {
       if (!modelToSave.reasoningEffortWire) delete modelToSave.reasoningEffortWire;
 
       await saveItem(StorageKey.MODELS, [...models, modelToSave]);
+      await noteModelSave(null, modelToSave);
 
       return { success: true, model: modelToSave, ...(keyNeeded ? { keyNeeded } : {}) };
     } catch (error) {
@@ -546,6 +553,7 @@ class ModelService {
 
       // Save the changes
       await saveItem(StorageKey.MODELS, updatedModels);
+      await noteModelSave(existingModel, updatedModel);
       
       // Log success
       log.debug('updateModel: Model updated successfully', {
@@ -633,6 +641,7 @@ class ModelService {
       // Remove the model
       const updatedModels = models.filter(m => m.id !== id);
       await saveItem(StorageKey.MODELS, updatedModels);
+      await noteModelSave(existingModel, null);
 
       // Log successful deletion
       log.debug('deleteModel: Model deleted successfully', {

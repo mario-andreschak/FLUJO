@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 318.
+Route files: 320.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -46,6 +46,8 @@ Route files: 318.
 | `/api/fleet/accounts/modal-profile` | GET, POST | [source](../../src/app/api/fleet/accounts/modal-profile/route.ts) |
 | `/api/fleet/accounts/{accountId}` | DELETE | [source](../../src/app/api/fleet/accounts/[accountId]/route.ts) |
 | `/api/fleet/accounts/{accountId}/check` | POST | [source](../../src/app/api/fleet/accounts/[accountId]/check/route.ts) |
+| `/api/fleet/changes` | GET | [source](../../src/app/api/fleet/changes/route.ts) |
+| `/api/fleet/changes/{changeId}` | GET, POST | [source](../../src/app/api/fleet/changes/[changeId]/route.ts) |
 | `/api/fleet/copyable-settings` | GET | [source](../../src/app/api/fleet/copyable-settings/route.ts) |
 | `/api/fleet/directory` | GET | [source](../../src/app/api/fleet/directory/route.ts) |
 | `/api/fleet/events` | GET | [source](../../src/app/api/fleet/events/route.ts) |

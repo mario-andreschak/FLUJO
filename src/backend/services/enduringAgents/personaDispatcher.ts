@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'crypto';
 import { BACKGROUND_PAUSE_RETRY_MS, backgroundWorkPause } from '@/backend/services/accounts/background';
 import { bindPersonaNativeOriginalAuthority } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { captureOriginalOwnerAuthority, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/producer';
-import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { limitedMachine, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { ownerDigest } from '@/backend/services/originalOwner/types';
 import { createHeldReadScope } from '@/backend/execution/flow/heldReadScope';
 
@@ -373,7 +373,7 @@ export interface PersonaFlowDispatchRecord {
   behaviorRevisionId?: string;
   /** Frozen trusted identity/mission context for this exact Activity. */
   instructionContext?: PersonaInstructionContext;
-  /** The linked machine whose call submitted this dispatch (#1894): its Flow runs as that machine's work. */
+  /** The mark of the linked machine whose call submitted this dispatch (#1894): its Flow runs as that machine's work. */
   linkedMachine?: string;
   /** Private, bounded evidence plan for a restricted maintenance Activity. */
   maintenancePlan?: MemoryMaintenancePlan;
@@ -1461,7 +1461,7 @@ export class PersonaFlowDispatcher {
         { validateAdmission: async () => {
           await this.assertGoalDispatchCurrent(record, true);
           await options.validateAdmission?.();
-        } },
+        }, linkedMachine: limitedMachine(record.linkedMachine) },
       ));
       return {
         dispatch: await this.applyRouteResult(record, routed),
@@ -1522,7 +1522,7 @@ export class PersonaFlowDispatcher {
     if (this.quiescedPersonas.has(input.personaId)) {
       throw new PersonaFlowDispatcherQuiescedError(input.personaId);
     }
-    const linkedMachine = linkedMachineCaller();
+    const linkedMachine = linkedMachineMark();
     const rawKey = input.idempotencyKey.trim();
     if (!rawKey || rawKey.length > 512) {
       throw new TypeError('idempotencyKey must contain 1-512 characters.');

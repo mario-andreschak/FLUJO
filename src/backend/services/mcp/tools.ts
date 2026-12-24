@@ -42,7 +42,7 @@ import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
 import type { ToolCallFolders } from './roots';
 import { toolTimeoutMessage } from './toolTimeout';
-import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
+import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import {
   assertExecutionToolDispatch,
   assertExecutionExtensionCurrent,
@@ -270,7 +270,7 @@ export async function callTool(
     const privateMeta = privateExecution
       ? await executionToolRequestMeta(executionExtensionContext!, serverName, toolName, normalizedArgs) : undefined;
     const dispatchIdentity = taskDecision.request ? await resolveServerIdentity(serverName) : undefined;
-    const fleetCaller = isolated || trustedHost ? undefined : linkedMachineCaller();
+    const fleetCaller = isolated || trustedHost ? undefined : linkedMachineMark();
     const requestParams = {
       name: toolName,
       arguments: normalizedArgs,
