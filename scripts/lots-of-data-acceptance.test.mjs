@@ -15,6 +15,7 @@ test('fails only what is plainly wrong: an error, more than five seconds of wait
   assert.deepEqual(problemsOf({ ...fine, firstContentMs: 5_200, serverBlockedMs: 1_100, pageErrors: ['500 from /api/x'] }),
     ['500 from /api/x', 'the first content took 5.2 s', 'the server was blocked for 1.1 s']);
   assert.deepEqual(problemsOf({ name: '/chat: jump to its start', reached: false, note: 'not there after 60 s' }), ['did not get there: not there after 60 s']);
+  assert.deepEqual(problemsOf({ ...fine, missing: true }), ['says "This page does not exist"']);
   const step = { name: '/chat: send a message and watch the answer', reached: true, tookMs: 61_000 };
   assert.deepEqual(problemsOf({ ...step, waitMs: 4_900 }), []);
   assert.deepEqual(problemsOf({ ...step, waitMs: 40_000 }), ['the person waited 40.0 s']);

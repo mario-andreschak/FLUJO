@@ -40,6 +40,7 @@ export function problemsOf(result) {
   return [
     ...(result.error ? [result.error] : []),
     ...(result.reached === false && !result.error ? [`did not get there: ${result.note}`] : []),
+    ...(result.missing ? ['says "This page does not exist"'] : []),
     ...(result.pageErrors ?? []),
     ...(result.firstContentMs > LONGEST_WAIT_MS ? [`the first content took ${(result.firstContentMs / 1000).toFixed(1)} s`] : []),
     ...(result.waitMs > LONGEST_WAIT_MS ? [`the person waited ${(result.waitMs / 1000).toFixed(1)} s`] : []),
@@ -111,13 +112,14 @@ async function measurePage(session, screenshot) {
       const failure = await untilQuiet(page).then(() => undefined, () => `had no content, or still a loading sign, after ${PATIENCE_MS / 1000} s`);
       const watch = await page.evaluate(() => ({ ...window.__watch, now: performance.now() }));
       const layout = await page.evaluate(measureLayout);
+      const missing = await page.evaluate(() => document.querySelector('meta[name="robots"][content="noindex"]') !== null);
       const slowest = await page.evaluate(slowestRequests);
       await page.screenshot({ path: screenshot });
       await cdp.send('HeapProfiler.collectGarbage');
       const { usedSize } = await cdp.send('Runtime.getHeapUsage');
       const moving = watch.now - watch.lastChangeAt < QUIET_MS;
       return {
-        ...result, ...(failure ? { error: failure } : {}), firstContentMs: Math.round(watch.firstContentAt ?? watch.now), quietMs: Math.round(moving ? watch.now : watch.lastChangeAt), moving,
+        ...result, ...(failure ? { error: failure } : {}), ...(missing ? { missing } : {}), firstContentMs: Math.round(watch.firstContentAt ?? watch.now), quietMs: Math.round(moving ? watch.now : watch.lastChangeAt), moving,
         ...(moving ? { stillChanging: Object.entries(watch.changes).sort(([, left], [, right]) => right - left).slice(0, 5) } : {}),
         shift: Number(watch.shift.toFixed(3)), jumps: watch.jumps, browserBlockedMs: Math.round(watch.longTask), ...server(), pageMemoryMb: Math.round(usedSize / 1024 ** 2),
         ...layout, slowest, requests: seen.requests, kilobytes: Math.round(seen.bytes / 1024), pageErrors: seen.pageErrors,
@@ -342,7 +344,7 @@ async function measure(state, seeded, { out, only, server, log }) {
       }
     };
     await measureAll(routes.filter(wanted));
-    for (const page of ['/chat', '/chat/new'].filter((name) => wanted(name) && routes.includes(name))) {
+    for (const page of ['/chat', '/chat/new'].filter((name) => pages.some((result) => result.name === name && !result.missing))) {
       for (const screen of SCREENS) {
         for (const step of chatSteps(page, seeded, baseUrl)) {
           const result = await measureStep({ browser, baseUrl, server, screen, page, out }, step);
