@@ -13,6 +13,7 @@ import { runFlow } from '@/backend/execution/flow/runFlow';
 
 const turn = () => ({
   messages: [],
+  request: { model: 'flow-a', messages: [] },
   remember: jest.fn(async () => undefined),
   release: jest.fn(async () => undefined),
 });

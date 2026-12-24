@@ -29,6 +29,8 @@ import {
 } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { useCancelableWork } from '@/frontend/hooks/useCancelableWork';
+import { buildServer, installDependencies } from '../../utils/buildUtils';
 
 // Define types for server data
 interface ServerInfo {
@@ -83,16 +85,19 @@ const ReferenceServersTab: React.FC<TabProps> = ({
     consoleOutput,
     isConsoleVisible,
     setIsConsoleVisible,
-    updateConsole,
+    appendToConsole,
     clearConsole
   } = useConsoleOutput();
 
   // Function to clone or pull the repository
+  const work = useCancelableWork();
+  const [isRunningCommand, setIsRunningCommand] = useState(false);
   const handleRefresh = async () => {
+    const signal = work.begin();
     setIsRefreshing(true);
     clearConsole();
     setIsConsoleVisible(true);
-    updateConsole(`${t('mcp.reference.refreshStart')}\n`);
+    appendToConsole(`${t('mcp.reference.refreshStart')}\n`);
     
     try {
       const repoUrl = 'https://github.com/modelcontextprotocol/servers.git';
@@ -100,7 +105,7 @@ const ReferenceServersTab: React.FC<TabProps> = ({
       
       if (repoExists) {
         // If repo exists, use 'run' action to run git pull
-        updateConsole(`${t('mcp.reference.repoPulling')}\n`);
+        appendToConsole(`${t('mcp.reference.repoPulling')}\n`);
         
         const pullResponse = await fetch('/api/git', {
           method: 'POST',
@@ -117,16 +122,16 @@ const ReferenceServersTab: React.FC<TabProps> = ({
         const pullResult = await pullResponse.json();
         
         if (pullResult.success) {
-          updateConsole(`${t('mcp.reference.pullSuccess', { output: pullResult.output || t('mcp.reference.repoUpdated') })}\n`);
+          appendToConsole(`${t('mcp.reference.pullSuccess', { output: pullResult.output || t('mcp.reference.repoUpdated') })}\n`);
         } else {
           // If git pull fails, try to continue anyway
-          updateConsole(`${t('mcp.reference.pullWarning', { error: pullResult.error || t('mcp.server.unknownError') })}\n`);
-          updateConsole(`${t('mcp.reference.continuing')}\n`);
+          appendToConsole(`${t('mcp.reference.pullWarning', { error: pullResult.error || t('mcp.server.unknownError') })}\n`);
+          appendToConsole(`${t('mcp.reference.continuing')}\n`);
         }
       } else {
         // If repo doesn't exist, clone it using git clone command
         setIsCloning(true);
-        updateConsole(`${t('mcp.reference.cloning', { url: repoUrl })}\n`);
+        appendToConsole(`${t('mcp.reference.cloning', { url: repoUrl })}\n`);
         
         // First ensure the parent directory exists
         const parentDir = savePath.substring(0, savePath.lastIndexOf('/'));
@@ -149,7 +154,7 @@ const ReferenceServersTab: React.FC<TabProps> = ({
         const cloneResult = await cloneResponse.json();
         
         if (cloneResult.success) {
-          updateConsole(`${t('mcp.reference.cloneSuccess', { output: cloneResult.output || t('mcp.reference.repoCloned') })}\n`);
+          appendToConsole(`${t('mcp.reference.cloneSuccess', { output: cloneResult.output || t('mcp.reference.repoCloned') })}\n`);
           setRepoExists(true);
         } else {
           throw new Error(t('mcp.reference.cloneFailed', { error: cloneResult.error || t('mcp.server.unknownError') }));
@@ -158,76 +163,51 @@ const ReferenceServersTab: React.FC<TabProps> = ({
         setIsCloning(false);
       }
       
-      // Install dependencies and build
-      updateConsole(`${t('mcp.reference.installing')}\n`);
-      
-      const installResponse = await fetch('/api/git', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'install',
-          savePath: savePath,
-          // --include=dev so the workspace build (tsc) has its devDependencies
-          // even when FLUJO runs with NODE_ENV=production.
-          installCommand: 'npm install --include=dev',
-        }),
-      });
-      
-      const installResult = await installResponse.json();
-      
+      appendToConsole(`${t('mcp.reference.installing')}\n`);
+      setIsRunningCommand(true);
+      const installResult = await installDependencies(
+        savePath,
+        'npm install --include=dev',
+        appendToConsole,
+        t,
+        signal,
+      );
+
       if (installResult.success) {
-        updateConsole(`${installResult.output || t('mcp.reference.dependenciesInstalled')}\n`);
-        
-        // Build the servers
-        updateConsole(`${t('mcp.reference.building')}\n`);
-        
-        const buildResponse = await fetch('/api/git', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            action: 'build',
-            savePath: savePath,
-            buildCommand: 'npm run build',
-          }),
-        });
-        
-        const buildResult = await buildResponse.json();
-        
+        appendToConsole(`\n${t('mcp.reference.dependenciesInstalled')}\n`);
+        appendToConsole(`${t('mcp.reference.building')}\n`);
+        const buildResult = await buildServer(savePath, 'npm run build', appendToConsole, t, signal);
         if (buildResult.success) {
-          updateConsole(`${buildResult.output || t('mcp.reference.buildComplete')}\n`);
+          appendToConsole(`\n${t('mcp.reference.buildComplete')}\n`);
         } else {
-          updateConsole(`${t('mcp.reference.buildWarning', { error: buildResult.error || t('mcp.server.unknownError') })}\n`);
+          appendToConsole(`${t('mcp.reference.buildWarning', { error: buildResult.message.text })}\n`);
         }
       } else {
-        updateConsole(`${t('mcp.reference.installWarning', { error: installResult.error || t('mcp.server.unknownError') })}\n`);
+        appendToConsole(`${t('mcp.reference.installWarning', { error: installResult.message.text })}\n`);
       }
-      
+
       // Fetch server info
       await fetchServerInfo(savePath);
       
-      setMessage({
-        type: 'success',
-        text: t('mcp.reference.refreshed')
-      });
+      setMessage(signal.aborted
+        ? { type: 'warning', text: t('mcp.build.cancelled') }
+        : { type: 'success', text: t('mcp.reference.refreshed') });
     } catch (error) {
       console.error('Error refreshing repository:', error);
-      updateConsole(`${t('mcp.local.console.details', { details: error instanceof Error ? error.message : t('mcp.server.unknownError') })}\n`);
+      appendToConsole(`${t('mcp.local.console.details', { details: error instanceof Error ? error.message : t('mcp.server.unknownError') })}\n`);
       setMessage({
         type: 'error',
         text: t('mcp.reference.refreshFailed', { error: error instanceof Error ? error.message : t('mcp.server.unknownError') })
       });
     } finally {
+      setIsRunningCommand(false);
       setIsRefreshing(false);
     }
   };
   
   // Function to fetch server information from the repo
   const fetchServerInfo = async (repoPath: string) => {
-    updateConsole(`${t('mcp.reference.fetching')}\n`);
+    appendToConsole(`${t('mcp.reference.fetching')}\n`);
     
     try {
       // Get list of directories in src using cross-platform listDir action
@@ -260,7 +240,7 @@ const ReferenceServersTab: React.FC<TabProps> = ({
           type: item.type 
         }));
       
-      updateConsole(`${t('mcp.reference.directoriesFound', { count: directories.length })}\n`);
+      appendToConsole(`${t('mcp.reference.directoriesFound', { count: directories.length })}\n`);
       
       // Process each server directory
       const serverPromises = directories.map(async (dir: { name: string; type: string }) => {
@@ -328,10 +308,10 @@ const ReferenceServersTab: React.FC<TabProps> = ({
       const serverList = await Promise.all(serverPromises);
       setServers(serverList);
       
-      updateConsole(`${t('mcp.reference.serversFound', { count: serverList.length })}\n`);
+      appendToConsole(`${t('mcp.reference.serversFound', { count: serverList.length })}\n`);
     } catch (error) {
       console.error('Error fetching server info:', error);
-      updateConsole(`${t('mcp.reference.fetchError', { error: error instanceof Error ? error.message : t('mcp.server.unknownError') })}\n`);
+      appendToConsole(`${t('mcp.reference.fetchError', { error: error instanceof Error ? error.message : t('mcp.server.unknownError') })}\n`);
       throw error;
     }
   };
@@ -580,6 +560,7 @@ const ReferenceServersTab: React.FC<TabProps> = ({
               : t('mcp.reference.notCloned')}
           </Typography>
           
+          {isRunningCommand && <Button onClick={work.cancel} sx={{ ml: 'auto', mr: 1 }}>{t('mcp.update.cancel')}</Button>}
           <Button
             variant="contained"
             color="primary"

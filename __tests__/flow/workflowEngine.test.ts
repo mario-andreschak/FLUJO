@@ -5,11 +5,16 @@
  * answers.
  */
 const items = new Map<string, string>();
+let workflowSaveFailure: Error | undefined;
+const mockSaveCollectionItem = jest.fn(async (collection: string, id: string, value: unknown) => {
+  if (collection === 'conversation-workflows' && workflowSaveFailure) throw workflowSaveFailure;
+  items.set(`${collection}/${id}`, JSON.stringify(value));
+});
 jest.mock('@/utils/storage/backend', () => {
   const actual = jest.requireActual('@/utils/storage/backend');
   return {
     ...actual,
-    saveCollectionItem: jest.fn(async (collection: string, id: string, value: unknown) => { items.set(`${collection}/${id}`, JSON.stringify(value)); }),
+    saveCollectionItem: (...args: unknown[]) => mockSaveCollectionItem(...args as [string, string, unknown]),
     loadCollectionItem: jest.fn(async (collection: string, id: string, fallback: unknown) => {
       const hit = items.get(`${collection}/${id}`);
       return hit === undefined ? fallback : JSON.parse(hit);
@@ -80,7 +85,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-const until = (condition: () => boolean) => waitUntil(condition);
+const until = (condition: () => boolean | Promise<boolean>) => waitUntil(condition);
 
 async function run(script: string, args?: unknown) {
   const started = await startWorkflowRun({ conversationId: 'chat', script, args });
@@ -98,11 +103,36 @@ beforeEach(() => {
   startHelper.mockReset();
   deliver.mockClear();
   owner = 'owner-now';
+  workflowSaveFailure = undefined;
+  mockSaveCollectionItem.mockClear();
   getConversationStates().clear();
   getConversationStates().set('chat', { conversationId: 'chat', status: 'completed', messages: [], flowId: 'f' } as unknown as SharedState);
 });
 
 describe('the workflow API', () => {
+  it('keeps a finished result pending and visible until its run log is saved', async () => {
+    const helper = deferred<HelperResult>();
+    startHelper.mockReturnValue(helper.promise);
+    const started = await startWorkflowRun({
+      conversationId: 'chat',
+      script: `export const meta = { name: 'Durable result' };\nreturn await agent('work');`,
+    });
+    if (!started.ok) throw new Error(started.error);
+    await until(() => startHelper.mock.calls.length === 1);
+
+    workflowSaveFailure = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    helper.resolve(done('kept result'));
+    await until(async () => (await getWorkflowRun(started.run.runId))?.saveProblem === 'full');
+
+    expect(await getWorkflowRun(started.run.runId)).toMatchObject({ status: 'running', saveProblem: 'full' });
+    expect(events.some(event => event.change === 'finished')).toBe(false);
+
+    workflowSaveFailure = undefined;
+    await _waitForWorkflowRun(started.run.runId);
+    expect(await getWorkflowRun(started.run.runId)).toMatchObject({ status: 'completed', result: 'kept result' });
+    expect(events.filter(event => event.change === 'finished')).toHaveLength(1);
+  });
+
   it('runs helpers with agent(), returns the script result and hands it to the chat', async () => {
     startHelper.mockImplementation(async (request: HelperRequest) => done(`answer to ${request.prompt}`));
     const view = await run(`export const meta = { name: 'Two helpers', phases: [{ title: 'Ask' }] };
@@ -209,6 +239,21 @@ return [a, b, c];`;
     expect(view.helpers.map((helper) => helper.state)).toEqual(['completed', 'completed', 'completed']);
     // The card reads the run again, so it must still say which answer came from the log.
     expect(view.helpers.map((helper) => Boolean(helper.replayed))).toEqual([true, false, false]);
+  });
+
+  it('Stop does not wait for a full disk', async () => {
+    const hanging = deferred<HelperResult>();
+    startHelper.mockImplementation(async (request: HelperRequest) => {
+      request.signal?.addEventListener('abort', () => hanging.resolve({ status: 'cancelled', childConversationId: 'c1' }));
+      return hanging.promise;
+    });
+    const started = await startWorkflowRun({ conversationId: 'chat', script: script() });
+    if (!started.ok) throw new Error(started.error);
+    await until(() => startHelper.mock.calls.length === 1);
+    workflowSaveFailure = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    expect(await stopWorkflowRun(started.run.runId, 'chat')).toMatchObject({ ok: true, run: { status: 'stopped' } });
+    workflowSaveFailure = undefined;
+    await until(() => items.get(`conversation-workflows/${started.run.runId}`)?.includes('"status":"stopped"') ?? false);
   });
 
   it('reruns the first changed call and every call after it', async () => {

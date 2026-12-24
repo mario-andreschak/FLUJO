@@ -5,6 +5,7 @@
  * streamed background run) released the trace.
  */
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -43,6 +44,34 @@ describe('turnTrace', () => {
     await expect(trace.withTurnTrace('request', async () => 'done')).resolves.toBe('done');
     const rejection = new Error('kept');
     await expect(trace.traceSpan('fails', () => Promise.reject(rejection))).rejects.toBe(rejection);
+  });
+
+  it('goes on in a new file once its share of the disk is used, and keeps one earlier file', async () => {
+    const file = path.join(directory, 'trace.jsonl');
+    const trace = loadWithTraceFile(file);
+    jest.spyOn(fs, 'statfs').mockResolvedValue({ bavail: 100, bsize: 4_096 } as Awaited<ReturnType<typeof fs.statfs>>);
+    for (let index = 0; index < 60; index += 1) {
+      await trace.withTurnTrace(`request-${index}-${'x'.repeat(120)}`, async () => undefined);
+    }
+    await trace.flushTurnTraces();
+
+    expect((await fs.readdir(directory)).sort()).toEqual(['trace.jsonl', 'trace.jsonl.1']);
+    const sizes = await Promise.all(['', '.1'].map(async end => (await fs.stat(file + end)).size));
+    expect(sizes[0] + sizes[1]).toBeLessThanOrEqual(4_096);
+    expect(await fs.readFile(file, 'utf8')).toContain('request-59-');
+  });
+
+  it('says so while a trace cannot be written, until the next one that can', async () => {
+    const missing = path.join(directory, 'missing');
+    const trace = loadWithTraceFile(path.join(missing, 'trace.jsonl'));
+    await trace.withTurnTrace('fails to write', async () => undefined);
+    await trace.flushTurnTraces();
+    expect(trace.isTurnTraceNotWritten()).toBe(true);
+
+    await fs.mkdir(missing);
+    await trace.withTurnTrace('writes now', async () => undefined);
+    await trace.flushTurnTraces();
+    expect(trace.isTurnTraceNotWritten()).toBe(false);
   });
 
   it('writes one line per request with spans, marks and outlived holders', async () => {

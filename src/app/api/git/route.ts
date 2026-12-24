@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { simpleGit } from 'simple-git';
 import path from 'path';
 import fs from 'fs/promises';
-import { execSync, spawn, ExecSyncOptionsWithStringEncoding } from 'child_process';
+import { spawn } from 'child_process';
 import { createLogger } from '@/utils/logger';
 import { v4 as uuidv4 } from 'uuid';
 import { processPathLikeArgument } from '@/utils/mcp'
@@ -14,6 +14,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { createNdjsonStreamResponse } from '@/backend/utils/ndjsonStream';
 import { killProcessTree } from '@/utils/process/killProcessTree';
+import { runToEnd } from '@/utils/process/runToEnd';
 import { withNpmDevDependencies } from '@/utils/mcp/npmEnvironment';
 import { assertMcpHostInstallationAllowed, createMcpInstallerEnvironment, McpHostInstallationError } from '@/backend/services/mcp/installerEnvironment';
 import { loadItem } from '@/utils/storage/backend';
@@ -241,168 +242,47 @@ async function checkRepoUpdateStatus(savePath: string, requestId: string): Promi
   }
 }
 
-// Helper function to execute a command in a repository directory
-async function executeCommandInRepo({ savePath, command, args, actionName, requestId, env, installerSelection }: CommandExecutionOptions) {
+/** The Run action: a program that is still running after ten seconds counts as started. */
+async function executeCommandInRepo({ savePath, command, args, actionName, requestId, env }: CommandExecutionOptions) {
   if (!savePath) {
     log.error(`Missing repository path [${requestId}]`);
     return NextResponse.json({ error: 'Missing repository path' }, { status: 400 });
   }
-  
+
   try {
-    // Check if directory exists
-    log.debug(`Checking if directory exists [${requestId}]`);
     await fs.access(savePath);
-    log.debug(`Directory exists, proceeding [${requestId}]`);
-    
-    // Use the command provided by the frontend. The base command is an intentional
-    // (possibly compound) shell string passed through un-quoted; only the appended args
-    // are shell-quoted (see buildRepoCommand) so a metacharacter in an arg is treated as
-    // one literal token instead of being interpreted by the shell.
-    log.debug(`Using ${actionName} command from frontend [${requestId}]`);
     const finalCommand = buildRepoCommand(command || '', args);
-    
-    log.debug(`${actionName} command: ${finalCommand} [${requestId}]`);
-    
-    // Execute the command
-    try {
-      log.info(`Executing ${actionName} command: ${finalCommand} in ${savePath} [${requestId}]`);
-      
-      // Execute the command in the repository directory and capture output
-      let commandOutput;
-      try {
-        log.debug(`Running ${actionName} command [${requestId}]`);
-        
-        // Create exec options
-        const execOptions: ExecSyncOptionsWithStringEncoding = {
-          cwd: savePath,
-          stdio: 'pipe' as const, // Capture output instead of inheriting
-          encoding: 'utf8', // Specify encoding to get string output directly
-          // Install/build commands can contain a plain or compound `npm install`.
-          // Force devDependencies at the execution boundary so production mode cannot
-          // silently prune the compiler/bundler required by an MCP server build.
-          env: withNpmDevDependencies(
-            actionName === 'Run' ? process.env : createMcpInstallerEnvironment(),
-            env,
-          ),
-        };
-        
-        // Add timeout for "Run" action
-        if (actionName === 'Run') {
-          log.debug(`Adding 10-second timeout for Run command [${requestId}]`);
-          execOptions.timeout = 10000; // 10 seconds in milliseconds
-        }
-        
-        if (actionName !== 'Run') await assertRepoHostInstallationAllowed(savePath, installerSelection ?? {});
-        commandOutput = execSync(finalCommand, execOptions);
-        log.info(`${actionName} command executed successfully [${requestId}]`);
-        log.debug(`${actionName} output summary [${requestId}]`, { 
-          outputLength: commandOutput.length,
-          outputPreview: commandOutput.substring(0, 200) + (commandOutput.length > 200 ? '...' : '')
-        });
-      } catch (error) {
-        if (error instanceof McpHostInstallationError) throw error;
-        // If the command fails, capture the error output
-        log.error(`${actionName} command failed [${requestId}]`, error);
-        const execError = error as { stdout?: Buffer; stderr?: Buffer; killed?: boolean; code?: string };
-        
-        // Check if the process was killed due to timeout
-        if (execError.killed && execError.code === 'ETIMEDOUT') {
-          log.info(`${actionName} command timed out after 10 seconds [${requestId}]`);
-          commandOutput = "Command timed out after 10 seconds. This is expected for MCP servers that start successfully.";
-          
-          // For timeouts on "Run" action, we consider this a success
-          if (actionName === 'Run') {
-            log.info(`Run command timeout considered successful [${requestId}]`);
-            
-            // Return success with timeout information
-            const response = {
-              success: true,
-              path: savePath,
-              relativePath: savePath,
-              [`${actionName}Command`]: finalCommand,
-              commandOutput: commandOutput,
-              timedOut: true
-            };
-            
-            log.info(`Returning successful response for timed out Run command [${requestId}]`);
-            return NextResponse.json(response);
-          }
-        }
-        
-        commandOutput = execError.stdout?.toString() || '';
-        commandOutput += execError.stderr?.toString() || '';
-        log.debug(`${actionName} command output [${requestId}]`, {
-          outputLength: commandOutput.length,
-          outputPreview: commandOutput.substring(0, 200) + (commandOutput.length > 200 ? '...' : '')
-        });
-        throw new Error(`Command failed: ${finalCommand}\n${commandOutput}`);
-      }
-      
-      // Return success with repository info
-      log.debug(`Preparing successful response [${requestId}]`);
-      const response = {
-        success: true,
-        path: savePath,
-        relativePath: savePath,
-        [`${actionName}Command`]: finalCommand,
-        commandOutput: commandOutput // Include the command output
-      };
-      log.info(`Returning successful response [${requestId}]`, { 
-        success: response.success,
-        path: response.path,
-        relativePath: response.relativePath
+    log.info(`Executing ${actionName} command: ${finalCommand} in ${savePath} [${requestId}]`);
+    const result = await runToEnd(finalCommand, { cwd: savePath, env: withNpmDevDependencies(process.env, env), timeoutMs: 10_000 });
+    if (result.timedOut) {
+      return NextResponse.json({
+        success: true, path: savePath, relativePath: savePath,
+        [`${actionName}Command`]: finalCommand, timedOut: true,
+        commandOutput: `${result.output}Command timed out after 10 seconds. This is expected for MCP servers that start successfully.`,
       });
-      return NextResponse.json(response);
-    } catch (commandError) {
-      if (commandError instanceof McpHostInstallationError) {
-        return NextResponse.json({ error: commandError.message }, { status: 403 });
-      }
-      log.error(`${actionName} command execution failed [${requestId}]`, commandError);
-      // Extract command output from error if available
-      let commandOutput = `${actionName} output not available`;
-      if (commandError instanceof Error) {
-        commandOutput = commandError.message || 'Unknown error';
-        
-        // An exec error carries the command's stdout/stderr
-        const stdout = 'stdout' in commandError ? commandError.stdout : undefined;
-        const stderr = 'stderr' in commandError ? commandError.stderr : undefined;
-        if (stdout || stderr) {
-          commandOutput = (stdout ? String(stdout) : '') + (stderr ? String(stderr) : '');
-          log.debug(`${actionName} error output [${requestId}]`, {
-            outputLength: commandOutput.length,
-            outputPreview: commandOutput.substring(0, 200) + (commandOutput.length > 200 ? '...' : '')
-          });
-        }
-      }
-      
-      log.error(`Returning error response for ${actionName} failure [${requestId}]`);
-      return NextResponse.json({ 
-        error: `Failed to ${actionName.toLowerCase()} repository: ${commandError instanceof Error ? commandError.message : 'Unknown error'}`,
-        path: savePath,
-        relativePath: savePath,
-        [`${actionName}Command`]: finalCommand,
-        commandOutput
+    }
+    if (result.code !== 0) {
+      return NextResponse.json({
+        error: `Failed to ${actionName.toLowerCase()} repository: Command exited with code ${result.code}`,
+        path: savePath, relativePath: savePath, [`${actionName}Command`]: finalCommand, commandOutput: result.output,
       }, { status: 500 });
     }
+    return NextResponse.json({
+      success: true, path: savePath, relativePath: savePath,
+      [`${actionName}Command`]: finalCommand, commandOutput: result.output,
+    });
   } catch (error) {
     log.error(`Repository ${actionName.toLowerCase()} error [${requestId}]`, error);
-    return NextResponse.json({ 
-      error: `Failed to ${actionName.toLowerCase()} repository: ${error instanceof Error ? error.message : 'Unknown error'}` 
+    return NextResponse.json({
+      error: `Failed to ${actionName.toLowerCase()} repository: ${error instanceof Error ? error.message : 'Unknown error'}`,
     }, { status: 500 });
   }
 }
 
-// Streaming variant of executeCommandInRepo for the Install / Build steps (issue #65).
-//
-// The blocking `execSync` path above only returns the entire buffered output when the
-// command exits, so a long `npm install` leaves the console empty and looks frozen. This
-// runner spawns the command asynchronously and forwards stdout/stderr to the browser as
-// NDJSON events AS THEY ARRIVE (reusing the shared streaming plumbing from #64), while
-// still accumulating a buffer so the terminal `result` event carries the same
-// `commandOutput` the non-streaming path would have returned. `shell: true` is kept so
-// compound user commands (e.g. `npm install && npm run build`) behave exactly as under
-// execSync. There is deliberately NO timeout: a heavy install is exactly the long case
-// this feature is about (the `Run` action's 10s timeout stays in executeCommandInRepo).
+/**
+ * Install and Build: the command runs in its own process and its output reaches the browser as it arrives (#65). It
+ * has no time limit; the person ends it by leaving or with Cancel, which closes the request.
+ */
 function streamCommandInRepo(
   { savePath, command, args, actionName, requestId, env, installerSelection }: CommandExecutionOptions,
   request: NextRequest
@@ -588,21 +468,9 @@ async function POST_handler(request: NextRequest) {
         });
       }
       
-      case 'install': {
-        log.info(`Starting install action [${requestId}]`);
-        return executeCommandInRepo({
-          savePath,
-          command: installCommand,
-          env,
-          installerSelection: requestBody,
-          actionName: 'Install',
-          requestId
-        });
-      }
+      case 'install':
       case 'installStream': {
-        // Streaming Install (#65): live stdout/stderr via NDJSON. The non-streaming
-        // 'install' action above is kept unchanged for backward compatibility.
-        log.info(`Starting installStream action [${requestId}]`);
+        log.info(`Starting ${action} action [${requestId}]`);
         return streamCommandInRepo({
           savePath,
           command: installCommand,
@@ -738,37 +606,9 @@ async function POST_handler(request: NextRequest) {
         }
       }
       
-      case 'build': {
-        log.info(`Starting build action [${requestId}]`);
-        
-        // Check for .env.example if needed
-        let envExample = null;
-        try {
-          const envExamplePath = path.join(savePath, '.env.example');
-          log.debug(`Reading .env.example from: ${envExamplePath} [${requestId}]`);
-          envExample = await fs.readFile(envExamplePath, 'utf-8');
-          log.debug(`.env.example found [${requestId}]`, { 
-            length: envExample.length 
-          });
-        } catch (err) {
-          log.debug(`No .env.example found [${requestId}]`, err);
-          // No .env.example, which is fine
-        }
-        
-        return executeCommandInRepo({
-          savePath,
-          command: buildCommand || '',
-          env,
-          installerSelection: requestBody,
-          actionName: 'Build',
-          requestId
-        });
-      }
-
+      case 'build':
       case 'buildStream': {
-        // Streaming Build (#65): live stdout/stderr via NDJSON. The non-streaming
-        // 'build' action above is kept unchanged for backward compatibility.
-        log.info(`Starting buildStream action [${requestId}]`);
+        log.info(`Starting ${action} action [${requestId}]`);
         return streamCommandInRepo({
           savePath,
           command: buildCommand || '',
