@@ -19,6 +19,8 @@ import {
   _clearKvStoreSettingsCache,
 } from '@/backend/services/kvStore';
 import { ticketService } from '@/backend/services/ticket';
+import { translate } from '@/frontend/i18n';
+import { ticketEventText } from '@/frontend/utils/ticketText';
 import { writeFileAtomic } from '@/utils/storage/backend';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
@@ -168,7 +170,9 @@ describe('a file that cannot be read or saved never empties the store', () => {
     expect(kept).toHaveLength(1);
     expect(await fs.readFile(path.join(tmpDir, scope, kept[0]), 'utf8')).toBe(damaged);
     expect(ticketService.createTicket).toHaveBeenCalledTimes(1);
-    expect(jest.mocked(ticketService.createTicket).mock.calls[0][0].message).toContain(kept[0]);
+    const [{ title, message }, event] = jest.mocked(ticketService.createTicket).mock.calls[0];
+    expect(event).toEqual({ kind: 'saved-values-damaged', file: path.join(tmpDir, scope, kept[0]) });
+    expect(ticketEventText(event!, (key, values) => translate('en', key, values))).toEqual({ title, message });
   });
 
   it('does not remember values that were still being read when their workspace was deleted', async () => {

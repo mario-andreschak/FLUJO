@@ -186,11 +186,11 @@ async function reportDamagedIndex(scope: KvScopeId, setAside: string): Promise<v
     const { ticketService } = await import('@/backend/services/ticket');
     const filed = await ticketService.createTicket({
       title: 'Saved values could not be read',
-      message: 'A file with values that flows keep between runs was damaged. FLUJO moved it aside and starts with an empty list, so your flows keep running. '
+      message: 'A file with values that your agents keep between runs was damaged. FLUJO moved it aside and started an empty list, so your agents keep running. '
         + `Set the values you still need again. The damaged file is kept here: ${setAside}`,
       labels: ['saved-values'],
       source: 'host',
-    });
+    }, { kind: 'saved-values-damaged', file: setAside });
     if (!filed.success) log.warn('No ticket was filed for the damaged kv index', { scope, error: filed.error });
   } catch (error) {
     log.warn('No ticket was filed for the damaged kv index', { scope, error });

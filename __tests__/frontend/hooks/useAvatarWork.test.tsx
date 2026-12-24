@@ -54,6 +54,16 @@ describe('avatar work uses the existing runtime', () => {
     } finally { jest.useRealTimers(); }
   });
 
+  it('says in the person\'s language why a model of another machine could not answer', async () => {
+    const { workspaceLocalStorageKey } = await import('@/frontend/utils/workspaceSelection');
+    window.localStorage.setItem(workspaceLocalStorageKey('flujo-avatar:conversation'), 'failed');
+    jest.mocked(chatService.getConversation).mockResolvedValue({ ...canonical('error'), id: 'failed',
+      lastError: { message: 'Model execution failed: Out of credits.', fleet: { code: 'run-failed', machineName: 'Fly.io 1', said: 'Out of credits.' } } });
+    const { result, unmount } = renderHook(() => useAvatarWork({ modelId: 'chosen-brain', context }));
+    await waitFor(() => expect(result.current.error).toBe('Fly.io 1 se detuvo por un error antes de responder. Lo que dice Fly.io 1: Out of credits.'));
+    unmount();
+  });
+
   it('cancels pending snapshot recovery on unmount and ignores a retired stream after selection changes', async () => {
     jest.useFakeTimers();
     try {

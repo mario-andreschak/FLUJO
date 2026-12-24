@@ -1746,6 +1746,8 @@ export interface ErrorDetails {
     param?: string;
     status?: number;
     stack?: string;
+    /** Why a model of another machine could not answer, for the person's language (#1967). */
+    fleet?: import('@/shared/fleetModels').FleetErrorText;
 }
 
 // Base prep result

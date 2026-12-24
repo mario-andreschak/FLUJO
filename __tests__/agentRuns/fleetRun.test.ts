@@ -107,6 +107,8 @@ describe('marks and steps', () => {
     const step = fleetAgentStep({ id: 't', role: 'tool', tool_call_id: 'c', content: 'x'.repeat(FLEET_STEP_RESULT_CHARS + 5), timestamp: 1 });
     expect(step).toMatchObject({ type: 'tool_result', toolCallId: 'c' });
     expect((step as { content: string }).content).toMatch(/^x{20000}\n… 5 more characters stay in the conversation/);
+    expect(step).toMatchObject({ dropped: 5 });
+    expect(fleetAgentStep({ id: 't', role: 'tool', tool_call_id: 'c', content: 'short', timestamp: 1 })).not.toHaveProperty('dropped');
     expect(fleetAgentStep({ id: 'a', role: 'assistant', content: 'Only text', timestamp: 1 })).toBeNull();
   });
 });
