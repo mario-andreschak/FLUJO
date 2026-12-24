@@ -4,6 +4,9 @@ import ServerModal from '@/frontend/components/mcp/MCPServerManager/Modals/Serve
 import { __resetWorkspaceSelectionForTests, setSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 
 const configureProps = jest.fn();
+/** Every request of the dialog, except the one that only asks whether this computer can check the source of an app. */
+const discovery = jest.fn();
+const sourceScanner = jest.fn();
 
 jest.mock('@/frontend/components/shared/DialogHeaderActions', () => ({ __esModule: true, default: ({ onClose }: { onClose: () => void }) => <button onClick={onClose}>Close setup</button> }));
 
@@ -50,7 +53,10 @@ const assessmentResponse = { ok: true, json: async () => ({ success: true, revie
 describe('ServerModal discovery session', () => {
   beforeEach(() => {
     __resetWorkspaceSelectionForTests(); window.localStorage.clear(); jest.clearAllMocks();
-    global.fetch = jest.fn().mockResolvedValue(response([local, remote], 'page-two'));
+    discovery.mockReset().mockResolvedValue(response([local, remote], 'page-two'));
+    sourceScanner.mockReset().mockResolvedValue({ ok: true, json: async () => ({ state: 'ready' }) });
+    global.fetch = jest.fn((url: string, init?: RequestInit) =>
+      (url === '/api/mcp/security-review/scanner' ? sourceScanner(init?.method) : discovery(url, init))) as never;
   });
   afterEach(() => { jest.restoreAllMocks(); __resetWorkspaceSelectionForTests(); });
 
@@ -59,7 +65,7 @@ describe('ServerModal discovery session', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Search MCP servers' }), { target: { value: 'tools' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await screen.findByText('Local tools');
-    (global.fetch as jest.Mock).mockResolvedValueOnce(response([{ server: { ...local.server, name: 'io.example/second', title: 'Second local tools' } }]));
+    discovery.mockResolvedValueOnce(response([{ server: { ...local.server, name: 'io.example/second', title: 'Second local tools' } }]));
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await screen.findByText('Second local tools');
     fireEvent.change(screen.getByRole('textbox', { name: 'Search MCP servers' }), { target: { value: 'unsubmitted draft' } });
@@ -74,7 +80,7 @@ describe('ServerModal discovery session', () => {
     expect(screen.getByText('Local tools')).toBeInTheDocument();
     expect(screen.getByText('Second local tools')).toBeInTheDocument();
     expect(screen.queryByText('Remote tools')).not.toBeInTheDocument();
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(discovery).toHaveBeenCalledTimes(2);
   });
 
   it('initializes discovery only on visit and never searches while typing or returning', () => {
@@ -85,16 +91,16 @@ describe('ServerModal discovery session', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Remote' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Marketplace' }));
     expect(screen.getByRole('textbox', { name: 'Search MCP servers' })).toHaveValue('draft only');
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(discovery).not.toHaveBeenCalled();
   });
 
   it('aborts pending pagination on hide and rejects a late response without replaying it', async () => {
     render(<ServerModal {...props} />);
     await search();
     const pending = deferred();
-    (global.fetch as jest.Mock).mockReturnValueOnce(pending.promise);
+    discovery.mockReturnValueOnce(pending.promise);
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    const signal = (global.fetch as jest.Mock).mock.calls[1][1].signal as AbortSignal;
+    const signal = discovery.mock.calls[1][1].signal as AbortSignal;
     fireEvent.click(screen.getByRole('tab', { name: 'GitHub' }));
     expect(signal.aborted).toBe(true);
     await act(async () => pending.resolve(response([{ server: { ...local.server, name: 'late', title: 'Late result' } }])));
@@ -104,7 +110,7 @@ describe('ServerModal discovery session', () => {
     expect(screen.queryByText('Late result')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Load more' })).toBeEnabled();
     expect(screen.getByText('Search stopped when you left this tab. Search again to refresh the results.')).toBeInTheDocument();
-    expect(global.fetch).toHaveBeenCalledTimes(2);
+    expect(discovery).toHaveBeenCalledTimes(2);
   });
 
   it('starts a fresh session when a reused modal parent closes and reopens', async () => {
@@ -117,29 +123,29 @@ describe('ServerModal discovery session', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Search MCP servers' })).toHaveValue(''));
     expect(screen.getByRole('button', { name: 'Reset' })).toBeDisabled();
     expect(screen.queryByText('Local tools')).not.toBeInTheDocument();
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(discovery).toHaveBeenCalledTimes(1);
   });
 
   it('resets workspace-owned discovery and discards completions from the previous workspace', async () => {
     render(<ServerModal {...props} />);
-    const pending = deferred(); (global.fetch as jest.Mock).mockReturnValueOnce(pending.promise);
+    const pending = deferred(); discovery.mockReturnValueOnce(pending.promise);
     fireEvent.change(screen.getByRole('textbox', { name: 'Search MCP servers' }), { target: { value: 'old workspace' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    const signal = (global.fetch as jest.Mock).mock.calls[0][1].signal as AbortSignal;
+    const signal = discovery.mock.calls[0][1].signal as AbortSignal;
     act(() => setSelectedWorkspace('new-workspace'));
     expect(signal.aborted).toBe(true);
     await act(async () => pending.resolve(response([local])));
     expect(screen.getByRole('textbox', { name: 'Search MCP servers' })).toHaveValue('');
     expect(screen.queryByText('Local tools')).not.toBeInTheDocument();
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(discovery).toHaveBeenCalledTimes(1);
   });
 
   it('preserves detail selection, chosen model and completed advisory evidence without hidden portals', async () => {
     const { rerender } = render(<ServerModal {...props} />);
     await detail();
-    (global.fetch as jest.Mock).mockResolvedValueOnce(modelResponse);
+    discovery.mockResolvedValueOnce(modelResponse);
     await chooseModel();
-    (global.fetch as jest.Mock).mockResolvedValueOnce(assessmentResponse);
+    discovery.mockResolvedValueOnce(assessmentResponse);
     fireEvent.click(screen.getByRole('button', { name: 'Send evidence and assess' }));
     await screen.findByText('Completed advisory evidence');
     expect(screen.getByRole('checkbox', { name: 'I understand the risk and trust this server' })).not.toBeChecked();
@@ -149,19 +155,19 @@ describe('ServerModal discovery session', () => {
     expect(screen.queryByRole('combobox', { name: 'Assessment model' })).not.toBeInTheDocument();
     const hiddenSend = screen.getByRole('button', { name: 'Send evidence and assess', hidden: true });
     expect(hiddenSend).toBeDisabled(); fireEvent.click(hiddenSend);
-    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(discovery).toHaveBeenCalledTimes(3);
     rerender(<ServerModal {...props} />);
     expect(await screen.findByText('Completed advisory evidence')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Assessment model' })).toHaveValue('text');
-    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(discovery).toHaveBeenCalledTimes(3);
   });
 
   it('cancels an actual pending model request on tab hide and preserves its picker for a manual retry', async () => {
     const { rerender } = render(<ServerModal {...props} />);
-    await detail(); (global.fetch as jest.Mock).mockResolvedValueOnce(modelResponse); await chooseModel();
-    const pending = deferred(); (global.fetch as jest.Mock).mockReturnValueOnce(pending.promise);
+    await detail(); discovery.mockResolvedValueOnce(modelResponse); await chooseModel();
+    const pending = deferred(); discovery.mockReturnValueOnce(pending.promise);
     fireEvent.click(screen.getByRole('button', { name: 'Send evidence and assess' }));
-    const signal = (global.fetch as jest.Mock).mock.calls[2][1].signal as AbortSignal;
+    const signal = discovery.mock.calls[2][1].signal as AbortSignal;
     rerender(<ServerModal {...props} initialTab="remote" />);
     await screen.findByText('Remote destination'); expect(signal.aborted).toBe(true);
     await act(async () => pending.resolve(assessmentResponse));
@@ -169,7 +175,7 @@ describe('ServerModal discovery session', () => {
     expect(await screen.findByText('Assessment cancelled.')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Assessment model' })).toHaveValue('text');
     expect(screen.queryByText('Completed advisory evidence')).not.toBeInTheDocument();
-    expect(global.fetch).toHaveBeenCalledTimes(3);
+    expect(discovery).toHaveBeenCalledTimes(3);
   });
 
   it('closes filter portals on tab hide while preserving the chosen filter', async () => {
@@ -181,7 +187,7 @@ describe('ServerModal discovery session', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     rerender(<ServerModal {...props} />);
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-    expect(global.fetch).not.toHaveBeenCalled();
+    expect(discovery).not.toHaveBeenCalled();
   });
 
   it('keeps the explicit trust gate and configure handoff while retaining discovery pages', async () => {
@@ -199,6 +205,6 @@ describe('ServerModal discovery session', () => {
     expect(screen.getByRole('textbox', { name: 'Search MCP servers' })).toHaveValue('tools');
     fireEvent.click(screen.getByRole('tab', { name: 'Configure & Test' }));
     expect(configureProps).toHaveBeenLastCalledWith(expect.objectContaining({ autoTestRun: false }));
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(discovery).toHaveBeenCalledTimes(1);
   });
 });

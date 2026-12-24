@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import {
   PERMISSION_ANSWERS,
@@ -129,10 +130,9 @@ function ask(capability: AgentCapability, state: SharedState, chatId: string, ag
 
 /** Asks the person in the chat once, however many calls wait for the answer, and until no call waits any more. */
 async function askPerson(capability: AgentCapability, conversationId: string | undefined, signal: AbortSignal | undefined): Promise<Verdict> {
-  const { FlowExecutor } = await import('@/backend/execution/flow/FlowExecutor');
-  const state = conversationId ? FlowExecutor.conversationStates.get(conversationId) : undefined;
+  const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   const chatId = state?.approvalConversationId ?? conversationId;
-  const chat = chatId ? FlowExecutor.conversationStates.get(chatId) : undefined;
+  const chat = chatId ? getConversationStates().get(chatId) : undefined;
   if (!state?.flowId || !chatId || !chat || chat.unattended) return 'nobody-to-ask';
   if (declinedRuns.get(state)?.has(capability) && declinedRuns.get(state)?.get(capability) === state.logicalRunId) return 'declined';
   if (!await mayStartHostProgram()) return 'not-permitted';
@@ -161,8 +161,7 @@ async function askPerson(capability: AgentCapability, conversationId: string | u
 
 async function agentOf(conversationId: string | undefined): Promise<string | undefined> {
   if (!conversationId) return undefined;
-  const { FlowExecutor } = await import('@/backend/execution/flow/FlowExecutor');
-  return FlowExecutor.conversationStates.get(conversationId)?.flowId;
+  return getConversationStates().get(conversationId)?.flowId;
 }
 
 const REFUSALS: Record<Exclude<Verdict, 'allowed'>, string> = {
