@@ -1,5 +1,4 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
@@ -31,7 +30,6 @@ async function POST_handler(
     const { status, body } = await stopChat(conversationId, requestId);
     return NextResponse.json(body, { status });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Error processing cancellation request', {
       requestId,
       conversationId,

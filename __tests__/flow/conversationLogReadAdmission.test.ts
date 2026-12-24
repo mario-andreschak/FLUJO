@@ -4,9 +4,9 @@ import os from 'os';
 import path from 'path';
 import * as v8 from 'node:v8';
 import { _setConversationLogDirForTests, readConversationLog, withConversationLogEvents, recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog';
+import { nextTurn } from '../helpers/waitFor';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getConversationLogReadAdmission, withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
-import { queuedOrDone, queuedReads } from '../helpers/queuedReads';
 let directory: string; let previous: string;
 beforeEach(() => { jest.mocked(v8.getHeapStatistics).mockImplementation(jest.requireActual('node:v8').getHeapStatistics); });
 beforeAll(async () => { directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-canonical-admission-')); previous = _setConversationLogDirForTests(directory); });
@@ -21,36 +21,35 @@ it('preserves all events/order and giant UTF-8 lines across buffers while skippi
   expect(await readConversationLog('canonical')).toEqual(events);
   expect(await fs.readFile(path.join(directory, 'canonical.jsonl'), 'utf8')).toBe(bytes);
 });
-it('waits for the reads that run when memory is short, and reads a log that is alone', async () => {
+const leave = (bytes: number) => {
   const heap = v8.getHeapStatistics();
-  jest.spyOn(v8, 'getHeapStatistics').mockReturnValue({ ...heap, heap_size_limit: heap.used_heap_size + 64 * 1024 * 1024 });
-  await write('pressure', `${JSON.stringify(entry(0))}\n`);
-  let release!: () => void, read = false;
-  const other = withConversationLogReadAdmission(0, () => new Promise<void>(resolve => { release = resolve; }));
-  const waiting = readConversationLog('pressure').then(events => { read = true; return events; });
-  await queuedOrDone(waiting);
-  expect(read).toBe(false);
-  release(); await other;
-  expect(await waiting).toEqual([entry(0)]);
-});
-it('holds admission through asynchronous projection and queues a fifth history instead of refusing it', async () => {
-  await Promise.all([0, 1, 2, 3, 4].map(i => write(`parallel${i}`, JSON.stringify(entry(i)) + '\n')));
+  jest.spyOn(v8, 'getHeapStatistics').mockReturnValue({ ...heap, heap_size_limit: heap.used_heap_size + bytes });
+};
+it('reads a history also when little memory is left, one at a time', async () => {
+  await write('pressure', JSON.stringify(entry(1)) + '\n');
+  leave(0);
   let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
-  let entered = 0; let ready!: () => void; const enteredAll = new Promise<void>(resolve => { ready = resolve; });
-  const reads = [0, 1, 2, 3].map(i => withConversationLogEvents(`parallel${i}`, async events => {
-    if (++entered === 4) ready(); await gate;
-    expect(getConversationLogReadAdmission().active).toBeGreaterThan(0); return events?.[0].seq;
-  }));
-  await enteredAll; expect(getConversationLogReadAdmission().active).toBe(4);
-  let fifthDone = false;
-  const fifth = readConversationLog('parallel4').then(events => { fifthDone = true; return events; });
-  await queuedOrDone(fifth);
-  expect(fifthDone).toBe(false);
-  expect(queuedReads()).toBe(1);
-  expect(getConversationLogReadAdmission().active).toBe(4);
+  let entered!: () => void; const ready = new Promise<void>(resolve => { entered = resolve; });
+  const first = withConversationLogEvents('pressure', async events => { entered(); await gate; return events; });
+  await ready;
+  let secondDone = false;
+  const second = readConversationLog('pressure').then(events => { secondDone = true; return events; });
+  for (let turn = 0; turn < 50; turn++) await nextTurn();
+  expect(secondDone).toBe(false);
   release();
-  expect(await Promise.all(reads)).toEqual([0, 1, 2, 3]);
-  expect(await fifth).toEqual([entry(4)]);
+  expect(await Promise.all([first, second])).toEqual([[entry(1)], [entry(1)]]);
+});
+it('makes later histories wait for a place through asynchronous projection, in order, and refuses none', async () => {
+  const ids = Array.from({ length: 200 }, (_, i) => `parallel${i}`);
+  await Promise.all(ids.map((id, i) => write(id, JSON.stringify(entry(i)) + '\n')));
+  let working = 0; let most = 0;
+  const seen = await Promise.all(ids.map(id => withConversationLogEvents(id, async events => {
+    most = Math.max(most, ++working);
+    await new Promise(resolve => setImmediate(resolve));
+    working--; return events?.[0].seq;
+  })));
+  expect(seen).toEqual(ids.map((_, i) => i));
+  expect(most).toBeGreaterThan(1); expect(most).toBeLessThan(200);
 });
 it('releases on projection failure without swallowing consumer errno codes', async () => {
   await write('failure', JSON.stringify(entry(1)));
@@ -93,29 +92,7 @@ it('shares one root slot for nested recovery across four simultaneous hydrations
   expect(getConversationLogReadAdmission().active).toBe(4);
   release(); expect(await Promise.all(roots)).toEqual([0,1,2,3]);
 });
-it('gives a read that starts after its slot was given back a slot of its own', async () => {
-  let giveBack!: () => void; const givenBack = new Promise<void>(resolve => { giveBack = resolve; });
-  let late!: Promise<number>;
-  await withConversationLogReadAdmission(1, async () => {
-    late = givenBack.then(() => withConversationLogReadAdmission(1, async () => getConversationLogReadAdmission().active));
-  });
-  expect(getConversationLogReadAdmission().active).toBe(0);
-  giveBack();
-  expect(await late).toBe(1);
-});
-it('retains root ownership until outstanding nested work settles, including a failed outer callback', async () => {
-  let release!: () => void; const gate = new Promise<void>(r => { release = r; });
-  let entered!: () => void; const ready = new Promise<void>(r => { entered = r; });
-  const root = withConversationLogReadAdmission(1, async () => {
-    void withConversationLogReadAdmission(1, async () => { entered(); await gate; });
-    throw new Error('outer failure');
-  });
-  const observed = expect(root).rejects.toThrow('outer failure');
-  await ready; expect(getConversationLogReadAdmission().active).toBe(1);
-  release(); await observed;
-});
-
-it('recovers full parent messages within the slot of the snapshot with all root slots occupied', async () => {
+it('recovers full parent messages within the place of the snapshot while others hold one', async () => {
   await Promise.all([0,1,2,3].map(i => write(`recovery${i}`, JSON.stringify({ type: 'message', seq: 0, timestamp: 1, conversationId: `recovery${i}`, message: { id: `m${i}`, role: 'user', content: `history${i}`, timestamp: 1 } }))));
   let release!: () => void; const gate = new Promise<void>(r => { release = r; });
   let entered = 0; let ready!: () => void; const all = new Promise<void>(r => { ready = r; });

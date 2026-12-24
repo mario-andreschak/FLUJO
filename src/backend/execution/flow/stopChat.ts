@@ -4,7 +4,6 @@ import { clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { createLogger } from '@/utils/logger';
 import { holdMessages } from './chatOutbox';
 import { loadConversationFile } from './conversationFiles';
-import { ConversationLogReadPressureError } from './conversationLogReadAdmission';
 import { FlowExecutor } from './FlowExecutor';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { clearSteeringInbox } from './steeringInbox';
@@ -37,7 +36,6 @@ export async function stopChat(conversationId: string, requestId: string): Promi
         FlowExecutor.conversationStates.set(conversationId, sharedState);
       }
     } catch (storageError) {
-      if (storageError instanceof ConversationLogReadPressureError) throw storageError;
       log.warn(`Error loading state from storage for cancellation`, { requestId, conversationId, error: storageError });
       // If we can't load state, we can't cancel, but maybe return success anyway?
       // Let's return an error for clarity.

@@ -21,13 +21,13 @@ import {
 } from '@/backend/services/security/bundledFlujoWorkload';
 import { isRequestHostAllowed, isLocalRequest } from '@/utils/http/localRequest';
 import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotControlAuth';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { bindAccountStream } from '@/backend/services/accounts/stream';
-import { declaredLinkedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { actingAsPerson, declaredLinkedMachine, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { checkFleetPrincipal, fleetAccountPrincipal } from '@/backend/services/fleet/internalAuth';
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
+import { startsAiWork } from '@/backend/services/fleet/scopes';
 import { fleetProblemResponse } from '@/backend/services/fleet/wire';
 import type { AccountPrincipal } from '@/shared/types/accounts';
 
@@ -188,22 +188,11 @@ export async function withWorkspace<T>(
 export function withWorkspaceRoute<A extends unknown[]>(
   handler: (...args: A) => Promise<Response> | Response,
 ): (...args: A) => Promise<Response> {
-  const invoke = async (...args: A): Promise<Response> => {
-    try {
-      return await handler(...args);
-    } catch (error) {
-      if (!(error instanceof ConversationLogReadPressureError)) throw error;
-      return Response.json({ error: error.message, code: error.code }, {
-        status: error.status,
-        headers: { 'Retry-After': '5', 'Cache-Control': 'private, no-store' },
-      });
-    }
-  };
   return async (...args: A): Promise<Response> => {
     const [request, ...rest]: unknown[] = args;
     // The handler receives the caller's own arguments, with only a missing
     // request filled in.
-    const callHandler = (first: unknown) => invoke(...([first, ...rest] as A));
+    const callHandler = async (first: unknown) => handler(...([first, ...rest] as A));
     // A number of route unit tests (and a few internal callers) invoke handlers
     // such as GET()/PUT() with no argument. Normalize before workspace parsing
     // so compatibility calls cannot crash at request.headers.
@@ -264,8 +253,11 @@ export function withWorkspaceRoute<A extends unknown[]>(
       if (fleet.kind === 'refused') return fleet.response;
       if (fleet.kind === 'fleet') {
         fleetCall = true;
-        // A link that allows "impersonate" already acts as the person here; its calls are not marked.
-        fleetPeer = fleet.principal.scopes.includes('impersonate') ? declaredPeer : fleet.principal.peerId;
+        // A link that allows "impersonate" already acts as the person here: its work is never limited, and only the
+        // AI work it starts is noted as that machine's.
+        const { peerId, scopes } = fleet.principal;
+        const asPerson = startsAiWork(transportRequest) ? actingAsPerson(peerId) : undefined;
+        fleetPeer = scopes.includes('impersonate') ? declaredPeer ?? asPerson : peerId;
         try {
           const account = await fleetAccountPrincipal(fleet.principal);
           if (account.multiUser) accountPrincipal = account.principal;

@@ -355,10 +355,24 @@ describe('claude warm process fallback', () => {
     const two = fakeSpareProcess();
     prepare('key-a', one);
     prepare('key-b', two);
-    closeAllClaudeSpares();
     await new Promise(resolve => setImmediate(resolve));
+    closeAllClaudeSpares();
     expect(_claudeSpareCountForTests()).toBe(0);
     expect(one.close).toHaveBeenCalled();
     expect(two.close).toHaveBeenCalled();
+  });
+
+  it('tells a process to stop in one way only: closed when parked, aborted while it starts', async () => {
+    const parked = fakeSpareProcess();
+    const parkedRun = prepare('key-a', parked);
+    await new Promise(resolve => setImmediate(resolve));
+    const starting = fakeSpareProcess();
+    const startingRun = prepare('key-b', starting);
+    closeAllClaudeSpares();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(parked.close).toHaveBeenCalledTimes(1);
+    expect(parkedRun.delegates().abortController.signal.aborted).toBe(false);
+    expect(starting.close).not.toHaveBeenCalled();
+    expect(startingRun.delegates().abortController.signal.aborted).toBe(true);
   });
 });

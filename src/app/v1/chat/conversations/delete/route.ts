@@ -8,7 +8,6 @@ import {
   helpersBelow,
   openChats,
 } from '@/backend/execution/flow/conversationList';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { positionsAfter } from '@/backend/execution/flow/positionsAfter';
@@ -52,8 +51,6 @@ async function POST_handler(request: NextRequest) {
   const hidden = chosen.filter(id => chats.isHidden(id));
   const result = await deleteConversations(
     chosen.filter(id => !chats.isHidden(id)), personas ? 'with-owner-rules' : 'never', 'helpers-too');
-  const busy = [...result.kept.values()].find(({ error }) => error instanceof ConversationLogReadPressureError);
-  if (busy) throw busy.error;
   const kept = [
     ...hidden.map(id => ({ id, reason: 'This chat cannot be deleted from here.' })),
     ...[...result.kept].map(([id, { reason }]) => ({ id, reason })),

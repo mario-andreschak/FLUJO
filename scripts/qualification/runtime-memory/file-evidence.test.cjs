@@ -1,10 +1,11 @@
 'use strict';
 const { test } = require('node:test');
+const { testFolder } = require('./test-folder.cjs');
 const assert = require('node:assert/strict');
-const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const fs = require('node:fs'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { readBoundedFile } = require('./file-evidence.cjs');
-const root = () => fs.mkdtempSync(path.join(process.env.FLUJO_QUALIFICATION_TEST_EVIDENCE ?? os.tmpdir(), 'flujo-fd-read-'));
+const root = () => testFolder('flujo-fd-read-');
 function duringRead(action, read) {
   const original = fs.readSync; let changed = false;
   fs.readSync = (...args) => {

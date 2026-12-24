@@ -51,6 +51,12 @@ describe('debugger subflow frames', () => {
     ]);
   });
 
+  it('shows every step into a helper, however deep', () => {
+    const deep = Array.from({ length: 30 }, (_, index) => event({ type: 'subflow:start', seq: index + 1, depth: index + 1, subflowId: `flow-${index}`, node: { nodeId: `node-${index}` } }));
+    const state = buildDebuggerFrames('root-flow', deep);
+    expect(debuggerFramePath(state, state.activeFrameKey)).toHaveLength(31);
+  });
+
   it('keeps parallel lanes separate even when they use the same flow and node ids', () => {
     const state = buildDebuggerFrames('root-flow', [
       event({ type: 'subflow:start', seq: 1, depth: 1, laneIndex: 0, laneCount: 2, subflowId: 'worker', node: { nodeId: 'fanout' } }),
@@ -63,13 +69,5 @@ describe('debugger subflow frames', () => {
     expect(lanes).toHaveLength(2);
     expect(lanes.find(frame => frame.laneIndex === 0)?.nodeActivity.work.ts).toBe(3_000);
     expect(lanes.find(frame => frame.laneIndex === 1)?.nodeActivity.work.ts).toBe(4_000);
-  });
-
-  it('ignores malformed frames beyond the runtime depth cap', () => {
-    const state = buildDebuggerFrames('root-flow', [
-      event({ type: 'subflow:start', seq: 1, depth: 9, subflowId: 'too-deep', node: { nodeId: 'cycle' } }),
-    ]);
-
-    expect(state.order).toEqual([DEBUGGER_ROOT_FRAME_KEY]);
   });
 });

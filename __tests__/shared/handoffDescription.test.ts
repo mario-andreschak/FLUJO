@@ -70,14 +70,14 @@ describe('formatHandoffDescription', () => {
     expect(out).toContain('Leaf');
   });
 
-  it('notes when the recursion depth cap was reached', () => {
+  it('only names a flow that the description already lists', () => {
     const out = formatHandoffDescription({
       label: 'Deep',
       type: 'subflow',
       subflowName: 'Deep Flow',
-      depthCapReached: true,
+      alreadyDescribed: true,
     });
-    expect(out).toContain('recursion depth limit reached');
+    expect(out).toContain('Runs the subflow "Deep Flow" (described above).');
   });
 
   it('notes when subflow contents are unavailable (preview)', () => {

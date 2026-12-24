@@ -3,7 +3,7 @@ import { getConversationStates } from '../conversationStateRegistry';
 import { isCancelledByAncestry } from '../cancellation';
 import { traceSpan } from '../turnTrace';
 import { reserveArchiveSnapshot, estimateArchiveSnapshotBytes,
-  ModelTurnArchiveMemoryError, type ArchiveMemoryReservation } from '../modelTurnArchiveWriteBudget';
+  ModelTurnArchiveMemoryError } from '../modelTurnArchiveWriteBudget';
 import { createLogger } from '@/utils/logger';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { randomUUID } from 'node:crypto';
@@ -535,7 +535,7 @@ export class ModelHandler {
     // flag and permanently disables replay for that attempt.
     let attemptProducedOutput = false;
     let singlePhysicalAttempt = false;
-    let archiveSnapshotReservation: ArchiveMemoryReservation | undefined;
+    let archiveSnapshotReservation: ReturnType<typeof reserveArchiveSnapshot> | undefined;
 
     try {
       if (opts?.executionExtensionContext) {
@@ -705,10 +705,7 @@ export class ModelHandler {
       const canonicalSource = opts?.canonicalMessages ?? messages;
       const pagedCanonical = opts?.archiveModelTurns && opts.conversationId
         && (canonicalSource.length > 1000 || estimateArchiveSnapshotBytes(canonicalSource) > 8 * 1024 * 1024)
-        ? await preparePagedCanonicalArchive(opts.conversationId, canonicalSource, opts.durableContext,
-          // Same opt-in as the dispatch archive below: page preparation of one
-          // large history must wait for concurrent writes rather than refuse.
-          !opts.nativeBrokerAuthority ? { wait: true, signal: abortController.signal } : undefined)
+        ? await preparePagedCanonicalArchive(opts.conversationId, canonicalSource, opts.durableContext, abortController.signal)
         : undefined;
       if (opts?.archiveModelTurns) {
         archiveSnapshotReservation = reserveArchiveSnapshot(pagedCanonical ? [] : canonicalSource);
@@ -793,7 +790,7 @@ export class ModelHandler {
             if (difference > 0) archiveSnapshotReservation?.grow(difference);
             if (pagedCanonical) pagedCanonical.upsert(message);
             else upsertMessageById(archiveCanonicalMessages, structuredClone(message));
-            if (difference < 0) archiveSnapshotReservation?.shrink(-difference);
+            if (difference < 0) archiveSnapshotReservation?.grow(difference);
             archivedMessageBytes.set(message.id, nextBytes);
           }
           opts?.onTranscriptMessage?.(message);
@@ -965,7 +962,7 @@ export class ModelHandler {
                       const archiveInput = {
                         ...(nativeReceipt ? { id: nativeReceipt.invocationId } : {}),
                         durableContext: opts?.durableContext,
-                        ...(!nativeReceipt ? { writeAdmission: { wait: true, signal: abortController.signal } } : {}),
+                        signal: abortController.signal,
                         conversationId: opts!.conversationId!, runId: opts?.runId,
                         nodeId: opts!.nodeId!, nodeName: opts?.nodeName,
                         modelId: routingModel.id, modelName: routingModel.displayName || routingModel.name,

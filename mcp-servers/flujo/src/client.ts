@@ -28,7 +28,8 @@ const workloadCredential = (() => {
 /**
  * Work a linked machine started in FLUJO (#1894) reaches this server with `_meta.flujo.fleetCaller`. Every call this
  * server makes back to FLUJO for it names that machine, so a tool it dispatches (call_mcp_tool, execute_flow) stays
- * that machine's work and cannot use this FLUJO's fleet.
+ * that machine's work and cannot use this FLUJO's fleet. A mark ending in `+person` limits nothing; FLUJO notes the
+ * changes that work makes as that machine's (#1926).
  */
 export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
 const fleetCallers = new AsyncLocalStorage<string | undefined>();
@@ -36,7 +37,7 @@ const fleetCallers = new AsyncLocalStorage<string | undefined>();
 export function fleetCallerOf(meta: unknown): string | undefined {
   const flujo = meta && typeof meta === 'object' ? (meta as { flujo?: unknown }).flujo : undefined;
   const caller = flujo && typeof flujo === 'object' ? (flujo as { fleetCaller?: unknown }).fleetCaller : undefined;
-  return typeof caller === 'string' && /^m_[A-Za-z0-9]{26}$/.test(caller) ? caller : undefined;
+  return typeof caller === 'string' && /^m_[A-Za-z0-9]{26}(?:\+person)?$/.test(caller) ? caller : undefined;
 }
 
 /** Runs one request of this server as the work `_meta` names. */

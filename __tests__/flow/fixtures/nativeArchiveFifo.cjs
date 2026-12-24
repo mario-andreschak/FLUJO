@@ -24,13 +24,14 @@ fs.writeFileSync(snapshot, gzipSync(JSON.stringify({ version: 2,
   entry: { id: 'dispatch', conversationId: 'conversation', archiveVersion: 2, outcome: 'running' } })));
 const target = mode === 'companion' ? companion : snapshot;
 if (fs.existsSync(target)) fs.unlinkSync(target);
-execFileSync('mkfifo', [target], { timeout: 1000 });
+execFileSync('mkfifo', [target]);
 const open = fs.promises.open.bind(fs.promises);
 let closed = 0, targetReads = 0, flags;
 fs.promises.open = async (file, requestedFlags, ...args) => {
   if (file === target) {
     flags = mode === 'blocking-control' ? requestedFlags & ~fs.constants.O_NONBLOCK : requestedFlags;
     requestedFlags = flags;
+    fs.writeSync(process.stderr.fd, 'opening\n');
   }
   const handle = await open(file, requestedFlags, ...args);
   const close = handle.close.bind(handle);

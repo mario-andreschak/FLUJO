@@ -52,7 +52,7 @@ import { emitErrorOnce, emitNormalizedErrorOnce, deriveLastErrorFromLastResponse
 import { flowService } from '@/backend/services/flow/index';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
-import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
+import { CIRCLE_MESSAGE, startsInACircle } from '@/backend/execution/flow/flowCallChain';
 import { createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
@@ -240,15 +240,15 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     state: () => sharedState, input, logicalRunId, effectiveConvId, startTime, runFlow,
   });
 
-  if ((sharedState.runDepth ?? 0) > MAX_SUBFLOW_DEPTH) {
-    log.error(`runFlow aborted: subflow depth ${sharedState.runDepth} exceeds max ${MAX_SUBFLOW_DEPTH}`);
+  if (startsInACircle(sharedState, input.flowId ?? input.flowDefinition?.id)) {
+    log.error('runFlow stopped flows that start each other in a circle', { callers: sharedState.callerFlowIds, runDepth: sharedState.runDepth });
     sharedState.status = 'error';
     return finalizeRun({
       status: 'error',
       conversationId: effectiveConvId,
       outputText: '',
       messages: sharedState.messages,
-      error: { message: `Subflow recursion limit (${MAX_SUBFLOW_DEPTH}) exceeded`, statusCode: 500 },
+      error: { message: CIRCLE_MESSAGE, statusCode: 500 },
       finalAction: ERROR_ACTION,
       sharedState,
     });

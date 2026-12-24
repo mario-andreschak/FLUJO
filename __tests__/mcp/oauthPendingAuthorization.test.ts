@@ -68,15 +68,25 @@ it('allows a new sign-in after the pending transaction expires', async () => {
   expect(stored.oauthState).toBe(second.state);
 });
 
-it('does not overwrite a simultaneous authorization whose URL is still being saved', async () => {
-  const first = new MCPOAuthClientProvider(structuredClone(stored), callback, discovery);
-  const second = new MCPOAuthClientProvider(structuredClone(stored), callback, discovery);
-  const state = first.state();
+it('waits for a sign-in that is just starting and then shares its page', async () => {
+  const secondConfig = structuredClone(stored);
+  const second = new MCPOAuthClientProvider(secondConfig, callback, discovery);
+  const starting = start();
   second.state();
-  const results = await Promise.allSettled([first.saveCodeVerifier('first-verifier'), second.saveCodeVerifier('second-verifier')]);
-  expect(results[0].status).toBe('fulfilled');
-  expect(results[1]).toMatchObject({ status: 'rejected', reason: { name: 'OAuthAuthorizationInProgress' } });
-  expect(stored.oauthState).toBe(state);
+  const shared = expect(second.saveCodeVerifier('second-verifier')).rejects.toMatchObject({ name: 'OAuthAuthenticationRequired' });
+  const first = await starting;
+  await shared;
+  expect(secondConfig.authorizationUrl).toBe(first.url);
+  expect(stored.oauthState).toBe(first.state);
+});
+
+it('starts its own sign-in when the one before it never got a page', async () => {
+  const stuck = new MCPOAuthClientProvider(structuredClone(stored), callback, discovery);
+  stuck.state();
+  await stuck.saveCodeVerifier('stuck-verifier');
+  stored.oauthStateCreatedAt = Date.now() - 9_800;
+  const next = await start();
+  expect(stored.oauthState).toBe(next.state);
 });
 
 it('never brings back an app that was deleted while its sign-in data waited to be saved (#1577)', async () => {

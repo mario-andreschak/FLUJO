@@ -1,5 +1,4 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { positionsAfter } from '@/backend/execution/flow/positionsAfter';
 import { answerMatter, chatOfMatter, type MatterAnswer } from '@/backend/services/pendingInputs/openMatters';
 import type { AnsweredMatter } from '@/shared/types/chatPage';
@@ -72,7 +71,6 @@ async function POST_handler(request: Request, { params }: { params: Promise<{ id
       answer: { action: input.answer?.action ?? answer.action, ...answerValue(input.answer?.value) },
     });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Could not take an answer', { id, error });
     return Response.json({ error: 'Internal server error' }, { status: 500 });
   }

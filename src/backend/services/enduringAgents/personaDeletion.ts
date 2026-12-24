@@ -32,6 +32,7 @@ import {
   retireMeetingPersonaParticipants,
 } from '@/backend/services/meetings';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { forgetMachineChanges } from '@/backend/services/fleet/machineChanges';
 import { flowService } from '@/backend/services/flow';
 
 import {
@@ -393,6 +394,7 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
   // The authoring lock drains earlier Flow saves before scanning. Later saves
   // observe the tombstone and cannot recreate owned definitions or versions.
   await flowService.deletePersonaOwnedFlows(personaId);
+  await forgetMachineChanges('persona', [personaId]);
   // Runtime writers are quiescent under the Persona lock. Delete indexed
   // records through the dirty-generation protocol so a crash between source
   // removal and sidecar mutation is recovered by rebuilding the index.

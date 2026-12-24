@@ -520,6 +520,7 @@ export interface FleetEvent {
     | 'rpc'
     | 'copy'
     | 'swarm'
+    | 'change'
     | 'problem';
   text: string;
   problem?: FleetProblem;
@@ -538,6 +539,48 @@ export interface FleetEvent {
    * is one) or the machine in `machineId` (`machine`), which took the name it has here.
    */
   named?: { name: string; of: 'this' | 'machine' };
+  /** `change`: what the work of the machine in `machineId` changed here. */
+  changed?: Pick<MachineChangeView, 'kind' | 'what' | 'name'>;
+}
+
+// ---------- Changes made by the work of linked machines (#1926) ----------
+
+/** `app` is a tool server, `persona` an agent with memory, `files` a project folder. */
+export type MachineChangeKind = 'agent' | 'model' | 'app' | 'persona' | 'files';
+
+/** `GET /api/fleet/changes` lists these: what linked machines' work changed here since the person last looked. */
+export interface MachineChangeView {
+  id: string;
+  kind: MachineChangeKind;
+  /** The agent's, AI model's or persona's id, the app's name, or the folder. */
+  itemId: string;
+  name: string;
+  what: 'added' | 'changed' | 'deleted';
+  /** Every machine whose work changed it, the latest last. */
+  by: Array<{ machineId: string; name: string; at: number }>;
+}
+
+/** One value that differs. Keys and passwords are masked on both sides. */
+export interface MachineChangeValue {
+  /** The step of an agent the value belongs to; with `field: 'step'` the step itself was added or removed. */
+  step?: string;
+  field: string;
+  before: string | null;
+  after: string | null;
+}
+
+/** `GET /api/fleet/changes/[changeId]`. */
+export interface MachineChangeDetail extends MachineChangeView {
+  values: MachineChangeValue[];
+  /** `files`: the difference between the folder now and before the first change, for the changed files. */
+  patch?: string;
+  /** False when the state before the change is no longer stored. */
+  canUndo: boolean;
+}
+
+/** `POST /api/fleet/changes/[changeId]`: take the change back, or keep it and stop showing it. */
+export interface MachineChangeActionRequest {
+  action: 'undo' | 'keep';
 }
 
 export interface FleetOverview {
