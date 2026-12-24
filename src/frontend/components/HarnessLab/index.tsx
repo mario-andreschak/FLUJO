@@ -1,197 +1,161 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, FormControlLabel, LinearProgress, MenuItem, Paper, Stack, Switch, TextField, Typography } from '@mui/material';
-import { ScienceRounded } from '@mui/icons-material';
+import { useCallback, useEffect, useState } from 'react';
+import { Box, Button, ButtonBase, Chip, CircularProgress, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { AutoFixHighRounded } from '@mui/icons-material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useLatest } from '@/frontend/hooks/useLatest';
-import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import { HarnessInputSchema, harnessCallLimit, type HarnessCase, type HarnessRun } from '@/shared/types/harness';
-import type { Flow } from '@/shared/types/flow';
+import { useInterval } from '@/frontend/hooks/timing';
+import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
+import type { HarnessInput, HarnessRun, HarnessRunPage, HarnessRunRow, HarnessRunView } from '@/shared/types/harness';
 import PageHeader from '@/frontend/components/shared/PageHeader';
-import CaseEditor from './CaseEditor';
-import RunEvidence from './RunEvidence';
+import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
+import RunEvidence, { runStateKey, type RunAction } from './RunEvidence';
 import TargetVersions from './TargetVersions';
-import { HarnessPolicySchema, type HarnessTarget } from '@/shared/types/harnessIntegration';
+import NewTest, { newDraft } from './NewTest';
+import ProblemNote from './ProblemNote';
+import { harnessRequest, problemOf, type ModelOption, type Problem, type ProfileAction, type ProfileView, type TargetOption } from './harnessApi';
 
-interface ModelOption { id: string; label: string; name: string; authentication: string }
-interface RunSummary { id: string; name: string; status: HarnessRun['status']; createdAt: number }
-const statusKeys = { pending: 'harness.pending', completed: 'harness.completed', failed: 'harness.failed', cancelled: 'harness.cancelled' } as const;
-type Translate = ReturnType<typeof useI18n>['t'];
-const phrases = (text: string) => text.split(',').map(phrase => phrase.trim()).filter(Boolean);
-const sampleCase = (t: Translate, id: string, split: HarnessCase['split'], key: 'train1' | 'train2' | 'holdout1' | 'holdout2'): HarnessCase => ({
-  id,
-  split,
-  input: t(`harness.sample.${key}.input`),
-  required: phrases(t(`harness.sample.${key}.required`)),
-  forbidden: phrases(t(`harness.sample.${key}.forbidden`)),
-});
-const sampleCases = (t: Translate): HarnessCase[] => [
-  sampleCase(t, 'train-1', 'train', 'train1'),
-  sampleCase(t, 'train-2', 'train', 'train2'),
-  sampleCase(t, 'holdout-1', 'holdout', 'holdout1'),
-  sampleCase(t, 'holdout-2', 'holdout', 'holdout2'),
-];
+const REFRESH_MS = 2_000;
+const card = { p: { xs: 2, md: 3 } };
 
-export default function HarnessLab() {
-  const { t } = useI18n();
-  const tRef = useLatest(t);
+function optionFromAddress(targets: TargetOption[]): TargetOption | undefined {
+  const query = new URLSearchParams(window.location.search);
+  return targets.find(({ target }) => target.kind === 'flow' ? target.flowId === query.get('flowId')
+    : target.personaId === query.get('personaId') && (!query.get('behaviorId') || target.behaviorId === query.get('behaviorId')));
+}
+
+export default function ImproveAgents() {
+  const { t, formatDate } = useI18n();
   const [workspace] = useState(getSelectedWorkspace);
   const [models, setModels] = useState<ModelOption[]>([]);
-  const [history, setHistory] = useState<RunSummary[]>([]);
-  const [flows, setFlows] = useState<Flow[]>([]);
+  const [targets, setTargets] = useState<TargetOption[]>([]);
+  const [profiles, setProfiles] = useState<ProfileView[]>([]);
+  const [runs, setRuns] = useState<HarnessRunRow[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [selected, setSelected] = useState('');
+  const [draft, setDraft] = useState<HarnessInput>();
+  const [run, setRun] = useState<HarnessRunView>();
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [pausing, setPausing] = useState(false);
-  const [error, setError] = useState('');
-  const [run, setRun] = useState<HarnessRun | null>(null);
-  const [name, setName] = useState(() => t('harness.sample.name'));
-  const [domain, setDomain] = useState(() => t('harness.sample.domain'));
-  const [modelId, setModelId] = useState('');
-  const [basePrompt, setBasePrompt] = useState(() => t('harness.sample.prompt'));
-  const [rounds, setRounds] = useState(1);
-  const [reuseLessons, setReuseLessons] = useState(true);
-  const [cases, setCases] = useState(() => sampleCases(t));
-  const [importStep, setImportStep] = useState('');
-  const [target, setTarget] = useState<HarnessTarget>();
-  const [rubric, setRubric] = useState('');
-  const selectTarget = useCallback((option: { target: HarnessTarget; prompt: string; label: string; id: string; modelId?: string } | undefined) => {
-    setTarget(option?.target);
-    if (option) {
-      setBasePrompt(option.prompt); setName(option.label.slice(0, 100)); setDomain(`target:${option.id}`);
-      if (option.modelId) setModelId(option.modelId);
-      setRubric(HarnessPolicySchema.parse({ modelId: option.modelId ?? 'select-model' }).rubric);
-    }
-  }, []);
-  const controller = useRef<AbortController | null>(null);
-  const pause = useRef(false);
-  const createIdentity = useRef<{ id: string; payload: string } | null>(null);
+  const [problem, setProblem] = useState<Problem>();
+  const [deleting, setDeleting] = useState(false);
+  const option = targets.find(item => item.id === selected);
 
-  const api = useCallback(async <T,>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
-    const response = await fetch(withWorkspaceUrl(`/api/harness${path}`, workspace), {
-      ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}), signal,
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || tRef.current('harness.requestFailedStatus', { status: response.status }));
-    return data as T;
+  const loadProfiles = useCallback(async (signal?: AbortSignal) => {
+    const data = await harnessRequest<{ targets: TargetOption[]; profiles: ProfileView[] }>(workspace, '/profiles', { signal });
+    setTargets(data.targets); setProfiles(data.profiles);
+    return data;
+  }, [workspace]);
+  const loadRuns = useCallback(async (signal?: AbortSignal) => {
+    const data = await harnessRequest<HarnessRunPage & { models: ModelOption[] }>(workspace, '', { signal });
+    setModels(data.models);
+    setRuns(shown => [...data.runs, ...shown.filter(row => data.runs.length > 0 && row.createdAt < data.runs.at(-1)!.createdAt)]);
+    setNext(current => current ?? data.next);
+    return data;
   }, [workspace]);
 
-  const refresh = useCallback((signal?: AbortSignal) => api<{ models: ModelOption[]; runs: RunSummary[] }>('', undefined, signal)
-    .then((data) => {
-      setModels(data.models); setHistory(data.runs);
-      setModelId(current => current || data.models[0]?.id || '');
-    }), [api]);
-
   useEffect(() => {
-    const initial = new AbortController();
-    void Promise.all([
-      refresh(initial.signal),
-      fetch(withWorkspaceUrl('/api/flow', workspace), { signal: initial.signal }).then(async response => {
-        if (!response.ok) throw new Error(t('harness.loadAgentsFailed', { status: response.status }));
-        setFlows(await response.json());
-      }),
-    ]).catch(cause => { if (!initial.signal.aborted) setError(String(cause.message)); })
-      .finally(() => { if (!initial.signal.aborted) setLoading(false); });
-    return () => { initial.abort(); pause.current = true; controller.current?.abort(); };
-  }, [refresh, workspace]);
+    const controller = new AbortController();
+    void Promise.all([loadRuns(controller.signal), loadProfiles(controller.signal)]).then(([list, data]) => {
+      const start = optionFromAddress(data.targets);
+      setSelected(start?.id ?? '');
+      setDraft(newDraft(start, list.models));
+    }).catch(cause => { if (!controller.signal.aborted) setProblem(problemOf(cause)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [loadRuns, loadProfiles]);
 
-  async function execute(current: HarnessRun, signal: AbortSignal) {
-    let next = current;
-    while (next.status === 'pending' && !pause.current && !signal.aborted) {
-      next = await api<HarnessRun>(`/${next.id}`, { action: 'advance' }, signal);
-      setRun(next);
-    }
-    await refresh(signal);
-  }
+  const working = run?.status === 'pending' && !run.paused;
+  useInterval(() => {
+    if (busy || !run || document.hidden) return;
+    void harnessRequest<HarnessRunView>(workspace, `/${run.id}`).then(async latest => {
+      setRun(current => current?.id === latest.id && current.updatedAt <= latest.updatedAt ? latest : current);
+      if (latest.status !== 'pending' || latest.paused) await Promise.all([loadRuns(), loadProfiles()]);
+    }).catch(() => undefined);
+  }, working ? REFRESH_MS : null);
 
   async function perform(action: () => Promise<void>) {
-    if (controller.current) return;
-    const owned = new AbortController(); controller.current = owned;
-    pause.current = false; setPausing(false); setBusy(true); setError('');
+    setBusy(true); setProblem(undefined);
     try { await action(); }
-    catch (cause) { if (!owned.signal.aborted) setError(cause instanceof Error ? cause.message : t('harness.requestFailed')); }
-    finally { if (controller.current === owned) controller.current = null; setBusy(false); setPausing(false); }
+    catch (cause) { setProblem(problemOf(cause)); }
+    finally { setBusy(false); }
   }
-
-  function create() {
-    const parsed = HarnessInputSchema.safeParse({ name, domain, modelId, basePrompt, rounds, reuseLessons, target, rubric: rubric.trim() || undefined,
-      cases: cases.map(item => ({ ...item, required: item.required.map(value => value.trim()).filter(Boolean), forbidden: item.forbidden.map(value => value.trim()).filter(Boolean) })),
-    });
-    if (!parsed.success) { setError(parsed.error.issues.map(issue => issue.message).join(' ')); return; }
-    const payload = JSON.stringify(parsed.data);
-    if (createIdentity.current?.payload !== payload) createIdentity.current = { id: crypto.randomUUID(), payload };
-    void perform(async () => {
-      const created = await api<HarnessRun>('', { id: createIdentity.current!.id, input: parsed.data }, controller.current!.signal);
-      setRun(created);
-      await execute(created, controller.current!.signal);
-    });
-  }
-
-  const importOptions = flows.flatMap(flow => flow.nodes.filter(node => node.type === 'process'
-    && typeof node.data.properties?.promptTemplate === 'string').map(node => ({ value: `${flow.id}/${node.id}`, flow, node })));
-  const callLimit = harnessCallLimit({ name, domain, modelId, basePrompt, rounds, reuseLessons, cases });
+  const open = (id: string) => perform(async () => setRun(await harnessRequest<HarnessRunView>(workspace, `/${id}`)));
+  const act = (action: RunAction) => perform(async () => {
+    setRun(await harnessRequest<HarnessRunView>(workspace, `/${run!.id}`, { body: { action } }));
+    await Promise.all([loadRuns(), loadProfiles()]);
+  });
+  const change = (action: ProfileAction) => perform(async () => {
+    await harnessRequest(workspace, '/profiles', { body: action });
+    const data = await loadProfiles();
+    const current = data.targets.find(item => item.id === selected);
+    if (current) setDraft(kept => kept && { ...kept, basePrompt: current.prompt });
+  });
+  const again = () => perform(async () => {
+    const full = await harnessRequest<HarnessRun>(workspace, `/${run!.id}?download=1`);
+    const { targets: found } = await loadProfiles();
+    const same = found.find(item => JSON.stringify(item.target) === JSON.stringify(full.input.target));
+    setSelected(same?.id ?? '');
+    setDraft({ ...full.input, target: same?.target, basePrompt: same?.prompt ?? full.input.basePrompt });
+    setRun(undefined);
+  });
+  const remove = () => perform(async () => {
+    setDeleting(false);
+    await harnessRequest(workspace, `/${run!.id}`, { method: 'DELETE' });
+    setRuns(shown => shown.filter(row => row.id !== run!.id));
+    setRun(undefined);
+  });
 
   return <Box sx={{ minHeight: '100%' }}>
-    <PageHeader titleKey="harness.title" descriptionKey="harness.description" maxWidth={1250} icon={ScienceRounded}
-      badge={<Chip size="small" color="warning" label={t('harness.experimental')} />} />
+    <PageHeader titleKey="harness.title" descriptionKey="harness.description" maxWidth={1250} icon={AutoFixHighRounded} />
     <Stack spacing={3} sx={{ p: { xs: 2, md: 3 }, maxWidth: 1250, mx: 'auto' }}>
-      <Alert severity="info">{t('harness.scope')}</Alert>
-      {error && <Alert severity="error" onClose={() => setError('')}>{error}</Alert>}
-      <TargetVersions workspace={workspace} enabled={!busy} models={models} onSelect={selectTarget}
-        onExperiment={id => { void perform(async () => setRun(await api<HarnessRun>(`/${id}`, undefined, controller.current!.signal))); }} />
+      {problem && <ProblemNote problem={problem} onClose={() => setProblem(undefined)} />}
       {loading ? <CircularProgress aria-label={t('common.loading')} /> : <>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <TextField select fullWidth label={t('harness.history')} value={run?.id ?? ''} disabled={busy}
-            onChange={event => { const id = event.target.value; if (!id) { setRun(null); return; } void perform(async () => setRun(await api<HarnessRun>(`/${id}`, undefined, controller.current!.signal))); }}>
-            <MenuItem value="">—</MenuItem>
-            {[...(run && !history.some(item => item.id === run.id) ? [{ id: run.id, name: run.input.name, status: run.status, createdAt: run.createdAt }] : []), ...history].map(item =>
-              <MenuItem key={item.id} value={item.id}>{item.name} · {t(statusKeys[item.status])} · {new Date(item.createdAt).toLocaleString()}</MenuItem>)}
-          </TextField>
-          <Button disabled={busy} onClick={() => { setRun(null); setError(''); createIdentity.current = null; }}>{t('harness.new')}</Button>
-        </Stack>
-        {run ? <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
-          <Stack spacing={3}>
-            <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-              <Typography component="h2" variant="h5">{run.input.name}</Typography><Chip label={t(statusKeys[run.status])} />
-              {run.status === 'pending' && !busy && <Button variant="contained" onClick={() => { void perform(() => execute(run, controller.current!.signal)); }}>{t('harness.continue')}</Button>}
-              {busy && <Button disabled={pausing} onClick={() => { pause.current = true; setPausing(true); }}>{t(pausing ? 'harness.pausing' : 'harness.pause')}</Button>}
-              {run.status === 'pending' && !busy && <Button onClick={() => { void perform(async () => { setRun(await api<HarnessRun>(`/${run.id}`, { action: 'cancel' }, controller.current!.signal)); await refresh(); }); }}>{t('common.cancel')}</Button>}
-            </Stack>
-            {busy && <LinearProgress aria-label={t('common.loading')} />}
-            <RunEvidence run={run} busy={busy} enabled workspace={workspace}
-              onPromote={() => { void perform(async () => { setRun(await api<HarnessRun>(`/${run.id}`, { action: 'promote' }, controller.current!.signal)); await refresh(); }); }} />
-          </Stack>
-        </Paper> : <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
-          <Stack spacing={3}>
-            <Typography variant="h5" component="h2">{t('harness.new')}</Typography>
-            {!models.length && <Alert severity="warning">{t('harness.noModels')}</Alert>}
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-              <TextField fullWidth label={t('harness.name')} value={name} disabled={busy} onChange={event => setName(event.target.value)} />
-              <TextField fullWidth label={t('harness.domain')} value={domain} disabled={busy} onChange={event => setDomain(event.target.value)} />
-            </Stack>
-            <TextField select label={t('harness.model')} value={modelId} disabled={busy || !models.length} onChange={event => setModelId(event.target.value)}>
-              {models.map(model => <MenuItem value={model.id} key={model.id}>{model.label} · {model.authentication}</MenuItem>)}
-            </TextField>
-            {!target && importOptions.length > 0 && <TextField select label={t('harness.import')} value={importStep} disabled={busy}
+        <Paper variant="outlined" sx={card}>
+          <Stack spacing={2}>
+            <TextField select label={t('harness.target')} value={option ? selected : ''} disabled={busy} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
               onChange={event => {
-                setImportStep(event.target.value); const choice = importOptions.find(item => item.value === event.target.value);
-                if (choice) { setBasePrompt(String(choice.node.data.properties?.promptTemplate)); setName(choice.flow.name);
-                  const bound = choice.node.data.properties?.boundModel; if (models.some(model => model.id === bound)) setModelId(String(bound)); }
+                setSelected(event.target.value); setRun(undefined);
+                setDraft(newDraft(targets.find(item => item.id === event.target.value), models));
               }}>
-              <MenuItem value="">—</MenuItem>{importOptions.map(choice => <MenuItem key={choice.value} value={choice.value}>{choice.flow.name} / {choice.node.data.label}</MenuItem>)}
-            </TextField>}
-            <TextField label={t('harness.prompt')} value={basePrompt} disabled={busy || Boolean(target)} fullWidth multiline minRows={5} onChange={event => setBasePrompt(event.target.value)} />
-            <TextField label={t('harness.rubric')} value={rubric} disabled={busy} fullWidth multiline minRows={2} onChange={event => setRubric(event.target.value)} />
-            <TextField select label={t('harness.rounds')} value={rounds} disabled={busy} onChange={event => setRounds(Number(event.target.value))}>
-              {[1, 2, 3].map(value => <MenuItem key={value} value={value}>{value}</MenuItem>)}
+              <MenuItem value="">{t('harness.scratch')}</MenuItem>
+              {targets.map(item => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}
             </TextField>
-            <FormControlLabel control={<Switch checked={reuseLessons} disabled={busy} onChange={event => setReuseLessons(event.target.checked)} />} label={t('harness.reuse')} />
-            <CaseEditor cases={cases} disabled={busy} onChange={setCases} />
-            <Alert severity="info">{t('harness.calls')}: {callLimit}. {t('harness.billing')}</Alert>
-            <Button variant="contained" disabled={busy || !modelId} onClick={create}>{t('harness.run')}</Button>
+            {option && <TargetVersions key={option.id} option={option} profile={profiles.find(item => item.id === selected)} models={models} busy={busy}
+              onChange={action => void change(action)} onExperiment={id => void open(id)} />}
           </Stack>
+        </Paper>
+        <Paper variant="outlined" sx={card}>
+          {run ? <Stack spacing={2}>
+            <Button sx={{ alignSelf: 'flex-start' }} onClick={() => setRun(undefined)}>{t('harness.new')}</Button>
+            <RunEvidence key={run.id} run={run} busy={busy} workspace={workspace} onAction={action => void act(action)} onAgain={() => void again()} onDelete={() => setDeleting(true)} />
+          </Stack> : draft && <NewTest workspace={workspace} option={option} models={models} draft={draft} busy={busy} onChange={setDraft}
+            onStart={request => void perform(async () => {
+              setRun(await harnessRequest<HarnessRunView>(workspace, '', { body: request }));
+              await loadRuns();
+            })} />}
+        </Paper>
+        {runs.length > 0 && <Paper variant="outlined" sx={card}>
+          <Typography variant="h5" component="h2" gutterBottom>{t('harness.history')}</Typography>
+          <Stack component="ul" spacing={0.5} sx={{ listStyle: 'none', p: 0, m: 0 }}>
+            {runs.map(row => <li key={row.id}>
+              <ButtonBase disabled={busy} onClick={() => void open(row.id)} aria-current={row.id === run?.id}
+                sx={{ width: '100%', justifyContent: 'flex-start', gap: 1, flexWrap: 'wrap', textAlign: 'start', p: 1, borderRadius: 1, bgcolor: row.id === run?.id ? 'action.selected' : undefined, '&:hover': { bgcolor: 'action.hover' } }}>
+                <Typography component="span" sx={{ overflowWrap: 'anywhere' }}>{row.name}</Typography>
+                <Chip size="small" label={t(runStateKey(row))} />
+                {row.used && <Chip size="small" color="success" label={t('harness.used')} />}
+                {row.eligible && !row.used && <Chip size="small" color="primary" label={t('harness.better')} />}
+                <Typography component="span" variant="body2" color="text.secondary">{formatDate(row.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}</Typography>
+              </ButtonBase>
+            </li>)}
+          </Stack>
+          {next && <Button disabled={busy} onClick={() => void perform(async () => {
+            const page = await harnessRequest<HarnessRunPage>(workspace, `?${new URLSearchParams({ cursor: next })}`);
+            setRuns(shown => [...shown, ...page.runs]); setNext(page.next);
+          })}>{t('harness.showOlder')}</Button>}
         </Paper>}
       </>}
     </Stack>
+    <ConfirmDeleteDialog name={deleting && run ? run.input.name : null} confirmLabel={t('harness.delete')} onCancel={() => setDeleting(false)} onConfirm={() => void remove()} />
   </Box>;
 }

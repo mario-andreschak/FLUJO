@@ -105,8 +105,9 @@ Route files: 330.
 | `/api/harness` | GET, POST | [source](../../src/app/api/harness/route.ts) |
 | `/api/harness/comparisons` | GET, POST | [source](../../src/app/api/harness/comparisons/route.ts) |
 | `/api/harness/comparisons/{id}` | DELETE, GET | [source](../../src/app/api/harness/comparisons/[id]/route.ts) |
+| `/api/harness/examples` | GET | [source](../../src/app/api/harness/examples/route.ts) |
 | `/api/harness/profiles` | GET, POST | [source](../../src/app/api/harness/profiles/route.ts) |
-| `/api/harness/{id}` | GET, POST | [source](../../src/app/api/harness/[id]/route.ts) |
+| `/api/harness/{id}` | DELETE, GET, POST | [source](../../src/app/api/harness/[id]/route.ts) |
 | `/api/history` | GET, POST | [source](../../src/app/api/history/route.ts) |
 | `/api/human-tasks` | GET | [source](../../src/app/api/human-tasks/route.ts) |
 | `/api/human-tasks/{requestId}` | GET, POST | [source](../../src/app/api/human-tasks/[requestId]/route.ts) |

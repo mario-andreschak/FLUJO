@@ -9,7 +9,7 @@
 //   after     async ({ baseUrl, dataDir, page, prepared }) → checks what the steps changed, beyond the screen
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { STUB_MODEL_ID } from '../first-journey/stub-model.mjs';
+import { STUB_MODEL_ID, startStubModel } from '../first-journey/stub-model.mjs';
 import { startStandInRegistry } from './stand-in-registry.mjs';
 
 const WAIT = 120_000;
@@ -91,7 +91,53 @@ async function addHelloApp(baseUrl, root, name) {
   });
 }
 
+const POLITE = 'Always say please.';
+/** An AI for tests of agents: it calls the agent's tool, is polite when told to, and writes, judges and learns when asked to. */
+function improvingPlan({ messages = [], tools = [] }) {
+  const system = messages.filter((message) => message.role === 'system').map((message) => message.content).join('\n');
+  const answer = (content) => ({ role: 'assistant', content });
+  if (system.startsWith('You improve')) return answer(JSON.stringify({ prompt: POLITE, rationale: 'The answers were not polite.' }));
+  if (system.startsWith('Extract one')) return answer('{"lesson":"Ask for polite words."}');
+  if (system.startsWith('You are a fixed')) {
+    const polite = JSON.stringify(messages.at(-1)).includes('please.');
+    return answer(JSON.stringify({ quality: polite ? 4 : 1, compliant: true, explanation: polite ? 'Polite and complete.' : 'Not polite.' }));
+  }
+  const result = messages.filter((message) => message.role === 'tool').at(-1)?.content;
+  const hello = tools.find((tool) => tool.function.name.endsWith('hello'))?.function.name;
+  if (hello && !result) return { ...answer(null), tool_calls: [{ id: 'call_hello', type: 'function', function: { name: hello, arguments: '{"name":"Ana"}' } }] };
+  return answer(`${system.includes(POLITE) ? 'Here you are, please.' : 'Here.'} ${result ?? ''}`);
+}
+
 export const SETUPS = {
+  'improve-agents-journey.json': {
+    provides: 'an AI stand-in that can improve instructions, a local app "greeter" and an agent "Shop helper" with three answered chats that used it',
+    async before({ baseUrl, root }) {
+      const ai = await startStubModel({ plan: improvingPlan });
+      try {
+        await api(baseUrl, '/api/model', { id: 'improving-ai', name: STUB_MODEL_ID, displayName: 'Improving AI', provider: 'openai', adapter: 'openai',
+          ApiKey: 'stand-in-key-not-a-secret', baseUrl: ai.url });
+        await addHelloApp(baseUrl, root, 'greeter');
+        const agent = appAgent('shop-helper', 'Shop helper', 'greeter');
+        Object.assign(flowStep(agent, 'process').data.properties, { boundModel: 'improving-ai', promptTemplate: 'Answer the customer.' });
+        await api(baseUrl, '/api/flow', agent);
+        for (const question of ['When do you open?', 'Do you ship to Spain?', 'Can I return shoes?']) {
+          await api(baseUrl, '/v1/chat/completions', { model: 'flow-Shop helper', messages: [{ role: 'user', content: question }] });
+        }
+        return { cleanup: () => ai.close() };
+      } catch (error) {
+        await ai.close();
+        throw error;
+      }
+    },
+    async after({ baseUrl }) {
+      const step = flowStep(await flowById(baseUrl, 'shop-helper'), 'process');
+      expect(step.data.properties.promptTemplate === 'Answer the customer.', `After going back the agent should have its own instructions, but has: ${step.data.properties.promptTemplate}`);
+      const { runs } = await api(baseUrl, '/api/harness');
+      const { candidates } = await api(baseUrl, `/api/harness/${runs[0].id}?download=1`);
+      const calls = candidates.flatMap((candidate) => candidate.probes.flatMap((probe) => probe.toolTrace));
+      expect(calls.length > 0 && calls.every((call) => call.answeredBy === 'recorded'), `The test should only use recorded answers of "greeter", but had: ${JSON.stringify(calls)}`);
+    },
+  },
   'connected-apps-bundle-install.json': {
     async after({ dataDir }) {
       const folder = path.join(dataDir, 'workspaces', 'default-workspace', 'mcp-servers', 'mcpb', 'hello-bundle');

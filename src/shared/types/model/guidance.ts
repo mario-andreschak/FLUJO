@@ -30,7 +30,7 @@ export type GuidanceReason =
   /** A smaller model of the same generation on the same route group was measured. */
   | { kind: 'covered'; evidence: GuidanceEvidenceRow }
   | { kind: 'notMeasured' }
-  /** A Harness Lab comparison variant runs at this level; never saved. */
+  /** A comparison variant runs at this level; never saved. */
   | { kind: 'comparison' };
 
 export interface ResolvedGuidance {

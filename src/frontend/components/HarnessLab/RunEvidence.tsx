@@ -1,101 +1,123 @@
 'use client';
 
-import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Chip, Divider, Stack, Typography } from '@mui/material';
-import { ExpandMoreRounded } from '@mui/icons-material';
+import { useState } from 'react';
+import { Alert, Box, Button, Chip, CircularProgress, LinearProgress, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { HarnessRun, HarnessCandidate } from '@/shared/types/harness';
-import { contrastHarnessCandidates } from '@/utils/shared/harnessContrast';
+import { harnessUnprovenShare, type HarnessExampleEvidence, type HarnessRunRow, type HarnessRunView } from '@/shared/types/harness';
+import { harnessRequest, problemOf, reasonKey, type Problem } from './harnessApi';
+import ProblemNote from './ProblemNote';
 
-function CandidateContrast({ parent, candidate }: { parent: HarnessCandidate; candidate: HarnessCandidate }) {
+export type RunAction = 'pause' | 'continue' | 'cancel' | 'promote';
+const text = { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } as const;
+const percent = (value: number) => `${Math.round(value * 100)}%`;
+
+export function runStateKey(run: Pick<HarnessRunRow, 'status' | 'paused'>) {
+  if (run.status !== 'pending') return `harness.state.${run.status}` as const;
+  return run.paused ? run.paused === 'person' ? 'harness.state.paused' as const : 'harness.state.needsYou' as const : 'harness.state.working' as const;
+}
+
+function useVersionName(run: HarnessRunView) {
   const { t } = useI18n();
-  const contrast = contrastHarnessCandidates(parent, candidate);
-  return <Box component="details">
-    <Box component="summary">{t('harness.contrast')}</Box>
-    <Box component="pre" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>
-      {[...contrast.instructionChange.removed.map(line => `− ${line}`), ...contrast.instructionChange.added.map(line => `+ ${line}`)].join('\n')}
+  return (id: string) => id === 'baseline' ? t('harness.now') : id === run.selectedId ? t('harness.better')
+    : t('harness.try', { number: run.candidates.findIndex(candidate => candidate.id === id) });
+}
+
+function ExampleRow({ run, example, workspace }: { run: HarnessRunView; example: HarnessRunView['examples'][number]; workspace: string }) {
+  const { t } = useI18n();
+  const versionName = useVersionName(run);
+  const [evidence, setEvidence] = useState<HarnessExampleEvidence>();
+  const [problem, setProblem] = useState<Problem>();
+  const untestable = run.untestable?.[example.id];
+  const load = () => harnessRequest<HarnessExampleEvidence>(workspace, `/${run.id}?${new URLSearchParams({ example: example.id })}`)
+    .then(found => { setEvidence(found); setProblem(undefined); }, cause => setProblem(problemOf(cause)));
+  return <Box component="details" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }} onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) void load(); }}>
+    <Box component="summary" sx={{ cursor: 'pointer', ...text }}>
+      {example.input.length > 160 ? `${example.input.slice(0, 160)}…` : example.input}
+      <Typography variant="body2" color="text.secondary" component="div">
+        {t(example.split === 'train' ? 'harness.train' : 'harness.holdout')}
+        {untestable ? ` · ${t('harness.untestable', { tool: untestable.replace('::', ' · ') })}` : ''}
+        {example.before !== undefined && ` · ${t('harness.now')}: ${percent(example.before)}`}
+        {example.after !== undefined && ` · ${t('harness.better')}: ${percent(example.after)}`}
+      </Typography>
     </Box>
-    {contrast.pairedTasks.map(pair => <Box key={pair.caseId} sx={{ mb: 2 }}>
-      <Typography variant="subtitle2">{pair.caseId} · {t('harness.requiredScore')}: {pair.qualityDelta > 0 ? '+' : ''}{Math.round(pair.qualityDelta * 100)}%</Typography>
-      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-        {[pair.before, pair.after].map((result, index) => <Box key={index} sx={{ flex: 1, minWidth: 0, bgcolor: 'action.hover', p: 2 }}>
-          <Typography variant="subtitle2">{t(index ? 'harness.candidate' : 'harness.parent')}</Typography>
-          <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{result.output}</Typography>
-          <Typography variant="body2">{result.explanation}</Typography>
-          <Typography variant="caption">{t('harness.tokenCount', { count: pair.tokens[index] ?? '—' })} · {(pair.durationMs[index] / 1000).toFixed(1)} s</Typography>
-        </Box>)}
-      </Stack>
-    </Box>)}
+    <Stack spacing={2} sx={{ mt: 2 }}>
+      {problem && <ProblemNote problem={problem} />}
+      {!evidence && !problem && <CircularProgress size={20} aria-label={t('common.loading')} />}
+      {evidence && evidence.case.input.length > 160 && <Typography variant="body2" sx={text}>{evidence.case.input}</Typography>}
+      {evidence?.probes.map(probe => <Box key={probe.candidateId} sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 2 }}>
+        <Typography variant="subtitle2">{versionName(probe.candidateId)} · {percent(Math.min(probe.quality, probe.compliance))}</Typography>
+        <Typography sx={text}>{probe.output}</Typography>
+        {probe.missing.length > 0 && <Typography variant="body2">{t('harness.missing')}: {probe.missing.join(' · ')}</Typography>}
+        {probe.violations.length > 0 && <Typography variant="body2">{t('harness.violations')}: {probe.violations.join(' · ')}</Typography>}
+        {probe.evaluatorReason && <Typography variant="body2">{t('harness.judgement')}: {probe.evaluatorReason}</Typography>}
+        {probe.toolTrace?.map((call, index) => <Typography variant="body2" color="text.secondary" key={index}>
+          {call.name.replace('::', ' · ')}: {t(call.answeredBy ? `harness.answeredBy.${call.answeredBy}` : call.matched ? 'harness.answeredBy.recorded' : 'harness.answeredBy.nobody')}
+        </Typography>)}
+        <Box component="details" sx={{ mt: 1 }}>
+          <Box component="summary" sx={{ cursor: 'pointer' }}>{t('harness.details')}</Box>
+          <Typography variant="caption">{(probe.durationMs / 1000).toFixed(1)} s · {t('harness.tokenCount', { count: probe.tokens ?? '—' })}</Typography>
+          {probe.systemPrompts?.map((prompt, index) => <Box component="pre" key={index} sx={{ ...text, font: 'inherit' }}>{prompt.nodeId}{'\n'}{prompt.text}</Box>)}
+        </Box>
+      </Box>)}
+    </Stack>
   </Box>;
 }
 
-export default function RunEvidence({ run, busy, enabled, workspace, onPromote }: {
-  run: HarnessRun; busy: boolean; enabled: boolean; workspace: string; onPromote: () => void;
+export default function RunEvidence({ run, busy, workspace, onAction, onAgain, onDelete }: {
+  run: HarnessRunView; busy: boolean; workspace: string;
+  onAction: (action: RunAction) => void; onAgain: () => void; onDelete: () => void;
 }) {
-  const { t } = useI18n();
-  const scopeKeys = { baseline: 'harness.baseline', general: 'harness.general', domain: 'harness.domainScope', composed: 'harness.composed' } as const;
-  const unknownCalls = run.unknownUsageCalls + (run.modelCallsStarted ?? run.callsStarted) - (run.modelCallsCompleted ?? run.callsCompleted);
+  const { t, formatDate } = useI18n();
+  const versionName = useVersionName(run);
+  const working = run.status === 'pending' && !run.paused;
+  const tried = run.candidates.reduce((sum, candidate) => sum + candidate.tried, 0);
+  const better = run.candidates.find(candidate => candidate.id === run.selectedId && candidate.id !== 'baseline');
+  const checked = run.decision?.checked;
   return <Stack spacing={2} sx={{ minWidth: 0 }}>
-    <Typography variant="h5" component="h2">{t('harness.evidence')}</Typography>
-    <Typography>{run.input.name}</Typography>
-    {run.input.rubric && <Typography variant="body2">{t('harness.rubric')}: {run.input.rubric}</Typography>}
-    <Typography variant="caption">{t('harness.usage')}</Typography>
-    <Typography>{run.callsCompleted} / {run.callsStarted} · {run.totalTokens.toLocaleString()} · {(run.modelTimeMs / 1000).toFixed(1)} s</Typography>
-    {run.modelCallsStarted !== undefined && <Typography variant="body2">{t('harness.modelCalls')}: {run.modelCallsCompleted ?? 0} / {run.modelCallsStarted}</Typography>}
-    {unknownCalls > 0 && <Typography variant="body2" color="text.secondary">
-      {t('harness.unknownUsage')}: {unknownCalls}
-    </Typography>}
-    <Typography variant="body2">{run.model.name} · {run.model.authentication}</Typography>
-    {run.error && <Alert severity="error">{run.error}</Alert>}
-    {run.decision && <Alert severity={run.decision.eligible ? 'success' : 'info'}>{run.decision.reasons.join(' ')}</Alert>}
-    {run.candidates.map(candidate => <Accordion key={candidate.id} defaultExpanded={candidate.id === run.selectedId} disableGutters>
-      <AccordionSummary expandIcon={<ExpandMoreRounded />}>
-        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
-          <Typography>{t(scopeKeys[candidate.scope])} {candidate.round > 0 ? candidate.round : ''}</Typography>
-          {candidate.id === run.selectedId && <Chip size="small" color="primary" label={t('harness.selected')} />}
-          {run.frontierIds.includes(candidate.id) && <Chip size="small" variant="outlined" label={t('harness.frontier')} />}
-        </Stack>
-      </AccordionSummary>
-      <AccordionDetails>
-        <Stack spacing={2}>
-          <Typography variant="body2">{candidate.rationale}</Typography>
-          <Typography variant="caption">{t('harness.characters')}: {candidate.prompt.length}</Typography>
-          <Box component="pre" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit', p: 2, bgcolor: 'action.hover', borderRadius: 1 }}>{candidate.prompt}</Box>
-          <Typography variant="caption" sx={{ overflowWrap: 'anywhere' }}>SHA-256: {candidate.promptHash}</Typography>
-          {candidate.parentId && run.candidates.some(item => item.id === candidate.parentId)
-            && <CandidateContrast parent={run.candidates.find(item => item.id === candidate.parentId)!} candidate={candidate} />}
-          {candidate.probes.map(probe => <Box key={probe.caseId} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}>
-            <Stack spacing={1}>
-              <Typography variant="subtitle2">{probe.caseId} · {t(probe.split === 'train' ? 'harness.train' : 'harness.holdout')}</Typography>
-              <Typography variant="body2">{t('harness.requiredScore')}: {Math.round(probe.quality * 100)}% · {t('harness.forbiddenScore')}: {Math.round(probe.compliance * 100)}%</Typography>
-              <Typography variant="caption">{(probe.durationMs / 1000).toFixed(1)} s · {t('harness.tokenCount', { count: probe.tokens ?? '—' })}</Typography>
-              <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{run.input.cases.find(item => item.id === probe.caseId)?.input}</Typography>
-              {(probe.missing.length > 0 || probe.violations.length > 0) && <Alert severity="warning">
-                {probe.missing.length > 0 && <Box>{t('harness.requiredScore')}: {probe.missing.join(' · ')}</Box>}
-                {probe.violations.length > 0 && <Box>{t('harness.forbiddenScore')}: {probe.violations.join(' · ')}</Box>}
-              </Alert>}
-              <Divider />
-              <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{probe.output}</Typography>
-              {probe.evaluatorReason && <Typography variant="body2">{probe.evaluatorReason}</Typography>}
-              {probe.systemPrompts?.map((prompt, index) => <Box component="details" key={index}>
-                <Box component="summary">{t('harness.executedPrompt')} · {prompt.nodeId}</Box>
-                <Box component="pre" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>{prompt.text}</Box>
-                <Typography variant="caption" sx={{ overflowWrap: 'anywhere' }}>{prompt.hash}</Typography>
-              </Box>)}
-              {probe.toolTrace && <Typography variant="body2">{t('harness.replayedTools')}: {probe.toolTrace.map(item => `${item.name} (${item.matched ? '✓' : '×'})`).join(', ') || '0'}</Typography>}
-            </Stack>
-          </Box>)}
-        </Stack>
-      </AccordionDetails>
-    </Accordion>)}
-    {run.lesson && <Alert severity="info"><Typography variant="subtitle2">{t('harness.lessons')}</Typography>{run.lesson}</Alert>}
-    {run.lessons.map(lesson => <Typography key={lesson.sourceId} variant="body2">{lesson.text}</Typography>)}
-    {run.decision?.eligible && <Alert severity="warning">{t('harness.review')}</Alert>}
-    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-      <Button component="a" href={withWorkspaceUrl(`/api/harness/${run.id}?download=1`, workspace)}>{t('harness.export')}</Button>
-      {run.decision?.eligible && !run.promotedPromptHash && <Button variant="contained" disabled={busy || !enabled} onClick={onPromote}>{t(run.runtime ? 'harness.activate' : 'harness.promote')}</Button>}
-      {run.promotedFlowId && run.promotedPromptHash && <Button component="a" href={withWorkspaceUrl(`/flows?flow=${run.promotedFlowId}&mode=edit`, workspace)}>{t('harness.openAgent')}</Button>}
-    {run.activatedVersionId && <Chip color="success" label={t('harness.activated')} />}
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+      <Typography component="h2" variant="h5" sx={text}>{run.input.name}</Typography>
+      <Chip size="small" label={t(runStateKey(run))} color={run.paused === 'real-tools' ? 'warning' : run.status === 'failed' ? 'error' : run.status === 'completed' ? 'success' : 'default'} />
+      {run.used && <Chip size="small" color="success" label={t('harness.used')} />}
     </Stack>
+    {working && <LinearProgress aria-label={t('harness.state.working')} />}
+    <Typography variant="body2" color="text.secondary">{t('harness.progress', { tried, count: run.modelCallsStarted ?? 0 })} · {run.model.name}</Typography>
+    {working && run.waiting && <Alert severity="info">{t(run.waiting.reason === 'plan' ? 'harness.waiting.plan' : 'harness.waiting.busy',
+      { time: formatDate(run.waiting.until, { dateStyle: 'medium', timeStyle: 'short' }) })}</Alert>}
+    {run.paused === 'real-tools' && <Alert severity="warning">{t('harness.paused.realTools')}</Alert>}
+    {run.status === 'failed' && <ProblemNote problem={{ code: run.errorCode, details: run.error ?? '' }} />}
+    {run.decision && <Alert severity={run.decision.eligible ? 'success' : 'info'}>
+      {run.decision.reasons.map(reason => { const key = reasonKey(reason); return key ? t(key) : reason; }).join(' ')}
+      {run.decision.eligible && checked !== undefined && ` ${t(checked ? 'harness.proof.after' : 'harness.proof.afterNone', { count: checked, share: checked ? harnessUnprovenShare(checked) : 100 })}`}
+    </Alert>}
+    {Boolean(run.seenBefore?.length) && <Alert severity="info">{t('harness.seenBefore', { count: run.seenBefore!.length })}</Alert>}
+    <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+      {run.decision?.eligible && !run.used && <Button variant="contained" disabled={busy} onClick={() => onAction('promote')}>{t(run.input.target ? 'harness.use' : 'harness.promote')}</Button>}
+      {run.promotedFlowId && run.used && <Button component="a" href={withWorkspaceUrl(`/flows?flow=${run.promotedFlowId}&mode=edit`, workspace)}>{t('harness.openAgent')}</Button>}
+      {working && <Button disabled={busy} onClick={() => onAction('pause')}>{t('harness.pause')}</Button>}
+      {(run.paused || run.status === 'failed') && <Button variant="contained" disabled={busy} onClick={() => onAction('continue')}>{t('harness.continue')}</Button>}
+      {run.status === 'pending' && <Button disabled={busy} onClick={() => onAction('cancel')}>{t('harness.stop')}</Button>}
+      {run.status !== 'pending' && <Button disabled={busy} onClick={onAgain}>{t('harness.again')}</Button>}
+      <Button component="a" href={withWorkspaceUrl(`/api/harness/${run.id}?download=1`, workspace)}>{t('harness.export')}</Button>
+      <Button color="error" disabled={busy} onClick={onDelete}>{t('harness.delete')}</Button>
+    </Stack>
+    {run.used && run.input.target && <Typography variant="body2">{t('harness.used.help')}</Typography>}
+    {better && <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+      {[{ id: 'baseline', prompt: run.input.basePrompt }, better].map(version => <Box key={version.id} sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="subtitle2">{versionName(version.id)}</Typography>
+        <Box component="pre" sx={{ ...text, font: 'inherit', bgcolor: 'action.hover', borderRadius: 1, p: 2, m: 0 }}>{version.prompt}</Box>
+      </Box>)}
+    </Stack>}
+    <Typography variant="h6" component="h3">{t('harness.examples')}</Typography>
+    {run.examples.map(example => <ExampleRow key={example.id} run={run} example={example} workspace={workspace} />)}
+    {run.candidates.length > 1 && <Box component="details">
+      <Box component="summary" sx={{ cursor: 'pointer' }}>{t('harness.tries')}</Box>
+      {run.candidates.slice(1).map(candidate => <Box key={candidate.id} sx={{ my: 2 }}>
+        <Typography variant="subtitle2">{versionName(candidate.id)} · {percent(Math.min(candidate.quality, candidate.compliance))}</Typography>
+        <Typography variant="body2" sx={text}>{candidate.rationale}</Typography>
+        <Box component="pre" sx={{ ...text, font: 'inherit', bgcolor: 'action.hover', borderRadius: 1, p: 2 }}>{candidate.prompt}</Box>
+      </Box>)}
+    </Box>}
+    {run.lesson && <Alert severity="info"><Typography variant="subtitle2">{t('harness.lessons')}</Typography>{run.lesson}</Alert>}
   </Stack>;
 }

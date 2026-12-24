@@ -166,7 +166,7 @@ async function runAdmittedCase({ flow, example, variant, guidance, id, repeat, m
   const measured = (messages: FlujoChatMessage[] = []) => {
     const handoffs = messages.flatMap((message) => (message.role === 'assistant' ? message.tool_calls ?? [] : []))
       .filter(isHandoffToolCall).map((call) => call.function.name);
-    const names = [...scope.trace.map((call) => toolNameFromCall(call.name)), ...handoffs];
+    const names = [...scope.trace.filter((call) => call.answeredBy !== 'stand-in').map((call) => toolNameFromCall(call.name)), ...handoffs];
     const toolCalls: Record<string, number> = {};
     for (const name of names) toolCalls[name] = (toolCalls[name] ?? 0) + 1;
     return { toolsCalled: [...new Set(names)], toolCalls, modelCalls: scope.calls, tokens, usage, cost, sentChars, durationMs: Date.now() - started };

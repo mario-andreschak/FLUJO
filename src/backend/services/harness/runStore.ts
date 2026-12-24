@@ -85,9 +85,9 @@ export async function saveHarnessRun(run: HarnessRun): Promise<void> {
         savedProbes.add(probe);
       }
     }
-    const state = { ...run, candidates: run.candidates.map(candidate => ({ ...candidate, probes: candidate.probes.length })) };
-    for (const key of FIXED) delete (state as Partial<HarnessRun>)[key];
-    await writePackedJson(path.join(openDir(run.id), 'state.json.gz'), state);
+    const rest = Object.entries(run).filter(([key]) => !(FIXED as readonly string[]).includes(key));
+    const candidates = run.candidates.map(candidate => ({ ...candidate, probes: candidate.probes.length }));
+    await writePackedJson(path.join(openDir(run.id), 'state.json.gz'), { ...Object.fromEntries(rest), candidates });
   } else {
     await writePackedJson(finishedFile(run.id), run);
     await removeOpen(run.id);

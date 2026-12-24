@@ -3,6 +3,13 @@ import { findPromptRefs } from '@/utils/shared/promptRefs';
 import { HarnessTargetSchema, type HarnessRuntimeSnapshot, type HarnessToolReplay } from './harnessIntegration';
 import { FLOW_INVOCATION_SOURCES } from './execution/invocation';
 
+/** What a person can put right in a test before it starts. */
+export const HARNESS_PROBLEMS = {
+  instructions: 'Write the instructions as plain text, or choose a saved agent.',
+  learn: 'At least one example must be there to learn from.',
+  different: 'Every example must be different.',
+  conflict: 'An answer cannot have to contain a text that it must not contain.',
+} as const;
 const words = z.string().trim().min(1);
 const checks = z.array(words);
 export const HarnessPromptSchema = words.refine(value => !value.includes('${') && findPromptRefs(value).length === 0,
@@ -40,19 +47,19 @@ export const HarnessInputSchema = z.object({
   ...HarnessPermissionShape,
 }).strict().superRefine((value, ctx) => {
   if (!value.target && !HarnessPromptSchema.safeParse(value.basePrompt).success) {
-    ctx.addIssue({ code: 'custom', message: 'Write the instructions as plain text, or choose a saved agent.', path: ['basePrompt'] });
+    ctx.addIssue({ code: 'custom', message: HARNESS_PROBLEMS.instructions, path: ['basePrompt'] });
   }
   if (!value.cases.some(item => item.split === 'train')) {
-    ctx.addIssue({ code: 'custom', message: 'At least one example must be there to learn from.', path: ['cases'] });
+    ctx.addIssue({ code: 'custom', message: HARNESS_PROBLEMS.learn, path: ['cases'] });
   }
   if (new Set(value.cases.map(item => item.id)).size !== value.cases.length
     || new Set(value.cases.map(item => normalizeHarnessTask(item.input))).size !== value.cases.length) {
-    ctx.addIssue({ code: 'custom', message: 'Every example must be different.', path: ['cases'] });
+    ctx.addIssue({ code: 'custom', message: HARNESS_PROBLEMS.different, path: ['cases'] });
   }
   value.cases.forEach((example, index) => {
     const forbidden = example.forbidden.map(normalizeHarnessTask);
     if (example.required.map(normalizeHarnessTask).some(value => forbidden.some(blocked => value.includes(blocked)))) {
-      ctx.addIssue({ code: 'custom', message: 'An answer cannot have to contain a text that it must not contain.', path: ['cases', index] });
+      ctx.addIssue({ code: 'custom', message: HARNESS_PROBLEMS.conflict, path: ['cases', index] });
     }
   });
 });
