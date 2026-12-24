@@ -64,7 +64,7 @@ test('runs on a pull-request branch, a release tag of an earlier night, and canc
   assert.equal(planCatchUp({ runs: [...others, dec10Late], now: dec11Afternoon }).start, true);
   assert.equal(others.filter(isMainFullCheck).length, 1, 'only the cancelled run on main is a full check on main');
   const releaseRunning = fullCheck({ head_branch: 'v3.49.7', status: 'in_progress', conclusion: null, created_at: '2026-12-11T13:00:00Z' });
-  assert.equal(planCatchUp({ runs: [releaseRunning], now: dec11Afternoon }).start, false, 'a running full check on the night\'s release tag covers it');
+  assert.equal(planCatchUp({ runs: [releaseRunning, dec10Late], now: dec11Afternoon }).start, false, 'a running full check on the night\'s release tag covers it');
 });
 
 test('the full check of the night\'s release tag is the night\'s full check, so the same code is not checked twice', () => {
@@ -77,6 +77,19 @@ test('the full check of the night\'s release tag is the night\'s full check, so 
   assert.equal(isReleaseFullCheck(fullCheck({ head_branch: 'v3.50.3' })), true);
   assert.equal(isReleaseFullCheck(fullCheck({ head_branch: 'main' })), false);
   assert.equal(isReleaseFullCheck(fullCheck({ head_branch: 'v3.50.3', path: '.github/workflows/verify.yml' })), false);
+});
+
+test('release tags cover main for a week at most, because only a check on main looks at the open security alerts', () => {
+  const releases = [5, 6, 7, 8, 9, 10, 11].map((day) => fullCheck({ head_branch: `v3.50.${day}`, created_at: `2026-12-${String(day).padStart(2, '0')}T09:00:00Z` }));
+  const onMain = (created_at, fields) => fullCheck({ created_at, ...fields });
+  const plan = (...runs) => planCatchUp({ runs: [...releases, ...runs], now: dec11Afternoon });
+  assert.equal(plan(onMain('2026-12-04T14:00:01Z')).start, false);
+  const overdue = plan(onMain('2026-12-04T14:00:00Z'));
+  assert.equal(overdue.start, true);
+  assert.match(overdue.why, /main itself had no full check for a week/);
+  assert.equal(plan(onMain('2026-12-10T05:00:00Z', { conclusion: 'cancelled' })).start, true, 'a cancelled run checked nothing');
+  assert.equal(plan(onMain('2026-12-10T05:00:00Z', { conclusion: 'failure' })).start, false, 'a failed one was reported');
+  assert.equal(planCatchUp({ runs: releases, now: dec11Afternoon, message: 'Bump version to 3.50.12 (#1900)' }).start, false);
 });
 
 test('GitHub\'s own schedule gets an hour after 02:23 UTC before a push starts the full check', () => {

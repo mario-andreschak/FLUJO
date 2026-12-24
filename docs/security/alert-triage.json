@@ -4,121 +4,11 @@
   "alerts": [
     {
       "source": "code-scanning",
-      "number": 136,
-      "rule": "js/identity-replacement",
-      "location": "src/backend/services/runtimeEnvironment.ts",
-      "decision": "fixed-pending-scan",
-      "reason": "Real bug fixed in #565: the escape replaced a text with itself, so Unicode line separators were not escaped in .env.local. The alert closes once the fix reaches main and is scanned.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
-      "source": "code-scanning",
-      "number": 137,
-      "rule": "js/identity-replacement",
-      "location": "src/backend/services/runtimeEnvironment.ts",
-      "decision": "fixed-pending-scan",
-      "reason": "Real bug fixed in #565: the escape replaced a text with itself, so Unicode line separators were not escaped in .env.local. The alert closes once the fix reaches main and is scanned.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
-      "source": "code-scanning",
       "number": 145,
       "rule": "js/stack-trace-exposure",
       "location": "scripts/persona-goal-acceptance/public-fixture-server.mjs",
       "decision": "false-positive",
       "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It is a local test fixture server for automated tests; the error text helps debug the test.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 217,
-      "rule": "js/file-access-to-http",
-      "location": "src/backend/services/model/testConnection.ts",
-      "decision": "by-design",
-      "reason": "Sends a saved setting, such as an API key or registry token, to the service it belongs to at the configured address. Telemetry sends only an anonymous daily id, version, platform and install method.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 218,
-      "rule": "js/file-access-to-http",
-      "location": "src/backend/services/model/testConnection.ts",
-      "decision": "by-design",
-      "reason": "Sends a saved setting, such as an API key or registry token, to the service it belongs to at the configured address. Telemetry sends only an anonymous daily id, version, platform and install method.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 219,
-      "rule": "js/file-access-to-http",
-      "location": "src/backend/services/model/testConnection.ts",
-      "decision": "by-design",
-      "reason": "Sends a saved setting, such as an API key or registry token, to the service it belongs to at the configured address. Telemetry sends only an anonymous daily id, version, platform and install method.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 220,
-      "rule": "js/file-access-to-http",
-      "location": "src/backend/services/ollama/index.ts",
-      "decision": "by-design",
-      "reason": "Sends a saved setting, such as an API key or registry token, to the service it belongs to at the configured address. Telemetry sends only an anonymous daily id, version, platform and install method.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 221,
-      "rule": "js/file-access-to-http",
-      "location": "src/backend/services/ollama/index.ts",
-      "decision": "by-design",
-      "reason": "Sends a saved setting, such as an API key or registry token, to the service it belongs to at the configured address. Telemetry sends only an anonymous daily id, version, platform and install method.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 222,
-      "rule": "js/file-access-to-http",
-      "location": "src/backend/services/telemetry/index.ts",
-      "decision": "by-design",
-      "reason": "Sends a saved setting, such as an API key or registry token, to the service it belongs to at the configured address. Telemetry sends only an anonymous daily id, version, platform and install method.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 224,
-      "rule": "js/file-access-to-http",
-      "location": "src/backend/utils/packageRegistryClient.ts",
-      "decision": "by-design",
-      "reason": "Sends a saved setting, such as an API key or registry token, to the service it belongs to at the configured address. Telemetry sends only an anonymous daily id, version, platform and install method.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 225,
-      "rule": "js/file-access-to-http",
-      "location": "src/backend/utils/packageRegistryClient.ts",
-      "decision": "by-design",
-      "reason": "Sends a saved setting, such as an API key or registry token, to the service it belongs to at the configured address. Telemetry sends only an anonymous daily id, version, platform and install method.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 228,
-      "rule": "js/file-access-to-http",
-      "location": "src/backend/utils/packageRegistryClient.ts",
-      "decision": "by-design",
-      "reason": "Sends a saved setting, such as an API key or registry token, to the service it belongs to at the configured address. Telemetry sends only an anonymous daily id, version, platform and install method.",
       "reviewed": "2026-11-25",
       "revisitBy": "2027-05-24"
     },
@@ -154,49 +44,9 @@
     },
     {
       "source": "code-scanning",
-      "number": 360,
-      "rule": "js/xss-through-exception",
-      "location": "scripts/smoke-mcp-sampling.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It is a local test fixture server for automated tests; the error text helps debug the test.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 361,
-      "rule": "js/xss-through-exception",
-      "location": "scripts/smoke-mcp-subscriptions.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It is a local test fixture server for automated tests; the error text helps debug the test.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
       "number": 362,
       "rule": "js/stack-trace-exposure",
       "location": "scripts/mcp-apps-browser-fixture.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It is a local test fixture server for automated tests; the error text helps debug the test.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 363,
-      "rule": "js/stack-trace-exposure",
-      "location": "scripts/smoke-mcp-subscriptions.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It is a local test fixture server for automated tests; the error text helps debug the test.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 364,
-      "rule": "js/stack-trace-exposure",
-      "location": "scripts/smoke-mcp-subscriptions.mjs",
       "decision": "false-positive",
       "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It is a local test fixture server for automated tests; the error text helps debug the test.",
       "reviewed": "2026-11-25",
@@ -209,46 +59,6 @@
       "location": "scripts/operations-acceptance/migration-equipment.test.mjs",
       "decision": "false-positive",
       "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). This is a test file; the generated code is test input only.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 366,
-      "rule": "js/insufficient-password-hash",
-      "location": "src/backend/execution/flow/compaction/digest.ts",
-      "decision": "false-positive",
-      "reason": "Not password storage. SHA-256 or a keyed HMAC makes a fingerprint that tells whether a configuration, policy or request changed. API keys are long random values, so a slow password hash would add nothing.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 367,
-      "rule": "js/insufficient-password-hash",
-      "location": "src/backend/execution/flow/compaction/digest.ts",
-      "decision": "false-positive",
-      "reason": "Not password storage. SHA-256 or a keyed HMAC makes a fingerprint that tells whether a configuration, policy or request changed. API keys are long random values, so a slow password hash would add nothing.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 368,
-      "rule": "js/insufficient-password-hash",
-      "location": "src/backend/execution/flow/compaction/digest.ts",
-      "decision": "false-positive",
-      "reason": "Not password storage. SHA-256 or a keyed HMAC makes a fingerprint that tells whether a configuration, policy or request changed. API keys are long random values, so a slow password hash would add nothing.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 369,
-      "rule": "js/insufficient-password-hash",
-      "location": "src/backend/services/mcp/connection.ts",
-      "decision": "false-positive",
-      "reason": "Not password storage. SHA-256 or a keyed HMAC makes a fingerprint that tells whether a configuration, policy or request changed. API keys are long random values, so a slow password hash would add nothing.",
       "reviewed": "2026-11-25",
       "revisitBy": "2027-05-24"
     },
@@ -278,9 +88,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/operations-acceptance/build-evidence.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.writeFile(report, `${JSON.stringify(evidence, null, 2)}\\n`, { flag: 'wx', mode: 0o600 })",
+      "reason": "The flagged expression fs.writeFile(report, `${JSON.stringify(evidence, null, 2)}\\n`, { flag: 'wx', mode: 0o600 }) writes the report to the path the person gave on the command line. The flag wx makes the write fail when a file is already there, so nothing between the first look and the write can redirect it onto an existing file. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -298,9 +109,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/operations-acceptance/migration-recovery.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.writeFile(report, JSON.stringify(receipt, null, 2) + '\\n', { flag: 'wx', mode: 0o600 })",
+      "reason": "The flagged expression fs.writeFile(report, JSON.stringify(receipt, null, 2) + '\\n', { flag: 'wx', mode: 0o600 }) writes the report to the path the person gave on the command line. The flag wx makes the write fail when a file is already there, so nothing between the first look and the write can redirect it onto an existing file. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -308,9 +120,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/operations-acceptance/installation-restore.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.writeFile(report, serialized + '\\n', { flag: 'wx', mode: 0o600 })",
+      "reason": "The flagged expression fs.writeFile(report, serialized + '\\n', { flag: 'wx', mode: 0o600 }) writes the report to the path the person gave on the command line. The flag wx makes the write fail when a file is already there, so nothing between the first look and the write can redirect it onto an existing file. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -328,9 +141,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/operations-acceptance/operator-upgrade.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.writeFile(report, serialized + '\\n', { flag: 'wx', mode: 0o600 })",
+      "reason": "The flagged expression fs.writeFile(report, serialized + '\\n', { flag: 'wx', mode: 0o600 }) writes the report to the path the person gave on the command line. The flag wx makes the write fail when a file is already there, so nothing between the first look and the write can redirect it onto an existing file. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -338,9 +152,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/operations-acceptance/worker-recovery.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.writeFile(report, serialized + '\\n', { flag: 'wx', mode: 0o600 })",
+      "reason": "The flagged expression fs.writeFile(report, serialized + '\\n', { flag: 'wx', mode: 0o600 }) writes the report to the path the person gave on the command line. The flag wx makes the write fail when a file is already there, so nothing between the first look and the write can redirect it onto an existing file. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -348,9 +163,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/responses-terminal-status-acceptance.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.writeFile(report, JSON.stringify(evidence, null, 2))",
+      "reason": "The flagged expression fs.writeFile(report, JSON.stringify(evidence, null, 2)) writes the report to the path the person gave on the command line, after the script made sure that nothing was there. Only somebody who can already write to that person's folder could put a file there in between. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -358,9 +174,10 @@
       "rule": "js/file-system-race",
       "location": "scripts/smoke-operations-recovery.mjs",
       "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It works in a throwaway folder it created itself; a race needs someone who can already write there.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "flagged": "fs.writeFile(reportPath, `${JSON.stringify(receipt, null, 2)}\\n`, { flag: 'wx', mode: 0o600 })",
+      "reason": "The flagged expression fs.writeFile(reportPath, `${JSON.stringify(receipt, null, 2)}\\n`, { flag: 'wx', mode: 0o600 }) writes the report to the path the person gave on the command line. The flag wx makes the write fail when a file is already there, so nothing between the first look and the write can redirect it onto an existing file. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -394,16 +211,6 @@
     },
     {
       "source": "code-scanning",
-      "number": 387,
-      "rule": "js/file-access-to-http",
-      "location": "src/backend/services/model/allowance/claudeAccount.ts",
-      "decision": "by-design",
-      "reason": "Sends a saved setting, such as an API key or registry token, to the service it belongs to at the configured address. Telemetry sends only an anonymous daily id, version, platform and install method.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
       "number": 388,
       "rule": "js/user-controlled-bypass",
       "location": "src/backend/execution/flow/executionAuthority.ts",
@@ -427,50 +234,11 @@
       "number": 390,
       "rule": "js/http-to-file-access",
       "location": "scripts/codex-native-lifecycle-acceptance.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 391,
-      "rule": "js/http-to-file-access",
-      "location": "scripts/compaction-action-acceptance.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 392,
-      "rule": "js/http-to-file-access",
-      "location": "scripts/compaction-action-acceptance.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 393,
-      "rule": "js/http-to-file-access",
-      "location": "scripts/compaction-action-acceptance.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 396,
-      "rule": "js/http-to-file-access",
-      "location": "scripts/compaction-semantic-acceptance.mjs",
-      "decision": "fixed-pending-scan",
-      "reason": "The script was removed for #1877: it measured the summary chain that turn checkpoints replaced. The alert closes once main is scanned without the file.",
-      "reviewed": "2026-12-21",
-      "revisitBy": "2027-01-20"
+      "decision": "by-design",
+      "flagged": "redact(JSON.stringify(evidence, null, 2))",
+      "reason": "The flagged expression redact(JSON.stringify(evidence, null, 2)) saves what Codex and the model answered as the report of this acceptance check, with the key taken out. The path comes from the person's command line, never from an answer, and the text is only data in a JSON file. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -497,30 +265,11 @@
       "number": 399,
       "rule": "js/http-to-file-access",
       "location": "scripts/responses-compaction-capability.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 400,
-      "rule": "js/http-to-file-access",
-      "location": "scripts/responses-live-state-acceptance.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 401,
-      "rule": "js/http-to-file-access",
-      "location": "scripts/smoke-operations-recovery.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It saves a local test server's reply as a proof file in its own output folder.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
+      "decision": "by-design",
+      "flagged": "redact(JSON.stringify(evidence, null, 2))",
+      "reason": "The flagged expression redact(JSON.stringify(evidence, null, 2)) saves what OpenRouter answered as the report of this capability check, with the key taken out. The path comes from the person's command line, never from an answer, and the text is only data in a JSON file. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
@@ -529,136 +278,6 @@
       "location": "src/backend/services/workspace/migration.ts",
       "decision": "false-positive",
       "reason": "Reads package.json inside the user's own data folder to recognise an older FLUJO checkout. Anyone who can swap that file can already change the user's data; the worst case is a wrong yes or no answer.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 414,
-      "rule": "js/remote-property-injection",
-      "location": "src/backend/execution/flow/nodes/StaticNode.ts",
-      "decision": "false-positive",
-      "reason": "The id is used as a key in a new object literal ({ [id]: value }). A computed key in a literal always creates an own property, so it cannot change the object prototype.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 415,
-      "rule": "js/remote-property-injection",
-      "location": "src/backend/execution/flow/nodes/StaticNode.ts",
-      "decision": "false-positive",
-      "reason": "The id is used as a key in a new object literal ({ [id]: value }). A computed key in a literal always creates an own property, so it cannot change the object prototype.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 418,
-      "rule": "js/file-access-to-http",
-      "location": "scripts/flow-turn-benchmark.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It sends local test data to a FLUJO or worker address it was pointed at on purpose.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 419,
-      "rule": "js/insufficient-password-hash",
-      "location": "src/backend/services/security/isolatedMcp.ts",
-      "decision": "false-positive",
-      "reason": "Not password storage. SHA-256 or a keyed HMAC makes a fingerprint that tells whether a configuration, policy or request changed. API keys are long random values, so a slow password hash would add nothing.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 420,
-      "rule": "js/command-line-injection",
-      "location": "src/backend/services/mcp/githubInstall.ts",
-      "decision": "by-design",
-      "reason": "Installing a package runs the install and build commands the person reviewed in the install wizard; that is the feature. Since #565 the install refuses a package that differs from the reviewed one (reviewDigest) and installs the reviewed version, so only reviewed commands run.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 421,
-      "rule": "js/command-line-injection",
-      "location": "src/backend/services/security/isolatedMcp.ts",
-      "decision": "by-design",
-      "reason": "The Docker program path comes from the owner-approved isolation policy, and the launch is refused unless the private owner approval file holds the exact policy digest. Since #565 only a program named docker or docker.exe is accepted, and arguments are passed without a shell.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 422,
-      "rule": "js/command-line-injection",
-      "location": "src/backend/services/security/isolatedMcp.ts",
-      "decision": "by-design",
-      "reason": "The Docker program path comes from the owner-approved isolation policy, and the launch is refused unless the private owner approval file holds the exact policy digest. Since #565 only a program named docker or docker.exe is accepted, and arguments are passed without a shell.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 423,
-      "rule": "js/remote-property-injection",
-      "location": "src/backend/services/security/isolatedMcp.ts",
-      "decision": "fixed-pending-scan",
-      "reason": "Fixed in #565: granted environment names are kept in a Map instead of object properties. The alert closes once the fix reaches main and is scanned.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
-      "source": "code-scanning",
-      "number": 424,
-      "rule": "js/file-access-to-http",
-      "location": "scripts/flujo-drive.mjs",
-      "decision": "false-positive",
-      "reason": "Developer or acceptance script. It is not in the npm package and the app never runs it (the Docker image copies the scripts folder, but only the launcher and health check run). It sends local test data to a FLUJO or worker address it was pointed at on purpose.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-05-24"
-    },
-    {
-      "source": "code-scanning",
-      "number": 425,
-      "rule": "js/insecure-temporary-file",
-      "location": "scripts/flujo-drive.mjs",
-      "decision": "fixed-pending-scan",
-      "reason": "Fixed on the integration branch (commit 0b5b9500): flujo-drive keeps its state and evidence in the user's own cache folder. The alert closes once the fix reaches main and is scanned.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
-      "source": "code-scanning",
-      "number": 426,
-      "rule": "js/insecure-temporary-file",
-      "location": "scripts/flujo-drive.mjs",
-      "decision": "fixed-pending-scan",
-      "reason": "Fixed on the integration branch (commit 0b5b9500): flujo-drive keeps its state and evidence in the user's own cache folder. The alert closes once the fix reaches main and is scanned.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
-      "source": "code-scanning",
-      "number": 427,
-      "rule": "js/insecure-temporary-file",
-      "location": "scripts/flujo-drive.mjs",
-      "decision": "fixed-pending-scan",
-      "reason": "Fixed on the integration branch (commit 0b5b9500): flujo-drive keeps its state and evidence in the user's own cache folder. The alert closes once the fix reaches main and is scanned.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
-      "source": "code-scanning",
-      "number": 429,
-      "rule": "js/insufficient-password-hash",
-      "location": "src/backend/services/model/adapters/claudeSessionPersistence.ts",
-      "decision": "false-positive",
-      "reason": "Not password storage. SHA-256 or a keyed HMAC makes a fingerprint that tells whether a configuration, policy or request changed. API keys are long random values, so a slow password hash would add nothing.",
       "reviewed": "2026-11-25",
       "revisitBy": "2027-05-24"
     },
@@ -673,105 +292,13 @@
       "revisitBy": "2027-05-24"
     },
     {
-      "source": "dependabot",
-      "number": 60,
-      "rule": "GHSA-g3hv-75wg-m249",
-      "location": "minimatch",
-      "decision": "waiting-for-upstream",
-      "reason": "Development only (Jest, typescript-eslint and coverage tools); patterns come from our own config files, not from users. The newest Jest 30.5.2 and test-exclude 8.0.0 still need minimatch 10 and glob 13. The fixed minimatch 11 and glob 14 change their matching API, so forcing them could break the test runner. Revisit when Jest moves to glob 14.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2027-01-24"
-    },
-    {
-      "source": "dependabot",
-      "number": 61,
-      "rule": "GHSA-4h7h-rv7c-7m2v",
-      "location": "hono",
-      "decision": "fixed-pending-scan",
-      "reason": "Fixed in #565: the lockfile moves hono from 4.13.13 to 4.13.18 (the same change as Dependabot PR #1403). The alert closes once the fix reaches main.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
-      "source": "dependabot",
-      "number": 62,
-      "rule": "GHSA-h7mg-cq63-vhpq",
-      "location": "hono",
-      "decision": "fixed-pending-scan",
-      "reason": "Fixed in #565: the lockfile moves hono from 4.13.13 to 4.13.18 (the same change as Dependabot PR #1403). The alert closes once the fix reaches main.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
-      "source": "dependabot",
-      "number": 63,
-      "rule": "GHSA-3gg2-335m-rxc6",
-      "location": "hono",
-      "decision": "fixed-pending-scan",
-      "reason": "Fixed in #565: the lockfile moves hono from 4.13.13 to 4.13.18 (the same change as Dependabot PR #1403). The alert closes once the fix reaches main.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
-      "source": "dependabot",
-      "number": 64,
-      "rule": "GHSA-4m76-xfj5-7975",
-      "location": "hono",
-      "decision": "fixed-pending-scan",
-      "reason": "Fixed in #565: the lockfile moves hono from 4.13.13 to 4.13.18 (the same change as Dependabot PR #1403). The alert closes once the fix reaches main.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
-      "source": "dependabot",
-      "number": 65,
-      "rule": "GHSA-46wx-v44x-9hh2",
-      "location": "hono",
-      "decision": "fixed-pending-scan",
-      "reason": "Fixed in #565: the lockfile moves hono from 4.13.13 to 4.13.18 (the same change as Dependabot PR #1403). The alert closes once the fix reaches main.",
-      "reviewed": "2026-11-25",
-      "revisitBy": "2026-12-25"
-    },
-    {
       "source": "code-scanning",
-      "number": 433,
-      "rule": "js/file-system-race",
-      "location": "__tests__/mcp/fixtures/trustedHostFingerprint.ts",
-      "decision": "fixed-pending-scan",
-      "reason": "Found by the #578 reassessment. The test fixture checked each file by path and then read it by path again; it now opens each file once and reads its type, mode and bytes through that one handle, with the same fingerprint as before. Test code only, never shipped. The alert closes once the fix reaches main and is scanned.",
-      "reviewed": "2026-11-28",
-      "revisitBy": "2026-12-28"
-    },
-    {
-      "source": "code-scanning",
-      "number": 507,
-      "rule": "js/remote-property-injection",
-      "location": "src/backend/services/fleet/listener.ts",
-      "flagged": "answer.statusCode ?? 502",
-      "decision": "false-positive",
-      "reason": "The flagged expression (line 228, columns 24-48 on a9f939b9; line 199 before #1989, same fingerprint) is answer.statusCode ?? 502: the status code of the answer FLUJO's own fleet route gave on 127.0.0.1, passed as the first argument of writeHead, which the rule takes for a header name. It is a number Node read from that answer, and writeHead accepts only 100 to 999, so it never names a header or a property. #1989 fixed the two real property writes in the header code, not this argument. Since #1995 the header names that leave through the listener come from the fixed list PROTOCOL_ANSWER_HEADERS in wire.ts.",
-      "reviewed": "2026-12-22",
-      "revisitBy": "2027-06-20"
-    },
-    {
-      "source": "code-scanning",
-      "number": 495,
-      "rule": "js/redos",
-      "location": "src/shared/workflowScript.ts",
-      "flagged": "[\\s\\S]*?",
-      "decision": "fixed-pending-scan",
-      "reason": "The flagged expression [\\s\\S]*? was the lazy body of the workflow-start comment pattern and could backtrack exponentially on a script supplied by a person or AI. This change replaces the whole prefix pattern with scanWorkflowMetaStart, which examines each character a bounded number of times; the alert closes after GitHub scans the fix.",
-      "reviewed": "2026-12-23",
-      "revisitBy": "2027-01-22"
-    },
-    {
-      "source": "code-scanning",
-      "number": 501,
+      "number": 476,
       "rule": "js/insufficient-password-hash",
-      "location": "src/backend/execution/flow/compaction/digest.ts",
-      "flagged": "JSON.stringify(canonicalize(value))",
+      "location": "src/backend/services/enduringAgents/ids.ts",
+      "flagged": "canonicalJson(value)",
       "decision": "false-positive",
-      "reason": "The flagged expression JSON.stringify(canonicalize(value)) is hashed only to fingerprint canonical saved content for equality and compaction checks. It never receives or verifies a password, so a deliberately slow password hash would be the wrong operation.",
+      "reason": "The flagged expression canonicalJson(value) is hashed to build a stable identifier from ordinary structured values. It does not contain or verify a password, so SHA-256 is the intended deterministic fingerprint.",
       "reviewed": "2026-12-23",
       "revisitBy": "2027-06-21"
     },
@@ -788,45 +315,12 @@
     },
     {
       "source": "code-scanning",
-      "number": 476,
-      "rule": "js/insufficient-password-hash",
-      "location": "src/backend/services/enduringAgents/ids.ts",
-      "flagged": "canonicalJson(value)",
+      "number": 484,
+      "rule": "js/incomplete-url-substring-sanitization",
+      "location": "scripts/nightly-full-check/report.test.mjs",
+      "flagged": "action.body.includes(runUrl)",
       "decision": "false-positive",
-      "reason": "The flagged expression canonicalJson(value) is hashed to build a stable identifier from ordinary structured values. It does not contain or verify a password, so SHA-256 is the intended deterministic fingerprint.",
-      "reviewed": "2026-12-23",
-      "revisitBy": "2027-06-21"
-    },
-    {
-      "source": "code-scanning",
-      "number": 488,
-      "rule": "js/insecure-temporary-file",
-      "location": "scripts/release-evidence.mjs",
-      "flagged": "path.join(directory, CHECKSUM_FILE)",
-      "decision": "false-positive",
-      "reason": "The flagged expression path.join(directory, CHECKSUM_FILE) writes release evidence into directory, the explicit output folder supplied to the release job. It does not select a shared temporary folder or derive the path from untrusted input.",
-      "reviewed": "2026-12-23",
-      "revisitBy": "2027-06-21"
-    },
-    {
-      "source": "code-scanning",
-      "number": 487,
-      "rule": "js/insecure-temporary-file",
-      "location": "scripts/release-evidence.mjs",
-      "flagged": "path.join(directory, EVIDENCE_FILE)",
-      "decision": "false-positive",
-      "reason": "The flagged expression path.join(directory, EVIDENCE_FILE) writes release evidence into directory, the explicit output folder supplied to the release job. It does not select a shared temporary folder or derive the path from untrusted input.",
-      "reviewed": "2026-12-23",
-      "revisitBy": "2027-06-21"
-    },
-    {
-      "source": "code-scanning",
-      "number": 486,
-      "rule": "js/insecure-temporary-file",
-      "location": "scripts/release-evidence.mjs",
-      "flagged": "path.join(directory, SBOM_FILE)",
-      "decision": "false-positive",
-      "reason": "The flagged expression path.join(directory, SBOM_FILE) writes release evidence into directory, the explicit output folder supplied to the release job. It does not select a shared temporary folder or derive the path from untrusted input.",
+      "reason": "The flagged expression action.body.includes(runUrl) is an assertion in nightly-full-check/report.test.mjs that generated report text contains the expected run link. It does not validate or sanitize a URL used by FLUJO.",
       "reviewed": "2026-12-23",
       "revisitBy": "2027-06-21"
     },
@@ -843,23 +337,34 @@
     },
     {
       "source": "code-scanning",
-      "number": 490,
-      "rule": "js/incomplete-url-substring-sanitization",
-      "location": "scripts/nightly-full-check/report.test.mjs",
-      "flagged": "action.body.includes(runUrl)",
+      "number": 486,
+      "rule": "js/insecure-temporary-file",
+      "location": "scripts/release-evidence.mjs",
+      "flagged": "path.join(directory, SBOM_FILE)",
       "decision": "false-positive",
-      "reason": "The flagged expression action.body.includes(runUrl) is an assertion in nightly-full-check/report.test.mjs that generated report text contains the expected run link. It does not validate or sanitize a URL used by FLUJO.",
+      "reason": "The flagged expression path.join(directory, SBOM_FILE) writes release evidence into directory, the explicit output folder supplied to the release job. It does not select a shared temporary folder or derive the path from untrusted input.",
       "reviewed": "2026-12-23",
       "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
-      "number": 484,
-      "rule": "js/incomplete-url-substring-sanitization",
-      "location": "scripts/nightly-full-check/report.test.mjs",
-      "flagged": "action.body.includes(runUrl)",
+      "number": 487,
+      "rule": "js/insecure-temporary-file",
+      "location": "scripts/release-evidence.mjs",
+      "flagged": "path.join(directory, EVIDENCE_FILE)",
       "decision": "false-positive",
-      "reason": "The flagged expression action.body.includes(runUrl) is an assertion in nightly-full-check/report.test.mjs that generated report text contains the expected run link. It does not validate or sanitize a URL used by FLUJO.",
+      "reason": "The flagged expression path.join(directory, EVIDENCE_FILE) writes release evidence into directory, the explicit output folder supplied to the release job. It does not select a shared temporary folder or derive the path from untrusted input.",
+      "reviewed": "2026-12-23",
+      "revisitBy": "2027-06-21"
+    },
+    {
+      "source": "code-scanning",
+      "number": 488,
+      "rule": "js/insecure-temporary-file",
+      "location": "scripts/release-evidence.mjs",
+      "flagged": "path.join(directory, CHECKSUM_FILE)",
+      "decision": "false-positive",
+      "reason": "The flagged expression path.join(directory, CHECKSUM_FILE) writes release evidence into directory, the explicit output folder supplied to the release job. It does not select a shared temporary folder or derive the path from untrusted input.",
       "reviewed": "2026-12-23",
       "revisitBy": "2027-06-21"
     },
@@ -876,23 +381,23 @@
     },
     {
       "source": "code-scanning",
-      "number": 499,
-      "rule": "js/http-to-file-access",
-      "location": "desktop/scripts/smoke.mjs",
-      "flagged": "`${JSON.stringify({ ...result, ok: !failure, error: failure?.message }, null, 2)}\\n`",
+      "number": 490,
+      "rule": "js/incomplete-url-substring-sanitization",
+      "location": "scripts/nightly-full-check/report.test.mjs",
+      "flagged": "action.body.includes(runUrl)",
       "decision": "false-positive",
-      "reason": "The flagged expression `${JSON.stringify({ ...result, ok: !failure, error: failure?.message }, null, 2)}\\n` serializes the desktop smoke check result to the report path supplied by the smoke command. It is test evidence, not an app path derived from an HTTP response.",
+      "reason": "The flagged expression action.body.includes(runUrl) is an assertion in nightly-full-check/report.test.mjs that generated report text contains the expected run link. It does not validate or sanitize a URL used by FLUJO.",
       "reviewed": "2026-12-23",
       "revisitBy": "2027-06-21"
     },
     {
       "source": "code-scanning",
-      "number": 498,
-      "rule": "js/http-to-file-access",
-      "location": "desktop/scripts/prepare.mjs",
-      "flagged": "archive",
+      "number": 493,
+      "rule": "js/file-access-to-http",
+      "location": "scripts/harness-eval/run.mjs",
+      "flagged": "JSON.stringify({ model: spec.name })",
       "decision": "by-design",
-      "reason": "The flagged expression archive is a local path chosen by the desktop prepare script for the official Node archive it downloads. The script verifies it against Node's pinned signed checksum list before extracting it; this build tool is not run by the app.",
+      "reason": "The flagged expression JSON.stringify({ model: spec.name }) sends the selected model name only to localOllamaUrl, which the harness evaluation command requires to address this computer. This developer evaluation script is not used by the running app.",
       "reviewed": "2026-12-23",
       "revisitBy": "2027-06-21"
     },
@@ -909,13 +414,57 @@
     },
     {
       "source": "code-scanning",
-      "number": 493,
-      "rule": "js/file-access-to-http",
-      "location": "scripts/harness-eval/run.mjs",
-      "flagged": "JSON.stringify({ model: spec.name })",
+      "number": 498,
+      "rule": "js/http-to-file-access",
+      "location": "desktop/scripts/prepare.mjs",
       "decision": "by-design",
-      "reason": "The flagged expression JSON.stringify({ model: spec.name }) sends the selected model name only to localOllamaUrl, which the harness evaluation command requires to address this computer. This developer evaluation script is not used by the running app.",
+      "flagged": "archive",
+      "reason": "The flagged expression archive holds the bytes of the official Node archive that the desktop build downloaded. They are written only after their SHA-256 was found in Node's signed checksum list, whose own hash is pinned in the repository. This build tool is not run by the app.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
+    },
+    {
+      "source": "code-scanning",
+      "number": 499,
+      "rule": "js/http-to-file-access",
+      "location": "desktop/scripts/smoke.mjs",
+      "flagged": "`${JSON.stringify({ ...result, ok: !failure, error: failure?.message }, null, 2)}\\n`",
+      "decision": "false-positive",
+      "reason": "The flagged expression `${JSON.stringify({ ...result, ok: !failure, error: failure?.message }, null, 2)}\\n` serializes the desktop smoke check result to the report path supplied by the smoke command. It is test evidence, not an app path derived from an HTTP response.",
       "reviewed": "2026-12-23",
+      "revisitBy": "2027-06-21"
+    },
+    {
+      "source": "code-scanning",
+      "number": 501,
+      "rule": "js/insufficient-password-hash",
+      "location": "src/backend/execution/flow/compaction/digest.ts",
+      "decision": "by-design",
+      "flagged": "JSON.stringify(canonicalize(value))",
+      "reason": "The flagged expression JSON.stringify(canonicalize(value)) is hashed to recognise the same content or the same connection again. For saved Responses sessions the value includes the provider key, so that the state of one account is never sent with another. The hash checks no password and lets nobody in, so a deliberately slow password hash does not fit.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-21"
+    },
+    {
+      "source": "code-scanning",
+      "number": 507,
+      "rule": "js/remote-property-injection",
+      "location": "src/backend/services/fleet/listener.ts",
+      "flagged": "answer.statusCode ?? 502",
+      "decision": "false-positive",
+      "reason": "The flagged expression (line 228, columns 24-48 on a9f939b9; line 199 before #1989, same fingerprint) is answer.statusCode ?? 502: the status code of the answer FLUJO's own fleet route gave on 127.0.0.1, passed as the first argument of writeHead, which the rule takes for a header name. It is a number Node read from that answer, and writeHead accepts only 100 to 999, so it never names a header or a property. #1989 fixed the two real property writes in the header code, not this argument. Since #1995 the header names that leave through the listener come from the fixed list PROTOCOL_ANSWER_HEADERS in wire.ts.",
+      "reviewed": "2026-12-22",
+      "revisitBy": "2027-06-20"
+    },
+    {
+      "source": "code-scanning",
+      "number": 545,
+      "rule": "js/http-to-file-access",
+      "location": "scripts/fleet-cloud-real.mjs",
+      "decision": "by-design",
+      "flagged": "`${JSON.stringify(event)}\\n`",
+      "reason": "The flagged expression `${JSON.stringify(event)}\\n` keeps the fleet events of the throwaway FLUJO this check started on 127.0.0.1 as proof. The file name comes from the script and lies in the folder given with --out; each event is written as one line of JSON and never run. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
       "revisitBy": "2027-06-21"
     }
   ]
