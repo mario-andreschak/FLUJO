@@ -12,8 +12,8 @@ import { agentCapacityNow } from './agentCapacityNow';
 const MiB = 1024 * 1024;
 const MIN_RESERVATION_BYTES = MiB;
 const INPUT_EXPANSION = 4;
-const MAX_VALUES = 100_000;
-const MAX_DEPTH = 64;
+/** A helper's run waits this long for a place, then shares the one its waiting parent keeps. */
+const HELPER_WAIT_MS = 30_000;
 const CAPABILITY_FIELDS = new Set(['emit', 'abortSignal', 'executionAuthority', 'executionExtensionContext', 'behaviorToolRegistry']);
 
 /** Structural subset: all enumerable data fields are estimated, not just these examples. */
@@ -34,7 +34,7 @@ export class FlowRunPressureError extends Error {
     super(code === 'FLOW_RUN_BUSY'
       ? 'Flow execution capacity is busy. Retry after active work finishes.'
       : code === 'FLOW_RUN_INPUT_TOO_LARGE'
-        ? 'Flow input exceeds safe admission limits. Reduce the input before retrying.'
+        ? 'A run starts with plain data only.'
         : 'Insufficient memory to admit another Flow execution. Retry after active work finishes.');
     this.name = 'FlowRunPressureError';
     this.status = code === 'FLOW_RUN_BUSY' ? 429 : code === 'FLOW_RUN_INPUT_TOO_LARGE' ? 413 : 503;
@@ -114,7 +114,7 @@ export function getProcessRssLimitBytes(): number {
   return limits().maxRssBytes;
 }
 
-/** The largest run input admitted, as estimated in memory (strings count twice). */
+/** What the texts sent with one message are planned for, as estimated in memory (strings count twice). */
 export function getRunInputLimitBytes(): number {
   return limits().maxInputBytes;
 }
@@ -169,44 +169,36 @@ function hasDataPrototype(value: object, array: boolean): boolean {
 }
 
 /** No cloning, JSON serialization, accessors or publisher callbacks. Reject uncertainty. */
-function estimateInputBytes(input: FlowRunAdmissionInput, ceiling: number): number {
+function estimateInputBytes(input: FlowRunAdmissionInput): number {
   let bytes = 0;
-  let values = 0;
   const seen = new Set<object>();
-  const add = (amount: number) => {
-    bytes += amount;
-    if (!Number.isSafeInteger(bytes) || bytes > ceiling) refuse('FLOW_RUN_INPUT_TOO_LARGE');
-  };
-  const visit = (value: unknown, depth: number): void => {
-    if (++values > MAX_VALUES || depth > MAX_DEPTH) refuse('FLOW_RUN_INPUT_TOO_LARGE');
-    if (typeof value === 'string') { add(24 + value.length * 2); return; }
-    if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') { add(8); return; }
+  const waiting: unknown[] = [input];
+  while (waiting.length) {
+    const value = waiting.pop();
+    if (typeof value === 'string') { bytes += 24 + value.length * 2; continue; }
+    if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') { bytes += 8; continue; }
     if (typeof value !== 'object' || types.isProxy(value)) refuse('FLOW_RUN_INPUT_TOO_LARGE');
-    if (seen.has(value)) return;
+    if (seen.has(value)) continue;
     seen.add(value);
-    add(64);
-    if (types.isArrayBuffer(value)) { add(arrayBufferSize.call(value)); return; }
-    if (types.isSharedArrayBuffer(value)) { add(sharedBufferSize!.call(value)); return; }
+    bytes += 64;
+    if (types.isArrayBuffer(value)) { bytes += arrayBufferSize.call(value); continue; }
+    if (types.isSharedArrayBuffer(value)) { bytes += sharedBufferSize!.call(value); continue; }
     if (ArrayBuffer.isView(value)) {
-      visit((types.isDataView(value) ? dataViewBuffer : typedArrayBuffer).call(value), depth + 1);
-      return;
+      waiting.push((types.isDataView(value) ? dataViewBuffer : typedArrayBuffer).call(value));
+      continue;
     }
     const array = Array.isArray(value);
     if (!hasDataPrototype(value, array)) refuse('FLOW_RUN_INPUT_TOO_LARGE');
-    if (array) {
-      if (value.length > MAX_VALUES) refuse('FLOW_RUN_INPUT_TOO_LARGE');
-      add(value.length * 8); // Sparse arrays retain their slot capacity too.
-    }
+    if (array) bytes += value.length * 8; // Sparse arrays retain their slot capacity too.
     for (const key in value) {
       if (!Object.hasOwn(value, key)) continue;
-      if (depth === 0 && CAPABILITY_FIELDS.has(key)) continue;
-      add(16 + key.length * 2);
+      if (value === input && CAPABILITY_FIELDS.has(key)) continue;
+      bytes += 16 + key.length * 2;
       const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
       if (!('value' in descriptor)) refuse('FLOW_RUN_INPUT_TOO_LARGE');
-      visit(descriptor.value, depth + 1);
+      waiting.push(descriptor.value);
     }
-  };
-  visit(input, 0);
+  }
   return bytes;
 }
 
@@ -219,38 +211,42 @@ function conversationIdentity(input: FlowRunAdmissionInput): string | undefined 
   return descriptor?.value;
 }
 
-function reservationBytes(input: FlowRunAdmissionInput, config: ReturnType<typeof limits>): number {
-  const bytes = Math.max(MIN_RESERVATION_BYTES, estimateInputBytes(input, config.maxInputBytes) * INPUT_EXPANSION);
-  if (!Number.isSafeInteger(bytes)) refuse('FLOW_RUN_INPUT_TOO_LARGE');
-  return bytes;
+function reservationBytes(input: FlowRunAdmissionInput): number {
+  return Math.max(MIN_RESERVATION_BYTES, estimateInputBytes(input) * INPUT_EXPANSION);
 }
 
-function checkMemory(bytes: number, workspace: WorkspaceUsage | undefined, replacingBytes: number, config: ReturnType<typeof limits>): void {
-  const processBytes = runtime.bytes - replacingBytes + bytes;
-  const workspaceBytes = (workspace?.bytes ?? 0) - replacingBytes + bytes;
+/** A run larger than the whole room starts as soon as it is alone. */
+function checkMemory(bytes: number, workspace: WorkspaceUsage | undefined, config: ReturnType<typeof limits>): void {
+  const processBytes = runtime.bytes + bytes;
+  const workspaceBytes = (workspace?.bytes ?? 0) + bytes;
   const heap = getHeapStatistics();
   const rss = process.memoryUsage().rss;
   // Reservations deliberately overlap already materialized input. This is a
   // conservative admission estimate, not a claim of exact RSS/heap accounting.
   const availableHeap = heap.heap_size_limit - heap.used_heap_size - Math.ceil(heap.heap_size_limit * 0.2) - 64 * MiB;
   const pending = pendingAllocationBytes('run', processBytes);
-  if (processBytes > config.maxProcessBytes || workspaceBytes > config.maxWorkspaceBytes
+  if ((runtime.active > 0 && processBytes > config.maxProcessBytes)
+    || (workspace !== undefined && workspaceBytes > config.maxWorkspaceBytes)
     || !Number.isFinite(availableHeap) || pending > availableHeap
     || !Number.isFinite(rss) || rss + pending > config.maxRssBytes) refuse('FLOW_RUN_MEMORY');
 }
 
 /** Immediate admission; reservations include time spent waiting for conversation locks. */
 export function acquireFlowRunAdmission<T extends FlowRunAdmissionInput>(input: T): FlowRunAdmissionPermit {
+  return takePlace(input, false);
+}
+
+function takePlace(input: FlowRunAdmissionInput, sharesPlace: boolean): FlowRunAdmissionPermit {
   const workspace = getCurrentWorkspace();
   const conversationId = conversationIdentity(input);
   const config = limits();
   let usage = runtime.workspaces.get(workspace);
-  if (runtime.active >= config.maxProcessRuns || (usage?.active ?? 0) >= config.maxWorkspaceRuns
-    || (conversationId !== undefined && (usage?.conversations.get(conversationId) ?? 0) >= config.maxConversationRuns)) {
+  if (!sharesPlace && (runtime.active >= config.maxProcessRuns || (usage?.active ?? 0) >= config.maxWorkspaceRuns
+    || (conversationId !== undefined && (usage?.conversations.get(conversationId) ?? 0) >= config.maxConversationRuns))) {
     refuse('FLOW_RUN_BUSY');
   }
-  const bytes = reservationBytes(input, config);
-  checkMemory(bytes, usage, 0, config);
+  const bytes = reservationBytes(input);
+  if (!sharesPlace) checkMemory(bytes, usage, config);
   if (!usage) {
     usage = { active: 0, bytes: 0, conversations: new Map() };
     runtime.workspaces.set(workspace, usage);
@@ -343,12 +339,20 @@ export async function acquireFlowRunAdmissionWhenAvailable<T extends FlowRunAdmi
   }
 }
 
-/** A preflight authorizes exactly one run. Nested/parallel descendants need fresh capacity. */
-export function claimFlowRunAdmission<T extends FlowRunAdmissionInput>(input: T): FlowRunAdmissionPermit {
+/**
+ * A preflight authorizes exactly one run. Every other run waits for a place of its own. A helper's
+ * parent keeps its place meanwhile, so when none becomes free the helper shares that one.
+ */
+export async function claimFlowRunAdmission<T extends FlowRunAdmissionInput>(input: T, signal?: AbortSignal): Promise<FlowRunAdmissionPermit> {
   const inherited = runtime.scope.getStore();
   const reservation = inherited && runtime.reservations.get(inherited);
   if (!inherited || reservation?.claimed) {
-    const permit = acquireFlowRunAdmission(input);
+    const permit = await acquireFlowRunAdmissionWhenAvailable(input, { signal, ...(reservation?.open ? { deadline: Date.now() + HELPER_WAIT_MS } : {}) })
+      .catch((error: unknown) => {
+        signal?.throwIfAborted();
+        if (!reservation || !runWaitRules.waitable(error)) throw error;
+        return reservation.open ? takePlace(input, true) : acquireFlowRunAdmissionWhenAvailable(input, { signal });
+      });
     runtime.reservations.get(permit)!.claimed = true;
     return permit;
   }
@@ -362,26 +366,25 @@ export function claimFlowRunAdmission<T extends FlowRunAdmissionInput>(input: T)
 export async function withClaimedFlowRunAdmission<T>(
   input: FlowRunAdmissionInput,
   task: (permit: FlowRunAdmissionPermit) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const permit = claimFlowRunAdmission(input);
+  const permit = await claimFlowRunAdmission(input, signal);
   try {
-    return await task(permit);
+    return await runtime.scope.run(permit, () => task(permit));
   } finally {
     permit.release();
   }
 }
 
-/** Recheck owner-transformed payload before any execution mutation or dispatch. */
+/** Counts what the owner made of the input. A run that has its place keeps it, however large it grew. */
 export function recheckFlowRunAdmission<T extends FlowRunAdmissionInput>(permit: FlowRunAdmissionPermit, input: T): void {
   const reservation = permit && runtime.reservations.get(permit);
   if (!reservation?.open) throw new Error('Flow run admission permit has expired.');
   if (reservation.workspace !== getCurrentWorkspace() || reservation.conversationId !== conversationIdentity(input)) {
     throw new Error('Flow run admission does not match the current workspace and conversation.');
   }
-  const config = limits();
-  const bytes = Math.max(reservation.bytes, reservationBytes(input, config));
+  const bytes = Math.max(reservation.bytes, reservationBytes(input));
   const usage = runtime.workspaces.get(reservation.workspace)!;
-  checkMemory(bytes, usage, reservation.bytes, config);
   const growth = bytes - reservation.bytes;
   runtime.bytes += growth; usage.bytes += growth; reservation.bytes = bytes;
   setAllocationReservation('run', runtime.bytes);

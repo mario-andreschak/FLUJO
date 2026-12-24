@@ -60,7 +60,6 @@ import { withTurnServersHeld } from '@/backend/services/mcp/mcpLeasePool';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
-import { withSubflowOutputConsumption } from '../subflowOutputBudget';
 import type { ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
@@ -207,7 +206,7 @@ export class ModelHandler {
    * Does NOT handle tool execution loops internally.
    */
   static async callModel(input: ModelCallInput): Promise<Result<ModelCallResult>> {
-    return traceSpan('model.callModel', () => withSubflowOutputConsumption(() => this.callModelAdmitted(input)));
+    return traceSpan('model.callModel', () => this.callModelAdmitted(input));
   }
 
   private static async callModelAdmitted(input: ModelCallInput): Promise<Result<ModelCallResult>> {
@@ -1524,6 +1523,6 @@ export class ModelHandler {
   public static async processToolCalls( // Make public static
     input: ToolCallProcessingInput
   ): Promise<Result<ToolCallProcessingResult>> {
-    return traceSpan('tool.process', () => withSubflowOutputConsumption(() => processToolCallsAdmitted(input)));
+    return traceSpan('tool.process', () => processToolCallsAdmitted(input));
   }
 }

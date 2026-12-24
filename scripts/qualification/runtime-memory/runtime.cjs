@@ -86,8 +86,6 @@ async function main(output) {
   const archiveRead = load('backend/execution/flow/modelTurnArchiveReadBudget.ts');
   const admission = load('backend/execution/flow/runAdmission.ts');
   // The qualification base must include the separately delivered preparation fix.
-  const subflowBudget = load('backend/execution/flow/subflowPreparationBudget.ts');
-  const subflowOutput = load('backend/execution/flow/subflowOutputBudget.ts');
   const publication = load('backend/execution/flow/conversationPublication.ts');
   const ingress = load('utils/http/chatIngress.ts');
   const rate = load('utils/http/chatRateLimit.ts');
@@ -128,8 +126,7 @@ async function main(output) {
       archive: archiveBudget.getArchiveWritePressure(), archiveRead: archiveRead.getModelTurnArchiveReadDiagnostics(),
       streams: streams.executionStreamAdmission.diagnostics(), replay: bus.getReplayPressure(),
       channels: bus.getConversationReplayPressure(), gate: gate.workspaceMutationStatus('default-workspace'),
-      subflowPreparation: subflowBudget.getSubflowPreparationDiagnostics(),
-      subflowOutput: subflowOutput.getSubflowOutputDiagnostics(), sequence: logs.getConversationSequenceDiagnostics(),
+      sequence: logs.getConversationSequenceDiagnostics(),
       publication: publication.getConversationPublicationDiagnostics(), ingress: ingress.getChatIngressDiagnostics(),
       rate: rate.getChatRateDiagnostics(), allocation: allocation.getAllocationReservationSnapshot(),
       sessions: session.activeSessionCoordinatorCount(), cancellable,

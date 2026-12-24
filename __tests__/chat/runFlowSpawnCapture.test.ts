@@ -116,11 +116,9 @@ jest.mock('@/backend/execution/flow/handlers/ModelHandler', () => ({
 import { runFlow as runFlowWithContext, type FlowRunInput } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
-import { getSubflowPreparationDiagnostics } from '@/backend/execution/flow/subflowPreparationBudget';
 import { saveItem } from '@/utils/storage/backend';
-import { SubflowOutputBudget, SubflowOutputPressureError, getSubflowOutputDiagnostics,
-  holdSubflowOutput, retainConsumedSubflowOutput, withSubflowOutputConsumption } from '@/backend/execution/flow/subflowOutputBudget';
 import { chatInOnePiece } from '../helpers/savedChat';
+import { waitUntil } from '../helpers/waitFor';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { reportSubflowRunOutcome } from '@/backend/execution/flow/subflowRecovery';
 import { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
@@ -143,7 +141,7 @@ beforeEach(() => {
 });
 
 describe('runFlow handoff capture — queued Subflow jobs', () => {
-  it('admits the real child-completion callback before mutating or persisting its dispatched parent lane', async () => {
+  it('writes the finished helper into its dispatched parent lane once', async () => {
     const lane = { id: 'lane', index: 0, count: 1, subflowId: 'flow-1', conversationId: 'callback-child',
       status: 'running', attempt: 1, updatedAt: 1 };
     const parent = { conversationId: 'callback-parent', flowId: 'flow-parent', status: 'running', currentNodeId: START,
@@ -156,60 +154,35 @@ describe('runFlow handoff capture — queued Subflow jobs', () => {
       shared.messages.push({ id: 'child-result', role: 'assistant', content: shared.lastResponse, timestamp: 1 });
       return { sharedState: shared, action: 'FINAL_RESPONSE' };
     });
-    const reserve = jest.spyOn(SubflowOutputBudget.prototype, 'reserve').mockImplementationOnce(() => {
-      throw new SubflowOutputPressureError('SUBFLOW_OUTPUT_MEMORY', 'fixture output capacity is busy');
-    });
     try {
       const result = await runFlow({ flowId: 'flow-1', conversationId: 'callback-child', prompt: 'work',
         mode: 'conversation', parentRunId: 'callback-parent', depth: 1,
         lane: { invocationId: 'visit', laneId: 'lane', conversationId: 'callback-child', parentNodeId: START, laneIndex: 0, laneCount: 1 } });
       await new Promise<void>(resolve => setImmediate(resolve));
       expect(result).toMatchObject({ status: 'completed', outputText: 'completed child output' });
-      expect(reserve).toHaveBeenCalledTimes(1);
-      expect(lane).toMatchObject({ id: 'lane', conversationId: 'callback-child', status: 'running', attempt: 1 });
-      expect(lane).not.toHaveProperty('outputText');
-      expect(jest.mocked(saveItem).mock.calls.some(([key]) => String(key) === 'conversations/callback-parent')).toBe(false);
-      const childHistory = JSON.stringify(result.messages);
-      reserve.mockRestore();
-      let parentWrites = 0;
-      jest.mocked(saveItem).mockImplementation(async (key) => {
-        if (String(key) === 'conversations/callback-parent') {
-          parentWrites++;
-          expect(getSubflowOutputDiagnostics().reservedBytes).toBeGreaterThan(0);
-          await Promise.resolve();
-          expect(getSubflowOutputDiagnostics().active).toBe(1);
-        }
-      });
-      await reportSubflowRunOutcome(result, runFlowWithContext);
-      expect(parentWrites).toBe(1);
       expect(lane).toMatchObject({ id: 'lane', conversationId: 'callback-child', status: 'completed', attempt: 1,
         outputText: 'completed child output' });
-      expect(JSON.stringify(result.messages)).toBe(childHistory);
+      await waitUntil(() => jest.mocked(saveItem).mock.calls.some(([key]) => String(key) === 'conversations/callback-parent'),
+        { waitingFor: 'the parent to be saved' });
+      jest.mocked(saveItem).mockClear();
+      await reportSubflowRunOutcome(result, runFlowWithContext);
+      expect(lane.attempt).toBe(1);
       expect(FlowExecutor.executeStep).toHaveBeenCalledTimes(1);
-      expect(getSubflowOutputDiagnostics()).toMatchObject({ active: 0, reservedBytes: 0 });
-    } finally { reserve.mockRestore(); jest.mocked(saveItem).mockImplementation(async () => undefined); }
+    } finally { jest.mocked(saveItem).mockImplementation(async () => undefined); }
   });
 
   it.each(['normal', 'internal', 'debug'] as const)('retains inline output through the %s tool-result checkpoint', async mode => {
     const call = { id: 'output-call', type: 'function', function: { name: 'call_subflow_child', arguments: '{}' } };
     const content = 'inline child output';
-    jest.mocked(ModelHandler.processToolCalls).mockImplementationOnce(async () => withSubflowOutputConsumption(async () => {
-      const output = { outputText: content }, budget = new SubflowOutputBudget();
-      budget.lane('child', output); holdSubflowOutput(output, budget); retainConsumedSubflowOutput(output);
-      return { success: true, value: { toolCallMessages: [{ role: 'tool', tool_call_id: call.id, content }] } } as any;
-    }));
+    jest.mocked(ModelHandler.processToolCalls).mockImplementationOnce(async () => (
+      { success: true, value: { toolCallMessages: [{ role: 'tool', tool_call_id: call.id, content }] } } as any
+    ));
     let checkpointWrites = 0;
     const messageFiles = new Map<string, FlujoChatMessage[]>();
     jest.mocked(saveItem).mockImplementation(async (key, value) => {
       if (key.startsWith('conversation-messages/')) { messageFiles.set(key, value as FlujoChatMessage[]); return; }
       const shared = chatInOnePiece<SharedState>(key, value as never, messageFiles);
-      if (shared.recovery?.currentCheckpoint?.phase === 'tool:after' && shared.messages.some(message => message.content === content)
-        && getSubflowOutputDiagnostics().active > 0) {
-        checkpointWrites++;
-        expect(getSubflowOutputDiagnostics().reservedBytes).toBeGreaterThan(0);
-        await Promise.resolve();
-        expect(getSubflowOutputDiagnostics().active).toBe(1);
-      }
+      if (shared.recovery?.currentCheckpoint?.phase === 'tool:after' && shared.messages.some(message => message.content === content)) checkpointWrites++;
     });
     const conversationId = `output-${mode}`;
     if (mode === 'debug') {
@@ -234,7 +207,6 @@ describe('runFlow handoff capture — queued Subflow jobs', () => {
       expect(result.status).toBe(mode === 'debug' ? 'paused_debug' : 'completed');
       expect(checkpointWrites).toBeGreaterThanOrEqual(mode === 'debug' ? 2 : 1);
       expect(result.messages.filter(message => message.role === 'tool' && message.tool_call_id === call.id)).toHaveLength(1);
-      expect(getSubflowOutputDiagnostics()).toMatchObject({ active: 0, reservedBytes: 0 });
     } finally { jest.mocked(saveItem).mockImplementation(async () => undefined); }
   });
 
@@ -291,33 +263,17 @@ describe('runFlow handoff capture — queued Subflow jobs', () => {
     } finally { jest.mocked(saveItem).mockImplementation(async () => undefined); }
   });
 
-  it.each(['source', 'depth', 'count', 'workers'] as const)('refuses excessive handoff %s before acknowledging or replacing pending work', async boundary => {
+  it('hands over 5,000 jobs, a task of 9 million characters and 30 at once', async () => {
     targetType = 'subflow';
-    const argumentsText = boundary === 'source' ? JSON.stringify({ task: 'x'.repeat(4 * 1024 * 1024) })
-      : boundary === 'depth' ? '{"task":' + '['.repeat(65) + '0' + ']'.repeat(65) + '}'
-        : boundary === 'workers' ? '{"task":"keep me","concurrencyLimit":17}' : '{"task":"keep me"}';
-    assistantToolCalls = Array.from({ length: boundary === 'count' ? 4097 : 1 }, (_, index) => ({
-      id: `pending-${index}`, type: 'function', function: { name: 'handoff_to_worker', arguments: argumentsText },
-    }));
-    const pending = { targetNodeId: WORKER, prompt: 'original pending input', tasks: ['original job'] };
-    const originalStep = (FlowExecutor.executeStep as jest.Mock).getMockImplementation()!;
-    (FlowExecutor.executeStep as jest.Mock).mockImplementationOnce(async (sharedState: SharedState) => {
-      sharedState.handoffInput = pending;
-      return originalStep(sharedState);
-    });
-    const parse = jest.spyOn(JSON, 'parse');
-    try {
-      const result = await runFlow({ flowId: 'flow-1', prompt: 'go', mode: 'conversation' });
-      expect(result.status).toBe('error');
-      expect(result.error).toMatchObject({ statusCode: 413, details: { code: 'SUBFLOW_PREPARATION_TOO_LARGE' } });
-      expect(result.sharedState.handoffInput).toBe(pending);
-      expect(result.sharedState.currentNodeId).toBe(START);
-      expect(result.messages.filter(message => message.role === 'tool')).toHaveLength(0);
-      const assistant = result.messages.find(message => message.id === 'assistant-router');
-      expect(assistant?.tool_calls?.map(call => call.id)).toEqual(assistantToolCalls.map(call => call.id));
-      if (boundary !== 'workers') expect(parse.mock.calls.some(([value]) => value === argumentsText)).toBe(false);
-      expect(getSubflowPreparationDiagnostics()).toMatchObject({ active: 0, reservedBytes: 0 });
-    } finally { parse.mockRestore(); }
+    const jobs = 5_000;
+    assistantToolCalls = Array.from({ length: jobs }, (_, index) => spawnCall(`job-${index}`, `task-${index}`));
+    assistantToolCalls[0].function.arguments = JSON.stringify({ task: 'x'.repeat(9_000_000), concurrencyLimit: 30 });
+    const result = await runFlow({ flowId: 'flow-1', prompt: 'go', mode: 'conversation' });
+    expect(result.status).toBe('completed');
+    expect(result.sharedState.handoffInput?.tasks).toHaveLength(jobs);
+    expect(result.sharedState.handoffInput?.tasks?.[0]).toHaveLength(9_000_000);
+    expect(result.sharedState.handoffInput?.concurrencyLimit).toBe(30);
+    expect(result.messages.filter(message => message.role === 'tool')).toHaveLength(jobs);
   });
 
   it('captures every one of forty authored handoff jobs within admission limits', async () => {
@@ -327,31 +283,6 @@ describe('runFlow handoff capture — queued Subflow jobs', () => {
     expect(result.status).toBe('completed');
     expect(result.sharedState.handoffInput?.tasks).toHaveLength(40);
     expect(result.messages.filter(message => message.role === 'tool')).toHaveLength(40);
-  });
-
-  it.each(['count', 'bytes'] as const)('admits losing handoff targets too and refuses excessive batch %s before any acknowledgement', async boundary => {
-    targetType = 'subflow';
-    const losingArguments = boundary === 'bytes' ? JSON.stringify({ task: 'L'.repeat(4 * 1024 * 1024) }) : '{"task":"losing job"}';
-    assistantToolCalls = [spawnCall('chosen', 'small winning task'),
-      ...Array.from({ length: boundary === 'count' ? 4096 : 1 }, (_, index) => ({
-        id: `losing-${index}`, type: 'function', function: { name: 'handoff_to_other', arguments: losingArguments },
-      })),
-    ];
-    const pending = { targetNodeId: WORKER, prompt: 'keep pending', tasks: ['keep original task'] };
-    const originalStep = (FlowExecutor.executeStep as jest.Mock).getMockImplementation()!;
-    (FlowExecutor.executeStep as jest.Mock).mockImplementationOnce(async (sharedState: SharedState) => {
-      sharedState.handoffInput = pending;
-      return originalStep(sharedState);
-    });
-    const result = await runFlow({ flowId: 'flow-1', prompt: 'go', mode: 'conversation' });
-    expect(result.status).toBe('error');
-    expect(result.error).toMatchObject({ statusCode: 413, details: { code: 'SUBFLOW_PREPARATION_TOO_LARGE' } });
-    expect(result.sharedState.handoffInput).toBe(pending);
-    expect(result.sharedState.currentNodeId).toBe(START);
-    expect(result.messages.filter(message => message.role === 'tool')).toHaveLength(0);
-    expect(result.messages.find(message => message.id === 'assistant-router')?.tool_calls?.map(call => call.id))
-      .toEqual(assistantToolCalls.map(call => call.id));
-    expect(getSubflowPreparationDiagnostics()).toMatchObject({ active: 0, reservedBytes: 0 });
   });
 
   it.each(['subflow', 'signal'] as const)('does not answer or recapture a completed historical handoff on a later deterministic %s edge', async (caseTarget) => {

@@ -42,7 +42,7 @@ const renderModal = (properties: Record<string, any>) => {
 };
 
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-const concurrencyField = () => screen.getByRole('slider', { name: 'Maximum simultaneous children' });
+const concurrencyField = () => screen.getByRole('spinbutton', { name: 'Helpers at once' });
 
 describe('SubflowNodePropertiesModal — queued execution', () => {
   it('shows one concurrency control and removes the old execution-shape editors', async () => {
@@ -50,7 +50,7 @@ describe('SubflowNodePropertiesModal — queued execution', () => {
 
     expect(await screen.findByText('Execution')).toBeInTheDocument();
     expect(concurrencyField()).toBeInTheDocument();
-    expect(screen.getByText(/Every call is queued/i)).toBeInTheDocument();
+    expect(screen.getByText(/Every call is done/i)).toBeInTheDocument();
     expect(screen.queryByText('Dynamic fan-out')).not.toBeInTheDocument();
     expect(screen.queryByText(/map over list/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Always spawn these briefs/i)).not.toBeInTheDocument();
@@ -72,19 +72,18 @@ describe('SubflowNodePropertiesModal — queued execution', () => {
     const saved = renderModal({ subflowId: 'child-1' });
     await screen.findByText('Execution');
 
-    fireEvent.change(concurrencyField(), { target: { value: '7' } });
+    fireEvent.change(concurrencyField(), { target: { value: '40' } });
     save();
 
-    expect(saved.data.properties.concurrencyLimit).toBe(7);
+    expect(saved.data.properties.concurrencyLimit).toBe(40);
   });
 
   it('shows runtime default 4 without seeding concurrencyLimit on an unrelated save', async () => {
     const saved = renderModal({ subflowId: 'child-1' });
     await screen.findByText('Execution');
 
-    expect(concurrencyField()).toHaveAttribute('aria-valuenow', '4');
-    expect(concurrencyField()).toHaveAttribute('aria-valuemin', '1');
-    expect(concurrencyField()).toHaveAttribute('aria-valuemax', '16');
+    expect(concurrencyField()).toHaveValue(4);
+    expect(concurrencyField()).not.toHaveAttribute('max');
     save();
 
     expect(saved.data.properties).toEqual({

@@ -297,23 +297,22 @@ test('launch preflight compares actual canonical files and installed dependency 
 
 test('settlement rejects quarantined scanners, leaked output owners and missing public counters', () => {
   const d = { flow: { activeRuns: 0, reservedBytes: 0, activeWorkspaces: 0, workspaceActiveRuns: 0,
-    workspaceReservedBytes: 0, workspaceConversations: 0 }, subflowPreparation: { active: 0, reservedBytes: 0 },
-    subflowOutput: { active: 0, reservedBytes: 0 }, archive: { bytes: 0, writers: 0, waiting: 0 },
+    workspaceReservedBytes: 0, workspaceConversations: 0 }, archive: { bytes: 0, writers: 0, waiting: 0 },
     archiveRead: { activeReads: 0, waitingReads: 0, reservedJsonAllocationBytes: 0 },
     cache: { inFlightLoads: 0 }, publication: { owners: 0, writers: 0, allocationBytes: 0, retainedBytes: 0,
       queuedWriters: 0, chains: 0, fences: 0, receipts: 0, quarantinedWriterSlots: 0, openBatches: 0, rejected: 7 },
     ingress: { active: 0, parsing: 0, reservedBytes: 0, rejectedSize: 3 },
-    allocation: { run: 0, preparation: 0, output: 0, ingress: 0, publication: 0, total: 0 },
+    allocation: { run: 0, ingress: 0, publication: 0, total: 0 },
     rate: { keys: 1, keyBytes: 128, maxKeys: 4096, maxKeyBytes: 1048576, capacityRefusals: 0, rateRefusals: 0, expired: 20 }, streams: { active: 0, replayReads: 0, workspaces: 0, conversations: 0 },
     gate: { activeMutations: 0, blocked: false }, sequence: { keys: 4,
       scanActive: 0, scanQuarantined: 0, pendingAppendChains: 0, pendingCommitConversations: 0, pendingCommits: 0,
       scanRefusals: 0 }, sessions: 0, cancellable: 0, conversationLocks: 0 };
   assertSettledDiagnostics(d);
   for (const [group, field] of [['sequence', 'scanQuarantined'], ['sequence', 'scanActive'], ['sequence', 'pendingCommits'],
-    ['subflowOutput', 'active'], ['subflowOutput', 'reservedBytes'], ['streams', 'conversations'],
+    ['streams', 'conversations'],
     ...['owners', 'writers', 'allocationBytes', 'retainedBytes', 'queuedWriters', 'chains', 'fences', 'receipts', 'quarantinedWriterSlots', 'openBatches'].map(f => ['publication', f]),
     ...['active', 'parsing', 'reservedBytes'].map(f => ['ingress', f]),
-    ...['run', 'preparation', 'output', 'ingress', 'publication', 'total'].map(f => ['allocation', f]),
+    ...['run', 'ingress', 'publication', 'total'].map(f => ['allocation', f]),
     ['archiveRead', 'reservedJsonAllocationBytes'], ['archiveRead', 'waitingReads'], ['cache', 'inFlightLoads']]) {
     assert.throws(() => assertSettledDiagnostics({ ...d, [group]: { ...d[group], [field]: 1 } }));
     const missing = { ...d[group] }; delete missing[field];

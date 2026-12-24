@@ -17,7 +17,6 @@ jest.mock('@/backend/execution/flow/sessionTranscriptPolicy', () => ({
 }));
 
 import { SubflowNode, runSubflowLanes, buildSessionFollowupInput } from '@/backend/execution/flow/nodes/SubflowNode';
-import { getSubflowPreparationDiagnostics, SUBFLOW_PREPARATION_LIMITS as LIMITS, withSubflowPreparationBudget } from '@/backend/execution/flow/subflowPreparationBudget';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { SharedState, SubflowNodeParams, SubflowNodePrepResult, SubflowInvocation } from '@/backend/execution/flow/types';
 import { resolveSessionIdentity } from '@/backend/execution/flow/sessionManagement';
@@ -37,41 +36,36 @@ function deferred() {
   return { promise, resolve };
 }
 beforeEach(() => { persistMock.mockClear(); resourceMock.mockReset().mockImplementation(async text => text); FlowExecutor.conversationStates.clear(); });
-afterEach(() => {
-  expect(getSubflowPreparationDiagnostics()).toMatchObject({ active: 0, reservedBytes: 0 });
-  jest.restoreAllMocks();
-});
+afterEach(() => { jest.restoreAllMocks(); });
 
-it.each(['lines', 'json-array'] as const)('refuses excessive %s items before parsing, cloning, persistence or handoff consumption', async itemSplit => {
-  const source = itemSplit === 'lines' ? 'job\n'.repeat(LIMITS.lanes + 1)
-    : `[${'0,'.repeat(LIMITS.lanes)}0]`;
+it.each(['lines', 'json-array'] as const)('makes a job of each of 5,000 %s items, 11 MB in all', async itemSplit => {
+  const jobs = 5_000, item = 'x'.repeat(2_300);
   const shared = state();
-  const handoff = { targetNodeId: 'sub-node', prompt: source };
-  shared.handoffInput = handoff;
-  const parse = jest.spyOn(JSON, 'parse');
-  const clone = jest.spyOn(global, 'structuredClone');
-  await expect(new SubflowNode().prep(shared, params({ mapOverList: true, itemSplit })))
-    .rejects.toMatchObject({ code: 'SUBFLOW_PREPARATION_TOO_LARGE', status: 413 });
-  expect(parse.mock.calls.some(([text]) => text === source)).toBe(false);
-  expect(clone).not.toHaveBeenCalled();
-  expect(shared.handoffInput).toBe(handoff);
-  expect(shared.subflowInvocations).toBeUndefined();
-  expect(persistMock).not.toHaveBeenCalled();
+  shared.handoffInput = { targetNodeId: 'sub-node', prompt: itemSplit === 'lines'
+    ? `${item}\n`.repeat(jobs) : JSON.stringify(Array.from({ length: jobs }, () => item)) };
+  const plan = await new SubflowNode().prep(shared, params({ mapOverList: true, itemSplit }));
+  expect(plan.lanes).toHaveLength(jobs);
+  expect(plan.lanes!.at(-1)!.input).toEqual({ prompt: item });
+  expect(shared.handoffInput).toBeUndefined();
 });
 
-it('refuses durable history multiplication before cloning or clearing pending tasks', async () => {
+it('gives 1,000 jobs a history of a million characters and keeps that history once', async () => {
   const shared = state();
   shared.messages[0] = { ...shared.messages[0], content: 'H'.repeat(MiB) };
-  const handoff = { targetNodeId: 'sub-node', prompt: '', tasks: Array.from({ length: 1000 }, () => 'small task') };
-  shared.handoffInput = handoff;
-  const clone = jest.spyOn(global, 'structuredClone');
-  await expect(new SubflowNode().prep(shared, params({ inputMode: 'full-history' })))
-    .rejects.toMatchObject({ code: 'SUBFLOW_PREPARATION_TOO_LARGE' });
-  expect(clone).not.toHaveBeenCalled();
-  expect(shared.handoffInput).toBe(handoff);
-  expect(shared.messages[0].content).toHaveLength(MiB);
-  expect(shared.subflowInvocations).toBeUndefined();
-  expect(persistMock).not.toHaveBeenCalled();
+  const tasks = Array.from({ length: 1000 }, (_, index) => `task-${index}`);
+  shared.handoffInput = { targetNodeId: 'sub-node', prompt: '', tasks };
+  FlowExecutor.conversationStates.set(shared.conversationId!, shared);
+  const plan = await new SubflowNode().prep(shared, params({ inputMode: 'full-history' }));
+  expect(JSON.stringify(shared.subflowInvocations).length).toBeLessThan(3 * MiB);
+  const heard: string[] = [];
+  const child = jest.fn(async ({ messages, conversationId }: any) => {
+    expect(messages[0].content).toHaveLength(MiB);
+    heard.push(messages.at(-1).content);
+    return { status: 'completed', conversationId, outputText: 'done', sharedState: {} };
+  });
+  const result = await runSubflowLanes(plan, child as any, { nodeId: 'sub-node', nodeType: 'subflow' }, { messages: plan.messages! });
+  expect(result.success).toBe(true);
+  expect(heard.sort()).toEqual([...tasks].sort());
 });
 
 it('accepts and durably publishes all forty tasks without the legacy selector cap', async () => {
@@ -92,10 +86,8 @@ it('admits the original520 two-million-character parent with eight full-history 
   const plan = await new SubflowNode().prep(shared, params({ inputMode: 'full-history' }));
   expect(plan.lanes).toHaveLength(8);
   const invocation = shared.subflowInvocations![plan.invocationId!];
-  expect(invocation.lanes.map(lane => lane.input && 'messages' in lane.input ? lane.input.messages.at(-1)?.content : undefined)).toEqual(tasks);
-  for (const lane of invocation.lanes) {
-    expect(lane.input && 'messages' in lane.input ? lane.input.messages[0].content : undefined).toHaveLength(2_000_000);
-  }
+  expect(invocation.lanes.map(lane => lane.task?.content)).toEqual(tasks);
+  expect(invocation.sharedInput && 'messages' in invocation.sharedInput ? invocation.sharedInput.messages[0].content : undefined).toHaveLength(2_000_000);
   expect(persistMock).toHaveBeenCalledTimes(1);
 });
 
@@ -118,36 +110,17 @@ it('retries a rejected durable publication using the original invocation and lan
   expect(persistMock).toHaveBeenCalledTimes(1);
 });
 
-it('holds preparation admission through durable publication', async () => {
-  const entered = deferred(), finish = deferred();
-  persistMock.mockImplementationOnce(async () => { entered.resolve(); await finish.promise; });
-  const shared = state();
-  let settled = false;
-  const preparation = new SubflowNode().prep(shared, params());
-  void preparation.then(() => { settled = true; }, () => { settled = true; });
-  try {
-    await entered.promise;
-    expect(settled).toBe(false);
-    expect(getSubflowPreparationDiagnostics().active).toBe(1);
-    expect(getSubflowPreparationDiagnostics().reservedBytes).toBeGreaterThan(0);
-  } finally { finish.resolve(); await preparation; }
-});
-
-it('refuses an oversized restored invocation without replacing any durable identity', async () => {
+it('goes on with a saved plan of 5,000 jobs', async () => {
   const shared = state();
   const invocation = { id: 'existing-invocation', status: 'running', parentNodeId: 'sub-node', concurrencyLimit: 4,
-    sharedInput: { prompt: 'original' }, lanes: Array.from({ length: LIMITS.lanes + 1 }, (_, index) => ({
+    sharedInput: { prompt: 'original' }, lanes: Array.from({ length: 5_000 }, (_, index) => ({
       id: `lane-${index}`, conversationId: `child-${index}`, subflowId: 'child', status: 'pending',
     })) } as SubflowInvocation;
   shared.subflowInvocations = { [invocation.id]: invocation };
   shared.activeSubflowInvocationByNode = { 'sub-node': invocation.id };
-  const clone = jest.spyOn(global, 'structuredClone');
-  await expect(new SubflowNode().prep(shared, params())).rejects.toMatchObject({ code: 'SUBFLOW_PREPARATION_TOO_LARGE' });
-  expect(shared.subflowInvocations[invocation.id]).toBe(invocation);
-  expect(shared.activeSubflowInvocationByNode['sub-node']).toBe(invocation.id);
-  expect(invocation.lanes.at(-1)?.id).toBe(`lane-${LIMITS.lanes}`);
-  expect(clone).not.toHaveBeenCalled();
-  expect(persistMock).not.toHaveBeenCalled();
+  const plan = await new SubflowNode().prep(shared, params());
+  expect(plan.invocationId).toBe(invocation.id);
+  expect(plan.lanes!.at(-1)!.laneId).toBe('lane-4999');
 });
 
 it('restores and schedules the exact original520 retained-history envelope without cloning lane inputs', async () => {
@@ -195,100 +168,41 @@ it('does not impose preparation source limits on existing child output fallback'
   expect(result.outputText).toBe(output);
 });
 
-it('charges follow-up multimodal joins and media clones while retaining large plain strings by reference', async () => {
-  const plain = 'T'.repeat(5_600_000);
-  await withSubflowPreparationBudget(async budget => {
-    const scratch = budget.scratch();
-    try {
-      const result = buildSessionFollowupInput({ messages: [{ id: 'plain', timestamp: 1, role: 'user', content: plain }] }, scratch);
-      expect('messages' in result ? result.messages[0].content : undefined).toBe(plain);
-      expect(getSubflowPreparationDiagnostics().reservedBytes).toBeLessThan(MiB + 64 * 1024);
-      buildSessionFollowupInput({ messages: [{ id: 'media', timestamp: 1, role: 'user', content: [{ type: 'text', text: plain }],
-        media: [{ type: 'image', data: 'M'.repeat(MiB) }] }] }, scratch);
-      expect(getSubflowPreparationDiagnostics().reservedBytes).toBeGreaterThan(plain.length * 4 + MiB * 4);
-    } finally { scratch.release(); }
-  });
+it('gives a follow-up its text and files whole, however large they are', () => {
+  const text = 'T'.repeat(9_000_000);
+  const result = buildSessionFollowupInput({ messages: [{ id: 'media', timestamp: 1, role: 'user', content: [{ type: 'text', text }],
+    media: [{ type: 'image', data: 'M'.repeat(35_000_000) }] }] });
+  const message = 'messages' in result ? result.messages[0] : undefined;
+  expect(message!.content).toHaveLength(text.length);
+  expect(message!.media![0].data).toHaveLength(35_000_000);
 });
 
-it.each(['pending', 'completed'] as const)('refuses an unadmitted resumed media clone before lane mutation, while skipping %s-owned completed work', async status => {
+it('lets as many jobs work at once as the author or the AI chose', async () => {
   const shared = state();
-  const identity = resolveSessionIdentity(shared.logicalRunId, 'sub-node', 'per-run', undefined)!;
-  shared.subflowSessions = { [identity]: { version: 1, conversationId: 'existing-session', nodeId: 'sub-node', visits: 2,
-    lastUsedAt: 1, status: 'idle' } };
-  const media = [{ type: 'image' as const, data: 'M'.repeat(35_000_000) }];
-  const lane = { id: 'stable-lane', conversationId: 'stable-child', subflowId: 'child', status, attempt: 0,
-    input: { messages: [{ id: 'follow-up', timestamp: 1, role: 'user' as const, content: 'follow up', media }] }, outputText: status === 'completed' ? 'already done' : undefined };
-  const invocation = { id: 'stable-invocation', status: 'running', parentNodeId: 'sub-node', concurrencyLimit: 1,
-    lanes: [lane] } as SubflowInvocation;
-  shared.subflowInvocations = { [invocation.id]: invocation };
+  shared.handoffInput = { targetNodeId: 'sub-node', prompt: '', tasks: Array.from({ length: 40 }, (_, index) => `job-${index}`), concurrencyLimit: 30 };
   FlowExecutor.conversationStates.set(shared.conversationId!, shared);
-  const child = jest.fn();
-  const clone = jest.spyOn(global, 'structuredClone');
-  const plan = { nodeId: 'sub-node', nodeType: 'subflow', depth: 1, showSteps: false,
-    parentRunId: shared.conversationId, invocationId: invocation.id,
-    persistConversation: true, sessionScope: 'per-run', lanes: [{ ...lane, laneId: lane.id }] } as SubflowNodePrepResult;
-  const execution = runSubflowLanes(plan, child, { nodeId: 'sub-node', nodeType: 'subflow' }, { prompt: 'shared' });
-  if (status === 'pending') {
-    await expect(execution).rejects.toMatchObject({ code: 'SUBFLOW_PREPARATION_TOO_LARGE' });
-    expect(shared.subflowSessions[identity]).toMatchObject({ conversationId: 'existing-session', status: 'idle', visits: 2 });
-    expect(persistMock).not.toHaveBeenCalled();
-  } else expect((await execution).outputText).toBe('already done');
-  expect(lane).toMatchObject({ id: 'stable-lane', conversationId: 'stable-child', attempt: 0, status });
-  expect(child).not.toHaveBeenCalled();
-  expect(clone.mock.calls.some(([value]) => value === media)).toBe(false);
+  const plan = await new SubflowNode().prep(shared, params());
+  let active = 0, peak = 0;
+  const child = jest.fn(async ({ conversationId }: any) => {
+    peak = Math.max(peak, ++active);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    active--;
+    return { status: 'completed', conversationId, outputText: 'done', sharedState: {} };
+  });
+  await runSubflowLanes(plan, child as any, { nodeId: 'sub-node', nodeType: 'subflow' }, { prompt: '' });
+  expect(child).toHaveBeenCalledTimes(40);
+  expect(peak).toBe(30);
 });
 
-it('refuses synthetic inline lane plans before starting any child', async () => {
-  const child = jest.fn();
-  const plan = { nodeId: 'sub-node', lanes: Array.from({ length: LIMITS.lanes + 1 }, () => ({ subflowId: 'child' })) } as SubflowNodePrepResult;
-  await expect(runSubflowLanes(plan, child, { nodeId: 'sub-node', nodeType: 'subflow' }, { prompt: 'input' }))
-    .rejects.toMatchObject({ code: 'SUBFLOW_PREPARATION_TOO_LARGE' });
-  expect(child).not.toHaveBeenCalled();
-});
-
-it('rejects excessive requested concurrency without discarding its handoff', async () => {
-  const shared = state();
-  const handoff = { targetNodeId: 'sub-node', prompt: '', tasks: ['one', 'two'], concurrencyLimit: 17 };
-  shared.handoffInput = handoff;
-  await expect(new SubflowNode().prep(shared, params())).rejects.toMatchObject({ code: 'SUBFLOW_PREPARATION_TOO_LARGE' });
-  expect(shared.handoffInput).toBe(handoff);
-  expect(persistMock).not.toHaveBeenCalled();
-});
-
-it('rejects repeated variable expansion before plan publication and preserves original tasks', async () => {
+it('fills a variable of any size into a task, as often as the task names it', async () => {
   const shared = state();
   shared.variables = { large: 'X'.repeat(MiB) };
-  const handoff = { targetNodeId: 'sub-node', prompt: '', tasks: ['${var:large}'.repeat(5)] };
-  shared.handoffInput = handoff;
-  const clone = jest.spyOn(global, 'structuredClone');
-  await expect(new SubflowNode().prep(shared, params())).rejects.toMatchObject({ code: 'SUBFLOW_PREPARATION_TOO_LARGE' });
-  expect(shared.handoffInput).toBe(handoff);
-  expect(clone).not.toHaveBeenCalled();
-  expect(persistMock).not.toHaveBeenCalled();
+  shared.handoffInput = { targetNodeId: 'sub-node', prompt: '', tasks: ['${var:large}'.repeat(20)] };
+  const plan = await new SubflowNode().prep(shared, params());
+  expect(plan.lanes![0].input && 'prompt' in plan.lanes![0].input ? plan.lanes![0].input.prompt : '').toHaveLength(20 * MiB);
 });
 
-it('charges variables against process capacity before dictionary copies or resolver work', async () => {
-  const shared = state();
-  shared.variables = { large: 'V'.repeat(3 * MiB) };
-  const handoff = { targetNodeId: 'sub-node', prompt: '${res:item}', tasks: ['${var:large}'] };
-  shared.handoffInput = handoff;
-  await withSubflowPreparationBudget(async first => {
-    first.reserve(120 * MiB);
-    await withSubflowPreparationBudget(async second => {
-      second.reserve(120 * MiB);
-      const entries = jest.spyOn(Object, 'entries');
-      const clone = jest.spyOn(global, 'structuredClone');
-      await expect(new SubflowNode().prep(shared, params())).rejects.toMatchObject({ code: 'SUBFLOW_PREPARATION_MEMORY' });
-      expect(entries.mock.calls.some(([value]) => Object.getOwnPropertyDescriptor(value, 'large')?.value === shared.variables!.large)).toBe(false);
-      expect(clone).not.toHaveBeenCalled();
-      expect(resourceMock).not.toHaveBeenCalled();
-      expect(shared.handoffInput).toBe(handoff);
-      expect(persistMock).not.toHaveBeenCalled();
-    });
-  });
-});
-
-it('bounds resolver fanout and drains live reads before releasing a failed preparation', async () => {
+it('resolves a few tasks at once and ends a failed preparation only when every read has ended', async () => {
   const shared = state();
   const handoff = { targetNodeId: 'sub-node', prompt: '', tasks: Array.from({ length: 40 }, (_, index) => '${res:item-' + index + '}') };
   shared.handoffInput = handoff;
@@ -296,8 +210,9 @@ it('bounds resolver fanout and drains live reads before releasing a failed prepa
   let active = 0, started = 0, settled = false;
   const failure = new Error('resource read failed');
   resourceMock.mockImplementation(async text => {
+    if (!text.includes('${res:')) return text;
     active++; started++;
-    if (started === 4) entered.resolve();
+    if (started === 2) entered.resolve();
     try {
       if (text === '${res:item-0}') { await entered.promise; throw failure; }
       await finish.promise;
@@ -310,16 +225,15 @@ it('bounds resolver fanout and drains live reads before releasing a failed prepa
   try {
     await entered.promise;
     await new Promise<void>(resolve => setImmediate(resolve));
-    expect(started).toBe(4);
-    expect(active).toBe(3);
+    expect(started).toBeLessThan(40);
+    expect(active).toBeGreaterThan(0);
     expect(settled).toBe(false);
-    expect(getSubflowPreparationDiagnostics().active).toBe(1);
     expect(shared.handoffInput).toBe(handoff);
     expect(shared.subflowInvocations).toBeUndefined();
   } finally { finish.resolve(); await refused; }
 });
 
-it('holds lane admission through sibling execution after a durable publication failure', async () => {
+it('waits for the siblings of a lane execution after a durable publication failure', async () => {
   const shared = state();
   FlowExecutor.conversationStates.set(shared.conversationId!, shared);
   const plan = await new SubflowNode().prep(shared, params({ spawnBriefs: ['first', 'second'], concurrencyLimit: 2 }));
@@ -343,8 +257,6 @@ it('holds lane admission through sibling execution after a durable publication f
     await entered.promise;
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(settled).toBe(false);
-    expect(getSubflowPreparationDiagnostics().active).toBe(1);
-    expect(getSubflowPreparationDiagnostics().reservedBytes).toBeGreaterThan(0);
     expect(child).toHaveBeenCalledTimes(2);
   } finally { finish.resolve(); await rejected; persistMock.mockImplementation(async () => undefined); }
 });

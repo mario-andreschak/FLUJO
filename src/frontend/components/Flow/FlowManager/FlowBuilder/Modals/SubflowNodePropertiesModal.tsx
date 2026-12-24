@@ -13,7 +13,6 @@ import {
   Alert,
   FormControlLabel,
   Switch,
-  Slider,
 } from '@mui/material';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
@@ -420,21 +419,15 @@ export const SubflowNodePropertiesModal = ({
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
           {t('flows.subflow.queueHelp')}
         </Typography>
-        <Box sx={{ width: 300 }}>
-          <Slider
-            value={typeof nodeData.properties?.concurrencyLimit === 'number' ? nodeData.properties.concurrencyLimit : 4}
-            onChange={(_, value) => handlePropertyChange('concurrencyLimit', value)}
-            min={1}
-            max={16}
-            step={1}
-            marks={Array.from({ length: 16 }, (_, i) => i + 1).map((v) => ({ value: v, label: v.toString() }))}
-            valueLabelDisplay="auto"
-            aria-label={t('flows.subflow.maxCopies')}
-          />
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            {t('flows.subflow.maxCopies')}: {typeof nodeData.properties?.concurrencyLimit === 'number' ? nodeData.properties.concurrencyLimit : 4}
-          </Typography>
-        </Box>
+        <TextField
+          type="number"
+          sx={{ width: 300, maxWidth: '100%' }}
+          label={t('flows.subflow.maxCopies')}
+          helperText={t('flows.subflow.defaultFour')}
+          value={nodeData.properties?.concurrencyLimit ?? 4}
+          onChange={(event) => handlePropertyChange('concurrencyLimit', event.target.value === '' ? undefined : Number(event.target.value))}
+          slotProps={{ htmlInput: { min: 1, step: 1 } }}
+        />
 
         <Typography variant="subtitle2" sx={{ mt: 3, mb: 1 }}>
           {t('flows.subflow.outputTitle')}

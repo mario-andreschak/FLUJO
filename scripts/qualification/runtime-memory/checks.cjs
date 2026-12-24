@@ -10,14 +10,13 @@ const completionMarker = (model, batch) => 'completed ' + model + ' batch ' + ba
 function assertSettledDiagnostics(d) {
   for (const [group, fields] of Object.entries({
     flow: ['activeRuns', 'reservedBytes', 'activeWorkspaces', 'workspaceActiveRuns', 'workspaceReservedBytes', 'workspaceConversations'],
-    subflowPreparation: ['active', 'reservedBytes'], subflowOutput: ['active', 'reservedBytes'],
     archive: ['bytes', 'writers', 'waiting'],
     archiveRead: ['activeReads', 'waitingReads', 'reservedJsonAllocationBytes'],
     cache: ['inFlightLoads'],
     publication: ['owners', 'writers', 'allocationBytes', 'retainedBytes', 'queuedWriters', 'chains', 'fences',
       'receipts', 'quarantinedWriterSlots', 'openBatches'],
     ingress: ['active', 'parsing', 'reservedBytes'],
-    allocation: ['run', 'preparation', 'output', 'ingress', 'publication', 'total'],
+    allocation: ['run', 'ingress', 'publication', 'total'],
     streams: ['active', 'replayReads', 'workspaces', 'conversations'], gate: ['activeMutations'],
     sequence: ['scanActive', 'scanQuarantined', 'pendingAppendChains', 'pendingCommitConversations', 'pendingCommits'],
   })) for (const field of fields) assert.equal(d[group]?.[field], 0, group + '.' + field + ' did not settle');

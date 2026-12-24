@@ -29,8 +29,8 @@ function acquire(input: FlowRunAdmissionInput = {}): FlowRunAdmissionPermit {
   owned.push(permit);
   return permit;
 }
-function claim(input: FlowRunAdmissionInput = {}): FlowRunAdmissionPermit {
-  const permit = claimFlowRunAdmission(input);
+async function claim(input: FlowRunAdmissionInput = {}): Promise<FlowRunAdmissionPermit> {
+  const permit = await claimFlowRunAdmission(input);
   owned.push(permit);
   return permit;
 }
@@ -58,6 +58,7 @@ afterEach(() => {
     if (previousEnv[index] === undefined) delete process.env[key];
     else process.env[key] = previousEnv[index];
   });
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -118,15 +119,25 @@ it('counts aliased data and the complete shared binary backing store once per in
   expect(getFlowRunAdmissionDiagnostics().reservedBytes).toBeLessThan(9 * MiB);
 });
 
-it('rejects oversized inputs and bounded-walk uncertainty without allocating a reservation', () => {
-  process.env.FLUJO_RUN_ADMISSION_MAX_INPUT_BYTES = '1024';
-  expect(() => acquire({ prompt: 'X'.repeat(1024) })).toThrow(expect.objectContaining({ code: 'FLOW_RUN_INPUT_TOO_LARGE' }));
-  delete process.env.FLUJO_RUN_ADMISSION_MAX_INPUT_BYTES;
-  expect(() => acquire({ messages: new Array(100_001) })).toThrow(FlowRunPressureError);
+it('admits an input of any size, length and depth', () => {
   let deep: unknown = {};
-  for (let index = 0; index < 66; index++) deep = { next: deep };
-  expect(() => acquire({ variables: deep })).toThrow(FlowRunPressureError);
-  expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(0);
+  for (let index = 0; index < 20_000; index++) deep = { next: deep };
+  acquire({ prompt: 'X'.repeat(80 * MiB), messages: Array.from({ length: 150_000 }, () => 1), variables: deep });
+  expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 1, rejectedInput: 0 });
+  expect(getFlowRunAdmissionDiagnostics().reservedBytes).toBeGreaterThan(getFlowRunAdmissionDiagnostics().maxProcessBytes);
+});
+
+it('starts a run larger than the whole room as soon as it is alone', async () => {
+  process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_BYTES = String(2 * MiB);
+  process.env.FLUJO_RUN_ADMISSION_MAX_WORKSPACE_BYTES = String(2 * MiB);
+  const other = acquire();
+  let started = false;
+  const large = claim({ prompt: 'X'.repeat(MiB) }).then(permit => { started = true; return permit; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(started).toBe(false);
+  other.release();
+  await large;
+  expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(1);
 });
 
 it('does not invoke accessors, proxies or JSON hooks while estimating data', () => {
@@ -242,7 +253,7 @@ it('holds a preflight during setup/queued execution and releases only after actu
   const permit = acquire(input);
   const queue = deferred();
   const done = withFlowRunAdmission(permit, async () => {
-    expect(claim(input)).toBe(permit);
+    expect(await claim(input)).toBe(permit);
     await queue.promise;
     return 'done';
   });
@@ -256,7 +267,7 @@ it.each([false, true])('cleans up setup failure with claimed=%s', async claimed 
   const permit = acquire();
   const error = new Error('setup failed');
   await expect(withFlowRunAdmission(permit, async () => {
-    if (claimed) expect(claim()).toBe(permit);
+    if (claimed) expect(await claim()).toBe(permit);
     throw error;
   })).rejects.toBe(error);
   permit.release();
@@ -268,7 +279,8 @@ it('does not release live work merely because its AbortSignal was cancelled', as
   const input = { prompt: 'run', abortSignal: controller.signal };
   const permit = acquire(input);
   const drain = deferred();
-  const done = withFlowRunAdmission(permit, async () => { claim(input); await drain.promise; });
+  const done = withFlowRunAdmission(permit, async () => { await claim(input); await drain.promise; });
+  await new Promise<void>(resolve => setImmediate(resolve));
   controller.abort();
   expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(1);
   drain.resolve();
@@ -276,13 +288,46 @@ it('does not release live work merely because its AbortSignal was cancelled', as
   expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(0);
 });
 
-it('claims preflight once; a nested child must obtain fresh capacity without waiting', async () => {
+it('lets a helper wait for a place of its own and share its parent\'s when none becomes free', async () => {
   process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '1';
+  jest.useFakeTimers();
   const input = { conversationId: 'parent' };
   const permit = acquire(input);
   await withFlowRunAdmission(permit, async () => {
-    expect(claim(input)).toBe(permit);
-    expect(() => claim({ conversationId: 'child' })).toThrow(expect.objectContaining({ code: 'FLOW_RUN_BUSY' }));
+    expect(await claim(input)).toBe(permit);
+    let started = false;
+    const child = claim({ conversationId: 'child' }).then(place => { started = true; return place; });
+    await jest.advanceTimersByTimeAsync(20_000);
+    expect(started).toBe(false);
+    await jest.advanceTimersByTimeAsync(20_000);
+    expect(started).toBe(true);
+    expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(2);
+    (await child).release();
+    expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(1);
+  });
+});
+
+it('gives a waiting helper the next free place', async () => {
+  process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '2';
+  const input = { conversationId: 'parent' };
+  const parent = acquire(input), other = acquire({ conversationId: 'other' });
+  await withFlowRunAdmission(parent, async () => {
+    await claim(input);
+    const child = claim({ conversationId: 'child' });
+    other.release();
+    await child;
+    expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(2);
+  });
+});
+
+it('ends the wait of a stopped helper without giving it a place', async () => {
+  process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '1';
+  const input = { conversationId: 'parent' }, stopped = new AbortController();
+  await withFlowRunAdmission(acquire(input), async () => {
+    await claim(input);
+    const child = claimFlowRunAdmission({ conversationId: 'child' }, stopped.signal);
+    stopped.abort(new Error('stopped'));
+    await expect(child).rejects.toThrow('stopped');
     expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(1);
   });
 });
@@ -291,8 +336,8 @@ it('charges separately for a child while the parent reservation remains held', a
   const input = { conversationId: 'parent' };
   const parent = acquire(input);
   await withFlowRunAdmission(parent, async () => {
-    claim(input);
-    const child = claim({ conversationId: 'child' });
+    await claim(input);
+    const child = await claim({ conversationId: 'child' });
     expect(child).not.toBe(parent);
     expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(2);
     child.release();
@@ -305,29 +350,26 @@ it('rejects forged, reused and wrong-workspace preflight scopes', async () => {
   const permit = acquire({ conversationId: 'one' });
   await expect(runWithWorkspace('other-scope', () => withFlowRunAdmission(permit, async () => undefined))).rejects.toThrow('workspace mismatch');
   await withFlowRunAdmission(permit, async () => {
-    expect(() => claim({ conversationId: 'two' })).toThrow('does not match');
-    expect(() => runWithWorkspace('other-scope', () => claim({ conversationId: 'one' }))).toThrow('does not match');
-    claim({ conversationId: 'one' });
+    await expect(claim({ conversationId: 'two' })).rejects.toThrow('does not match');
+    await expect(runWithWorkspace('other-scope', () => claim({ conversationId: 'one' }))).rejects.toThrow('does not match');
+    await claim({ conversationId: 'one' });
   });
   await expect(withFlowRunAdmission(permit, async () => undefined)).rejects.toThrow('invalid');
 });
 
-it('rechecks actual payload and memory before consuming a preflight', async () => {
+it('keeps a run in its place when its input grew or memory became short meanwhile', async () => {
   process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_BYTES = String(2 * MiB);
   const permit = acquire({ conversationId: 'growth' });
   await withFlowRunAdmission(permit, async () => {
-    expect(() => claim({ conversationId: 'growth', prompt: 'X'.repeat(300_000) })).toThrow(FlowRunPressureError);
-    expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 1, reservedBytes: MiB });
     heap(3300 * MiB);
-    expect(() => claim({ conversationId: 'growth' })).toThrow(FlowRunPressureError);
-    heap();
-    expect(claim({ conversationId: 'growth' })).toBe(permit);
+    expect(await claim({ conversationId: 'growth', prompt: 'X'.repeat(300_000) })).toBe(permit);
+    expect(getFlowRunAdmissionDiagnostics().reservedBytes).toBeGreaterThan(2 * MiB);
   });
 });
 
-it('accounts for transformed input growth without lowering the original reservation', () => {
+it('accounts for transformed input growth without lowering the original reservation', async () => {
   const input = { conversationId: 'transform' };
-  const permit = claim(input);
+  const permit = await claim(input);
   recheckFlowRunAdmission(permit, { ...input, prompt: 'X'.repeat(200_000) });
   const grown = getFlowRunAdmissionDiagnostics().reservedBytes;
   expect(grown).toBeGreaterThan(MiB);
