@@ -87,7 +87,7 @@ export async function addAndCorrectMemory(page) {
 
 export async function forgetAndUndo(page) {
   await forget(page);
-  await page.getByRole('button', { name: /^(Undo|Rückgängig)$/ }).click();
+  await page.getByRole('button', { name: /^(Undo|Rückgängig)$/ }).last().click();
   await page.getByRole('region', { name: /^(Remembered|Gemerkt)/ }).waitFor({ state: 'visible' });
 }
 
