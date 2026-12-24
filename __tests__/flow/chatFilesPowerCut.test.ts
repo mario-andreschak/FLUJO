@@ -10,7 +10,7 @@ import { eventsOfShownMessages, isInModelContext, shownMessages } from '@/backen
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
-import { addAndSave, messageFiles, newChat, restartFlujo, savedFile, saveChat, says, useLogsNextToChats }
+import { addAndSave, messageFiles, newChat, restartFlujo, savedFile, saveChat, says, keepLogsNextToChats }
   from '../helpers/chatOnDisk';
 import { powerCutAt } from '../helpers/powerCut';
 
@@ -146,7 +146,7 @@ async function putBack(conversationId: string, folders: readonly ChatFolder[]): 
   }
 }
 
-beforeAll(useLogsNextToChats);
+beforeAll(keepLogsNextToChats);
 afterEach(() => jest.restoreAllMocks());
 
 describe('a chat and a power cut', () => {

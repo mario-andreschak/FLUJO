@@ -6,7 +6,7 @@ import { withConversationExecutionLock } from '@/backend/execution/flow/conversa
 import { readConversationPage } from '@/backend/execution/flow/conversationPage';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { addAndSave, newChat, restartFlujo, saveChat, says, useLogsNextToChats } from '../helpers/chatOnDisk';
+import { addAndSave, newChat, restartFlujo, saveChat, says, keepLogsNextToChats } from '../helpers/chatOnDisk';
 
 const ids = (messages: readonly FlujoChatMessage[]) => messages.map(message => message.id);
 const call = (route: typeof TRUNCATE, conversationId: string, body: object) =>
@@ -24,7 +24,7 @@ async function savedChat(conversationId: string) {
   return state;
 }
 
-beforeAll(useLogsNextToChats);
+beforeAll(keepLogsNextToChats);
 
 describe('going back in a chat', () => {
   it('takes the message and everything after it out, for the person and for the AI, and stays that way', async () => {

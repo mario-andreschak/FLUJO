@@ -21,7 +21,7 @@ import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { getWorkspaceDataDir } from '@/utils/workspace';
-import { addAndSave, messageFiles, newChat, restartFlujo, savedFile, saveChat, says, useLogsNextToChats }
+import { addAndSave, messageFiles, newChat, restartFlujo, savedFile, saveChat, says, keepLogsNextToChats }
   from '../helpers/chatOnDisk';
 
 const ids = (messages: readonly FlujoChatMessage[]) => messages.map(message => message.id);
@@ -67,7 +67,7 @@ async function diskWork(conversationId: string, task: () => Promise<unknown>) {
 const inMessageFolder = (files: readonly string[], conversationId: string) =>
   files.filter(file => file.startsWith(conversationMessageFiles(conversationId)));
 
-beforeAll(useLogsNextToChats);
+beforeAll(keepLogsNextToChats);
 
 describe('the files a chat is saved in', () => {
   it('writes only the last message file and the state when a message is added', async () => {

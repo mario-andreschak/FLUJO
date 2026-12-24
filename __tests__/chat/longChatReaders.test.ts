@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { makeLocalRequest } from '../utils/localRequest';
-import { addAndSave, messageFiles, newChat, restartFlujo, savedFile, says, useLogsNextToChats } from '../helpers/chatOnDisk';
+import { addAndSave, messageFiles, newChat, restartFlujo, savedFile, says, keepLogsNextToChats } from '../helpers/chatOnDisk';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => undefined }));
 jest.mock('@/frontend/components/Chat', () => ({}));
@@ -14,7 +14,7 @@ const id = 'three-files', steps = 450;
 const messages = Array.from({ length: steps }, (_, index) => says(`m-${index}`, index === 3 ? 'where the pelican sleeps' : `text ${index}`, index % 2 ? 'assistant' : 'user'));
 
 beforeAll(async () => {
-  useLogsNextToChats();
+  keepLogsNextToChats();
   const state = newChat(id);
   Object.assign(state, { source: 'schedule', statisticsPlannedExecutionName: 'Nightly report', lastResponse: undefined });
   await addAndSave(state, messages);

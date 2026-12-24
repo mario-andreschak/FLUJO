@@ -10,6 +10,7 @@ import { withConversationSnapshot, loadItem, loadCollectionItem } from '@/utils/
 import { assertCredentialStoreReady } from '@/utils/encryption/credentialMigrationState';
 import { StorageKey } from '@/shared/types/storage';
 import { getConversationLogReadAdmission, withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { queuedOrDone } from '../helpers/queuedReads';
 const file = () => path.join(mockDirectory, 'db', 'conversations', 'snapshot.json');
 beforeEach(async () => {
   mockDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-snapshot-admission-'));
@@ -32,7 +33,7 @@ async function whileAnotherReadHoldsTheMemory(read: () => Promise<unknown>, unto
   let release!: () => void;
   const other = withConversationLogReadAdmission(0, () => new Promise<void>(resolve => { release = resolve; }));
   const waiting = read();
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await queuedOrDone(waiting);
   untouched();
   release(); await other;
   return waiting;

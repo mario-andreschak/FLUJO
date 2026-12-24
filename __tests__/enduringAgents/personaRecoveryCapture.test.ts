@@ -18,7 +18,7 @@ import { CONVERSATION_SUMMARY_VERSION } from '@/shared/types/conversationSummary
 import { RoleVersionSchema } from '@/shared/types/enduringAgent';
 import { loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
-import { useLogsNextToChats } from '../helpers/chatOnDisk';
+import { keepLogsNextToChats } from '../helpers/chatOnDisk';
 import { buildTestRoleVersion, createPersonaFromRole } from './fixtures/personaFactory';
 
 jest.setTimeout(60_000);
@@ -53,7 +53,7 @@ async function fixture() {
 describe('Persona recovery capture and complete manifest preflight', () => {
   it('carries a chat that is saved in message files in one piece, with its log for a file that is gone', async () => fresh(async () => {
     await fixture();
-    useLogsNextToChats();
+    keepLogsNextToChats();
     const id = 'conversation_recovery';
     const state = await loadConversationFile<SharedState>(id, undefined as never);
     const added = Array.from({ length: 450 }, (_, index) => ({ id: `message_${index}`, role: 'user' as const, content: `text ${index}`, timestamp: 1 }));

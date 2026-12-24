@@ -6,9 +6,7 @@ import * as v8 from 'node:v8';
 import { _setConversationLogDirForTests, readConversationLog, withConversationLogEvents, recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getConversationLogReadAdmission, withConversationLogReadAdmission, type ConversationReadReservation } from '@/backend/execution/flow/conversationLogReadAdmission';
-import { waitUntil } from '../helpers/waitFor';
-/** Reads waiting for a free slot, as the admission keeps them. */
-const queuedReads = () => (globalThis as { __flujoConversationLogReadAdmission?: { waiters?: unknown[] } }).__flujoConversationLogReadAdmission?.waiters?.length ?? 0;
+import { queuedOrDone, queuedReads } from '../helpers/queuedReads';
 let directory: string; let previous: string;
 beforeEach(() => { jest.mocked(v8.getHeapStatistics).mockImplementation(jest.requireActual('node:v8').getHeapStatistics); });
 beforeAll(async () => { directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-canonical-admission-')); previous = _setConversationLogDirForTests(directory); });
@@ -30,7 +28,7 @@ it('waits for the reads that run when memory is short, and reads a log that is a
   let release!: () => void, read = false;
   const other = withConversationLogReadAdmission(0, () => new Promise<void>(resolve => { release = resolve; }));
   const waiting = readConversationLog('pressure').then(events => { read = true; return events; });
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await queuedOrDone(waiting);
   expect(read).toBe(false);
   release(); await other;
   expect(await waiting).toEqual([entry(0)]);
@@ -46,8 +44,7 @@ it('holds admission through asynchronous projection and queues a fifth history i
   await enteredAll; expect(getConversationLogReadAdmission().active).toBe(4);
   let fifthDone = false;
   const fifth = readConversationLog('parallel4').then(events => { fifthDone = true; return events; });
-  // The fifth read either queues for a slot or (wrongly) finishes: wait for whichever comes first.
-  await Promise.race([fifth, waitUntil(() => queuedReads() === 1, { waitingFor: 'the fifth read to queue' })]);
+  await queuedOrDone(fifth);
   expect(fifthDone).toBe(false);
   expect(queuedReads()).toBe(1);
   expect(getConversationLogReadAdmission().active).toBe(4);

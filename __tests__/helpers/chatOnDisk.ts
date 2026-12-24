@@ -40,13 +40,13 @@ export async function addAndSave(state: SharedState, messages: readonly FlujoCha
   await saveChat(state);
 }
 
-export const useLogsNextToChats = () => { _setConversationLogDirForTests(conversationLogFiles()); };
+export const keepLogsNextToChats = () => { _setConversationLogDirForTests(conversationLogFiles()); };
 
 /** What a new process knows of a chat: nothing but its files. */
 export async function restartFlujo(conversationId?: string): Promise<void> {
   if (conversationId) await flushConversationLog(conversationId).catch(() => undefined);
   getConversationStates().clear();
-  useLogsNextToChats();
+  keepLogsNextToChats();
 }
 
 export async function savedFile(conversationId: string): Promise<Record<string, unknown> & {
