@@ -104,6 +104,18 @@ it('takes over what the service says about a chosen model and drops the limits o
   expect(await saved(onSave)).toEqual({ name: 'other-model', contextWindow: 1_000_000, supportsTools: true, maxTokens: null });
 });
 
+it('suggests models while the name is typed, and lets go of the button once it is complete', async () => {
+  fetched.mockResolvedValue([{ id: 'small-model', name: 'Small' }, { id: 'large-model', name: 'Large' }] as NormalizedModel[]);
+  open();
+  await waitFor(() => expect(fetched).toHaveBeenCalled());
+  const field = screen.getByRole('combobox', { name: 'Model at this service' });
+  fireEvent.focus(field);
+  fireEvent.change(field, { target: { value: 'small' } });
+  expect(await screen.findByRole('option', { name: 'small-model' })).toBeInTheDocument();
+  fireEvent.change(field, { target: { value: 'small-model' } });
+  await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument());
+});
+
 it('keeps everything typed when it could not be saved, and says so', async () => {
   const onSave = open();
   onSave.mockResolvedValue('The service said no.');

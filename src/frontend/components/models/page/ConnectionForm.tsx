@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Autocomplete, ListSubheader, MenuItem, Stack, Typography } from '@mui/material';
+import { Alert, Autocomplete, ListSubheader, MenuItem, Stack, Typography, createFilterOptions } from '@mui/material';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
 import { profileLabel } from '@/frontend/components/models/providerLabel';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
@@ -19,6 +19,8 @@ import KeyField from './KeyField';
 import { factsOfListed, listedModel, useListedModels, type ListedModels } from './useListedModels';
 
 const SERVICES = groupProviderProfiles(PROVIDER_PROFILES.filter(({ provider }) => provider !== FLEET_MODEL_PROVIDER));
+
+const matching = createFilterOptions<string>();
 
 const accountStatus = (listed: ListedModels): AntigravityAccountStatus => {
   if (listed.kind === 'failed') return { kind: 'failed', error: listed.error };
@@ -130,6 +132,11 @@ export default function ConnectionForm({ model, isNew = false, focusKey = false,
       <Autocomplete
         freeSolo
         options={names}
+        filterOptions={(options, state) => {
+          const found = matching(options, state);
+          const isTyped = found.length === 1 && found[0] === state.inputValue;
+          return isTyped ? [] : found;
+        }}
         inputValue={draft.name}
         onInputChange={(_event, value, reason) => { if (reason !== 'reset') setName(value); }}
         onChange={(_event, value) => setName(value ?? '')}
