@@ -1,5 +1,6 @@
 import { constants, promises as fs } from 'fs';
 import path from 'path';
+import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { withConversationLogReadAdmission, ConversationLogReadPressureError, type ConversationReadReservation } from './conversationLogReadAdmission';
 import {
@@ -17,6 +18,7 @@ import { isConversationDeleted } from './cancellation';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { conversationLogFiles } from './conversationFiles';
+import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { scanConversationLogSequence, scanConversationLogSequenceAsync, requireAllocatableSequence, getConversationSequenceScanDiagnostics } from './conversationLogSequence';
 import { CONVERSATION_SEQUENCE_REGISTRY_LIMITS, admitSequenceRegistryKey, insertSequenceRegistryKey, newSequenceRegistryAccounting, refuseNewSequenceRegistryKey, sequenceRegistryDiagnostics,
@@ -130,6 +132,104 @@ export function _setConversationLogDirForTests(dir: string): string {
 
 function logFilePath(conversationId: string): string {
   return path.join(logDir(), `${conversationId}.jsonl`);
+}
+
+export const CONVERSATION_LOG_PART_BYTES = 16 * 1024 * 1024;
+const LOG_PART_FILE = /^\d{12}\.jsonl$/;
+
+function logPartDirectory(conversationId: string): string {
+  return path.join(logDir(), `${conversationId}.parts`);
+}
+
+function logPartFile(conversationId: string, index: number): string {
+  return path.join(logPartDirectory(conversationId), `${String(index).padStart(12, '0')}.jsonl`);
+}
+
+async function hasCompleteLogPart(conversationId: string, index: number): Promise<boolean> {
+  try {
+    const existing = await fs.lstat(logPartFile(conversationId, index));
+    return existing.isFile() && !existing.isSymbolicLink() && existing.size === CONVERSATION_LOG_PART_BYTES;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+async function cleanupExtraLogParts(conversationId: string, completeParts: number): Promise<void> {
+  let entries: import('node:fs').Dirent[];
+  try { entries = await fs.readdir(logPartDirectory(conversationId), { withFileTypes: true }); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  for (const entry of entries) {
+    if (!entry.isFile() || !LOG_PART_FILE.test(entry.name) || Number.parseInt(entry.name, 10) < completeParts) continue;
+    await retryTransientFileOperation(() => fs.unlink(path.join(logPartDirectory(conversationId), entry.name)), {
+      label: 'conversation-log-part-cleanup',
+    });
+  }
+}
+
+async function syncCompleteLogParts(conversationId: string, totalBytes: number, firstPart = 0): Promise<void> {
+  const completeParts = Math.floor(totalBytes / CONVERSATION_LOG_PART_BYTES);
+  const directory = logPartDirectory(conversationId);
+  if (completeParts === 0) return cleanupExtraLogParts(conversationId, 0);
+  await fs.mkdir(directory, { recursive: true });
+  const parent = await fs.lstat(directory);
+  if (!parent.isDirectory() || parent.isSymbolicLink()) throw new Error('Conversation log part directory is unsafe');
+  const source = await fs.open(logFilePath(conversationId), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  const buffer = Buffer.alloc(64 * 1024);
+  try {
+    const sourceStat = await source.stat();
+    if (!sourceStat.isFile() || sourceStat.size < completeParts * CONVERSATION_LOG_PART_BYTES) {
+      throw new Error('Conversation log changed while its parts were being written');
+    }
+    for (let index = firstPart; index < completeParts; index++) {
+      const destination = logPartFile(conversationId, index);
+      if (await hasCompleteLogPart(conversationId, index)) continue;
+      const temporary = `${destination}.tmp-${randomUUID()}`;
+      let output: Awaited<ReturnType<typeof fs.open>> | undefined;
+      try {
+        output = await fs.open(temporary, 'wx', 0o600);
+        let copied = 0;
+        while (copied < CONVERSATION_LOG_PART_BYTES) {
+          const length = Math.min(buffer.length, CONVERSATION_LOG_PART_BYTES - copied);
+          const read = await source.read(buffer, 0, length, index * CONVERSATION_LOG_PART_BYTES + copied);
+          if (!read.bytesRead) throw new Error('Conversation log made no read progress while writing a part');
+          let written = 0;
+          while (written < read.bytesRead) {
+            const result = await output.write(buffer, written, read.bytesRead - written, copied + written);
+            if (!result.bytesWritten) throw new Error('Conversation log part made no write progress');
+            written += result.bytesWritten;
+          }
+          copied += read.bytesRead;
+        }
+        await output.sync();
+        await output.close();
+        output = undefined;
+        await replaceFileWithRetry(temporary, destination, { label: 'conversation-log-part-replace' });
+      } finally {
+        await output?.close().catch(() => undefined);
+        await fs.unlink(temporary).catch(() => undefined);
+      }
+    }
+  } finally {
+    await source.close();
+  }
+  if (firstPart === 0) await cleanupExtraLogParts(conversationId, completeParts);
+}
+
+async function healConversationLogParts(conversationId: string, totalBytes: number, appendStart?: number): Promise<void> {
+  try {
+    let firstPart = 0;
+    if (appendStart !== undefined) {
+      const completedBefore = Math.floor(appendStart / CONVERSATION_LOG_PART_BYTES);
+      if (completedBefore > 0 && await hasCompleteLogPart(conversationId, completedBefore - 1)) firstPart = completedBefore;
+    }
+    await syncCompleteLogParts(conversationId, totalBytes, firstPart);
+  } catch (error) {
+    log.warn('Conversation log parts will be repaired on the next read or append', { conversationId, error });
+  }
 }
 
 // Per-conversation append chains so concurrent appends for the same log never
@@ -351,7 +451,9 @@ export function appendFromBus(event: ExecutionEvent): void {
       await retryConversationPublication(() => commitConversationWrite(state, () => withWorkspaceMutation(() =>
         withConversationPublicationIntent(conversationId, () =>
           withConversationLogWriter(logFilePath(conversationId), async writer => {
+            const appendStart = writer.position();
             await traceSpan('log.write', () => writer.append(owned));
+            await healConversationLogParts(conversationId, writer.position(), appendStart);
             noteCoveredLogPosition(conversationId, writer.position(), owned);
           })))));
     } catch (error) {
@@ -384,7 +486,9 @@ export async function appendRawForState(state: SharedState, raws: RawExecutionEv
       owned => retryConversationPublication(() => commitConversationWrite(state, () => withWorkspaceMutation(() =>
         withConversationPublicationIntent(conversationId, () =>
           withConversationLogWriter(logFilePath(conversationId), async writer => {
+            const appendStart = writer.position();
             await traceSpan('log.write', () => writer.append(owned));
+            await healConversationLogParts(conversationId, writer.position(), appendStart);
             noteCoveredLogPosition(conversationId, writer.position(), owned as Array<{ seq?: unknown }>);
           }))))),
       undefined, owned => {
@@ -470,7 +574,9 @@ export async function replaceConversationTranscript(
             seq: rewriteSeq++, timestamp: Date.now() } as ExecutionEvent;
         }
       }
+      const appendStart = writer.position();
       await commitConversationWrite(state, () => writer.append(events()));
+      await healConversationLogParts(conversationId, writer.position(), appendStart);
       state.messages = captured;
       noteConversationLogPosition(conversationId, { offset: writer.position(), sequence: rewriteEnd - 1 });
       const commitsBefore = conversationPublicationSnapshotCommits();
@@ -536,6 +642,7 @@ async function withConversationLogEventsFrom<T>(
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) { consuming = true; return await consume(undefined, 0); }
+    if (coveredOffset === 0) await healConversationLogParts(conversationId, stat.size);
     let readOffset = Number.isSafeInteger(coveredOffset) && coveredOffset >= 0 && coveredOffset <= stat.size
       ? coveredOffset
       : 0;
@@ -647,6 +754,13 @@ export async function deleteConversationLog(conversationId: string): Promise<voi
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         log.warn(`Error deleting conversation log ${conversationId}:`, error);
       }
+    }
+    try {
+      await retryTransientFileOperation(() => fs.rm(logPartDirectory(conversationId), { recursive: true, force: true }), {
+        label: 'conversation-log-parts-delete',
+      });
+    } catch (error) {
+      log.warn(`Error deleting conversation log parts ${conversationId}:`, error);
     }
   });
 }

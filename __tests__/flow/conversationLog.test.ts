@@ -140,6 +140,23 @@ describe('conversation log store', () => {
     expect(events?.map((e) => e.type)).toEqual(['run:start', 'message', 'run:done']);
   });
 
+  it('cuts the compatibility log into complete 16 MB parts', async () => {
+    const convId = 'conv-store-parts';
+    const content = 'x'.repeat(16 * 1024 * 1024);
+    await appendRawForState(makeState(convId), [{ type: 'message', message: msg('large', 'assistant', content) }]);
+
+    const parts = path.join(tmpDir, `${convId}.parts`);
+    expect(await fs.readdir(parts)).toEqual(['000000000000.jsonl']);
+    const part = path.join(parts, '000000000000.jsonl');
+    expect((await fs.stat(part)).size).toBe(16 * 1024 * 1024);
+    await fs.unlink(part);
+    const stored = await readConversationLog(convId);
+    expect((stored?.[0] as MessageEvent).message.content).toBe(content);
+    expect((await fs.stat(part)).size).toBe(16 * 1024 * 1024);
+    await deleteConversationLog(convId);
+    await expect(fs.stat(parts)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('filters transient event types (model:delta, run:paused) out of the log', async () => {
     const convId = 'conv-store-filter';
     FlowExecutor.conversationStates.set(convId, makeState(convId));
