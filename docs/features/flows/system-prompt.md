@@ -42,6 +42,10 @@ that only sees a hand-off brief gets the line of the message that led to it.
 Messages from before this change have no line. The chat shows your message
 without it.
 
+In a chat that works in a folder, a second line names it, for example
+`[FLUJO] Working folder: C:/work/shop`, so a changed folder is known from the
+next message on (see [Workspaces](../workspaces.md)).
+
 When a tool call runs out of time, the AI is told that FLUJO asked the server to
 stop but the tool may already have done its work, so it checks before trying
 again.
