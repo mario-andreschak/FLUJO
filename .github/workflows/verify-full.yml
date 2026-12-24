@@ -458,7 +458,7 @@ jobs:
           build-args: |
             FLUJO_APPLICATION_VERSION=${{ steps.version.outputs.version }}
             FLUJO_BUILD_REVISION=${{ github.sha }}
-          cache-from: type=gha
+          cache-from: type=gha,scope=container-smoke
       - name: Back up, restart, upgrade, fill the disk and restore the image
         shell: bash
         run: |

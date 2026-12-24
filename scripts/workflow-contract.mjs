@@ -674,7 +674,24 @@ export const RELEASE_CONTAINER_SMOKE_COMMAND = 'set -euo pipefail\nnode scripts/
  * check and published port, a first chat and the voice check against local stand-ins, and a
  * hard stop that loses no finished turn.
  */
-export function assertContainerSmoke(workflows) {
+const isImageBuild = step => step.uses?.startsWith('docker/build-push-action@');
+/** Only main's check writes this store; whoever builds the image of the same commit later takes the finished app from it. */
+const IMAGE_BUILD_STORE = 'type=gha,scope=container-smoke';
+
+function assertImageAppBuiltOnce(workflows, { mainIntegration }) {
+  for (const [file, id] of [['publish-image.yml', 'candidate'], ...(mainIntegration ? [] : [['verify.yml', 'image-acceptance']])]) {
+    const where = `${file}/${id}`;
+    const steps = workflows[file]?.jobs?.[id]?.steps ?? [];
+    const options = steps.find(isImageBuild)?.with ?? {};
+    if (options['cache-from'] !== IMAGE_BUILD_STORE || options['cache-to'] !== undefined || steps.some(step => /npm run build\b/.test(step.run ?? ''))) {
+      throw new Error(`${where} must take the image's app from what main's check of the commit stored (cache-from: ${IMAGE_BUILD_STORE}, no cache-to) `
+        + 'and must not build the app beside the image: a build writes files into the image\'s source, so the stored one no longer fits and the app is built again.');
+    }
+  }
+}
+
+export function assertContainerSmoke(workflows, { mainIntegration = false } = {}) {
+  assertImageAppBuiltOnce(workflows, { mainIntegration });
   const fail = (where, what) => {
     throw new Error(`${where} must ${what}. Run "${CONTAINER_SMOKE_COMMAND.split('\n')[1]}" right after building the image, `
       + 'with nothing optional; see docs/operations/ci-node-runtime-verification.md, section "Container smoke".');
@@ -683,7 +700,7 @@ export function assertContainerSmoke(workflows) {
   const where = 'verify.yml/container-smoke';
   const job = workflows['verify.yml']?.jobs?.['container-smoke'];
   const steps = job?.steps ?? [];
-  const build = steps.findIndex(step => step.uses?.startsWith('docker/build-push-action@'));
+  const build = steps.findIndex(isImageBuild);
   const smoke = steps.findIndex(step => step.run === CONTAINER_SMOKE_COMMAND);
   const keep = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@') && step.with?.path === '${{ runner.temp }}/container-smoke/');
   const options = steps[build]?.with ?? {};
@@ -692,8 +709,9 @@ export function assertContainerSmoke(workflows) {
     fail(where, 'always run as its own job, and the verification gate must need it');
   }
   if (build < 0 || optional(steps[build]) || options.context !== '.' || options.load !== true || options.push !== false
-      || options.platforms !== 'linux/amd64' || options.tags !== CONTAINER_SMOKE_TAG) {
-    fail(where, `build the image from this checkout (context ".", linux/amd64, load, no push) as ${CONTAINER_SMOKE_TAG}`);
+      || options.platforms !== 'linux/amd64' || options.tags !== CONTAINER_SMOKE_TAG
+      || options['cache-from'] !== IMAGE_BUILD_STORE || !options['cache-to']?.includes(IMAGE_BUILD_STORE)) {
+    fail(where, `build the image from this checkout (context ".", linux/amd64, load, no push) as ${CONTAINER_SMOKE_TAG} and store it for the release (${IMAGE_BUILD_STORE})`);
   }
   if (smoke <= build || optional(steps[smoke]) || steps[smoke].shell !== 'bash') fail(where, 'run the container smoke on the image it built');
   if (keep <= smoke || steps[keep].if !== 'always()') fail(where, 'keep the container smoke report even after a failure');
@@ -812,7 +830,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
   assertReleaseVerificationGates(workflows);
   assertPackagedAcceptance(workflows, { mainIntegration });
   assertPackagedCodexAcceptance(workflows);
-  assertContainerSmoke(workflows);
+  assertContainerSmoke(workflows, { mainIntegration });
   const releaseSteps = workflows['verify.yml']?.jobs?.['release-safety']?.steps ?? [];
   const installerDecisions = releaseSteps.find(step => step.name === 'Verify Windows installer decisions before publication');
   if (releaseSteps.find(step => step.uses?.startsWith('actions/checkout@'))?.with?.['fetch-depth'] !== 0

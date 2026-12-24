@@ -767,6 +767,14 @@ for (const [label, change, expected] of [
 const containerSteps = (files) => files['verify.yml'].jobs['container-smoke'].steps;
 const containerStep = (files, test) => containerSteps(files).find(test);
 const releaseSteps = (files) => files['publish-image.yml'].jobs.candidate.steps;
+const isImageBuild = step => step.uses?.startsWith('docker/build-push-action@');
+
+test('what a CI job writes about its own machine stays out of the image, so the stored app fits every later build', () => {
+  const ignored = readFileSync(new URL('../.dockerignore', import.meta.url), 'utf8').split(/\r?\n/);
+  const written = /mkdirSync\('([\w-]+)', \{ recursive: true \}\)/.exec(readFileSync(new URL('./verify-ci-node.mjs', import.meta.url), 'utf8'))[1];
+  assert.ok(ignored.includes(written), `.dockerignore must list ${written}`);
+});
+
 for (const [label, change, where] of [
   ['no container smoke on a main-target change', files => { files['verify.yml'].jobs['container-smoke'].steps = containerSteps(files).filter(step => step.run !== CONTAINER_SMOKE_COMMAND); }, /verify\.yml\/container-smoke/],
   ['no container smoke job', files => { delete files['verify.yml'].jobs['container-smoke']; }, /verify\.yml\/container-smoke/],
@@ -775,6 +783,11 @@ for (const [label, change, where] of [
   ['a skipped container smoke', files => { containerStep(files, step => step.run === CONTAINER_SMOKE_COMMAND).if = 'false'; }, /verify\.yml\/container-smoke/],
   ['a tolerated container smoke failure', files => { containerStep(files, step => step.run === CONTAINER_SMOKE_COMMAND)['continue-on-error'] = true; }, /verify\.yml\/container-smoke/],
   ['a container smoke on a pulled image', files => { containerStep(files, step => step.uses?.startsWith('docker/build-push-action@')).with.tags = 'ghcr.io/mario-andreschak/flujo:latest'; }, /verify\.yml\/container-smoke/],
+  ['a container smoke that does not store the finished app for the release', files => { delete containerStep(files, isImageBuild).with['cache-to']; }, /verify\.yml\/container-smoke must .* store it for the release/],
+  ['a release image that builds its app again', files => { releaseSteps(files).find(isImageBuild).with['cache-from'] = 'type=gha'; }, /publish-image\.yml\/candidate must take the image's app/],
+  ['a release image that writes over what main stored', files => { releaseSteps(files).find(isImageBuild).with['cache-to'] = 'type=gha,scope=container-smoke,mode=max'; }, /publish-image\.yml\/candidate must take the image's app/],
+  ['a second app build beside the release image', files => { releaseSteps(files).splice(3, 0, { run: 'npm run build' }); }, /publish-image\.yml\/candidate must take the image's app/],
+  ['a full check that builds the image\'s app again', files => { files['verify.yml'].jobs['image-acceptance'].steps.find(isImageBuild).with['cache-from'] = 'type=gha'; }, /image-acceptance must take the image's app/],
   ['a container smoke before the image is built', files => {
     const steps = containerSteps(files);
     const [build] = steps.splice(steps.findIndex(step => step.uses?.startsWith('docker/build-push-action@')), 1);
