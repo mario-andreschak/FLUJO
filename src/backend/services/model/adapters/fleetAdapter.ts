@@ -2,10 +2,13 @@ import type OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FleetErrorCode } from '@/shared/types/fleet';
+import { MODEL_FAILURE_PREFIX } from '@/shared/types/execution/errors';
 import type { Model } from '@/shared/types/model';
+import { LOCKED_ERROR_CODE } from '@/utils/encryption/lockGate';
 import {
   FLEET_AGENT_METADATA,
   FLEET_CALLER_TOOLS_SINCE,
+  FLEET_RUN_FAILED,
   OLDER_MACHINE_TOOL_REFUSAL,
   fleetMachineOf,
   type FleetAgentStatus,
@@ -159,11 +162,12 @@ async function refusalOf(response: Response): Promise<Refusal> {
 }
 
 /** Refusals of the other machine that have their own words here, by its code. */
-const REFUSAL_TEXTS: ReadonlyMap<string | undefined, 'not-offered' | 'tools-not-ready' | 'approval-gone'> = new Map([
+const REFUSAL_TEXTS: ReadonlyMap<string | undefined, 'not-offered' | 'tools-not-ready' | 'approval-gone' | 'locked'> = new Map([
   ['model_not_found', 'not-offered'],
   ['flow_not_found', 'not-offered'],
   ['fleet_agent_unavailable', 'tools-not-ready'],
   ['fleet_run_ended', 'approval-gone'],
+  [LOCKED_ERROR_CODE, 'locked'],
 ]);
 
 function refusalText({ said, code, fleetProblem }: Refusal, machineName: string): FleetErrorText {
@@ -520,9 +524,10 @@ export class FleetAdapter implements CompletionAdapter {
   }
 
   private failed(outcome: FleetResponseOutcome, machineName: string): FleetModelError {
-    const said = outcome.failure?.code === 'fleet_run_failed' ? '' : outcome.failure?.message;
+    const { code, message = '' } = outcome.failure ?? {};
+    const said = code === FLEET_RUN_FAILED.code || message === FLEET_RUN_FAILED.message ? '' : message.replace(MODEL_FAILURE_PREFIX, '');
     return new FleetModelError(said || `${machineName} stopped with an error before it answered.`,
-      { code: 'run-failed', machineName, ...(said ? { said } : {}) }, undefined, outcome.failure?.code);
+      { code: 'run-failed', machineName, ...(said ? { said } : {}) }, undefined, code);
   }
 
   /** Stop while the other machine waits for this one: its kept response is cancelled, so its run stops there too. */

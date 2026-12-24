@@ -24,6 +24,7 @@ import { FLEET_CALLER_TOOLS_SINCE, FLEET_STEP_RESULT_CHARS } from '@/shared/flee
 import { fleetAgentStep } from '@/app/v1/agentRuns/fleetRun';
 import { shapeCompletionError } from '@/backend/execution/flow/handlers/providerErrorShape';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
+import { classifyRecoveryFailure } from '@/backend/execution/flow/recoveryCheckpoint';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
 import { getLink } from '@/backend/services/fleet/links';
 import { mcpService } from '@/backend/services/mcp';
@@ -560,12 +561,17 @@ describe('failures', () => {
       { code: 'run-failed', machineName: 'Fly.io 1', said: 'Claude is out of credits.' }],
     ['the run there stopped without a word', () => ({ chunks: [ended('error'), '[DONE]'], mark: { conversationId: 'b-1' } }),
       { code: 'run-failed', machineName: 'Fly.io 1' }],
+    ['an older machine\'s run stopped without a word', () => ({ chunks: [{ error: { message: 'The run on this machine stopped with an error before it answered.', code: 'server_error' } }], mark: {} }),
+      { code: 'run-failed', machineName: 'Fly.io 1' }],
+    ['the AI model of the run there failed', () => ({ chunks: [{ error: { message: 'Model execution failed: Claude is out of credits.' } }], mark: {} }),
+      { code: 'run-failed', machineName: 'Fly.io 1', said: 'Claude is out of credits.' }],
     ['this FLUJO cannot reach the machine', () => refusal(502, 'PEER_UNREACHABLE', 'Fly.io 1 is not reachable.', 'fleet_error'),
       { code: 'fleet-problem', problem: 'PEER_UNREACHABLE', said: 'Fly.io 1 is not reachable.' }],
     ['the model is no longer offered', () => refusal(404, 'model_not_found', 'This machine no longer offers this model.'),
       { code: 'not-offered', machineName: 'Fly.io 1' }],
     ['the tools there cannot be read', () => refusal(503, 'fleet_agent_unavailable'), { code: 'tools-not-ready', machineName: 'Fly.io 1' }],
     ['the run there no longer waits', () => refusal(409, 'fleet_run_ended'), { code: 'approval-gone', machineName: 'Fly.io 1' }],
+    ['the FLUJO there is locked', () => refusal(423, 'encryption_locked', 'Encryption is locked. Unlock FLUJO to continue.'), { code: 'locked', machineName: 'Fly.io 1' }],
     ['the machine refuses for another reason', () => refusal(400, 'brand_new_code', 'No thanks.'), { code: 'refused', machineName: 'Fly.io 1', said: 'No thanks.' }],
     ['the machine answers with nothing', () => new Response('', { status: 500 }), { code: 'refused', machineName: 'Fly.io 1' }],
     ['the machine is too old', () => new Response('Not Found', { status: 404 }), { code: 'too-old', machineName: 'Fly.io 1' }],
@@ -588,6 +594,20 @@ describe('failures', () => {
     machineAnswers(refusal(502, 'PEER_UNREACHABLE', 'Fly.io 1 is not reachable.', 'fleet_error'));
     const refused = shapeCompletionError(await run(fleetModel()).then(() => undefined, (error: unknown) => error), 'fleet-model', false);
     expect(refused).toMatchObject({ success: false, error: { code: 'PEER_UNREACHABLE', message: 'Fly.io 1 is not reachable.', details: { status: 502 } } });
+  });
+
+  it.each<[string, Response, 'retryable_failure' | 'permanent_failure']>([
+    ['cannot be reached', refusal(502, 'PEER_UNREACHABLE', 'Fly.io 1 is not reachable.', 'fleet_error'), 'retryable_failure'],
+    ['is locked until somebody unlocks it', refusal(423, 'encryption_locked', 'Encryption is locked.'), 'retryable_failure'],
+    ['restarted while the request was on its way', refusal(401, 'REPLAYED', 'This request is not run again.', 'fleet_error'), 'retryable_failure'],
+    ['no longer allows it', refusal(403, 'SCOPE_DENIED', 'Not allowed.', 'fleet_error'), 'permanent_failure'],
+    ['no longer offers the model', refusal(404, 'model_not_found'), 'permanent_failure'],
+  ])('lets work that goes on by itself try again only when that can help: the machine %s', async (_what, answer, classification) => {
+    machineAnswers(answer);
+    const shaped = shapeCompletionError(await run(fleetModel()).then(() => undefined, (error: unknown) => error), 'fleet-model', false);
+    if (shaped.success) throw new Error('expected a failure');
+    expect(classifyRecoveryFailure({ success: false, error: `Model execution failed: ${shaped.error.message}`,
+      errorDetails: { code: shaped.error.code, ...shaped.error.details } }).classification).toBe(classification);
   });
 
   it('says plainly when the machine is no longer linked, without calling it', async () => {

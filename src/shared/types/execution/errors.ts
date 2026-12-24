@@ -1,6 +1,9 @@
 import type { FleetErrorText } from '@/shared/fleetModels';
 import type { StatisticsErrorClass } from '@/shared/types/statistics';
 
+/** Starts the message of a step whose AI model failed; the model's own reason follows it. */
+export const MODEL_FAILURE_PREFIX = 'Model execution failed: ';
+
 /**
  * UI-facing normalized chat/run error (issue #383).
  *

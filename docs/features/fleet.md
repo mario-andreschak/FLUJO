@@ -1767,7 +1767,11 @@ default one.
     AI and carries `fleetText` beside it; "Raw" in the opened step shows the
     English text. A failure keeps its English message for outside apps and
     carries `fleet` in the chat's error (`FleetErrorText`). What the other
-    machine gives as its reason shows under it in its own words. A chat saved
+    machine gives as its reason shows under it in its own words. The Test
+    window of a model uses the same words (`fleet` on the check's error). Work
+    that goes on by itself, like a chat goal, tries again while the machine is
+    off, locked or out of contact, and waits for the person when the link or
+    the permission is gone (`PASSING_PROBLEMS`). A chat saved
     before, and a result shortened by an older machine, show their English
     text. The words are in `Chat/fleetTexts.ts`.
   - A Quick Chat of a Fleet model here adds no discovery tools, checklist or

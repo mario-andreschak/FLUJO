@@ -12,6 +12,7 @@ const ERROR_KEYS: Record<Exclude<FleetErrorText['code'], 'fleet-problem'>, Trans
   'approval-gone': 'chat.fleet.error.approvalGone',
   'not-offered': 'chat.fleet.error.notOffered',
   'tools-not-ready': 'chat.fleet.error.toolsNotReady',
+  locked: 'chat.fleet.error.locked',
   'needs-update': 'chat.fleet.error.needsUpdate',
   'run-failed': 'chat.fleet.error.runFailed',
   refused: 'chat.fleet.error.refused',

@@ -23,6 +23,7 @@ const EVERY_CODE: Record<FleetErrorText['code'], FleetErrorText> = {
   'approval-gone': { code: 'approval-gone', machineName: 'Fly.io 1' },
   'not-offered': { code: 'not-offered', machineName: 'Fly.io 1' },
   'tools-not-ready': { code: 'tools-not-ready', machineName: 'Fly.io 1' },
+  locked: { code: 'locked', machineName: 'Fly.io 1' },
   'needs-update': { code: 'needs-update', machineName: 'Fly.io 1', version: '3.51.2' },
   'run-failed': { code: 'run-failed', machineName: 'Fly.io 1', said: 'Claude is out of credits.' },
   refused: { code: 'refused', machineName: 'Fly.io 1', said: 'No thanks.' },
