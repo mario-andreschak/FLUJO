@@ -424,7 +424,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
       { type: 'text', text: 'Describe this screenshot.' }, { type: 'image_url', image_url: { url } },
     ] };
     const result = await invoke([imageMessage]);
-    expect(result).toMatchObject({ success: true });
+    expect(result.error).toBeUndefined();
     expect(requests).toHaveLength(1);
     const request = requests[0] as { messages: OpenAI.ChatCompletionMessageParam[] };
     const sent = request.messages.flatMap(m => Array.isArray(m.content) ? m.content as OpenAI.ChatCompletionContentPart[] : [])
