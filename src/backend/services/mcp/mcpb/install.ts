@@ -60,6 +60,7 @@ import {
   type McpbLaunchPlan,
   type McpbManifest,
 } from './manifest';
+import { rootsOfDeletedServers } from '../retiringServers';
 import { signatureProblemText } from './signature';
 import { assertUserConfigPaths } from './userConfigPaths';
 
@@ -418,6 +419,14 @@ async function register(prepared: PreparedInstall, askedName: string, rollback: 
   return 'transport' in saved ? saved.name : prepared.serverName;
 }
 
+/** The folder of the installed version, or the next one that no other app needs, saved, deleted or still at work. */
+async function freeInstallDir(serverName: string, configs: readonly MCPServerConfig[], existing: MCPServerConfig | undefined): Promise<string> {
+  const others = configs.filter((config) => config !== existing).flatMap(({ rootPath }) => rootPath ?? []);
+  const needed = new Set([...others, ...await rootsOfDeletedServers()].map((root) => path.resolve(root).toLowerCase()));
+  const folder = freeName(serverName, (name) => needed.has(path.resolve(mcpbInstallDir(name)).toLowerCase()));
+  return mcpbInstallDir(folder);
+}
+
 async function prepareInstall(input: InstallMcpbInput, askedName: string, limits: McpbLimits): Promise<PreparedInstall> {
   const { archive, manifest } = await inspect(input.bytes, limits);
   if (archive.digest !== input.reviewedDigest) {
@@ -438,7 +447,7 @@ async function prepareInstall(input: InstallMcpbInput, askedName: string, limits
   await assertUserConfigPaths(fields, checked.values);
   const keptSecrets = new Set(checked.keptSecrets);
   const sensitiveKeys = new Set(fields.filter((field) => field.sensitive).map((field) => field.key));
-  const installDir = mcpbInstallDir(serverName);
+  const installDir = await freeInstallDir(serverName, configs, existing);
   const plan = buildLaunchPlan(manifest, { dirname: installDir, values: checked.values, sensitiveKeys, keptSecrets });
   const { command, bundledFile } = resolveCommand(plan, installDir, archive, process.platform);
   assertEntryPoint(manifest, plan, installDir, archive, bundledFile);
@@ -476,7 +485,7 @@ export async function installMcpbBundle(input: InstallMcpbInput, limits: McpbLim
     throw new McpbError('Use a name of 1–64 letters, numbers, hyphens or underscores that starts with a letter or number.', 'invalid-name');
   }
   await assertMayInstall();
-  return oneAtATime(mcpbInstallDir(askedName).toLowerCase(), async () => {
+  return oneAtATime(mcpbRoot().toLowerCase(), async () => {
     const prepared = await prepareInstall(input, askedName, limits);
     const { serverName } = prepared;
     await fs.mkdir(mcpbRoot(), { recursive: true });
@@ -490,7 +499,8 @@ export async function installMcpbBundle(input: InstallMcpbInput, limits: McpbLim
       const savedAs = await register(prepared, askedName, rollback);
       if (hadPrevious) await removeTree(previous.dir).catch((error: unknown) => log.warn('The old bundle files are removed later.', error));
       const oldRoot = prepared.existing?.rootPath;
-      if (oldRoot && isMcpbServerDir(oldRoot) && path.resolve(oldRoot) !== path.resolve(prepared.installDir)) {
+      if (oldRoot && isMcpbServerDir(oldRoot) && path.resolve(oldRoot) !== path.resolve(prepared.installDir)
+          && !(await rootsOfDeletedServers()).includes(oldRoot)) {
         await removeTree(path.resolve(oldRoot)).catch((error: unknown) => log.warn('The old bundle folder is removed later.', error));
       }
       return { installed: true, serverName: savedAs, upgraded: Boolean(prepared.existing), version: prepared.manifest.version };

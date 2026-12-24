@@ -311,6 +311,8 @@ export async function captureWorkspaceSnapshot(
       // Original receipts, payloads and host bindings are runtime authority.
       'db/native-tool-journal', 'db/native-session-payloads',
       'db/native-session-origins',
+      // Deleted and earlier versions of AI models and apps, with their keys.
+      'db/trash', 'db/machine-changes',
     ];
     const skipRuntimePath = (entryPath: string): boolean =>
       excludedRuntimePaths.some(prefix => entryPath === prefix || entryPath.startsWith(`${prefix}/`))

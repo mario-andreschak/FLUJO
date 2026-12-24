@@ -86,6 +86,7 @@ export const MemoryMaintenanceResultSchema = z.object({
   createdCount: z.number().int().min(0).max(3),
   rejectedCount: z.number().int().min(0).max(10_000),
   created: z.array(MemoryItemSummarySchema).max(3),
+  known: z.array(MemoryItemSummarySchema).default([]),
   issues: z.array(MemoryMaintenanceValidationIssueSchema).max(20),
 }).strict().superRefine((result, ctx) => {
   if (result.createdCount !== result.created.length) {
@@ -95,11 +96,11 @@ export const MemoryMaintenanceResultSchema = z.object({
       message: 'createdCount must match the number of created memory summaries.',
     });
   }
-  if (result.proposedCount !== result.createdCount + result.rejectedCount) {
+  if (result.proposedCount !== result.createdCount + result.known.length + result.rejectedCount) {
     ctx.addIssue({
       code: 'custom',
       path: ['proposedCount'],
-      message: 'proposedCount must equal createdCount plus rejectedCount.',
+      message: 'proposedCount must equal createdCount plus known proposals plus rejectedCount.',
     });
   }
 });
@@ -206,7 +207,7 @@ export function renderMemoryMaintenancePrompt(plan: MemoryMaintenancePlan): stri
     JSON.stringify(envelope),
     '</activity_memory_evidence>',
     '',
-    `Use the remember tool between 0 and ${plan.candidateLimit} times. Each successful call stores one inactive candidate memory.`,
+    `Use the remember tool between 0 and ${plan.candidateLimit} times. Each successful call stores one inactive candidate memory, or says that a stored note already says the same.`,
     'Call remember only for durable information that is likely to help a future Activity.',
     'Every call must contain content, kind, scope, confidence, importance, and evidence_ids.',
     'confidence and importance must each be a number from 0 through 1 inclusive.',
@@ -288,7 +289,10 @@ export async function persistMemoryMaintenanceOutput(input: {
   plan: MemoryMaintenancePlan;
   outputText: string;
   executionAuthority: FlowExecutionAuthority;
+  /** Notes this run already reported as new. Those stored now are added. */
+  createdIds?: Set<string>;
 }): Promise<MemoryMaintenanceResult> {
+  const createdIds = input.createdIds ?? new Set<string>();
   const parsed = parseMaintenanceOutput(input.outputText);
   if (input.plan.candidateLimit === 0) {
     return MemoryMaintenanceResultSchema.parse({
@@ -313,6 +317,7 @@ export async function persistMemoryMaintenanceOutput(input: {
   const evidenceById = new Map(input.plan.evidence.map((item) => [item.id, item]));
   const proposals = parsed.data.memories.slice(0, input.plan.candidateLimit);
   const created: MemoryItemSummary[] = [];
+  const known: MemoryItemSummary[] = [];
   const issues: MemoryMaintenanceValidationIssue[] = [];
   for (let index = 0; index < proposals.length; index++) {
     const proposal = proposals[index];
@@ -328,22 +333,23 @@ export async function persistMemoryMaintenanceOutput(input: {
       continue;
     }
     const sourceRefs = selected.flatMap((item) => item.sourceRefs);
+    const id = stableEnduringAgentId('memory', {
+      purpose: 'post-activity-memory-candidate-v1',
+      workspaceId: getCurrentWorkspace(),
+      personaId: input.personaId,
+      sourceDispatchId: input.plan.sourceDispatchId,
+      index,
+      proposal: {
+        content: proposal.content,
+        kind: proposal.kind,
+        scope: proposal.scope,
+        confidence: proposal.confidence,
+        importance: proposal.importance,
+        evidenceIds: [...proposal.evidence_ids].sort(),
+      },
+    });
     const memory = await storeMemoryCandidate({
-      id: stableEnduringAgentId('memory', {
-        purpose: 'post-activity-memory-candidate-v1',
-        workspaceId: getCurrentWorkspace(),
-        personaId: input.personaId,
-        sourceDispatchId: input.plan.sourceDispatchId,
-        index,
-        proposal: {
-          content: proposal.content,
-          kind: proposal.kind,
-          scope: proposal.scope,
-          confidence: proposal.confidence,
-          importance: proposal.importance,
-          evidenceIds: [...proposal.evidence_ids].sort(),
-        },
-      }),
+      id,
       personaId: input.personaId,
       kind: proposal.kind,
       scope: proposal.scope,
@@ -354,11 +360,13 @@ export async function persistMemoryMaintenanceOutput(input: {
       sourceRefs,
       trust: 'model_inference',
     }, { executionAuthority: input.executionAuthority });
-    created.push({ id: memory.id, status: memory.status, trust: memory.trust });
+    const isNew = memory.id === id && !createdIds.has(id);
+    if (isNew) createdIds.add(id);
+    (isNew ? created : known).push({ id: memory.id, status: memory.status, trust: memory.trust });
   }
-  const rejectedCount = proposals.length - created.length;
+  const rejectedCount = proposals.length - created.length - known.length;
   return MemoryMaintenanceResultSchema.parse({
-    status: created.length > 0
+    status: created.length + known.length > 0
       ? 'saved'
       : proposals.length === 0
         ? 'no_proposals'
@@ -367,6 +375,7 @@ export async function persistMemoryMaintenanceOutput(input: {
     createdCount: created.length,
     rejectedCount,
     created,
+    known,
     issues,
   });
 }
@@ -380,12 +389,14 @@ export async function persistMemoryMaintenanceProposal(input: {
   plan: MemoryMaintenancePlan;
   proposal: Record<string, unknown>;
   executionAuthority: FlowExecutionAuthority;
+  createdIds: Set<string>;
 }): Promise<MemoryMaintenanceResult> {
   return persistMemoryMaintenanceOutput({
     personaId: input.personaId,
     plan: input.plan,
     outputText: JSON.stringify({ memories: [input.proposal] }),
     executionAuthority: input.executionAuthority,
+    createdIds: input.createdIds,
   });
 }
 
@@ -405,21 +416,32 @@ export function aggregateMemoryMaintenanceResults(
   }
 
   const created = results.flatMap((result) => result.created).slice(0, 3);
+  const known = results.flatMap((result) => result.known);
   const rejectedCount = results.reduce((sum, result) => sum + result.rejectedCount, 0);
   const issues = results.flatMap((result) => result.issues).slice(0, 20);
-  const status = created.length > 0
+  const status = created.length + known.length > 0
     ? 'saved'
     : results.some((result) => result.status === 'invalid_output')
       ? 'invalid_output'
       : 'rejected';
   return MemoryMaintenanceResultSchema.parse({
     status,
-    proposedCount: created.length + rejectedCount,
+    proposedCount: created.length + known.length + rejectedCount,
     createdCount: created.length,
     rejectedCount,
     created,
+    known,
     issues,
   });
+}
+
+/** The start of a report in which every note was known, or nothing if some were new or rejected. */
+export function nothingNewSummary(result: MemoryMaintenanceResult): string | undefined {
+  const known = result.known.length;
+  if (known === 0 || known !== result.proposedCount) return undefined;
+  return known === 1
+    ? 'Nothing new: the proposed note was already known.'
+    : `Nothing new: all ${known} proposed notes were already known.`;
 }
 
 function renderedIssue(issue: MemoryMaintenanceValidationIssue): string {
@@ -430,14 +452,19 @@ function renderedIssue(issue: MemoryMaintenanceValidationIssue): string {
 export function renderMemoryMaintenanceConversationMessage(
   result: MemoryMaintenanceResult,
 ): string {
+  const nothingNew = nothingNewSummary(result);
+  if (nothingNew) return nothingNew;
   if (result.status === 'saved') {
+    const known = result.known.length > 0
+      ? ` ${result.known.length} proposal${result.known.length === 1 ? ' was' : 's were'} already known.`
+      : '';
     const rejected = result.rejectedCount > 0
       ? ` ${result.rejectedCount} additional proposal${result.rejectedCount === 1 ? ' was' : 's were'} rejected.`
       : '';
     const details = result.issues.length > 0
       ? `\n${result.issues.map((issue) => `- ${renderedIssue(issue)}`).join('\n')}`
       : '';
-    return `Memory maintenance stored ${result.createdCount} candidate memor${result.createdCount === 1 ? 'y' : 'ies'}.${rejected}${details}`;
+    return `Memory maintenance stored ${result.createdCount} candidate memor${result.createdCount === 1 ? 'y' : 'ies'}.${known}${rejected}${details}`;
   }
   if (result.status === 'no_proposals') {
     return 'Memory maintenance completed: no durable memory proposals were submitted.';

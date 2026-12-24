@@ -23,6 +23,7 @@ import {
 import { StorageKey } from '@/shared/types/storage';
 import { Edge } from '@xyflow/react';
 import { createLogger } from '@/utils/logger';
+import { discardTrashItem, putInTrash } from '@/backend/services/trash';
 import { forgetMachineChanges, itemChangedBy, noteItemSave } from '@/backend/services/fleet/machineChanges';
 import {
   generatedFlowName,
@@ -791,6 +792,37 @@ export class FlowService { // Add export keyword here
     }
   }
 
+  /** Moves a flow to the trash as it is saved at this moment, or returns `null` when it is gone. Its versions stay for the trash. */
+  async moveToTrash(flowId: string, parentId?: string): Promise<{ trashId: string; flow: Flow } | null> {
+    return withWorkspaceMutation(() => withFlowMutationLock(async () => {
+      const flow = await this.getFlow(flowId);
+      if (!flow) return null;
+      const trash = await putInTrash({ kind: 'flow', itemId: flowId, label: flow.name || flowId, payload: flow, parentId });
+      let deleted: FlowServiceResponse | undefined;
+      try {
+        deleted = await this.deleteFlowWithinMutation(flowId, { keepVersions: true });
+      } finally {
+        if (!deleted?.success) await discardTrashItem(trash.id);
+      }
+      if (!deleted.success) throw new Error(deleted.error);
+      return { trashId: trash.id, flow };
+    }));
+  }
+
+  /** Brings a deleted flow back. A new one under the same id keeps it; the old one then gets its own. */
+  async restoreFlow(deleted: Flow): Promise<string> {
+    const taken = await this.getFlow(deleted.id);
+    const flow = taken ? { ...deleted, id: uuidv4() } : deleted;
+    const restored = await this.saveFlow(flow);
+    if (!restored.success) throw new Error(restored.error);
+    return flow.id;
+  }
+
+  /** The trash let go of a flow: its versions go too. */
+  async forgetDeleted(flowId: string): Promise<void> {
+    if (!await this.getFlow(flowId)) await wipeFlowVersions(flowId);
+  }
+
   async inspectPersonaOwnedFlows(personaId: string) {
     return withFlowMutationLock(() => inspectPersonaOwnedFlowsWithinLock(personaId));
   }
@@ -812,7 +844,10 @@ export class FlowService { // Add export keyword here
     });
   }
 
-  private async deleteFlowWithinMutation(flowId: string): Promise<FlowServiceResponse> {
+  private async deleteFlowWithinMutation(
+    flowId: string,
+    { keepVersions = false }: { keepVersions?: boolean } = {},
+  ): Promise<FlowServiceResponse> {
     try {
       log.debug(`Deleting flow: ${flowId}`);
       await ensureFlowsMigrated();
@@ -832,7 +867,7 @@ export class FlowService { // Add export keyword here
       await this.invalidateExecutionCache(flowId);
 
       // A deleted flow's version history goes with it (best-effort).
-      await wipeFlowVersions(flowId);
+      if (!keepVersions) await wipeFlowVersions(flowId);
       if (previous) await noteItemSave('agent', { itemId: flowId, name: previous.name, before: previous, after: null });
 
       log.info(`Flow ${flowId} deleted successfully`);

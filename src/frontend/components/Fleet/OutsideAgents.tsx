@@ -6,10 +6,10 @@ import {
 } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import type { A2APeerView } from '@/shared/types/a2a';
-import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import Field from '@/frontend/components/ui/Field';
 import MainButton from '@/frontend/components/ui/MainButton';
+import Question from '@/frontend/components/ui/Question';
 import QuietButton from '@/frontend/components/ui/QuietButton';
 import Sheet from '@/frontend/components/ui/Sheet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -200,7 +200,17 @@ export default function OutsideAgents({ onNotice }: OutsideAgentsProps) {
           />
         )}
       </Sheet>
-      <ConfirmDeleteDialog name={removing?.name ?? null} confirmLabel={t('fleet.outside.remove')} onCancel={() => setRemoving(null)} onConfirm={() => { void remove(); }} />
+      {removing && (
+        <Question
+          open
+          title={t('common.deleteConfirm.title', { name: removing.name })}
+          description={t('common.deleteConfirm.body')}
+          actionLabel={t('fleet.outside.remove')}
+          safeLabel={t('common.cancel')}
+          onAction={() => { void remove(); }}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </Box>
   );
 }
