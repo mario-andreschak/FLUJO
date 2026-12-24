@@ -1,5 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { snapshotCoordinator } from '@/backend/services/workspace/snapshotCoordinator';
+import { ANY_SIZE_VERSION } from '@/backend/services/workspace/snapshotTransfer';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { type NextRequest } from 'next/server';
 import {
@@ -23,7 +24,7 @@ async function POST_handler(request: NextRequest): Promise<Response> {
           const item = await reader.read();
           if (item.done) break;
           size += item.value.byteLength;
-          if (size > 16 * 1024) {
+          if (size > 16 * 1024 ** 2) {
             await reader.cancel();
             return noStoreJson({ error: 'Snapshot selection is too large.' }, 400);
           }
@@ -32,7 +33,7 @@ async function POST_handler(request: NextRequest): Promise<Response> {
       } finally { reader.releaseLock(); }
     }
     const text = Buffer.concat(chunks).toString('utf8');
-    const selection: { flowIds?: string[]; recipientKey?: string } = {};
+    const selection: NonNullable<Parameters<typeof snapshotCoordinator.begin>[1]> = {};
     if (text.trim()) {
       let body: unknown;
       try { body = JSON.parse(text); }
@@ -53,11 +54,18 @@ async function POST_handler(request: NextRequest): Promise<Response> {
       }
       const flowIds = (body as { flowIds?: unknown }).flowIds;
       if (flowIds !== undefined) {
-        if (!Array.isArray(flowIds) || flowIds.length === 0 || flowIds.length > 100
+        if (!Array.isArray(flowIds) || flowIds.length === 0
           || flowIds.some(id => typeof id !== 'string' || !id.trim() || id.length > 256)) {
-          return noStoreJson({ error: 'flowIds must contain 1 to 100 nonempty flow IDs.' }, 400);
+          return noStoreJson({ error: 'flowIds must contain at least one nonempty flow ID.' }, 400);
         }
         selection.flowIds = [...new Set(flowIds)];
+      }
+      const envelopeVersion = (body as { envelopeVersion?: unknown }).envelopeVersion;
+      if (envelopeVersion !== undefined) {
+        if (envelopeVersion !== 2 && envelopeVersion !== ANY_SIZE_VERSION) {
+          return noStoreJson({ error: 'This FLUJO writes envelopeVersion 2 and 3. If you need a newer one, update FLUJO.' }, 400);
+        }
+        selection.envelopeVersion = envelopeVersion;
       }
     }
     if (selection.recipientKey === undefined) {

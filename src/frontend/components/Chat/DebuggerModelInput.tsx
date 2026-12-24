@@ -6,7 +6,9 @@ import {
   Accordion, AccordionSummary, AccordionDetails,
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import type { ModelInputSnapshot, WireStatus, ModelInputProvenanceEntry } from '@/shared/types/execution/modelInput';
+import { PROVENANCE_PREVIEW_LENGTH, type ModelInputSnapshot, type WireStatus, type ModelInputProvenanceEntry } from '@/shared/types/execution/modelInput';
+import { QuietButton } from '@/frontend/components/ui';
+import { chatService } from '@/frontend/services/chat';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
@@ -107,7 +109,8 @@ const MessageRow: React.FC<{
   toolCallNames?: string[];
   status?: WireStatus;
   faded?: boolean;
-}> = ({ role, content, toolCallNames, status, faded }) => {
+  children?: React.ReactNode;
+}> = ({ role, content, toolCallNames, status, faded, children }) => {
   const { t } = useI18n();
   const showStatus = status && status !== 'sent' && status !== 'system';
   const localizedRole = role === 'user'
@@ -159,9 +162,42 @@ const MessageRow: React.FC<{
       ) : (
         <Typography variant="caption" color="textSecondary">{t('chat.debug.noText')}</Typography>
       )}
+      {children}
     </Paper>
   );
 };
+
+/** A row of the annotated history. It starts with the beginning of its message and gets the rest from the chat on request. The system message is not in the chat: it is shown whole above the history. */
+function HistoryRow({ entry, conversationId }: { entry: ModelInputProvenanceEntry; conversationId?: string }) {
+  const { t } = useI18n();
+  const [whole, setWhole] = useState<string | null>(null);
+  const [hasFailed, setHasFailed] = useState(false);
+  const preview = entry.preview ?? '';
+  const isCut = whole === null && preview.length >= PROVENANCE_PREVIEW_LENGTH;
+  const id = isCut && entry.status !== 'system' ? entry.id : undefined;
+  const showWhole = async (chatId: string, messageId: string) => {
+    setHasFailed(false);
+    try {
+      setWhole(textOf((await chatService.getMessage(chatId, messageId)).content));
+    } catch {
+      setHasFailed(true);
+    }
+  };
+  return (
+    <MessageRow
+      role={entry.role}
+      content={whole ?? (isCut ? `${preview}…` : preview)}
+      toolCallNames={entry.toolCallNames}
+      status={entry.status}
+      faded={!['sent', 'system', 'content-truncated'].includes(entry.status)}
+    >
+      {id && conversationId ? (
+        <QuietButton size="small" onClick={() => void showWhole(conversationId, id)}>{t('chat.debug.wholeMessage')}</QuietButton>
+      ) : null}
+      {hasFailed ? <Typography role="alert" variant="caption" color="error" sx={{ display: 'block' }}>{t('chat.debug.wholeMessageGone')}</Typography> : null}
+    </MessageRow>
+  );
+}
 
 /**
  * Annotated full-history view: the entire threaded history with per-message
@@ -169,21 +205,14 @@ const MessageRow: React.FC<{
  * regular chat's model-input view can offer it as the "Full history (annotated)"
  * companion to the real-chat wire render.
  */
-export const AnnotatedHistory: React.FC<{ provenance: ModelInputProvenanceEntry[] }> = ({ provenance }) => {
+export const AnnotatedHistory: React.FC<{ provenance: ModelInputProvenanceEntry[]; conversationId?: string }> = ({ provenance, conversationId }) => {
   const { t } = useI18n();
   return <Box>
     <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mb: 0.5 }}>
       {t('chat.debug.historyHelp')}
     </Typography>
     {provenance.map((p: ModelInputProvenanceEntry, i: number) => (
-      <MessageRow
-        key={p.id ?? `hist-${i}`}
-        role={p.role}
-        content={p.preview ?? ''}
-        toolCallNames={p.toolCallNames}
-        status={p.status}
-        faded={!['sent', 'system', 'content-truncated'].includes(p.status)}
-      />
+      <HistoryRow key={p.id ?? `hist-${i}`} entry={p} conversationId={conversationId} />
     ))}
     {provenance.some((p) => p.status !== 'sent' && p.status !== 'system') && (
       <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1 }}>

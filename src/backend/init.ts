@@ -8,6 +8,7 @@ import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
 import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
+import { sweepSnapshotFolders } from '@/backend/services/workspace/snapshotInput';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { startChatDelivery } from '@/backend/execution/flow/chatDelivery';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
@@ -76,6 +77,7 @@ declare global {
   var __flujo_human_task_cron: Cron | undefined;
   // Every-minute chat goal sweep (#1225): goals to pick up after a restart or a wait.
   var __flujo_chat_goal_cron: Cron | undefined;
+  var __flujo_backup_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
   var __flujo_ultrateam_cron: Cron | undefined;
   var __flujo_meeting_cron: Cron | undefined;
@@ -280,6 +282,15 @@ function armRetentionSweep(): void {
     void sweepGoals();
     log.info('Armed chat goal sweep (every minute)');
   }
+  if (!global.__flujo_backup_cron) {
+    const sweepBackups = () => sweepEveryWorkspace('backup', async () => {
+      const { resumeInterruptedBackups } = await import('@/backend/services/backups');
+      return resumeInterruptedBackups();
+    });
+    global.__flujo_backup_cron = new Cron('* * * * *', { unref: true }, () => { void sweepBackups(); });
+    void sweepBackups();
+    log.info('Armed backup sweep (every minute)');
+  }
   // Ultracode workflows (#1706): a run FLUJO was running when it stopped goes on by
   // itself, replaying its finished helpers from the run log. Once now, then every minute.
   if (!global.__flujo_workflow_cron) {
@@ -326,6 +337,7 @@ function armRetentionSweep(): void {
       // Usage records make room only when removing leftovers was not enough.
       void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
         .then(() => sweepWhereSaved('finished day of usage numbers', () => packStatistics()));
+      void sweepSnapshotFolders();
       void sweepWhereSaved('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepWhereSaved('abandoned upload', () => sweepAbandonedUploads());
     });

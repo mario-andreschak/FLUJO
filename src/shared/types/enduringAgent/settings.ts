@@ -26,8 +26,8 @@ export const PERSONA_EXPORT_EXCLUDED_CATEGORIES = [
 export const PersonaSettingsOptionsSchema = z.object({
   roles: z.array(z.object({
     roleVersionId: SafeIdSchema,
-    name: z.string().trim().min(1).max(160),
-    description: z.string().trim().min(1).max(20_000).optional(),
+    name: z.string().trim().min(1),
+    description: z.string().trim().min(1).optional(),
   }).strict()),
   languages: z.array(z.object({
     code: z.string().trim().min(1).max(64),

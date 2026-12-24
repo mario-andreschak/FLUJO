@@ -7,7 +7,7 @@ import { assertValidWorkspaceName, getCurrentWorkspace, getWorkspaceDataDir, get
 import { encodeOAuthValue, oauthTransferTag, OAUTH_CREDENTIAL_FORMAT, readSourceOAuthValue, readTransferredOAuthValue, type OAuthCredentialKind } from '@/utils/encryption/oauthCredentialEnvelope';
 import { decryptWithPassword } from '@/utils/encryption/secure';
 import { DEFAULT_PASSWORD, newKeyring, open, seal, wrapKeyring } from '@/utils/encryption/format';
-import { MAX_TRANSFER_BYTES, openRecipientTransfer, RecipientTransferError, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
+import { openRecipientTransfer, RecipientTransferError, sealRecipientTransfer } from '@/utils/encryption/recipientTransfer';
 import { assertLinkFreeFileParent, atomicWriteWithoutLinks } from './backupRestoreFs';
 import { withWorkspaceRecoveryCapture } from './workspaceMutationGate';
 
@@ -85,7 +85,7 @@ export async function exportCredentialTransfer(passphrase: string): Promise<Buff
       const file = path.join(getWorkspaceDataDir(), 'db', `${key}.json`);
       let bytes: Buffer;
       try {
-        bytes = await readPlainFile(file, { maxBytes: 7 * 1024 * 1024,
+        bytes = await readPlainFile(file, {
           verifyPath: () => assertLinkFreeFileParent(getDataDir(), file) });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
@@ -157,7 +157,6 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
     prepared.set(`${key}.json`, Buffer.from(JSON.stringify(data)));
   }
   prepared.set(`${StorageKey.ENCRYPTION_KEY}.json`, Buffer.from(JSON.stringify(metadata)));
-  if ([...prepared.values()].reduce((total, bytes) => total + bytes.length, 0) > MAX_TRANSFER_BYTES * 2) throw new RecipientTransferError();
   options.signal?.throwIfAborted();
   const root = getWorkspacesDir();
   await assertLinkFreeFileParent(getDataDir(), path.join(root, 'probe'));
@@ -172,7 +171,7 @@ export async function restoreCredentialTransfer(envelope: Uint8Array, transferPa
     for (const [file, bytes] of prepared) {
       options.signal?.throwIfAborted();
       await atomicWriteWithoutLinks(staging, path.join(staging, 'db', file), bytes, { mode: 0o600 });
-      const actual = await readPlainFile(path.join(staging, 'db', file), { maxBytes: MAX_TRANSFER_BYTES * 2, ownerOnly: true });
+      const actual = await readPlainFile(path.join(staging, 'db', file), { ownerOnly: true });
       try { if (!actual.equals(bytes)) throw new RecipientTransferError(); } finally { actual.fill(0); }
       await options.checkpoint?.('file_written');
     }

@@ -44,7 +44,7 @@ function assertPlainDirectory(stats: BigIntStats | null, label: string): asserts
   }
 }
 
-function sameFileIdentity(first: BigIntStats, second: BigIntStats): boolean {
+export function sameFileIdentity(first: BigIntStats, second: BigIntStats): boolean {
   return first.dev === second.dev
     && first.ino === second.ino
     && first.size === second.size
@@ -285,7 +285,7 @@ export async function addFolderToZipLinkSafe(
 export async function atomicWriteWithoutLinks(
   boundaryPath: string,
   destination: string,
-  content: Buffer,
+  content: Buffer | AsyncIterable<Buffer>,
   options: { mode?: number; assertOwned?: () => Promise<void> } = {},
 ): Promise<void> {
   const assertOwned = options.assertOwned;
@@ -354,23 +354,27 @@ export async function assertLinkFreeFileParent(boundaryPath: string, file: strin
   await ensureLinkFreeDirectory(boundaryPath, path.dirname(file), false);
 }
 
+export interface ArchiveEntries {
+  files: Record<string, { dir: boolean; mode?: number; content(): AsyncIterable<Buffer> }>;
+}
+
 /** Restore ordinary files only, never following a link in any target component. */
 export async function restoreFolderFromZipLinkSafe(
-  zip: JSZip,
-  zipPath: string,
+  archive: ArchiveEntries,
+  folder: string,
   targetPath: string,
   boundaryPath: string,
   onSkip: ArchiveSkipReporter = () => undefined,
-  options: { maxFileBytes?: number; preserveMode?: boolean; onRestored?: (entryPath: string) => void } = {},
+  options: { onRestored?: (entryPath: string) => void } = {},
 ): Promise<void> {
   const targetRoot = path.resolve(targetPath);
   await ensureLinkFreeDirectory(boundaryPath, targetRoot, true);
 
-  const prefix = `${zipPath}/`;
-  const entries = Object.keys(zip.files)
+  const prefix = `${folder}/`;
+  const entries = Object.keys(archive.files)
     .filter(entryPath => entryPath.startsWith(prefix) && entryPath !== prefix)
     .map(entryPath => {
-      const entry = zip.files[entryPath];
+      const entry = archive.files[entryPath];
       const rawRelative = entryPath.slice(prefix.length);
       return {
         entry,
@@ -399,14 +403,7 @@ export async function restoreFolderFromZipLinkSafe(
       continue;
     }
     try {
-      const content = await item.entry.async('nodebuffer');
-      if (content.length > (options.maxFileBytes ?? MAX_ARCHIVE_FILE_BYTES)) {
-        onSkip(item.entryPath, 'file exceeds restore size limit');
-        continue;
-      }
-      await atomicWriteWithoutLinks(boundaryPath, destination, content, {
-        mode: options.preserveMode ? Number(item.entry.unixPermissions) : undefined,
-      });
+      await atomicWriteWithoutLinks(boundaryPath, destination, item.entry.content(), { mode: item.entry.mode });
       options.onRestored?.(item.entryPath);
     } catch (error) {
       onSkip(item.entryPath, error instanceof Error ? error.message : String(error));

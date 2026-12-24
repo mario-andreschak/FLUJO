@@ -66,7 +66,6 @@ function Details({ shown: { card, ability, binding }, changes }: { shown: Shown;
           stored={ability.name}
           problem={(value) => (value.trim() ? undefined : t('agentPage.setup.needsName'))}
           save={(name) => changes.rename(ability.ref, name.trim())}
-          slotProps={{ htmlInput: { maxLength: 160 } }}
         />
       ) : <Typography color="textSecondary">{t('agentPage.setup.stepsHelp')}</Typography>}
       {ability?.slotKey === 'maintain_memory' ? <Typography color="textSecondary">{t('agentPage.setup.memoryUpkeepHelp')}</Typography> : null}

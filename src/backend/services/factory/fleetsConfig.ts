@@ -64,7 +64,7 @@ const cleanBy = (value: unknown): string => typeof value === 'string' && value.t
 export function cleanFleetLinks(value: unknown): Record<string, FactoryFleetLinks> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const links: Record<string, FactoryFleetLinks> = {};
-  for (const [fleet, raw] of Object.entries(value as Record<string, unknown>).slice(0, 64)) {
+  for (const [fleet, raw] of Object.entries(value as Record<string, unknown>)) {
     if (!FLEET_NAME.test(fleet) || !raw || typeof raw !== 'object') continue;
     const { policy, repo } = raw as Record<string, unknown>;
     const entry: FactoryFleetLinks = {
