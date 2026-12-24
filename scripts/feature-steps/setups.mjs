@@ -334,14 +334,15 @@ export const SETUPS = {
     },
   },
   'automations-day-and-map.json': {
-    provides: 'an automation "Morning news" that asks the built-in FLUJO agent every day at 08:00',
-    async before({ baseUrl }) {
+    provides: 'the local stand-in model and an automation "Morning news" that asks the built-in FLUJO agent every day at 08:00',
+    async before({ baseUrl, stub }) {
+      await connectStubModel({ baseUrl, stub });
       const flows = await api(baseUrl, '/api/flow');
       const flujo = (Array.isArray(flows) ? flows : flows.flows).find(({ name }) => name === 'FLUJO');
-      const { execution } = await api(baseUrl, '/api/planned-executions', {
+      await api(baseUrl, '/api/planned-executions', {
         name: 'Morning news', enabled: true, flowId: flujo.id, prompt: 'Say good morning.', trigger: { type: 'schedule', cron: '0 8 * * *' },
       });
-      return { cleanup: () => api(baseUrl, `/api/planned-executions/${execution.id}`, undefined, 'DELETE') };
+      return {};
     },
   },
   'packages-install-and-use.json': {
