@@ -9,7 +9,7 @@ let programs: Program[];
 let ended: number[];
 let listings: number;
 let failures: number;
-const fileTime = (milliseconds: number) => (BigInt(milliseconds) + 11_644_473_600_000n) * 10_000n;
+const fileTime = (milliseconds: number) => String(BigInt(milliseconds + 11_644_473_600_000) * BigInt(10_000));
 
 beforeEach(() => {
   ended = []; listings = 0; failures = 0;
