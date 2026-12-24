@@ -1,0 +1,229 @@
+import type { ReadingPlace } from '../store';
+import type { MessagesInView } from './pageWindow';
+import type { PageWish } from './types';
+
+/** Heights of the view between what is visible and missing messages, below which they are read. */
+const READ_AHEAD = 3;
+/** Heights of the view behind which messages are let go. More than one page further than what is read ahead. */
+const KEPT = 12;
+
+interface Held {
+  element: Element;
+  /** The message it shows, to find it again when it is painted anew at another place. */
+  messageId?: string;
+  top: number;
+}
+
+export interface TalkScrollOptions {
+  /** Whether the newest messages are loaded. Only then the end of what is loaded is the end of the talk. */
+  hasEnd: () => boolean;
+  /** The view stays at the end while the talk grows, or it does not any more. */
+  onFollowing: (following: boolean) => void;
+  /** The person scrolled, or the talk has another size. */
+  onMoved: () => void;
+}
+
+function isInLine(element: Element): boolean {
+  return getComputedStyle(element).display.startsWith('inline');
+}
+
+function messagesOf(element: Element): string[] {
+  return (element as HTMLElement).dataset.message?.split(' ') ?? [];
+}
+
+/** The first of these elements, sorted from top to bottom, for which `fits` is true from there on. */
+function firstThat(elements: ArrayLike<Element>, fits: (element: Element) => boolean): number {
+  let low = 0;
+  let high = elements.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (fits(elements[middle])) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
+/** Where messages are missing: what the mark of a gap says about the pages to read. */
+export function gapMark(gap: { fromAbove?: PageWish; fromBelow?: PageWish }) {
+  return { 'data-gap': JSON.stringify(gap) };
+}
+
+/** Where this message is shown: as a text, or as a step it called for or that it is the result of. */
+export function messageElement(content: Element, messageId: string): HTMLElement | null {
+  return content.querySelector<HTMLElement>(`[data-message~="${CSS.escape(messageId)}"]`);
+}
+
+/**
+ * Keeps the talk where the person reads. Whatever changes its size, the first visible block stays where it is; when
+ * the person is at the end, the end stays in view instead. `settle` puts it right and runs after every change of the
+ * talk, before the browser paints it, and after every scroll. What a scroll moved is told from what a change moved by
+ * the position it left the view at last time, so nothing has to know why something changed.
+ */
+export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, options: TalkScrollOptions) {
+  const end = () => Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+
+  let following = true;
+  let position = scroller.scrollTop;
+  let lastEnd = end();
+  let held: Held[] = [];
+  let wish: ReadingPlace | undefined;
+  let hasShownEnd = false;
+  let leftBehind: unknown[] | undefined;
+
+  const where = () => Math.min(Math.max(scroller.scrollTop, 0), end());
+  const topOf = (element: Element) => element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  const selected = () => {
+    const selection = document.getSelection();
+    return selection && !selection.isCollapsed && content.contains(selection.anchorNode)
+      ? [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset]
+      : undefined;
+  };
+  /** Text the person had marked before they went to the end does not keep them where it is. */
+  const isSelecting = () => selected()?.some((part, index) => part !== leftBehind?.[index]) ?? false;
+
+  /** The first visible block, and the blocks around it for when it is gone. */
+  const firstVisible = (): Held[] => {
+    const line = scroller.getBoundingClientRect().top;
+    const found: Held[] = [];
+    let candidates: Iterable<Element> = content.querySelectorAll(':scope > [data-turn]');
+    for (;;) {
+      const next = [...candidates].find(element => element.getBoundingClientRect().bottom > line
+        && !element.hasAttribute('data-gap') && !isInLine(element));
+      if (!next) return found;
+      found.push({ element: next, messageId: messagesOf(next)[0], top: topOf(next) });
+      if (next.getBoundingClientRect().top >= line) return found;
+      candidates = next.children;
+    }
+  };
+
+  /** The innermost of these blocks that is still there. */
+  const stillThere = (blocks: readonly Held[]): Held | undefined => {
+    for (const block of blocks.toReversed()) {
+      if (content.contains(block.element)) return block;
+      const element = block.messageId !== undefined && messageElement(content, block.messageId);
+      if (element) return { ...block, element };
+    }
+    return undefined;
+  };
+
+  const setFollowing = (next: boolean) => {
+    if (next === following) return;
+    following = next;
+    options.onFollowing(next);
+  };
+
+  const settle = () => {
+    const isCut = position > end();
+    const moved = isCut ? 0 : where() - position;
+    if (moved !== 0) wish = undefined;
+    const wished = wish && messageElement(content, wish.messageId);
+    const selecting = isSelecting();
+    const hasEnd = options.hasEnd();
+    // Text may have come since the person scrolled down to the end they saw.
+    const reachedEnd = hasEnd && moved > 0 && where() >= lastEnd - 1;
+    let follow = reachedEnd || (following && moved >= 0);
+    const staysAtEnd = follow && hasEnd && !selecting;
+
+    let shift = 0;
+    const kept = stillThere(held);
+    if (wished) shift = topOf(wished) - wish!.offset;
+    else if (staysAtEnd) shift = end() - where();
+    else if (kept) shift = topOf(kept.element) - (kept.top - moved);
+    if (Math.abs(shift) >= 0.5) scroller.scrollTop += shift;
+
+    const isAtEnd = hasEnd && end() - where() <= 1;
+    if (wished) {
+      wish = undefined;
+      follow = isAtEnd;
+    } else if (isAtEnd) follow ||= moved >= 0;
+    else if (selecting) follow = false;
+    position = where();
+    lastEnd = end();
+    const standsStill = moved === 0 && !wished && kept === held.at(-1) && kept !== undefined
+      && Math.abs(topOf(kept.element) - kept.top) < 1;
+    hasShownEnd ||= isAtEnd;
+    if (staysAtEnd) held = [];
+    else if (standsStill) held = held.map(one => one === kept ? one : { ...one, top: topOf(one.element) });
+    else held = firstVisible();
+    setFollowing(follow);
+    options.onMoved();
+  };
+
+  const observer = new ResizeObserver(settle);
+  observer.observe(scroller);
+  observer.observe(content);
+  scroller.addEventListener('scroll', settle, { passive: true });
+  document.addEventListener('selectionchange', settle);
+
+  return {
+    settle,
+    isSelecting,
+    isFollowing: () => following,
+    /** Whether the person has seen the end of the talk since they came. */
+    hasShownEnd: () => hasShownEnd,
+    /** Goes to this message as soon as it is there, unless the person scrolls before. */
+    goTo(place: ReadingPlace) {
+      wish = place;
+      settle();
+    },
+    /** The message to go to that is not shown yet. */
+    waitsFor: () => wish?.messageId,
+    goToEnd() {
+      wish = undefined;
+      held = [];
+      leftBehind = selected();
+      setFollowing(true);
+      settle();
+    },
+    /** The next change is one the person makes here, like opening a step: it must not move away from them. */
+    hold() {
+      held = firstVisible();
+      setFollowing(false);
+    },
+    /** The message that is read now and where it stands, or nothing at the end. */
+    place(): ReadingPlace | undefined {
+      if (wish || following) return wish;
+      const line = scroller.getBoundingClientRect().top;
+      const message = [...content.querySelectorAll<HTMLElement>('[data-message]')]
+        .find(element => element.getBoundingClientRect().bottom > line);
+      return message && { messageId: messagesOf(message)[0], offset: topOf(message) };
+    },
+    /** The newest message that is visible, or was scrolled past. */
+    lastSeen(): string | undefined {
+      const { bottom } = scroller.getBoundingClientRect();
+      const shown = content.querySelectorAll('[data-message]');
+      const below = firstThat(shown, element => element.getBoundingClientRect().top >= bottom);
+      return below > 0 ? messagesOf(shown[below - 1]).at(-1) : undefined;
+    },
+    /** The pages to read for the gaps that are visible or near. */
+    wishes(): PageWish[] {
+      const view = scroller.getBoundingClientRect();
+      const away = READ_AHEAD * Math.max(view.height, 1);
+      return [...content.querySelectorAll<HTMLElement>('[data-gap]')].flatMap(element => {
+        const { top, bottom } = element.getBoundingClientRect();
+        const { fromAbove, fromBelow } = JSON.parse(element.dataset.gap!) as { fromAbove?: PageWish; fromBelow?: PageWish };
+        const isNear = bottom > view.top - away && top < view.bottom + away;
+        return isNear ? [bottom >= view.top && fromAbove, top <= view.bottom && fromBelow].filter(wished => !!wished) : [];
+      });
+    },
+    messagesInView(): MessagesInView {
+      const view = scroller.getBoundingClientRect();
+      const away = KEPT * Math.max(view.height, 1);
+      const shown = [...content.querySelectorAll('[data-message]')];
+      const from = firstThat(shown, element => element.getBoundingClientRect().top >= view.top - away) - 1;
+      const to = firstThat(shown, element => element.getBoundingClientRect().top >= view.bottom + away);
+      const focused = shown.filter(element => element.contains(document.activeElement));
+      return {
+        drawn: new Set(shown.flatMap(messagesOf)),
+        near: new Set([...shown.slice(Math.max(from, 0), to), ...focused].flatMap(messagesOf)),
+      };
+    },
+    stop() {
+      observer.disconnect();
+      scroller.removeEventListener('scroll', settle);
+      document.removeEventListener('selectionchange', settle);
+    },
+  };
+}
+
+export type TalkScroll = ReturnType<typeof createTalkScroll>;
