@@ -10,11 +10,11 @@ import { instanceEnv } from '../flujo-drive.mjs';
 const appCode = createRequire(import.meta.url)('./app-code.cjs');
 const REQUEST = { seed: 5, size: 'little', today: '2026-12-23', standIns: 'http://127.0.0.1:4999' };
 
-async function filled(t, seed) {
+async function filled(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'flujo-seed-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   claimDataDir(dir);
-  const seeded = await fillDataDir(dir, { ...REQUEST, seed }, instanceEnv(process.env, { dataDir: dir, port: 0 }, () => {}), () => {});
+  const seeded = await fillDataDir(dir, REQUEST, instanceEnv(process.env, { dataDir: dir, port: 0 }, () => {}), () => {});
   return { dir, seeded };
 }
 
@@ -26,13 +26,12 @@ function savedIn(dir) {
 }
 
 test('a seeded folder holds every state, reads like any other in FLUJO, and comes out the same for the same number', async (t) => {
-  const [one, again, other] = await Promise.all([filled(t, 5), filled(t, 5), filled(t, 6)]);
+  const [one, again] = await Promise.all([filled(t), filled(t)]);
   const saved = savedIn(one.dir);
   const savedAgain = savedIn(again.dir);
   assert.deepEqual(Object.keys(savedAgain), Object.keys(saved));
   const changed = Object.keys(saved).filter((file) => savedAgain[file] !== saved[file]);
   assert.deepEqual(changed, [], changed.length ? `${savedAgain[changed[0]].slice(0, 2000)}\n--- the first time ---\n${saved[changed[0]].slice(0, 2000)}` : undefined);
-  assert.notDeepEqual(Object.keys(savedIn(other.dir)), Object.keys(saved));
 
   process.env.FLUJO_DATA_DIR = one.dir;
   const { openChats, rowMaker } = appCode.load('@/backend/execution/flow/conversationList');

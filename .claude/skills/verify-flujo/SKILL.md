@@ -57,10 +57,12 @@ a number, look at it with data too:
 node scripts/flujo-drive.mjs seed --size much      # little, much or huge; restarts the instance on the data
 ```
 
-It holds every state a thing can have, names that are hard to show (seven
-languages, right to left, a 200-letter word) and stand-in AI models that
-answer, so chats can be sent; the agents named "Talk to stand-in-…" pick how
-the AI behaves. To measure every page with huge data, see "Lots of data" in
+It holds chats, tickets and connected apps in every state, names that are hard
+to show (seven languages, right to left, a 200-letter word) and stand-in AI
+models that answer, so chats can be sent; the agents named "Talk to
+stand-in-…" pick how the AI behaves. Not in it, so make them yourself when your
+change touches them: a machine that is switched on, a meeting that is running,
+packages, a second workspace, more people. To measure every page with huge data, see "Lots of data" in
 `docs/feature-map/README.md`.
 
 Antigravity runs on stand-ins in every `launch` (`scripts/agy-standin-preload.cjs`):

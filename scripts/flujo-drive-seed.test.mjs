@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { assertOwnDataDir, claimDataDir, fillDataDir, readNote, seedRequest, writeNote } from './flujo-drive-seed.mjs';
+import { assertFillable, claimDataDir, fillDataDir, readNote, seedRequest, startStandIns, writeNote } from './flujo-drive-seed.mjs';
 
 function folder(t) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'flujo-seed-test-'));
@@ -14,7 +15,7 @@ function folder(t) {
 test('makes an empty or missing folder its own, and a folder with anything in it never', (t) => {
   const dir = folder(t);
   claimDataDir(path.join(dir, 'new'));
-  assert.doesNotThrow(() => assertOwnDataDir(path.join(dir, 'new')));
+  assert.doesNotThrow(() => assertFillable(path.join(dir, 'new')));
 
   const lived = path.join(dir, 'lived-in');
   claimDataDir(lived);
@@ -22,7 +23,7 @@ test('makes an empty or missing folder its own, and a folder with anything in it
   writeFileSync(path.join(lived, 'workspaces.json'), '{}');
   claimDataDir(lived);
   assert.deepEqual(readdirSync(lived), ['workspaces.json']);
-  assert.throws(() => assertOwnDataDir(lived), /not made by flujo-drive/);
+  assert.throws(() => assertFillable(lived), /not made by flujo-drive/);
 });
 
 test('fills neither a folder of somebody else nor one that was filled before', async (t) => {
@@ -34,6 +35,15 @@ test('fills neither a folder of somebody else nor one that was filled before', a
   writeNote(dir, { seeded: { size: 'much', seed: 7 } });
   await assert.rejects(fillDataDir(dir, { size: 'little' }, process.env, () => {}), /seeded before \(much, number 7\)/);
   assert.equal(readNote(dir).seeded.size, 'much');
+});
+
+test('never takes another program on the port of the stand-ins for them, not even FLUJO, which has a list of models too', async (t) => {
+  const flujo = http.createServer((request, response) => { response.end(JSON.stringify({ object: 'list', data: [{ id: 'flow-FLUJO' }] })); });
+  await new Promise((resolve) => { flujo.listen(0, '127.0.0.1', resolve); });
+  t.after(() => flujo.close());
+  const log = path.join(folder(t), 'stand-ins.log');
+  await assert.rejects(startStandIns(`http://127.0.0.1:${flujo.address().port}`, log), /could not start[^]*EADDRINUSE/);
+  assert.ok(existsSync(log));
 });
 
 test('reads the size, the number and the day, and says what is wrong with them', () => {

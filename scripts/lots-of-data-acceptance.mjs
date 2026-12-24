@@ -13,17 +13,18 @@ import { measureLayout, slowestRequests, watchPage } from './lots-of-data/watch-
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCREENS = [{ width: 1440, height: 900 }, { width: 390, height: 844 }];
-const FIRST_CONTENT_MS = 5_000;
+const LONGEST_WAIT_MS = 5_000;
 const SERVER_BLOCKED_MS = 1_000;
 const QUIET_MS = 1_000;
 const PATIENCE_MS = 60_000;
+const MESSAGES_TO_PASS = 2_000;
 
 const USAGE = `Usage: node scripts/lots-of-data-acceptance.mjs [--size little|much|huge] [--seed N] [--only /route,/route] [--out DIR]
 
 Starts a throwaway FLUJO from the production build with that much data (default: huge), opens every page at 1440 px and
 390 px, works in its longest chat, and writes results.json, results.md and a screenshot of each page to DIR
-(default: lots-of-data/<size> in flujo-drive's evidence folder). Fails when a page or a step in the chat fails, shows nothing for
-${FIRST_CONTENT_MS / 1000} s, or blocks the server for more than ${SERVER_BLOCKED_MS / 1000} s; the other numbers are there to compare.`;
+(default: lots-of-data/<size> in flujo-drive's evidence folder). Fails when a page or a step in the chat fails, lets the person wait
+for more than ${LONGEST_WAIT_MS / 1000} s, or blocks the server for more than ${SERVER_BLOCKED_MS / 1000} s; the other numbers are there to compare.`;
 
 /** What the server did between two moments, from the lines watch-server.cjs writes. */
 export function serverBetween(lines, from, to) {
@@ -39,7 +40,8 @@ export function problemsOf(result) {
     ...(result.error ? [result.error] : []),
     ...(result.reached === false && !result.error ? [`did not get there: ${result.note}`] : []),
     ...(result.pageErrors ?? []),
-    ...(result.firstContentMs > FIRST_CONTENT_MS ? [`the first content took ${(result.firstContentMs / 1000).toFixed(1)} s`] : []),
+    ...(result.firstContentMs > LONGEST_WAIT_MS ? [`the first content took ${(result.firstContentMs / 1000).toFixed(1)} s`] : []),
+    ...(result.waitMs > LONGEST_WAIT_MS ? [`the person waited ${(result.waitMs / 1000).toFixed(1)} s`] : []),
     ...(result.serverBlockedMs > SERVER_BLOCKED_MS ? [`the server was blocked for ${(result.serverBlockedMs / 1000).toFixed(1)} s`] : []),
   ];
 }
@@ -57,12 +59,12 @@ export function tableOf(results) {
 }
 
 function reportOf({ size, seed, today, pages, chat }) {
-  const steps = chat.map((step) => `| ${[step.name, step.width, step.tookMs, step.reached ?? '–', step.browserBlockedMs, step.serverBlockedMs, step.shift, step.longestGapMs ?? '–', step.note ?? step.error ?? '']
+  const steps = chat.map((step) => `| ${[step.name, step.width, step.reached, step.waitMs, step.tookMs, step.browserBlockedMs, step.serverBlockedMs, step.shift, step.longestGapMs, [step.reached && step.note, ...problemsOf(step)].filter(Boolean).join('; ')]
     .map((cell) => String(cell ?? '–').replaceAll('|', '\\|').replace(/\s+/g, ' ')).join(' | ')} |`);
   return `# FLUJO with ${size} data\n\nNumber ${seed}, data up to ${today}. All times in milliseconds.\n\n## Pages\n\n${tableOf(pages)}\n\n`
     + '"Quiet after": nothing in the page changed for a second; "+" means it was still changing. "Shift" is the sum of all jumps. '
-    + `"Cut" texts end without a sign, "Shortened" ones with "…" or with their full wording in a tooltip.\n\n## The chat page\n\n`
-    + `| What | Width | Took | Got there | Browser blocked | Server blocked | Shift | Longest pause | Note |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${steps.join('\n')}\n`;
+    + `"Cut" texts end without a sign, "Shortened" ones with "…" or with their full wording in a tooltip.\n\n## The chat page\n\n"Waited" is the longest the person waited for what they did, "With loading" the whole step from opening the page.\n\n`
+    + `| What | Width | Got there | Waited | With loading | Browser blocked | Server blocked | Shift | Longest pause | Note |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n${steps.join('\n')}\n`;
 }
 
 function watchedServer(folder) {
@@ -78,7 +80,8 @@ async function onPage({ browser, baseUrl, server, screen, route }, work) {
     await closeSharingNoticeWhenShown(page);
     await page.addInitScript(watchPage);
     page.on('pageerror', (error) => seen.pageErrors.push(error.message));
-    page.on('response', (response) => { if (response.status() >= 500) seen.pageErrors.push(`${response.status()} from ${new URL(response.url()).pathname}`); });
+    page.on('response', (response) => { if (response.status() >= 400) seen.pageErrors.push(`${response.status()} from ${new URL(response.url()).pathname}`); });
+    page.on('requestfailed', (request) => { if (request.failure().errorText !== 'net::ERR_ABORTED') seen.pageErrors.push(`${request.failure().errorText} from ${new URL(request.url()).pathname}`); });
     const cdp = await context.newCDPSession(page);
     await cdp.send('Network.enable');
     cdp.on('Network.requestWillBeSent', () => { seen.requests += 1; });
@@ -99,10 +102,11 @@ async function untilQuiet(page) {
 }
 
 async function measurePage(session, screenshot) {
-  const { name = session.route, screen } = session;
+  const { name, screen } = session;
   const result = { name, width: screen.width };
   try {
-    return await onPage(session, async (page, { seen, cdp, server }) => {
+    const route = await addressOf(session.baseUrl, session.page);
+    return await onPage({ ...session, route }, async (page, { seen, cdp, server }) => {
       const failure = await untilQuiet(page).then(() => undefined, () => `had no content, or still a loading sign, after ${PATIENCE_MS / 1000} s`);
       const watch = await page.evaluate(() => ({ ...window.__watch, now: performance.now() }));
       const layout = await page.evaluate(measureLayout);
@@ -130,47 +134,103 @@ const scrollMessages = (to) => {
   if (!largest) return undefined;
   if (to !== undefined) largest.scrollTop = to;
   const box = largest.getBoundingClientRect();
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2, fromEnd: largest.scrollHeight - largest.clientHeight - largest.scrollTop };
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2, fromStart: largest.scrollTop, fromEnd: largest.scrollHeight - largest.clientHeight - largest.scrollTop };
 };
+/** Every message in the page: one name in /chat, one in /chat/new, where a step can stand for two messages. */
+const MESSAGES = '[data-ask-flujo-message-id], [data-message]';
+
+/**
+ * Notes in window.__passed which messages were on screen, and the longest pause between two frames. When the page jumps
+ * more than three screens away from what was read, it goes back there, as a person would. Runs in the page.
+ */
+const watchMessagesPass = () => {
+  const passed = { messages: new Set(), longestGapMs: 0, watched: new WeakSet(), lostPlace: 0 };
+  window.__passed = passed;
+  const onScreen = new Set();
+  passed.screen = new IntersectionObserver((entries) => {
+    const [read] = onScreen;
+    for (const { isIntersecting, target } of entries) {
+      if (!isIntersecting) onScreen.delete(target);
+      else {
+        onScreen.add(target);
+        for (const id of (target.dataset.askFlujoMessageId ?? target.dataset.message).split(' ')) passed.messages.add(id);
+      }
+    }
+    if (read?.isConnected && read.getBoundingClientRect().top > 3 * window.innerHeight) {
+      passed.lostPlace += 1;
+      read.scrollIntoView();
+    }
+  });
+  let last = performance.now();
+  const frame = (now) => {
+    passed.longestGapMs = Math.max(passed.longestGapMs, now - last);
+    last = now;
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+};
+const passedMessages = (selector) => {
+  const { messages, longestGapMs, lostPlace, watched, screen } = window.__passed;
+  for (const message of document.querySelectorAll(selector)) {
+    if (watched.has(message)) continue;
+    watched.add(message);
+    screen.observe(message);
+  }
+  return { count: messages.size, longestGapMs, lostPlace };
+};
+
 const showsWords = (words) => document.querySelector('main')?.innerText.includes(words) ?? false;
 
 /** What somebody does in a chat, on the page at `route`. Each step runs in a fresh session. */
 function chatSteps(route, seeded, baseUrl) {
   const longest = `${route}?conversation=${seeded.chats.longest}`;
   let opened;
+  const showEarlier = async (page) => {
+    const earlier = page.getByRole('button', { name: /earlier messages|load full history/i }).first();
+    const more = await earlier.isVisible();
+    if (more) await earlier.click({ timeout: 5_000 }).catch(() => undefined);
+    return more;
+  };
   const messageBox = (page) => page.getByRole('textbox', { name: /message/i }).or(page.getByPlaceholder(/message/i)).filter({ visible: true }).first();
   return [
     { name: 'open the longest chat at its end', route: longest, async work(page) {
       await untilQuiet(page);
       const { fromEnd } = await page.evaluate(scrollMessages);
-      return { reached: fromEnd < 60, note: `${Math.round(fromEnd)} px from the end` };
+      return { reached: fromEnd < 60, waitMs: await page.evaluate(() => Math.round(window.__watch.firstContentAt)), note: `${Math.round(fromEnd)} px from the end` };
     } },
     { name: 'jump to its start', route: longest, async work(page) {
       await untilQuiet(page);
-      const until = Date.now() + PATIENCE_MS;
-      while (Date.now() < until) {
-        if (await page.evaluate(showsWords, seeded.words.first)) return { reached: true };
+      const asked = Date.now();
+      while (Date.now() - asked < PATIENCE_MS) {
+        if (await page.evaluate(showsWords, seeded.words.first)) return { reached: true, waitMs: Date.now() - asked };
         await page.evaluate(scrollMessages, 0);
-        const earlier = page.getByRole('button', { name: /earlier messages|load full history/i }).first();
-        if (await earlier.isVisible()) await earlier.click({ timeout: 5_000 }).catch(() => undefined);
+        await showEarlier(page);
         await page.waitForTimeout(50);
       }
       return { reached: false, note: `not there after ${PATIENCE_MS / 1000} s` };
     } },
-    { name: 'scroll up through 2,000 messages', route: longest, async work(page) {
+    { name: `scroll up through ${MESSAGES_TO_PASS.toLocaleString('en')} messages`, route: longest, async work(page) {
       await untilQuiet(page);
       const { x, y } = await page.evaluate(scrollMessages);
       await page.mouse.move(x, y);
-      await page.evaluate(() => {
-        window.__frames = { longest: 0, last: performance.now() };
-        const frame = (now) => { window.__frames.longest = Math.max(window.__frames.longest, now - window.__frames.last); window.__frames.last = now; requestAnimationFrame(frame); };
-        requestAnimationFrame(frame);
-      });
-      for (let turn = 0; turn < 400; turn += 1) {
+      await page.evaluate(watchMessagesPass);
+      let seen = { count: 0 };
+      let newestAt = Date.now();
+      let waitMs = 0;
+      let atStart = false;
+      while (seen.count < MESSAGES_TO_PASS && !atStart && Date.now() - newestAt < PATIENCE_MS) {
         await page.mouse.wheel(0, -600);
         await page.waitForTimeout(16);
+        const now = await page.evaluate(passedMessages, MESSAGES);
+        if (now.count > seen.count) {
+          waitMs = Math.max(waitMs, Date.now() - newestAt);
+          newestAt = Date.now();
+        }
+        seen = now;
+        const { fromStart } = await page.evaluate(scrollMessages);
+        atStart = fromStart < 1 && !(await showEarlier(page)) && await page.evaluate(showsWords, seeded.words.first);
       }
-      return { reached: true, longestGapMs: Math.round(await page.evaluate(() => window.__frames.longest)) };
+      return { reached: seen.count >= MESSAGES_TO_PASS || atStart, waitMs, longestGapMs: Math.round(seen.longestGapMs), note: `${seen.count} messages passed${atStart ? ', then the chat began' : ''}; the page lost the place ${seen.lostPlace} times` };
     } },
     { name: 'find a word that occurs once', route: `${route}?conversation=${seeded.chats.pictures}`, async work(page) {
       await untilQuiet(page);
@@ -185,10 +245,10 @@ function chatSteps(route, seeded, baseUrl) {
         .then(() => true, () => false);
       await field.fill('no chat says this');
       if (!(await listed(false))) return { reached: false, note: `the list still shows every chat after ${PATIENCE_MS / 1000} s` };
-      await field.fill(seeded.words.once);
       const asked = Date.now();
+      await field.fill(seeded.words.once);
       const found = await listed(true);
-      return { reached: found, note: found ? `found ${Date.now() - asked} ms after the word was typed` : 'the chat that says it is not found' };
+      return { reached: found, ...(found ? { waitMs: Date.now() - asked } : { note: 'the chat that says it is not found' }) };
     } },
     { name: 'send a message and watch the answer', async prepare() {
       opened = randomUUID();
@@ -217,9 +277,11 @@ function chatSteps(route, seeded, baseUrl) {
         };
         window.__answer.timer = setInterval(look, 50);
       });
+      await page.waitForFunction(showsWords, 'every step has an owner', { timeout: PATIENCE_MS });
+      const answerMs = Date.now() - sent;
       await page.waitForTimeout(6_000);
       const answer = await page.evaluate(() => { clearInterval(window.__answer.timer); return window.__answer; });
-      return { reached: answer.last !== undefined, longestGapMs: Math.round(answer.longest), note: `own message after ${ownMs} ms` };
+      return { reached: true, waitMs: Math.max(answerMs, Math.round(answer.longest)), longestGapMs: Math.round(answer.longest), note: `own message after ${ownMs} ms, answer began after ${answerMs} ms` };
     } },
   ];
 }
@@ -241,46 +303,50 @@ async function measureStep(session, { name, route, prepare, work }) {
   }
 }
 
-/** The address of each page; a page about one thing opens the first of its kind. */
-async function routesOf(baseUrl) {
-  const firstOf = async (address, read) => read(await (await fetch(new URL(address, baseUrl))).json())[0].id;
-  const ids = { '[personaId]': () => firstOf('v1/personas', (personas) => personas), '[roleId]': () => firstOf('v1/roles', ({ roles }) => roles) };
-  return Promise.all(pageRoutes(findPages(path.join(ROOT, 'src/app'))).map(async (route) => {
-    const parameter = /\[[^\]]+\]/.exec(route)?.[0];
-    return { name: route, route: parameter ? route.replace(parameter, await ids[parameter]()) : route };
-  }));
+const FIRST_ID = {
+  '[personaId]': ['v1/personas', (personas) => personas[0].id],
+  '[roleId]': ['v1/roles', ({ roles }) => roles[0].id],
+};
+
+/** The address of a page; one about a single thing opens the first of its kind. */
+export async function addressOf(baseUrl, page) {
+  const parameter = /\[[^\]]+\]/.exec(page)?.[0];
+  if (!parameter) return page;
+  if (!FIRST_ID[parameter]) throw new Error(`not opened: FIRST_ID in lots-of-data-acceptance.mjs does not say what ${parameter} is`);
+  const [list, idIn] = FIRST_ID[parameter];
+  return page.replace(parameter, idIn(await (await fetch(new URL(list, baseUrl))).json()));
 }
 
 async function measure(state, seeded, { out, only, server, log }) {
   const { baseUrl } = state;
   const wanted = (name) => !only || only.includes(name);
-  const routes = await routesOf(baseUrl);
+  const routes = pageRoutes(findPages(path.join(ROOT, 'src/app')));
   const pages = [];
   const chat = [];
   const browser = await loadChromium();
   try {
     const measureAll = async (list, suffix = '') => {
-      for (const { name, route } of list) {
+      for (const route of list) {
         for (const screen of SCREENS) {
-          const label = `${name}${suffix}`;
-          const result = await measurePage({ browser, baseUrl, server, screen, route, name: label }, path.join(out, `${label.replace(/\W+/g, '-').replace(/^-/, '') || 'home'}-${screen.width}.png`));
+          const label = `${route}${suffix}`;
+          const result = await measurePage({ browser, baseUrl, server, screen, page: route, name: label }, path.join(out, `${label.replace(/\W+/g, '-').replace(/^-/, '') || 'home'}-${screen.width}.png`));
           pages.push(result);
           log(`${label} ${screen.width}: content ${result.firstContentMs} ms, quiet ${result.quietMs} ms, browser blocked ${result.browserBlockedMs} ms, server blocked ${result.serverBlockedMs} ms${problemsOf(result).length ? ` ! ${problemsOf(result).join('; ')}` : ''}`);
         }
       }
     };
-    await measureAll(routes.filter(({ name }) => wanted(name)));
-    for (const page of ['/chat', '/chat/new'].filter((name) => wanted(name) && routes.some((route) => route.name === name))) {
+    await measureAll(routes.filter(wanted));
+    for (const page of ['/chat', '/chat/new'].filter((name) => wanted(name) && routes.includes(name))) {
       for (const screen of SCREENS) {
         for (const step of chatSteps(page, seeded, baseUrl)) {
           const result = await measureStep({ browser, baseUrl, server, screen, page, out }, step);
           chat.push(result);
-          log(`${result.name} ${screen.width}: ${result.reached ? 'done' : 'not done'} in ${result.tookMs} ms${result.note ? ` (${result.note})` : ''}${result.error ? ` ! ${result.error}` : ''}`);
+          log(`${result.name} ${screen.width}: ${result.reached ? 'done' : 'not done'} in ${result.tookMs} ms, waited ${result.waitMs ?? '–'} ms${result.note ? ` (${result.note})` : ''}${result.error ? ` ! ${result.error}` : ''}`);
         }
       }
     }
     for (let run = 0; run < 20; run += 1) await startChat(baseUrl, { agent: 'Talk to stand-in-fast', question: 'Please answer in 60000 words.' });
-    await measureAll(routes.filter(({ name }) => wanted(name) && ['/', '/chat', '/chat/new', '/flows', '/models', '/fleet', '/statistics'].includes(name)), ' while 20 answers arrive');
+    await measureAll(routes.filter((name) => wanted(name) && ['/', '/chat', '/chat/new', '/flows', '/models', '/fleet', '/statistics'].includes(name)), ' while 20 answers arrive');
   } finally {
     await browser.close();
   }

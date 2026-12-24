@@ -3,7 +3,7 @@
 // The how-to is .claude/skills/verify-flujo/SKILL.md; what to drive is docs/feature-map/.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +13,7 @@ import {
   MODES, buildFreshness, buildInProgress, buildInputFiles, fileStat, inputFingerprint, memoryReport, processTreeBytes, readProcessTable, recordBuild, withBuildLock,
 } from './flujo-drive-instance.mjs';
 import {
-  SEED_SIZES, assertOwnDataDir, claimDataDir, fillDataDir, readNote, seedRequest, startChat, startStandIns,
+  SEED_SIZES, assertFillable, claimDataDir, fillDataDir, readNote, seedRequest, startChat, startStandIns,
 } from './flujo-drive-seed.mjs';
 import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
@@ -184,6 +184,13 @@ function stateFile() {
 
 export function readState() {
   return readJson(stateFile());
+}
+
+/** The running instance of any checkout that has this data folder open. */
+function instanceOn(dataDir) {
+  if (!existsSync(HOME)) return undefined;
+  return readdirSync(HOME).filter((file) => /^instance.*\.json$/.test(file)).map((file) => readJson(path.join(HOME, file)))
+    .find((state) => state?.dataDir && samePath(state.dataDir, dataDir) && isAlive(state.pid));
 }
 
 export function isAlive(pid) {
@@ -432,7 +439,7 @@ async function start({ mode, port, dataDir, ownsDataDir, realAgy, timeout }, log
           + `A variable in this shell points it at another FLUJO's data; start it from a shell without ${[...HOST_INSTANCE_VARIABLES].filter((name) => process.env[name] !== undefined).join(', ') || 'them'}.`);
       }
       if (folder === 'own') {
-        for (const chat of seeded?.working ?? []) await startChat(baseUrl, chat);
+        for (const chat of seeded?.working ?? []) await startChat(baseUrl, chat).catch((error) => log(`! ${error.message}`));
         log(`Ready: ${baseUrl}\nLog: ${logFile}`);
         return 0;
       }
@@ -455,15 +462,18 @@ async function seed(options, log) {
   const running = readState();
   const dataDir = options['data-dir'] ? path.resolve(options['data-dir']) : running?.dataDir;
   if (!dataDir) throw new Error('No instance to fill. Run "launch" first, or name a new folder with --data-dir.');
+  const busy = instanceOn(dataDir);
+  if (busy && busy.pid !== running?.pid) throw new Error(`The FLUJO at ${busy.baseUrl}, started from ${busy.root}, is running on ${dataDir}. Seed it from there, or give --data-dir a folder that does not exist yet.`);
   const request = { ...seedRequest(options), standIns: `http://127.0.0.1:${options['stand-ins-port'] ?? await freePort()}` };
   claimDataDir(dataDir);
-  assertOwnDataDir(dataDir);
-  const restart = running && samePath(running.dataDir, dataDir) && isAlive(running.pid);
-  if (restart) await endInstance(running);
+  assertFillable(dataDir);
+  if (busy) await endInstance(busy);
   log(`Filling ${dataDir} with ${request.size} data (number ${request.seed}, up to ${request.today}).`);
-  const seeded = await fillDataDir(dataDir, request, instanceEnv(process.env, { dataDir, port: running?.port ?? 0 }, log), log);
+  const seeded = await fillDataDir(dataDir, request, instanceEnv(process.env, { dataDir, port: running?.port ?? 0 }, log), log).catch((error) => {
+    throw busy ? new Error(`${error.message}\nFLUJO was closed for this and is not running now. Run "stop", then "launch" without --data-dir to begin with an empty folder.`) : error;
+  });
   log(`Chats worth opening: ${Object.entries(seeded.chats).map(([what, id]) => `${what} /chat?conversation=${id}`).join(', ')}`);
-  if (restart) return start(running, log);
+  if (busy) return start(busy, log);
   log(`Start it with: node scripts/flujo-drive.mjs launch --data-dir "${dataDir}"`);
   return 0;
 }

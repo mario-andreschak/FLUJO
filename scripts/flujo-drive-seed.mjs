@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { STAND_IN_MODELS } from './first-journey/stub-model.mjs';
 
 const SCRIPTS = path.dirname(fileURLToPath(import.meta.url));
 const NOTE = 'flujo-drive.json';
@@ -29,10 +30,12 @@ export function claimDataDir(dataDir) {
   if (readdirSync(dataDir).length === 0) writeNote(dataDir);
 }
 
-export function assertOwnDataDir(dataDir) {
-  if (readNote(dataDir)) return;
-  throw new Error(`${dataDir} was not made by flujo-drive, so it may hold somebody's real data and is left alone. `
-    + 'Run "launch" first, or give --data-dir a folder that does not exist yet.');
+/** Only a folder that flujo-drive made and never filled: anything else may be real data, or data that would mix. */
+export function assertFillable(dataDir) {
+  const note = readNote(dataDir);
+  const instead = 'or give --data-dir a folder that does not exist yet.';
+  if (!note) throw new Error(`${dataDir} was not made by flujo-drive, so it may hold somebody's real data and is left alone. Run "launch" first, ${instead}`);
+  if (note.seeded) throw new Error(`${dataDir} was seeded before (${note.seeded.size}, number ${note.seeded.seed}). Run "stop", then "launch" without --data-dir for an empty one, ${instead}`);
 }
 
 export function seedRequest(options, now = new Date()) {
@@ -47,9 +50,8 @@ export function seedRequest(options, now = new Date()) {
 
 /** Runs the seeding program on the folder. FLUJO must not be running on it: it keeps what it read in memory. */
 export async function fillDataDir(dataDir, request, env, log) {
-  assertOwnDataDir(dataDir);
-  const note = readNote(dataDir);
-  if (note.seeded) throw new Error(`${dataDir} was seeded before (${note.seeded.size}, number ${note.seeded.seed}). Start with an empty folder: "stop", then "launch".`);
+  assertFillable(dataDir);
+  writeNote(dataDir, { seeded: request });
   const child = spawn(process.execPath, [path.join(SCRIPTS, 'lots-of-data', 'seed-folder.cjs'), JSON.stringify(request)], {
     cwd: path.dirname(SCRIPTS), env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
@@ -69,7 +71,8 @@ export async function fillDataDir(dataDir, request, env, log) {
 
 const answers = async (url) => {
   try {
-    return (await fetch(`${url}/v1/models`, { signal: AbortSignal.timeout(2_000) })).ok;
+    const { data } = await (await fetch(`${url}/v1/models`, { signal: AbortSignal.timeout(2_000) })).json();
+    return data.some(({ id }) => id in STAND_IN_MODELS);
   } catch {
     return false;
   }
