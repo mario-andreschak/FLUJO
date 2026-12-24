@@ -79,13 +79,10 @@ beforeEach(() => {
   settingsMock.mockResolvedValue({
     autoCaptureEnabled: true,
     textThresholdChars: 8192,
-    maxResourceBytes: 1024 * 1024,
-    maxConversationBytes: 2 * 1024 * 1024,
     replaceLargeTextWithStub: false,
     toolResultTruncationEnabled: false,
     toolResultMaxLines: 2000,
     toolResultMaxBytes: 50 * 1024,
-    retentionAgeDays: 7,
   });
   boundMock.mockImplementation(async (input) => ({ content: input.content, spilled: false }));
 });

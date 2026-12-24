@@ -40,8 +40,8 @@ const log = createLogger('backend/flow/execution/handlers/mcpResourceTools');
 export const LIST_MCP_RESOURCES_TOOL_NAME = 'list_mcp_resources';
 const INTERNAL_RUN_RESOURCE_SERVER = 'flujo';
 
-/** Max total entries returned by list_mcp_resources (resources + templates combined). */
-const LIST_MCP_RESOURCES_CAP = 200;
+/** Entries on one page of list_mcp_resources (resources + templates combined). */
+const LIST_MCP_RESOURCES_PAGE = 200;
 
 /**
  * Text content items at or above this many characters are auto-captured and replaced
@@ -203,6 +203,11 @@ export function buildListMCPResourcesTool(mcpNodes: MCPNodeReference[]): ToolDef
           type: 'string',
           description: `Optional server name to restrict results to. One of: ${serverList}.`,
         },
+        cursor: {
+          type: 'integer',
+          minimum: 0,
+          description: 'Where the next page starts: the next_cursor of the previous answer.',
+        },
       },
     },
   };
@@ -267,7 +272,7 @@ export async function buildMCPResourceTools(
 /**
  * Execute a `list_mcp_resources` call. Collects resources and templates from all
  * bound servers (respecting enabledResources per node), applies the optional
- * server_filter argument, and caps at LIST_MCP_RESOURCES_CAP entries.
+ * server_filter argument and returns one page of them.
  */
 async function executeListMCPResources(
   args: Record<string, unknown>,
@@ -281,8 +286,14 @@ async function executeListMCPResources(
     templates: MCPResourceTemplate[];
   }> = [];
 
-  let totalCount = 0;
-  let truncated = false;
+  const from = typeof args?.cursor === 'number' && Number.isSafeInteger(args.cursor) && args.cursor > 0 ? args.cursor : 0;
+  let listed = 0;
+  /** The part of `entries` that lies on the asked page. */
+  const onPage = <T>(entries: T[]): T[] => {
+    const start = listed;
+    listed += entries.length;
+    return entries.slice(Math.max(0, from - start), Math.max(0, from + LIST_MCP_RESOURCES_PAGE - start));
+  };
 
   // FLUJO-generated resources do not come from a bound MCP node, so querying
   // only ctx.mcpNodes (the old behavior) made their concrete URIs invisible.
@@ -295,9 +306,7 @@ async function executeListMCPResources(
   ) {
     try {
       const entries = await listRunResources(ctx.conversationId);
-      const resources: MCPResource[] = [...entries]
-        .sort((left, right) => right.createdAt - left.createdAt)
-        .slice(0, LIST_MCP_RESOURCES_CAP)
+      const resources: MCPResource[] = onPage([...entries].sort((left, right) => right.createdAt - left.createdAt))
         .map((entry) => ({
           uri: entry.uri,
           name: entry.name ?? `${entry.kind}-${entry.id.slice(0, 8)}`,
@@ -307,8 +316,6 @@ async function executeListMCPResources(
           mimeType: entry.mimeType,
           size: entry.size,
         }));
-      if (entries.length > resources.length) truncated = true;
-      totalCount += resources.length;
       // Include the internal server even before its first spill. This makes the
       // advertised server list truthful and tells the model where later URIs
       // will appear without changing the tool definition mid-conversation.
@@ -343,35 +350,21 @@ async function executeListMCPResources(
         enabledResources,
       );
 
-      // Apply cap
-      const remaining = LIST_MCP_RESOURCES_CAP - totalCount;
-      if (remaining <= 0) {
-        truncated = true;
-        break;
-      }
-
-      const cappedResources = filteredResources.slice(0, remaining);
-      const afterResources = remaining - cappedResources.length;
-      const cappedTemplates = filteredTemplates.slice(0, afterResources);
-
-      if (cappedResources.length < filteredResources.length || cappedTemplates.length < filteredTemplates.length) {
-        truncated = true;
-      }
-
-      totalCount += cappedResources.length + cappedTemplates.length;
+      const pageResources = onPage(filteredResources);
+      const pageTemplates = onPage(filteredTemplates);
 
       // Only include the server entry if it has any results
-      if (cappedResources.length > 0 || cappedTemplates.length > 0) {
+      if (pageResources.length > 0 || pageTemplates.length > 0) {
         // De-dup: same server may appear via multiple MCPNodes
         const existing = result.find((r) => r.server === boundServer);
         if (existing) {
           // Merge, avoiding duplicate URIs
           const existingUris = new Set(existing.resources.map((r) => r.uri));
-          existing.resources.push(...cappedResources.filter((r) => !existingUris.has(r.uri)));
+          existing.resources.push(...pageResources.filter((r) => !existingUris.has(r.uri)));
           const existingTpls = new Set(existing.templates.map((t) => t.uriTemplate));
-          existing.templates.push(...cappedTemplates.filter((t) => !existingTpls.has(t.uriTemplate)));
+          existing.templates.push(...pageTemplates.filter((t) => !existingTpls.has(t.uriTemplate)));
         } else {
-          result.push({ server: boundServer, resources: cappedResources, templates: cappedTemplates });
+          result.push({ server: boundServer, resources: pageResources, templates: pageTemplates });
         }
       }
     } catch (err) {
@@ -383,8 +376,9 @@ async function executeListMCPResources(
   }
 
   const data: Record<string, unknown> = { servers: result };
-  if (truncated) {
-    data.note = `Results capped at ${LIST_MCP_RESOURCES_CAP} entries. Use server_filter to narrow results.`;
+  if (listed > from + LIST_MCP_RESOURCES_PAGE) {
+    data.next_cursor = from + LIST_MCP_RESOURCES_PAGE;
+    data.note = `Entries ${from + 1} to ${from + LIST_MCP_RESOURCES_PAGE} of ${listed}. Pass next_cursor as cursor for the next page, or server_filter for one server.`;
   }
 
   return { success: true, data };
@@ -587,13 +581,13 @@ export async function executeNativeReadResource(
       });
 
       if ('skipped' in written) {
-        log.warn('executeNativeReadResource: auto-capture skipped by store cap', {
+        log.warn('executeNativeReadResource: auto-capture skipped', {
           server: owningServer, uri, reason: written.skipped,
         });
         // Fall back to inline truncated text
         const fallback = hasBinary
           ? `[binary resource ${mimeType ?? 'unknown'} from ${owningServer} — too large to store]`
-          : fullText.slice(0, TEXT_CAPTURE_THRESHOLD) + '\n…[truncated — store cap exceeded]';
+          : fullText.slice(0, TEXT_CAPTURE_THRESHOLD) + '\n…[truncated — the disk is full, the rest could not be stored]';
         return { success: true, data: { uri, server: owningServer, content: fallback } };
       }
 

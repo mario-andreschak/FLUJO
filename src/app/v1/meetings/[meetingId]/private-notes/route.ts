@@ -24,8 +24,8 @@ async function POST_handler(
     if (!jsonBody.ok) return jsonBody.response;
     const body = jsonBody.value as { content?: unknown };
     const content = typeof body.content === 'string' ? body.content.trim() : '';
-    if (!content || content.length > 12_000) {
-      return NextResponse.json({ error: 'Private note must contain between 1 and 12,000 characters.' }, { status: 400 });
+    if (!content) {
+      return NextResponse.json({ error: 'Private note must contain text.' }, { status: 400 });
     }
     const event = await meetingEventBus.emit(meetingId, {
       type: 'private-note',

@@ -40,8 +40,6 @@ jest.mock('@/shared/types/runResources', () => ({
   DEFAULT_RUN_RESOURCE_SETTINGS: {
     textThresholdChars: 100, // Small threshold for testing
     autoCaptureEnabled: true,
-    maxResourceBytes: 50 * 1024 * 1024,
-    maxConversationBytes: 256 * 1024 * 1024,
     replaceLargeTextWithStub: false,
   },
 }));
@@ -268,6 +266,24 @@ describe('executeMCPResourceTool(list_mcp_resources)', () => {
     const data = result.data as { servers: unknown[] };
     expect(data.servers).toHaveLength(0);
     expect(mockListServerResources).not.toHaveBeenCalled();
+  });
+
+  it('pages through every resource of every server', async () => {
+    const all = (server: string) => Array.from({ length: 330 }, (_, index) => sampleResource(`res://${server}/${index}`));
+    mockListServerResources.mockImplementation(async (server: string) => ({ resources: all(server) }));
+    const ctx = { mcpNodes: [mcpRef('one'), mcpRef('two')] };
+    const seen: string[] = [];
+    let cursor: number | undefined;
+    do {
+      const { data } = await executeMCPResourceTool('list_mcp_resources', cursor ? { cursor } : {}, ctx) as {
+        data: { servers: Array<{ resources: Array<{ uri: string }> }>; next_cursor?: number };
+      };
+      const page = data.servers.flatMap(server => server.resources.map(resource => resource.uri));
+      expect(page.length).toBeLessThanOrEqual(200);
+      seen.push(...page);
+      cursor = data.next_cursor;
+    } while (cursor);
+    expect(seen).toEqual([...all('one'), ...all('two')].map(resource => resource.uri));
   });
 
   it('returns error for unknown tool name', async () => {

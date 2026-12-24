@@ -9,8 +9,10 @@ import {
   readRunResourceBounded,
   parseRunResourceUri,
   getRunResourceLocalPath,
+  fileFromPerson,
 } from '@/backend/services/runResources';
-import { ToolDefinition, ResourceNodeReference, MCPNodeReference } from '../types';
+import { ToolDefinition, ResourceNodeReference, MCPNodeReference, type SharedState } from '../types';
+import { getConversationStates } from '../conversationStateRegistry';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { RUN_RESOURCE_SCHEME } from '@/shared/types/runResources';
 import { executeNativeReadResource } from './mcpResourceTools';
@@ -229,8 +231,8 @@ export async function executeRunResourceTool(
         },
       });
       if ('skipped' in written) {
-        log.warn('write_resource skipped by store cap', { name, reason: written.skipped });
-        return { success: false, error: `Artifact not stored (${written.skipped}).` };
+        log.warn('write_resource could not store', { name, reason: written.skipped });
+        return { success: false, error: `Artifact not stored: the disk is full.` };
       }
       ctx.emit?.({
         type: 'resource:write',
@@ -258,7 +260,7 @@ export async function executeRunResourceTool(
  * 'tool-read') and emit a `resource:read` event. Never throws. A URI belonging
  * to a DIFFERENT conversation is refused when a conversationId is in scope —
  * run resources are conversation-scoped, so a model can only dereference the
- * markers of its own run.
+ * markers of its own run, and the files a person added to a chat that started it.
  */
 async function executeReadResource(
   args: Record<string, unknown>,
@@ -304,7 +306,8 @@ async function executeReadResource(
     }
     return { success: false, error: `Not a run-resource URI: ${uri}` };
   }
-  if (ctx.conversationId && parsed.conversationId !== ctx.conversationId) {
+  if (ctx.conversationId && parsed.conversationId !== ctx.conversationId
+      && !(await startedFrom(ctx.conversationId, parsed.conversationId) && await fileFromPerson(uri))) {
     return { success: false, error: `Run resource ${uri} is not part of this run.` };
   }
 
@@ -414,6 +417,20 @@ async function executeReadResource(
     log.error('read_resource failed', error);
     return { success: false, error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** Whether `chatId` started this run, directly or through the runs in between. */
+async function startedFrom(runId: string, chatId: string): Promise<boolean> {
+  const { loadConversationStateReadOnly } = await import('../loadConversationState');
+  const visited = new Set<string>();
+  for (let id: string | undefined = runId; id && !visited.has(id);) {
+    if (id === chatId) return true;
+    visited.add(id);
+    const state: Pick<SharedState, 'parentConversationId' | 'parentRunId'> | undefined
+      = getConversationStates().get(id) ?? await loadConversationStateReadOnly(id).catch(() => undefined);
+    id = state?.parentConversationId ?? state?.parentRunId;
+  }
+  return false;
 }
 
 /** One insertion, deletion, substitution or adjacent transposition. Restrict
