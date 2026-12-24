@@ -52,7 +52,7 @@ function StepSettings({ step }: { step: FlowNode }) {
   const { form: Form, options: Options, hasName } = FORMS[step.data.type as NodeType] ?? FORMS.process;
   const owner = ownerOf(agent, step.id);
   return (
-    <Stack spacing={2.5}>
+    <Stack spacing={2.5} data-agent-step={step.id}>
       {owner && <BackTo name={stepName(owner, t)} onClick={() => open(owner.id)} />}
       {hasName ? <NameField step={step} /> : <Typography component="h3" variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{stepName(step, t)}</Typography>}
       <Form step={step} />

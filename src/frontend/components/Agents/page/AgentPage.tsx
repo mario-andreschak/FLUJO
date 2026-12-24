@@ -20,12 +20,15 @@ import ImproveTab from './ImproveTab';
 import ShareTab from './ShareTab';
 import TryPanel from './TryPanel';
 import { useAgentState, useOpenedAgent } from './useAgentDocument';
+import { useAskFlujoAgent } from './useAskFlujoAgent';
 import VersionsTab from './VersionsTab';
 
 export interface AgentPageProps {
   id: string;
   navigation: AgentsNavigation;
   agents: AgentRow[] | undefined;
+  /** The agent with memory this one is a part of. The way back leads there. */
+  owner?: { name: string; href: string };
   ais: ReturnType<typeof useAis>;
   apps: ReturnType<typeof useApps>;
   onConnectAi: () => void;
@@ -91,13 +94,14 @@ function useUndoKeys({ undo, redo }: AgentDocument) {
   }, [undo, redo]);
 }
 
-function OpenedAgent({ id, work, navigation, agents, ais, apps, onConnectAi, onDuplicate, onDelete }: AgentPageProps & { work: AgentDocument }) {
+function OpenedAgent({ id, work, navigation, agents, owner, ais, apps, onConnectAi, onDuplicate, onDelete }: AgentPageProps & { work: AgentDocument }) {
   const { t, formatList } = useI18n();
   const { agent, refused, isGone } = useAgentState(work);
   const { others } = useEditLease('flow', id, true);
   const [sheet, setSheet] = useState<'change' | 'check'>();
   const isWide = useMediaQuery('(min-width: 1200px)', { noSsr: true });
   useUndoKeys(work);
+  useAskFlujoAgent({ agent, step: navigation.step, change: work.change, openStep: step => navigation.change({ step }) });
 
   const editor: AgentEditor = {
     agent,
@@ -123,7 +127,7 @@ function OpenedAgent({ id, work, navigation, agents, ais, apps, onConnectAi, onD
         <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
           <AgentHead
             work={work}
-            onAll={() => navigation.close()}
+            back={owner ? { label: owner.name, href: owner.href } : { label: t('agents.title'), onClick: () => navigation.close() }}
             onTry={() => void work.flush().then(() => navigation.change({ isTrying: true }))}
             onChangeWithAi={() => setSheet('change')}
             onCheck={() => setSheet('check')}

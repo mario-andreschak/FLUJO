@@ -1,0 +1,204 @@
+'use client';
+
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { v4 as uuidv4 } from 'uuid';
+import { Box } from '@mui/material';
+import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
+import { Situation } from '@/frontend/chat/setup/useDoing';
+import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { agentHref } from '@/frontend/components/AgentWithMemory/agentPlace';
+import PackageInstallWizard from '@/frontend/components/Packages/PackageInstallWizard';
+import RegistryAccountSettings from '@/frontend/components/Packages/RegistryAccountSettings';
+import { Fold, QuietButton, Sheet } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { flowService } from '@/frontend/services/flow';
+import { rolesService } from '@/frontend/services/roles';
+import type { PersonaCreationDraft, PublicRole } from '@/shared/types/enduringAgent';
+import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { Model } from '@/shared/types/model';
+import type { DeletedSummary } from '@/shared/types/trash';
+import { appLabel } from '../steps/editor';
+import type { AgentsNavigation, NewPage } from '../useAgentsAddress';
+import DescribeAgent from './DescribeAgent';
+import { emptyAgent } from './emptyAgent';
+import FindPackages, { type PackageToInstall } from './FindPackages';
+import InstalledPackages from './InstalledPackages';
+import MakeMemoryAgent from './MakeMemoryAgent';
+import TemplateDetails from './TemplateDetails';
+import TemplateForm from './TemplateForm';
+import TemplateList from './TemplateList';
+import { useBuildAgent, type AgentWish } from './useBuildAgent';
+import { useUnfinished } from './useUnfinished';
+
+const NEW_TEMPLATE = 'new';
+const readTemplates = () => rolesService.list(true).then(({ roles }) => roles);
+
+export interface NewAgentSheetProps {
+  navigation: AgentsNavigation;
+  models: Model[] | undefined;
+  apps: readonly MCPServerConfig[];
+  unfinished: readonly PersonaCreationDraft[] | undefined;
+  /** Another sheet stands in its place for a moment. What was typed stays. */
+  isAway: boolean;
+  onConnectAi: () => void;
+  /** Something new is there. */
+  onChanged: () => void;
+  /** An agent was built while the sheet was closed. */
+  onReady: (id: string, name: string) => void;
+  onPackageRemoved: (name: string, deleted: DeletedSummary) => void;
+  onTemplateDeleted: (template: PublicRole, bringBack: () => Promise<unknown>) => void;
+  onDeletedPackages: () => void;
+}
+
+/** All ways to a new agent, one page at a time: describe it, start empty, from a template, or install one. */
+export default function NewAgentSheet(props: NewAgentSheetProps) {
+  const { navigation, models, apps, unfinished, isAway, onConnectAi, onChanged } = props;
+  const { t } = useI18n();
+  const router = useRouter();
+  const { creating, template: templateId } = navigation;
+  const [page, setPage] = useState<NewPage>('agent');
+  if (creating && creating !== page) setPage(creating);
+
+  const [wish, setWish] = useState<Partial<AgentWish>>({});
+  const [search, setSearch] = useState('');
+  const [toInstall, setToInstall] = useState<PackageToInstall>();
+  const [isEditing, setEditing] = useState(false);
+  const comesFromSignIn = useSearchParams().has('registry_oauth');
+  const [showsAccount, setShowsAccount] = useState(comesFromSignIn);
+  const work = useUnfinished();
+  const all = useLoaded(readTemplates, creating === 'template' || creating === 'memory' ? 'all' : null);
+  const templates = useMemo(() => ({ ...all, value: all.value?.filter(({ archived }) => !archived) }), [all]);
+
+  const showAgent = (id: string) => {
+    onChanged();
+    if (creating) navigation.become(id);
+  };
+  const building = useBuildAgent(({ id, name }) => {
+    setWish({});
+    showAgent(id);
+    if (!creating) props.onReady(id, name);
+  });
+
+  const goesOn = unfinished?.find(({ id }) => id === navigation.unfinished);
+  const { now, begin, goOn, leave } = work;
+  useEffect(() => {
+    if (!creating && now) leave();
+    if (creating !== 'memory') return;
+    if (goesOn && now?.id !== goesOn.id) goOn(goesOn);
+    else if (!now && (!navigation.unfinished || unfinished)) begin(templateId);
+  });
+
+  const open = (next: NewPage, template?: string) => navigation.open({ creating: next, template });
+  const makeEmpty = async () => {
+    const agent = emptyAgent({ name: t('agents.untitled'), stepName: t('agentEdit.kind.process'), model: models?.[0] });
+    const saved = await flowService.addFlow(agent);
+    if (!saved.success) throw new Error(saved.error);
+    showAgent(agent.id);
+  };
+  const makeFrom = async (template: PublicRole) => {
+    if (!models?.length) return onConnectAi();
+    const { flowId } = await flowService.createModelAgent({
+      creationId: uuidv4(),
+      modelId: models[0].id,
+      name: template.name,
+      servers: template.suggestedApps.filter(({ status }) => status !== 'missing').map(({ mcpServerName }) => ({ name: mcpServerName })),
+      systemPrompt: template.prompt,
+    });
+    showAgent(flowId);
+  };
+  const appName = (server: string) => {
+    const app = apps.find(({ name }) => name === server);
+    return app ? appLabel(app) : server;
+  };
+
+  const templatePage = (list: PublicRole[]) => {
+    const template = list.find(({ id }) => id === templateId);
+    if (templateId === NEW_TEMPLATE || (template && isEditing)) {
+      const back = () => { setEditing(false); if (!template) navigation.close({ creating: 'template' }); };
+      return (
+        <TemplateForm
+          key={templateId}
+          template={template}
+          apps={apps}
+          onCancel={back}
+          onSaved={saved => { all.readAgain(); setEditing(false); navigation.change({ template: saved.id }); }}
+        />
+      );
+    }
+    if (!template) return <TemplateList all={list} onOpen={id => open('template', id)} onNew={() => open('template', NEW_TEMPLATE)} onChanged={all.readAgain} />;
+    return (
+      <TemplateDetails
+        key={template.id}
+        template={template}
+        appName={appName}
+        onUse={() => makeFrom(template)}
+        onUseWithMemory={() => {
+          work.change({ roleVersionId: template.currentVersionId });
+          open('memory', template.currentVersionId);
+        }}
+        onEdit={() => setEditing(true)}
+        onCopied={id => navigation.change({ template: id })}
+        onChanged={all.readAgain}
+        onDelete={async () => {
+          const deleted = await rolesService.archive(template.id, template.currentVersionId);
+          props.onTemplateDeleted(template, () => rolesService.restore(template.id, { expectedCurrentVersionId: deleted.currentVersionId }).then(all.readAgain));
+          all.readAgain();
+          navigation.close({ creating: 'template' });
+        }}
+      />
+    );
+  };
+
+  const pages: Record<NewPage, () => ReactNode> = {
+    agent: () => <DescribeAgent wish={wish} onWish={setWish} building={building} models={models} onConnectAi={onConnectAi} onEmpty={makeEmpty} onOther={next => open(next)} />,
+    template: () => <Loaded from={all} failed={t('agents.templates.notRead')}>{templatePage}</Loaded>,
+    package: () => (
+      <Box sx={{ display: 'grid', gap: 4 }}>
+        <InstalledPackages onInstall={setToInstall} onRemoved={props.onPackageRemoved} onRecentlyDeleted={props.onDeletedPackages} />
+        <FindPackages search={search} onSearch={setSearch} onInstall={setToInstall} />
+        <Fold title={t('agents.package.account')} open={showsAccount} onToggle={setShowsAccount}><RegistryAccountSettings /></Fold>
+      </Box>
+    ),
+    memory: () => now && (
+      <MakeMemoryAgent
+        payload={now.payload}
+        isSaved={work.isSaved}
+        templates={templates}
+        hasAi={models && models.length > 0}
+        appName={appName}
+        onChange={work.change}
+        onConnectAi={onConnectAi}
+        onTemplates={() => open('template')}
+        onMade={id => { work.finish(); onChanged(); router.push(agentHref(id, { tab: 'overview' })); }}
+      />
+    ),
+  };
+  const template = all.value?.find(({ id }) => id === templateId);
+  const title = page === 'template' && template ? template.name : t(page === 'agent' ? 'agents.new' : `agents.new.${page}`);
+  const isFirst = page === 'agent';
+
+  return (
+    <>
+      <Sheet open={creating !== undefined && !isAway && !toInstall} title={title} onClose={() => { setEditing(false); navigation.closeSheet(); }}>
+        <Situation value={`${page}:${templateId ?? ''}`}>
+          {!isFirst && !isEditing && (
+            <QuietButton startIcon={<ArrowBackRounded />} onClick={() => navigation.close({ creating: page === 'template' && templateId ? 'template' : 'agent' })} sx={{ mb: 1.5, ml: -1 }}>{t('ui.back')}</QuietButton>
+          )}
+          {pages[page]()}
+        </Situation>
+      </Sheet>
+      {toInstall && (
+        <PackageInstallWizard
+          open
+          update={toInstall.isUpdate}
+          packageId={toInstall.id}
+          packageName={toInstall.name}
+          version={toInstall.version}
+          onClose={() => setToInstall(undefined)}
+          onInstalled={onChanged}
+        />
+      )}
+    </>
+  );
+}

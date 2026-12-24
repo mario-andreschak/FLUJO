@@ -52,9 +52,9 @@ function TextToChange({ value, label, placeholder, isRequired = false, onChange,
   );
 }
 
-export default function AgentHead({ work, onAll, onTry, onChangeWithAi, onCheck, onDuplicate, onDelete }: {
+export default function AgentHead({ work, back, onTry, onChangeWithAi, onCheck, onDuplicate, onDelete }: {
   work: AgentDocument;
-  onAll: () => void;
+  back: { label: string; href?: string; onClick?: () => void };
   onTry: () => void;
   onChangeWithAi: () => void;
   onCheck: () => void;
@@ -81,7 +81,7 @@ export default function AgentHead({ work, onAll, onTry, onChangeWithAi, onCheck,
     <PageHead
       leading={(
         <>
-          <QuietButton onClick={onAll} sx={{ ml: -1, px: 1, color: 'text.secondary', fontWeight: 'fontWeightRegular' }}>{t('agents.title')}</QuietButton>
+          <QuietButton href={back.href} onClick={back.onClick} sx={{ ml: -1, px: 1, color: 'text.secondary', fontWeight: 'fontWeightRegular' }}>{back.label}</QuietButton>
           <Typography component="span" aria-hidden color="textSecondary">/</Typography>
         </>
       )}

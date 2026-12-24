@@ -1,0 +1,92 @@
+'use client';
+
+import { MenuItem, Stack, Typography } from '@mui/material';
+import { Failed } from '@/frontend/chat/setup/Failed';
+import { useDoing } from '@/frontend/chat/setup/useDoing';
+import { Loaded, type Loadable } from '@/frontend/chat/setup/useLoaded';
+import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { personasService } from '@/frontend/services/personas';
+import type { PersonaCreationDraftPayload, PublicRole } from '@/shared/types/enduringAgent';
+
+const LONGEST_NAME = 160;
+
+const suggestedApps = (template: PublicRole | undefined) => template?.suggestedApps.filter(({ status }) => status !== 'missing').map(({ mcpServerName }) => mcpServerName) ?? [];
+
+export interface MakeMemoryAgentProps {
+  payload: PersonaCreationDraftPayload;
+  isSaved: boolean;
+  templates: Loadable<PublicRole[]>;
+  /** Missing until it is known. */
+  hasAi: boolean | undefined;
+  appName: (server: string) => string;
+  onChange: (changes: Partial<PersonaCreationDraftPayload>) => void;
+  onConnectAi: () => void;
+  onTemplates: () => void;
+  onMade: (id: string) => void;
+}
+
+/** A name, what it is there for and a template are enough. Everything else is changed later, in its Setup. */
+export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, appName, onChange, onConnectAi, onTemplates, onMade }: MakeMemoryAgentProps) {
+  const { t, formatList } = useI18n();
+  const doing = useDoing();
+  const { name, mission } = payload;
+
+  const make = (choices: readonly PublicRole[]) => doing.run(async () => {
+    const roleVersionId = payload.roleVersionId || choices[0]?.currentVersionId;
+    const template = choices.find(({ currentVersionId }) => currentVersionId === roleVersionId);
+    const memories = payload.memories.map(content => content.trim()).filter(Boolean);
+    const { detail } = await personasService.create({
+      name: name.trim(),
+      roleVersionId,
+      appRefs: payload.appsEdited ? payload.appRefs : suggestedApps(template),
+      behaviorFlowRefs: payload.behaviorFlowRefs,
+      idempotencyKey: payload.idempotencyKey,
+      ...(payload.coreFlowRef ? { coreFlowRef: payload.coreFlowRef } : {}),
+      ...(mission.trim() ? { mission: mission.trim() } : {}),
+      ...(payload.avatarUrl.trim() ? { presentation: { avatarUrl: payload.avatarUrl.trim() } } : {}),
+      ...(memories.length ? { initialMemories: memories.map(content => ({ content })) } : {}),
+    });
+    return detail.persona.id;
+  }, onMade);
+
+  return (
+    <Loaded from={templates} failed={t('agents.templates.notRead')}>
+      {choices => {
+        const chosen = payload.roleVersionId || choices[0]?.currentVersionId || '';
+        const template = choices.find(({ currentVersionId }) => currentVersionId === chosen);
+        const apps = payload.appsEdited ? payload.appRefs : suggestedApps(template);
+        return (
+          <Stack component="form" spacing={2.5} onSubmit={event => { event.preventDefault(); void make(choices); }}>
+            <Field autoFocus label={t('agents.memory.name')} value={name} slotProps={{ htmlInput: { maxLength: LONGEST_NAME } }} onChange={event => onChange({ name: event.target.value })} />
+            <Field multiline minRows={3} label={t('agents.memory.what')} help={t('agents.memory.what.help')} value={mission} onChange={event => onChange({ mission: event.target.value })} />
+            <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+              <div style={{ width: '100%' }}>
+                <Field select label={t('agents.memory.template')} help={t('agents.memory.template.help')} value={chosen} onChange={event => onChange({ roleVersionId: event.target.value })}>
+                  {choices.map(({ id, name: label, currentVersionId }) => <MenuItem key={id} value={currentVersionId}>{label}</MenuItem>)}
+                  {chosen && !template && <MenuItem value={chosen}>{t('agents.memory.template.before')}</MenuItem>}
+                </Field>
+              </div>
+              <QuietButton size="small" onClick={onTemplates}>{t('agents.templates')}</QuietButton>
+            </Stack>
+            {apps.length > 0 && <Typography variant="body2" color="textSecondary">{t('agents.memory.apps', { apps: formatList(apps.map(appName)) })}</Typography>}
+            {hasAi === false && (
+              <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+                <Typography>{t('agents.memory.noAi')}</Typography>
+                <MainButton onClick={onConnectAi}>{t('agentEdit.model.connect')}</MainButton>
+              </Stack>
+            )}
+            <Failed reason={doing.failed}>{t('agents.new.notMade')}</Failed>
+            {hasAi !== false && (
+              <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+                <MainButton type="submit" loading={doing.isBusy} disabled={!name.trim() || !chosen}>{t('agents.memory.make')}</MainButton>
+                <Typography variant="body2" color="textSecondary">{t('agents.memory.later')}</Typography>
+              </Stack>
+            )}
+            <Typography role="status" variant="body2" color="textSecondary">{!isSaved && t('agentEdit.saving.not-saved')}</Typography>
+          </Stack>
+        );
+      }}
+    </Loaded>
+  );
+}

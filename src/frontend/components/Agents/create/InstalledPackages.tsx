@@ -1,0 +1,65 @@
+'use client';
+
+import { useState } from 'react';
+import { Alert } from '@mui/material';
+import { Failed } from '@/frontend/chat/setup/Failed';
+import { useDoing } from '@/frontend/chat/setup/useDoing';
+import { Loaded, useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { ItemRow, LongList, MoreMenu, QuietButton, Section } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { DeletedSummary } from '@/shared/types/trash';
+import type { PackageToInstall } from './FindPackages';
+import { readInstalled, readUpdates, uninstall, type InstalledPackage } from './installedPackages';
+
+/** Packages that are here already: what they brought, a newer version, and taking them away. */
+export default function InstalledPackages({ onInstall, onRemoved, onRecentlyDeleted }: {
+  onInstall: (item: PackageToInstall) => void;
+  onRemoved: (name: string, deleted: DeletedSummary) => void;
+  onRecentlyDeleted: () => void;
+}) {
+  const { t, tp, formatDate, formatList } = useI18n();
+  const installed = useLoaded(readInstalled, 'installed');
+  const updates = useLoaded(readUpdates, 'updates');
+  const doing = useDoing();
+  const [left, setLeft] = useState<string[]>([]);
+
+  const remove = (name: string) => doing.run(() => uninstall(name), result => {
+    setLeft(result.left);
+    if (result.deleted) onRemoved(name, result.deleted);
+    installed.readAgain();
+  });
+  const contentOf = ({ entityCounts, version, installedAt }: InstalledPackage) => [
+    ...(['flows', 'models', 'servers', 'plannedExecutions'] as const).filter(key => entityCounts[key]).map(key => tp(`agents.package.${key}`, entityCounts[key])),
+    t('agents.package.version', { version }),
+    formatDate(installedAt, { dateStyle: 'medium' }),
+  ].join(' · ');
+
+  return (
+    <Section title={t('agents.package.installed')} action={<QuietButton size="small" onClick={onRecentlyDeleted}>{t('trash.recentlyDeleted')}</QuietButton>}>
+      <Failed reason={doing.failed}>{t('agents.package.notRemoved')}</Failed>
+      {left.length > 0 && <Alert severity="warning" onClose={() => setLeft([])}>{t('agents.package.left', { names: formatList(left) })}</Alert>}
+      <Loaded from={installed} failed={t('agents.package.notRead')}>
+        {list => (list.length === 0 ? t('agents.package.none') : (
+          <LongList items={list} itemKey={({ packageName }) => packageName}>
+            {item => {
+              const update = updates.value?.[item.packageName];
+              const { packageId = '', newVersion } = update ?? {};
+              return (
+                <ItemRow
+                  primary={item.packageName}
+                  secondary={contentOf(item)}
+                  trailing={(
+                    <>
+                      {packageId && <QuietButton size="small" onClick={() => onInstall({ id: packageId, name: item.packageName, version: newVersion, isUpdate: true })}>{t('agents.package.update', { version: newVersion ?? '' })}</QuietButton>}
+                      <MoreMenu label={t('ui.list.moreFor', { name: item.packageName })} items={[{ key: 'remove', label: t('ui.list.delete'), onSelect: () => void remove(item.packageName) }]} />
+                    </>
+                  )}
+                />
+              );
+            }}
+          </LongList>
+        ))}
+      </Loaded>
+    </Section>
+  );
+}

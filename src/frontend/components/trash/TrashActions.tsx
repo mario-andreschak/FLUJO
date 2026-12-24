@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
@@ -96,9 +96,9 @@ export function TrashUndoToast({
   );
 }
 
-/** What was deleted of one kind of thing: bring it back, or delete it for good. */
+/** What was deleted of one kind of thing, or of several that stand in one list: bring it back, or delete it for good. */
 export function RecentlyDeletedDialog({ kind, ownerId, open, onClose, onRestored }: {
-  kind: string;
+  kind: string | readonly string[];
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
   open: boolean;
@@ -106,10 +106,11 @@ export function RecentlyDeletedDialog({ kind, ownerId, open, onClose, onRestored
   onRestored: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
+  const titleId = useId();
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={`trash-${kind}`}>
-      <DialogTitle id={`trash-${kind}`}>{t('trash.recentlyDeleted')}</DialogTitle>
-      <DialogContent><DeletedItems kind={kind} ownerId={ownerId} onRestored={onRestored} /></DialogContent>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={titleId}>
+      <DialogTitle id={titleId}>{t('trash.recentlyDeleted')}</DialogTitle>
+      <DialogContent><DeletedItems kinds={[kind].flat().join()} ownerId={ownerId} onRestored={onRestored} /></DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('common.close')}</Button>
       </DialogActions>
@@ -117,7 +118,12 @@ export function RecentlyDeletedDialog({ kind, ownerId, open, onClose, onRestored
   );
 }
 
-function DeletedItems({ kind, ownerId, onRestored }: { kind: string; ownerId?: string; onRestored: () => void | Promise<void> }) {
+const listDeleted = async (kinds: string, ownerId?: string) => {
+  const found = await Promise.all(kinds.split(',').map(kind => trashService.list(kind, ownerId)));
+  return found.flat().sort((a, b) => b.deletedAt - a.deletedAt);
+};
+
+function DeletedItems({ kinds, ownerId, onRestored }: { kinds: string; ownerId?: string; onRestored: () => void | Promise<void> }) {
   const { t, formatDate } = useI18n();
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -125,7 +131,7 @@ function DeletedItems({ kind, ownerId, onRestored }: { kind: string; ownerId?: s
 
   useEffect(() => {
     let shown = true;
-    trashService.list(kind, ownerId).then(
+    listDeleted(kinds, ownerId).then(
       entries => { if (shown) setItems(entries); },
       cause => {
         log.warn('Failed to load deleted items', cause);
@@ -133,7 +139,7 @@ function DeletedItems({ kind, ownerId, onRestored }: { kind: string; ownerId?: s
       },
     );
     return () => { shown = false; };
-  }, [kind, ownerId, t]);
+  }, [kinds, ownerId, t]);
 
   const attempt = async (failed: TranslationKey, task: () => Promise<void>) => {
     setBusy(true);
@@ -141,7 +147,7 @@ function DeletedItems({ kind, ownerId, onRestored }: { kind: string; ownerId?: s
     try {
       await task();
       await onRestored();
-      setItems(await trashService.list(kind, ownerId));
+      setItems(await listDeleted(kinds, ownerId));
     } catch (cause) {
       log.warn(failed, cause);
       setError(t(failed));

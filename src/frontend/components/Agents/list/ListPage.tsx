@@ -1,0 +1,205 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { Alert, Box, Stack, Typography } from '@mui/material';
+import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
+import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
+import { nameOfModel } from '@/frontend/components/models/page/modelOrder';
+import Spinner from '@/frontend/components/shared/Spinner';
+import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
+import { ChosenBar, EmptyState, ListAndDetails, ListTools, MainButton, PageHead, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
+import type { Model } from '@/shared/types/model';
+import { collectFolders } from '@/utils/shared/cardGrouping';
+import type { AgentsNavigation } from '../useAgentsAddress';
+import type { useAgents, useAgentsWithMemory } from '../useAgentsData';
+import AgentDetails from './AgentDetails';
+import { AGENT_VIEWS, agentItems, findItems, folderOf, sectionsOf, type AgentItem, type AgentView } from './agentItems';
+import AgentList from './AgentList';
+import AgentMenu from './AgentMenu';
+import MemoryDetails from './MemoryDetails';
+import { useAskFlujoAgents } from './useAskFlujoAgents';
+
+/** What can be done with all chosen agents. Without an entry it is not possible for all of them. */
+export interface ForSeveral {
+  changeAi: (ids: string[]) => void;
+  share: (ids: string[]) => void;
+  label: (ids: string[], change: { folder?: string | null; favorite?: boolean }) => void;
+  remove: (items: AgentItem[]) => void;
+}
+
+export interface ListPageProps {
+  navigation: AgentsNavigation;
+  list: ReturnType<typeof useAgents>;
+  memory: ReturnType<typeof useAgentsWithMemory>;
+  models: Model[] | undefined;
+  actions: ForSeveral & { chat: (id: string) => void; duplicate: (id: string) => void };
+}
+
+const KINDS_IN_TRASH = ['flow', 'persona'];
+
+function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; folders: string[]; actions: ForSeveral; onDone: () => void }) {
+  const { t } = useI18n();
+  const [folderAt, setFolderAt] = useState<HTMLElement | null>(null);
+  const ids = items.map(({ id }) => id);
+  const areAgents = items.every(({ kind }) => kind === 'agent');
+  return (
+    <>
+      {areAgents && (
+        <>
+          <QuietButton onClick={() => actions.changeAi(ids)}>{t('agents.changeAi')}</QuietButton>
+          <QuietButton onClick={() => actions.label(ids, { favorite: true })}>{t('ui.list.star')}</QuietButton>
+          <QuietButton onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
+          <QuietButton onClick={() => actions.share(ids)}>{t('agents.shareTogether')}</QuietButton>
+        </>
+      )}
+      <QuietButton onClick={() => { actions.remove(items); onDone(); }}>{t('ui.list.delete')}</QuietButton>
+      <FolderAssignMenu
+        anchorEl={folderAt}
+        open={folderAt !== null}
+        folders={folders}
+        onClose={() => setFolderAt(null)}
+        onAssign={folder => actions.label(ids, { folder: folder ?? null })}
+      />
+    </>
+  );
+}
+
+/** Everything that can answer and work: agents, agents with memory, and those somebody began to make. */
+export default function ListPage({ navigation, list, memory, models, actions }: ListPageProps) {
+  const { t } = useI18n();
+  const [search, setSearch] = useState('');
+  const [savedView, saveView] = useWorkspaceUiPreference<AgentView>('flujo-ui:agents:view', 'all');
+  const view = navigation.isOnlyMemory ? 'memory' : AGENT_VIEWS.includes(savedView) ? savedView : 'all';
+  const [chosen, setChosen] = useState<ReadonlySet<string>>();
+  const [isTrashOpen, setTrashOpen] = useState(false);
+  useAfterMachineChangeUndone('agent', () => void list.readAgain());
+
+  const { agents, at } = list;
+  const items = useMemo(() => {
+    if (!agents || (!memory.found && !memory.hasFailed)) return undefined;
+    const names = new Map(models?.map(model => [model.id, nameOfModel(model)]));
+    return agentItems({
+      agents,
+      withMemory: memory.found?.agents ?? [],
+      unfinished: memory.found?.unfinished ?? [],
+      nameOfAi: id => names.get(id) ?? '…',
+    });
+  }, [agents, memory.found, memory.hasFailed, models]);
+  const sections = useMemo(() => sectionsOf(findItems(items ?? [], search), view, t('agents.noAi')), [items, search, view, t]);
+  const folders = useMemo(() => collectFolders(items ?? [], folderOf), [items]);
+
+  const isPartOf = agents?.find(({ id }) => id === navigation.agent)?.personaId;
+  const wanted = items?.find(({ id }) => id === (isPartOf ?? navigation.agent));
+  const first = sections[0]?.items[0];
+  const open = wanted ?? first;
+  const openRow = open && agents?.find(({ id }) => id === open.id);
+  useAskFlujoAgents({ agents, search, open: wanted && openRow });
+
+  const goOn = (id: string) => navigation.open({ creating: 'memory', unfinished: id });
+  const select = (id: string) => {
+    if (!chosen) return navigation.show(id);
+    const next = new Set(chosen);
+    if (!next.delete(id)) next.add(id);
+    setChosen(next);
+  };
+  const chooseView = (next: AgentView) => {
+    if (navigation.isOnlyMemory) navigation.change({ isOnlyMemory: false });
+    saveView(next);
+  };
+  const add = <MainButton data-tour="new-agent" onClick={() => navigation.open({ creating: 'agent' })}>{t('agents.new')}</MainButton>;
+  const more = [
+    { key: 'several', label: t('ui.list.chooseSeveral'), onSelect: () => setChosen(new Set()) },
+    { key: 'install', label: t('agents.readyMade'), onSelect: () => navigation.open({ creating: 'package' }) },
+    { key: 'templates', label: t('agents.templates'), onSelect: () => navigation.open({ creating: 'template' }) },
+    { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: () => setTrashOpen(true) },
+  ];
+
+  const details = () => {
+    if (!open) return null;
+    if (open.kind === 'memory') return <MemoryDetails key={open.id} id={open.id} onDelete={() => actions.remove([open])} />;
+    if (open.kind === 'unfinished') {
+      return (
+        <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+          <Typography component="h2" variant="h2" sx={{ overflowWrap: 'anywhere' }}>{open.name || t('agents.noName')}</Typography>
+          <Typography color="textSecondary">{t('agents.unfinished')}</Typography>
+          <Stack direction="row" spacing={1}>
+            <MainButton onClick={() => goOn(open.id)}>{t('agents.goOn')}</MainButton>
+            <QuietButton onClick={() => actions.remove([open])}>{t('ui.list.delete')}</QuietButton>
+          </Stack>
+        </Stack>
+      );
+    }
+    return openRow && (
+      <AgentDetails
+        key={open.id}
+        row={openRow}
+        at={at}
+        onChat={() => actions.chat(open.id)}
+        onEdit={() => navigation.open({ agent: open.id, isPage: true })}
+        menu={(
+          <AgentMenu
+            item={open}
+            folders={folders}
+            actions={{
+              star: () => actions.label([open.id], { favorite: !open.isStarred }),
+              setFolder: folder => actions.label([open.id], { folder: folder ?? null }),
+              duplicate: () => actions.duplicate(open.id),
+              remove: () => actions.remove([open]),
+            }}
+          />
+        )}
+      />
+    );
+  };
+
+  const content = () => {
+    if (!items) {
+      return list.hasFailed && !agents
+        ? <EmptyState title={t('agents.notRead')} action={<QuietButton onClick={() => void list.readAgain()}>{t('ui.tryAgain')}</QuietButton>} />
+        : <Spinner />;
+    }
+    if (items.length === 0) {
+      return (
+        <Stack sx={{ alignItems: 'center' }}>
+          <EmptyState title={t('agents.empty')} action={add} />
+          <QuietButton onClick={() => setTrashOpen(true)}>{t('trash.recentlyDeleted')}</QuietButton>
+        </Stack>
+      );
+    }
+    return (
+      <ListAndDetails
+        detailsOpen={wanted !== undefined}
+        suggested={open !== undefined}
+        onBack={() => navigation.close()}
+        list={(
+          <>
+            <ListTools search={search} onSearch={setSearch} view={view} views={AGENT_VIEWS.map(key => ({ key, label: t(`agents.view.${key}`) }))} onView={chooseView} more={more} />
+            {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t(search ? 'ui.list.nothingFound' : 'agents.noneWithMemory')}</Typography>}
+            <AgentList key={`${view}:${search}`} sections={sections} at={at} openId={open?.id} chosen={chosen} hrefOf={agent => navigation.hrefOf({ agent })} onSelect={select} onGoOn={goOn} />
+            {chosen && (
+              <ChosenBar count={chosen.size} onDone={() => setChosen(undefined)}>
+                <ForChosen items={items.filter(({ id }) => chosen.has(id))} folders={folders} actions={actions} onDone={() => setChosen(undefined)} />
+              </ChosenBar>
+            )}
+          </>
+        )}
+        details={details()}
+      />
+    );
+  };
+
+  return (
+    <>
+      <PageHead title={t('agents.title')} action={items?.length !== 0 && add} />
+      <Box sx={{ mt: 2, '& > .MuiAlert-root': { mb: 2 } }}>
+        {items && navigation.agent && !wanted && <Alert severity="info" onClose={() => navigation.change({ agent: undefined })}>{t('magicLink.notFound')}</Alert>}
+        {items && list.hasFailed && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void list.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.stale')}</Alert>}
+        {items && memory.hasFailed && <Alert severity="warning" action={<QuietButton size="small" onClick={() => void memory.readAgain()}>{t('ui.tryAgain')}</QuietButton>}>{t('agents.memoryNotRead')}</Alert>}
+        {content()}
+      </Box>
+      <RecentlyDeletedDialog kind={KINDS_IN_TRASH} open={isTrashOpen} onClose={() => setTrashOpen(false)} onRestored={async () => { await Promise.all([list.readAgain(), memory.readAgain()]); }} />
+    </>
+  );
+}
