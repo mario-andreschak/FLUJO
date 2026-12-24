@@ -41,7 +41,7 @@ schema of its own. FLUJO treats them by who runs them (#1980):
 | Who runs it | Tools | What FLUJO does |
 |---|---|---|
 | The app | Messages: `bash`, text editor, `memory`, `computer`, the computer and browser toolsets. Responses: `shell` on the app's computer, `local_shell`, `apply_patch`, `computer`, `computer_use_preview` | Offers them to every model with the documented inputs. The app gets the calls in the documented shape and sends its results as usual. |
-| The provider | Web search, web fetch, code execution, file search, image generation, hosted tool servers, tool search, `shell` in a container | Leaves them out, because nobody but that provider can run them. The header `x-flujo-ignored-tools` names them to the app, and one line in the instructions names them to the model. A request that demands one with `tool_choice` gets an error that names it. |
+| The provider | Web search, web fetch, code execution, file search, image generation, hosted tool servers, tool search, `shell` in a container | Leaves them out, because nobody but that provider can run them. The header `x-flujo-ignored-tools` names them to the app, and one line in the instructions names them to a model the app asks directly (a flow follows only its own instructions). A request that demands one with `tool_choice` gets an error that names it. |
 
 A type FLUJO does not know is treated like the second row, so an app that adds a new
 provider tool keeps working. The tables are `src/shared/anthropicMessages/providerTools.ts`

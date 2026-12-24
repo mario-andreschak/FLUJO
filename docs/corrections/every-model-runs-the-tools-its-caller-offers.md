@@ -14,7 +14,7 @@ test reports when the fix lands so the row leaves the list.
 
 Tools whose shape the provider defines count too (`bash`, `shell`, `computer` and so
 on, #1980): what the app runs is offered to every model, and what only the provider can
-run is named to the app and the model, never dropped in silence.
+run is named to the app, and to a model it asks directly, never dropped in silence.
 
 Enforced by:
 - `__tests__/messages/requestToChat.test.ts`
