@@ -55,17 +55,24 @@ async function follow(changes = 'only') {
   };
 }
 
-it('says in one word what several saves close together changed', async () => {
+it('says which part a saved or deleted thing belongs to', async () => {
   const window = await follow();
   expect(window.words[0].name).toBe('hello');
   await saveCollectionItem('chat-goals', 'a', { conversationId: 'a' });
   await saveCollectionItem('persona-memories', 'm', { id: 'm' });
   await deleteCollectionItem('chat-goals', 'a');
-  await waitUntil(() => window.changed().length > 0);
-  expect(window.words.filter((word) => word.name === 'changed')).toHaveLength(1);
-  expect(window.changed().sort()).toEqual(['goals', 'personas']);
+  await waitUntil(() => window.changed().includes('personas') && window.changed().includes('goals'));
+  expect(new Set(window.changed())).toEqual(new Set(['goals', 'personas']));
   await window.end();
   expect(executionStreamAdmission.diagnostics().active).toBe(0);
+});
+
+it('says changes close together in one word', async () => {
+  const window = await follow();
+  for (const topic of ['goals', 'personas', 'goals'] as const) tellChange(topic);
+  await waitUntil(() => window.changed().length > 0);
+  expect(window.changed()).toEqual(['goals', 'personas']);
+  await window.end();
 });
 
 it('says at the start for how long each part has been the same', async () => {

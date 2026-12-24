@@ -30,7 +30,7 @@ export function followChanges(session: ExecutionStreamSession): void {
 export function followOnlyChanges(session: ExecutionStreamSession): void {
   const say = (word: ChatPageWord) => session.sendNamed(word.type, word.data);
   say({ type: 'hello', data: { life: serverLife, pingEvery: PING_EVERY_MS, from: {} } });
-  const pings = setInterval(() => say({ type: 'ping', data: {} }), PING_EVERY_MS);
+  const pings = setInterval(() => say({ type: 'ping', data: { from: {} } }), PING_EVERY_MS);
   session.onCleanup(() => clearInterval(pings));
   followChanges(session);
 }

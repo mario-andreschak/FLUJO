@@ -31,7 +31,7 @@ export class ChangeStream extends EventTarget {
   }
 
   ping(): void {
-    this.say('ping', {});
+    this.say('ping', { from: {} });
   }
 }
 
