@@ -601,9 +601,9 @@
       "number": 568,
       "rule": "js/insecure-temporary-file",
       "location": "__tests__/enduringAgents/fixtures/recoveryArchive.ts",
-      "flagged": "fs.writeFile(file, bytes)",
+      "flagged": "file",
       "decision": "false-positive",
-      "reason": "The flagged fs.writeFile(file, bytes) is a helper of tests. The name of the file holds a random UUID, so nobody can prepare a file of that name, and the helper deletes it at the end. The content is made up by the tests. Tests are not part of the npm package.",
+      "reason": "The flagged file belongs to fs.writeFile(file, bytes) in a helper of tests. The name of the file holds a random UUID, so nobody can prepare a file of that name, and the helper deletes it at the end. The content is made up by the tests. Tests are not part of the npm package.",
       "reviewed": "2026-12-24",
       "revisitBy": "2027-06-22"
     },
@@ -612,9 +612,9 @@
       "number": 569,
       "rule": "js/insecure-temporary-file",
       "location": "src/backend/utils/zip/zipFile.ts",
-      "flagged": "fs.open(filename, 'r')",
+      "flagged": "filename",
       "decision": "false-positive",
-      "reason": "The flagged fs.open(filename, 'r') opens a ZIP file only to read it, so it never creates a file. Only the tests pass a path in the temporary folder of the computer, inside a new folder of their own. FLUJO itself passes a file in its own data folder.",
+      "reason": "The flagged filename belongs to fs.open(filename, 'r'), which opens a ZIP file only to read it, so it never creates a file. Only the tests pass a path in the temporary folder of the computer, inside a new folder of their own. FLUJO itself passes a file in its own data folder.",
       "reviewed": "2026-12-24",
       "revisitBy": "2027-06-22"
     }
