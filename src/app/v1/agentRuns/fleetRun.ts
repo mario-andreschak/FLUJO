@@ -88,7 +88,7 @@ export function fleetAgentStep(message: FlujoChatMessage, isCallersTool: (name: 
     };
   }
   if (message.role === 'tool' && typeof message.tool_call_id === 'string') {
-    return { type: 'tool_result', toolCallId: message.tool_call_id, ...shortened(textOf(message.content)) };
+    return { type: 'tool_result', toolCallId: message.tool_call_id, ...(message.toolFailed ? { failed: true } : {}), ...shortened(textOf(message.content)) };
   }
   return null;
 }

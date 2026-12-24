@@ -160,6 +160,24 @@ describe('the chats of Personas', () => {
   });
 });
 
+it('says that a sub-agent works while its AI has not said anything yet, and that a cut-off one failed', async () => {
+  for (const id of ['chat-turn', 'chat-cut']) {
+    await saveChat(server, id, { status: 'running' });
+    server.states.getConversationStates().set(id, chatState(id, { status: 'running' }));
+  }
+  const { registerCancellableRun } = jest.requireActual<typeof import('@/backend/execution/flow/cancellationCoordinator')>('@/backend/execution/flow/cancellationCoordinator');
+  const run = await registerCancellableRun({ conversationId: 'chat-turn' });
+  const statuses = async () => {
+    const { json: page } = await call('conversations/list', 'GET');
+    const { json: old } = await call('conversations', 'GET');
+    const rows = [...page.groups.needsYou, ...page.groups.working, ...page.rows] as ConversationListItem[];
+    return ['chat-turn', 'chat-cut'].map(id => [rows, old as ConversationListItem[]].map(list => list.find(row => row.id === id)?.status));
+  };
+  expect(await statuses()).toEqual([['running', 'running'], ['error', 'error']]);
+  run.release();
+  expect(await statuses()).toEqual([['error', 'error'], ['error', 'error']]);
+});
+
 it('changes marks, and says no to marks it does not know', async () => {
   await saveChat(server, 'chat-a');
   const mark = (body: unknown) => call('conversations/marks', 'PATCH', body);
