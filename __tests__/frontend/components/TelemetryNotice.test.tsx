@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
+import { Dialog } from '@mui/material';
 import TelemetryNotice, { TELEMETRY_NOTICE_SECONDS } from '@/frontend/components/TelemetryNotice';
 
 const mockUpdateSettings = jest.fn();
@@ -30,5 +31,22 @@ describe('daily activity sharing notice', () => {
     await act(async () => { jest.runOnlyPendingTimers(); });
     expect(screen.queryByText('telemetry.notice.sent')).not.toBeInTheDocument();
     expect(mockUpdateSettings).not.toHaveBeenCalled();
+  });
+
+  it('never covers a dialog, and is there for its full time after the dialog closes', async () => {
+    const page = (dialog: boolean) => <><TelemetryNotice /><Dialog open={dialog} transitionDuration={0}>Add app</Dialog></>;
+    const { rerender } = render(page(false));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(screen.getByText('telemetry.notice.sent')).toBeInTheDocument();
+
+    rerender(page(true));
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByText('Add app')).toBeInTheDocument();
+    expect(screen.queryByText('telemetry.notice.sent')).not.toBeInTheDocument();
+    await act(async () => { jest.advanceTimersByTime((TELEMETRY_NOTICE_SECONDS + 5) * 1000); });
+
+    rerender(page(false));
+    await act(async () => { jest.advanceTimersByTime((TELEMETRY_NOTICE_SECONDS - 1) * 1000); });
+    expect(screen.getByText('telemetry.notice.sent')).toBeInTheDocument();
   });
 });

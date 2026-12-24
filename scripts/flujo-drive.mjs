@@ -549,6 +549,8 @@ export async function loadChromium({ args = [] } = {}) {
 }
 
 export const SHARING_NOTICE_TEXT = 'Anonymous daily activity sharing is on';
+/** How long closing it may take: opening a dialog takes the notice away by itself, and then there is no button left. */
+const SHARING_NOTICE_CLOSE_MS = 5_000;
 
 /**
  * The daily activity-sharing notice can appear at any moment of a run and, on a
@@ -558,7 +560,9 @@ export const SHARING_NOTICE_TEXT = 'Anonymous daily activity sharing is on';
  */
 export async function closeSharingNoticeWhenShown(page) {
   const notice = page.getByRole('alert').filter({ hasText: SHARING_NOTICE_TEXT });
-  await page.addLocatorHandler(notice, async (shown) => { await shown.getByRole('button', { name: 'Close' }).click(); });
+  await page.addLocatorHandler(notice, async (shown) => {
+    await shown.getByRole('button', { name: 'Close' }).click({ timeout: SHARING_NOTICE_CLOSE_MS }).catch(() => undefined);
+  });
 }
 
 // FLUJO shows `.app-loading` while it opens the workspace; role="alert" marks a dead end (error, owner sign-in).

@@ -11,6 +11,7 @@ import {
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useBehindDialog } from '@/frontend/hooks/useBehindDialog';
 
 const log = createLogger('frontend/components/TelemetryNotice');
 
@@ -27,6 +28,7 @@ interface CheckResult {
 export default function TelemetryNotice() {
   const { settings, settingsHydrated, updateSettings } = useStorage();
   const { t } = useI18n();
+  const { place, behind } = useBehindDialog();
   const checked = useRef(false);
   const [result, setResult] = useState<CheckResult | null>(null);
 
@@ -66,45 +68,49 @@ export default function TelemetryNotice() {
   };
 
   return (
-    <Snackbar
-      open={Boolean(result)}
-      autoHideDuration={TELEMETRY_NOTICE_SECONDS * 1000}
-      onClose={(_event, reason) => {
-        if (reason === 'escapeKeyDown' || reason === 'timeout') setResult(null);
-      }}
-      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      sx={{ maxWidth: 720 }}
-    >
-      <Alert
-        severity="info"
-        variant="filled"
-        closeText={t('common.close')}
-        onClose={() => setResult(null)}
-        sx={{ width: '100%' }}
-      >
-        <Typography variant="body2">
-          {t(result?.sent ? 'telemetry.notice.sent' : 'telemetry.notice.notSent')}
-        </Typography>
-        <Box sx={{ display: 'flex', gap: 1, mt: 1, flexWrap: 'wrap' }}>
-          <Button
-            color="inherit"
-            size="small"
-            variant="outlined"
-            onClick={() => updateTelemetry({ enabled: false })}
+    <Box ref={place} sx={{ display: 'contents' }}>
+      {!behind && (
+        <Snackbar
+          open={Boolean(result)}
+          autoHideDuration={TELEMETRY_NOTICE_SECONDS * 1000}
+          onClose={(_event, reason) => {
+            if (reason === 'escapeKeyDown' || reason === 'timeout') setResult(null);
+          }}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+          sx={{ maxWidth: 720 }}
+        >
+          <Alert
+            severity="info"
+            variant="filled"
+            closeText={t('common.close')}
+            onClose={() => setResult(null)}
+            sx={{ width: '100%' }}
           >
-            {t('telemetry.notice.turnOff')}
-          </Button>
-          {settings.telemetry?.dailyNotice === true && (
-            <Button
-              color="inherit"
-              size="small"
-              onClick={() => updateTelemetry({ dailyNotice: false })}
-            >
-              {t('telemetry.notice.dismissForever')}
-            </Button>
-          )}
-        </Box>
-      </Alert>
-    </Snackbar>
+            <Typography variant="body2">
+              {t(result?.sent ? 'telemetry.notice.sent' : 'telemetry.notice.notSent')}
+            </Typography>
+            <Box sx={{ display: 'flex', gap: 1, mt: 1, flexWrap: 'wrap' }}>
+              <Button
+                color="inherit"
+                size="small"
+                variant="outlined"
+                onClick={() => updateTelemetry({ enabled: false })}
+              >
+                {t('telemetry.notice.turnOff')}
+              </Button>
+              {settings.telemetry?.dailyNotice === true && (
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => updateTelemetry({ dailyNotice: false })}
+                >
+                  {t('telemetry.notice.dismissForever')}
+                </Button>
+              )}
+            </Box>
+          </Alert>
+        </Snackbar>
+      )}
+    </Box>
   );
 }
