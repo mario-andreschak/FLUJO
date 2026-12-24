@@ -121,6 +121,17 @@ it('answers a live wait (agent SDK or sub-flow) without running or resuming anyt
   expect(processChatCompletionMock).not.toHaveBeenCalled();
 });
 
+it('says the chat itself is done when a team still asks in it after its run ended (#1965)', async () => {
+  saveWaiting('conv-team', [], true);
+  disk.get('conv-team')!.status = 'completed';
+  const decisions = [waitForLiveToolDecision('conv-team', call('gate-1')), waitForLiveToolDecision('conv-team', call('gate-2'))];
+
+  await expect((await respond('conv-team', { action: 'approve', toolCallId: 'gate-1' })).json()).resolves.toMatchObject({ status: 'awaiting_tool_approval' });
+  await expect((await respond('conv-team', { action: 'reject', toolCallId: 'gate-2' })).json()).resolves.toMatchObject({ status: 'running', chat_status: 'completed' });
+
+  await expect(Promise.all(decisions)).resolves.toEqual([true, false]);
+});
+
 it('does not run a call again whose approved attempt failed half way', async () => {
   saveWaiting('conv-crash', ['c1'], true);
   // The first approval saved its claim, then the attempt broke off while the tool ran.
