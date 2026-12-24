@@ -11,6 +11,9 @@ jest.mock('@/utils/storage/backend', () => ({
   loadCollectionItem: async (collection: string, id: string, fallback: unknown) => files.get(`${collection}/${id}`) ?? fallback,
   listCollectionItems: async (collection: string) => [...files].filter(([key]) => key.startsWith(`${collection}/`)).map(([, value]) => value),
   deleteCollectionItem: async (collection: string, id: string) => { files.delete(`${collection}/${id}`); },
+  async* readCollectionItems(collection: string) {
+    for (const [key, item] of files) if (key.startsWith(`${collection}/`)) yield { id: key.slice(collection.length + 1), item };
+  },
 }));
 
 import { GET } from '@/app/api/storage-status/route';
@@ -43,6 +46,18 @@ describe('records the storage refuses', () => {
     expect(files.get('goals/a')).toEqual({ id: 'a', status: 'paused' });
     expect(waitingSaves()).toEqual([]);
     expect(await goals.save('a', { id: 'a', status: 'running' })).toBe(true);
+  });
+
+  it('counts them in the index of the collection, also when they waited before it was built', async () => {
+    const teams = new HeldCollection<{ id: string; status: string }>('teams', 'team', record => record.id);
+    await teams.save('old', { id: 'old', status: 'running' });
+    refusal = diskFull();
+    await teams.save('old', { id: 'old', status: 'done' });
+    await teams.save('new', { id: 'new', status: 'running' });
+    const running = teams.index(record => record.status === 'running' ? true : undefined);
+    expect([...(await running()).keys()]).toEqual(['new']);
+    await teams.delete('new');
+    await teams.delete('old');
   });
 
   it('deletes a record that waits for the storage, and it does not come back', async () => {

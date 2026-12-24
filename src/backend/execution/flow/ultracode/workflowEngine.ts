@@ -34,6 +34,7 @@ import {
   workflowRunStored,
   workflowRunView,
   type WorkflowCallEntry,
+  type WorkflowRunIndexEntry,
   type WorkflowRunRecord,
 } from './workflowRunLog';
 
@@ -593,7 +594,7 @@ export async function getWorkflowRun(runId: string): Promise<WorkflowRunView | n
 }
 
 export async function listConversationWorkflowRuns(conversationId: string): Promise<WorkflowRunView[]> {
-  const stored = await listWorkflowRuns({ conversationId });
+  const stored = await listWorkflowRuns((run) => run.conversationId === conversationId);
   return stored.map((record) => {
     const live = runs.get(runKey(record.runId));
     return live ? view(live) : workflowRunView(record);
@@ -725,9 +726,10 @@ export function restartWorkflowHelper(runId: string, position: number, conversat
  */
 export async function resumeInterruptedWorkflowRuns(): Promise<{ resumed: number }> {
   const owner = await currentOwner();
+  const interrupted = (run: WorkflowRunIndexEntry) => ACTIVE_STATUSES.has(run.status) && run.ownerId !== owner;
   let resumed = 0;
-  for (const record of await listWorkflowRuns()) {
-    if (!ACTIVE_STATUSES.has(record.status) || runs.has(runKey(record.runId)) || record.ownerId === owner) continue;
+  for (const record of await listWorkflowRuns(interrupted)) {
+    if (runs.has(runKey(record.runId)) || !interrupted(record)) continue;
     try {
       await resumeRecord(record, {});
       resumed++;

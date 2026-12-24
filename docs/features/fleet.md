@@ -458,10 +458,10 @@ reach that machine's other machines.
   and a moment after the Fleet page reads `GET /api/fleet`, so machines linked
   before this version (two Fly machines made earlier) are introduced after an
   update without anyone doing anything. Only machines I heard from in the last
-  10 minutes are asked (the page reads them every 30 seconds while it is
-  open), and never one that sleeps, so the sweep wakes nothing and adds no
-  failed calls to the activity. A machine that is away is introduced once it
-  is back. One sweep runs at a time and nothing waits for it.
+  10 minutes are asked (an open Fleet page asks every machine at least every
+  5 minutes), and never one that sleeps, so the sweep wakes nothing and adds
+  no failed calls to the activity. A machine that is away is introduced once
+  it is back. One sweep runs at a time and nothing waits for it.
 - **Which way**: the machine with a public address makes the invite, since the
   other one has to call it; when that fails the other way is tried. Both need
   an encrypted route from I (https, Tailscale or this computer), because an
@@ -999,7 +999,7 @@ here to that machine by itself: AI models, apps, agents and settings, each
 with its own switch, for the workspace that is open. It is the copy above,
 repeated in one direction, not a merge:
 
-- Every save is noticed where files are saved (`saveNotices.ts`). Ten seconds
+- Every save is noticed where files are saved (`storedChanges.ts`). Ten seconds
   after the first one a pass compares everything of the chosen kinds with what
   went over last, and sends only what differs, in its newest state. So a
   burst of saves, a restart or a week away all end in one copy.

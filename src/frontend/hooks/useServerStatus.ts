@@ -1,5 +1,6 @@
 import { nameWithDetail } from '@/shared/apiNames';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { mcpService, type McpServerDeleteResult } from '@/frontend/services/mcp';
 import { MCPServerConfig, MCPStdioConfig, MCPWebSocketConfig, EnvVarValue, MCPStdioOAuthStatus } from '@/shared/types';
 import { createLogger } from '@/utils/logger';
@@ -71,8 +72,7 @@ export function useServerStatus() {
   const loadServers = useCallback(async () => {
     log.debug('Loading servers');
     setIsLoading(true);
-    setLoadError(null);
-    
+
     try {
       // Step 1: Load server configurations
       const configs = await mcpService.loadServerConfigs();
@@ -81,7 +81,7 @@ export function useServerStatus() {
         log.warn('Failed to load server configurations:', configs?.error);
         setLoadError(configs?.error || 'Failed to load server configurations');
         setIsLoading(false);
-        return;
+        return false;
       }
 
       // Step 2: Get the current status of all servers
@@ -110,11 +110,14 @@ export function useServerStatus() {
 
       log.debug('Final server states:', serverStates);
       setServers(serverStates);
+      setLoadError(null);
       setIsLoading(false);
+      return true;
     } catch (error) {
       log.warn('Failed to load servers:', error);
       setLoadError('Failed to load servers');
       setIsLoading(false);
+      return false;
     }
   }, []);
 
@@ -461,10 +464,7 @@ export function useServerStatus() {
     }
   }, [servers]);
 
-  // Load servers when the hook is first used
-  useEffect(() => {
-    void Promise.resolve().then(loadServers);
-  }, [loadServers]);
+  useUpToDate([], loadServers);
 
   /**
    * Retry getting server status

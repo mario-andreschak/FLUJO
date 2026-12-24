@@ -1,0 +1,114 @@
+/** The small in-memory list of a collection: read once, then followed with each save and delete. */
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { StorageKey } from '@/shared/types/storage';
+import {
+  clearItem, deleteCollectionItem, saveCollectionItem, saveItem,
+} from '@/utils/storage/backend';
+import { collectionIndex, rememberedItem } from '@/utils/storage/collectionIndex';
+import { getWorkspaceDbDir, runWithWorkspace } from '@/utils/workspace';
+import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
+
+interface Job { state: 'open' | 'done'; text?: string }
+const openJobs = collectionIndex<Job, string>('test-jobs', (job, id) => job?.state === 'open' ? id.toUpperCase() : undefined);
+
+let root: string;
+const previousRoot = process.env.FLUJO_DATA_DIR;
+let workspaces = 0;
+let workspace: string;
+const inWorkspace = <T>(task: () => Promise<T>) => () => runWithWorkspace(workspace, task);
+const names = async () => [...(await openJobs()).values()].sort();
+
+beforeAll(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-collection-index-'));
+  process.env.FLUJO_DATA_DIR = root;
+});
+beforeEach(() => { workspace = `jobs-${++workspaces}`; });
+afterEach(() => { jest.restoreAllMocks(); });
+afterAll(async () => {
+  if (previousRoot === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previousRoot;
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+const readsOf = (spy: jest.SpyInstance) => spy.mock.calls.filter(([file]) => String(file).includes('test-jobs')).length;
+
+it('reads the files once and then follows saves and deletes', inWorkspace(async () => {
+  await saveCollectionItem('test-jobs', 'a', { state: 'open' });
+  await saveCollectionItem('test-jobs', 'b', { state: 'done' });
+  expect(await names()).toEqual(['A']);
+  const reads = jest.spyOn(fs, 'readFile');
+  const lists = jest.spyOn(fs, 'readdir');
+  await saveCollectionItem('test-jobs', 'a', { state: 'done' });
+  await saveCollectionItem('test-jobs', 'c', { state: 'open' });
+  await saveCollectionItem('test-jobs', 'd', { state: 'open' });
+  await deleteCollectionItem('test-jobs', 'd');
+  expect(await names()).toEqual(['C']);
+  expect(readsOf(reads) + readsOf(lists)).toBe(0);
+}));
+
+it('keeps the newer state when something is saved while the files are read for the first time', inWorkspace(async () => {
+  for (const id of ['a', 'b', 'c']) await saveCollectionItem('test-jobs', id, { state: 'open' });
+  const read = fs.readFile.bind(fs);
+  let changed = false;
+  jest.spyOn(fs, 'readFile').mockImplementation(async (...args: Parameters<typeof fs.readFile>) => {
+    const old = await read(...args);
+    if (!changed && String(args[0]).endsWith('b.json')) {
+      changed = true;
+      await saveCollectionItem('test-jobs', 'b', { state: 'done' });
+      await deleteCollectionItem('test-jobs', 'c');
+      await saveCollectionItem('test-jobs', 'x', { state: 'open' });
+    }
+    return old;
+  });
+  expect(await names()).toEqual(['A', 'X']);
+}));
+
+it('tries an item again that could not be read, and leaves a broken one out', inWorkspace(async () => {
+  await saveCollectionItem('test-jobs', 'a', { state: 'open' });
+  await saveCollectionItem('test-jobs', 'b', { state: 'open' });
+  await saveCollectionItem('test-jobs', 'broken', { state: 'open' });
+  await fs.writeFile(path.join(getWorkspaceDbDir(workspace), 'test-jobs', 'broken.json'), '{"state":');
+  const read = fs.readFile.bind(fs);
+  let busy = true;
+  const spy = jest.spyOn(fs, 'readFile').mockImplementation(async (...args: Parameters<typeof fs.readFile>) => {
+    if (busy && String(args[0]).endsWith('b.json')) throw Object.assign(new Error('in use'), { code: 'EIO' });
+    return read(...args);
+  });
+  expect(await names()).toEqual(['A']);
+  busy = false;
+  expect(await names()).toEqual(['A', 'B']);
+  spy.mockClear();
+  expect(await names()).toEqual(['A', 'B']);
+  expect(readsOf(spy)).toBe(0);
+}));
+
+it('starts again after the folder itself could not be listed', inWorkspace(async () => {
+  await saveCollectionItem('test-jobs', 'a', { state: 'open' });
+  const spy = jest.spyOn(fs, 'readdir').mockRejectedValueOnce(Object.assign(new Error('in use'), { code: 'EIO' }));
+  await expect(names()).rejects.toThrow('in use');
+  spy.mockRestore();
+  expect(await names()).toEqual(['A']);
+}));
+
+it('keeps workspaces apart and forgets a deleted one', async () => {
+  await runWithWorkspace('jobs-one', () => saveCollectionItem('test-jobs', 'a', { state: 'open' }));
+  await runWithWorkspace('jobs-two', () => saveCollectionItem('test-jobs', 'b', { state: 'open' }));
+  expect(await runWithWorkspace('jobs-one', names)).toEqual(['A']);
+  expect(await runWithWorkspace('jobs-two', names)).toEqual(['B']);
+  await fs.rm(path.join(getWorkspaceDbDir('jobs-one'), 'test-jobs'), { recursive: true });
+  forgetCachedWorkspace('jobs-one');
+  expect(await runWithWorkspace('jobs-one', names)).toEqual([]);
+  expect(await runWithWorkspace('jobs-two', names)).toEqual(['B']);
+});
+
+it('remembers a single file and follows its saves', inWorkspace(async () => {
+  const key = StorageKey.HUMAN_TASKS;
+  expect(await rememberedItem(key, {})).toEqual({});
+  await saveItem(key, { one: 1 });
+  const reads = jest.spyOn(fs, 'readFile');
+  expect(await rememberedItem(key, {})).toEqual({ one: 1 });
+  expect(reads).not.toHaveBeenCalled();
+  await clearItem(key);
+  expect(await rememberedItem(key, { none: true })).toEqual({ none: true });
+}));

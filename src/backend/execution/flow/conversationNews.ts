@@ -1,5 +1,6 @@
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { getCurrentWorkspace } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 
 export type ConversationNews =
   | ExecutionEvent
@@ -11,9 +12,17 @@ declare global {
 
 const readers = globalThis.__flujoConversationNews ??= new Map();
 
+/** News after which a list shows the chat differently; the steps of a run in between do not count. */
+const CHANGES_LISTS = new Set<ConversationNews['type']>([
+  'run:start', 'run:done', 'run:paused', 'run:awaiting_approval', 'run:awaiting_question', 'run:awaiting_elicitation',
+  'run:question_resolved', 'run:elicitation_resolved', 'run:elicitation_cancelled',
+  'recovery:transition', 'recovery:retry', 'approval:answered', 'folder:changed',
+]);
+
 /** Something happened in a chat. Kept apart from the index, so that the code that tells it does not load the index. */
 export function tellConversationIndex(news: ConversationNews): void {
   readers.get(getCurrentWorkspace())?.(news);
+  if (CHANGES_LISTS.has(news.type)) tellChange('chats');
 }
 
 export function readConversationNews(reader: (news: ConversationNews) => void): void {

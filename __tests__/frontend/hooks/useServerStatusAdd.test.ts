@@ -2,6 +2,8 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { useServerStatus } from '@/frontend/hooks/useServerStatus';
 import { mcpService } from '@/frontend/services/mcp';
 import type { MCPServerConfig } from '@/shared/types';
+import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
+import { installChangeStream } from '../../helpers/changeStream';
 
 jest.mock('@/frontend/services/mcp', () => ({
   mcpService: {
@@ -63,6 +65,26 @@ describe('adding a server never replaces one with the same name (#1551)', () => 
     expect(result.current.servers.map((s) => s.name)).toEqual(['search', 'other']);
     expect(result.current.connectingServers.has('other')).toBe(false);
   });
+});
+
+it('reads the apps at once after the password, when FLUJO was locked before', async () => {
+  jest.useFakeTimers();
+  installChangeStream();
+  const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  try {
+    service.loadServerConfigs.mockResolvedValue({ error: 'encryption_locked' } as never);
+    service.getServerStatus.mockResolvedValue({ status: 'connected' } as never);
+    const { result } = renderHook(() => useServerStatus());
+    await passTime(5 * 60_000);
+    expect(result.current.loadError).toBe('encryption_locked');
+
+    service.loadServerConfigs.mockResolvedValue([existing]);
+    window.dispatchEvent(new CustomEvent(ENCRYPTION_UNLOCKED_EVENT));
+    await passTime(100);
+    expect(result.current).toMatchObject({ loadError: null, isLoading: false, servers: [{ name: 'search' }] });
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('shows the new name at once when a person renames an app of another machine', async () => {

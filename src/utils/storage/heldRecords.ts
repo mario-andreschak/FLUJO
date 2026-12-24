@@ -2,6 +2,8 @@ import type { WaitingSaveKind } from '@/shared/types/waitingSave';
 import { isStorageError, saveUntilStored } from '@/utils/durableSave';
 import { createLogger } from '@/utils/logger';
 import { deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
+import { collectionIndex } from '@/utils/storage/collectionIndex';
+import { tellStoredChange } from '@/utils/storage/storedChanges';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { workspaceCacheKey } from '@/utils/workspace';
 
@@ -48,6 +50,23 @@ export class HeldCollection<T extends object> {
     ];
   }
 
+  /** A `collectionIndex` of the newest records, those the storage refuses included. */
+  index<Entry>(describe: (record: T) => Entry | undefined): () => Promise<ReadonlyMap<string, Entry>> {
+    const stored = collectionIndex<T, Entry>(this.collection, describe);
+    return async () => {
+      const entries = await stored();
+      const held = this.held();
+      if (!held.size) return entries;
+      const newest = new Map(entries);
+      for (const { id, value } of held.values()) {
+        const entry = describe(value as T);
+        if (entry === undefined) newest.delete(id);
+        else newest.set(id, entry);
+      }
+      return newest;
+    };
+  }
+
   /** True when the record is stored, false when it is held until the storage takes it. */
   async save(id: string, value: T): Promise<boolean> {
     const held = this.held();
@@ -65,6 +84,7 @@ export class HeldCollection<T extends object> {
       }
     }
     held.get(id)!.value = structuredClone(value);
+    tellStoredChange(this.collection, id, value);
     return false;
   }
 
