@@ -2,7 +2,6 @@ import type { MessageRow } from '../schema';
 
 // Columns: English, Spanish, German, French, Italian, Portuguese (Brazil), Simplified Chinese.
 export const fleetMessageRows = {
-  'nav.fleet': ['Fleet', 'Flota', 'Flotte', 'Flotte', 'Flotta', 'Frota', '机群'],
 
   'fleet.page.title': ['Fleet', 'Flota', 'Flotte', 'Flotte', 'Flotta', 'Frota', '机群'],
   'fleet.page.description': ['Every FLUJO you can reach, where it runs and what it is doing.', 'Cada FLUJO al que llegas, dónde funciona y qué está haciendo.', 'Jedes FLUJO, das du erreichst: wo es läuft und was es gerade tut.', 'Chaque FLUJO que vous pouvez joindre, où il tourne et ce qu’il fait.', 'Ogni FLUJO che puoi raggiungere, dove gira e cosa sta facendo.', 'Cada FLUJO que você alcança, onde roda e o que está fazendo.', '你能连接到的每个 FLUJO：它在哪里运行、正在做什么。'],

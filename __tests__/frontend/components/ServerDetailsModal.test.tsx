@@ -26,10 +26,6 @@ jest.mock('@/utils/logger', () => ({
   }),
 }));
 
-jest.mock('@/frontend/components/AskFlujo/AskFlujoButton', () => ({
-  __esModule: true,
-  default: () => <button type="button">Ask FLUJO</button>,
-}));
 
 jest.mock('@/frontend/components/BugReport/BugReportButton', () => ({
   __esModule: true,

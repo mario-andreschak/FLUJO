@@ -27,7 +27,6 @@ import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { ServerSetupTab } from './Modals/ServerModal/types';
 import McpAiConnectionPanel from './McpAiConnectionPanel';
-import AskFlujoButton from '@/frontend/components/AskFlujo/AskFlujoButton';
 import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
 import { useSetupStepFocus } from '@/frontend/hooks/useSetupStepFocus';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
@@ -365,7 +364,6 @@ export default function McpConnectionWizard({
               <LinearProgress variant="determinate" value={progress} aria-label={t('mcp.wizard.progressAria')} />
             </Box>
             <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, flexShrink: 0 }}>
-              <AskFlujoButton />
               <BugReportButton variant="icon" />
               <IconButton onClick={close} disabled={installing} aria-label={t('mcp.modal.close')}>
                 <CloseRoundedIcon />

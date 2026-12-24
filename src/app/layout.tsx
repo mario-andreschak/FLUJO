@@ -5,6 +5,7 @@ import "./globals.css";
 import "./living-watershed.css";
 import { createLogger } from '@/utils/logger';
 import AppWrapper from "@/frontend/components/AppWrapper";
+import { columnScript } from '@/frontend/components/ui/columnWidth';
 import { connection } from 'next/server';
 
 const log = createLogger('app/layout');
@@ -39,10 +40,6 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: {
-    default: "FLUJO: Local AI Operations",
-    template: "%s · FLUJO",
-  },
   description: "Design, connect, and run private AI systems from one local operations studio.",
 };
 
@@ -72,6 +69,10 @@ export default async function RootLayout({
         <Script id="flujo-theme" strategy="beforeInteractive">
           {themeScript}
         </Script>
+        <Script id="flujo-column" strategy="beforeInteractive">
+          {columnScript}
+        </Script>
+        <title>FLUJO</title>
         <AppWrapper phoneHost={process.env.FLUJO_AVATAR_PHONE_HOST === '1'}>
           {children}
         </AppWrapper>

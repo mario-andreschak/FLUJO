@@ -36,8 +36,8 @@ import { projectsMessageRows } from './catalogs/projects';
 import { userAccountsMessageRows } from './catalogs/userAccounts';
 import { tourMessageRows } from './catalogs/tour';
 import { worldMessageRows } from './catalogs/world';
-import { askFlujoMessageRows } from './catalogs/askFlujo';
 import { frameMessageRows } from './catalogs/frame';
+import { workspaceMessageRows } from './catalogs/workspace';
 import { fleetMessageRows } from './catalogs/fleet';
 import { fleetProblemMessageRows } from './catalogs/fleetProblems';
 import { fleetIntroductionMessageRows } from './catalogs/fleetIntroductions';
@@ -55,11 +55,8 @@ import type { MessageRow } from './schema';
 const messageRows = {
   'common.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'common.cancel': ['Cancel', 'Cancelar', 'Abbrechen', 'Annuler', 'Annulla', 'Cancelar', '取消'],
+  'shell.loading': ['Opening your workspace', 'Abriendo tu espacio de trabajo', 'Arbeitsbereich wird geöffnet', 'Ouverture de votre espace de travail', 'Apertura dello spazio di lavoro', 'Abrindo seu espaço de trabalho', '正在打开工作区'],
   'shell.skipToContent': ['Skip to content', 'Saltar al contenido', 'Zum Inhalt springen', 'Aller au contenu', 'Vai al contenuto', 'Ir para o conteúdo', '跳到内容'],
-  'shell.loading.preparing': ['Preparing your workspace', 'Preparando tu espacio de trabajo', 'Arbeitsbereich wird vorbereitet', 'Préparation de votre espace de travail', 'Preparazione dello spazio di lavoro', 'Preparando seu espaço de trabalho', '正在准备工作区'],
-  'shell.loading.theme': ['Lighting up FLUJO', 'Iluminando FLUJO', 'FLUJO wird beleuchtet', 'Mise en lumière de FLUJO', 'Illuminazione di FLUJO', 'Iluminando o FLUJO', '正在点亮 FLUJO'],
-  'shell.loading.workspace': ['Opening your workspace', 'Abriendo tu espacio de trabajo', 'Arbeitsbereich wird geöffnet', 'Ouverture de votre espace de travail', 'Apertura dello spazio di lavoro', 'Abrindo seu espaço de trabalho', '正在打开工作区'],
-  'shell.loading.navigation': ['Loading navigation', 'Cargando navegación', 'Navigation wird geladen', 'Chargement de la navigation', 'Caricamento della navigazione', 'Carregando a navegação', '正在加载导航'],
   'shell.bootstrap.noAnswer': ['FLUJO did not answer for a minute. Check that it is still running, then retry.', 'FLUJO no respondió durante un minuto. Comprueba que sigue en marcha y vuelve a intentarlo.', 'FLUJO hat eine Minute lang nicht geantwortet. Prüfe, ob es noch läuft, und versuche es dann erneut.', 'FLUJO n’a pas répondu pendant une minute. Vérifiez qu’il fonctionne toujours, puis réessayez.', 'FLUJO non ha risposto per un minuto. Controlla che sia ancora in esecuzione, poi riprova.', 'O FLUJO não respondeu por um minuto. Verifique se ele ainda está em execução e tente novamente.', 'FLUJO 已有一分钟没有响应。请确认它仍在运行，然后重试。'],
   'shell.bootstrap.storage': ['FLUJO cannot open its workspace folders yet. It keeps trying by itself, so retry in a minute. If this stays, check the FLUJO server log.', 'FLUJO todavía no puede abrir las carpetas de su espacio de trabajo. Lo sigue intentando por sí solo, así que vuelve a intentarlo en un minuto. Si esto continúa, revisa el registro del servidor de FLUJO.', 'FLUJO kann seine Arbeitsbereich-Ordner noch nicht öffnen. Es versucht es selbst weiter, also versuche es in einer Minute erneut. Wenn das so bleibt, sieh im Serverprotokoll von FLUJO nach.', 'FLUJO ne peut pas encore ouvrir les dossiers de son espace de travail. Il continue d’essayer tout seul : réessayez dans une minute. Si cela persiste, consultez le journal du serveur FLUJO.', 'FLUJO non riesce ancora ad aprire le cartelle dello spazio di lavoro. Continua a provare da solo, quindi riprova tra un minuto. Se il problema persiste, controlla il log del server di FLUJO.', 'O FLUJO ainda não consegue abrir as pastas do espaço de trabalho. Ele continua tentando sozinho, então tente novamente em um minuto. Se continuar assim, verifique o log do servidor do FLUJO.', 'FLUJO 暂时无法打开其工作区文件夹。它会自动继续尝试，请一分钟后重试。如果问题持续，请查看 FLUJO 服务器日志。'],
   'shell.bootstrap.slow': ['FLUJO is taking longer than usual to answer. Still trying…', 'FLUJO está tardando más de lo habitual en responder. Seguimos intentándolo…', 'FLUJO braucht länger als sonst für eine Antwort. Wir versuchen es weiter…', 'FLUJO met plus de temps que d’habitude à répondre. Nouvel essai en cours…', 'FLUJO sta impiegando più del solito a rispondere. Continuiamo a provare…', 'O FLUJO está demorando mais que o normal para responder. Ainda tentando…', 'FLUJO 的响应时间比平时长，仍在重试…'],
@@ -83,51 +80,14 @@ const messageRows = {
   'shell.workspaceNotFound.open': ['Open “{name}”', 'Abrir «{name}»', '„{name}“ öffnen', 'Ouvrir « {name} »', 'Apri “{name}”', 'Abrir “{name}”', '打开“{name}”'],
   'nav.aiSetup': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],
   'nav.connectedApps': ['Connected Apps', 'Aplicaciones conectadas', 'Verbundene Apps', 'Applications connectées', 'App collegate', 'Aplicativos conectados', '已连接应用'],
-  'nav.agents': ['Agents', 'Agentes', 'Agenten', 'Agents', 'Agenti', 'Agentes', '智能体'],
   'nav.talk': ['Chats', 'Chats', 'Chats', 'Discussions', 'Chat', 'Chats', '对话'],
-  'nav.more': ['More', 'Más', 'Mehr', 'Plus', 'Altro', 'Mais', '更多'],
-  'nav.automations': ['Automations', 'Automatizaciones', 'Automatisierungen', 'Automatisations', 'Automazioni', 'Automações', '自动化'],
-  'nav.packages': ['Packages', 'Paquetes', 'Pakete', 'Paquets', 'Pacchetti', 'Pacotes', '软件包'],
-  'nav.chainChat': ['Chain Chat', 'Chat en cadena', 'Ketten-Chat', 'Chat en chaîne', 'Chat a catena', 'Chat em cadeia', '对话链'],
   'nav.help': ['Help', 'Ayuda', 'Hilfe', 'Aide', 'Aiuto', 'Ajuda', '帮助'],
   'whereUsed.modelUsedBy': ['Used by {count}', 'Usado por {count}', 'Verwendet von {count}', 'Utilisé par {count}', 'Usato da {count}', 'Usado por {count}', '被 {count} 处使用'],
   'whereUsed.modelUnused': ['Not used yet', 'Aún sin usar', 'Noch nicht verwendet', 'Pas encore utilisé', 'Non ancora usato', 'Ainda não usado', '尚未使用'],
   'whereUsed.subflowUsedBy': ['Subflow of {count}', 'Subflujo de {count}', 'Subflow von {count}', 'Sous-flux de {count}', 'Subflow di {count}', 'Subfluxo de {count}', '被 {count} 个调用为子流程'],
   'whereUsed.subflowUnused': ['Not used as a subflow', 'No se usa como subflujo', 'Nicht als Subflow verwendet', 'Pas utilisé comme sous-flux', 'Non usato come subflow', 'Não usado como subfluxo', '未被用作子流程'],
   'whereUsed.policy': ['Fallback policy', 'Política de respaldo', 'Fallback-Richtlinie', 'Politique de repli', 'Criterio di fallback', 'Política de fallback', '回退策略'],
-  'nav.experimental': ['Experimental', 'Experimental', 'Experimentell', 'Expérimental', 'Sperimentale', 'Experimental', '实验性'],
   'nav.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
-  'nav.tagline': ['Private AI, made simple', 'IA privada, sin complicaciones', 'Private KI, ganz einfach', 'L’IA privée, en toute simplicité', 'IA privata, resa semplice', 'IA privada, de forma simples', '私有 AI，简单易用'],
-  'nav.privateWorkspace': ['Private workspace on this device', 'Espacio privado en este dispositivo', 'Privater Arbeitsbereich auf diesem Gerät', 'Espace privé sur cet appareil', 'Spazio privato su questo dispositivo', 'Espaço privado neste dispositivo', '此设备上的私有工作区'],
-  'nav.primaryAria': ['Primary navigation', 'Navegación principal', 'Hauptnavigation', 'Navigation principale', 'Navigazione principale', 'Navegação principal', '主导航'],
-  'nav.openMenu': ['Open navigation menu', 'Abrir menú de navegación', 'Navigationsmenü öffnen', 'Ouvrir le menu de navigation', 'Apri il menu di navigazione', 'Abrir menu de navegação', '打开导航菜单'],
-  'nav.closeMenu': ['Close navigation menu', 'Cerrar menú de navegación', 'Navigationsmenü schließen', 'Fermer le menu de navigation', 'Chiudi il menu di navigazione', 'Fechar menu de navegação', '关闭导航菜单'],
-  'nav.homeAria': ['FLUJO home', 'Inicio de FLUJO', 'FLUJO-Startseite', 'Accueil FLUJO', 'Home di FLUJO', 'Início do FLUJO', 'FLUJO 首页'],
-  'nav.copyChatLink': ['Copy link to this chat', 'Copiar enlace a este chat', 'Link zu diesem Chat kopieren', 'Copier le lien de cette conversation', 'Copia il link a questa chat', 'Copiar link desta conversa', '复制此聊天的链接'],
-  'nav.workspaces': ['Workspaces', 'Espacios de trabajo', 'Arbeitsbereiche', 'Espaces de travail', 'Spazi di lavoro', 'Espaços de trabalho', '工作区'],
-  'nav.workspaceSelected': ['Current workspace: {workspace}', 'Espacio de trabajo actual: {workspace}', 'Aktueller Arbeitsbereich: {workspace}', 'Espace de travail actuel : {workspace}', 'Spazio di lavoro corrente: {workspace}', 'Espaço de trabalho atual: {workspace}', '当前工作区：{workspace}'],
-  'nav.workspaces.current': ['Current', 'Actual', 'Aktuell', 'Actuel', 'Corrente', 'Atual', '当前'],
-  'nav.workspaces.main': ['Main workspace', 'Espacio principal', 'Hauptbereich', 'Espace principal', 'Spazio principale', 'Espaço principal', '主工作区'],
-  'nav.workspaces.default': ['Default workspace', 'Espacio predeterminado', 'Standardarbeitsbereich', 'Espace par défaut', 'Spazio predefinito', 'Espaço padrão', '默认工作区'],
-  'nav.workspaces.create': ['Create workspace', 'Crear espacio', 'Arbeitsbereich erstellen', 'Créer un espace', 'Crea spazio', 'Criar espaço', '创建工作区'],
-  'nav.workspaces.edit': ['Edit {workspace}', 'Editar {workspace}', '{workspace} bearbeiten', 'Modifier {workspace}', 'Modifica {workspace}', 'Editar {workspace}', '编辑 {workspace}'],
-  'nav.workspaces.delete': ['Delete {workspace}', 'Eliminar {workspace}', '{workspace} löschen', 'Supprimer {workspace}', 'Elimina {workspace}', 'Excluir {workspace}', '删除 {workspace}'],
-  'nav.workspaces.name': ['Workspace name', 'Nombre del espacio', 'Name des Arbeitsbereichs', 'Nom de l’espace', 'Nome dello spazio', 'Nome do espaço', '工作区名称'],
-  'nav.workspaces.nameHelp': ['You can change it any time. Two workspaces may have the same name.', 'Puedes cambiarlo cuando quieras. Dos espacios pueden tener el mismo nombre.', 'Du kannst ihn jederzeit ändern. Zwei Arbeitsbereiche dürfen gleich heißen.', 'Vous pouvez le changer à tout moment. Deux espaces peuvent porter le même nom.', 'Puoi cambiarlo in qualsiasi momento. Due spazi possono avere lo stesso nome.', 'Você pode mudá-lo quando quiser. Dois espaços podem ter o mesmo nome.', '可以随时更改。两个工作区可以同名。'],
-  'nav.workspaces.createTitle': ['Create workspace', 'Crear espacio de trabajo', 'Arbeitsbereich erstellen', 'Créer un espace de travail', 'Crea spazio di lavoro', 'Criar espaço de trabalho', '创建工作区'],
-  'nav.workspaces.editTitle': ['Edit workspace', 'Editar espacio de trabajo', 'Arbeitsbereich bearbeiten', 'Modifier l’espace de travail', 'Modifica spazio di lavoro', 'Editar espaço de trabalho', '编辑工作区'],
-  'nav.workspaces.folders': ['Projects', 'Proyectos', 'Projekte', 'Projets', 'Progetti', 'Projetos', '项目'],
-  'nav.workspaces.foldersHelp': ['Folders your agents work in, anywhere on disk. “Folders apps may use” in Settings decides whether apps are limited to them.', 'Carpetas en las que trabajan tus agentes, en cualquier lugar del disco. «Carpetas que pueden usar las apps» en Ajustes decide si las apps se limitan a ellas.', 'Ordner, in denen deine Agenten arbeiten, irgendwo auf dem Datenträger. „Ordner, die Apps nutzen dürfen“ in den Einstellungen legt fest, ob Apps auf sie beschränkt sind.', 'Dossiers où travaillent tes agents, n’importe où sur le disque. « Dossiers que les apps peuvent utiliser » dans les Paramètres décide si les apps s’y limitent.', 'Cartelle in cui lavorano i tuoi agenti, ovunque sul disco. “Cartelle che le app possono usare” nelle Impostazioni decide se le app si limitano a esse.', 'Pastas onde seus agentes trabalham, em qualquer lugar do disco. “Pastas que os apps podem usar” nas Configurações decide se os apps se limitam a elas.', '智能体工作的文件夹，可位于磁盘任意位置。设置中的“应用可以使用的文件夹”决定应用是否仅限于这些文件夹。'],
-  'nav.workspaces.addFolder': ['Add folder', 'Añadir carpeta', 'Ordner hinzufügen', 'Ajouter un dossier', 'Aggiungi cartella', 'Adicionar pasta', '添加文件夹'],
-  'nav.workspaces.removeFolder': ['Remove folder', 'Quitar carpeta', 'Ordner entfernen', 'Retirer le dossier', 'Rimuovi cartella', 'Remover pasta', '移除文件夹'],
-  'nav.workspaces.primaryFolder': ['New conversations', 'Conversaciones nuevas', 'Neue Unterhaltungen', 'Nouvelles conversations', 'Nuove conversazioni', 'Novas conversas', '新对话'],
-  'nav.workspaces.chooseFolder': ['Choose workspace folder', 'Elegir carpeta del espacio', 'Arbeitsbereichsordner auswählen', 'Choisir un dossier de l’espace', 'Scegli cartella dello spazio', 'Escolher pasta do espaço', '选择工作区文件夹'],
-  'nav.workspaces.deleteTitle': ['Delete workspace?', '¿Eliminar espacio de trabajo?', 'Arbeitsbereich löschen?', 'Supprimer l’espace de travail ?', 'Eliminare lo spazio di lavoro?', 'Excluir espaço de trabalho?', '删除工作区？'],
-  'nav.workspaces.deleteBody': ['This permanently deletes “{workspace}” and all of its agents, chats, files, and settings.', 'Esto elimina permanentemente «{workspace}» y todos sus agentes, chats, archivos y configuraciones.', 'Dadurch werden „{workspace}“ und alle zugehörigen Agenten, Chats, Dateien und Einstellungen dauerhaft gelöscht.', 'Cette action supprime définitivement « {workspace} » ainsi que tous ses agents, discussions, fichiers et paramètres.', 'Questa azione elimina definitivamente “{workspace}” e tutti i relativi agenti, chat, file e impostazioni.', 'Isso exclui permanentemente “{workspace}” e todos os seus agentes, chats, arquivos e configurações.', '这将永久删除“{workspace}”及其中的所有智能体、聊天、文件和设置。'],
-  'nav.workspaces.createAction': ['Create', 'Crear', 'Erstellen', 'Créer', 'Crea', 'Criar', '创建'],
-  'nav.workspaces.saveAction': ['Save', 'Guardar', 'Speichern', 'Enregistrer', 'Salva', 'Salvar', '保存'],
-  'nav.workspaces.deleteAction': ['Delete workspace', 'Eliminar espacio', 'Arbeitsbereich löschen', 'Supprimer l’espace', 'Elimina spazio', 'Excluir espaço', '删除工作区'],
-  'nav.groupSections': ['{group} sections', 'Secciones de {group}', 'Bereiche von {group}', 'Sections de {group}', 'Sezioni di {group}', 'Seções de {group}', '{group}分区'],
   'nav.quickActions': ['Quick actions', 'Acciones rápidas', 'Schnellaktionen', 'Actions rapides', 'Azioni rapide', 'Ações rápidas', '快捷操作'],
   'nav.quickActions.newChat': ['New conversation', 'Nueva conversación', 'Neue Unterhaltung', 'Nouvelle conversation', 'Nuova conversazione', 'Nova conversa', '新对话'],
   'nav.quickActions.mcpApp': ['MCP App', 'Aplicación MCP', 'MCP-App', 'Application MCP', 'App MCP', 'Aplicativo MCP', 'MCP 应用'],
@@ -142,11 +102,7 @@ const messageRows = {
   'nav.quickActions.linkedTools': ['Linked tools for {app}', 'Herramientas vinculadas de {app}', 'Verknüpfte Tools für {app}', 'Outils liés à {app}', 'Strumenti collegati per {app}', 'Ferramentas vinculadas de {app}', '{app} 的关联工具'],
   'nav.quickActions.openTool': ['Start app for {tool}', 'Iniciar la aplicación para {tool}', 'App für {tool} starten', 'Démarrer l’application pour {tool}', 'Avvia l’app per {tool}', 'Iniciar aplicativo para {tool}', '为 {tool} 启动应用'],
   'nav.quickActions.noTools': ['No linked tools', 'Sin herramientas vinculadas', 'Keine verknüpften Tools', 'Aucun outil lié', 'Nessuno strumento collegato', 'Sem ferramentas vinculadas', '无关联工具'],
-  'nav.lightMode': ['Switch to light mode', 'Cambiar al modo claro', 'Zum hellen Modus wechseln', 'Passer au mode clair', 'Passa alla modalità chiara', 'Mudar para o modo claro', '切换到浅色模式'],
-  'nav.darkMode': ['Switch to dark mode', 'Cambiar al modo oscuro', 'Zum dunklen Modus wechseln', 'Passer au mode sombre', 'Passa alla modalità scura', 'Mudar para o modo escuro', '切换到深色模式'],
-  'language.menu': ['Change language', 'Cambiar idioma', 'Sprache ändern', 'Changer de langue', 'Cambia lingua', 'Alterar idioma', '更改语言'],
   'language.title': ['Language', 'Idioma', 'Sprache', 'Langue', 'Lingua', 'Idioma', '语言'],
-  'language.current': ['Current language', 'Idioma actual', 'Aktuelle Sprache', 'Langue actuelle', 'Lingua attuale', 'Idioma atual', '当前语言'],
   'settings.title': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'settings.section.globalEnv': ['Values apps share', 'Valores que comparten las apps', 'Werte, die Apps teilen', 'Valeurs partagées par les apps', 'Valori condivisi dalle app', 'Valores que os apps compartilham', '应用共享的值'],
   'settings.section.encryption': ['Password and keys', 'Contraseña y claves', 'Passwort und Schlüssel', 'Mot de passe et clés', 'Password e chiavi', 'Senha e chaves', '密码与密钥'],
@@ -262,8 +218,8 @@ const messageRows = {
   ...userAccountsMessageRows,
   ...tourMessageRows,
   ...worldMessageRows,
-  ...askFlujoMessageRows,
   ...frameMessageRows,
+  ...workspaceMessageRows,
   ...fleetMessageRows,
   ...fleetProblemMessageRows,
   ...fleetReachMessageRows,
@@ -281,10 +237,7 @@ export type PluralTranslationKey = {
 
 /** Translator guidance for messages whose meaning is not obvious from the key. */
 export const messageContexts: Partial<Record<TranslationKey, string>> = {
-  'nav.openMenu': 'Open is a verb: reveal the navigation menu.',
-  'nav.closeMenu': 'Close is a verb: dismiss the navigation menu.',
-  'nav.copyChatLink': 'Copies a shareable URL that reopens the chat conversation currently on screen.',
-  'nav.quickActions': 'Title of the bottom-left menu offering a couple of frequent actions.',
+  'nav.quickActions': 'Title of the menu in the World with a couple of frequent actions.',
   'nav.quickActions.mcpApp': 'Entry that drills into favorited MCP servers, their published apps and the tools linked to them.',
   'nav.quickActions.linkedTools': 'Opens the child menu listing tools associated with one MCP App.',
   'nav.quickActions.openTool': 'Starts or focuses the linked MCP App; it does not invoke the selected tool.',
@@ -292,7 +245,6 @@ export const messageContexts: Partial<Record<TranslationKey, string>> = {
   'home.afterAi': 'A disabled step becomes available after AI setup is complete.',
   'home.updateReady.one': 'Exactly one change since the installed version.',
   'home.updateReady.other': 'count is the number of changes since the installed version.',
-  'language.current': 'Labels the language currently selected for the interface.',
 };
 
 const localeOrder: SupportedLocale[] = ['en', 'es', 'de', 'fr', 'it', 'pt', 'zh-CN'];

@@ -91,7 +91,7 @@ export default function MeetingMotions({ meeting, motions = meeting.motions }: M
       </Paper>
 
       <Dialog open={Boolean(selected)} onClose={() => setSelectedId(null)} fullWidth maxWidth="sm">
-        <DialogHeaderActions title={t('meetings.motion.detailTitle')} onClose={() => setSelectedId(null)} showAskFlujo={false} showBugReport={false} />
+        <DialogHeaderActions title={t('meetings.motion.detailTitle')} onClose={() => setSelectedId(null)} showBugReport={false} />
         {selected && tally && (
           <DialogContent dividers>
             <Stack spacing={2.2}>

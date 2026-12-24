@@ -6,7 +6,6 @@
     "ownToolDefinitions": 9369,
     "chatGoalTurns": 844,
     "chatGoalTurnsLight": 814,
-    "turnBudgetLanding": 621,
-    "askFlujoSystemPrompt": 1580
+    "turnBudgetLanding": 621
   }
 }

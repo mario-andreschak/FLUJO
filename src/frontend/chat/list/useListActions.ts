@@ -18,7 +18,8 @@ export type ListQuestion =
 
 export interface ListPlace {
   openedChat?: string;
-  addressOf: (chatId: string) => string;
+  /** The address of a chat, or without one of the page for a new chat. */
+  addressOf: (chatId?: string) => string;
   /** Opens a chat, or without one the page for a new chat. */
   onOpen: (chatId?: string) => void;
   offerUndo: OfferUndo;

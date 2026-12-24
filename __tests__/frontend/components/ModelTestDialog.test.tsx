@@ -5,7 +5,6 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY } from '@/frontend/i18n/locales';
 import type { ModelTestResult } from '@/shared/types/model/response';
 
-jest.mock('@/frontend/components/AskFlujo/AskFlujoButton', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/BugReport/BugReportButton', () => ({ __esModule: true, default: () => null }));
 
 const baseResult: ModelTestResult = {

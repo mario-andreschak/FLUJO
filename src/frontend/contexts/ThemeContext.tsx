@@ -28,7 +28,6 @@ export interface ThemeContextProps {
   isDarkMode: boolean;
   landscapeMode: LandscapeMode;
   themeHydrated: boolean;
-  toggleTheme: () => void;
   setMode: (mode: ThemeMode) => void;
   setLandscapeMode: (mode: LandscapeMode) => void;
 }
@@ -82,7 +81,6 @@ const DEFAULT_THEME_CONTEXT: ThemeContextProps = {
   isDarkMode: false,
   landscapeMode: 'start',
   themeHydrated: false,
-  toggleTheme: () => undefined,
   setMode: () => undefined,
   setLandscapeMode: () => undefined,
 };
@@ -150,10 +148,6 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return () => media.removeEventListener('change', onChange);
   }, [mode]);
 
-  const toggleTheme = useCallback(() => {
-    setMode(resolvedMode === 'dark' ? 'light' : 'dark');
-  }, [resolvedMode, setMode]);
-
   const theme = useMemo(() => createAppTheme(resolvedMode), [resolvedMode]);
   const value = useMemo<ThemeContextProps>(() => ({
     mode,
@@ -161,7 +155,6 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     isDarkMode: resolvedMode === 'dark',
     landscapeMode,
     themeHydrated,
-    toggleTheme,
     setMode,
     setLandscapeMode,
   }), [
@@ -171,7 +164,6 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setLandscapeMode,
     setMode,
     themeHydrated,
-    toggleTheme,
   ]);
 
   return (

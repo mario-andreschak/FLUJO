@@ -1,19 +1,18 @@
 .frame {
-  --app-bar-height: 0px;
-  --active-subnav-height: 0px;
-
   display: flex;
-  height: 100dvh;
-  overflow: hidden;
+  min-height: 100dvh;
   color: var(--text);
   background: var(--page);
 }
 
 .side {
-  position: relative;
+  position: sticky;
+  z-index: 2;
+  top: 0;
   display: flex;
   flex: none;
-  width: 57px;
+  width: var(--page-left);
+  height: 100dvh;
   border-inline-end: 1px solid var(--line);
   background: var(--side);
 }
@@ -48,18 +47,37 @@
 }
 
 .page {
-  position: relative;
+  --page-top: calc(var(--strip-top, 0px) + var(--global-mcp-dock-top));
+  --page-height: calc(100dvh - var(--page-top) - var(--strip-bottom, 0px) - var(--global-mcp-dock-bottom));
+
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
+  padding: var(--global-mcp-dock-top) var(--global-mcp-dock-right) var(--global-mcp-dock-bottom) var(--global-mcp-dock-left);
 }
 
-.page > main {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
+.strip {
+  position: sticky;
+  z-index: 1;
+  background: var(--page);
+}
+
+.strip[data-at="top"] {
+  top: var(--global-mcp-dock-top);
+}
+
+.strip[data-at="bottom"] {
+  bottom: var(--global-mcp-dock-bottom);
+}
+
+.menuRow {
+  padding: 2px 8px;
+}
+
+.menuRow:empty,
+.page:has(main [data-menu-button]) .menuRow {
+  display: none;
 }
 
 .menuButton {
