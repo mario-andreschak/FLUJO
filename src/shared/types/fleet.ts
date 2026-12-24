@@ -703,6 +703,8 @@ export interface FleetCopyItem {
 export interface FleetCopyRequest {
   items: FleetCopyItem[];
   withSecrets: boolean;
+  /** `false` leaves out what copied Personas remember. */
+  withMemories?: boolean;
   /** Set when an agent asks: each `id` may then be a name, and keys leave only after the person's yes in the chat. */
   agent?: FleetAgentCall;
 }
@@ -761,7 +763,8 @@ export interface FleetTransferItem {
   item: FleetCopyItem;
   name: string;
   /**
-   * The record in the sender's own words: a model, a tool server config, a flow, a setting value or a login.
+   * The record in the sender's own words: a model, a tool server config, a flow, a setting value or a login, or a part
+   * of a Persona (`FleetPersonaPart`), whose memories may take several items.
    * Secrets are plain text only when the request was made with secrets, so the receiver encrypts them with its own key.
    */
   data: unknown;

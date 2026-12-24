@@ -1035,7 +1035,8 @@ FLUJO's own `/api/fleet/*` routes and mark every change as the person's own
 
 An agent changes another machine with two tools (#1917):
 
-- `fleet_copy {machine, items: [{kind, name}], with_keys?}` copies agents,
+- `fleet_copy {machine, items: [{kind, name}], with_memories?, with_keys?}`
+  copies agents, agents with memory (`agent_with_memory`),
   models, apps and settings of this FLUJO there, with what they need. What is
   there already is updated, so an agent changes a thing here and copies it
   again. Making something only there stays with `fleet_ask`.
@@ -1705,7 +1706,7 @@ fleet `problem` event and leaves the teams in the answer.
 default one.
 ### Copy and receive on the wire (#1887)
 - `POST /api/fleet/machines/[machineId]/copy` (owner) takes `FleetCopyRequest`
-  `{items[{kind, id}], withSecrets?}` (1 to 200 items) and answers
+  `{items[{kind, id}], withSecrets?, withMemories?}` and answers
   `FleetCopyResult`: one result per item, each with the name it got on the
   other machine, who needed it (`neededBy`), a `notice` and what was `leftOut`.
   When any item failed, `problem` is `COPY_PARTIAL` with the count.
@@ -1713,7 +1714,7 @@ default one.
   tool servers and sub-agents; a fallback model its member models; a tool
   server its sampling model; a Codex model the Codex login (only with
   secrets). Settings first, then logins, models (members before the model
-  that picks between them), tool servers, agents.
+  that picks between them), tool servers, agents, agents with memory.
 - Without `withSecrets` every key, secret variable, header, client secret and
   the user part of a model address is left out and listed in `leftOut`; the
   receiver keeps a key it already has. With it, keys travel in plain text
@@ -1723,8 +1724,21 @@ default one.
   server", OAuth tokens, an owner's credential binding, flow timestamps and
   persona ownership. Settings are copied only from an allow-list of plain
   settings (`copyRules.ts`).
-- Personas are refused (`COPY_PARTIAL`): there is no importer for a persona
-  without its package yet.
+- An agent with memory (a Persona, #1916; `enduringAgents/personaCopy.ts`)
+  brings its settings, its role, the agents it owns, the shared agents and
+  the apps it uses with the tools it may use there, and what it remembers.
+  `withMemories: false` leaves the memories out. It keeps its id and the ids
+  of what it owns, so the next copy updates it. After it was deleted there,
+  it gets a new id, always the same one. Everything a Persona is travels
+  encrypted, but needs only `manage`.
+- Its memories (active ones and candidates) go over 100 at a time, each batch
+  in a request of its own, so any number arrives. The newer version of a
+  memory stays, and one forgotten or replaced here since the last copy is
+  forgotten there too (only its id is sent).
+- Sign-ins of its apps, open tasks, chats and automations stay here
+  (`leftOut`). An app or agent that could not come along has its own failed
+  line. While the Persona works there, the copy waits about 15 seconds, then
+  says so.
 - A copy without keys or logins is sent to `/api/fleet/receive?keys=none`,
   so it may travel over the home network; one with keys or logins only over
   an encrypted route (see "Address check"). A user name and password inside a
@@ -1735,7 +1749,7 @@ default one.
   name, and keys leave only after the person's yes in the chat of that run
   (`agentCopy.ts`). `byAgent` goes along to the receiver.
 - The receiver, `POST /api/fleet/receive` (peer), takes `FleetReceiveRequest`
-  `{withSecrets, items: FleetTransferItem[]}` (up to 400) and needs `manage`;
+  `{withSecrets, items: FleetTransferItem[]}` and needs `manage`;
   each item carrying a key or login also needs `logins`. Everything lands in
   the default workspace through the normal stores. A model whose display name
   is taken gets "(from <machine>)", an agent " from <machine>". A tool server

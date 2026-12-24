@@ -165,7 +165,7 @@ describe('fleet_copy', () => {
 
   it('says what there is when a name does not fit, and stops at what the link allows', async () => {
     expect((await tool('fleet_copy', { items: [{ kind: 'agent', name: 'Poet' }] })).text).toContain('There is no agent called "Poet". What to do: Pick one of these: "Writer" (writer).');
-    expect((await tool('fleet_copy', { items: [{ kind: 'login', name: 'codex' }] })).text).toBe('"kind" must be one of: agent, model, app, setting.');
+    expect((await tool('fleet_copy', { items: [{ kind: 'login', name: 'codex' }] })).text).toBe('"kind" must be one of: agent, model, app, agent_with_memory, setting.');
     scopes = ['read'];
     expect((await tool('fleet_copy', { items: [{ kind: 'agent', name: 'Writer' }] })).text).toContain('allow "manage"');
     expect(await onStudio(() => flowService.loadFlows())).toEqual([]);

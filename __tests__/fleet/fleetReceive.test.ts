@@ -194,7 +194,7 @@ describe('receiveItems', () => {
       ['codex', true, 'This machine now use'],
       ['claude:sub', true, 'This is your own Cla'],
       ['antigravity', false, 'LOGIN_NOT_COPYABLE'],
-      ['p1', false, 'COPY_PARTIAL'],
+      ['p1', false, 'INVALID_REQUEST'],
     ]);
   });
 

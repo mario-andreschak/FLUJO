@@ -96,7 +96,7 @@ export async function withPersonaDomainMutation<T>(
               expectedCurrentRoleVersionId: persona.roleVersionId,
               nextRoleVersionId: options.nextRoleVersionId,
             }, lock));
-        await notePersonaSave(persona, saved);
+        await notePersonaSave(persona.provisioningState === 'pending' ? null : persona, saved);
         return saved;
       },
     });

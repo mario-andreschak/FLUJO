@@ -21,13 +21,14 @@ export interface LocalItem {
 export interface LocalItems {
   models: LocalItem[];
   agents: LocalItem[];
+  personas: LocalItem[];
   tools: LocalItem[];
   logins: LocalItem[];
   settings: LocalItem[];
   /** An Antigravity sign-in exists here; it is never copied. */
   hasAntigravity: boolean;
   /** Lists that could not be read (shown, never silently empty). */
-  failed: Array<'models' | 'agents' | 'tools' | 'settings'>;
+  failed: Array<'models' | 'agents' | 'personas' | 'tools' | 'settings'>;
 }
 
 /** The settings `copyRules.ts` allows to copy, in plain words. */
@@ -86,17 +87,18 @@ export function adapterOf(model: Record<string, unknown>): ModelAdapter {
 }
 
 /**
- * This FLUJO's models, agents, tool servers, logins and settings, as things that can be copied to another machine.
+ * This FLUJO's models, agents, Personas, tool servers, logins and settings, as things that can be copied to another machine.
  * Antigravity models are listed (their settings copy); their Google sign-in never does, so it is not offered as a
  * login. Settings are the ones the server allows to copy that have a value here.
  */
 export async function loadLocalItems(): Promise<LocalItems> {
-  const [models, flows, servers, settings] = await Promise.all([
-    readList('/api/model'), readList('/api/flow'), readList('/api/mcp/servers'), readSettings(),
+  const [models, flows, personas, servers, settings] = await Promise.all([
+    readList('/api/model'), readList('/api/flow'), readList('/v1/personas'), readList('/api/mcp/servers'), readSettings(),
   ]);
   const failed: LocalItems['failed'] = [];
   if (!models) failed.push('models');
   if (!flows) failed.push('agents');
+  if (!personas) failed.push('personas');
   if (!servers) failed.push('tools');
   if (!settings) failed.push('settings');
   const modelRecords = (models ?? []).filter(isRecord);
@@ -119,6 +121,10 @@ export async function loadLocalItems(): Promise<LocalItems> {
     agents: (flows ?? []).filter(isRecord).flatMap((flow) => {
       const id = text(flow.id);
       return id ? [{ item: { kind: 'flow' as const, id }, label: text(flow.name) ?? id }] : [];
+    }),
+    personas: (personas ?? []).filter(isRecord).flatMap((persona) => {
+      const id = text(persona.id);
+      return id && persona.provisioningState !== 'pending' ? [{ item: { kind: 'persona' as const, id }, label: text(persona.name) ?? id }] : [];
     }),
     tools: (servers ?? []).filter(isRecord).flatMap((server) => {
       const name = text(server.name);
@@ -145,9 +151,10 @@ export function useLocalItems(enabled: boolean): { items: LocalItems | null; loa
 
 export const sameItem = (a: FleetCopyItem, b: FleetCopyItem) => a.kind === b.kind && a.id === b.id;
 
-const SECTIONS: Array<{ key: 'models' | 'agents' | 'tools' | 'logins' | 'settings'; title: TranslationKey; kind: FleetCopyItemKind }> = [
+const SECTIONS: Array<{ key: 'models' | 'agents' | 'personas' | 'tools' | 'logins' | 'settings'; title: TranslationKey; kind: FleetCopyItemKind }> = [
   { key: 'models', title: 'fleet.copy.models', kind: 'model' },
   { key: 'agents', title: 'fleet.copy.agents', kind: 'flow' },
+  { key: 'personas', title: 'fleet.copy.personas', kind: 'persona' },
   { key: 'tools', title: 'fleet.copy.tools', kind: 'mcp-server' },
   { key: 'logins', title: 'fleet.copy.logins', kind: 'login' },
   { key: 'settings', title: 'fleet.copy.settings', kind: 'setting' },
@@ -160,12 +167,16 @@ export interface CopyPickerProps {
   onChange: (value: FleetCopyItem[]) => void;
   withSecrets: boolean;
   onWithSecretsChange: (value: boolean) => void;
+  withMemories: boolean;
+  onWithMemoriesChange: (value: boolean) => void;
   /** The machine the copy goes to, so an Antigravity sign-in (never copied) can be done there instead. */
   signInThere?: { name: string; open: () => void; busy?: boolean };
 }
 
-/** Choose what to copy: AI models, agents, tool servers, logins and settings, each list with "Select all". */
-export default function CopyPicker({ items, loading, value, onChange, withSecrets, onWithSecretsChange, signInThere }: CopyPickerProps) {
+/** Choose what to copy: AI models, agents, agents with memory, tool servers, logins and settings, each list with "Select all". */
+export default function CopyPicker({
+  items, loading, value, onChange, withSecrets, onWithSecretsChange, withMemories, onWithMemoriesChange, signInThere,
+}: CopyPickerProps) {
   const { t } = useI18n();
   if (loading || !items) {
     return (
@@ -213,6 +224,16 @@ export default function CopyPicker({ items, loading, value, onChange, withSecret
                   />
                 ))}
               </Stack>
+              {section.key === 'personas' && list.length > 0 && (
+                <>
+                  <FormControlLabel
+                    control={<Switch size="small" checked={withMemories} onChange={(event) => onWithMemoriesChange(event.target.checked)} />}
+                    label={<Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.copy.withMemories')}</Typography>}
+                    sx={{ mt: 0.5 }}
+                  />
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.25 }}>{t('fleet.copy.personaStays')}</Typography>
+                </>
+              )}
               {section.key === 'settings' && list.length > 0 && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5 }}>{t('fleet.copy.settingsNote')}</Typography>
               )}

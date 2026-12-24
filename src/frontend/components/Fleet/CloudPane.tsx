@@ -115,6 +115,7 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
   const [copyOpen, setCopyOpen] = useState(false);
   const [copyItems, setCopyItems] = useState<FleetCopyItem[]>([]);
   const [withSecrets, setWithSecrets] = useState(false);
+  const [withMemories, setWithMemories] = useState(true);
   const [asking, setAsking] = useState(false);
   const [creation, setCreation] = useState<{ creationId: string; name: string; withCopy: boolean; provider: FleetProvider; size: FleetMachineSize } | null>(null);
   const [progress, setProgress] = useState<CreationProgress>(NO_PROGRESS);
@@ -187,7 +188,7 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
       power: power.power,
       idleMinutes: power.power === 'sleep-when-idle' ? power.idleMinutes : undefined,
       ...(provider === 'runpod' ? { storage: runpodStorage(chosenSize, storage) } : {}),
-      copy: copyItems.length ? { items: secrets ? copyItems : withoutSecrets(copyItems), withSecrets: secrets } : undefined,
+      copy: copyItems.length ? { items: secrets ? copyItems : withoutSecrets(copyItems), withSecrets: secrets, withMemories } : undefined,
     };
     const result = await actions.run<FleetCreateMachineResult>('create', FLEET_API.machines, { method: 'POST', body, timeoutMs: CREATE_TIMEOUT_MS });
     if (!result.ok) {
@@ -357,7 +358,16 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
               </Box>
             </AccordionSummary>
             <AccordionDetails>
-              <CopyPicker items={local.items} loading={local.loading} value={copyItems} onChange={setCopyItems} withSecrets={withSecrets} onWithSecretsChange={setWithSecrets} />
+              <CopyPicker
+                items={local.items}
+                loading={local.loading}
+                value={copyItems}
+                onChange={setCopyItems}
+                withSecrets={withSecrets}
+                onWithSecretsChange={setWithSecrets}
+                withMemories={withMemories}
+                onWithMemoriesChange={setWithMemories}
+              />
             </AccordionDetails>
           </Accordion>
 

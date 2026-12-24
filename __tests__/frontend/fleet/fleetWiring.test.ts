@@ -223,6 +223,7 @@ describe('copying and using things', () => {
   const items: LocalItems = {
     models: [{ item: { kind: 'model', id: 'mdl-gpt' }, label: 'GPT 6.1', hint: 'codex-cli' }, { item: { kind: 'model', id: 'mdl-agy' }, label: 'Gemini', hint: 'antigravity-cli' }],
     agents: [{ item: { kind: 'flow', id: 'flow-review' }, label: 'Code reviewer' }],
+    personas: [{ item: { kind: 'persona', id: 'persona-ada' }, label: 'Ada' }],
     tools: [{ item: { kind: 'mcp-server', id: 'github' }, label: 'github' }],
     logins: [{ item: { kind: 'login', id: 'codex' }, label: 'Codex (ChatGPT)', hint: 'codex' }],
     settings: [],

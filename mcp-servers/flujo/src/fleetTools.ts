@@ -25,7 +25,7 @@ type TeamAction = (typeof TEAM_ACTIONS)[number];
 
 /** What fleet_copy and fleet_remove call things, and FLUJO's own word for each. */
 const REMOVE_KINDS = { agent: 'flow', model: 'model', app: 'mcp-server' } as const;
-const COPY_KINDS = { ...REMOVE_KINDS, setting: 'setting' } as const;
+const COPY_KINDS = { ...REMOVE_KINDS, agent_with_memory: 'persona', setting: 'setting' } as const;
 
 const MACHINE = {
   type: 'string',
@@ -128,8 +128,8 @@ export function fleetToolDefinitions(): Tool[] {
     {
       name: 'fleet_copy',
       description: 'Copy agents, AI models, apps (MCP servers) or settings from this FLUJO to another linked machine. What '
-        + 'an agent needs (its models, apps and the agents it calls) goes along. Something that is there already is '
-        + 'updated, so change it here and copy again to change it there. The person can take every change back on that '
+        + 'an agent needs (its models, apps and the agents it calls) goes along, and an agent with memory (a persona) also '
+        + 'takes along what it remembers. Something that is there already is updated, so change it here and copy again to change it there. The person can take every change back on that '
         + 'machine. Without with_keys no key or sign-in travels and the answer lists what was left out. With with_keys the '
         + 'person is asked in this chat first and sees every key that would go. To make something new only on that '
         + 'machine, ask one of its agents with fleet_ask.',
@@ -151,6 +151,7 @@ export function fleetToolDefinitions(): Tool[] {
               additionalProperties: false,
             },
           },
+          with_memories: { type: 'boolean', description: 'Whether an agent with memory takes along what it remembers. Default true.' },
           with_keys: { type: 'boolean', description: 'Send the API keys and sign-ins too. The person must say yes. Default false.' },
         },
         required: ['machine', 'items'],
@@ -461,7 +462,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>): Promise<
       if (!Array.isArray(args.items) || args.items.length === 0) throw new FleetToolError('Say what to copy (items).');
       const items = (args.items as Array<Record<string, unknown> | null>).map(item => ({ kind: kindOf(COPY_KINDS, item?.kind), id: nameOf(item?.name) }));
       const answer = await fleetRequest<CopyAnswer>(`/api/fleet/machines/${machine.machineId}/copy`, {
-        method: 'POST', body: { items, withSecrets: args.with_keys === true, agent: { run: askingRun() } }, timeoutMs: COPY_WAIT_MS,
+        method: 'POST', body: { items, withSecrets: args.with_keys === true, withMemories: args.with_memories !== false, agent: { run: askingRun() } }, timeoutMs: COPY_WAIT_MS,
       });
       return text({ machine: machine.name, items: copied(answer) }, answer.results.every(result => !result.ok));
     }

@@ -28,6 +28,7 @@ export * from './personaRuntimeRetentionRollout';
 export * from './personaRuntimeRetentionReferences';
 export * from './personaAdmin';
 export * from './personaComposition';
+export * from './personaCopy';
 export * from './personaAppGrants';
 export * from './personaCoreApps';
 export * from './recordMigrations';
