@@ -22,6 +22,8 @@ const sharded = new Set<string>(PERSONA_SHARDED_COLLECTIONS);
 
 const jsonOf = async <T>(file: PersonaRecoveryPlannedFile) => JSON.parse((await personaRecoveryBytes(file)).toString('utf8')) as T;
 
+const isOfHome = (file: PersonaRecoveryPlannedFile) => file.path.startsWith('userdata/');
+
 async function exists(file: string): Promise<boolean> {
   return fs.lstat(file).then(() => true, (error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return false;
@@ -66,13 +68,13 @@ export async function addPersonaRecovery(plan: PersonaRecoveryRestorePlan, { sig
       await restoreConversationFile(conversationId, await readPersonaRecoveryChat(file));
       unmarkConversationDeleted(conversationId);
       await refreshConversationInIndex(conversationId);
-    } else if (collection === c.personas) {
+    } else if (collection === c.personas && !isOfHome(file)) {
       personas.push(await jsonOf(file));
     } else if (isSharded) {
       const shards = records.get(collection as IndexedCollection) ?? new Map<string, IndexedRecord[]>();
       records.set(collection as IndexedCollection, shards);
       shards.set(rest[0], [...shards.get(rest[0]) ?? [], await jsonOf(file)]);
-    } else if (file.path.startsWith('db/') && rest.length === 1 && rest[0].endsWith('.json')) {
+    } else if (rest.length === 1 && rest[0].endsWith('.json')) {
       await saveCollectionItem(collection, rest[0].slice(0, -5), await jsonOf(file));
       flowsChanged ||= collection === 'flows';
     } else {
@@ -88,7 +90,6 @@ export async function addPersonaRecovery(plan: PersonaRecoveryRestorePlan, { sig
     }
   };
 
-  const isOfHome = (file: PersonaRecoveryPlannedFile) => file.path.startsWith('userdata/');
   await bringBackAll(plan.files.filter(isOfHome));
   await withWorkspaceNamespaceMutation(async () => {
     await bringBackAll(plan.files.filter(file => !isOfHome(file)));

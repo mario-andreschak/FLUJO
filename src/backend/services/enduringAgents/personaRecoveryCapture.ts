@@ -216,8 +216,8 @@ function adding({ zip, keep }: ResumableZip, total: number, begin: number, optio
   let done = begin;
   options.onProgress?.(done, total);
   return async (name: string, weight: number, stamp: string, open: () => Promise<{ size: number; chunks: AsyncIterable<Buffer> } | undefined>) => {
-    options.signal?.throwIfAborted();
     await options.onFile?.(keep);
+    options.signal?.throwIfAborted();
     const before = done;
     if (!zip.has(name)) {
       const hash = createHash('sha256');
