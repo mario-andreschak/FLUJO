@@ -1,11 +1,13 @@
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { archiveModelDispatch, updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
 import { encodeFrame, frameAt, type Frame, type FrameContent } from '@/backend/execution/flow/modelTurnFrames';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
 import { PERSONA_RECOVERY_MANIFEST, inspectPersonaRecoveryFiles, validatePersonaRecoveryArchive } from '@/backend/services/enduringAgents/personaRecoveryArchive';
-import { decodePersonaRecoveryZip } from '@/backend/services/enduringAgents/personaRecoveryZip';
+import { PersonaRecoveryFileReader } from '@/backend/services/enduringAgents/personaRecoveryFiles';
+import { decodePersonaRecoveryZip, PERSONA_RECOVERY_ZIP_LIMITS } from '@/backend/services/enduringAgents/personaRecoveryZip';
 import { flowService } from '@/backend/services/flow';
 import { snapshotBehaviorFlowDependencies } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { ENDURING_AGENT_COLLECTIONS as c } from '@/backend/services/enduringAgents/collections';
@@ -38,7 +40,7 @@ const formerModelTurn = { ...modelTurn, id: 'former-dispatch', timestamp: 1, out
 function withContents(file: Buffer, change: (content: FrameContent) => FrameContent): Buffer {
   const frames: Buffer[] = [];
   for (let at = 0; at < file.length;) {
-    const { content, texts, end } = frameAt(file, at) as Frame;
+    const { content, textsAt, end } = frameAt(file, at) as Frame, texts = file.subarray(textsAt, end);
     frames.push(encodeFrame(change(content), texts));
     at = end;
   }
@@ -251,10 +253,27 @@ describe('Persona recovery capture and complete manifest preflight', () => {
     expect(inspect(payload.map((file) => file === media ? { ...file, bytes: Buffer.from('cut') } : file))).toThrow('media digest');
   }));
 
+  it('reads the requests of a chat that are together larger than another file may be', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-recovery-reader-'));
+    try {
+      const size = PERSONA_RECOVERY_ZIP_LIMITS.fileBytes + 1;
+      for (const file of ['db/model-turns/chat/turns.log', 'db/model-turns/chat/turns.pack', 'db/personas/large.json']) {
+        await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+        await fs.writeFile(path.join(root, file), '');
+        await fs.truncate(path.join(root, file), size);
+      }
+      const reader = new PersonaRecoveryFileReader(root);
+      for (const file of ['turns.log', 'turns.pack']) expect(await reader.read(`db/model-turns/chat/${file}`)).toHaveLength(size);
+      await expect(reader.read('db/personas/large.json')).rejects.toThrow('exceeds the byte limit');
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('leaves out what is unfinished in the archive of a chat or was never read', async () => fresh(async () => {
     const { root } = await fixture();
     const archive = path.join(root, 'db', 'model-turns', 'conversation_recovery');
-    for (const file of ['canonical/page.json.gz', 'packing/turns.log', 'media/unfinished.tmp', 'old.v2.json.gz.1.tmp']) {
+    for (const file of ['canonical/page.json.gz', 'packing-1/turns.log', 'media/unfinished.tmp', 'old.v2.json.gz.1.tmp']) {
       await fs.mkdir(path.dirname(path.join(archive, file)), { recursive: true });
       await fs.writeFile(path.join(archive, file), 'unfinished');
     }

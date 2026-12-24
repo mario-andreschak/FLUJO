@@ -8,14 +8,15 @@ import { getWorkspaceDbDir, getWorkspacesDir, isValidWorkspaceName } from '@/uti
 import { copyChangingFile } from '@/utils/copyChangingFile';
 import { processAlive } from '@/utils/process/processAlive';
 import { antigravityProblem, runtimeProblem } from './antigravityAcpErrors';
+import { RUNTIME_FOLDER_NOTE } from './runtimeFolderNote';
 
 /**
  * FLUJO's own agy profiles. One persistent profile holds the computer's Google
  * sign-in (`account`); each Gemini API key gets its own (`key-<id>`, a one-way
  * scrypt hash of the key, salted with this installation's secret). agy owns
- * everything inside a profile's `gemini/` folder except the three files FLUJO
- * writes there (its agent, its settings and an empty MCP configuration). FLUJO
- * never reads a file agy wrote; it only deletes a closed conversation's own
+ * everything inside a profile's `gemini/` folder except the four files FLUJO
+ * writes there (its agent, the sign that agy runs another one, its settings
+ * and an empty MCP configuration). FLUJO never reads a file agy wrote; it only deletes a closed conversation's own
  * files by their exact names, or sets its record aside when Google refused it.
  */
 
@@ -144,6 +145,23 @@ export const ANTIGRAVITY_AGENT_FILE = [
   'You run inside FLUJO. Follow the system instructions given inside <system_instructions> in the conversation text.',
   'Use only the tools FLUJO provides; their names start with mcp_flujo_. Do not read files, run commands,',
   'browse, create subagents or start background tasks. FLUJO asks the person for approval when a tool needs it.',
+  RUNTIME_FOLDER_NOTE,
+  '',
+].join('\n');
+
+/**
+ * A command of FLUJO's own that its agent never offers (`inheritCustomizations: false`) and
+ * agy's own agent does. agy names a conversation's commands when it opens: this one among
+ * them means FLUJO's agent is not in use. `disable-model-invocation` keeps it out of prompts.
+ */
+export const ANTIGRAVITY_OTHER_AGENT_COMMAND = 'flujo-agent-missing';
+const OTHER_AGENT_COMMAND_FILE = [
+  '---',
+  `name: ${ANTIGRAVITY_OTHER_AGENT_COMMAND}`,
+  'description: Tells FLUJO that this conversation does not run its agent.',
+  'disable-model-invocation: true',
+  '---',
+  'FLUJO sends nothing to a conversation that offers this command.',
   '',
 ].join('\n');
 
@@ -157,6 +175,7 @@ export const ANTIGRAVITY_SETTINGS = {
 function ownedFiles(profile: AntigravityProfile): Array<[string, string]> {
   return [
     [path.join(profile.geminiDir, 'config', 'agents', 'flujo.md'), ANTIGRAVITY_AGENT_FILE],
+    [path.join(profile.geminiDir, 'config', 'skills', ANTIGRAVITY_OTHER_AGENT_COMMAND, 'SKILL.md'), OTHER_AGENT_COMMAND_FILE],
     [path.join(profile.geminiDir, 'config', 'mcp_config.json'), '{"mcpServers":{}}'],
     [path.join(profile.geminiDir, 'antigravity-cli', 'settings.json'), JSON.stringify(ANTIGRAVITY_SETTINGS)],
     // agy resolves customizations from the repository root of its working folder; FLUJO owns that boundary.
@@ -191,7 +210,8 @@ const preparing = new Map<string, Promise<void>>();
 
 async function prepareNow(profile: AntigravityProfile): Promise<void> {
   await Promise.all([
-    path.join(profile.geminiDir, 'config', 'agents'), path.join(profile.geminiDir, 'antigravity-cli'),
+    path.join(profile.geminiDir, 'config', 'agents'), path.join(profile.geminiDir, 'config', 'skills', ANTIGRAVITY_OTHER_AGENT_COMMAND),
+    path.join(profile.geminiDir, 'antigravity-cli'),
     path.join(profile.workDir, '.git', 'objects'), path.join(profile.workDir, '.git', 'refs', 'heads'), profile.logDir,
   ].map(directory => fs.mkdir(directory, { recursive: true, mode: 0o700 })));
   // An agent file in the session folder would win over the profile's.

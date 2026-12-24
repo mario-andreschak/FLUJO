@@ -1,6 +1,8 @@
+import { modelApiName } from '@/shared/types/model/apiName';
+import { flowApiName } from '@/shared/types/flow/apiName';
 import type { FleetDirectoryEntry, FleetLinkRecord, FleetOffers, FleetScope } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
-import { isFleetModel } from '@/shared/fleetModels';
+import { runsElsewhere } from '@/shared/a2aModels';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -21,13 +23,13 @@ const OFFERS_TIMEOUT_MS = 10_000;
 
 /**
  * The name a model is offered under, and the id this machine's OpenAI-style API answers to for it; null when it has no name or
- * runs on another machine (offering it on would let two machines ask each other in a circle).
+ * runs somewhere else (offering it on would let two machines ask each other in a circle).
  */
 export function offeredModel(model: Model): { name: string; callAs: string } | null {
-  if (isFleetModel(model)) return null;
+  if (runsElsewhere(model)) return null;
   const name = (model.fallbackPolicy ? model.name : model.displayName?.trim() || model.name || '').trim();
   if (!name) return null;
-  return { name, callAs: model.fallbackPolicy ? name : `model-${name}` };
+  return { name, callAs: model.fallbackPolicy ? name : `model-${modelApiName(model)}` };
 }
 
 /** This machine's model a linked machine asks for by its `callAs` id, among the models outside apps may use. */
@@ -46,20 +48,17 @@ export async function localOffers(forScopes?: readonly FleetScope[]): Promise<Fl
     flowService.loadFlows(),
     mcpService.loadServerConfigs(),
   ]);
-  const seen = new Set<string>();
   const offeredModels: FleetOffers['models'] = [];
   for (const model of models) {
     const offered = offeredModel(model);
     if (!offered) continue;
     const { name, callAs } = offered;
-    if (seen.has(callAs)) continue;
-    seen.add(callAs);
     offeredModels.push({ id: model.id, name, callAs, ...(model.provider ? { provider: model.provider } : {}) });
   }
   return {
     models: offeredModels,
     agents: (Array.isArray(flows) ? flows : []).map(flow => ({
-      id: flow.id, name: flow.name, callAs: `flow-${flow.name}`, ...(flow.id === DEFAULT_FLUJO_AGENT_ID ? { isDefault: true } : {}),
+      id: flow.id, name: flow.name, callAs: `flow-${flowApiName(flow)}`, ...(flow.id === DEFAULT_FLUJO_AGENT_ID ? { isDefault: true } : {}),
     })),
     tools: (Array.isArray(servers) ? servers : [])
       .filter(server => !forScopes || forScopes.includes('impersonate') || !isBuiltInFlujoServer(server))

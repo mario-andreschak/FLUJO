@@ -22,6 +22,15 @@ Installing a GitHub server can run its installation and build scripts. Local too
 
 Interactive MCP Apps have a separate browser sandbox. That browser boundary does not turn their server-side tools into isolated host processes. [Apps support and limits](../features/mcp/apps.md).
 
+## Browser and screen
+
+**Connected Apps → On this computer** decides what agents may do on the machine that runs FLUJO:
+
+- **Use a browser**: agents open web pages in their own window. Every agent may; choose **Ask me first** to be asked in the chat instead.
+- **See the screen**: the AI gets a picture of everything on the screen, other windows too, and the picture goes to the provider of the AI. FLUJO asks first. This works only for a person at this computer: it is off when other computers can reach FLUJO.
+
+In the chat you answer **Allow for this agent**, **Always allow** or **Not now**. Whoever starts FLUJO can fix the choice for the browser with `FLUJO_BROWSER_ENABLED`; the page then says so.
+
 ## Anonymous usage sharing
 
 FLUJO sends one anonymous daily-active pulse by default. Its payload contains the app version, platform, install method, UTC date and an identifier that changes each day. It does not include flows, prompts, models, keys, filenames, account details or a permanent installation identifier.

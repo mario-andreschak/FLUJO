@@ -4,28 +4,33 @@ import { randomUUID } from 'node:crypto';
 const VERSION = '2.12.0';
 const REVISION = 'c7958a3268d9498644b22edb75d0f051bbc8cbfc';
 const WHEEL = '62973f6254d30c871480246869f88a01e17dff6f12e9d43010962eb0d7e305f4';
-const OUTPUT_LIMIT = 4 * 1024 * 1024;
+export const OUTPUT_LIMIT = 4 * 1024 * 1024;
+/** What "Prepare" builds from `docker/skillspector.Dockerfile`; a review runs the exact image behind it. */
+export const PREPARED_IMAGE = `flujo-skillspector:${VERSION}`;
 const IMAGE_PATTERN = /^sha256:[0-9a-f]{64}$/;
 
 export class ScannerUnavailableError extends Error {
-  constructor(message = 'SkillSpector is unavailable. Configure the optional scanner using the MCP security review guide.') {
+  constructor(message = 'The program that checks sources is not prepared on this machine.') {
     super(message);
     this.name = 'ScannerUnavailableError';
   }
 }
 
+/** The Docker program is not installed on this machine. */
+export class DockerMissingError extends ScannerUnavailableError {}
+
 // Credentials used by FLUJO/model providers never enter this child environment.
 // Docker transport configuration belongs to the operator, not the candidate.
-function dockerEnvironment(): NodeJS.ProcessEnv {
+export function dockerEnvironment(): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = { NODE_ENV: 'production' };
-  for (const name of ['PATH', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'USERPROFILE', 'HOME',
+  for (const name of ['PATH', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'USERPROFILE', 'HOME', 'ProgramData', 'ProgramFiles', 'TEMP', 'TMP',
     'DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH']) {
     if (process.env[name] !== undefined) result[name] = process.env[name];
   }
   return result;
 }
 
-async function docker(args: string[], signal?: AbortSignal, input?: Buffer, timeout = 10_000) {
+export async function docker(args: string[], signal?: AbortSignal, input?: Buffer, timeout = 10_000) {
   signal?.throwIfAborted();
   return new Promise<{ stdout: string; exitCode: number }>((resolve, reject) => {
     const child = spawn('docker', args, { shell: false, windowsHide: true,
@@ -49,7 +54,7 @@ async function docker(args: string[], signal?: AbortSignal, input?: Buffer, time
       if (bytes > OUTPUT_LIMIT) stop(new ScannerUnavailableError('SkillSpector output exceeded the review limit.'));
     });
     child.stdin.on('error', () => { /* early CLI exit is reported by close */ });
-    child.on('error', () => { failure ??= new ScannerUnavailableError(); });
+    child.on('error', () => { failure ??= new DockerMissingError(); });
     child.once('close', (code) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
@@ -58,6 +63,28 @@ async function docker(args: string[], signal?: AbortSignal, input?: Buffer, time
     });
     child.stdin.end(input);
   });
+}
+
+/** The exact engine a review runs: the administrator's image when one is set, else the one prepared here. */
+export async function scannerImageId(signal?: AbortSignal): Promise<string> {
+  const fromAdministrator = process.env.FLUJO_SKILLSPECTOR_IMAGE?.trim();
+  if (fromAdministrator && !IMAGE_PATTERN.test(fromAdministrator)) throw new ScannerUnavailableError();
+  const inspection = await docker(['image', 'inspect', fromAdministrator || PREPARED_IMAGE], signal);
+  if (inspection.exitCode !== 0) throw new ScannerUnavailableError();
+  const images = JSON.parse(inspection.stdout) as Array<{
+    Id: string; Os: string; Config: { Labels?: Record<string, string>; Volumes?: unknown; Entrypoint?: string[]; User?: string };
+  }>;
+  const image = images[0];
+  if (images.length !== 1 || !IMAGE_PATTERN.test(image?.Id ?? '') || (fromAdministrator && image.Id !== fromAdministrator)
+    || image.Os !== 'linux'
+    || image.Config.Labels?.['org.flujo.skillspector.version'] !== VERSION
+    || image.Config.Labels?.['org.flujo.skillspector.revision'] !== REVISION
+    || image.Config.Labels?.['org.flujo.skillspector.wheel-sha256'] !== WHEEL
+    || image.Config.User !== '1000:1000' || image.Config.Volumes
+    || JSON.stringify(image.Config.Entrypoint) !== JSON.stringify(['/opt/scanner/.venv/bin/skillspector'])) {
+    throw new ScannerUnavailableError('The configured scanner image does not match the pinned engine.');
+  }
+  return image.Id;
 }
 
 function tarEntry(filename: string, content: Buffer, directory = false): Buffer {
@@ -128,25 +155,10 @@ async function inspectOwned(name: string, owner: string, imageId: string) {
   return record.Id!;
 }
 
-/** Operator-provisioned immutable engine. Never install or pull software during review. */
+/** Runs the prepared engine. Never installs or pulls software during a review. */
 export async function runSkillSpector(files: Array<{ path: string; content: Buffer }>, signal: AbortSignal) {
-  const imageId = process.env.FLUJO_SKILLSPECTOR_IMAGE ?? '';
-  if (!IMAGE_PATTERN.test(imageId)) throw new ScannerUnavailableError();
   const archive = scannerSourceArchive(files);
-  const inspection = await docker(['image', 'inspect', imageId], signal);
-  if (inspection.exitCode !== 0) throw new ScannerUnavailableError();
-  const images = JSON.parse(inspection.stdout) as Array<{
-    Id: string; Os: string; Config: { Labels?: Record<string, string>; Volumes?: unknown; Entrypoint?: string[]; User?: string };
-  }>;
-  const image = images[0];
-  if (images.length !== 1 || image?.Id !== imageId || image.Os !== 'linux'
-    || image.Config.Labels?.['org.flujo.skillspector.version'] !== VERSION
-    || image.Config.Labels?.['org.flujo.skillspector.revision'] !== REVISION
-    || image.Config.Labels?.['org.flujo.skillspector.wheel-sha256'] !== WHEEL
-    || image.Config.User !== '1000:1000' || image.Config.Volumes
-    || JSON.stringify(image.Config.Entrypoint) !== JSON.stringify(['/opt/scanner/.venv/bin/skillspector'])) {
-    throw new ScannerUnavailableError('The configured scanner image does not match the pinned engine.');
-  }
+  const imageId = await scannerImageId(signal);
   const owner = randomUUID();
   const name = `flujo-security-review-${owner}`;
   const seedName = `${name}-seed`;

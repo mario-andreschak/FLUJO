@@ -196,6 +196,8 @@ describe('portable workspace capture', () => {
       'db/native-session-payloads/original/payload.json',
       'db/native-session-origins/original.json',
       'db/native-session-origins/host-ledger/goal-original.json',
+      'db/trash/deleted-model.json',
+      'db/machine-changes/model-before.json',
     ];
     for (const name of nativePrivatePaths) await put(name, 'private native request or journal');
     const ordinary = await runWithWorkspace('research', () => archiveModelDispatch({

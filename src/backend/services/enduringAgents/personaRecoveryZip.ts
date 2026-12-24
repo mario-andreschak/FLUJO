@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { PERSONA_RECOVERY_MAX_ARCHIVE_BYTES } from '@/shared/types/personaRecovery';
 import { MODEL_TURN_OUTCOME_MAX_BYTES } from '@/shared/types/modelTurn';
 import { CONVERSATION_FILE_FOLDERS } from '@/backend/execution/flow/conversationFiles';
+import { isTurnFile } from '@/backend/execution/flow/modelTurnFrames';
 
 /** ZIP32 intentionally bounds one recovery point; limits apply before and during inflation. */
 export const PERSONA_RECOVERY_ZIP_LIMITS = Object.freeze({
@@ -19,7 +20,7 @@ type Limits = { [Key in keyof typeof PERSONA_RECOVERY_ZIP_LIMITS]: number };
 // Like the requests of a chat, it may exceed an ordinary file's limit, but still
 // consumes the total budget.
 export const personaRecoveryFileByteLimit = (name: string, limits: Limits = PERSONA_RECOVERY_ZIP_LIMITS) => (
-  name === 'evidence/recovery-source.zip' || /^model-turns\/[^/]+\/turns\.(?:pack|log)$/.test(name) ? limits.archiveBytes
+  name === 'evidence/recovery-source.zip' || isTurnFile(/^model-turns\/[^/]+\/([^/]+)$/.exec(name)?.[1]) ? limits.archiveBytes
     : name.startsWith('model-turns/') && name.endsWith('.outcome.json')
       ? Math.min(limits.fileBytes, MODEL_TURN_OUTCOME_MAX_BYTES) : limits.fileBytes
 );

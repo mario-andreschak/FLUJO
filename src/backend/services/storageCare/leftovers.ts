@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createGunzip } from 'node:zlib';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { isTurnFile } from '@/backend/execution/flow/modelTurnFrames';
 import { archivedTexts } from '@/backend/execution/flow/modelTurnStore';
 import { listWorkflowRuns } from '@/backend/execution/flow/ultracode/workflowRunLog';
 import { listRemoteTaskRecords } from '@/backend/services/mcp/remoteTaskStore';
@@ -41,7 +42,7 @@ async function idsInArchivedTurns(file: string, wanted: ReadonlySet<string>): Pr
 }
 
 async function idsInFile({ name, file }: StoredFile, wanted: ReadonlySet<string>): Promise<Set<string>> {
-  if (/^turns\.(log|pack)$/.test(path.basename(file))) return idsInArchivedTurns(file, wanted);
+  if (isTurnFile(path.basename(file))) return idsInArchivedTurns(file, wanted);
   const found = new Set<string>();
   const source = createReadStream(file);
   const text = file.endsWith('.gz') ? source.pipe(createGunzip()) : source;

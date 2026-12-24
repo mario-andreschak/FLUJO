@@ -17,9 +17,9 @@ import { isCredentialMigrationPending } from '@/utils/encryption/credentialMigra
 import { getOperatorWorkerBootstrapKey, getSystemKeyWorkerBootstrapKey } from '@/utils/encryption/secure';
 import type { EncryptionMetadata } from '@/utils/encryption/format';
 import { CODEX_AUTH_SOURCE_FILE, WORKSPACE_CODEX_AUTH_SOURCE, readCodexAuthForTransfer } from '@/backend/services/model/adapters/codexAuth';
-import { CREDENTIAL_TRANSFER_STORES, transformCredentialValues } from './credentialTransfer';
-import { retireIdleModelCatalogReader, retireIdleWorkspaceWriterRegistration } from '@/backend/services/enduringAgents/runtimeLock';
-import { StorageKey } from '@/shared/types/storage';
+import { transformCredentialValues } from './credentialTransfer';
+import { retireIdleWorkspaceWriterRegistration } from '@/backend/services/enduringAgents/runtimeLock';
+import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { getServerDek } from '@/utils/encryption/session';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { RunResourceEntry } from '@/shared/types/runResources';
@@ -120,7 +120,7 @@ async function hasStoredCredentials(zip: JSZip): Promise<boolean> {
     return value;
   };
   try {
-    for (const store of CREDENTIAL_TRANSFER_STORES) {
+    for (const store of CREDENTIAL_STORES) {
       const file = zip.file(`db/${store}.json`);
       if (!file) continue;
       const record: unknown = JSON.parse(await file.async('string'));
@@ -248,10 +248,8 @@ export async function captureWorkspaceSnapshot(
   }
 
   // A capture normally retires this process's idle shared writer registration
-  // before admission; a direct capture must not archive its lock file either,
-  // nor the idle model catalog reader registration.
+  // before admission; a direct capture must not archive its lock file either.
   await retireIdleWorkspaceWriterRegistration(workspace);
-  await retireIdleModelCatalogReader(workspace);
 
   const limits = getSnapshotLimits();
   const maxFileBytes = limits.maxFileBytes;
@@ -313,6 +311,8 @@ export async function captureWorkspaceSnapshot(
       // Original receipts, payloads and host bindings are runtime authority.
       'db/native-tool-journal', 'db/native-session-payloads',
       'db/native-session-origins',
+      // Deleted and earlier versions of AI models and apps, with their keys.
+      'db/trash', 'db/machine-changes',
     ];
     const skipRuntimePath = (entryPath: string): boolean =>
       excludedRuntimePaths.some(prefix => entryPath === prefix || entryPath.startsWith(`${prefix}/`))

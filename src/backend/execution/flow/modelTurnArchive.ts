@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { ModelDispatchOutcome, ModelTurnIndexEntry, ModelTurnMediaDescriptor, ModelTurnSnapshot } from '@/shared/types/modelTurn';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { runInWriteChain } from '@/utils/storage/backend';
-import { getWorkspaceDataDir } from '@/utils/workspace';
+import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 import { commitFlowDurableMutation, type FlowDurableMutationContext } from './executionAuthority';
 import type { FinalOutcome } from './modelTurnFrames';
 import { decoded, oldOutcome, oldTurnText, openOldTurn } from './modelTurnOldFiles';
@@ -31,9 +31,28 @@ function directoryOf(conversationId: string, workspace?: string): string {
   return path.join(modelTurnsDirectory(workspace), conversationId);
 }
 
+const host = globalThis as typeof globalThis & { __flujoModelTurnsUntilChange?: Map<string, AbortController> };
+const endedByChanges = host.__flujoModelTurnsUntilChange ??= new Map();
+const chatKey = (conversationId: string): string => workspaceCacheKey('model-turns', conversationId);
+
 /** Whatever changes the archive of a chat, or moves it, waits here for what came before. */
 export function inModelTurnQueue<T>(conversationId: string, task: () => Promise<T>): Promise<T> {
+  endedByChanges.get(chatKey(conversationId))?.abort();
   return runInWriteChain(`model-turns/${conversationId}`, task);
+}
+
+/** For long work outside the queue that a change of the chat makes useless: it ends then, without a result. */
+export async function untilChatChanges<T>(conversationId: string, work: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
+  const key = chatKey(conversationId), change = new AbortController();
+  endedByChanges.set(key, change);
+  try {
+    return await work(change.signal);
+  } catch (error) {
+    if (change.signal.aborted) return undefined;
+    throw error;
+  } finally {
+    endedByChanges.delete(key);
+  }
 }
 
 function change<T>(conversationId: string, context: FlowDurableMutationContext | undefined, task: () => Promise<T>): Promise<T> {
@@ -113,7 +132,7 @@ export function updateModelDispatchOutcome(
     const store = await ModelTurnStore.open(directory, 'write');
     try {
       if (!SAFE_ID.test(dispatchId) || !await holds(store, directory, dispatchId)) throw new Error('This request was never archived.');
-      if (store.outcomeOf(dispatchId) !== outcome) await store.save({ outcomes: [[dispatchId, outcome]] });
+      if (store.outcomes.get(dispatchId) !== outcome) await store.save({ outcomes: [[dispatchId, outcome]] });
     } finally {
       await store.close();
     }
@@ -126,9 +145,9 @@ async function* textOfTurn(conversationId: string, id: string, workspace?: strin
   const directory = directoryOf(conversationId, workspace);
   const store = await ModelTurnStore.open(directory);
   try {
-    const turn = store.turns.get(id), outcome: ModelDispatchOutcome | undefined = store.outcomeOf(id);
+    const turn = store.turns.get(id), known: ModelDispatchOutcome | undefined = store.outcomes.get(id);
     if (turn?.fields) {
-      yield `{"version":3,"entry":${JSON.stringify({ ...turn.entry, outcome: outcome ?? turn.entry.outcome })}`;
+      yield `{"version":3,"entry":${JSON.stringify({ ...turn.entry, outcome: known ?? turn.entry.outcome })}`;
       for (const [name, tree] of Object.entries(turn.fields)) {
         yield `,${JSON.stringify(name)}:`;
         yield* readText(store, tree);
@@ -136,8 +155,9 @@ async function* textOfTurn(conversationId: string, id: string, workspace?: strin
       yield '}';
       return;
     }
+    const outcome = known ?? await oldOutcome(directory, conversationId, id);
     const old = turn?.text ? readText(store, turn.text) : await openOldTurn(directory, id).then(bytes => bytes && decoded(bytes));
-    if (old) yield* oldTurnText(old, conversationId, id, outcome ?? await oldOutcome(directory, conversationId, id));
+    if (old) yield* oldTurnText(old, conversationId, id, outcome);
   } finally {
     await store.close();
   }

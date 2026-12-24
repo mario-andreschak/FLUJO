@@ -94,14 +94,12 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
         ? 403
         : errMsg.includes('not found')
           ? 404
-          : errMsg.includes('already exists')
-            ? 409
-            : 400;
+          : 400;
       log.warn(`Error updating config for ${name}:`, result.error);
       return json({ error: result.error, ...(result.errorCode ? { code: result.errorCode } : {}) }, status);
     }
     if (editor) {
-      const finalName = typeof updates.name === 'string' && updates.name ? updates.name : name;
+      const finalName = 'transport' in result ? result.name : name;
       await recordChange(editor, { kind: 'mcp-server', itemId: finalName, action: 'saved', before,
         after: await loadSharedItem('mcp-server', finalName) });
     }
@@ -116,12 +114,13 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
 /**
  * DELETE /api/mcp/servers/{name}
- * Delete an MCP server configuration by name (disconnecting it first). When
- * flows, Personas or automations still use it, the answer is 409
- * `MCP_SERVER_IN_USE` with every place. Send the person's choices as
- * `{ plan: { choices: { [place key]: { replaceWith: <server name> } | { remove: true } } } }`
- * to switch or release each place first; the server is deleted last
- * (200 with `summary`).
+ * Move an MCP server configuration to the trash; the answer says in `deleted`
+ * what that did, with the `trashId` to restore. Chats at work keep the server
+ * until they end; flows and Personas that use it go on without it. To change
+ * them first, send `{ plan: { choices: { [place key]: { replaceWith: <server
+ * name> } | { remove: true } } } }` (200 with `summary`); when the plan no
+ * longer covers every place the answer is 409 `MCP_SERVER_IN_USE` with all of
+ * them.
  */
 async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   // Local-only: this is a state-mutating route, so reject cross-origin /
@@ -146,12 +145,9 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
       mcpServerDeleteTouchesPersonas,
       mcpServerInUseBody,
     } = await import('@/backend/services/mcp/serverDeletion');
-    const usage = await findMcpServerUsage(name);
-    if (!usage) {
-      return json({ success: false, error: `Server "${name}" not found` }, 404);
-    }
+    const usage = plan && await findMcpServerUsage(name);
     // Changing a Persona's automation needs the same access as its own page.
-    if (plan && mcpServerDeleteTouchesPersonas(usage).personaAutomations) {
+    if (usage && mcpServerDeleteTouchesPersonas(usage).personaAutomations) {
       const notLoopback = assertLocalRequest(request, { strictLoopback: true });
       if (notLoopback) return notLoopback;
     }
@@ -166,7 +162,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
         return json({ success: false, error: outcome.error, code: 'MCP_SERVER_DELETE_REFUSED' }, 409);
       case 'deleted':
         log.info(`Successfully deleted config for ${name}`);
-        return json({ success: true, ...(plan ? { summary: outcome.summary } : {}) }, 200);
+        return json({ success: true, deleted: outcome.deleted, ...(plan ? { summary: outcome.summary } : {}) }, 200);
     }
   } catch (error) {
     log.error('Error handling DELETE request', error);

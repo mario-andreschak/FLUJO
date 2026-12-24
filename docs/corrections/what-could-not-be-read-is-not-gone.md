@@ -1,0 +1,14 @@
+# What could not be read is not gone: a list says when it is not whole, and what a person chose stays until it is known
+
+The setup of a new chat took agents that could not be read for "no agents", and
+then a separate copy of a folder for deleted because Git did not answer. The chat
+silently got another agent, or worked in the folder the copy should protect. An
+answer now tells "there is none" from "could not be read" (`gitFailed`), a failed
+look-up rejects instead of giving an empty list, and only a full answer takes
+something away.
+
+Enforced by:
+- `__tests__/projects/projectsRoute.test.ts`
+- `__tests__/projects/projectGit.test.ts`
+- `__tests__/frontend/chat/setup/services.test.ts`
+- `__tests__/frontend/chat/setup/startPage.test.tsx`

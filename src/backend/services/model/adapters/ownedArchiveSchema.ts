@@ -45,10 +45,9 @@ export function projectArchiveSchema(schema: z.ZodType): Readonly<Json> {
 }
 
 /** How far one schema is followed. References can make a small schema endless. */
-export const OWNED_SCHEMA_LIMITS = Object.freeze({ inputBytes: 1024 * 1024, inputValues: 16_384,
+const OWNED_SCHEMA_LIMITS = Object.freeze({ inputBytes: 1024 * 1024, inputValues: 16_384,
   constructionUnits: 4096, representedBytes: 8 * 1024 * 1024, depth: 48, refs: 8 });
 
-export function getOwnedArchiveSchema(schema: object): Readonly<Json> | undefined { return owned.get(schema); }
 export function isOwnedArchiveDescriptor(value: object): boolean { return descriptors.has(value); }
 function refuse(): never { throw new Error('The JSON schema is too large or not plain JSON.'); }
 
@@ -421,7 +420,7 @@ export function buildOwnedToolInputShape(value: unknown): ReturnType<typeof buil
   }
 }
 
-export function requireOwnedArchiveSchema(schema: object): Readonly<Json> {
+function requireOwnedArchiveSchema(schema: object): Readonly<Json> {
   const descriptor = owned.get(schema);
   if (!descriptor) refuse();
   return descriptor;

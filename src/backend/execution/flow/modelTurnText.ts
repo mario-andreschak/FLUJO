@@ -1,4 +1,4 @@
-import { setImmediate as nextTurn } from 'node:timers/promises';
+import { setImmediate as nextTurn, setTimeout as sleep } from 'node:timers/promises';
 import { pieceNames, type PieceTree } from './modelTurnFrames';
 import type { ModelTurnStore } from './modelTurnStore';
 
@@ -13,6 +13,24 @@ const FEWEST_NAMES_TOGETHER = 4;
 const MOST_NAMES_TOGETHER = 256;
 const AT_ONCE_MS = 10;
 const { imul } = Math;
+
+/** Long work looks at this again and again, and lets others have their turn when it is due. */
+export class Turns {
+  private startedAt = performance.now();
+
+  get isOver(): boolean { return performance.now() - this.startedAt >= AT_ONCE_MS; }
+
+  async next(): Promise<void> {
+    await nextTurn();
+    this.startedAt = performance.now();
+  }
+
+  /** For work that nobody waits for: the others have as long as it took. */
+  async rest(): Promise<void> {
+    await sleep(performance.now() - this.startedAt);
+    this.startedAt = performance.now();
+  }
+}
 
 const isHalfCharacter = (code: number): boolean => code >= 0xd800 && code < 0xdc00;
 const isInAWord = (code: number): boolean => (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
@@ -67,7 +85,7 @@ export function treeOf(store: ModelTurnStore, names: string[], depth = 0): Piece
 export class PieceWriter {
   private text = '';
   private names: string[] = [];
-  private startedAt = performance.now();
+  private readonly turns = new Turns();
 
   constructor(private readonly store: ModelTurnStore) {}
 
@@ -91,13 +109,12 @@ export class PieceWriter {
   }
 
   /** To be asked between two parts, and then waited for. */
-  get needsPause(): boolean { return this.store.isFull || performance.now() - this.startedAt >= AT_ONCE_MS; }
+  get needsPause(): boolean { return this.store.isFull || this.turns.isOver; }
 
   /** Saves what has gathered and lets others have their turn. */
   async pause(): Promise<void> {
     if (this.store.isFull) await this.store.save();
-    await nextTurn();
-    this.startedAt = performance.now();
+    await this.turns.next();
   }
 
   end(): PieceTree {
@@ -115,7 +132,7 @@ export class PieceWriter {
 
 /** Names and what they name were written together, so a group is read to its end before the next one is opened. */
 export async function* readText(store: ModelTurnStore, tree: PieceTree): AsyncGenerator<string> {
-  const open = [{ names: pieceNames(tree.pieces), at: 0 }];
+  const open = [{ names: pieceNames(tree.pieces), at: 0 }], turns = new Turns();
   let text = '';
   while (open.length) {
     const group = open.at(-1)!;
@@ -124,6 +141,8 @@ export async function* readText(store: ModelTurnStore, tree: PieceTree): AsyncGe
       continue;
     }
     const piece = await store.piece(group.names[group.at++]);
+    if (piece === undefined) throw new Error('A piece of the archived requests is missing.');
+    if (turns.isOver) await turns.next();
     if (open.length <= tree.depth) {
       open.push({ names: pieceNames(piece), at: 0 });
       continue;

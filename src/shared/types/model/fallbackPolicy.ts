@@ -27,12 +27,17 @@ export interface ModelRouteReceipt {
 }
 
 /** Also reject old or hand-authored policies that reference an owner credential. */
-export function hasOwnerBoundFallbackMember(model: Model, models: Model[]): boolean {
+export function hasOwnerBoundFallbackMember(model: Model, models: readonly Model[]): boolean {
   return Boolean(model.fallbackPolicy?.modelIds.some(id =>
     models.some(member => member.id === id && isOwnerCredentialBoundModel(member))));
 }
 
-export function validateFallbackPolicy(model: Model, models: Model[]): string | undefined {
+/** `withDeletedMembers`: a policy saved before some of its members were deleted goes on with the others. */
+export function validateFallbackPolicy(
+  model: Model,
+  models: readonly Model[],
+  { withDeletedMembers = false }: { withDeletedMembers?: boolean } = {},
+): string | undefined {
   if (model.fallbackPolicy === undefined) return undefined;
   if (typeof model.id !== 'string' || !model.id.trim()) return 'Policy model ID is required';
   const policy = model.fallbackPolicy;
@@ -50,6 +55,7 @@ export function validateFallbackPolicy(model: Model, models: Model[]): string | 
   for (const id of policy.modelIds) {
     if (typeof id !== 'string' || id === model.id) return 'A policy cannot reference itself';
     const member = models.find(item => item.id === id);
+    if (!member && withDeletedMembers) continue;
     if (!member) return `Policy model not found: ${id}`;
     if (member.fallbackPolicy) return 'Nested fallback policies are not supported';
   }

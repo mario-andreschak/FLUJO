@@ -10,6 +10,9 @@ import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/m
  * write that a power cut ended, is passed over.
  */
 const MARK = Buffer.from('\n{"turns":3,');
+/** Requests are added to the log. The packed file, which the log goes on from, is only ever replaced as a whole. */
+export const TURN_FILES = Object.freeze({ packed: 'turns.pack', log: 'turns.log' });
+export const isTurnFile = (name: string | undefined): boolean => name === TURN_FILES.packed || name === TURN_FILES.log;
 const NAME_LENGTH = 24;
 export const CHECKED = { params: { [constants.ZSTD_c_checksumFlag]: 1 } };
 
@@ -33,7 +36,7 @@ export interface FrameContent {
   lengths?: number[];
 }
 
-export interface Frame { content: FrameContent; texts: Buffer; end: number }
+export interface Frame { content: FrameContent; textsAt: number; end: number }
 
 export const nameOfPiece = (text: string): string => hash('sha256', text, 'base64url').slice(0, NAME_LENGTH);
 
@@ -51,8 +54,9 @@ export function encodeFrame(content: FrameContent, texts: Uint8Array): Buffer {
 /** The next place where a frame may begin, or -1. */
 export const findFrame = (bytes: Buffer, from: number): number => bytes.indexOf(MARK, from);
 export const FRAME_MARK_LENGTH = MARK.length;
+export const startsFrame = (bytes: Buffer): boolean => bytes.subarray(0, MARK.length).equals(MARK);
 
-/** The frame at a place, `undefined` when there is none, or `'cut'` when it goes on after these bytes. */
+/** The frame at a place, `undefined` when there is none, or `'cut'` when even its first part goes on after these bytes. */
 export function frameAt(bytes: Buffer, at: number, mostBytes?: number): Frame | 'cut' | undefined {
   const mark = bytes.subarray(at, at + MARK.length);
   if (!mark.equals(MARK.subarray(0, mark.length))) return undefined;
@@ -60,10 +64,10 @@ export function frameAt(bytes: Buffer, at: number, mostBytes?: number): Frame | 
   if (line < 0) return 'cut';
   try {
     const { about, texts } = JSON.parse(bytes.toString('utf8', at + 1, line)) as { about: number; texts: number };
-    const textsAt = line + 1 + about, end = textsAt + texts;
-    if (end > bytes.length) return 'cut';
+    const textsAt = line + 1 + about;
+    if (textsAt > bytes.length) return 'cut';
     const content = JSON.parse(zstdDecompressSync(bytes.subarray(line + 1, textsAt), { maxOutputLength: mostBytes }).toString('utf8')) as FrameContent;
-    return { content, texts: bytes.subarray(textsAt, end), end };
+    return { content, textsAt, end: textsAt + texts };
   } catch (error) {
     if (isTooLarge(error)) throw error;
     return undefined;
@@ -92,7 +96,7 @@ export class TurnFiles {
   constructor(files: readonly Buffer[], mostBytes?: number) {
     let unpacked = 0;
     const room = () => mostBytes === undefined ? undefined : Math.max(1, mostBytes - unpacked);
-    const unpack = ({ content, texts }: Frame) => {
+    const unpack = ({ content }: Frame, texts: Buffer) => {
       if (!texts.length) return new Map<string, string>();
       try {
         const text = zstdDecompressSync(texts, { maxOutputLength: room() });
@@ -106,7 +110,7 @@ export class TurnFiles {
     for (const bytes of files) {
       for (let at = 0; at >= 0 && at < bytes.length;) {
         const frame = frameAt(bytes, at, room());
-        const pieces = frame && frame !== 'cut' ? unpack(frame) : undefined;
+        const pieces = frame && frame !== 'cut' && frame.end <= bytes.length ? unpack(frame, bytes.subarray(frame.textsAt, frame.end)) : undefined;
         if (!pieces) {
           at = findFrame(bytes, at + 1);
           continue;

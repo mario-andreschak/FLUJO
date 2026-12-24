@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { randomEnduringAgentId } from '@/backend/services/enduringAgents/ids';
+import { describeProposedMemory } from '@/backend/services/enduringAgents/memoryDeduplication';
 import {
   correctMemory,
   forgetMemory,
@@ -42,7 +44,7 @@ const PersonaMemoryToolNameSchema = z.enum(PERSONA_MEMORY_TOOL_NAMES);
 export const PERSONA_MEMORY_TOOL_DEFINITIONS: Record<PersonaMemoryToolName, ToolDefinition> = {
   remember: {
     name: 'remember',
-    description: 'Propose one provenance-bearing candidate memory for this Persona. The proposal remains inactive and never grants authority.',
+    description: 'Propose one provenance-bearing candidate memory for this Persona. The proposal remains inactive and never grants authority. The result says whether it was saved as a new note or which note already says the same.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -211,7 +213,9 @@ export async function executePersonaMemoryGatewayTool(
         if (trusted.executionAuthority.proposePersonaMemoryMaintenance) {
           return await trusted.executionAuthority.proposePersonaMemoryMaintenance(args);
         }
+        const id = randomEnduringAgentId('memory');
         const memory = await storeMemoryCandidate({
+          id,
           personaId: trusted.personaId,
           kind: args.kind as never,
           scope: args.scope as never,
@@ -222,7 +226,7 @@ export async function executePersonaMemoryGatewayTool(
           trust: 'model_inference',
           status: 'candidate',
         }, options);
-        return { success: true, data: { proposed: true, memory } };
+        return { success: true, data: { ...describeProposedMemory(memory, memory.id === id), memory } };
       }
       case 'recall': {
         await trusted.executionAuthority.assertCurrent();

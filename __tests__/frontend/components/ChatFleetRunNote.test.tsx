@@ -60,6 +60,14 @@ it('opens the conversation on the machine that ran the answer', () => {
   expect(openMachine).toHaveBeenCalledWith(expect.anything(), expect.any(String), MACHINE, null, expect.any(Function), expect.stringContaining('b-conversation'));
 });
 
+it('opens the machine from a second opinion that was added to the chat', () => {
+  renderChat([
+    { id: 'a1', timestamp: 2, role: 'user', content: 'I disagree.', agentMessage: { senderConversationId: 'x', senderName: 'Fast', kind: 'message' }, fleetRun: { machineId: MACHINE, machineName: 'Fly.io 1', conversationId: 'b-guest' } } as FlujoChatMessage,
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Open on Fly.io 1' }));
+  expect(openMachine).toHaveBeenLastCalledWith(expect.anything(), expect.any(String), MACHINE, null, expect.any(Function), expect.stringContaining('b-guest'));
+});
+
 it('says how a run on the other machine ended when it did not finish there, under each answer', () => {
   renderChat([
     { id: 'a1', timestamp: 1, role: 'assistant', content: 'Half.', fleetRun: { machineId: MACHINE, machineName: 'Fly.io 1', conversationId: 'b-1', notice: 'stopped' } },

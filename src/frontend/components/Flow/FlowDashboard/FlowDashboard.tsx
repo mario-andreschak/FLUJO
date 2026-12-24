@@ -193,7 +193,7 @@ const FlowDashboard = ({
     const map: Record<string, FlowValidationResult> = {};
     for (const flow of flows) {
       try {
-        map[flow.id] = validateFlow(flow as VFlow, validationContext);
+        map[flow.id] = validateFlow(flow as VFlow, { ...validationContext, flows, standInForDeletedModels: true });
       } catch (error) {
         log.warn('Failed to validate flow for badge', { flowId: flow.id, error });
       }

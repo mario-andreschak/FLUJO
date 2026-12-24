@@ -5,8 +5,7 @@ import { z } from 'zod';
 import type { Flow } from '@/shared/types/flow';
 import { CONVERSATION_SUMMARY_VERSION } from '@/shared/types/conversationSummary';
 import { CONVERSATION_FILE_FOLDERS } from '@/backend/execution/flow/conversationFiles';
-import { TurnFiles } from '@/backend/execution/flow/modelTurnFrames';
-import { TURN_FILES } from '@/backend/execution/flow/modelTurnStore';
+import { isTurnFile, TURN_FILES, TurnFiles } from '@/backend/execution/flow/modelTurnFrames';
 import { parseModelTurnOutcomeRecord } from '@/shared/types/modelTurn';
 import {
   EnduringAgentIdSchema, FlowSnapshotSchema, PersonaAttributionSchema, PersonaInstructionContextSchema,
@@ -336,7 +335,7 @@ export function inspectPersonaRecoveryFiles(files: readonly PersonaRecoveryZipFi
         continue;
       }
       if (third) throw new PersonaRecoveryError('Invalid recovery model-turn path.');
-      if (second === TURN_FILES.packed || second === TURN_FILES.log) {
+      if (isTurnFile(second)) {
         if (second === TURN_FILES.log && byPath.has(`model-turns/${first}/${TURN_FILES.packed}`)) continue;
         for (const { entry, media } of savedTurns(first, PERSONA_RECOVERY_ZIP_LIMITS.totalBytes - totalBytes - expandedModelBytes)) {
           modelIds.add(entry.modelId);

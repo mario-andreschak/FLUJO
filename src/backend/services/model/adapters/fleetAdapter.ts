@@ -19,6 +19,7 @@ import {
 } from '@/shared/fleetModels';
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
+import { folderToTell } from '@/backend/execution/flow/workingFolder';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
@@ -116,14 +117,22 @@ export function fleetInput(messages: readonly WireMessage[], ephemeralTailCount 
     : { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: textOf(message.content) }] }));
 }
 
-/** The tools this chat offers, as Responses function tools whose description says where they run. */
-export function fleetTools(tools: CompletionInput['tools'], hereName: string): Json[] {
+/**
+ * The tools this chat offers, as Responses function tools whose description says where they run. The chat's folder
+ * is on this machine, so it is named only there: in the chat's text it would pass for a folder of the other machine.
+ */
+export function fleetTools(tools: CompletionInput['tools'], hereName: string, folder?: string): Json[] {
+  const place = `Runs on ${hereName}, the machine the person chats from.${folder ? ` The chat's folder there is ${folder}.` : ''}`;
   return (tools ?? []).filter(tool => tool.type === 'function').map(tool => ({
     type: 'function',
     name: tool.function.name,
-    description: `${tool.function.description ? `${tool.function.description.trim()} ` : ''}Runs on ${hereName}, the machine the person chats from.`,
+    description: `${tool.function.description ? `${tool.function.description.trim()} ` : ''}${place}`,
     parameters: tool.function.parameters ?? { type: 'object', properties: {} },
   }));
+}
+
+async function folderHere(conversationId: string | undefined): Promise<string | undefined> {
+  return conversationId ? folderToTell(conversationId).catch(() => undefined) : undefined;
 }
 
 async function machineNameOf(machineId: string): Promise<{ name: string; flujoVersion?: string } | null> {
@@ -188,11 +197,10 @@ function asksBeforeTools(input: Pick<CompletionInput, 'requestToolApproval' | 'c
 }
 
 /** What the chat says under an answer whose run did not simply finish on the other machine. */
-function howTheRunEnded(status: FleetAgentStatus | undefined, ended: boolean): FleetRunNotice | undefined {
+function howTheRunEnded(status: FleetAgentStatus | undefined): FleetRunNotice | undefined {
   if (status === 'awaiting_tool_approval') return 'awaiting-approval';
   if (status === 'stopped') return 'stopped';
-  if (status === 'paused') return 'paused';
-  return !status && !ended ? 'cut-off' : undefined;
+  return status === 'paused' ? 'paused' : undefined;
 }
 
 function isModelKind(model: Model): boolean {
@@ -340,7 +348,7 @@ export class FleetAdapter implements CompletionAdapter {
     }
     assertEveryToolCanRun(input);
     const machineName = machine.name;
-    const tools = input.tools?.length ? fleetTools(input.tools, await thisMachineName()) : [];
+    const tools = input.tools?.length ? fleetTools(input.tools, await thisMachineName(), await folderHere(input.conversationId)) : [];
     const base: Json = {
       model: model.fleet?.callAs ?? model.name,
       ...(tools.length ? { tools, parallel_tool_calls: true } : {}),
@@ -380,6 +388,7 @@ export class FleetAdapter implements CompletionAdapter {
           onStepCalls: calls => turn.machineSteps(calls),
           onStepResult: (id, output, dropped) => turn.machineResult(id, output, dropped),
         }, { stopUnmarked: needsMark });
+        signal?.throwIfAborted();
         if (outcome.unmarked) throw this.needsUpdate(machine);
         return outcome;
       });
@@ -399,6 +408,7 @@ export class FleetAdapter implements CompletionAdapter {
         mark = outcome.mark ?? mark;
         count(outcome);
         if (outcome.failure || outcome.status === 'failed') throw this.failed(outcome, machineName);
+        if (!outcome.ended) break;
         if (outcome.functionCalls.length) {
           waitingThere = outcome.responseId;
           const outputs = await this.runCallerCalls(input, turn, outcome.functionCalls, handoffs, signal);
@@ -424,11 +434,11 @@ export class FleetAdapter implements CompletionAdapter {
         }
         break;
       }
-      if (!mark && tools.length && !isModelKind(model)) throw this.needsUpdate(machine);
+      if (outcome.ended && needsMark && !mark) throw this.needsUpdate(machine);
       turn.closeSteps();
-      const status = outcome.mark?.status ?? mark?.status;
-      const notice: FleetRunNotice | undefined = !mark ? (isModelKind(model) ? 'older-machine' : undefined)
-        : mark.toolsOff ?? howTheRunEnded(status, outcome.ended);
+      const notice: FleetRunNotice | undefined = !outcome.ended ? 'cut-off'
+        : !mark ? (isModelKind(model) ? 'older-machine' : undefined)
+          : mark.toolsOff ?? howTheRunEnded(mark.status);
       const fleetRun: FleetRunInfo = {
         machineId,
         machineName,

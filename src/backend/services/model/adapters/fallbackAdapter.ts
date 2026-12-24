@@ -9,7 +9,9 @@ import { normalizeMaxTokens } from '@/shared/types/model';
 import { normalizeModelTemperature } from '@/shared/types/model/provider';
 import { usesAntigravitySignIn } from '@/shared/types/model/antigravitySignIn';
 import { antigravitySignInSkip } from './antigravitySignIn';
+import { isA2AModel } from '@/shared/a2aModels';
 import { isFleetModel } from '@/shared/fleetModels';
+import { a2aModelRefusal } from './a2aAdapter';
 import { fleetModelRefusal } from './fleetAdapter';
 import { modelCallerOf } from './modelCaller';
 import { loadStoredModels } from '../storedModels';
@@ -63,8 +65,8 @@ export class FallbackAdapter implements CompletionAdapter {
     if (input.executionExtensionContext || isOwnerCredentialBoundModel(input.model)) {
       throw new ExecutionExtensionError('execution_model_fallback_forbidden');
     }
-    const { models } = await loadStoredModels();
-    const invalid = validateFallbackPolicy(input.model, models);
+    const models = input.policyMembers ?? (await loadStoredModels()).models;
+    const invalid = validateFallbackPolicy(input.model, models, { withDeletedMembers: true });
     if (invalid) throw new Error(invalid);
     const policy = input.model.fallbackPolicy!;
     const routing: ModelRouteReceipt = { policyId: input.model.id, attempts: [] };
@@ -72,9 +74,11 @@ export class FallbackAdapter implements CompletionAdapter {
     const now = Date.now();
     for (const [key, value] of cooldowns) if (value.until <= now) cooldowns.delete(key);
 
-    for (const id of policy.modelIds) {
+    const members = policy.modelIds.flatMap(id => models.find(item => item.id === id) ?? []);
+    if (members.length === 0) throw new Error('Every AI of this fallback policy was deleted. Choose others under AI models.');
+    for (const rawMember of members) {
+      const id = rawMember.id;
       input.signal?.throwIfAborted();
-      const rawMember = models.find(item => item.id === id)!;
       const model = applyModelOverrides(rawMember, input.modelOverrides);
       const requiredModalities = new Set<string>();
       for (const message of input.messages) {
@@ -92,8 +96,8 @@ export class FallbackAdapter implements CompletionAdapter {
         routing.attempts.push({ modelId: id, outcome: 'incompatible' });
         continue;
       }
-      // A member on another machine of the fleet is skipped for a caller that may not reach that machine.
-      if (isFleetModel(model) && fleetModelRefusal(input)) {
+      // A member on another machine, or an outside agent, is skipped for a caller that may not reach it.
+      if ((isFleetModel(model) && fleetModelRefusal(input)) || (isA2AModel(model) && a2aModelRefusal(input))) {
         routing.attempts.push({ modelId: id, outcome: 'incompatible' });
         continue;
       }
@@ -116,11 +120,11 @@ export class FallbackAdapter implements CompletionAdapter {
       try {
         await input.beforeModelDispatch?.();
         const key = await resolveAndDecryptApiKey(model.ApiKey);
-        const apiKey = key ?? ((model.adapter === 'codex-cli' || model.adapter === 'claude-cli') && !model.ApiKey?.trim() ? '' : null);
+        const apiKey = key ?? ((model.adapter === 'codex-cli' || model.adapter === 'claude-cli' || isA2AModel(model)) && !model.ApiKey?.trim() ? '' : null);
         if (apiKey === null) throw new Error('Failed to resolve a policy member credential.');
         await input.onRoutingModel?.(model);
         const memberInput: CompletionInput = {
-          ...input, model, apiKey,
+          ...input, model, apiKey, keepTrying: false,
           temperature: input.temperatureOverride ?? normalizeModelTemperature(model.temperature, model.provider, model.adapter, model.name),
           maxTokens: input.maxTokens ?? normalizeMaxTokens(model.maxTokens),
           maxTurns: input.maxTurns ?? model.maxTurns,

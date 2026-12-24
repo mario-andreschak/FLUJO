@@ -10,7 +10,8 @@ import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
-import { startModelTurnPacking } from '@/backend/execution/flow/modelTurnPacking';
+import { packModelTurns } from '@/backend/execution/flow/modelTurnPacking';
+import { clearExpiredTrash } from '@/backend/services/trash';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { packFinishedTasks, reconcileOrphanedTasks } from '@/backend/services/subflowTasks';
 import { loadAgentCapacitySettings } from '@/backend/services/agentCapacity';
@@ -73,7 +74,9 @@ declare global {
   var __flujo_chat_goal_cron: Cron | undefined;
   var __flujo_workflow_cron: Cron | undefined;
   var __flujo_ultrateam_cron: Cron | undefined;
+  var __flujo_meeting_cron: Cron | undefined;
   var __flujo_subflow_task_retention_cron: Cron | undefined;
+  var __flujo_model_turn_packing_cron: Cron | undefined;
   // Hourly retention/expiry sweep for durable REMOTE MCP task records (#404).
   var __flujo_mcp_remote_task_retention_cron: Cron | undefined;
   // Hourly snapshot storage cleanup cron (issue #414). Global-guarded so
@@ -293,6 +296,16 @@ function armRetentionSweep(): void {
     void sweepTeams();
     log.info('Armed Ultrateam sweep (every minute)');
   }
+  // Meetings and second opinions: one that was running goes on or ends with a reason, and its answers reach their chat.
+  if (!global.__flujo_meeting_cron) {
+    const sweepMeetings = () => sweepEveryWorkspace('meeting', async () => {
+      const { meetingEngine } = await import('@/backend/execution/meeting');
+      return meetingEngine.healMeetings();
+    });
+    global.__flujo_meeting_cron = new Cron('* * * * *', { unref: true }, () => { void sweepMeetings(); });
+    void sweepMeetings();
+    log.info('Armed meeting sweep (every minute)');
+  }
   if (!global.__flujo_retention_cron) {
     // Antigravity before #1478 copied the Google sign-in into each workspace; a crashed run could leave a copy.
     void import('@/backend/services/model/adapters/antigravityAcpProfile')
@@ -317,6 +330,10 @@ function armRetentionSweep(): void {
     global.__flujo_subflow_task_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepEveryWorkspace('detached subflow task', () => packFinishedTasks());
     });
+  }
+  if (!global.__flujo_model_turn_packing_cron) {
+    global.__flujo_model_turn_packing_cron = new Cron('23 * * * *', { unref: true, protect: true },
+      () => sweepEveryWorkspace('archived request', () => packModelTurns()));
   }
   // Remote MCP task records (#404) are workspace-owned too. One the server no longer keeps is marked as expired.
   if (!global.__flujo_mcp_remote_task_retention_cron) {
@@ -435,7 +452,7 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
     await ensureWorkspaceDirs(workspace);
     startConversationIndex();
     startConversationTrash();
-    startModelTurnPacking();
+    void clearExpiredTrash().catch(error => log.warn('Could not clear the trash yet', error));
     await ensureBackendInitialized();
   });
 }

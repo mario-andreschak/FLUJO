@@ -1,13 +1,11 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { TurnFiles } from '../../src/backend/execution/flow/modelTurnFrames.ts';
-
-const TURN_FILES = ['turns.pack', 'turns.log'];
+import { TURN_FILES, TurnFiles } from '../../src/backend/execution/flow/modelTurnFrames.ts';
 
 /** The requests to an AI that a chat of this run archived, oldest first, from its folder in db/model-turns (docs/performance/model-turn-archive.md). */
 export async function readRuntimeModelTurns(directory) {
-  const files = await Promise.all(TURN_FILES.map(name => fs.readFile(path.join(directory, name)).catch(error => {
+  const files = await Promise.all(Object.values(TURN_FILES).map(name => fs.readFile(path.join(directory, name)).catch(error => {
     if (error?.code === 'ENOENT') return Buffer.alloc(0);
     throw error;
   })));

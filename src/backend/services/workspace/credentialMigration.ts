@@ -2,7 +2,7 @@ import { promises as fs, constants } from 'node:fs';
 import path from 'node:path';
 import { createHash, createHmac, pbkdf2, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { StorageKey } from '@/shared/types/storage';
+import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { getDataDir } from '@/utils/paths';
 import { readPlainFile } from '@/utils/readPlainFile';
@@ -13,11 +13,13 @@ import { encodeOAuthValue, OAUTH_CREDENTIAL_FORMAT, readSourceOAuthValue } from 
 import { readOperatorSecret } from '@/utils/encryption/operatorSecret';
 import { getSystemSecret, normalizeRecoveryKey } from '@/utils/encryption/systemKey';
 import { lockServer } from '@/utils/encryption/session';
-import { CREDENTIAL_TRANSFER_STORES, transformCredentialValues, validateCredentialRecord } from './credentialTransfer';
+import { transformCredentialValues, validateCredentialRecord } from './credentialTransfer';
 import { assertLinkFreeFileParent, atomicWriteWithoutLinks } from './backupRestoreFs';
+import { createLogger } from '@/utils/logger';
 import { withWorkspaceRecoveryCapture, withWorkspaceRecoveryMutation, type WorkspaceRecoveryOperation } from './workspaceMutationGate';
 import { isWorkerMode } from './workerMode';
 
+const log = createLogger('backend/services/workspace/credentialMigration');
 const PURPOSE = 'flujo:secret:v2';
 const MAX_RECORD_BYTES = 5 * 1024 * 1024;
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -27,10 +29,17 @@ type Entry = { before: string; after: string; beforeHash: string; afterHash: str
 type JournalBase = { workspace: string; id: string; createdAt: number; protection: Protection; entries: Record<string, Entry> };
 type InventoryEntry = { store: string; present: boolean };
 type Journal = JournalBase & ({ version: 1 } | { version: 2; inventory: InventoryEntry[] });
-const JOURNAL_STORES = [...CREDENTIAL_TRANSFER_STORES, StorageKey.ENCRYPTION_KEY];
+const JOURNAL_STORES: readonly string[] = [...CREDENTIAL_STORES, StorageKey.ENCRYPTION_KEY];
+/** Single AI models and apps kept outside their lists: deleted ones, and ones as they were before a linked machine changed them. */
+const KEPT_COPY_FOLDERS = [StorageKey.TRASH, 'machine-changes'];
+const isKeptCopy = (store: string) => KEPT_COPY_FOLDERS.some(folder => store.startsWith(`${folder}/`) && /^[A-Za-z0-9-]+$/.test(store.slice(folder.length + 1)));
+const KEPT_COPY_KINDS: Record<string, typeof CREDENTIAL_STORES[number]> = {
+  model: StorageKey.MODELS, 'mcp-server': StorageKey.MCP_SERVERS, app: StorageKey.MCP_SERVERS,
+};
 // Version 1's producer attempted every one of these stores and skipped only
 // ENOENT. Its omissions witness absence only for this original inventory.
-const LEGACY_JOURNAL_STORES = ['models', 'mcp_servers', 'global_env_vars', 'registry_account', 'encryption_key'] as const;
+// A FLUJO from before outside agents wrote version 2 for these stores too.
+const LEGACY_JOURNAL_STORES: readonly string[] = ['models', 'mcp_servers', 'global_env_vars', 'registry_account', 'encryption_key'];
 export type CredentialMigrationCode = 'SOURCE_INVALID' | 'SOURCE_CHANGED' | 'RECOVERY_INVALID' | 'MIGRATION_PENDING' | 'PROFILE_UNAVAILABLE' | 'LIMIT_EXCEEDED';
 export class CredentialMigrationError extends Error {
   constructor(readonly code: CredentialMigrationCode, readonly store?: string) {
@@ -63,6 +72,16 @@ export interface CredentialMigrationInventory {
 function fileFor(store: string) { return path.join(getWorkspaceDataDir(), 'db', `${store}.json`); }
 async function readFile(file: string, maxBytes = MAX_RECORD_BYTES): Promise<Buffer> {
   return readPlainFile(file, { maxBytes, verifyPath: () => assertLinkFreeFileParent(getDataDir(), file) });
+}
+async function readKeptCopies(): Promise<string[]> {
+  const names = await Promise.all(KEPT_COPY_FOLDERS.map(async folder => {
+    const files = await fs.readdir(path.dirname(fileFor(`${folder}/any`))).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw new CredentialMigrationError('SOURCE_INVALID', folder);
+    });
+    return files.filter(name => name.endsWith('.json')).map(name => `${folder}/${name.slice(0, -'.json'.length)}`);
+  }));
+  return names.flat().filter(isKeptCopy).sort();
 }
 function validateOptions(options: CredentialMigrationOptions) {
   const value = options.recoveryPassphrase;
@@ -108,18 +127,26 @@ async function prepare(options: CredentialMigrationOptions, planSalt = randomByt
     const targetMetadata = await wrapKeyring(targetRing, 'user', targetPassword, protection);
     after.set(StorageKey.ENCRYPTION_KEY, Buffer.from(JSON.stringify(targetMetadata)));
     const stores: CredentialMigrationInventory['stores'] = [];
-    for (const store of CREDENTIAL_TRANSFER_STORES) {
+    for (const store of [...CREDENTIAL_STORES, ...await readKeptCopies()]) {
       options.signal?.throwIfAborted();
       let bytes: Buffer;
       try { bytes = await readFile(fileFor(store)); }
       catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-        throw new CredentialMigrationError('SOURCE_INVALID', store);
+        if (!isKeptCopy(store)) throw new CredentialMigrationError('SOURCE_INVALID', store);
+        log.warn(`${store} cannot be read and stays as it is`);
+        continue;
       }
-      before.set(store, bytes);
       const count = { store, credentials: 0, plaintext: 0, v1: 0, v2: 0, failedPlaintext: 0 };
+      const keptCopy = isKeptCopy(store);
       try {
         const value = validateCredentialRecord(store, JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)));
+        if (keptCopy) {
+          const list = KEPT_COPY_KINDS[String((value as { kind?: unknown }).kind)];
+          if (!list) continue;
+          count.store = list;
+        }
+        before.set(store, bytes);
         const convert = async (text: string, credential: boolean): Promise<string> => {
           const ciphertext = text.startsWith('encrypted:') ? text.slice('encrypted:'.length)
             : text.startsWith('v2:') || /^[a-f0-9]{32}:[A-Za-z0-9+/]+={0,2}$/.test(text) ? text : undefined;
@@ -141,7 +168,7 @@ async function prepare(options: CredentialMigrationOptions, planSalt = randomByt
             if (typeof converted === 'string') return [name, { value: converted, metadata: { isSecret: true } }];
             if (!converted || typeof converted !== 'object' || typeof (converted as Record<string, unknown>).value !== 'string') throw new Error();
             return [name, { ...(converted as Record<string, unknown>), metadata: { isSecret: true } }];
-          }))) : await transformCredentialValues(value, convert, false, 0, true, store === StorageKey.MCP_SERVERS ? async (kind, stored) => {
+          }))) : await transformCredentialValues(value, convert, false, 0, true, count.store === StorageKey.MCP_SERVERS ? async (kind, stored) => {
           const sdk = await readSourceOAuthValue(kind, stored, getCurrentWorkspace(), async ciphertext => {
             if (ciphertext.startsWith('v2:')) return open(ciphertext, ring.activeKey, PURPOSE);
             if (!ring.legacyKey) throw new Error(); return decryptLegacy(ciphertext, ring.legacyKey);
@@ -153,13 +180,20 @@ async function prepare(options: CredentialMigrationOptions, planSalt = randomByt
           return { format: OAUTH_CREDENTIAL_FORMAT, ciphertext };
         } : undefined);
         after.set(store, Buffer.from(JSON.stringify(migrated)));
-        stores.push(count);
-      } catch { throw new CredentialMigrationError('SOURCE_INVALID', store); }
+        const row = stores.find(item => item.store === count.store);
+        if (row) for (const key of ['credentials', 'plaintext', 'v1', 'v2', 'failedPlaintext'] as const) row[key] += count[key];
+        else stores.push(count);
+      } catch {
+        if (!keptCopy) throw new CredentialMigrationError('SOURCE_INVALID', store);
+        before.delete(store);
+        bytes.fill(0);
+        log.warn(`${store} cannot be read with the current key and stays as it is`);
+      }
     }
     const entries = Object.fromEntries([...before].map(([store, bytes]) => [store, {
       before: bytes.toString('base64'), after: after.get(store)!.toString('base64'), beforeHash: hash(bytes), afterHash: hash(after.get(store)!),
     }]));
-    const inventory = JOURNAL_STORES.map(store => ({ store, present: before.has(store) }));
+    const inventory = [...JOURNAL_STORES, ...[...before.keys()].filter(isKeptCopy)].map(store => ({ store, present: before.has(store) }));
     // The browser receives a salted, recovery-authenticated plan, never a bare
     // deterministic fingerprint of potentially plaintext legacy credentials.
     const planKey = await derivePlanKey(options.recoveryPassphrase, planSalt, KDF_ITERATIONS, 32, 'sha256');
@@ -218,12 +252,19 @@ function inventoryGuard(journal: Journal, operation: WorkspaceRecoveryOperation)
     await operation.assertOwned();
   };
 }
+/** A kept copy may be deleted for good while the migration waits to go on. */
+function isDeletedCopy(store: string, error: unknown): boolean {
+  return isKeptCopy(store) && (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
 async function validateCurrent(journal: Journal, exactSide?: 'before' | 'after') {
   await validateAbsent(journal);
   for (const [store, entry] of Object.entries(journal.entries)) {
     let bytes: Buffer;
     try { bytes = await readFile(fileFor(store), MAX_TRANSFER_BYTES); }
-    catch { throw new CredentialMigrationError('SOURCE_CHANGED', store); }
+    catch (error) {
+      if (isDeletedCopy(store, error)) continue;
+      throw new CredentialMigrationError('SOURCE_CHANGED', store);
+    }
     try { const digest = hash(bytes); if (exactSide ? digest !== entry[`${exactSide}Hash`] : digest !== entry.beforeHash && digest !== entry.afterHash) throw new CredentialMigrationError('SOURCE_CHANGED', store); }
     finally { bytes.fill(0); }
   }
@@ -240,11 +281,15 @@ async function readJournal(passphrase: string): Promise<Journal> {
         || Object.keys(value).sort().join(',') !== (value.version === 2 ? 'createdAt,entries,id,inventory,protection,version,workspace' : 'createdAt,entries,id,protection,version,workspace')
         || !value.entries || typeof value.entries !== 'object' || Array.isArray(value.entries)
         || !Object.hasOwn(value.entries, StorageKey.ENCRYPTION_KEY)
-        || Object.keys(value.entries).some(store => !(value.version === 2 ? JOURNAL_STORES : LEGACY_JOURNAL_STORES as readonly string[]).includes(store))) throw new Error();
+        || Object.keys(value.entries).some(store => value.version === 2 ? !JOURNAL_STORES.includes(store) && !isKeptCopy(store)
+          : !LEGACY_JOURNAL_STORES.includes(store))) throw new Error();
     if (value.version === 2) {
-      if (!Array.isArray(value.inventory) || value.inventory.length !== JOURNAL_STORES.length
+      const stores = value.inventory?.length === LEGACY_JOURNAL_STORES.length ? LEGACY_JOURNAL_STORES : JOURNAL_STORES;
+      if (!Array.isArray(value.inventory) || value.inventory.length < stores.length
+          || new Set(value.inventory.map(item => item?.store)).size !== value.inventory.length
+          || Object.keys(value.entries).some(store => !value.inventory.some(item => item?.store === store))
           || value.inventory.some((item, index) => !item || Object.keys(item).sort().join(',') !== 'present,store'
-            || item.store !== JOURNAL_STORES[index] || typeof item.present !== 'boolean'
+            || (index < stores.length ? item.store !== stores[index] : !isKeptCopy(item.store)) || typeof item.present !== 'boolean'
             || item.present !== Object.hasOwn(value.entries, item.store))
           || !value.inventory.find(item => item.store === StorageKey.ENCRYPTION_KEY)?.present) throw new Error();
     }
@@ -282,6 +327,7 @@ async function applyJournal(journal: Journal, rollback: boolean, options: Creden
   stores.push(StorageKey.ENCRYPTION_KEY); // Metadata changes only after all record replacements.
   for (const store of stores) {
     await operation.assertOwned();
+    if (isKeptCopy(store) && !await fs.stat(fileFor(store)).catch((error: unknown) => { if (!isDeletedCopy(store, error)) throw error; })) continue;
     const bytes = Buffer.from(journal.entries[store][side], 'base64');
     try {
       await atomicWriteWithoutLinks(getDataDir(), fileFor(store), bytes, { mode: 0o600, assertOwned: assertInventoryOwned });

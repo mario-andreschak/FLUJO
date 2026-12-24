@@ -8,6 +8,8 @@ export enum StorageKey {
   MODELS = 'models',
   /** Avatar presentation preference; execution remains in the existing runtimes. */
   AVATAR_WORLD = 'avatar_world',
+  /** The saved OpenRouter model whose connection the World voice uses. */
+  AVATAR_VOICE = 'avatar_voice',
   FLOWS = 'flows',
   TICKETS = 'tickets',
   /** Starts of automations that still have to run, one file each. */
@@ -33,6 +35,8 @@ export enum StorageKey {
   PLANNED_EXECUTIONS = 'planned_executions',
   MCP_AUTO_INSTALL_SETTINGS = 'mcp_auto_install_settings',
   MCP_QUALITY_SETTINGS = 'mcp_quality_settings',
+  /** Which agents may use the browser and see the screen of this computer. */
+  AGENT_PERMISSIONS = 'agent_permissions',
   /** Per-app decisions used while the optional click-to-display policy is enabled. */
   MCP_APP_CONSENT = 'mcp_app_consent',
   RUN_RESOURCE_SETTINGS = 'run_resource_settings',
@@ -82,6 +86,8 @@ export enum StorageKey {
   // publishing to the hosted package registry. Tokens are stored with the same
   // at-rest posture as model API keys and are NEVER rendered to the browser.
   REGISTRY_ACCOUNT = 'registry_account',
+  /** The outside agents (A2A) the person connected, by id. */
+  A2A_AGENTS = 'a2a_agents',
   // Package-registry settings (issue #197): user-configured registry base URL
   // (blank => use the built-in production default). No secrets.
   REGISTRY_SETTINGS = 'registry_settings',
@@ -101,6 +107,11 @@ export enum StorageKey {
   /** Subscriptions FLUJO already added a model for on its own, so a deleted one never comes back (#1740). */
   SUBSCRIPTION_AUTO_SETUP = 'subscription_auto_setup'
 }
+
+/** The settings files that hold keys and sign-ins: moved, backed up and locked together. */
+export const CREDENTIAL_STORES = [
+  StorageKey.MODELS, StorageKey.MCP_SERVERS, StorageKey.GLOBAL_ENV_VARS, StorageKey.REGISTRY_ACCOUNT, StorageKey.A2A_AGENTS,
+] as const;
 
 export const StorageKeys = {
   MODELS: StorageKey.MODELS,
@@ -142,6 +153,7 @@ export const StorageKeys = {
   MCP_SHIPPED_BASH_REPAIR_MIGRATION_V8: StorageKey.MCP_SHIPPED_BASH_REPAIR_MIGRATION_V8,
   PACKAGE_INSTALLS: StorageKey.PACKAGE_INSTALLS,
   REGISTRY_ACCOUNT: StorageKey.REGISTRY_ACCOUNT,
+  A2A_AGENTS: StorageKey.A2A_AGENTS,
   REGISTRY_SETTINGS: StorageKey.REGISTRY_SETTINGS,
   TELEMETRY_STATE: StorageKey.TELEMETRY_STATE,
   SNAPSHOT_RETENTION_POLICY: StorageKey.SNAPSHOT_RETENTION_POLICY,

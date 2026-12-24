@@ -65,12 +65,8 @@ export type PersonaProcessCommand =
   | { type: 'captureGateLeave'; token: string }
   | { type: 'captureGateStatus'; token: string }
   | { type: 'lockWaitSleeps' }
-  | { type: 'catalogReplace'; models: import('@/shared/types/model').Model[]; targetScope?: readonly string[] | '*' }
-  | { type: 'catalogAdd'; model: import('@/shared/types/model').Model }
+  | { type: 'catalogReplace'; models: import('@/shared/types/model').Model[] }
   | { type: 'catalogAdmissionProbe'; modelId: string }
-  | { type: 'catalogNestedProbe'; modelId: string }
-  | { type: 'catalogGateEnter'; token: string; mode: 'reader' | 'writer'; modelId?: string; models?: import('@/shared/types/model').Model[]; parentToken?: string }
-  | { type: 'catalogGateLeave' | 'catalogGateStatus' | 'catalogGateCheck'; token: string }
   | { type: 'captureRecovery' }
   | { type: 'removeAbandonedRecoveries' }
   | { type: 'previewRecovery'; archive: string; destination: string }

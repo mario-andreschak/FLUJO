@@ -36,7 +36,7 @@ import {
 import { CompletionAdapter, CompletionInput, CompletionResult, ToolResourceMarker, type SteeringDelivery } from './types';
 import { callerToolNames, callerToolResultText } from './callerTools';
 import { ClaudeCallerToolSteps } from './claudeCallerToolSteps';
-import { steeringSource, watchSteering } from './liveSteering';
+import { steeringSource, steeringText, watchSteering } from './liveSteering';
 import {
   extractMediaParts,
   extractNativeMediaParts,
@@ -48,6 +48,7 @@ import { embedSchemaInDescription, type ToolInputShape } from './jsonSchemaToZod
 import { buildOwnedToolInputShape } from './ownedArchiveSchema';
 import { mapSdkUsage, type SdkUsage } from './claudeUsage';
 import { ClaudeUsageTracker } from './claudeUsageTracker';
+import { RUNTIME_FOLDER_NOTE } from './runtimeFolderNote';
 import { claudeCompactionCarryHook, logClaudeCompaction } from './claudeCompactionCarry';
 import { claudeSyntheticFrameError } from './claudeSyntheticFrame';
 import { hasClaudeSessionTranscript, captureClaudeSessionTranscript, canonicalSessionValue, sessionValueHash, claudeSdkRuntimeIdentity } from './claudeSessionPersistence';
@@ -471,7 +472,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
 
     // Render only instructions before deciding reuse. An eligible resume must
     // not allocate a discarded flatten of all prior tools, prose and media.
-    const { systemPrompt } = buildUserMessage(messages.filter(message => message.role === 'system'), runResourceMarkers);
+    const instructions = buildUserMessage(messages.filter(message => message.role === 'system'), runResourceMarkers).systemPrompt;
+    const systemPrompt = [instructions, RUNTIME_FOLDER_NOTE].filter(Boolean).join('\n\n');
 
     // #154 session tracking. When the caller identifies the conversation+node,
     // key a reusable Agent SDK session on a hash of the reusable prefix
@@ -1027,7 +1029,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           const uiLink = await resolveInvokedToolUiLink(
             server,
             originalTool,
-            uiResourceUri,
+            result.errorType === 'not-allowed' ? undefined : uiResourceUri,
             result.data,
             args ?? {},
           );
@@ -1126,7 +1128,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     log.debug('createCompletion via Claude Agent SDK', {
       model: model.name,
       toolCount: effectiveSdkTools.length,
-      hasSystem: Boolean(systemPrompt),
+      hasSystem: Boolean(instructions),
       hasImages,
       maxTurns: roundLimit(maxTurns),
     });
@@ -1177,8 +1179,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           resultCorrelation.submitted(uuid);
           yield {
             type: 'user', parent_tool_use_id: null, uuid: uuid as SDKUserMessage['uuid'],
-            message: { role: 'user', content: delivery.messages.map(message =>
-              typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n\n') },
+            message: { role: 'user', content: steeringText(delivery) },
           };
           // Advancing the iterable means the SDK accepted the preceding write.
           await delivery.acknowledge();
@@ -1286,7 +1287,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         // forkSession is left unset ⇒ the resumed session CONTINUES (same id,
         // appends), which is what accumulates context across turns.
         ...(resumeSessionId ? { resume: resumeSessionId } : {}),
-        systemPrompt: { type: 'custom', prompt: systemPrompt ?? '', snapshot: systemPromptPolicy !== 'per-turn' },
+        systemPrompt: { type: 'custom', prompt: systemPrompt, snapshot: systemPromptPolicy !== 'per-turn' },
         // Disable Claude Code's built-in tool suite so ONLY FLUJO's MCP tools are
         // offered to the model (issue #166). `tools: []` is the SDK-documented
         // "disable all built-ins" switch; `disallowedTools` explicitly removes the
@@ -1409,7 +1410,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         adapter: 'claude-cli',
         operation: 'query',
         request: { prompt: sdkPromptMessage, options: queryOptions,
-          sessionLifecycle: { requestedPromptPolicy: systemPromptPolicy, requestedPromptHash: sessionValueHash(systemPrompt ?? ''),
+          sessionLifecycle: { requestedPromptPolicy: systemPromptPolicy, requestedPromptHash: sessionValueHash(systemPrompt),
             snapshot: systemPromptPolicy !== 'per-turn', resumeReason, resumedSession: resumeSessionId,
             accountingScope: 'completion-delta-from-session-checkpoint', costBasis: 'sdk-estimate',
             ...runtimeIdentity, runtime: 'isolated runtime; observed CLI version in init events' },

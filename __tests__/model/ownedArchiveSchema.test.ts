@@ -16,9 +16,16 @@ jest.mock('zod', () => {
   } };
 });
 import { buildOwnedArchiveSchema, buildOwnedToolInputShape,
-  getOwnedArchiveSchema, isArchiveSchema, projectArchiveSchema, requireOwnedArchiveSchema } from '@/backend/services/model/adapters/ownedArchiveSchema';
+  isArchiveSchema, isOwnedArchiveDescriptor, projectArchiveSchema } from '@/backend/services/model/adapters/ownedArchiveSchema';
 import { buildToolInputShape, jsonSchemaNodeToZod } from './fixtures/legacyJsonSchemaToZod';
 import { _setModelTurnArchiveDirForTests, archiveModelDispatch, readModelTurnSnapshot } from '@/backend/execution/flow/modelTurnArchive';
+
+/** The JSON that FLUJO made itself for a schema, never what Zod reads out of it. */
+function ownedArchiveSchema(schema: z.ZodType) {
+  const json = projectArchiveSchema(schema);
+  expect(isOwnedArchiveDescriptor(json)).toBe(true);
+  return json;
+}
 
 const cases: Array<{ name: string; schema: unknown; values: unknown[] }> = [
   { name: 'string description', schema: { type: 'string', description: 'retained' }, values: ['x', 1] },
@@ -57,7 +64,7 @@ const cases: Array<{ name: string; schema: unknown; values: unknown[] }> = [
 it.each(cases)('retains actual provider parsing and exact represented metadata: $name', ({ schema, values }) => {
   const original = jsonSchemaNodeToZod(schema);
   const candidate = buildOwnedArchiveSchema(schema);
-  expect(getOwnedArchiveSchema(candidate)).toEqual(z.toJSONSchema(candidate));
+  expect(ownedArchiveSchema(candidate)).toEqual(z.toJSONSchema(candidate));
   expect(z.toJSONSchema(candidate)).toEqual(z.toJSONSchema(original));
   for (const value of values) {
     const before = original.safeParse(value), after = candidate.safeParse(value);
@@ -71,7 +78,7 @@ it.each(cases)('retains actual SDK raw shape and fallback contract: $name', ({ s
   expect(Object.keys(candidate.shape)).toEqual(Object.keys(original.shape));
   expect(candidate.fallbackSchema).toEqual(original.fallbackSchema);
   for (const key of Object.keys(original.shape)) {
-    expect(requireOwnedArchiveSchema(candidate.shape[key])).toEqual(z.toJSONSchema(original.shape[key]));
+    expect(ownedArchiveSchema(candidate.shape[key])).toEqual(z.toJSONSchema(original.shape[key]));
   }
 });
 
@@ -126,7 +133,7 @@ it('charges retained and repeatedly flattened nested members against the same co
 
 it('writes and reads exact owned archive bytes without invoking the actual Zod projector', async () => {
   const schema = buildOwnedArchiveSchema({ type: 'string' });
-  const represented = requireOwnedArchiveSchema(schema);
+  const represented = ownedArchiveSchema(schema);
   const fixture = await createArchiveOwnedFixture();
   const priorArchive = _setModelTurnArchiveDirForTests(path.join(fixture.root, 'archives'));
   const priorData = process.env.FLUJO_DATA_DIR, priorParent = process.env.FLUJO_PARENT_DATA_DIR;
@@ -173,7 +180,7 @@ it('does not execute inherited getters on absent declarative fields', () => {
   Object.defineProperty(Object.prototype, 'definitions', { configurable: true, get: getter });
   try {
     const schema = buildOwnedArchiveSchema({ type: 'string' });
-    expect(requireOwnedArchiveSchema(schema)).toMatchObject({ type: 'string' });
+    expect(ownedArchiveSchema(schema)).toMatchObject({ type: 'string' });
     expect(getter).not.toHaveBeenCalled();
   } finally {
     if (prior) Object.defineProperty(Object.prototype, 'definitions', prior);

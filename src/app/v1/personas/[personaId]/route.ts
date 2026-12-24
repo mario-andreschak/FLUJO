@@ -9,12 +9,14 @@ import {
   deletePersona,
   listPersonaFlowDispatches,
   listPersonaRuntimeRecordsStrict,
+  nothingNewSummary,
   pumpPersonaFlowDispatches,
   projectPersonaPresentation,
   readPersonaRuntimeSnapshot,
   type MemoryMaintenanceResult,
   updatePersonaSettings,
 } from '@/backend/services/enduringAgents';
+import { interruptedTasks } from '@/backend/services/originalOwner/interrupted';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -38,7 +40,9 @@ function boundedResultSummary(value: string | undefined): string | undefined {
 function maintenanceResultSummary(result: MemoryMaintenanceResult): string {
   switch (result.status) {
     case 'saved':
-      return `Saved ${result.createdCount} of ${result.proposedCount} proposed memory candidate${result.proposedCount === 1 ? '' : 's'}.`;
+      return nothingNewSummary(result) ?? `Saved ${result.createdCount} of ${result.proposedCount} proposed memory candidate${result.proposedCount === 1 ? '' : 's'}.${
+        result.known.length > 0 ? ` ${result.known.length} already known.` : ''
+      }`;
     case 'no_proposals':
       return 'No durable memory candidates were proposed.';
     case 'invalid_output': {
@@ -86,6 +90,10 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
       const result = boundedResultSummary(dispatch.outcome.outputText);
       if (activityId && result) resultByActivityId.set(activityId, result);
     }
+    const atWork = new Set(dispatches.filter(({ state }) => !['completed', 'error', 'cancelled'].includes(state))
+      .map(({ admission }) => admission.source.sourceId));
+    const interruptedTaskIds = await interruptedTasks(personaId, (snapshot?.bundle.workItems ?? [])
+      .filter(({ id, status }) => !atWork.has(id) && status !== 'completed' && status !== 'cancelled').map(({ id }) => id));
     return snapshot
       ? NextResponse.json({
           ...snapshot.bundle,
@@ -135,6 +143,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
           presentation: projectPersonaPresentation(snapshot.bundle, {
             activeActivityId: snapshot.runtime.projection.active?.activityId,
             ...(resultByActivityId.size > 0 ? { resultByActivityId } : {}),
+            ...(interruptedTaskIds.size > 0 ? { interruptedTaskIds } : {}),
           }),
         })
       : NextResponse.json({ error: 'Persona not found.' }, { status: 404 });

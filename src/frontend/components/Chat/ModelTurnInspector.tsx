@@ -297,7 +297,6 @@ function ModelTurnBubbles({
         <ChatMessages
           messages={chat.messages}
           conversationId={`model-turn-${dispatchId}-${view}`}
-          onToggleDisabled={noop}
           onSplitConversation={noop}
         />
       )}

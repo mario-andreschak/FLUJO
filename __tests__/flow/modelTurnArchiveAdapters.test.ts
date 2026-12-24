@@ -39,6 +39,11 @@ jest.mock('@openrouter/agent', () => ({
   tool: (config: unknown) => ({ type: 'function', function: config }),
   stepCountIs: (count: number) => ({ count }),
 }));
+jest.mock('@/backend/services/a2a/peers', () => ({
+  ...jest.requireActual('@/backend/services/a2a/peers'),
+  getStoredA2APeer: async () => ({ id: 'peer', name: 'Reviewer', endpointUrl: 'http://127.0.0.1:9/a2a', card: { capabilities: { streaming: true } } }),
+  a2aPeerAuthToken: async () => 'a-secret-that-is-not-archived',
+}));
 const mockRuntime = async () => ({ home: mockRoot, workingDirectory: mockRoot, env: {} });
 jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
   ...jest.requireActual('@/backend/services/model/adapters/claudeRuntimeHome'), prepareClaudeRuntimeEnvironment: () => mockRuntime(),
@@ -103,6 +108,7 @@ const rows: Record<typeof MODEL_ADAPTERS[number] | 'openrouter-media', Model> = 
   'antigravity-cli': model('antigravity-cli', { provider: 'antigravity-cli', baseUrl: undefined }),
   fleet: model('fleet', { id: `fleet:${FLEET_MACHINE}:0123456789ab`, provider: 'fleet', baseUrl: undefined,
     fleet: { machineId: FLEET_MACHINE, offered: 'Remote', callAs: 'model-Remote', kind: 'model' } }),
+  a2a: model('a2a', { provider: 'a2a', baseUrl: undefined, a2a: { peerId: 'peer' } }),
   'openrouter-media': model('openai', { provider: 'openrouter', outputModalities: ['image'] }),
 };
 
@@ -152,7 +158,7 @@ describe('requests of every adapter', () => {
     } as CompletionInput)).rejects.toBe(stop);
 
     expect(sent!.adapter).toBe(row);
-    expect(JSON.stringify(sent!.request)).toContain('And this?');
+    expect(JSON.stringify([sent!.request, sent!.wireMessages])).toContain('And this?');
     expect(withPlainMedia(now)).toBe(withPlainMedia(former));
     expect(now).not.toContain('a-secret-that-is-not-archived');
     expect(now).not.toContain(picture.slice(-60));

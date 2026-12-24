@@ -59,6 +59,38 @@ export function stampTurnClock(
   return incoming;
 }
 
+const FOLDER_LINE = '[FLUJO] Working folder: ';
+
+/**
+ * Writes the chat's folder on the message sent now: the last one, when nothing answered it
+ * yet. The others keep the folder `previous` has for them, like their time.
+ */
+export function stampWorkingFolder(
+  messages: FlujoChatMessage[],
+  previous: readonly FlujoChatMessage[],
+  folder: string | undefined,
+): FlujoChatMessage[] {
+  const told = new Map(previous.map((message) => [message.id, message.workingFolder]));
+  const last = messages.length - 1;
+  const lost = folder === undefined && previous.some((message) => message.workingFolder) ? '' : undefined;
+  for (let index = 0; index <= last; index++) {
+    const { workingFolder, ...message } = messages[index];
+    const saved = told.get(message.id);
+    const now = index === last && message.role === 'user' ? folder ?? lost ?? saved : saved;
+    if (now !== workingFolder) {
+      messages[index] = { ...message, ...(now === undefined ? {} : { workingFolder: now }) } as FlujoChatMessage;
+    }
+  }
+  return messages;
+}
+
+/** For a model that works on another computer, where this computer's folder does not exist. */
+export function withoutWorkingFolder(messages: readonly FlujoChatMessage[]): FlujoChatMessage[] {
+  return messages.map((message) => ({ ...message, workingFolder: undefined }));
+}
+
+export const isFolderLine = (line: string): boolean => line.startsWith(FOLDER_LINE);
+
 /** Sent before the time line of the message that follows a cut-off reply. */
 export const AFTER_CUT_OFF_LINE = '[FLUJO] Your previous reply reached its output limit and was cut off. '
   + 'If it was writing a tool call, that call did not run.';
@@ -71,22 +103,22 @@ export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Dat
 }
 
 /** A user message's content as the model gets it: its own text, then FLUJO's lines. */
-export function withClock(
+export function withFlujoLines(
   content: OpenAI.ChatCompletionUserMessageParam['content'],
-  clock: string | undefined,
-  afterCutOff?: boolean,
+  { clock, afterCutOff, workingFolder }: Pick<FlujoChatMessage, 'clock' | 'afterCutOff' | 'workingFolder'>,
 ): OpenAI.ChatCompletionUserMessageParam['content'] {
-  const lines = [afterCutOff ? AFTER_CUT_OFF_LINE : undefined, isClockLine(clock) ? clock : undefined].filter(Boolean).join('\n');
+  const lines = [
+    afterCutOff ? AFTER_CUT_OFF_LINE : undefined,
+    isClockLine(clock) ? clock : undefined,
+    workingFolder === undefined ? undefined : `${FOLDER_LINE}${workingFolder || 'none'}`,
+  ].filter(Boolean).join('\n');
   if (!lines) return content;
   if (typeof content === 'string') return content ? `${content}\n\n${lines}` : lines;
   return [...content, { type: 'text', text: lines }];
 }
 
-/** The line of the newest user message that has one: an isolated step's brief was sent then. */
-export function latestClock(messages: readonly FlujoChatMessage[]): string | undefined {
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index];
-    if (message.role === 'user' && isClockLine(message.clock)) return message.clock;
-  }
-  return undefined;
+/** The time and folder of the newest user message that has them: an isolated step's brief was sent then. */
+export function latestFlujoLines(messages: readonly FlujoChatMessage[]): Pick<FlujoChatMessage, 'clock' | 'workingFolder'> {
+  const newest = messages.findLast((message) => message.role === 'user' && isClockLine(message.clock));
+  return { clock: newest?.clock, workingFolder: newest?.workingFolder };
 }

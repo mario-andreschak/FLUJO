@@ -66,40 +66,20 @@ authorization. A protected connection failure cannot fall through to ordinary
 OAuth capability discovery or authentication-configuration mutation. Recipient
 classification comes from the trusted adapter, independently of caller headers.
 
-Process preparation now acquires a cross-worker shared catalog reader before
-looking up its model and holds that reader through prompt, resource, and MCP
-preparation. A missing model fails before those effects. The admitted model is
-detached from the saved catalog and is used for prompt composition, model
-metadata, compaction, and provider dispatch. Catalog add, update, delete, and
-legacy restore writers close reader admission and refuse an edit while active
-readers remain; the generic storage route cannot replace or clear the models
-file. A saved catalog generation check under a fresh reader refuses a late
-edit before local credential resolution or any provider attempt. Independent readers can
-run concurrently. These are cooperating application paths; arbitrary direct
-filesystem edits or unregistered older workers are outside the protocol.
-
-A model call retains its shared reader across compaction, provider response,
-native adapter tool loops, and tool approval. Each reader registration publishes
-the exact model IDs (and fallback policy member IDs) its active calls use, and a
-helper started inside a running chat registers its model before use (#1768).
-This keeps a live edit from interleaving with a physical attempt on a model in
-use, while letting edits or deletions of unused models and independent additions
-(#1766) proceed at once without waiting for unrelated chats. An edit targeting a
-model with an active call waits up to a bounded timeout (15 seconds by default)
-for those calls to finish and, if they outlast the wait, returns HTTP 409 with
-`MODEL_CATALOG_BUSY` naming what it waited for so a client may retry after the
-call finishes. Unscoped readers (or older processes without per-model
-registrations) conservatively block targeted edits as before. A tool that edits
-a model used by its own native model call receives this conflict immediately
-instead of waiting for that call to finish. A call's next turn accepts unrelated
-edits, deletions, and independent additions, and refuses any change to its
-admitted model, its fallback policy members, or a name shadow affecting it.
-Acquiring the admission gate and retiring stale reader locks can still take
-time; the conflict has no fixed response-time guarantee. A legacy backup restore
-that skips models for this reason returns HTTP 409 with `partial: true`, since
-other selected items may already have been restored. The edit does not cancel
-the active call or commit during it. Do not describe this as a liveness-safe
-final transport fence; the owner transport and budget broker remain separate
+Process preparation looks its model up before prompt, resource, and MCP
+preparation. A missing model fails before those effects. The admitted model,
+with the members of a fallback policy, is a detached copy of the saved catalog
+and is used for the whole step: prompt composition, model metadata, compaction,
+provider dispatch, native adapter tool loops, and tool approval. Changing,
+deleting, or restoring models never waits for running steps and is never
+refused because of them; writers of all workers only take turns with each other
+for the moment of the save. The running step keeps its copy, and the next step
+gets the saved version. The generic storage route cannot replace or clear the
+models file. An owner-bound step also checks its model against the saved
+catalog before it sends, so an edit of that model holds the step. These are
+cooperating application paths; arbitrary direct filesystem edits are outside
+the protocol. Do not describe this as a liveness-safe final
+transport fence; the owner transport and budget broker remain separate
 adoption gates.
 
 The generic `configuredExecutionAdapter` is **undefined** for ordinary Source.
@@ -160,9 +140,60 @@ complete a stream even when the SDK cancels its reader before socket EOF.
 Provider error payloads remain redacted, including error events inside HTTP 200
 responses. Ambiguous sends, early stream loss and unobserved `sending` records
 remain `unknown` and refuse further work; a restart, later slot or task
-reenrollment cannot erase that hold. Definitive pre-send denial spends no
+reenrollment cannot erase that hold. Only a person can, see
+[interrupted work](#interrupted-work). Definitive pre-send denial spends no
 physical output reservation. An unresolved provider outcome cannot be declared
 successful without independent receipt evidence.
+
+### The private record
+
+`owner-runtime-v1/` holds `book.json` with the accounts, one file per task in
+`tasks/` with its enrollments and open steps, and one file per run in `runs/`
+that lets the owner read the history of that run. Saving a step writes only the
+file of its task, so it costs the same however many tasks and runs there are.
+
+A finished step leaves its task file with the next save. What the checks still
+need stays behind as a few numbers per enrollment: the model steps and output
+used so far, whether the current run was already handed to a Worker, and which
+calls of that run are spent. Nothing in the record has a fixed size that ends in
+a refusal. The single `book.json` of an earlier FLUJO is split by itself on first
+use, which can take a minute for a full one; if FLUJO ends in the middle, the next
+start goes on from there. An older FLUJO cannot read the new `book.json`: after
+going back to an older version, a workspace that has owner accounts refuses every
+Persona run of a task, also of tasks that were never enrolled, until FLUJO is
+updated again.
+
+Because finished steps leave the record, `GET` of the owner records lists only
+the steps that are still open. What the finished ones used is in `used`
+(`modelSteps`, `outputTokens`) of each enrollment.
+
+A task file that nobody can read (damaged, written by a newer FLUJO, or with
+rights that let other users in) holds only its own task, like interrupted work.
+FLUJO names the file in its log. When a person lets the task go on, the file is
+kept as `unreadable-...json` beside `book.json`, and the task has no enrollment
+until it is enrolled again.
+
+### Interrupted work
+
+A step that was `sending` when FLUJO ended, or whose outcome is `unknown`, may
+already have done something. No new run of that task starts by itself, and an
+ongoing goal does not use up work sessions on it: it goes on with its other
+tasks, or waits for its owner. The Persona's page shows "This work was
+interrupted. What it had already done is not certain." with two choices:
+
+- "Go on" (`retry`) starts a new run that looks at what is already there first and
+  then does the rest.
+- "Start again" (`restart`) also forgets the progress noted so far.
+
+Only the next run of that task is told about the choice. It is also saved while
+another task of the goal is running, or while the goal is paused; the answer then
+has no `admission` if the goal is paused, and the task runs when the goal goes on.
+A task of a stopped or completed goal cannot be started.
+
+Both are `POST /v1/personas/{personaId}/work-items/{workItemId}/control` with
+`{"action": "retry"}` or `{"action": "restart"}`. `GET /v1/personas/{personaId}`
+marks such a task with `interrupted: true` in `presentation.tasks`. The uncertain
+steps keep counting against the budget with everything they were allowed to use.
 
 This integration qualifies model-only Original roots. Native profiles, remote
 Workers, protected Worker tools, handoffs and descendant authority retain their

@@ -36,6 +36,7 @@ const store: Record<string, unknown> = {};
 // API in memory so the real flowService round-trips without touching disk.
 const collections: Record<string, Record<string, unknown>> = {};
 jest.mock('@/utils/storage/backend', () => ({
+  runInWriteChain: async (_key: string, task: () => Promise<unknown>) => task(),
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
   saveCollectionItem: jest.fn(async (c: string, id: string, val: unknown) => { (collections[c] ??= {})[id] = val; }),

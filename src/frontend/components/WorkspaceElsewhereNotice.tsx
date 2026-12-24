@@ -3,6 +3,8 @@
 import { useSyncExternalStore } from 'react';
 import { Alert, Box, Button, Snackbar, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
+import { distinctWorkspaceNames } from '@/utils/shared/distinctNames';
 import {
   dismissWorkspaceSwitchedElsewhere,
   followWorkspaceSwitchedElsewhere,
@@ -16,10 +18,15 @@ import {
  * nothing typed here is lost, and the person decides when to follow (#1552).
  */
 export default function WorkspaceElsewhereNotice() {
-  const { t } = useI18n();
   const next = useSyncExternalStore(onWorkspaceSwitchedElsewhere, getWorkspaceSwitchedElsewhere, () => null);
 
-  if (!next) return null;
+  return next ? <ElsewhereNotice next={next} /> : null;
+}
+
+function ElsewhereNotice({ next }: { next: string }) {
+  const { t } = useI18n();
+  const names = distinctWorkspaceNames(useWorkspaces().workspaces);
+  const shownName = (workspace: string) => names.get(workspace) ?? workspace;
   // Under the top bar, so it never covers the message box at the bottom.
   const belowAppBar = 'calc(var(--app-bar-height, 72px) + 8px)';
   return (
@@ -30,7 +37,7 @@ export default function WorkspaceElsewhereNotice() {
     >
       <Alert severity="info" variant="filled" sx={{ width: '100%' }}>
         <Typography variant="body2">
-          {t('shell.workspaceElsewhere.body', { current: getSelectedWorkspace(), next })}
+          {t('shell.workspaceElsewhere.body', { current: shownName(getSelectedWorkspace()), next: shownName(next) })}
         </Typography>
         <Box sx={{ display: 'flex', gap: 1, mt: 1, flexWrap: 'wrap' }}>
           <Button color="inherit" size="small" variant="outlined" onClick={followWorkspaceSwitchedElsewhere}>

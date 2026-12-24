@@ -3,6 +3,7 @@ import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { zstdCompress, zstdDecompress } from 'node:zlib';
+import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import {
   CHECKED,
@@ -13,8 +14,9 @@ import {
   nameOfPiece,
   pieceNames,
   readPieces,
+  startsFrame,
+  TURN_FILES,
   type FinalOutcome,
-  type Frame,
   type FrameContent,
   type SavedTurn,
 } from './modelTurnFrames';
@@ -22,11 +24,8 @@ import {
 const compress = promisify(zstdCompress);
 const decompress = promisify(zstdDecompress);
 
-/** Requests are added to the log. The packed file, which the log goes on from, is only ever replaced as a whole. */
-export const TURN_FILES = Object.freeze({ packed: 'turns.pack', log: 'turns.log' });
-
 const FRAME_CHARACTERS = 1024 * 1024;
-const READ_BYTES = 1024 * 1024;
+const READ_BYTES = 256 * 1024;
 const OPEN_FRAMES = 8;
 const FORGET_AFTER_MS = 10 * 60_000;
 
@@ -93,12 +92,21 @@ async function readAt(handle: FileHandle, at: number, length: number): Promise<B
   return bytes.subarray(0, filled);
 }
 
-const readTexts = async (content: FrameContent, texts: Buffer): Promise<Map<string, string>> =>
-  readPieces(content, texts.length ? (await decompress(texts)).toString('utf8') : '');
+/** The texts of a frame, or nothing when they are damaged. */
+async function textsOf(handle: FileHandle, { content, at, length }: Omit<StoredFrame, 'file'>): Promise<Map<string, string> | undefined> {
+  const texts = await readAt(handle, at, length);
+  try {
+    return readPieces(content, length ? (await decompress(texts)).toString('utf8') : '');
+  } catch {
+    return undefined;
+  }
+}
 
-interface FoundFrame extends Omit<StoredFrame, 'file'> { end: number; pieces: Map<string, string> }
-
-async function* framesIn(handle: FileHandle, from: number, size: number): AsyncGenerator<FoundFrame> {
+/**
+ * The frames after a place. What a chat holds is known without unpacking its texts: a frame that another one follows was
+ * on the disk before that one was written. Only a frame that nothing follows, or something that is no frame, is read whole.
+ */
+async function* framesIn(handle: FileHandle, from: number, size: number): AsyncGenerator<Omit<StoredFrame, 'file'> & { end: number }> {
   let bytes: Buffer = Buffer.alloc(0), start = from;
   for (let at = from; at < size;) {
     const frame = frameAt(bytes, at - start), isLast = start + bytes.length >= size;
@@ -107,35 +115,44 @@ async function* framesIn(handle: FileHandle, from: number, size: number): AsyncG
       start = at;
       continue;
     }
-    const pieces = frame && frame !== 'cut' ? await readTexts(frame.content, frame.texts).catch(() => undefined) : undefined;
-    if (pieces) {
-      const { content, texts: { length }, end: frameEnd } = frame as Frame, end = start + frameEnd;
-      yield { content, at: end - length, length, end, pieces };
-      at = end;
-      continue;
+    if (frame && frame !== 'cut') {
+      const { content, textsAt, end: frameEnd } = frame, end = start + frameEnd;
+      const found = { content, at: start + textsAt, length: frameEnd - textsAt, end };
+      const isFollowed = startsFrame(bytes.subarray(frameEnd))
+        || (end > start + bytes.length - FRAME_MARK_LENGTH && end < size && startsFrame(await readAt(handle, end, FRAME_MARK_LENGTH)));
+      if (isFollowed || (end <= size && await textsOf(handle, found))) {
+        yield found;
+        at = end;
+        continue;
+      }
     }
     const next = findFrame(bytes, at - start + 1);
     at = next >= 0 ? start + next : isLast ? size : Math.max(at + 1, start + bytes.length - FRAME_MARK_LENGTH + 1);
   }
 }
 
-/** All texts in one file of an archive, for a search. When it is gone by now, what it held is in the pack beside it. */
+/** All texts in one file of an archive, for a search. When it is gone by now, what it held is in the turn files beside it. */
 export async function* archivedTexts(file: string): AsyncGenerator<string> {
-  const handle = await openArchiveFile(file) ?? await openArchiveFile(path.join(path.dirname(file), TURN_FILES.packed));
-  if (!handle) return;
+  const itself = await openArchiveFile(file);
+  const beside = itself ? [] : [TURN_FILES.log, TURN_FILES.packed].map(name => path.join(path.dirname(file), name));
+  const handles = [itself];
   try {
-    for await (const { content, pieces } of framesIn(handle, 0, (await handle.stat()).size)) {
-      yield JSON.stringify(content);
-      yield [...pieces.values()].join('\n');
+    for (const name of beside) handles.push(await openArchiveFile(name));
+    for (const handle of handles) {
+      if (!handle) continue;
+      for await (const frame of framesIn(handle, 0, (await handle.stat()).size)) {
+        yield JSON.stringify(frame.content);
+        yield [...(await textsOf(handle, frame))?.values() ?? []].join('\n');
+      }
     }
   } finally {
-    await handle.close();
+    await Promise.all(handles.map(handle => handle?.close()));
   }
 }
 
 /** The requests of one chat, for as long as its files are open. */
 export class ModelTurnStore {
-  private readonly bodies = new Map<StoredFrame, Promise<Map<string, string>>>();
+  private readonly bodies = new Map<StoredFrame, Promise<Map<string, string> | undefined>>();
   private fresh = new Map<string, string>();
   private freshCharacters = 0;
 
@@ -174,7 +191,7 @@ export class ModelTurnStore {
     const goesOn = before && [...before.files].every(([file, { identity, size }]) => {
       const now = present.get(file);
       return now !== undefined && now.identity === identity && now.size >= size;
-    });
+    }) && before.files.has(TURN_FILES.packed) === present.has(TURN_FILES.packed);
     const known = goesOn ? before : new KnownTurns();
     for (const [file, { identity, size }] of present) {
       const seen = known.files.get(file);
@@ -189,8 +206,17 @@ export class ModelTurnStore {
     return known;
   }
 
+  /** Reads every piece again and tells whether all that the other one holds is there. */
+  async holdsAllOf({ known }: ModelTurnStore, signal: AbortSignal): Promise<boolean> {
+    for (const name of known.pieces.keys()) {
+      signal.throwIfAborted();
+      if (await this.piece(name) === undefined) return false;
+    }
+    return [...known.turns.keys()].every(id => this.known.turns.has(id)) && [...known.outcomes.keys()].every(id => this.known.outcomes.has(id));
+  }
+
   get turns(): ReadonlyMap<string, SavedTurn> { return this.known.turns; }
-  outcomeOf(id: string): FinalOutcome | undefined { return this.known.outcomes.get(id); }
+  get outcomes(): ReadonlyMap<string, FinalOutcome> { return this.known.outcomes; }
   has(name: string): boolean { return this.known.pieces.has(name) || this.fresh.has(name); }
 
   /** Keeps a text once. It is on the disk after `save`, which has to follow whenever `isFull`. */
@@ -205,36 +231,39 @@ export class ModelTurnStore {
 
   get isFull(): boolean { return this.freshCharacters >= FRAME_CHARACTERS; }
 
-  async save({ turns, outcomes }: Pick<FrameContent, 'turns' | 'outcomes'> = {}): Promise<void> {
-    const pieces = this.fresh;
-    this.fresh = new Map();
-    this.freshCharacters = 0;
-    const content: FrameContent = {
-      turns, outcomes, ...(pieces.size ? { pieces: [...pieces.keys()].join(''), lengths: [...pieces.values()].map(text => text.length) } : {}),
-    };
-    const texts = pieces.size ? await compress([...pieces.values()].join(''), CHECKED) : Buffer.alloc(0);
-    const file = TURN_FILES.log, handle = this.handles.get(file)!, frame = encodeFrame(content, texts);
-    const before = await handle.stat({ bigint: true });
-    await handle.appendFile(frame);
-    if (pieces.size || turns) await handle.datasync();
-    const end = Number(before.size) + frame.length;
-    this.known.add({ file, content, at: end - texts.length, length: texts.length });
-    this.known.files.set(file, { identity: `${before.dev}:${before.ino}`, size: end, read: end });
-    // Another process added frames of its own meanwhile: the files tell the next reader what is where.
-    if ((await handle.stat()).size !== end) forgetTurns(this.directory);
+  save({ turns, outcomes }: Pick<FrameContent, 'turns' | 'outcomes'> = {}): Promise<void> {
+    return withWorkspaceMutation(async () => {
+      const pieces = this.fresh;
+      this.fresh = new Map();
+      this.freshCharacters = 0;
+      const content: FrameContent = {
+        turns, outcomes, ...(pieces.size ? { pieces: [...pieces.keys()].join(''), lengths: [...pieces.values()].map(text => text.length) } : {}),
+      };
+      const texts = pieces.size ? await compress([...pieces.values()].join(''), CHECKED) : Buffer.alloc(0);
+      const file = TURN_FILES.log, handle = this.handles.get(file)!, { identity, size, read } = this.known.files.get(file)!;
+      const before = (await handle.stat()).size;
+      // An empty line keeps what is no whole frame, like the rest of a write that a power cut ended, from being taken for one.
+      const frame = Buffer.concat([Buffer.from(before > read ? '\n' : ''), encodeFrame(content, texts)]);
+      await handle.appendFile(frame);
+      if (pieces.size || turns) await handle.datasync();
+      const end = before + frame.length;
+      this.known.add({ file, content, at: end - texts.length, length: texts.length });
+      this.known.files.set(file, { identity, size: end, read: end });
+      // Another process added frames of its own meanwhile: the files tell the next reader what is where.
+      if (before !== size || (await handle.stat()).size !== end) forgetTurns(this.directory);
+    });
   }
 
-  piece(name: string): string | Promise<string> {
-    const text = this.fresh.get(name);
-    if (text !== undefined) return text;
-    const frame = this.known.pieces.get(name);
-    if (!frame) throw new Error('A piece of the archived requests is missing.');
+  /** Nothing when it is missing or damaged. */
+  piece(name: string): string | undefined | Promise<string | undefined> {
+    const text = this.fresh.get(name), frame = this.known.pieces.get(name);
+    if (text !== undefined || !frame) return text;
     let body = this.bodies.get(frame);
     this.bodies.delete(frame);
-    body ??= readAt(this.handles.get(frame.file)!, frame.at, frame.length).then(texts => readTexts(frame.content, texts));
+    body ??= textsOf(this.handles.get(frame.file)!, frame);
     this.bodies.set(frame, body);
     if (this.bodies.size > OPEN_FRAMES) this.bodies.delete(this.bodies.keys().next().value!);
-    return body.then(pieces => pieces.get(name)!);
+    return body.then(pieces => pieces?.get(name));
   }
 
   async close(): Promise<void> {

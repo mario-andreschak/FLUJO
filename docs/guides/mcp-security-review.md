@@ -4,18 +4,26 @@ Marketplace server details and the GitHub tab offer **Review source**. Review ru
 
 The report names the captured public GitHub commit, content digest, file count and source bytes. Inspect its findings and coverage limits before deciding whether to trust a server. A low score is not an installation approval. Registry packages, their downloaded dependencies, hosted endpoints and later revisions may contain different bytes.
 
-## Operator setup
+## Prepare the check
 
-The optional engine requires Docker with Linux containers. FLUJO's application Python 3.11 cannot run SkillSpector 2.12.0, which requires Python 3.12–3.14. A separate scanner image leaves the application dependency graph unchanged.
+The check runs in Docker with Linux containers. The panel says what this machine has:
 
-From this checkout, build the pinned engine once:
+- **Docker is not installed** or **not running**: the source cannot be checked here. The app can be connected without the check.
+- **Docker is ready**: click **Prepare the check** once. FLUJO builds the checking program from the pinned `docker/skillspector.Dockerfile` it ships with and shows the progress. This takes a few minutes and goes on when you leave the page. If it fails, the panel shows what Docker said, and you can try again.
+- Afterwards the panel offers **Review repository**.
+
+Docker gets only that one file. The image is called `flujo-skillspector:2.12.0`; every review verifies its labels and entry point and then runs its exact image ID.
+
+## Set by the administrator
+
+A server can bring its own copy of the pinned image. FLUJO's application Python 3.11 cannot run SkillSpector 2.12.0, which requires Python 3.12–3.14; a separate scanner image leaves the application dependency graph unchanged.
 
 ```sh
 docker build --file docker/skillspector.Dockerfile --tag flujo-skillspector:2.12.0 .
 docker image inspect --format '{{.Id}}' flujo-skillspector:2.12.0
 ```
 
-Set `FLUJO_SKILLSPECTOR_IMAGE` to that **full local `sha256:…` configuration ID** and restart FLUJO. Mutable image tags and missing/mismatched images are refused. Review never pulls images or installs software. The build fetches NVIDIA's immutable source archive and release wheel, checks both SHA256 hashes, uses the upstream frozen `uv.lock` graph, and refuses source-distribution dependency builds. Python and uv builder images are digest-pinned. Keep the local image until all reviews using it have finished.
+Set `FLUJO_SKILLSPECTOR_IMAGE` to that **full local `sha256:…` configuration ID** where FLUJO is started; it wins over the image prepared in the app. In this variable a mutable tag is refused, and so is a missing or different image. Review never pulls images or installs software. The build fetches NVIDIA's immutable source archive and release wheel, checks both SHA256 hashes, uses the upstream frozen `uv.lock` graph, and refuses source-distribution dependency builds. Python and uv builder images are digest-pinned. Keep the local image until all reviews using it have finished.
 
 Run the local engine acceptance separately from CI (Node 22.23.4+ within 22.x, or 24.22.1+ within 24.x):
 
@@ -25,7 +33,7 @@ node --experimental-strip-types scripts/smoke-skillspector.mjs sha256:YOUR_FULL_
 
 This exercises the actual NVIDIA clean/poisoned fixtures, a threat outside the README, ordinary MCP source without a skill manifest, offline dependency lookup, live container restrictions, cancellation and cleanup. It makes no model calls. Qualification downloads the fixed upstream test fixtures; application scans fetch only the requested public GitHub source.
 
-The FLUJO process must be able to reach the operator's Docker daemon. A standard application container without Docker access reports review unavailable. This feature does not mount or expose a Docker socket automatically; Docker access is an operator trust decision. Do not expose an unauthenticated remote daemon to enable it.
+The FLUJO process must be able to reach the operator's Docker daemon. A standard application container without Docker access says that Docker is missing. This feature does not mount or expose a Docker socket automatically; Docker access is an operator trust decision. Do not expose an unauthenticated remote daemon to enable it.
 
 ## What is inspected
 

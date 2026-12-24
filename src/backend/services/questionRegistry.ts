@@ -1,6 +1,7 @@
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import type { EmitFn, NodeRef, QuestionPrompt } from '@/shared/types/execution/events';
 
 const log = createLogger('backend/services/questionRegistry');
@@ -44,7 +45,7 @@ interface PendingQuestion {
   node?: NodeRef;
   emit?: EmitFn;
   resolve: (result: QuestionResolution) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer: ReturnType<typeof setTimeout> | undefined;
 }
 
 export class InvalidQuestionAnswerError extends Error {
@@ -84,13 +85,14 @@ export function hasPendingQuestion(conversationId: string, questionId: string): 
 /**
  * Register a pending question and return a promise that resolves when the user
  * answers, declines, or the request times out (default 5 minutes — prevents a
- * blocked turn from leaking forever if no one ever answers).
+ * blocked turn from leaking forever if no one ever answers). With null there is
+ * no time limit: the caller closes the question when nobody waits for it any more.
  */
 export function registerPendingQuestion(
   conversationId: string,
   questionId: string,
   questions: QuestionSpec[],
-  timeoutMs: number = QUESTION_TIMEOUT_MS,
+  timeoutMs: number | null = QUESTION_TIMEOUT_MS,
   metadata: { node?: NodeRef } = {},
 ): Promise<QuestionResolution> {
   const key = keyOf(conversationId, questionId);
@@ -107,7 +109,7 @@ export function registerPendingQuestion(
   const workspace = getCurrentWorkspace();
   const emit = executionEventBus.emitterFor(conversationId);
   return new Promise<QuestionResolution>((resolve) => {
-    const timer = setTimeout(() => {
+    const timer = timeoutMs === null ? undefined : setTimeout(() => {
       if (registry.get(key) === pending) {
         log.warn(`Question ${questionId} (conv ${conversationId}) timed out after ${timeoutMs}ms`);
         settle(key, pending, { action: 'timeout' });
@@ -147,6 +149,9 @@ export function resolvePendingQuestion(
       || new Set(selected).size !== selected.length
       || selected.some(answer => typeof answer !== 'string' || !answer.trim()
         || (pending.questions[index].custom === false && !pending.questions[index].options.includes(answer))))) {
+    throw new InvalidQuestionAnswerError();
+  }
+  if (calledFromOutside() && pending.questions.some(question => question.permission === 'screen')) {
     throw new InvalidQuestionAnswerError();
   }
   return settle(key, pending, { action: 'answer', answers: answers.map(selected => [...selected]) });

@@ -1,3 +1,12 @@
+const mockUnpacked = jest.fn();
+jest.mock('node:zlib', () => {
+  const zlib = jest.requireActual<typeof import('node:zlib')>('node:zlib');
+  return { ...zlib, zstdDecompress: (bytes: Buffer, done: (error: Error | null, text: Buffer) => void) => {
+    mockUnpacked();
+    zlib.zstdDecompress(bytes, done);
+  } };
+});
+
 import { execFileSync } from 'child_process';
 import { promises as fs } from 'fs';
 import os from 'os';
@@ -6,6 +15,7 @@ import { z } from 'zod';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { freezeFinishedMessage } from '@/backend/execution/flow/conversationMessages';
 import { withWorkspaceRecoveryCapture, workspaceMutationStatus } from '@/backend/services/workspace/workspaceMutationGate';
+import { frameAt, type Frame } from '@/backend/execution/flow/modelTurnFrames';
 import { getCurrentWorkspace, normalizeWorkspaceName } from '@/utils/workspace';
 import { waitUntil } from '../helpers/waitFor';
 import { formerRequest, withPlainMedia, writeFormerTurn } from './fixtures/formerModelTurnArchive';
@@ -133,6 +143,35 @@ describe('modelTurnArchive', () => {
       }
     }
   }, 60_000);
+
+  it('keeps what came after a write that a power cut ended, and what is said again', async () => {
+    const said = [message(0), message(1, 3_000)], log = path.join(tempDir, 'chat', 'turns.log');
+    await archiveModelDispatch(requestOf([message(9)]));
+    const { size } = await fs.stat(log);
+    await archiveModelDispatch(requestOf(said));
+    const bytes = await fs.readFile(log);
+    bytes.fill(0, (frameAt(bytes, size) as Frame).textsAt);
+    await fs.writeFile(log, bytes);
+    forgetAll();
+    const { id: next } = await archiveModelDispatch(requestOf([message(2)]));
+    forgetAll();
+    const { id: again } = await archiveModelDispatch(requestOf(said));
+    forgetAll();
+    expect((await readModelTurnSnapshot('chat', next))!.canonicalMessages).toEqual([message(2)]);
+    expect((await readModelTurnSnapshot('chat', again))!.canonicalMessages).toEqual(said);
+  });
+
+  it('knows what a chat holds without unpacking all of its texts', async () => {
+    const messages: FlujoChatMessage[] = [];
+    for (let answer = 0; answer < 60; answer++) {
+      messages.push(message(answer, 3_000));
+      await archiveModelDispatch(requestOf(messages));
+    }
+    forgetAll();
+    mockUnpacked.mockClear();
+    await archiveModelDispatch(requestOf([...messages, message(60)]));
+    expect(mockUnpacked.mock.calls.length).toBeLessThan(3);
+  });
 
   it('goes on after another process wrote into the same chat', async () => {
     const state = globalThis as { __flujoModelTurnsV1?: Map<string, unknown> };
