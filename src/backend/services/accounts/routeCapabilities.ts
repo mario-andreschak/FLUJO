@@ -148,6 +148,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/model-risk-assessment': 'workspace',
   '/api/mcp/oauth-capability': 'workspace',
   '/api/mcp/security-review': 'workspace',
+  '/api/mcp/security-review/scanner': 'host', // builds the checking program with Docker on the server
   '/api/mcp/servers': 'workspace',
   '/api/mcp/servers/[name]': 'workspace',
   '/api/mcp/servers/[name]/events': 'workspace',

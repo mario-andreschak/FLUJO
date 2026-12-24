@@ -545,6 +545,12 @@ const CURATED_GROUPS: ApiGroup[] = [
         ],
       },
       {
+        method: 'GET',
+        path: '/api/mcp/security-review/scanner',
+        summary: 'Whether this machine can check the source of an app. POST prepares the checking program with Docker; GET then reports the progress.',
+        response: '{ state: ready | not-prepared | preparing | no-docker | docker-stopped | administrator-image-missing, done?, steps?, failure? }',
+      },
+      {
         method: 'POST',
         path: '/api/mcp/security-review',
         summary: 'Optional on-demand SkillSpector static review of an immutable public GitHub source snapshot. Never installs or launches the candidate, calls a model, or grants consent.',
@@ -556,7 +562,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         response: '{ success: true, review: { status, source?, scanner?, risk?, findings?, limitations } }. Unsupported, unavailable, cancelled and partial reviews are explicit evidence states.',
         notes: [
           'Use Review source in Marketplace server details or the GitHub tab. Review is optional; existing trust and runtime consent remain separate.',
-          'Operator setup: build docker/skillspector.Dockerfile with Docker, then set FLUJO_SKILLSPECTOR_IMAGE to the full local sha256 image ID and restart FLUJO. Review never pulls an image or installs its engine. See docs/guides/mcp-security-review.md for exact commands and container deployment limits.',
+          'The checking program needs Docker with Linux containers. Prepare the check in the app builds it once from the pinned docker/skillspector.Dockerfile; FLUJO_SKILLSPECTOR_IMAGE (a full local sha256 image ID) wins for administrators. Review never pulls an image or installs its engine. See docs/guides/mcp-security-review.md.',
           'At most 256 files, 1 MiB per file and 8 MiB total; unsupported links, submodules, LFS pointers and truncated trees are refused. Private repositories and non-GitHub sources are unsupported. Public GitHub API rate limits apply.',
           'Static analysis has no network or model credentials. Offline dependency lookup and absent skill manifests limit coverage. A repository report does not certify Registry package bytes, downloaded dependencies, runtime tools or future revisions.',
         ],
