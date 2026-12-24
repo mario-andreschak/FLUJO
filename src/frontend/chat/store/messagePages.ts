@@ -1,6 +1,7 @@
 import isEqual from 'lodash/isEqual';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { MessagePage } from '@/shared/types/chatPage';
+import type { MessagePage, TurnBegin } from '@/shared/types/chatPage';
+import { belongsToTalk, startsTurn, turnBeginningWith, turnWith } from '@/shared/utils/talkTurns';
 
 type Pages = readonly MessagePage[];
 
@@ -45,18 +46,44 @@ export function messageBeside(
   return {};
 }
 
-function makePage(messages: FlujoChatMessage[], before: boolean, after: boolean): MessagePage {
+/** The turns that go on where messages are missing beside a page. */
+type Cut = Pick<MessagePage, 'begin' | 'end'>;
+
+function makePage(messages: FlujoChatMessage[], before = false, after = false, { begin, end }: Cut = {}): MessagePage {
   return {
     messages,
-    ...(before && messages.length ? { before: messages[0].id } : {}),
-    ...(after && messages.length ? { after: messages.at(-1)!.id } : {}),
+    ...(before && messages.length ? { before: messages[0].id, ...(begin ? { begin } : {}) } : {}),
+    ...(after && messages.length ? { after: messages.at(-1)!.id, ...(end !== undefined ? { end } : {}) } : {}),
   };
 }
 
-function withEdges(page: MessagePage, before: boolean, after: boolean): MessagePage {
+function withEdges(page: MessagePage, before: boolean, after: boolean, cut: Cut = page): MessagePage {
   return (page.before !== undefined) === before && (page.after !== undefined) === after
     ? page
-    : makePage(page.messages, before, after);
+    : makePage(page.messages, before, after, cut);
+}
+
+/** Which turns every page would cut if the messages on both sides of it were missing. */
+function cutsOf(pages: Pages): Cut[] {
+  let turn: TurnBegin | undefined;
+  const cuts = pages.map((page, index): Cut => {
+    const first = page.messages.find(belongsToTalk);
+    if (page.before !== undefined) turn = page.begin;
+    else if (index === 0 && first) turn = turnBeginningWith(first);
+    const begin = first && startsTurn(first) ? undefined : turn;
+    turn = page.messages.reduce(turnWith, turn);
+    return { begin };
+  });
+  let end: string | undefined;
+  for (let index = pages.length - 1; index >= 0; index -= 1) {
+    const page = pages[index];
+    if (page.after !== undefined) end = page.end;
+    cuts[index].end = end;
+    for (const message of page.messages.filter(belongsToTalk).reverse()) {
+      end = startsTurn(message) ? undefined : end ?? message.id;
+    }
+  }
+  return cuts;
 }
 
 export function endIsLoaded(pages: Pages): boolean {
@@ -84,7 +111,7 @@ export function placeMessage(pages: Pages, message: FlujoChatMessage): Pages | u
   const begin = endBeginsAt(pages);
   if (begin && message.timestamp < begin.timestamp) return undefined;
   const last = pages.at(-1);
-  if (!last || last.messages.length >= PAGE_SIZE) return [...pages, makePage([message], false, false)];
+  if (!last || last.messages.length >= PAGE_SIZE) return [...pages, makePage([message])];
   return [...pages.slice(0, -1), { ...last, messages: [...last.messages, message] }];
 }
 
@@ -95,15 +122,16 @@ export function leaveEndOpen(pages: Pages): Pages {
 }
 
 /**
- * Joins an answer of the server with the loaded pages. Messages that are there already show where it belongs. An answer
- * that touches nothing starts a new place in the talk: only the newest page stays beside it, with the gap marked.
+ * Joins an answer of the server with the loaded pages. Messages that are there already show where it belongs, and so
+ * does a turn that a loaded page cuts, when the answer holds its beginning or its end. An answer that touches nothing
+ * starts a new place in the talk: only the newest page stays beside it, with the gap marked.
  */
 export function joinPages(pages: Pages, answer: MessagePage): Pages {
   const index = indexOf(pages);
   const joined: MessagePage[] = [];
   let fresh: FlujoChatMessage[] = [];
   const closeFresh = () => {
-    if (fresh.length) joined.push(makePage(fresh, false, false));
+    if (fresh.length) joined.push(makePage(fresh));
     fresh = [];
   };
   for (const message of answer.messages) {
@@ -129,11 +157,17 @@ export function joinPages(pages: Pages, answer: MessagePage): Pages {
     page,
     page === first && (olderMissing || !beginsWithAnswer) && (page !== known[0] || page.before !== undefined),
     page === last && (newerMissing || !endsWithAnswer) && (page !== known.at(-1) || page.after !== undefined),
+    known.includes(page) ? page : answer,
   ));
   if (!known.length) {
+    const answered = new Set(answer.messages.map(message => message.id));
+    const below = pages.findIndex(({ begin }) => begin && answered.has(begin.id));
+    const above = pages.findLastIndex(({ end }) => end !== undefined && answered.has(end));
+    const place = below >= 0 ? below : above + 1;
+    if (place > 0 || below === 0) return [...pages.slice(0, place), ...middle, ...pages.slice(place)];
     const newest = pages.at(-1);
     if (!newerMissing || !newest?.messages.length || !endIsLoaded(pages)) return middle;
-    return [...middle, withEdges(newest, true, false)];
+    return [...middle, withEdges(newest, true, false, cutsOf(pages).at(-1))];
   }
   const from = pages.indexOf(known[0]);
   const to = pages.indexOf(known.at(-1)!);
@@ -146,19 +180,21 @@ export function joinBeside(pages: Pages, cursor: string, side: 'before' | 'after
   if (!known) return pages;
   const { page, message } = known;
   return joinPages(pages, side === 'before'
-    ? { messages: [...answer.messages, message], before: answer.before, after: page.after }
-    : { messages: [message, ...answer.messages], before: page.before, after: answer.after });
+    ? { ...page, messages: [...answer.messages, message], before: answer.before, begin: answer.begin }
+    : { ...page, messages: [message, ...answer.messages], after: answer.after, end: answer.end });
 }
 
-/** Lets go of all other pages and marks where they were. */
-export function keepOnly(pages: Pages, kept: Pages): Pages {
-  const stays = pages.map(page => kept.includes(page));
+/** Takes the pages out that hold nothing but these messages, and marks where they were. One always stays. */
+export function letGo(pages: Pages, messageIds: ReadonlySet<string>): Pages {
+  const stays = pages.map(({ messages }) => messages.some(({ id }) => !messageIds.has(id)));
   if (stays.every(Boolean) || !stays.some(Boolean)) return pages;
+  const cuts = cutsOf(pages);
   return pages.flatMap((page, index) => stays[index]
     ? [withEdges(
         page,
         page.before !== undefined || stays[index - 1] === false,
         page.after !== undefined || stays[index + 1] === false,
+        cuts[index],
       )]
     : []);
 }

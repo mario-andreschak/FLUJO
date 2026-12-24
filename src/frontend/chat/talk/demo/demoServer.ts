@@ -1,10 +1,11 @@
 import type { ChatCompletionContentPart } from 'openai/resources/chat/completions';
 import type { ChatPageApi, ChatPageStreamHandlers } from '@/frontend/chat/api';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ConversationListItem, Matter, MatterAnswer, MessagePageAnswer } from '@/shared/types/chatPage';
+import type { ConversationListItem, Matter, MatterAnswer, MessagePageAnswer, StepLine } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
+import { turnsCutBy } from '@/shared/utils/talkTurns';
 import { createDemoTalk } from './demoTalk';
 
 /** How long the server takes for a page of messages. */
@@ -23,6 +24,9 @@ export interface DemoChat {
   /** Messages are made when they are asked for, so a chat of any length costs nothing. */
   messageAt: (index: number) => DemoMessage;
   seen?: number;
+  /** The agent has been working since this message, and maybe a helper with it. */
+  worksOn?: number;
+  workingHelper?: StepLine;
   folder?: string;
   helpers?: Record<string, FlujoChatMessage[]>;
   matters?: Matter[];
@@ -74,6 +78,7 @@ export function createDemoServer(chatId: string, chat: DemoChat) {
       messages: Array.from({ length: Math.max(end - first, 0) }, (_, index) => messageAt(first + index)),
       ...(first > 0 ? { before: idOf(first) } : {}),
       ...(end < total() ? { after: idOf(end - 1) } : {}),
+      ...turnsCutBy(messageAt, total(), first, end),
       seq,
     };
   };
@@ -138,6 +143,11 @@ export function createDemoServer(chatId: string, chat: DemoChat) {
         },
         outbox: [],
         matters,
+        ...(chat.worksOn === undefined ? {} : {
+          run: {
+            id: 'run-0', startedAt: messageAt(chat.worksOn).timestamp, steps: chat.workingHelper ? [chat.workingHelper] : [],
+          },
+        }),
         ...(chat.seen === undefined ? {} : { seen: { messageId: idOf(chat.seen), at: messageAt(chat.seen).timestamp } }),
       };
     },
@@ -149,7 +159,10 @@ export function createDemoServer(chatId: string, chat: DemoChat) {
     },
     stream(_, handlers) {
       stream = handlers;
-      void Promise.resolve().then(() => handlers.onWord({ type: 'hello', data: { life: 'demo', pingEvery: 0, from: at() } }));
+      void Promise.resolve().then(() => {
+        handlers.onWord({ type: 'hello', data: { life: 'demo', pingEvery: 0, from: at() } });
+        handlers.onWord({ type: 'ping', data: { from: at() } });
+      });
       return () => { stream = undefined; };
     },
   };

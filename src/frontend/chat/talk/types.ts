@@ -1,6 +1,8 @@
 import type { ReactNode, Ref } from 'react';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ChatRun, Matter, MessagePage, SetupChange, StepLine } from '@/shared/types/chatPage';
+import type {
+  ChatRun, Matter, MessagePage, SeenMessage, SetupChange, StepLine,
+} from '@/shared/types/chatPage';
 import type { OwnMessage, ReadingPlace } from '../store';
 import type { Answered } from './cards/answered';
 
@@ -48,16 +50,35 @@ export interface ChecklistItem {
   state: 'open' | 'now' | 'done' | 'left-out';
 }
 
+/** Which page to ask for: the one before or after a message, or the one around it. */
+export interface PageWish {
+  side: 'before' | 'after' | 'around';
+  messageId: string;
+}
+
+/** Messages are missing here. What to read depends on the side the person comes from. */
+export interface TalkGap {
+  fromAbove?: PageWish;
+  fromBelow?: PageWish;
+}
+
+/** Messages are missing in the work, before the step with the index `at`. */
+export interface StepGap extends TalkGap {
+  at: number;
+  /** How many steps are in them. */
+  steps: number;
+}
+
 export type TalkPart =
   | { kind: 'text'; id: string; message: FlujoChatMessage }
   /** What FLUJO, a goal or another agent said into the work. */
   | { kind: 'note'; id: string; message: FlujoChatMessage }
-  | { kind: 'steps'; id: string; steps: readonly TalkStep[] }
+  | { kind: 'steps'; id: string; steps: readonly TalkStep[]; gaps?: readonly StepGap[] }
   | { kind: 'slot'; id: string; slot: TalkSlot };
 
 /** Somebody asks, the agent works and answers. */
 export interface TalkTurn {
-  /** Stays the same while the turn grows at either end. */
+  /** Stays the same while the turn grows at either end. Its work is opened by this id. */
   key: string;
   messages: readonly FlujoChatMessage[];
   request?: FlujoChatMessage;
@@ -67,8 +88,13 @@ export interface TalkTurn {
   hasEnd: boolean;
   /** The agent works on it now. */
   live: boolean;
-  /** Messages are missing between the turn before and this one. */
-  afterGap: boolean;
+  gapBefore?: TalkGap;
+  /** Only behind the last loaded turn. */
+  gapAfter?: TalkGap;
+  /** `stepCount`, `files` and both times are the ones of the whole turn, loaded or not. */
+  isCounted: boolean;
+  stepCount: number;
+  files: ReadonlyArray<{ path: string; status: string }>;
   startedAt: number;
   endedAt: number;
 }
@@ -112,10 +138,12 @@ export interface ReadingColumnProps {
   own?: readonly OwnMessage[];
   matters?: readonly Matter[];
   /** Where the person was last time. Counts as it is when the column appears. */
-  seen?: { messageId: string };
+  seen?: SeenMessage;
+  /** What happened since then may still be on its way. */
+  isCatchingUp?: boolean;
   /** Where the talk stood when the person left it. Nothing means at the end. */
   place?: ReadingPlace;
-  /** Ids of the work and steps the person opened. */
+  /** Ids of the turns, blocks of steps and steps the person opened. */
   unfolded: ReadonlySet<string>;
   /** The folder of the chat. Files in it are named by their path inside it. */
   folder?: string;
@@ -139,8 +167,11 @@ export interface ReadingColumnProps {
   onReadAround: (messageId: string) => void;
   onReadNewest: () => void;
   onReadHelper?: (chatId: string) => void;
-  onKeepPages: (pages: readonly MessagePage[]) => void;
+  /** These messages are far from what the person reads. */
+  onLetGo: (messageIds: ReadonlySet<string>) => void;
   onPlace: (place: ReadingPlace | undefined) => void;
+  /** The newest message the person has seen. */
+  onSeen: (messageId: string) => void;
   onUnfold: (id: string, open: boolean) => void;
   onAction: (action: MessageAction, messageId: string) => void;
 }

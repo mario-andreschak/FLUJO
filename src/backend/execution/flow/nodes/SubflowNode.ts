@@ -40,6 +40,7 @@ import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { resolveDataTemplate, resolveRunVars } from '@/utils/shared/resolveRunVars';
 import { resolvePromptDynamicReferences } from '@/backend/utils/resolveDynamicReferences';
 import { findPromptRefs } from '@/utils/shared/promptRefs';
+import { upsertMessagesById } from '../conversationMessages';
 import { resolveRunResourceRefs } from '../resolveRunResourceRefs';
 import { resolveKvNodeRefs, captureKvValue } from '../resolveKvNodeRefs';
 import {
@@ -378,18 +379,21 @@ function promotedMediaReference(part: ModelMediaPart, promoted: ModelMediaPart):
     ...(promoted.localPath ? { localPath: promoted.localPath } : {}) };
 }
 
-/** Keep only the existing live owner and small visit identity in an unresolved
- * fence, never the newly allocated staged messages/output representations. */
-function foldReconciler(parent: SharedState, invocationId: string): () => Promise<void> {
-  return async () => {
-    const persisted = await readPersistedSubflowParent(parent.conversationId!);
-    const committed = persisted?.subflowInvocations?.[invocationId];
-    if (!committed?.foldedAt || !committed.foldReceipt) return;
-    parent.messages = persisted!.messages; parent.variables = persisted!.variables;
-    parent.lastResponse = persisted!.lastResponse;
-    parent.subflowInvocations![invocationId] = committed;
-    parent.activeSubflowInvocationByNode = persisted!.activeSubflowInvocationByNode;
-  };
+/**
+ * Takes a fold that reached the disk over into the live parent, which keeps every message it has.
+ * Resolves to what the disk says about the visit.
+ */
+async function adoptSavedFold(parent: SharedState, invocationId: string): Promise<SubflowInvocation | undefined> {
+  const persisted = await readPersistedSubflowParent(parent.conversationId!);
+  const saved = persisted?.subflowInvocations?.[invocationId];
+  if (!persisted || !saved?.foldedAt || !saved.foldReceipt) return saved;
+  const answers = new Set(saved.foldReceipt.messageIds);
+  parent.messages = upsertMessagesById(parent.messages, persisted.messages.filter(message => answers.has(message.id)));
+  parent.variables = persisted.variables;
+  parent.lastResponse = persisted.lastResponse;
+  parent.subflowInvocations = { ...parent.subflowInvocations, [invocationId]: saved };
+  parent.activeSubflowInvocationByNode = persisted.activeSubflowInvocationByNode;
+  return saved;
 }
 
 /**
@@ -1497,13 +1501,8 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         if (existing && sharedState.conversationId && !sharedState.ephemeral) {
           // The snapshot may have committed before a later projection failed.
           // Reconcile its receipt; never revert/delete an actual committed fold.
-          const persisted = await readPersistedSubflowParent(sharedState.conversationId);
-          const committed = persisted?.subflowInvocations?.[existing.id];
+          const committed = await adoptSavedFold(sharedState, existing.id);
           if (committed?.foldReceipt && committed.foldedAt) {
-            sharedState.messages = persisted!.messages; sharedState.variables = persisted!.variables;
-            sharedState.lastResponse = persisted!.lastResponse;
-            sharedState.subflowInvocations![existing.id] = committed;
-            sharedState.activeSubflowInvocationByNode = persisted!.activeSubflowInvocationByNode;
             rethrowFlowExecutionAuthorityError(error);
             return committed.foldReceipt.action;
           }
@@ -1763,7 +1762,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
         action: this.continuationAction(sharedState, node_params),
         messageIds: sharedState.messages.filter(message => message.id?.startsWith(`${invocation.id}:fold:v1:`)).map(message => message.id!) };
       if (liveParent?.conversationId && !liveParent.ephemeral) {
-        fenceSubflowFold(liveParent, foldReconciler(liveParent, invocation.id));
+        fenceSubflowFold(liveParent, async () => { await adoptSavedFold(liveParent, invocation.id); });
       }
       await persistSubflowParent(sharedState, { publishLive: false });
     }

@@ -53,7 +53,7 @@ export function translatePlural(
   const localizedKey = `${key}.${category}` as TranslationKey;
   const fallbackKey = `${key}.other` as TranslationKey;
   const resolvedKey = localizedKey in catalog ? localizedKey : fallbackKey;
-  return translate(locale, resolvedKey, { count, ...values });
+  return translate(locale, resolvedKey, { ...values, count: formatNumber(locale, count) });
 }
 
 export function formatNumber(

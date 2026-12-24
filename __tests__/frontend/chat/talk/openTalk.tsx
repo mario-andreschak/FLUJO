@@ -94,7 +94,7 @@ export const choose = (field: RegExp, option: string) => {
 export const messageWith = (id: string) => document.querySelector<HTMLElement>(`[data-message="${id}"]`)!;
 /** What a person can do with a message. */
 export const actionsOf = async (id: string) => {
-  fireEvent.pointerEnter(messageWith(id));
+  act(() => messageWith(id).focus());
   await wait();
   return within(messageWith(id));
 };

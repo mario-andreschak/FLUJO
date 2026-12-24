@@ -40,11 +40,9 @@ describe('a place in a talk', () => {
 
   it('finds what goes when the person goes back to an answer, also where it is not loaded yet', async () => {
     const { page, done } = await openChat(talk(200, index => index === 101 ? { role: 'tool' } : index === 102 ? { depth: 1 } : {}));
-    page.store.readAround('a', 'm-100');
+    page.store.readAround('a', 'm-71');
     await settle();
-    page.store.keepPages('a', page.content()!.pages.map(({ messages }) => ({
-      messages: messages.filter(({ timestamp }) => timestamp <= 101), after: 'm-100',
-    })).filter(({ messages }) => messages.length > 0));
+    expect(page.content()!.pages[0].after).toBe('m-100');
     expect(await done(page.store.firstToTakeOut('a', 'm-100', false))).toBe('m-103');
     expect(await done(page.store.firstToTakeOut('a', 'm-100', true))).toBe('m-100');
     expect(await done(page.store.firstToTakeOut('a', 'm-199', false))).toBeUndefined();

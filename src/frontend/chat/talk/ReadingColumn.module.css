@@ -94,6 +94,22 @@
   margin-bottom: 16px;
 }
 
+/** The room below the last text is the same while it is written and when it has its actions. */
+.turn > :has(+ .below) > .words {
+  margin-bottom: 0;
+}
+
+/** Something that is over in a moment is not said at all. */
+.late {
+  animation: appear 1ms 1s backwards;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+
 .turn[data-folded="true"] .words {
   color: var(--text-2);
 }
@@ -340,6 +356,14 @@ button.step {
 .toEnd svg {
   width: 16px;
   height: 16px;
+}
+
+.loading {
+  margin: 24px;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  line-height: 20px;
+  text-align: center;
 }
 
 @media (min-width: 900px) {

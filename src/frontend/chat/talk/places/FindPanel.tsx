@@ -73,7 +73,7 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
 
   const count = isSearching ? t('chat.find.searching') : hits.length === 0
     ? t(found?.words ? 'chat.find.nothing' : 'chat.find.noMessages')
-    : at >= 0 ? t('chat.find.place', { place: formatNumber(at + 1), count: formatNumber(hits.length) }) : tp('chat.find.count', hits.length, { count: formatNumber(hits.length) });
+    : at >= 0 ? t('chat.find.place', { place: formatNumber(at + 1), count: formatNumber(hits.length) }) : tp('chat.find.count', hits.length);
 
   return (
     <div ref={panel} role="search" aria-label={t('chat.find.title')} className={styles.find} onKeyDown={onKeyDown}>

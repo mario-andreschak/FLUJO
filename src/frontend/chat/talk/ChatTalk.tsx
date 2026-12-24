@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { isFromPerson } from '@/shared/utils/talkTurns';
 import { messageOf, problemOf, type ChatPageState, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import type { AppContext } from './cards/AppCard';
@@ -22,7 +23,6 @@ import { useReadAloud } from './places/useReadAloud';
 import { TalkNotice } from './TalkNotice';
 import { TalkOfChat } from './TalkOfChat';
 import { messageElement } from './talkScroll';
-import { isFromPerson } from './turns';
 import type { MessageAction, ReadingColumnProps, TalkHandle, TalkSlot, TalkTarget } from './types';
 import styles from './ChatTalk.module.css';
 

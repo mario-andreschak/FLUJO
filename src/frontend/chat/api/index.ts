@@ -30,6 +30,7 @@ export interface ListPageQuery extends ChatListQuery {
 export interface MessagePageQuery {
   before?: string;
   after?: string;
+  /** When this message is not there any more, the newest page is the answer. */
   around?: string;
   limit?: number;
 }

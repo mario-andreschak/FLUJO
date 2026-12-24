@@ -57,16 +57,36 @@ function generated(turns: number, more: Partial<DemoChat> = {}): DemoChat {
   };
 }
 
-async function doSteps(tell: DemoTeller, count: number): Promise<void> {
+/** One question that 10,000 steps are done for. */
+function long(more: Partial<DemoChat> = {}): DemoChat {
+  const steps = 10_000;
+  const begin = Date.now() - (steps + 60) * 1000;
+  return {
+    total: 1 + steps * 2,
+    folder: 'C:/work/shop',
+    messageAt(index) {
+      const timestamp = begin + index * 500;
+      const [name, args] = doing[Math.ceil(index / 2) % doing.length];
+      if (index === 0) return { role: 'user', content: 'Go through all of the files.', timestamp };
+      if (index > steps * 2) return { role: 'assistant', content: 'I went through all of them.', timestamp };
+      return index % 2
+        ? { role: 'assistant', content: '', tool_calls: [call(`call-${index}`, name, args)], timestamp }
+        : { role: 'tool', tool_call_id: `call-${index - 1}`, content: 'done', timestamp };
+    },
+    ...more,
+  };
+}
+
+async function doSteps(tell: DemoTeller, count: number, takes = 250, rests = 120): Promise<void> {
   for (let at = 0; at < count; at += 1) {
     const [name, args] = doing[at % doing.length];
     const id = `live-${tell.nextId()}`;
     tell.message({ role: 'assistant', content: '', tool_calls: [call(id, name, args)] });
     tell.event({ type: 'tool:call', toolCallId: id, name, args: JSON.stringify(args) });
-    await pause(250);
+    await pause(takes);
     tell.event({ type: 'tool:result', toolCallId: id, name });
     tell.message({ role: 'tool', tool_call_id: id, content: 'done' });
-    await pause(120);
+    await pause(rests);
   }
 }
 
@@ -84,6 +104,12 @@ async function write(tell: DemoTeller, text: string): Promise<void> {
   tell.message({ role: 'assistant', content: text });
 }
 
+/** The server has something to put in order before it says that the work is over. */
+async function finish(tell: DemoTeller): Promise<void> {
+  await pause(150);
+  tell.event({ type: 'run:done', status: 'completed' });
+}
+
 const longAnswer = [
   '## What I found',
   ...sentences,
@@ -99,7 +125,7 @@ const writesLongAnswer = async (tell: DemoTeller) => {
   tell.event({ type: 'run:start', flowId: 'demo' });
   await doSteps(tell, 4);
   await write(tell, longAnswer);
-  tell.event({ type: 'run:done', status: 'completed' });
+  await finish(tell);
 };
 
 const rich = [
@@ -139,7 +165,7 @@ function twoDays(): DemoChat {
       tell.event({ type: 'run:start', flowId: 'demo' });
       await doSteps(tell, 9);
       await write(tell, 'The pictures are now made once. That saves another minute.');
-      tell.event({ type: 'run:done', status: 'completed' });
+      await finish(tell);
     },
   });
 }
@@ -159,8 +185,16 @@ function withHelpers(): DemoChat {
     { role: 'user', content: 'Let somebody look at the cache.', timestamp: at },
     ...asks('first', 'researcher'),
     { role: 'assistant', content: 'The researcher found the wrong key.', timestamp: at + 70_000 },
+    { role: 'user', content: 'Then let somebody write a test for it.', timestamp: at + 80_000 },
+    { role: 'assistant', content: '', tool_calls: [call('third', 'call_subflow_writer', { prompt: 'Write' })], timestamp: at + 90_000 },
   ], {
+    worksOn: 4,
+    workingHelper: { id: 'lane', toolName: 'subflow', startedAt: at + 91_000, state: 'working', helperChat: 'writer-chat', helperName: 'writer' },
     helpers: {
+      'writer-chat': helperTalk('writer-chat', [
+        { role: 'user', content: 'Write', timestamp: at + 91_000 },
+        { role: 'assistant', content: '', tool_calls: [call('writes', ...doing[1])], timestamp: at + 92_000 },
+      ]),
       'researcher-chat': helperTalk('researcher-chat', [
         { role: 'user', content: 'Look', timestamp: at },
         { role: 'assistant', content: 'I ask the tester.', timestamp: at },
@@ -201,10 +235,19 @@ export const demoChats = {
         tell.message({ role: 'assistant', content: `New answer ${count}. ${sentences[count % 6]}` });
         await pause(60);
       }
-      tell.event({ type: 'run:done', status: 'completed' });
+      await finish(tell);
     },
   }),
   huge: () => generated(25_000, { goOn: writesLongAnswer }),
+  long: () => long({ total: 2 + 20_000 }),
+  work: () => long({
+    worksOn: 0,
+    async goOn(tell) {
+      await doSteps(tell, 2_000, 0, 0);
+      await write(tell, 'I went through all of them.');
+      await finish(tell);
+    },
+  }),
   stream: () => generated(20, { goOn: writesLongAnswer }),
   rich: () => talkOf([
     { role: 'user', content: 'Show me everything\nin one answer.', timestamp: Date.now() - 2 * MINUTE },

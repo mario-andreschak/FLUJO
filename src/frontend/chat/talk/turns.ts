@@ -1,57 +1,85 @@
+import isEqual from 'lodash/isEqual';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ChatRun, MessagePage, StepLine } from '@/shared/types/chatPage';
+import type { ChatRun, MessagePage, StepLine, TurnBegin } from '@/shared/types/chatPage';
 import { SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
+import { belongsToTalk, startsTurn, withFiles } from '@/shared/utils/talkTurns';
+import { isFailedToolResult } from '@/shared/utils/toolResult';
 import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
 import { answeredOf } from './cards/answered';
 import { checklistOf } from './checklist';
 import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
-import type { SavedFile, TalkHelper, TalkPart, TalkSlot, TalkStep, TalkTurn } from './types';
+import type {
+  ChecklistItem, SavedFile, StepGap, TalkGap, TalkHelper, TalkPart, TalkSlot, TalkStep, TalkTurn,
+} from './types';
 
-type Messages = readonly FlujoChatMessage[];
-
-export function isFromPerson({ role, agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage): boolean {
-  return role === 'user' && !agentMessage && !triggerEvent && !goalTurn && !flujoNotice;
-}
-
-/** An agent, an automation or a goal starts a turn as well, unless it speaks into the work. */
-function startsTurn(message: FlujoChatMessage): boolean {
-  return isFromPerson(message) || (message.role === 'user' && !message.injected && !message.flujoNotice);
-}
-
-function belongsToTalk({ role, depth, setupChange }: FlujoChatMessage): boolean {
-  return !depth && (role !== 'system' || setupChange !== undefined);
-}
-
+/** The loaded messages of one turn. */
 interface Stretch {
   messages: FlujoChatMessage[];
+  /** What was done before the first of them, when the turn began earlier. */
+  begin?: TurnBegin;
   hasBegin: boolean;
   hasEnd: boolean;
-  afterGap: boolean;
+  gapBefore?: TalkGap;
+  gapAfter?: TalkGap;
+  /** Where messages are missing between them, by the index of the next one. */
+  gaps: Array<{ at: number; begin: TurnBegin; gap: TalkGap }>;
+}
+
+function readsOnFrom(page: MessagePage): TalkGap['fromAbove'] {
+  if (page.end !== undefined) return { side: 'around', messageId: page.end };
+  return { side: 'after', messageId: page.after ?? page.messages.at(-1)!.id };
+}
+
+function readsBackFrom(page: MessagePage): TalkGap['fromBelow'] {
+  if (page.begin) return { side: 'around', messageId: page.begin.id };
+  return { side: 'before', messageId: page.before ?? page.messages[0].id };
+}
+
+/** Inside a turn the messages are read one page after the other, from the side the person is at. */
+function readBetween(older: MessagePage, newer: MessagePage): TalkGap {
+  return {
+    fromAbove: { side: 'after', messageId: older.after ?? older.messages.at(-1)!.id },
+    fromBelow: { side: 'before', messageId: newer.before ?? newer.messages[0].id },
+  };
 }
 
 function stretchesOf(pages: readonly MessagePage[]): Stretch[] {
   const stretches: Stretch[] = [];
+  const begin = (cut: Partial<Stretch>) =>
+    stretches.push({ messages: [], hasBegin: true, hasEnd: true, gaps: [], ...cut });
+
   pages.forEach((page, index) => {
-    const isGap = index > 0 && (page.before !== undefined || pages[index - 1].after !== undefined);
-    if (index === 0 || isGap) {
-      stretches.push({ messages: [], hasBegin: page.before === undefined && !isGap, hasEnd: true, afterGap: isGap });
+    const older = pages[index - 1];
+    const last = stretches.at(-1);
+    const isAfterGap = page.before !== undefined || older?.after !== undefined;
+    if (last && isAfterGap && page.begin && page.begin.id === (last.begin ?? last.messages[0])?.id) {
+      last.gaps.push({ at: last.messages.length, begin: page.begin, gap: readBetween(older, page) });
+    } else if (!last || isAfterGap) {
+      if (last) last.hasEnd = false;
+      begin(isAfterGap ? {
+        begin: page.begin,
+        hasBegin: false,
+        gapBefore: { fromBelow: readsBackFrom(page), ...(older ? { fromAbove: readsOnFrom(older) } : {}) },
+      } : {});
     }
     for (const message of page.messages.filter(belongsToTalk)) {
       if (startsTurn(message)) {
-        if (stretches.at(-1)!.messages.length) {
-          stretches.push({ messages: [], hasBegin: true, hasEnd: true, afterGap: false });
-        }
+        if (stretches.at(-1)!.messages.length) begin({});
         stretches.at(-1)!.hasBegin = true;
       }
       stretches.at(-1)!.messages.push(message);
     }
-    if (page.after !== undefined || pages[index + 1]?.before !== undefined) stretches.at(-1)!.hasEnd = false;
   });
+
+  const newest = pages.at(-1);
+  if (newest?.after !== undefined) {
+    Object.assign(stretches.at(-1)!, { hasEnd: false, gapAfter: { fromAbove: readsOnFrom(newest) } });
+  }
   return stretches.filter(stretch => stretch.messages.length > 0);
 }
 
-function helpersIn(content: unknown): TalkHelper[] {
+function readHelpers({ content }: FlujoChatMessage): TalkHelper[] {
   if (typeof content !== 'string') return [];
   try {
     const { lanes } = JSON.parse(content) as { lanes?: Array<Record<string, string | undefined>> };
@@ -62,23 +90,57 @@ function helpersIn(content: unknown): TalkHelper[] {
   }
 }
 
-function saysError(message: FlujoChatMessage): boolean {
-  if (message.ui?.isError) return true;
-  if (typeof message.content !== 'string' || !/^\s*\{[^]*"(?:isError|error)"\s*:/.test(message.content)) return false;
-  try {
-    const { isError, error } = JSON.parse(message.content) as { isError?: unknown; error?: unknown };
-    return isError === true || (error !== undefined && error !== null);
-  } catch {
-    return false;
-  }
+type Call = NonNullable<Extract<FlujoChatMessage, { role: 'assistant' }>['tool_calls']>[number];
+
+function toolOf({ mcpToolCalls }: FlujoChatMessage, call: Call) {
+  const target = mcpToolCalls?.[call.id];
+  return {
+    toolName: target?.toolName ?? call.function.name, app: target?.serverName, arguments: call.function.arguments,
+  };
 }
 
-/** Collects what happened in one turn, in the order it happened. */
-function createWork(isLive: boolean) {
-  const parts: TalkPart[] = [];
-  const steps: TalkStep[] = [];
+function readChecklist(message: FlujoChatMessage): ChecklistItem[] {
+  const tools = (message.role === 'assistant' && message.tool_calls || []).map(call => toolOf(message, call));
+  return tools.map(tool => stepLineOf(tool).key === 'chat.step.todo' ? checklistOf(tool.arguments) : [])
+    .findLast(items => items.length > 0) ?? [];
+}
+
+/** The same message is asked again each time the talk grows: it is read once. */
+function readOnce<Rest extends unknown[], Found>(read: (message: FlujoChatMessage, ...rest: Rest) => Found) {
+  const known = new WeakMap<FlujoChatMessage, { found: Found }>();
+  return (message: FlujoChatMessage, ...rest: Rest): Found => {
+    const entry = known.get(message) ?? { found: read(message, ...rest) };
+    known.set(message, entry);
+    return entry.found;
+  };
+}
+
+const helpersIn = readOnce(readHelpers);
+const checklistIn = readOnce(readChecklist);
+const answeredIn = readOnce((_result, step: TalkStep) => answeredOf(step));
+
+type StepBlock = { kind: 'steps'; id: string; steps: TalkStep[]; gaps?: StepGap[] };
+type WorkPart = Exclude<TalkPart, { kind: 'steps' }> | StepBlock;
+
+/** Collects what happened in one turn, in the order it happened. `done` steps stand before the first message. */
+function createWork(isLive: boolean, done: number) {
+  const parts: WorkPart[] = [];
+  const steps = new Map<string, TalkStep>();
+  const withoutResult = new Map<string, TalkStep[]>();
+  const withHelpers: TalkStep[] = [];
   const saved = new Map<string, SavedFile>();
+  let checklist: ChecklistItem[] = [];
+  let decided = 0;
   const unfinished: TalkStep['state'] = isLive ? 'working' : 'stopped';
+  let count = done;
+
+  const blockAtEnd = (id: string): StepBlock => {
+    const last = parts.at(-1);
+    if (last?.kind === 'steps') return last;
+    const block: StepBlock = { kind: 'steps', id: `steps:${id}`, steps: [] };
+    parts.push(block);
+    return block;
+  };
 
   /** One card for one thing. It stays where it is and shows what is new: the view of an app does not begin again. */
   const addSlot = (slot: TalkSlot) => {
@@ -93,22 +155,27 @@ function createWork(isLive: boolean) {
   };
 
   const addStep = (step: TalkStep) => {
-    const twins = steps.filter(({ id }) => id === step.id || id.startsWith(`${step.id}#`)).length;
+    let twins = 0;
+    while (steps.has(twins ? `${step.id}#${twins}` : step.id)) twins += 1;
     const added = twins ? { ...step, id: `${step.id}#${twins}` } : step;
-    steps.push(added);
-    const last = parts.at(-1);
-    if (last?.kind === 'steps') last.steps = [...last.steps, added];
-    else parts.push({ kind: 'steps', id: `steps:${added.id}`, steps: [added] });
+    steps.set(added.id, added);
+    count += 1;
+    if (isHelperCall(added) || added.helpers.length) withHelpers.push(added);
+    blockAtEnd(added.id).steps.push(added);
     if (added.toolName.endsWith('run_workflow')) {
       addSlot({ kind: 'workflow', id: `workflow:${added.id}`, step: added });
     }
+    return added;
   };
 
   /** What the person decided is one line, not a step and a card. */
   const replaceWithCard = (step: TalkStep, slot: TalkSlot) => {
-    const block = parts.find(part => part.kind === 'steps' && part.steps.includes(step));
-    if (block?.kind === 'steps') block.steps = block.steps.filter(other => other !== step);
-    if (block?.kind === 'steps' && !block.steps.length) parts.splice(parts.indexOf(block), 1);
+    const block = parts.find((part): part is StepBlock => part.kind === 'steps' && part.steps.includes(step))!;
+    const at = block.steps.indexOf(step);
+    block.steps.splice(at, 1);
+    block.gaps = block.gaps?.map(gap => gap.at > at ? { ...gap, at: gap.at - 1 } : gap);
+    if (!block.steps.length && !block.gaps) parts.splice(parts.indexOf(block), 1);
+    decided += 1;
     addSlot(slot);
   };
 
@@ -129,31 +196,25 @@ function createWork(isLive: boolean) {
     }
     if (isSummary(message)) addSlot({ kind: 'summary', id, message });
     else if (saysSomething(message)) parts.push({ kind: 'text', id, message });
+    const list = checklistIn(message);
+    if (list.length) checklist = list;
     for (const call of message.tool_calls ?? []) {
-      const target = message.mcpToolCalls?.[call.id];
-      addStep({
-        id: call.id,
-        messageId: id,
-        toolName: target?.toolName ?? call.function.name,
-        app: target?.serverName,
-        arguments: call.function.arguments,
-        startedAt: timestamp,
-        state: unfinished,
-        helpers: [],
+      const step = addStep({
+        ...toolOf(message, call), id: call.id, messageId: id, startedAt: timestamp, state: unfinished, helpers: [],
       });
+      withoutResult.set(call.id, [...(withoutResult.get(call.id) ?? []), step]);
     }
   };
 
   const addResult = (message: FlujoChatMessage & { role: 'tool' }) => {
-    const called = message.tool_call_id;
-    const step = steps.find(({ id, result }) => !result && (id === called || id.startsWith(`${called}#`)));
+    const step = withoutResult.get(message.tool_call_id)?.shift();
     if (!step) return;
     step.result = message;
     step.endedAt = message.timestamp;
     const isDenied = textOf(message) === HUMAN_STEP_REJECTED_RESULT;
-    step.state = isDenied ? 'stopped' : saysError(message) ? 'failed' : 'done';
-    if (isHelperCall(step)) step.helpers = helpersIn(message.content);
-    const answered = answeredOf(step);
+    step.state = isDenied ? 'stopped' : isFailedToolResult(message) ? 'failed' : 'done';
+    if (isHelperCall(step)) step.helpers = helpersIn(message);
+    const answered = answeredIn(message, step);
     if (answered) replaceWithCard(step, { kind: 'answered', id: `answered:${step.id}`, step, answered });
     const file = step.toolName.endsWith('write_resource') && savedFileOf(message);
     if (file) saved.set(file.name, file);
@@ -164,73 +225,107 @@ function createWork(isLive: boolean) {
     }
   };
 
-  const addFact = ({ helperChat, helperName, ...fact }: StepLine) => {
-    const known = steps.find(step => step.id === fact.id
-      || (helperChat !== undefined && step.helpers.some(({ chat }) => chat === helperChat)));
+  /** What the server said while it happened. That something failed is said here first and may be lost in the result. */
+  const addFact = ({ helperChat, helperName, ...fact }: StepLine, isMessageLoaded: () => boolean) => {
+    const known = steps.get(fact.id)
+      ?? (helperChat && withHelpers.find(step => step.helpers.some(({ chat }) => chat === helperChat)));
     if (known) {
       known.startedAt = Math.min(known.startedAt, fact.startedAt);
-      if (!known.result) Object.assign(known, { state: fact.state, endedAt: fact.endedAt });
+      if (!known.result || fact.state === 'failed') Object.assign(known, { state: fact.state, endedAt: fact.endedAt });
       return;
     }
+    if (!isMessageLoaded()) return;
     const helpers = helperChat ? [{ chat: helperChat, name: helperName }] : [];
-    const caller = helperChat && steps.find(step => isHelperCall(step)
+    const caller = helperChat && withHelpers.find(step => isHelperCall(step)
       && step.startedAt <= fact.startedAt && (step.endedAt ?? Infinity) >= fact.startedAt);
     if (caller) caller.helpers = [...caller.helpers, ...helpers];
     else addStep({ ...fact, helpers });
   };
 
-  /** The to-do list as the agent wrote it last. Nothing in it is in progress once the work is over. */
-  const addChecklist = (id: string) => {
-    const items = steps.map(step => stepLineOf(step).key === 'chat.step.todo' ? checklistOf(step.arguments) : [])
-      .findLast(list => list.length > 0);
-    if (!items) return;
-    addAtEnd({
-      kind: 'checklist', id,
-      items: isLive ? items : items.map(item => item.state === 'now' ? { ...item, state: 'open' } : item),
-    });
+  /** Where messages are missing the results are missing too: the agent went on, so these steps are over. */
+  const passMissing = () => withoutResult.forEach(waiting => waiting.forEach(step => { step.state = 'done'; }));
+
+  const addGap = (begin: TurnBegin, gap: TalkGap) => {
+    passMissing();
+    const block = blockAtEnd(`after ${gap.fromAbove!.messageId}`);
+    block.gaps = [...(block.gaps ?? []), { ...gap, at: block.steps.length, steps: Math.max(0, begin.steps - count) }];
+    count = begin.steps;
+    checklist = [];
   };
 
-  return { parts, saved, addSlot, addAtEnd, addAnswer, addResult, addFact, addChecklist };
+  /** What stands behind all of it when the end is there: the to-do list as the agent wrote it last, and the files. */
+  const finish = (key: string, files: TurnBegin['files']) => {
+    if (checklist.length) {
+      const items = checklist.map(item => item.state === 'now' && !isLive ? { ...item, state: 'open' as const } : item);
+      addAtEnd({ kind: 'checklist', id: `checklist:${key}`, items });
+    }
+    if ((files.length || saved.size) && !isLive) {
+      addAtEnd({ kind: 'files', id: `files:${key}`, files, saved: [...saved.values()] });
+    }
+  };
+
+  return { parts, addSlot, addAnswer, addResult, addFact, addGap, passMissing, finish, stepCount: () => count - decided };
 }
 
 function isHelperCall({ toolName }: TalkStep): boolean {
   return toolName.startsWith(SUBFLOW_TOOL_PREFIX);
 }
 
-/** A block of steps keeps its id when older steps of it are loaded. */
-function keepIds(parts: TalkPart[], before: TalkTurn | undefined): TalkPart[] {
+function isSameStep(one: TalkStep, other: TalkStep): boolean {
+  const names = Object.keys(one) as Array<keyof TalkStep>;
+  return names.length === Object.keys(other).length
+    && names.every(name => one[name] === other[name] || (name === 'helpers' && isEqual(one.helpers, other.helpers)));
+}
+
+/** A step that did not change stays the same object, and a block keeps its id when older steps of it are loaded. */
+function keepKnown(parts: WorkPart[], before: TalkTurn | undefined): TalkPart[] {
   const known = new Map(before?.parts.flatMap(part =>
-    part.kind === 'steps' ? part.steps.map(step => [step.id, part.id] as const) : []));
+    part.kind === 'steps' ? part.steps.map(step => [step.id, { step, block: part.id }] as const) : []));
   const taken = new Set<string>();
   for (const part of parts) {
     if (part.kind !== 'steps') continue;
-    part.id = part.steps.map(step => known.get(step.id)).find(id => id && !taken.has(id)) ?? part.id;
+    part.id = part.steps.map(step => known.get(step.id)?.block).find(id => id !== undefined && !taken.has(id)) ?? part.id;
     taken.add(part.id);
+    part.steps = part.steps.map(step => {
+      const same = known.get(step.id)?.step;
+      return same && isSameStep(same, step) ? same : step;
+    });
   }
   return parts;
 }
 
-function partsOf(messages: Messages, hasEnd: boolean, run: ChatRun | undefined, knownSteps: ReadonlySet<string>) {
-  const work = createWork(run !== undefined);
-  for (const message of messages) {
+function workOf(
+  key: string, { messages, begin, gaps, hasEnd }: Stretch, run: ChatRun | undefined, isOfEarlierTurn: (step: string) => boolean,
+) {
+  const work = createWork(run !== undefined, begin?.steps ?? 0);
+  const addGapsAt = (index: number) =>
+    gaps.filter(({ at }) => at === index).forEach(gap => work.addGap(gap.begin, gap.gap));
+  messages.forEach((message, index) => {
+    addGapsAt(index);
     if (message.setupChange) work.addSlot({ kind: 'setup', id: message.id, change: message.setupChange });
     else if (message.role === 'assistant') work.addAnswer(message);
     else if (message.role === 'tool') work.addResult(message);
-    else if (message !== messages[0] || !startsTurn(message)) {
-      work.parts.push({ kind: 'note', id: message.id, message });
-    }
-  }
+    else if (index > 0 || !startsTurn(message)) work.parts.push({ kind: 'note', id: message.id, message });
+  });
+  addGapsAt(messages.length);
+  if (!hasEnd) work.passMissing();
+  const allLoadedSince = messages[gaps.at(-1)?.at ?? 0]?.timestamp ?? Infinity;
   for (const step of run?.steps ?? []) {
-    if (!knownSteps.has(step.id) && step.startedAt >= messages[0].timestamp) work.addFact(step);
+    if (step.startedAt < messages[0].timestamp) continue;
+    work.addFact(step, () => step.startedAt >= allLoadedSince && !isOfEarlierTurn(step.id));
   }
-  work.addChecklist(`checklist:${messages[0].id}`);
-  const files = new Map(messages.flatMap(message => message.changedFiles ?? []).map(file => [file.path, file]));
-  if ((files.size || work.saved.size) && hasEnd && !run) {
-    work.addAtEnd({
-      kind: 'files', id: `files:${messages[0].id}`, files: [...files.values()], saved: [...work.saved.values()],
-    });
-  }
-  return work.parts;
+  const files = [begin, ...gaps.map(gap => gap.begin)].map(done => done?.files)
+    .concat(messages.map(message => message.changedFiles))
+    .reduce<TurnBegin['files']>(withFiles, []);
+  if (hasEnd) work.finish(key, files);
+  return { parts: work.parts, stepCount: work.stepCount(), files };
+}
+
+const stretches = new WeakMap<TalkTurn, Stretch>();
+
+function isSameStretch({ messages, ...stretch }: Stretch, { messages: others, ...other }: Stretch): boolean {
+  return messages.length === others.length && messages.every((message, at) => message === others[at])
+    && isEqual(stretch, other);
 }
 
 /**
@@ -244,29 +339,30 @@ export function turnsOf(
 ): TalkTurn[] {
   const turnOfMessage = new Map(previous.flatMap(turn => turn.messages.map(message => [message.id, turn] as const)));
   const taken = new Set<string>();
-  const stretches = stretchesOf(pages);
-  return stretches.map(({ messages, hasBegin, hasEnd, afterGap }, index) => {
-    const live = run !== undefined && index === stretches.length - 1 && hasEnd;
+  const loaded = stretchesOf(pages);
+  return loaded.map((stretch, index) => {
+    const { messages, begin, hasBegin, hasEnd, gapBefore, gapAfter } = stretch;
+    const live = run !== undefined && index === loaded.length - 1 && hasEnd;
     const before = messages.map(message => turnOfMessage.get(message.id)).find(turn => turn && !taken.has(turn.key));
-    const key = before?.key ?? messages.find(message => !taken.has(message.id))!.id;
+    const key = before?.key ?? [begin, ...messages].find(message => message && !taken.has(message.id))!.id;
     taken.add(key);
-    if (before && !live && !before.live && before.hasBegin === hasBegin && before.hasEnd === hasEnd
-      && before.afterGap === afterGap && before.messages.length === messages.length
-      && before.messages.every((message, at) => message === messages[at])) return before;
-    const knownSteps = new Set(live ? stepsOfEarlierTurns(stretches.slice(0, index)) : []);
-    return {
-      key, messages, hasBegin, hasEnd, afterGap, live,
+    if (before && !live && !before.live && isSameStretch(stretch, stretches.get(before)!)) return before;
+    const isOfEarlierTurn = (step: string) => loaded.slice(0, index).some(earlier =>
+      earlier.messages.some(message => message.role === 'assistant' && message.tool_calls?.some(({ id }) => id === step)));
+    const { parts, stepCount, files } = workOf(key, stretch, live ? run : undefined, isOfEarlierTurn);
+    const turn: TalkTurn = {
+      key, messages, hasBegin, hasEnd, live, stepCount, files,
+      isCounted: hasEnd && (hasBegin || begin !== undefined),
+      ...(gapBefore ? { gapBefore } : {}),
+      ...(gapAfter ? { gapAfter } : {}),
       ...(startsTurn(messages[0]) ? { request: messages[0] } : {}),
-      parts: keepIds(partsOf(messages, hasEnd, live ? run : undefined, knownSteps), before),
-      startedAt: messages[0].timestamp,
+      parts: keepKnown(parts, before),
+      startedAt: begin?.at ?? messages[0].timestamp,
       endedAt: messages.at(-1)!.timestamp,
     };
+    stretches.set(turn, stretch);
+    return turn;
   });
-}
-
-function stepsOfEarlierTurns(stretches: readonly Stretch[]): string[] {
-  return stretches.flatMap(({ messages }) =>
-    messages.flatMap(message => message.role === 'assistant' ? (message.tool_calls ?? []).map(call => call.id) : []));
 }
 
 /** Steps that only keep order: an answer written before them is still the answer. */
@@ -277,7 +373,7 @@ function isBookkeeping(step: TalkStep): boolean {
 
 /** What the agent said to the person once the work was done. Without such words the last ones it wrote. */
 export function answersOf(parts: readonly TalkPart[]): ReadonlySet<string> {
-  const lastWork = parts.findLastIndex(part => part.kind === 'steps' && !part.steps.every(isBookkeeping));
+  const lastWork = parts.findLastIndex(part => part.kind === 'steps' && (part.gaps || !part.steps.every(isBookkeeping)));
   const texts = parts.filter(part => part.kind === 'text');
   const after = parts.slice(lastWork + 1).filter(part => part.kind === 'text');
   return new Set((after.length ? after : texts.slice(-1)).map(part => part.id));
@@ -291,4 +387,21 @@ export function canFold(part: TalkPart): boolean {
 
 export function stepsOf(turn: TalkTurn): TalkStep[] {
   return turn.parts.flatMap(part => part.kind === 'steps' ? part.steps : []);
+}
+
+/** A block with missing messages opens all of the turn: when they are loaded they can be more than one block. */
+export function idsToOpen(turn: TalkTurn, block: TalkPart & { kind: 'steps' }): string[] {
+  return block.gaps ? [turn.key, block.id] : [block.id, turn.key];
+}
+
+/** What to open to see this message, when it is inside folded work: its block while the agent works, else all of it. */
+export function blockOfMessage(turns: readonly TalkTurn[], messageId: string): string | undefined {
+  const turn = turns.find(({ messages }) => messages.some(message => message.id === messageId));
+  if (!turn?.live) return turn?.key;
+  for (const part of turn.parts) {
+    if (part.kind === 'steps' && part.steps.some(step => step.messageId === messageId || step.result?.id === messageId)) {
+      return idsToOpen(turn, part)[0];
+    }
+  }
+  return undefined;
 }

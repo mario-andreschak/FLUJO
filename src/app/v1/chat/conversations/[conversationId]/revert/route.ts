@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import {
-  appendRawForState,
+  appendAsOne,
   projectModelContextMessages,
   projectMessages,
   withConversationLogEvents,
@@ -15,8 +15,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import type { SharedState } from '@/backend/execution/flow/types';
-import { requestCodexSessionFork } from '@/backend/services/model/adapters/codexSessionStore';
+import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
 import { StorageKey } from '@/shared/types/storage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -160,42 +159,6 @@ async function buildPlan(conversationId: string, context: RestoreContext): Promi
   };
 }
 
-function restoreChatSuffix(
-  state: SharedState,
-  context: RestoreContext,
-  plan: RestorePlan,
-): RawExecutionEvent[] {
-  const removedIds = new Set(plan.chatTailMessageIds);
-  state.messages = (state.messages ?? []).filter(message => !removedIds.has(message.id));
-
-  // Fork at a verified completed boundary on the next ordinary dispatch. Older
-  // sessions without checkpoints still rebuild from the canonical transcript.
-  state.codexSessions = requestCodexSessionFork(state.codexSessions);
-  state.responsesSessions = undefined;
-  state.lastResponse = undefined;
-  state.lastError = undefined;
-  state.errorEventEmitted = undefined;
-  state.pendingToolCalls = undefined;
-  state.handoffRequested = undefined;
-  state.pendingSubflowReturn = undefined;
-  state.handoffInput = undefined;
-  state.forceSummaryTurn = undefined;
-  state.finishAnswerTurn = undefined;
-  state.capped = undefined;
-  state.cappedReason = undefined;
-  state.isCancelled = false;
-  state.recovery = undefined;
-  state.status = 'completed';
-
-  const remaining = context.messages.slice(0, context.selectedIndex);
-  const lastNodeMessage = [...remaining].reverse().find(message => message.processNodeId);
-  state.currentNodeId = lastNodeMessage?.processNodeId;
-  const lastUser = [...state.messages].reverse().find(message => message.role === 'user');
-  state.lastUserMessageAt = lastUser?.timestamp;
-
-  return plan.chatTailMessageIds.map(messageId => ({ type: 'message:removed', messageId }));
-}
-
 function latestMessageEvents(
   events: ExecutionEvent[],
   orderedIds: string[],
@@ -301,8 +264,10 @@ async function POST_handler(
         if (!events || !operation.chatHeadMessageIds || !operation.chatTailMessageIds) {
           return NextResponse.json({ error: 'Chat undo data is unavailable' }, { status: 409 });
         }
-        const currentIds = projectModelContextMessages(events).map(message => message.id);
-        if (JSON.stringify(currentIds) !== JSON.stringify(operation.chatHeadMessageIds)) {
+        const head = JSON.stringify(operation.chatHeadMessageIds);
+        const unchanged = [projectMessages, projectModelContextMessages]
+          .some(project => JSON.stringify(project(events).map(message => message.id)) === head);
+        if (!unchanged) {
           return NextResponse.json(
             { error: 'The chat changed after the restore and can no longer be undone safely' },
             { status: 409 },
@@ -332,7 +297,7 @@ async function POST_handler(
           message,
           ...(depth ? { depth } : {}),
         }));
-        await appendRawForState(state, rawMessages);
+        await appendAsOne(state, rawMessages);
         const existingIds = new Set(state.messages.map(message => message.id));
         state.messages.push(...restoredMessages
           .filter(({ message, depth }) => !depth && !existingIds.has(message.id))
@@ -394,8 +359,8 @@ async function POST_handler(
     }
 
     if (restoresChat(mode)) {
-      const removals = restoreChatSuffix(state, context, plan);
-      await appendRawForState(state, removals);
+      const { messages, selectedIndex } = context;
+      await appendAsOne(state, removeFromChat(state, messages.slice(0, selectedIndex), messages.slice(selectedIndex)));
     }
 
     const operationId = body.operationId ?? crypto.randomUUID();

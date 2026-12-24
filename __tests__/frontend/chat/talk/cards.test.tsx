@@ -284,6 +284,21 @@ describe('what is finished', () => {
     expect(screen.getByRole('button', { name: '1 of 2 done' })).toBeTruthy();
   });
 
+  it('leaves the text the agent writes above the to-do list, before and after it is finished', async () => {
+    const { server } = await openTalk(
+      [asks('1'), calls('2', 't', 'TodoWrite', { todos: [{ content: 'Write', status: 'in_progress' }] }), results('3', 't')],
+      on => on.startRun('chat'),
+    );
+    const isAboveList = () => Boolean(screen.getByText('Written now.')
+      .compareDocumentPosition(screen.getByRole('button', { name: /0 of 1 done/ })) & Node.DOCUMENT_POSITION_FOLLOWING);
+    server.write('chat', 'm-4', 'Written now.');
+    await wait();
+    expect(isAboveList()).toBe(true);
+    server.addMessage('chat', answers('m-4', 'Written now.'));
+    await wait();
+    expect(isAboveList()).toBe(true);
+  });
+
   it('lists the files of the turn and opens one beside the talk', async () => {
     const files = Array.from({ length: 8 }, (_, index) => ({ path: `f${index}.ts`, status: index ? 'M' : 'A' }));
     const { onShow } = await openTalk([asks('1'), answers('2', 'Done', { changedFiles: files })]);

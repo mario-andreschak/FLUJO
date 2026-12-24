@@ -1,6 +1,6 @@
 import type { ChatHit, MessagePage } from '@/shared/types/chatPage';
+import { isFromPerson } from '@/shared/utils/talkTurns';
 import { textOf } from '../messageContent';
-import { isFromPerson } from '../turns';
 
 /** Upper and lower case and accents make no difference. The text stays as long as it is. */
 function plain(text: string): string {
