@@ -28,6 +28,7 @@ const record: RunRecord = {
   problemReports: [
     { kind: 'credential', detail: 'The mail server refused the sign-in.', canContinue: false, reportedAt: '2026-12-11T09:01:00.000Z', count: 2 },
     { kind: 'missing_input', detail: 'Asked while nobody could answer: Which folder? (inbox / archive)', canContinue: true, reportedAt: '2026-12-11T09:01:30.000Z', count: 1 },
+    { kind: 'other', detail: 'This fallback must not be shown.', systemDetail: { kind: 'step_circle', step: 'Worker' }, canContinue: false, reportedAt: '2026-12-11T09:01:45.000Z', count: 1 },
   ],
 };
 
@@ -54,7 +55,7 @@ const mount = (saveConversations: boolean) => render(
 async function openHistoryAndDetails() {
   mockLoadRuns.mockResolvedValue([record]);
   fireEvent.click(screen.getAllByRole('button', { name: translate('en', 'automations.card.showHistory') })[0]);
-  expect(await screen.findByText(translate('en', 'automations.card.problemsReported', { count: 2 }))).toBeInTheDocument();
+  expect(await screen.findByText(translate('en', 'automations.card.problemsReported', { count: 3 }))).toBeInTheDocument();
   expect(screen.getByText(translate('en', 'automations.card.stalled'))).toBeInTheDocument();
   fireEvent.click(screen.getAllByRole('button', { name: translate('en', 'automations.card.fullOutput') })[0]);
   return screen.findByRole('region', { name: translate('en', 'automations.card.problemsTitle') });
@@ -68,6 +69,8 @@ it('shows each report of a run, with a link to its ticket when the run saved its
   const list = await openHistoryAndDetails();
   expect(within(list).getByText(/Sign-in or key · it could not go on · 2 times: The mail server refused the sign-in\./)).toBeInTheDocument();
   expect(within(list).getByText(/Missing input · it went on: Asked while nobody could answer/)).toBeInTheDocument();
+  expect(within(list).getByText(/Other · it could not go on: “Worker” gave the same answer again without choosing a route. The run stopped because the step is in a real circle./)).toBeInTheDocument();
+  expect(within(list).queryByText(/fallback must not be shown/)).toBeNull();
   expect(within(list).getByRole('link', { name: translate('en', 'automations.card.problem.ticketLink') })).toHaveAttribute('href', '/?tickets=problem-report');
 });
 

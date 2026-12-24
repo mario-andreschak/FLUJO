@@ -21,8 +21,6 @@ export type WorkflowRunStatus =
   | 'running'
   /** No new helper starts until it is continued (or `pausedUntil` passes). */
   | 'paused'
-  /** It started as many helpers as it may without a go-ahead; one click or message lets it go on. */
-  | 'waiting_for_go_ahead'
   | 'completed'
   | 'failed'
   /** Stopped by a person; continuing replays the finished part from the run log. */

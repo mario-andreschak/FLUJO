@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * Issue #1352: each chat keeps small records beside it (its sidebar summary and
- * its project folder). A chat deletion that forgets one leaves a stale record
- * behind for good. Every place that deletes a chat file must also delete them.
+ * Issue #1352: each chat keeps records beside it (its line in the chat list, its project folder, its log ...).
+ * A deletion that forgets one leaves a stale record behind, and bringing the chat back loses it. So only the
+ * trash takes chat files away, and it knows every folder that keeps something by the id of a chat.
  */
 const SOURCE_ROOT = path.join(process.cwd(), 'src');
-const DELETES_CHAT = /deleteCollectionItem\(\s*['"]conversations['"]/;
-const REQUIRED_CLEANUP = ['deleteConversationSummary(', 'deleteChatProject('];
+const TRASH = path.join(SOURCE_ROOT, 'backend', 'execution', 'flow', 'conversationTrash.ts');
+const KEPT_BESIDE_A_CHAT = ['conversation-summaries', 'conversation-logs', 'chat-projects', 'model-turns', 'run-resources'];
 
 function sourceFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -19,17 +19,18 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe('deleting a chat', () => {
-  it('also deletes the records kept beside it', () => {
-    const deleters = sourceFiles(SOURCE_ROOT).filter(file => DELETES_CHAT.test(fs.readFileSync(file, 'utf8')));
-    expect(deleters.length).toBeGreaterThan(0);
-    const offenders = deleters.flatMap((file) => {
-      const source = fs.readFileSync(file, 'utf8');
-      const missing = REQUIRED_CLEANUP.filter(call => !source.includes(call));
-      return missing.length > 0 ? [`${path.relative(process.cwd(), file)}: missing ${missing.join(', ')}`] : [];
-    });
+  it('goes through the trash everywhere', () => {
+    const offenders = sourceFiles(SOURCE_ROOT)
+      .filter(file => /deleteCollectionItem\(\s*['"]conversations['"]/.test(fs.readFileSync(file, 'utf8')))
+      .map(file => path.relative(process.cwd(), file));
     if (offenders.length > 0) {
-      throw new Error('A chat deletion must also call deleteConversationSummary and deleteChatProject '
-        + `(src/backend/services/projects/chatProjectBindings.ts):\n${offenders.join('\n')}`);
+      throw new Error('Delete chats with deleteConversations (src/backend/execution/flow/deleteConversations.ts). It stops them '
+        + `and moves them to the trash with everything that belongs to them:\n${offenders.join('\n')}`);
     }
+  });
+
+  it('also takes the records kept beside it', () => {
+    const source = fs.readFileSync(TRASH, 'utf8');
+    expect(KEPT_BESIDE_A_CHAT.filter(folder => !source.includes(`'${folder}'`))).toEqual([]);
   });
 });

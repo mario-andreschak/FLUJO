@@ -130,6 +130,19 @@ const ANTIGRAVITY_ERROR_TYPES: Readonly<Record<number, string>> = {
   401: 'authentication_error', 403: 'permission_error', 429: 'rate_limit_error',
 };
 
+/**
+ * Both provider SDKs report a lost, refused or unknown address as "Connection
+ * error." and keep the system's code (ECONNREFUSED, ENOTFOUND, ...) in `cause`.
+ */
+function connectionFailureCode(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !/^APIConnection/.test(error.constructor.name)) return undefined;
+  for (let cause = error.cause, depth = 0; cause instanceof Error && depth < 5; cause = cause.cause, depth++) {
+    const code = (cause as NodeJS.ErrnoException).code;
+    if (typeof code === 'string') return code;
+  }
+  return 'connection_error';
+}
+
 /** One response header of an SDK error: a fetch `Headers` (the OpenAI SDK since v5) or a plain record. */
 function responseHeader(headers: unknown, name: string): string | undefined {
   if (!headers || typeof headers !== 'object') return undefined;
@@ -229,7 +242,7 @@ export function shapeCompletionError(
           status: error.status,
           // Prefer the body's values; fall back to the SDK's.
           type: extracted.type ?? error.type,
-          code: extracted.code ?? error.code,
+          code: extracted.code ?? error.code ?? connectionFailureCode(error),
           param: extracted.param ?? error.param,
           retryAfter,
           rateLimitReset: rateLimitReset !== undefined ? String(rateLimitReset) : undefined,
@@ -259,6 +272,7 @@ export function shapeCompletionError(
       modelId,
       undefined,
       {
+        code: connectionFailureCode(error),
         // Include stack trace if available
         stack: error instanceof Error ? error.stack : undefined
       }
