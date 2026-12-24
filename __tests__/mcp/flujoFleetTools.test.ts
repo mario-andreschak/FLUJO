@@ -27,7 +27,7 @@ describe('how long a fleet tool may wait', () => {
   it('raises only the fleet tools of FLUJO\'s own tool server, and keeps a longer or switched-off limit', () => {
     const builtIn = createShippedServerConfig(SHIPPED_MCP_SERVERS.find((server) => server.packageDirectory === 'flujo')!) as MCPServerConfig;
     const other = { ...builtIn, name: 'other', source: { type: 'marketplace', id: '@someone/flujo-lookalike' } } as unknown as MCPServerConfig;
-    expect(toolTimeoutFor('fleet_power', builtIn, undefined)).toBe(FLEET_TOOL_SECONDS.fleet_power);
+    expect(toolTimeoutFor('fleet_power', builtIn, undefined)).toBeUndefined();
     expect(toolTimeoutFor('fleet_ask', builtIn, 60)).toBe(FLEET_TOOL_SECONDS.fleet_ask);
     expect(toolTimeoutFor('fleet_ask', builtIn, 99_999)).toBe(99_999);
     expect(toolTimeoutFor('fleet_ask', builtIn, -1)).toBe(-1);

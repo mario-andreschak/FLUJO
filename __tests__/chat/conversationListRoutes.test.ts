@@ -1,0 +1,359 @@
+/**
+ * @jest-environment node
+ */
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { NextRequest } from 'next/server';
+import type { ChatPageWord, ConversationListItem } from '@/shared/types/chatPage';
+import { chatState, inDb, newChatFolder, putChatFile, removeChatFolder, saveChat, startServer, type ChatServer } from '../helpers/chatServer';
+import { waitUntil } from '../helpers/waitFor';
+import { installOwnerFixture } from '../utils/ownerFixture';
+
+let mockRowsBreak = false;
+jest.mock('@/backend/execution/flow/conversationList', () => {
+  const list = jest.requireActual<typeof import('@/backend/execution/flow/conversationList')>('@/backend/execution/flow/conversationList');
+  return {
+    ...list,
+    rowMaker: (...args: Parameters<typeof list.rowMaker>) => {
+      if (mockRowsBreak) throw new Error('broken');
+      return list.rowMaker(...args);
+    },
+  };
+});
+
+type Handler = (request: NextRequest, context: { params: Promise<Record<string, string>> }) => Promise<Response>;
+const route = (name: string) => jest.requireActual<Record<string, Handler>>(`@/app/v1/chat/${name}/route`);
+
+let server: ChatServer;
+let owner: Awaited<ReturnType<typeof installOwnerFixture>> | undefined;
+let remote = false;
+const closing: Array<() => void> = [];
+
+function request(name: string, method: string, body?: unknown, search = '', signal?: AbortSignal) {
+  const host = remote ? 'desk.example' : 'localhost';
+  return new NextRequest(`http://${host}/v1/chat/${name}${search}`, {
+    method, signal, headers: { host, 'content-type': 'application/json', ...owner?.headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  } as never);
+}
+async function call(name: string, method: string, body?: unknown, search = '') {
+  const id = /conversations\/(chat-\w+)/.exec(name)?.[1] ?? '';
+  const file = id ? name.replace(id, '[conversationId]') : name;
+  const response = await route(file)[method](request(name, method, body, search), { params: Promise.resolve({ conversationId: id }) });
+  const text = await response.text();
+  return { status: response.status, json: text ? JSON.parse(text) : undefined };
+}
+const listed = async (search = '') => {
+  const { json } = await call('conversations/list', 'GET', undefined, search);
+  return [...json.groups.needsYou, ...json.groups.working, ...json.rows].map((row: ConversationListItem) => row.id).sort();
+};
+const remove = (body: unknown) => call('conversations/delete', 'POST', body);
+
+beforeEach(async () => {
+  await newChatFolder();
+  remote = false;
+  mockRowsBreak = false;
+  server = startServer();
+});
+afterEach(async () => {
+  closing.splice(0).forEach(close => close());
+  delete process.env.FLUJO_EXPOSURE_MODE;
+  await owner?.restore();
+  owner = undefined;
+  jest.restoreAllMocks();
+  await removeChatFolder();
+});
+
+function atThisMachine() {
+  delete process.env.FLUJO_EXPOSURE_MODE;
+  remote = false;
+}
+async function fromAnotherMachine() {
+  process.env.FLUJO_EXPOSURE_MODE = 'public';
+  owner ??= await installOwnerFixture();
+  remote = true;
+}
+
+describe('deleting and bringing back', () => {
+  it('can be undone with the ids it answers', async () => {
+    for (const id of ['chat-a', 'chat-b', 'chat-c']) await saveChat(server, id, { title: id === 'chat-c' ? 'Letter' : 'Garden' });
+    await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });
+    const { json } = await remove({ filter: { view: 'active', q: 'garden' } });
+    expect(json.deleted.sort()).toEqual(['chat-a', 'chat-b', 'chat-helper']);
+    expect(json).toMatchObject({ kept: [], at: { list: server.index.touchConversationsInIndex([]) } });
+    expect(await listed()).toEqual(['chat-c']);
+    expect(await listed('?view=deleted')).toEqual(['chat-a', 'chat-b']);
+    expect(await call('conversations/restore', 'POST', { ids: json.deleted })).toMatchObject({ status: 200 });
+    expect(await listed()).toEqual(['chat-a', 'chat-b', 'chat-c']);
+  });
+
+  it.each([
+    {}, { filter: {} }, { filter: null }, { filter: { agent: 'agent' } }, { filter: { view: 'everything' } },
+    { filter: { view: 'active', stat: 'done' } }, { filter: { view: 'active', state: 'finished' } }, { filter: { view: 'active', from: '5' } },
+    { ids: [] }, { ids: ['../x'] }, { ids: ['chat-a'], filter: { view: 'active' } }, [],
+  ])('deletes nothing for %j', async body => {
+    await saveChat(server, 'chat-a');
+    expect((await remove(body)).status).toBe(400);
+    expect(await listed()).toEqual(['chat-a']);
+  });
+
+  it('empties the trash for good and never touches a chat that is there', async () => {
+    for (const id of ['chat-a', 'chat-b']) await saveChat(server, id);
+    await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });
+    await remove({ ids: ['chat-a'] });
+    const { status, json } = await remove({ filter: { view: 'deleted' } });
+    expect([status, json.deleted.sort()]).toEqual([200, ['chat-a', 'chat-helper']]);
+    expect([await listed(), await listed('?view=deleted')]).toEqual([['chat-b'], []]);
+    expect(await fs.readdir(inDb('conversation-trash'))).toEqual([]);
+    expect((await call('conversations/restore', 'POST', { ids: ['chat-a'] })).status).toBe(404);
+  });
+
+  it('works the same from the old page and moves the chat to the trash', async () => {
+    for (const id of ['chat-a', 'chat-b', 'chat-c']) await saveChat(server, id);
+    expect((await call('conversations/chat-a', 'DELETE')).status).toBe(204);
+    expect((await call('conversations/chat-a', 'DELETE')).status).toBe(204);
+    expect((await call('conversations', 'DELETE', { ids: ['chat-b', '../x'] })).json).toMatchObject({ deleted: 1, errors: 1 });
+    expect([await listed(), await listed('?view=deleted')]).toEqual([['chat-c'], ['chat-a', 'chat-b']]);
+  });
+});
+
+it('keeps the helpers when the old page deletes only the chat itself', async () => {
+  await saveChat(server, 'chat-a');
+  await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });
+  await call('conversations/chat-a', 'DELETE');
+  expect(await listed()).toEqual(['chat-helper']);
+  await saveChat(server, 'chat-b');
+  await saveChat(server, 'chat-second', { parentConversationId: 'chat-b' });
+  await call('conversations', 'DELETE', { ids: ['chat-b'] });
+  expect(await listed()).toEqual(['chat-helper', 'chat-second']);
+});
+
+describe('the chats of Personas', () => {
+  beforeEach(async () => {
+    await saveChat(server, 'chat-mine');
+    await putChatFile('chat-persona', { personaTargetId: 'p1' });
+    await server.index.refreshConversationInIndex('chat-persona');
+  });
+  const old = async (search: string) => (await call('conversations', 'GET', undefined, search)).json;
+
+  it('are there for the owner of this machine, in the old list too', async () => {
+    expect(await listed()).toEqual(['chat-mine', 'chat-persona']);
+    expect((await old('?paged=1&limit=10')).items.map((item: { id: string }) => item.id).sort()).toEqual(['chat-mine', 'chat-persona']);
+    expect(await old('?presence=1')).toEqual({ count: 2 });
+    expect((await remove({ filter: { view: 'active' } })).json.deleted.sort()).toEqual(['chat-mine', 'chat-persona']);
+  });
+
+  it('are neither shown to nor deleted by somebody who comes over the network', async () => {
+    await fromAnotherMachine();
+    expect(await listed()).toEqual(['chat-mine']);
+    expect((await old('?paged=1&limit=10')).items.map((item: { id: string }) => item.id)).toEqual(['chat-mine']);
+    expect((await remove({ filter: { view: 'active' } })).json.deleted).toEqual(['chat-mine']);
+    expect((await remove({ ids: ['chat-persona'] })).status).toBe(409);
+    atThisMachine();
+    expect(await listed()).toEqual(['chat-persona']);
+    await remove({ ids: ['chat-persona'] });
+    await fromAnotherMachine();
+    expect(await listed('?view=deleted')).toEqual(['chat-mine']);
+    expect((await call('conversations/restore', 'POST', { ids: ['chat-persona'] })).status).toBe(404);
+  });
+});
+
+it('changes marks, and says no to marks it does not know', async () => {
+  await saveChat(server, 'chat-a');
+  const mark = (body: unknown) => call('conversations/marks', 'PATCH', body);
+  expect((await mark({ updates: [{ id: 'chat-a', marks: { pinned: true } }] })).json)
+    .toEqual({ at: { list: server.index.touchConversationsInIndex([]) } });
+  for (const body of [{}, { updates: [{ id: '../x', marks: {} }] }, { updates: [{ id: 'chat-a', marks: { snoozedUntil: 5 } }] }, { updates: [null] }]) {
+    expect((await mark(body)).status).toBe(400);
+  }
+  expect((await call('conversations/list', 'GET')).json.rows).toMatchObject([{ id: 'chat-a', pinned: true }]);
+});
+
+it('says no to a filter of the list that it does not know', async () => {
+  expect((await call('conversations/list', 'GET', undefined, '?view=old')).status).toBe(400);
+});
+
+it('has the helpers of a chat', async () => {
+  await saveChat(server, 'chat-a');
+  await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });
+  expect((await call('conversations/chat-a/helpers', 'GET')).json).toMatchObject({ children: [{ id: 'chat-helper', children: [] }] });
+});
+
+it('puts a chat of a backup into the list, also when it was deleted here', async () => {
+  await saveChat(server, 'chat-a');
+  await remove({ ids: ['chat-a'] });
+  const zip = new JSZip();
+  zip.file('backup-info.json', '{}');
+  zip.file('storage/conversations/chat-a.json', JSON.stringify(chatState('chat-a', { title: 'From the backup' })));
+  const form = new FormData();
+  form.append('file', new File([await zip.generateAsync({ type: 'arraybuffer' })], 'backup.zip'));
+  form.append('selections', JSON.stringify(['chatHistory']));
+  const { POST } = jest.requireActual<Record<string, Handler>>('@/app/api/restore/route');
+  const response = await POST(new NextRequest('http://localhost/api/restore', { method: 'POST', headers: { host: 'localhost' }, body: form } as never),
+    { params: Promise.resolve({}) });
+  expect(response.status).toBe(200);
+  expect((await call('conversations/list', 'GET')).json.rows).toMatchObject([{ id: 'chat-a', title: 'From the backup' }]);
+});
+
+describe('the stream of a window', () => {
+  function open(search = '') {
+    const abort = new AbortController();
+    closing.push(() => abort.abort());
+    const words: ChatPageWord[] = [];
+    const window = { words, controls: 0, close: () => abort.abort(), response: undefined as Response | undefined };
+    void (async () => {
+      const response = await route('stream').GET(request('stream', 'GET', undefined, search, abort.signal), { params: Promise.resolve({}) });
+      window.response = response;
+      if (response.status !== 200) return;
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      let text = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        text += decoder.decode(value, { stream: true });
+        const frames = text.split('\n\n');
+        text = frames.pop()!;
+        for (const frame of frames) {
+          const type = /^event: (.*)$/m.exec(frame)?.[1];
+          const data = /^data: (.*)$/m.exec(frame)?.[1];
+          if (type === 'flujo-stream-control') window.controls += 1;
+          else if (type && data) words.push({ type, data: JSON.parse(data) } as ChatPageWord);
+        }
+      }
+    })().catch(() => {});
+    return window;
+  }
+  const lists = (window: ReturnType<typeof open>) =>
+    window.words.flatMap(word => (word.type === 'list' ? [word.data] : []));
+  const said = (window: ReturnType<typeof open>, count = 1) => waitUntil(() => window.words.length >= count);
+
+  it('begins with who the server is, and tells only the changed chats, together', async () => {
+    for (let at = 0; at < 5; at += 1) await saveChat(server, `chat-${at}`);
+    const window = open();
+    await said(window);
+    expect(window.words[0]).toEqual({
+      type: 'hello', data: { life: server.index.serverLife, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]) } },
+    });
+    await saveChat(server, 'chat-1', { title: 'Again', updatedAt: 9_000 });
+    await saveChat(server, 'chat-1', { title: 'And again', updatedAt: 9_001 });
+    await saveChat(server, 'chat-new');
+    await said(window, 2);
+    const [change] = lists(window);
+    expect(change.rows.map(row => row.id).sort()).toEqual(['chat-1', 'chat-new']);
+    expect(change.rows.find(row => row.id === 'chat-1')!.title).toBe('And again');
+    expect(change).toMatchObject({ from: (window.words[0].data as { from: { list: number } }).from.list, removed: [], total: 6 });
+  });
+
+  it('goes on from the copy a window has, with every chat once and without a gap', async () => {
+    await saveChat(server, 'chat-a');
+    await saveChat(server, 'chat-b');
+    const { version } = (await call('conversations/list', 'GET')).json;
+    for (let at = 0; at < 10; at += 1) await saveChat(server, 'chat-a', { updatedAt: 3_000 + at });
+    const window = open(`?list=${version}`);
+    await said(window, 2);
+    expect(window.words[0]).toMatchObject({ type: 'hello', data: { from: { list: version } } });
+    expect(lists(window)[0]).toMatchObject({ from: version, rows: [{ id: 'chat-a', updatedAt: 3_009 }], total: 2 });
+    await saveChat(server, 'chat-b', { updatedAt: 5_000 });
+    await said(window, 3);
+    expect(lists(window)[1].from).toBe(lists(window)[0].version);
+  });
+
+  it('begins anew for the copy of another server', async () => {
+    await saveChat(server, 'chat-a');
+    const window = open('?list=5');
+    await said(window);
+    expect((window.words[0].data as { from: { list: number } }).from.list).toBe(server.index.touchConversationsInIndex([]));
+    expect(window.words).toHaveLength(1);
+  });
+
+  it('follows a chat through archive, trash and out of it', async () => {
+    await saveChat(server, 'chat-a');
+    const window = open();
+    await said(window);
+    await call('conversations/marks', 'PATCH', { updates: [{ id: 'chat-a', marks: { archivedAt: 5 } }] });
+    await said(window, 2);
+    expect(lists(window).at(-1)).toMatchObject({ rows: [{ id: 'chat-a', archivedAt: 5 }], total: 0 });
+    await remove({ ids: ['chat-a'] });
+    await said(window, 3);
+    expect(lists(window).at(-1)).toMatchObject({ rows: [{ id: 'chat-a', deletedAt: expect.any(Number) }], removed: [], total: 0 });
+    await remove({ filter: { view: 'deleted' } });
+    await said(window, 4);
+    expect(lists(window).at(-1)).toMatchObject({ rows: [], removed: ['chat-a'], total: 0 });
+  });
+
+  it('tells the row of the chat for its helper, and the helper itself when it is open', async () => {
+    await saveChat(server, 'chat-a');
+    await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });
+    const [other, helper] = [open(), open('?chat=chat-helper')];
+    await Promise.all([said(other), said(helper)]);
+    await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a', updatedAt: 9_000 });
+    await Promise.all([said(other, 2), said(helper, 2)]);
+    expect(lists(other)[0].rows.map(row => row.id)).toEqual(['chat-a']);
+    expect(lists(helper)[0].rows.map(row => row.id)).toEqual(['chat-a', 'chat-helper']);
+  });
+
+  it('says nothing about chats that this window may not see', async () => {
+    await fromAnotherMachine();
+    const window = open();
+    await said(window);
+    await putChatFile('chat-persona', { personaTargetId: 'p1' });
+    await server.index.refreshConversationInIndex('chat-persona');
+    await saveChat(server, 'chat-mine');
+    await said(window, 2);
+    expect(JSON.stringify(window.words)).not.toContain('chat-persona');
+  });
+
+  it('asks the window to begin again instead of leaving a change out', async () => {
+    await saveChat(server, 'chat-a');
+    const window = open();
+    await said(window);
+    mockRowsBreak = true;
+    await saveChat(server, 'chat-a', { updatedAt: 9_000 });
+    await waitUntil(() => window.controls === 1);
+    expect(lists(window)).toEqual([]);
+  });
+
+  it('counts among the streams of this server and gives its place back', async () => {
+    const { executionStreamAdmission } =
+      jest.requireActual<typeof import('@/backend/execution/flow/engine/executionStream')>('@/backend/execution/flow/engine/executionStream');
+    const window = open();
+    await said(window);
+    const places: Array<() => void> = [];
+    for (let place = executionStreamAdmission.reserve(); place; place = executionStreamAdmission.reserve()) places.push(place);
+    const refused = open();
+    await waitUntil(() => refused.response !== undefined);
+    expect(refused.response!.status).toBe(503);
+    window.close();
+    await waitUntil(() => { const place = executionStreamAdmission.reserve(); place?.(); return place !== undefined; });
+    places.forEach(place => place());
+  });
+
+  it('looks at the changed chat only, in a list of ten thousand', async () => {
+    await fs.mkdir(inDb('conversations'), { recursive: true });
+    const chats: Record<string, unknown> = {};
+    for (let at = 0; at < 10_000; at += 1) {
+      chats[`chat-${at}`] = { summary: { id: `chat-${at}`, title: `Chat ${at}`, flowId: null, status: 'completed', createdAt: 1, updatedAt: at } };
+    }
+    await fs.writeFile(inDb('conversation-index.json'), JSON.stringify({ summaryVersion: 11, chats }));
+    await saveChat(server, 'chat-77', { status: 'running' });
+    const readdir = fs.readdir.bind(fs);
+    jest.spyOn(fs, 'readdir').mockImplementation((async (...args: Parameters<typeof fs.readdir>) => {
+      if (args[0] === inDb('conversations')) throw new Error('The chats of this list have no files.');
+      return readdir(...args);
+    }) as typeof fs.readdir);
+    const window = open();
+    await said(window);
+    const looked = jest.spyOn(server.states.getConversationStates(), 'get');
+    const read = jest.spyOn(fs, 'open');
+    for (let at = 0; at < 200; at += 1) {
+      server.bus.emit('chat-77', { type: 'tool:progress', toolCallId: 't', name: 'dig', message: `${at} of 200` } as never);
+    }
+    await said(window, 2);
+    await waitUntil(() => lists(window).at(-1)!.version === server.index.touchConversationsInIndex([]));
+    expect(lists(window).flatMap(list => list.rows.map(row => row.id)).every(id => id === 'chat-77')).toBe(true);
+    expect(new Set(looked.mock.calls.map(([id]) => id))).toEqual(new Set(['chat-77']));
+    expect(read.mock.calls.filter(([file]) => String(file).includes(`${path.sep}conversations${path.sep}`))).toEqual([]);
+  });
+});

@@ -43,6 +43,7 @@ import OpenAI from 'openai';
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
 import { SubflowOutputBudget, holdSubflowOutput, retainConsumedSubflowOutput, getSubflowOutputDiagnostics } from '@/backend/execution/flow/subflowOutputBudget';
 import { FlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
+import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp/mcp';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 
 const toolCall = (id: string, name: string, args: object): OpenAI.ChatCompletionMessageFunctionToolCall => ({
@@ -418,7 +419,7 @@ describe('ModelHandler.processToolCalls concurrency (issue #252)', () => {
       'A',
       'op1',
       {},
-      300,
+      DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
       expect.any(Function),
       undefined,
       controller.signal,
