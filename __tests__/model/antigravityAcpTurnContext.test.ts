@@ -49,12 +49,12 @@ async function sessionsOpened(): Promise<Array<{ mcpServers: Array<{ url: string
 }
 
 /** agy's own MCP client, which reaches FLUJO's tools from outside any turn. */
-async function withAgysClient<T>(use: (client: Client) => Promise<T>): Promise<T> {
+async function withAgysClient<T>(ask: (client: Client) => Promise<T>): Promise<T> {
   await waitUntil(async () => (await sessionsOpened()).length > 0, { waitingFor: 'agy to be asked for a session' });
   const [{ mcpServers: [bridge] }] = await sessionsOpened();
   const client = new Client({ name: 'antigravity-client', version: '1.0.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(bridge.url)));
-  try { return await use(client); } finally { await client.close(); }
+  try { return await ask(client); } finally { await client.close(); }
 }
 
 const agyCallsTool = () => withAgysClient(async client => {

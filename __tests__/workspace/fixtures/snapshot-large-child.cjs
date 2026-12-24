@@ -1,5 +1,4 @@
 // Disposable source-process probe, never an installed-runtime acceptance claim.
-const fs = require('node:fs');
 const path = require('node:path');
 const { importTasksPackage, root: repository } = require('../../helpers/runSources.cjs');
 const { promises: fsp, createReadStream } = require('node:fs');

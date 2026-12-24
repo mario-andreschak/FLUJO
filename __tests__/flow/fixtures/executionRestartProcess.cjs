@@ -1,7 +1,6 @@
 'use strict';
 // #571 source-process witness. The loader supplies only catalogue/key fixtures;
 // orchestration, graph nodes, SDK, storage, recovery and archive code are real.
-const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
 const assert = require('node:assert/strict');
