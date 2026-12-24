@@ -3,6 +3,8 @@ import type { MessageRow } from '../schema';
 export const wavesMessageRows = {
   'waves.fallbackName': ['Wave', 'Onda', 'Welle', 'Vague', 'Onda', 'Onda', '波次'],
   'waves.title': ['Waves', 'Ondas', 'Wellen', 'Vagues', 'Onde', 'Ondas', '波次'],
+  'waves.viewAria': ['Waves view', 'Vista de ondas', 'Wellenansicht', 'Vue des vagues', 'Vista delle onde', 'Vista de ondas', '波次视图'],
+  'waves.detailAria': ['Playground detail', 'Detalle de la zona de juego', 'Details der Arbeitsfläche', 'Détail du terrain de jeu', 'Dettaglio dell’area di gioco', 'Detalhe da área de trabalho', '游乐场详情'],
   'waves.playground': ['Playground', 'Zona de juego', 'Arbeitsfläche', 'Terrain de jeu', 'Area di gioco', 'Área de trabalho', '游乐场'],
   'waves.day': ['Day', 'Día', 'Tag', 'Jour', 'Giorno', 'Dia', '日'],
   'waves.simple': ['Simple', 'Sencillo', 'Einfach', 'Simple', 'Semplice', 'Simples', '简单'],

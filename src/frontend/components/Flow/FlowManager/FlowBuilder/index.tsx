@@ -2,6 +2,7 @@
 
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
+import CutText from '@/frontend/components/ui/CutText';
 import { styled, useTheme } from '@mui/material/styles';
 import {
   Box,
@@ -2190,7 +2191,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
         <MainContent>
           <ToolbarContainer elevation={1}>
             <Box sx={{ minWidth: 0, flex: '1 1 180px', display: { xs: 'none', md: 'flex' }, alignItems: 'baseline', gap: 1, pl: 0.5 }}>
-              <Typography data-ask-flujo-flow-field="name" variant="subtitle2" sx={{ fontWeight: 700, fontSize: '0.84rem' }} noWrap>{flowName}</Typography>
+              <CutText data-ask-flujo-flow-field="name" variant="subtitle2" sx={{ fontWeight: 700 }}>{flowName}</CutText>
               <Typography variant="caption" color="text.secondary" noWrap sx={{ flexShrink: 0 }}>
                 {authoringMode === 'guided'
                   ? tp('flows.builder.step', nodes.filter(node => GUIDED_STEP_TYPES.includes(node.data.type)).length)

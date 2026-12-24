@@ -29,16 +29,25 @@ export function findNewFileEntries(current, added) {
 }
 
 /** Lists every file and rule whose suppressed count is higher than on the base. */
-export function findGrowth(base, current, renames = new Map()) {
+export function findGrowth(base, current, renames = new Map(), initialRuleBaselines = new Set()) {
   const growth = [];
   for (const [file, rules] of Object.entries(current)) {
     const before = base[file] ?? base[renames.get(file)] ?? {};
     for (const [rule, { count }] of Object.entries(rules)) {
       const allowed = before[rule]?.count ?? 0;
-      if (count > allowed) growth.push({ file, rule, allowed, count });
+      if (count > allowed && !initialRuleBaselines.has(rule)) growth.push({ file, rule, allowed, count });
     }
   }
   return growth;
+}
+
+export function rulesAddedToConfig(diff) {
+  const rules = new Set();
+  for (const line of diff.split('\n')) {
+    if (!line.startsWith('+') || line.startsWith('+++')) continue;
+    for (const match of line.matchAll(/["']([^"']+)["']\s*:/g)) rules.add(match[1]);
+  }
+  return rules;
 }
 
 export function describeGrowth(growth) {
@@ -84,7 +93,20 @@ export function run({ cwd = process.cwd(), env = process.env, log = console.log,
   } catch {
     before = undefined;
   }
-  const growth = before ? findGrowth(before, current, renames) : findNewFileEntries(current, added);
+  let growth;
+  if (before) {
+    const baseRules = new Set(Object.values(before).flatMap((rules) => Object.keys(rules)));
+    const configDiff = git(['diff', '--unified=0', base, '--', 'eslint.config.mjs'], cwd);
+    const initialRuleBaselines = new Set(
+      [...rulesAddedToConfig(configDiff)].filter((rule) => !baseRules.has(rule)),
+    );
+    growth = [
+      ...findGrowth(before, current, renames, initialRuleBaselines),
+      ...findNewFileEntries(current, added),
+    ];
+  } else {
+    growth = findNewFileEntries(current, added);
+  }
   if (growth.length) {
     error(describeGrowth(growth));
     return 1;

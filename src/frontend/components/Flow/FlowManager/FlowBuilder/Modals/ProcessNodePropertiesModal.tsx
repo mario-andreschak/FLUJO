@@ -961,7 +961,7 @@ export const ProcessNodePropertiesModal = ({
               </Box>
               <Box
                 role="separator"
-                aria-label="Resize Task tools and prompt editor panes"
+                aria-label={t('flows.process.resizeTaskPanes')}
                 aria-orientation="vertical"
                 aria-valuemin={MIN_TASK_TOOLS_WIDTH}
                 aria-valuemax={MAX_TASK_TOOLS_WIDTH}

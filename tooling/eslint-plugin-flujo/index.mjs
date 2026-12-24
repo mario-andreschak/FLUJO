@@ -4,18 +4,23 @@ import actionIconsFromTable from './rules/action-icons-from-table.mjs';
 import contentDispositionThroughHelper from './rules/content-disposition-through-helper.mjs';
 import createRequireThroughReflect from './rules/create-require-through-reflect.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
+import dialogThroughShell from './rules/dialog-through-shell.mjs';
 import fleetTargetFromFixedOrigin from './rules/fleet-target-from-fixed-origin.mjs';
 import jsonBodyThroughHelper from './rules/json-body-through-helper.mjs';
 import lazyLoadNeedsBoundary from './rules/lazy-load-needs-boundary.mjs';
 import mcpFeatureDefaults from './rules/mcp-feature-defaults.mjs';
 import noAgyCredentialAccess from './rules/no-agy-credential-access.mjs';
 import noAdhocStartupErrorMatch from './rules/no-adhoc-startup-error-match.mjs';
+import noBlurOrSlowMotion from './rules/no-blur-or-slow-motion.mjs';
+import noCutTextWithoutFullText from './rules/no-cut-text-without-full-text.mjs';
 import noDoubleCast from './rules/no-double-cast.mjs';
 import noEndlessFileCopy from './rules/no-endless-file-copy.mjs';
 import noFixedSleepInTests from './rules/no-fixed-sleep-in-tests.mjs';
+import noFloatingOverContent from './rules/no-floating-over-content.mjs';
 import noHandRolledFileRetry from './rules/no-hand-rolled-file-retry.mjs';
 import noLiteralOutputCap from './rules/no-literal-output-cap.mjs';
 import noNodeVm from './rules/no-node-vm.mjs';
+import noRawColourInUi from './rules/no-raw-colour-in-ui.mjs';
 import noRawTimers from './rules/no-raw-timers.mjs';
 import noSyncFs from './rules/no-sync-fs.mjs';
 import noUnboundedChildWait from './rules/no-unbounded-child-wait.mjs';
@@ -33,18 +38,23 @@ export default {
     'content-disposition-through-helper': contentDispositionThroughHelper,
     'create-require-through-reflect': createRequireThroughReflect,
     'disable-needs-reason': disableNeedsReason,
+    'dialog-through-shell': dialogThroughShell,
     'fleet-target-from-fixed-origin': fleetTargetFromFixedOrigin,
     'json-body-through-helper': jsonBodyThroughHelper,
     'lazy-load-needs-boundary': lazyLoadNeedsBoundary,
     'mcp-feature-defaults': mcpFeatureDefaults,
     'no-agy-credential-access': noAgyCredentialAccess,
     'no-adhoc-startup-error-match': noAdhocStartupErrorMatch,
+    'no-blur-or-slow-motion': noBlurOrSlowMotion,
+    'no-cut-text-without-full-text': noCutTextWithoutFullText,
     'no-double-cast': noDoubleCast,
     'no-endless-file-copy': noEndlessFileCopy,
     'no-fixed-sleep-in-tests': noFixedSleepInTests,
+    'no-floating-over-content': noFloatingOverContent,
     'no-hand-rolled-file-retry': noHandRolledFileRetry,
     'no-literal-output-cap': noLiteralOutputCap,
     'no-node-vm': noNodeVm,
+    'no-raw-colour-in-ui': noRawColourInUi,
     'no-raw-timers': noRawTimers,
     'no-sync-fs': noSyncFs,
     'no-unbounded-child-wait': noUnboundedChildWait,

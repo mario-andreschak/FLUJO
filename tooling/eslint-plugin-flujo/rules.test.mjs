@@ -595,3 +595,70 @@ tester.run('action-icons-from-table', rules['action-icons-from-table'], {
     { code: "export * from '@mui/icons-material';", errors: [{ messageId: 'noNamespace' }] },
   ],
 });
+
+
+const jsxLanguage = {
+  parserOptions: { ecmaFeatures: { jsx: true } },
+};
+
+tester.run('no-cut-text-without-full-text', rules['no-cut-text-without-full-text'], {
+  valid: [
+    { code: 'const view = <CutText lines={2}>{name}</CutText>;', filename: '/repo/src/frontend/components/Row.tsx', languageOptions: jsxLanguage },
+    { code: 'const view = <Typography>{message}</Typography>;', filename: '/repo/src/frontend/components/Row.tsx', languageOptions: jsxLanguage },
+    { code: "const style = { overflow: 'auto' };", filename: '/repo/src/frontend/components/Row.tsx' },
+  ],
+  invalid: [
+    { code: 'const view = <Typography noWrap>{name}</Typography>;', filename: '/repo/src/frontend/components/Row.tsx', languageOptions: jsxLanguage, errors: [{ messageId: 'useCutText' }] },
+    { code: "const view = <Box sx={{ textOverflow: 'ellipsis', overflow: 'hidden' }}>{name}</Box>;", filename: '/repo/src/frontend/components/Row.tsx', languageOptions: jsxLanguage, errors: [{ messageId: 'useCutText' }] },
+    { code: 'const style = { WebkitLineClamp: 2 };', filename: '/repo/src/frontend/components/Row.tsx', errors: [{ messageId: 'useCutText' }] },
+  ],
+});
+
+tester.run('no-floating-over-content', rules['no-floating-over-content'], {
+  valid: [
+    { code: "const style = { position: 'sticky' };", filename: '/repo/src/frontend/components/Navigation.tsx' },
+    { code: "const style = { position: 'fixed' };", filename: '/repo/src/frontend/components/ui/Sheet.tsx' },
+    { code: "const style = { position: 'fixed' };", filename: '/repo/src/frontend/components/ui/UndoToast.tsx' },
+  ],
+  invalid: [
+    { code: "const style = { position: 'fixed', bottom: 16, right: 16 };", filename: '/repo/src/frontend/components/QuickActions.tsx', errors: [{ messageId: 'floating' }] },
+    { code: "const view = <Box sx={{ position: 'fixed' }} />;", filename: '/repo/src/app/page.tsx', languageOptions: jsxLanguage, errors: [{ messageId: 'floating' }] },
+  ],
+});
+
+tester.run('no-blur-or-slow-motion', rules['no-blur-or-slow-motion'], {
+  valid: [
+    { code: "const style = { transition: 'color 150ms ease', filter: 'none' };", filename: '/repo/src/frontend/components/Row.tsx' },
+    { code: "const style = { transitionDuration: '200ms' };", filename: '/repo/src/frontend/components/Row.tsx' },
+  ],
+  invalid: [
+    { code: "const style = { backdropFilter: 'blur(12px)' };", filename: '/repo/src/frontend/components/Card.tsx', errors: [{ messageId: 'blur' }, { messageId: 'blur' }] },
+    { code: "const style = { filter: 'blur(2px)' };", filename: '/repo/src/frontend/components/Card.tsx', errors: [{ messageId: 'blur' }] },
+    { code: "const style = { transition: 'opacity 300ms ease' };", filename: '/repo/src/frontend/components/Card.tsx', errors: [{ messageId: 'slow' }] },
+    { code: "const style = { animationDuration: '0.4s' };", filename: '/repo/src/frontend/components/Card.tsx', errors: [{ messageId: 'slow' }] },
+  ],
+});
+
+tester.run('no-raw-colour-in-ui', rules['no-raw-colour-in-ui'], {
+  valid: [
+    { code: 'const style = { color: theme.palette.primary.main, boxShadow: theme.shadows[2], fontSize: theme.typography.body1.fontSize };', filename: '/repo/src/frontend/components/Row.tsx' },
+    { code: "const view = <Box color='primary.main' />;", filename: '/repo/src/frontend/components/Row.tsx', languageOptions: jsxLanguage },
+  ],
+  invalid: [
+    { code: "const style = { color: '#5546d8' };", filename: '/repo/src/frontend/components/Row.tsx', errors: [{ messageId: 'rawColour' }] },
+    { code: "const style = { backgroundColor: 'rgba(0,0,0,.2)' };", filename: '/repo/src/app/page.tsx', errors: [{ messageId: 'rawColour' }] },
+    { code: "const style = { boxShadow: '0 1px 4px #000', fontSize: '13px' };", filename: '/repo/src/frontend/components/Row.tsx', errors: [{ messageId: 'rawShadow' }, { messageId: 'rawFontSize' }] },
+  ],
+});
+
+tester.run('dialog-through-shell', rules['dialog-through-shell'], {
+  valid: [
+    { code: "import { Question } from '@/frontend/components/ui';", filename: '/repo/src/frontend/components/DeleteAction.tsx' },
+    { code: "import { Dialog } from '@mui/material';", filename: '/repo/src/frontend/components/ui/Question.tsx' },
+    { code: "import Drawer from '@mui/material/Drawer';", filename: '/repo/src/frontend/components/ui/Sheet.tsx' },
+  ],
+  invalid: [
+    { code: "import { Dialog } from '@mui/material';", filename: '/repo/src/frontend/components/DeleteAction.tsx', errors: [{ messageId: 'useShell' }] },
+    { code: "import Dialog from '@mui/material/Dialog';", filename: '/repo/src/app/settings/page.tsx', errors: [{ messageId: 'useShell' }] },
+  ],
+});

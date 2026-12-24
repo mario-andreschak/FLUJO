@@ -22,6 +22,8 @@ import {
 import PromptBuilder from '@/frontend/components/shared/PromptBuilder';
 import { FlowNode } from '@/frontend/types/flow/flow';
 import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderActions';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
 
 interface NodePropertiesModalProps {
   open: boolean;
@@ -32,37 +34,71 @@ interface NodePropertiesModalProps {
 
 interface NodePropertyDefinition {
   key: string;
-  label: string;
+  label: TranslationKey;
   type: 'text' | 'number' | 'select' | 'boolean';
   multiline?: boolean;
   min?: number;
   max?: number;
   step?: number;
-  options?: string[];
+  options?: Array<{ value: string; label: TranslationKey }>;
 }
+
+const NODE_TYPE_KEYS: Record<string, TranslationKey> = {
+  start: 'flows.properties.type.start',
+  process: 'flows.properties.type.process',
+  finish: 'flows.properties.type.finish',
+  mcp: 'flows.properties.type.app',
+};
 
 const getNodeProperties = (nodeType: string): NodePropertyDefinition[] => {
   switch (nodeType) {
     case 'start':
       return [
-        { key: 'prompt', label: 'Prompt', type: 'text', multiline: true },
-        { key: 'systemMessage', label: 'System Message', type: 'text', multiline: true },
-        { key: 'temperature', label: 'Temperature', type: 'number', min: 0, max: 1, step: 0.1 },
+        { key: 'prompt', label: 'flows.properties.prompt', type: 'text', multiline: true },
+        { key: 'systemMessage', label: 'flows.properties.systemMessage', type: 'text', multiline: true },
+        { key: 'temperature', label: 'flows.properties.temperature', type: 'number', min: 0, max: 1, step: 0.1 },
       ];
     case 'process':
       return [
-        { key: 'operation', label: 'Operation', type: 'select', options: ['transform', 'filter', 'aggregate'] },
-        { key: 'enabled', label: 'Enabled', type: 'boolean' },
+        {
+          key: 'operation',
+          label: 'flows.properties.operation',
+          type: 'select',
+          options: [
+            { value: 'transform', label: 'flows.properties.transform' },
+            { value: 'filter', label: 'flows.properties.filter' },
+            { value: 'aggregate', label: 'flows.properties.aggregate' },
+          ],
+        },
+        { key: 'enabled', label: 'flows.properties.enabled', type: 'boolean' },
       ];
     case 'finish':
       return [
-        { key: 'format', label: 'Format', type: 'select', options: ['text', 'json', 'markdown'] },
-        { key: 'template', label: 'Template', type: 'text', multiline: true },
+        {
+          key: 'format',
+          label: 'flows.properties.format',
+          type: 'select',
+          options: [
+            { value: 'text', label: 'flows.properties.text' },
+            { value: 'json', label: 'flows.properties.json' },
+            { value: 'markdown', label: 'flows.properties.markdown' },
+          ],
+        },
+        { key: 'template', label: 'flows.properties.template', type: 'text', multiline: true },
       ];
     case 'mcp':
       return [
-        { key: 'channels', label: 'Channels', type: 'number', min: 1, max: 10, step: 1 },
-        { key: 'mode', label: 'Mode', type: 'select', options: ['serial', 'parallel', 'conditional'] },
+        { key: 'channels', label: 'flows.properties.channels', type: 'number', min: 1, max: 10, step: 1 },
+        {
+          key: 'mode',
+          label: 'flows.properties.mode',
+          type: 'select',
+          options: [
+            { value: 'serial', label: 'flows.properties.serial' },
+            { value: 'parallel', label: 'flows.properties.parallel' },
+            { value: 'conditional', label: 'flows.properties.conditional' },
+          ],
+        },
       ];
     default:
       return [];
@@ -70,6 +106,7 @@ const getNodeProperties = (nodeType: string): NodePropertyDefinition[] => {
 };
 
 export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropertiesModalProps) => {
+  const { t } = useI18n();
   // Clone node data to avoid direct mutation
   const [nodeData, setNodeData] = React.useState<{
     label: string;
@@ -124,7 +161,7 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
           <TextField
             key={property.key}
             fullWidth
-            label={property.label}
+            label={t(property.label)}
             multiline={property.multiline}
             rows={property.multiline ? 4 : 1}
             value={typeof value === 'string' ? value : ''}
@@ -138,7 +175,7 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
             key={property.key}
             fullWidth
             type="number"
-            label={property.label}
+            label={t(property.label)}
             value={typeof value === 'number' || typeof value === 'string' ? value : ''}
             slotProps={{ htmlInput: {
               min: property.min,
@@ -152,15 +189,15 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
       case 'select':
         return (
           <FormControl key={property.key} fullWidth margin="normal">
-            <InputLabel>{property.label}</InputLabel>
+            <InputLabel>{t(property.label)}</InputLabel>
             <Select
               value={typeof value === 'string' || typeof value === 'number' ? value : ''}
-              label={property.label}
+              label={t(property.label)}
               onChange={(e) => handlePropertyChange(property.key, e.target.value)}
             >
               {(property.options ?? []).map((option) => (
-                <MenuItem key={option} value={option}>
-                  {option}
+                <MenuItem key={option.value} value={option.value}>
+                  {t(option.label)}
                 </MenuItem>
               ))}
             </Select>
@@ -176,7 +213,7 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
                 onChange={(e) => handlePropertyChange(property.key, e.target.checked)}
               />
             }
-            label={property.label}
+            label={t(property.label)}
             sx={{ my: 1 }}
           />
         );
@@ -188,7 +225,7 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
   if (!node || !nodeData) return null;
 
   const properties = getNodeProperties(node.data.type);
-  const nodeTypeLabel = node.data.type.charAt(0).toUpperCase() + node.data.type.slice(1);
+  const nodeTypeLabel = t(NODE_TYPE_KEYS[node.data.type] ?? 'flows.properties.type.node');
 
   return (
     <Dialog 
@@ -206,7 +243,7 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
       } }}
     >
       <DialogHeaderActions
-        title={`${nodeData.label || `${nodeTypeLabel} Node`} Properties`}
+        title={t('flows.properties.dialogTitle', { name: nodeData.label || nodeTypeLabel })}
         onClose={onClose}
       />
       
@@ -217,11 +254,11 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
           <Tabs 
             value={activeTab} 
             onChange={(e, newValue) => setActiveTab(newValue)}
-            aria-label="node properties tabs"
+            aria-label={t('flows.properties.tabs')}
           >
-            <Tab label="Basic Properties" />
-            <Tab label="Prompt Builder" />
-            <Tab label="Advanced" />
+            <Tab label={t('flows.properties.basic')} />
+            <Tab label={t('promptBuilder.title')} />
+            <Tab label={t('flows.properties.advanced')} />
           </Tabs>
         </Box>
         
@@ -231,7 +268,7 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
             <>
               <TextField
                 fullWidth
-                label="Node Label"
+                label={t('flows.mcpNode.label')}
                 value={nodeData.label || ''}
                 onChange={(e) => setNodeData({ ...nodeData, label: e.target.value })}
                 margin="normal"
@@ -239,24 +276,24 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
               
               <TextField
                 fullWidth
-                label="Description"
+                label={t('flows.properties.description')}
                 value={nodeData.description || ''}
                 onChange={(e) => setNodeData({ ...nodeData, description: e.target.value })}
                 margin="normal"
                 multiline
                 rows={2}
-                helperText="This description will be displayed on the node"
+                helperText={t('flows.properties.descriptionHelp')}
               />
               
               <Box sx={{ mt: 3 }}>
                 <Typography variant="subtitle1" gutterBottom>
-                  Node Properties
+                  {t('flows.nodeProperties.title')}
                 </Typography>
                 {properties.length > 0 ? (
                   properties.map(property => renderField(property))
                 ) : (
                   <Typography color="text.secondary">
-                    No properties available for this node type.
+                    {t('flows.properties.none')}
                   </Typography>
                 )}
               </Box>
@@ -269,10 +306,10 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
               <PromptBuilder 
                 value={typeof nodeData.properties?.prompt === 'string' ? nodeData.properties.prompt : ''}
                 onChange={(value) => handlePropertyChange('prompt', value)}
-                label="Prompt Template"
+                label={t('flows.modal.promptTemplate')}
               />
               <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: 'block' }}>
-                Use markdown to format your prompt. You can use variables like {'{input}'} that will be replaced at runtime.
+                {t('flows.properties.promptHelp', { variable: '{input}' })}
               </Typography>
             </Box>
           )}
@@ -281,11 +318,11 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
           {activeTab === 2 && (
             <Box sx={{ mt: 2 }}>
               <Typography variant="subtitle1" gutterBottom>
-                Advanced Properties
+                {t('flows.properties.advanced')}
               </Typography>
               {/* Add advanced properties here if needed */}
               <Typography color="text.secondary">
-                Advanced configuration options will be available in future updates.
+                {t('flows.properties.advancedLater')}
               </Typography>
             </Box>
           )}
@@ -293,9 +330,9 @@ export const NodePropertiesModal = ({ open, node, onClose, onSave }: NodePropert
       </DialogContent>
       
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button onClick={onClose}>{t('common.cancel')}</Button>
         <Button onClick={handleSave} variant="contained" color="primary">
-          Save Changes
+          {t('flows.modal.saveChanges')}
         </Button>
       </DialogActions>
     </Dialog>

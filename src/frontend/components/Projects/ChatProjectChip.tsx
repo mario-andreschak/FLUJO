@@ -38,6 +38,7 @@ import { folderName, useProjects, type ProjectAction, type ProjectGitInfo } from
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
 import BranchDialog, { type BranchDialogMode } from './BranchDialog';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import CutText from '@/frontend/components/ui/CutText';
 
 /** Display-level path equality (the server compares authoritatively). */
 export function samePath(a: string | null | undefined, b: string | null | undefined): boolean {
@@ -150,7 +151,10 @@ export function ChatProjectChip({ conversationId, large = false }: ChatProjectCh
               onClick={() => void run(conversationId ? 'bindChat' : 'activate', { project: project.path })}
             >
               <ListItemIcon><FolderOutlined fontSize="small" /></ListItemIcon>
-              <ListItemText primary={project.name} secondary={project.path} slotProps={{ secondary: { noWrap: true } }} />
+              <ListItemText
+                primary={<CutText variant="inherit">{project.name}</CutText>}
+                secondary={<CutText variant="inherit">{project.path}</CutText>}
+              />
             </MenuItem>
           ))}
           <Divider />
@@ -175,11 +179,11 @@ export function ChatProjectChip({ conversationId, large = false }: ChatProjectCh
   const branchLabel = git ? (git.branch ?? git.head ?? '') : null;
   const label = (
     <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, minWidth: 0 }}>
-      <Box component="span" sx={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis' }}>{folderName(chat.path)}</Box>
+      <CutText variant="inherit" sx={{ fontWeight: 700 }}>{folderName(chat.path)}</CutText>
       {branchLabel !== null && (
         <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25, color: 'text.secondary', minWidth: 0 }}>
           <CallSplitRounded sx={{ fontSize: '0.95rem' }} aria-hidden="true" />
-          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 160 }}>{branchLabel}</Box>
+          <CutText variant="inherit" sx={{ maxWidth: 160 }}>{branchLabel}</CutText>
         </Box>
       )}
       {git && git.changes > 0 && (
@@ -209,9 +213,14 @@ export function ChatProjectChip({ conversationId, large = false }: ChatProjectCh
     >
       <ListItemIcon>{worktree.main ? <FolderOutlined fontSize="small" /> : <FolderCopyOutlined fontSize="small" />}</ListItemIcon>
       <ListItemText
-        primary={worktree.main ? t('projects.menu.mainCheckout') : folderName(worktree.path)}
-        secondary={worktree.branch ?? worktree.head}
-        slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
+        primary={(
+          <CutText variant="inherit">
+            {worktree.main ? t('projects.menu.mainCheckout') : folderName(worktree.path)}
+          </CutText>
+        )}
+        secondary={(worktree.branch ?? worktree.head) ? (
+          <CutText variant="inherit">{worktree.branch ?? worktree.head ?? ''}</CutText>
+        ) : undefined}
       />
       {samePath(worktree.path, chat.path) && <CheckRounded fontSize="small" color="primary" />}
       {/* Only worktrees FLUJO created are offered for removal. */}

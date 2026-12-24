@@ -50,6 +50,7 @@ import type { Translator } from '@/frontend/i18n/core';
 import { useThemeUtils } from '@/frontend/utils/theme';
 import { describeTrigger } from './triggerSummary';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import CutText from '@/frontend/components/ui/CutText';
 
 /** How many run records to show before the "Load more" button. */
 const RUNS_PAGE_SIZE = 10;
@@ -463,8 +464,7 @@ const ExecutionCard = ({
                       size="small"
                       variant="outlined"
                       icon={<FolderOutlinedIcon />}
-                      label={execution.folder}
-                      title={execution.folder}
+                      label={<CutText variant="inherit">{execution.folder}</CutText>}
                       sx={{
                         maxWidth: 180,
                         '& .MuiChip-label': {

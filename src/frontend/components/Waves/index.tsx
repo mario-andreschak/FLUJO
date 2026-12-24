@@ -183,7 +183,7 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
       size="small"
       value={view}
       onChange={(_, next: WavesView | null) => next && setView(next)}
-      aria-label="Waves view"
+      aria-label={t('waves.viewAria')}
       sx={{
         bgcolor: 'background.paper',
         '& .MuiToggleButton-root': { minHeight: 44, px: { xs: 1.15, sm: 1.75 }, gap: 0.7, textTransform: 'none', fontWeight: 700 },
@@ -198,9 +198,9 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
         {t('waves.playground')}
       </ToggleButton>
       {factoryConfigured && (
-        <ToggleButton value="factory" aria-label="FACTORY swarm">
+        <ToggleButton value="factory" aria-label={t('fleet.swarm.kind.factory')}>
           <HubRoundedIcon sx={{ fontSize: 18 }} />
-          FACTORY
+          {t('fleet.swarm.kind.factory')}
         </ToggleButton>
       )}
     </ToggleButtonGroup>
@@ -306,7 +306,7 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
                 size="small"
                 value={mode}
                 onChange={(_, next: PlaygroundMode | null) => next && setMode(next)}
-                aria-label="Playground detail"
+                aria-label={t('waves.detailAria')}
                 sx={{ '& .MuiToggleButton-root': { py: 0.35, px: 1.25, gap: 0.6, textTransform: 'none', fontWeight: 700 } }}
               >
                 <ToggleButton value="simple" aria-label={t('waves.simple')}>

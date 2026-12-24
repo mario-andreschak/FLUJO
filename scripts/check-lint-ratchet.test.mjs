@@ -23,6 +23,16 @@ test('a higher count, a new rule or a new file is growth', () => {
   ]);
 });
 
+test('a rule enabled for the first time can baseline existing files once', () => {
+  const base = { 'src/a.tsx': entry({ 'flujo/old-rule': 1 }) };
+  const current = {
+    'src/a.tsx': entry({ 'flujo/old-rule': 1, 'flujo/new-rule': 2 }),
+    'src/b.tsx': entry({ 'flujo/new-rule': 3 }),
+  };
+  assert.deepEqual(findGrowth(base, current, new Map(), new Set(['flujo/new-rule'])), []);
+  assert.equal(findGrowth(base, current).length, 2);
+});
+
 test('a renamed file keeps the allowance of its old path', () => {
   const { renames, added } = parseNameStatus('M\tsrc/x.ts\nR097\tsrc/old.tsx\tsrc/moved/new.tsx\nA\tsrc/y.ts\n');
   assert.deepEqual([...renames], [['src/moved/new.tsx', 'src/old.tsx']]);

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import AdvancedSection from '@/frontend/components/shared/AdvancedSection';
+import CutText from '@/frontend/components/ui/CutText';
 import { createLogger } from "@/utils/logger";
 import { useThemeUtils } from "@/frontend/utils/theme";
 import { openOAuthPopup, reserveOAuthPopup } from "@/frontend/utils/oauth";
@@ -1042,13 +1043,12 @@ const ServerCard: React.FC<ServerCardProps> = ({
                     >
                       <PublicIcon sx={{ fontSize: 17 }} />
                     </Box>
-                    <Typography
+                    <CutText
                       variant="caption"
-                      noWrap
                       sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: exposed ? "text.primary" : "text.secondary" }}
                     >
                       {t("mcp.card.expose")}
-                    </Typography>
+                    </CutText>
                     <Switch
                       checked={exposed}
                       onChange={(e) => handleToggleExpose(e.target.checked)}
@@ -1083,13 +1083,12 @@ const ServerCard: React.FC<ServerCardProps> = ({
                     >
                       <WidgetsIcon sx={{ fontSize: 17 }} />
                     </Box>
-                    <Typography
+                    <CutText
                       variant="caption"
-                      noWrap
                       sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: appsEnabled ? "text.primary" : "text.secondary" }}
                     >
                       {t("mcp.card.apps")}
-                    </Typography>
+                    </CutText>
                     <Switch
                       checked={appsEnabled}
                       onChange={(e) => handleToggleApps(e.target.checked)}
@@ -1125,13 +1124,12 @@ const ServerCard: React.FC<ServerCardProps> = ({
                     >
                       <AutoAwesomeIcon sx={{ fontSize: 17 }} />
                     </Box>
-                    <Typography
+                    <CutText
                       variant="caption"
-                      noWrap
                       sx={{ flex: 1, minWidth: 0, fontWeight: 650, color: skillsEnabled ? "text.primary" : "text.secondary" }}
                     >
                       {t("mcp.card.skills")}
-                    </Typography>
+                    </CutText>
                     <Switch
                       checked={skillsEnabled}
                       onChange={(e) => handleToggleSkills(e.target.checked)}
@@ -1333,9 +1331,9 @@ const ServerCard: React.FC<ServerCardProps> = ({
             }}
           >
             <ErrorIcon sx={{ fontSize: 18, flexShrink: 0 }} />
-            <Typography variant="caption" noWrap sx={{ flex: 1, minWidth: 0, fontWeight: 650 }}>
+            <CutText variant="caption" sx={{ flex: 1, minWidth: 0, fontWeight: 650 }}>
               {error || t("mcp.card.errorLabel")}
-            </Typography>
+            </CutText>
             <Button
               size="small"
               color="error"
