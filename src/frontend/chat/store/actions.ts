@@ -189,7 +189,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
     /**
      * Ends the work the person sees, and the work on a message that is still on its way. Stop never waits in line: with
      * such a message the server is asked at once and again behind it. Only the talk of the opened chat follows its work;
-     * of the others the row knows it.
+     * of the others the row knows it, so it is the list that has to be new enough and not the talk.
      */
     async stopChat(chatId: string) {
       const { rows, chats: shown } = core.state.getState();
@@ -200,7 +200,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         run: (isOpened() ? content?.run?.id : undefined) ?? row?.run,
         messages: content ? messagesAtWork(content) : [],
       };
-      const request = () => api.stopChat(chatId, work);
+      const request = async () => ({ at: omit((await api.stopChat(chatId, work)).at, 'chat') });
       if (lanes.isBusy(workLane(chatId))) {
         asking.until(request, { isFinal: isRefusal }).catch(() => undefined);
       }
