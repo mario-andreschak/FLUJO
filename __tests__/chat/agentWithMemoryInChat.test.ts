@@ -9,7 +9,8 @@ import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/
 import { persistConversationAtRest } from '@/backend/execution/flow/persistConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
 import {
-  createPersonaFromRole, deletePersona, listPersonaFlowDispatches, PersonaDeletionConflictError, previewPersonaDeletion, quiescePersonaFlowDispatcher,
+  createPersonaFromRole, deletePersona, listPersonaFlowDispatches, listPersonas, PersonaDeletionConflictError, previewPersonaDeletion,
+  pumpPersonaFlowDispatches,
 } from '@/backend/services/enduringAgents';
 import { buildMemoryMaintenancePlan } from '@/backend/services/enduringAgents/memoryMaintenance';
 import { ensureTestRole, TEST_ROLE_VERSION_ID } from '../enduringAgents/fixtures/personaFactory';
@@ -29,12 +30,12 @@ beforeAll(async () => {
   await chats.saveAgent('core', 'two', 'I am an agent with memory.');
   await ensureTestRole();
 });
-afterAll(async () => {
-  await waitUntil(async () => (await listPersonaFlowDispatches()).every(({ state }) => state !== 'queued' && state !== 'running'),
-    { timeoutMs: 60_000, waitingFor: 'the agents with memory to look back on what they did' });
-  for (const { personaId } of await listPersonaFlowDispatches()) await quiescePersonaFlowDispatcher(personaId);
-  await chats.stop();
+/** They look back on what they did, and the data folder goes right after the last test. */
+afterEach(async () => {
+  chats.letAnswer();
+  await Promise.all((await listPersonas()).map(({ id }) => pumpPersonaFlowDispatches(id)));
 });
+afterAll(() => chats.stop());
 
 const newPersona = async (name: string) =>
   (await createPersonaFromRole({ name, roleVersionId: TEST_ROLE_VERSION_ID, coreFlowRef: 'core' })).persona.id;
