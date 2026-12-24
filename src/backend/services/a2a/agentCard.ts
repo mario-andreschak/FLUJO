@@ -40,9 +40,12 @@ export function agentAddress(raw: string): URL {
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
+const records = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter(isRecord) : []);
+const JSON_RPC = 'JSONRPC';
+const SPOKEN_VERSION = '0.3';
 
 function skillsOf(raw: unknown): A2AAgentSkill[] {
-  return (Array.isArray(raw) ? raw.filter(isRecord) : [])
+  return records(raw)
     .filter((skill) => typeof skill.id === 'string' && typeof skill.name === 'string')
     .map((skill) => ({
       id: String(skill.id),
@@ -53,19 +56,28 @@ function skillsOf(raw: unknown): A2AAgentSkill[] {
     }));
 }
 
-/** The address that speaks JSON-RPC, the one way of talking FLUJO knows. */
+/** Every address a card names: protocol 0.3 has `url` and `additionalInterfaces`, protocol 1.0 has `supportedInterfaces` with a version each. */
+function addressesOf(card: Record<string, unknown>): Array<{ url: string; transport: string; version: string }> {
+  return [
+    { url: card.url, transport: card.preferredTransport ?? JSON_RPC, version: SPOKEN_VERSION },
+    ...records(card.additionalInterfaces).map(({ url, transport }) => ({ url, transport, version: SPOKEN_VERSION })),
+    ...records(card.supportedInterfaces).map(({ url, protocolBinding, protocolVersion }) => ({ url, transport: protocolBinding, version: protocolVersion })),
+  ].flatMap(({ url, transport, version }) => (
+    typeof url === 'string' && url.trim() ? [{ url: url.trim(), transport: String(transport), version: String(version) }] : []
+  ));
+}
+
+/** The address that speaks JSON-RPC in protocol 0.3, the one way of talking FLUJO knows. */
 function jsonRpcAddress(card: Record<string, unknown>, cardUrl: string): URL {
-  const isJsonRpc = (transport: unknown) => transport === undefined || transport === 'JSONRPC';
-  const main = typeof card.url === 'string' && card.url.trim() ? card.url.trim() : undefined;
-  const other = (Array.isArray(card.additionalInterfaces) ? card.additionalInterfaces.filter(isRecord) : [])
-    .find((item) => item.transport === 'JSONRPC' && typeof item.url === 'string');
-  const address = main && isJsonRpc(card.preferredTransport) ? main : other?.url as string | undefined;
-  if (!address) {
-    throw new Error(main
-      ? `This agent only speaks ${String(card.preferredTransport)}. FLUJO needs an agent that speaks JSON-RPC.`
-      : 'The agent\'s card does not say where the agent answers.');
+  const addresses = addressesOf(card);
+  const jsonRpc = addresses.filter(({ transport }) => transport === JSON_RPC);
+  const spoken = jsonRpc.find(({ version }) => version.startsWith(SPOKEN_VERSION));
+  if (!spoken) {
+    if (jsonRpc.length) throw new Error(`This agent only speaks version ${jsonRpc[0].version} of the A2A protocol. FLUJO needs version ${SPOKEN_VERSION}, which the maker of the agent can switch on beside it.`);
+    if (addresses.length) throw new Error(`This agent only speaks ${addresses[0].transport}. FLUJO needs an agent that speaks JSON-RPC.`);
+    throw new Error('The agent\'s card does not say where the agent answers.');
   }
-  const parsed = new URL(address, cardUrl);
+  const parsed = new URL(spoken.url, cardUrl);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('The agent\'s card names an address that is not a web address.');
   return parsed;
 }
@@ -79,7 +91,7 @@ export function readAgentCard(raw: unknown, cardUrl: string): A2AAgentCard {
     name: raw.name.trim(),
     description: typeof raw.description === 'string' ? raw.description : '',
     url: jsonRpcAddress(raw, cardUrl).toString(),
-    preferredTransport: 'JSONRPC',
+    preferredTransport: JSON_RPC,
     version: typeof raw.version === 'string' && raw.version.trim() ? raw.version.trim() : '0.0.0',
     capabilities: {
       streaming: Boolean(capabilities.streaming),

@@ -264,7 +264,7 @@ it('finds the answer to a question from before a restart', async () => {
 });
 
 describe('the card of an outside agent', () => {
-  const card = (url: string, extra: Record<string, unknown> = {}) => ({ protocolVersion: '0.3.0', name: 'Peer', url, version: '1', capabilities: {}, skills: [], ...extra });
+  const card = (url: string | undefined, extra: Record<string, unknown> = {}) => ({ protocolVersion: '0.3.0', name: 'Peer', url, version: '1', capabilities: {}, skills: [], ...extra });
 
   /** A site that serves `served` as its card, and answers A2A requests only at `speaksAt`. */
   function site(served: unknown, speaksAt?: string) {
@@ -299,6 +299,15 @@ describe('the card of an outside agent', () => {
     await expect(discoverA2AAgentCard('10.0.0.7:4100', { fetcher })).resolves.toMatchObject({ endpointUrl: 'http://10.0.0.7:4100/rpc' });
     await expect(discoverA2AAgentCard('10.0.0.7:4100', { fetcher: site(card('http://10.0.0.7:4100/x', { preferredTransport: 'GRPC' })).fetcher }))
       .rejects.toThrow('This agent only speaks GRPC.');
+  });
+
+  it('is read from a card of the newer protocol when the agent also speaks the one FLUJO knows', async () => {
+    const newer = (...protocolVersions: string[]) => site(card(undefined, {
+      supportedInterfaces: protocolVersions.map((protocolVersion) => ({ protocolBinding: 'JSONRPC', protocolVersion, url: `https://peer.example/v${protocolVersion}` })),
+    }));
+    await expect(discoverA2AAgentCard('https://peer.example', { fetcher: newer('1.0', '0.3').fetcher })).resolves.toMatchObject({ endpointUrl: 'https://peer.example/v0.3' });
+    await expect(discoverA2AAgentCard('https://peer.example', { fetcher: newer('1.0').fetcher }))
+      .rejects.toThrow('This agent only speaks version 1.0 of the A2A protocol.');
   });
 
   it('does not follow a site that sends FLUJO on to another one', async () => {

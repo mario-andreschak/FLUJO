@@ -5,6 +5,7 @@ FLUJO, and other programs can ask your FLUJO agents. Between two FLUJOs, use
 [linked machines](./fleet.md) instead: they keep their tools and can open each other's work.
 
 For developers: both directions speak the A2A protocol (Agent-to-Agent, version 0.3).
+An agent of version 1.0 works when it also speaks 0.3; FLUJO says so when it does not.
 
 ## Connect an outside agent
 
@@ -20,7 +21,7 @@ FLUJO warns you when the address is not encrypted (`http`) and the key could be 
 
 The agent is then one of your AI models. You can
 
-- **chat with it**: choose it in the picker of a chat under **AI models** or **Other machines**;
+- **chat with it**: choose it in the picker of a chat under **Other machines**;
 - **[ask it for a second opinion](./second-opinions.md)** or invite it to a **meeting**, as a
   whole or for one of its skills;
 - **use it in an agent's step** or an automation.
