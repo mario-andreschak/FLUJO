@@ -31,6 +31,7 @@ const CREATE_ROUTES: Record<string, IdSource> = {
   'v1/responses': { reason: 'createResponseContext always makes the response id (resp_<uuid>); the caller sends none.' },
   'api/fleet/machines/[machineId]/v1/responses': { reason: 'Stores nothing here; the other machine\'s /v1/responses makes the response id.' },
   'v1/chat/conversations/[conversationId]/workflows': { reason: 'startWorkflowRun makes the run id; the caller only names a saved command.' },
+  'v1/chat/conversations/[conversationId]/resources': { reason: 'writeRunResource makes the id of the stored file; the caller only names the upload.' },
   'v1/meetings': { reason: 'createMeetingRecord makes the id when the caller sends none.' },
   'v1/personas': { reason: 'The Persona schema checks a sent id; otherwise one is made from the retry key or at random.' },
   'v1/persona-drafts': { reason: 'The draft schema checks a sent id; otherwise randomEnduringAgentId makes one.' },

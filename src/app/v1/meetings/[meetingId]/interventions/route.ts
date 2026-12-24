@@ -27,8 +27,8 @@ async function POST_handler(
     if (!jsonBody.ok) return jsonBody.response;
     const body = jsonBody.value as { content?: unknown };
     const content = typeof body.content === 'string' ? body.content.trim() : '';
-    if (!content || content.length > 12_000) {
-      return NextResponse.json({ error: 'Participant message must contain between 1 and 12,000 characters.' }, { status: 400 });
+    if (!content) {
+      return NextResponse.json({ error: 'Participant message must contain text.' }, { status: 400 });
     }
     const event = await meetingEngine.messageParticipants(meetingId, content);
     return NextResponse.json({ event }, { status: 202 });
