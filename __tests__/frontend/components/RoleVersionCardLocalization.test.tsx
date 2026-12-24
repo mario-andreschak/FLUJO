@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { fireEvent, render, screen } from '@testing-library/react';
 import RoleVersionCard from '@/frontend/components/Personas/RoleVersionCard';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';

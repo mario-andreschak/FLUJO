@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 /** The card of a team that works for a meeting follows the team, also after the meeting was stopped and continued. */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';

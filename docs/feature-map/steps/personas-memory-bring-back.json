@@ -1,0 +1,17 @@
+[
+  { "do": "click", "role": "link", "name": "Open desk" },
+  { "do": "wait-for", "role": "tab", "name": "Memory", "timeout": 120000 },
+  { "do": "click", "role": "tab", "name": "Memory" },
+  { "do": "click", "role": "button", "name": "Add a note" },
+  { "do": "fill", "label": "What should it know?", "value": "The library closes at six." },
+  { "do": "click", "role": "button", "name": "Add a note", "within": { "role": "dialog", "name": "Add a note" } },
+  { "do": "expect-text", "text": "The library closes at six.", "within": { "role": "region", "name": "Remembered" } },
+  { "do": "click", "role": "button", "name": "More for The library closes at six." },
+  { "do": "click", "role": "menuitem", "name": "Forget" },
+  { "do": "expect-text", "text": "1 note forgotten" },
+  { "do": "click", "role": "button", "name": "Forgotten (1)" },
+  { "do": "click", "role": "button", "name": "Bring back" },
+  { "do": "expect-text", "text": "The library closes at six.", "within": { "role": "region", "name": "Remembered" } },
+  { "do": "shot", "out": "personas/memory-brought-back.png" },
+  { "do": "aria", "out": "personas/memory-brought-back.yml" }
+]

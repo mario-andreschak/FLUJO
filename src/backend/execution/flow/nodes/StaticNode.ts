@@ -16,7 +16,7 @@ import { applyPresetArguments, resolvePromptDynamicReferences } from '@/backend/
 import { mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
 import { redactErrorDetails } from '../normalizeError';
 import { combineAbortSignals } from '../combineAbortSignals';
-import { getHarnessExecution } from '@/backend/services/harness/executionScope';
+import { getHarnessExecution, noteHarnessStandIn } from '@/backend/services/harness/executionScope';
 import { runModelDecision } from '../decisionModel';
 import { defaultConditionTarget, recordVariableSource, selectConditionedEdge } from '@/utils/shared/edgeConditions';
 import {
@@ -229,7 +229,7 @@ export class StaticNode extends BaseNode<
         return HUMAN_APPROVAL_ACTION;
       };
       const answerHold = (toolCallId: string, content: string) => messages.push({
-        role: 'tool', tool_call_id: toolCallId, content, id: crypto.randomUUID(), timestamp: Date.now(),
+        role: 'tool', tool_call_id: toolCallId, content, ...(content === HUMAN_GATE_REJECTED_RESULT ? { toolFailed: true } : {}), id: crypto.randomUUID(), timestamp: Date.now(),
       } as FlujoChatMessage);
       const stopAfterRejection = async (rejectedText: string | undefined): Promise<string> => {
         const output = boundStaticText(await resolve(rejectedText ?? 'Not approved.'));
@@ -276,7 +276,7 @@ export class StaticNode extends BaseNode<
             throw new Error(`Static node ${nodeId}: invalid capture variable "${gateVariable}".`);
           }
           // An evaluation has nobody to ask, and nothing it does has a real effect.
-          if (getHarnessExecution()) continue;
+          if (getHarnessExecution()) { noteHarnessStandIn(`person:${nodeId}`, { outcome: 'approved' }); continue; }
           if (!heldHere) {
             const text = (await resolve(entry.text ?? '')).trim();
             if (!text) throw new Error(`Static node ${nodeId}: a human gate entry requires text.`);
@@ -400,6 +400,7 @@ export class StaticNode extends BaseNode<
           let resultContent = executionMode === 'mock' ? await resolve(entry.result ?? '') : '';
           let resultValue: unknown = resultContent;
           let resultDelivered = false;
+          let toolFailed = false;
           let failure: ErrorDetails | undefined;
 
           if (executionMode === 'real') {
@@ -470,8 +471,9 @@ export class StaticNode extends BaseNode<
             // Never infer failure from exitCode, stderr or arbitrary application JSON.
             const toolError = callResult.success && !!callResult.data && typeof callResult.data === 'object'
               && (callResult.data as Record<string, unknown>).isError === true;
+            toolFailed = !callResult.success || toolError;
             const cancelled = sharedState.isCancelled || sharedState.abortSignal?.aborted;
-            if (((!callResult.success || toolError) && entry.onError === 'fail') || cancelled) {
+            if ((toolFailed && entry.onError === 'fail') || cancelled) {
               const code = cancelled ? 'static_tool_cancelled' : toolError ? 'static_mcp_tool_error'
                 : callResult.errorType === 'timeout' ? 'static_mcp_timeout'
                 : callResult.errorType === 'cancelled' ? 'static_tool_cancelled' : 'static_mcp_service_error';
@@ -524,6 +526,7 @@ export class StaticNode extends BaseNode<
             role: 'tool',
             tool_call_id: toolCallId,
             content: resultContent,
+            ...(toolFailed ? { toolFailed: true } : {}),
             id: crypto.randomUUID(),
             timestamp: Date.now(),
           } as FlujoChatMessage);

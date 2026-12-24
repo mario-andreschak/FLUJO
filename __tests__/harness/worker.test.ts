@@ -1,44 +1,49 @@
-import { drainHarnessProfile, observeHarnessConversation } from '@/backend/services/harness/worker';
-import { advanceHarnessRun, createHarnessRun, promoteHarnessRun, getHarnessRun, cancelHarnessRun } from '@/backend/services/harness/service';
-import { withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
+import { drainHarnessProfile, observeHarnessConversation, startHarnessWorker } from '@/backend/services/harness/worker';
+import { listHarnessProfiles } from '@/backend/services/harness/profiles';
+import { createHarnessRun, promoteHarnessRun } from '@/backend/services/harness/service';
+import { driveHarnessRun } from '@/backend/services/harness/driver';
+import { HarnessError } from '@/backend/services/harness/errors';
+import { harnessDigest, withHarnessExecution, type HarnessExecutionScope } from '@/backend/services/harness/executionScope';
 import { HarnessPolicySchema, type HarnessProfile } from '@/shared/types/harnessIntegration';
 import type { HarnessRun } from '@/shared/types/harness';
 import type { SharedState } from '@/backend/execution/flow/types';
 
 const mockData = new Map<string, unknown>();
 let mockProfile: HarnessProfile;
+const mockTurns = new Map<string, unknown>();
 let mockRun: HarnessRun | undefined;
 jest.mock('@/utils/storage/backend', () => ({
   loadCollectionItem: jest.fn(async (collection, id, fallback) => structuredClone(mockData.get(`${collection}/${id}`) ?? fallback)),
   saveCollectionItem: jest.fn(async (collection, id, value) => { mockData.set(`${collection}/${id}`, structuredClone(value)); }),
+  deleteCollectionItem: jest.fn(async (collection, id) => mockData.delete(`${collection}/${id}`)),
 }));
-jest.mock('@/utils/workspace', () => ({ getCurrentWorkspace: () => 'test', runWithWorkspace: async (_workspace: string, task: () => unknown) => task() }));
+jest.mock('@/utils/workspace', () => ({ getCurrentWorkspace: () => 'test', workspaceCacheKey: (key: string) => key, runWithWorkspace: async (_workspace: string, task: () => unknown) => task() }));
 jest.mock('@/backend/services/workspace/workerMode', () => ({ isWorkerMode: () => false }));
 jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({ withWorkspaceRuntimeLock: jest.fn(async (name, task) => {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(name)) throw new Error('Invalid runtime lock id');
   return task({ assertOwned: async () => {} });
 }) }));
 jest.mock('@/backend/services/harness/profiles', () => ({
-  listHarnessProfiles: async () => [], // Tests explicitly drive a drain; background discovery stays idle.
+  listHarnessProfiles: jest.fn(async () => []),
+  getHarnessProfile: async () => mockProfile && structuredClone(mockProfile),
   harnessProfilesForTarget: async () => [structuredClone(mockProfile)],
-  getHarnessProfile: async () => structuredClone(mockProfile),
-  saveHarnessProfile: async (profile: HarnessProfile) => { mockProfile = structuredClone(profile); },
+  updateHarnessProfile: async (_id: string, change: (profile: HarnessProfile) => void) => { change(mockProfile); },
 }));
+jest.mock('@/backend/services/harness/examples', () => ({ ...jest.requireActual('@/backend/services/harness/examples'),
+  findRecordedTurn: async ({ messageId }: { messageId: string }) => mockTurns.get(messageId) }));
 jest.mock('@/backend/services/harness/history', () => ({ hasSeenHarnessTask: async () => false }));
-jest.mock('@/backend/services/harness/targets', () => ({
-  captureHarnessTarget: async () => ({ flow: { name: 'Agent' } }), harnessTargetPrompt: () => 'Instructions',
-}));
+jest.mock('@/backend/services/harness/errors', () => ({ ...jest.requireActual('@/backend/services/harness/errors'), assertHarnessEnabled: async () => {} }));
 jest.mock('@/backend/services/harness/service', () => ({
-  assertHarnessEnabled: async () => {}, listHarnessRunSummaries: async () => [],
   createHarnessRun: jest.fn(async ({ id, input }) => (mockRun = { id, input, status: 'pending' } as HarnessRun)),
-  getHarnessRun: jest.fn(async () => { if (!mockRun) throw Object.assign(new Error('not found'), { status: 404 }); return structuredClone(mockRun); }),
-  advanceHarnessRun: jest.fn(async () => (mockRun = { ...mockRun!, status: 'completed', decision: { eligible: true, reasons: [] } })),
   promoteHarnessRun: jest.fn(async () => ({ ...mockRun!, activatedVersionId: 'version-2' })),
-  cancelHarnessRun: jest.fn(async () => (mockRun = { ...mockRun!, status: 'cancelled' })),
+}));
+jest.mock('@/backend/services/harness/runStore', () => ({ loadHarnessRun: async () => structuredClone(mockRun) }));
+jest.mock('@/backend/services/harness/driver', () => ({
+  driveHarnessRun: jest.fn(async () => { mockRun = { ...mockRun!, status: 'completed', decision: { eligible: true, reasons: ['better'], checked: 2 } }; }),
 }));
 
 beforeEach(() => {
-  jest.useFakeTimers(); jest.clearAllMocks(); mockData.clear(); mockRun = undefined;
+  jest.useFakeTimers(); jest.clearAllMocks(); mockData.clear(); mockRun = undefined; mockTurns.clear();
   mockProfile = { id: 'profile', target: { kind: 'flow', flowId: 'flow', nodeId: 'agent' },
     policy: HarnessPolicySchema.parse({ automatic: true, modelId: 'luna', cooldownMinutes: 1 }),
     updatedAt: 1, activeVersionId: 'version-1', versions: [], events: [] };
@@ -48,24 +53,27 @@ function turn(task: string, ephemeral = false) {
   return { status: 'completed', flowId: 'flow', ephemeral, conversationId: 'conversation', logicalRunId: `run-${task}`,
     messages: [{ id: task, role: 'user', content: task }, { role: 'assistant', content: 'Result' }] } as SharedState;
 }
-async function evidence() {
-  for (const task of ['one', 'two', 'three', 'four']) await observeHarnessConversation(turn(task), { source: 'chat' });
+async function evidence(nextRunAt = 0) {
+  for (const task of ['one', 'two', 'three', 'four']) {
+    mockTurns.set(task, { input: task, tools: [], messages: turn(task).messages.slice(0, 1) });
+    await observeHarnessConversation(turn(task), { source: 'chat' });
+  }
   const queue = mockData.get('harness-queues/profile') as { nextRunAt: number };
-  queue.nextRunAt = 0;
+  queue.nextRunAt = nextRunAt;
 }
 
-it('automatically splits fresh tasks before proposing, evaluates and activates without a UI advance', async () => {
+it('automatically splits fresh tasks before proposing, evaluates and activates without a page open', async () => {
   await evidence();
   await drainHarnessProfile(mockProfile);
   expect(createHarnessRun).toHaveBeenCalledTimes(1);
   const [request, automatic] = jest.mocked(createHarnessRun).mock.calls[0];
-  expect((request as { input: HarnessRun['input'] }).input.cases.map(item => item.split)).toEqual(['train', 'train', 'holdout', 'holdout']);
+  expect((request as { input: HarnessRun['input'] }).input.cases.map(item => item.split)).toEqual(['train', 'holdout', 'train', 'holdout']);
   expect(automatic?.profileId).toBe(mockProfile.id);
   expect((request as { input: HarnessRun['input'] }).input.cases.map(item => item.source)).toEqual(['chat', 'chat', 'chat', 'chat']);
-  expect(advanceHarnessRun).toHaveBeenCalledTimes(1);
+  expect(driveHarnessRun).toHaveBeenCalledTimes(1);
   expect(promoteHarnessRun).toHaveBeenCalledTimes(1);
   expect(mockProfile.events.at(-1)?.action).toBe('generation_accepted');
-  expect(mockData.get('harness-queues/profile')).toMatchObject({ pending: [], job: undefined });
+  expect(mockData.get('harness-queues/profile')).toEqual({ pending: [], nextRunAt: expect.any(Number) });
 });
 
 it('does not count repeated tasks or evaluation runs as new conversation evidence', async () => {
@@ -93,22 +101,158 @@ it('resumes a durable job identity and does not mint another experiment after a 
   queue.job = { id: 'persisted-job', observations: queue.pending.splice(0, 4) };
   mockRun = { id: 'persisted-job', status: 'pending' } as HarnessRun;
   await drainHarnessProfile(mockProfile);
-  expect(getHarnessRun).toHaveBeenCalledWith('persisted-job');
   expect(createHarnessRun).not.toHaveBeenCalled();
-  expect(advanceHarnessRun).toHaveBeenCalledWith('persisted-job', expect.any(AbortSignal));
+  expect(driveHarnessRun).toHaveBeenCalledWith('persisted-job');
 });
 
-it('honors disablement and retains a stopped-job event when a dispatch cannot continue', async () => {
+it('does nothing for a step whose automatic improvement is off', async () => {
   await evidence();
   mockProfile.policy.automatic = false;
   await drainHarnessProfile(mockProfile);
   expect(createHarnessRun).not.toHaveBeenCalled();
-  mockProfile.policy.automatic = true;
-  jest.mocked(advanceHarnessRun).mockRejectedValueOnce(new Error('unavailable provider'));
+});
+
+it.each([
+  ['the test failed', { status: 'failed', errorCode: 'ai-sign-in' }, 'generation_stopped', 'ai-sign-in'],
+  ['the present instructions are best', { status: 'completed', decision: { eligible: false, reasons: ['present-is-best'] } }, 'generation_retained', undefined],
+  ['nothing new was there to check it on', { status: 'completed', decision: { eligible: true, reasons: ['better'], checked: 0 } }, 'generation_retained', undefined],
+])('keeps the present instructions and says why when %s', async (_name, end, action, code) => {
+  await evidence();
+  jest.mocked(driveHarnessRun).mockImplementationOnce(async () => { mockRun = { ...mockRun!, ...end } as HarnessRun; });
   await drainHarnessProfile(mockProfile);
-  expect(cancelHarnessRun).toHaveBeenCalledTimes(1);
   expect(promoteHarnessRun).not.toHaveBeenCalled();
-  expect(mockProfile.events.at(-1)?.action).toBe('generation_stopped');
+  expect(mockProfile.events.at(-1)?.action).toBe(action);
+  expect(mockProfile.lastErrorCode).toBe(code);
+});
+
+it('leaves instructions alone that a person changed while the test ran', async () => {
+  await evidence();
+  jest.mocked(promoteHarnessRun).mockRejectedValueOnce(new HarnessError('Changed.', 409, 'agent-changed'));
+  await drainHarnessProfile(mockProfile);
+  expect(mockProfile).toMatchObject({ lastErrorCode: 'agent-changed' });
+  expect(mockData.get('harness-queues/profile')).toEqual({ pending: [], nextRunAt: expect.any(Number) });
+});
+
+it('keeps a round that could not finish and goes on with the same test later', async () => {
+  await evidence();
+  jest.mocked(driveHarnessRun).mockResolvedValueOnce();
+  expect(await drainHarnessProfile(mockProfile)).toBe(false);
+  expect(await drainHarnessProfile(mockProfile)).toBe(true);
+  expect(createHarnessRun).toHaveBeenCalledTimes(1);
+  expect(promoteHarnessRun).toHaveBeenCalledTimes(1);
+});
+
+it('keeps where a request is saved instead of a copy of the chat, and drops it when the person deleted that chat', async () => {
+  await evidence();
+  const waiting = [...mockData.entries()].filter(([key]) => key.startsWith('harness-observations/')).map(([, value]) => value);
+  expect(waiting).toHaveLength(4);
+  for (const item of waiting) {
+    expect(item).toMatchObject({ from: { conversationId: 'conversation' } });
+    expect(item).not.toHaveProperty('messages');
+  }
+  mockTurns.delete('two');
+  await drainHarnessProfile(mockProfile);
+  const [request, automatic] = jest.mocked(createHarnessRun).mock.calls[0];
+  expect((request as { input: HarnessRun['input'] }).input.cases.map(item => item.input)).toEqual(['one', 'three', 'four']);
+  expect(Object.values(automatic!.turns).map(item => item.messages?.length)).toEqual([1, 1, 1]);
+});
+
+it('keeps the history of a request that is saved nowhere else', async () => {
+  await observeHarnessConversation(turn('called', true), { source: 'subflow', completedBehaviorCall: true });
+  const [, item] = [...mockData.entries()].find(([key]) => key.startsWith('harness-observations/'))!;
+  expect(item).toMatchObject({ messages: [{ id: 'called' }], tools: [] });
+});
+
+it('leaves nothing behind when the agent is deleted while a round is at work', async () => {
+  await evidence();
+  const profile = mockProfile;
+  jest.mocked(driveHarnessRun).mockImplementationOnce(async () => {
+    mockData.clear();
+    mockRun = undefined;
+    (mockProfile as HarnessProfile | undefined) = undefined;
+  });
+  await drainHarnessProfile(profile);
+  expect([...mockData.keys()]).toEqual([]);
+});
+
+it('takes requests of any length', async () => {
+  await observeHarnessConversation(turn('x'.repeat(50_000)), { source: 'chat' });
+  expect((mockData.get('harness-queues/profile') as { pending: string[] }).pending).toHaveLength(1);
+});
+
+describe('the background worker', () => {
+  const passTime = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+  const forget = () => {
+    const state = globalThis as typeof globalThis & { __flujoHarnessWorkers: Map<string, unknown>; __flujoHarnessRounds: Set<string> };
+    state.__flujoHarnessWorkers.clear(); state.__flujoHarnessRounds.clear();
+  };
+  beforeEach(() => {
+    forget();
+    jest.mocked(listHarnessProfiles).mockImplementation(async () => [structuredClone(mockProfile)]);
+  });
+  afterEach(() => {
+    forget();
+    jest.mocked(listHarnessProfiles).mockResolvedValue([]);
+  });
+
+  it('looks once at the start and then waits for evidence, without looking again every minute', async () => {
+    startHarnessWorker();
+    await passTime(60 * 60_000);
+    expect(listHarnessProfiles).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('wakes exactly when the quiet time after the fourth task is over', async () => {
+    await evidence(Date.now() + 60_000);
+    await passTime(59_000);
+    expect(createHarnessRun).not.toHaveBeenCalled();
+    await passTime(1_000);
+    expect(createHarnessRun).toHaveBeenCalledTimes(1);
+    expect(mockProfile.events.at(-1)?.action).toBe('generation_accepted');
+    const looked = jest.mocked(listHarnessProfiles).mock.calls.length;
+    await passTime(24 * 60 * 60_000);
+    expect(listHarnessProfiles).toHaveBeenCalledTimes(looked);
+  });
+
+  it('tries again with longer and longer pauses while it cannot work', async () => {
+    jest.mocked(listHarnessProfiles).mockRejectedValue(new Error('busy'));
+    startHarnessWorker();
+    await passTime(60_000 + 120_000 + 240_000);
+    expect(listHarnessProfiles).toHaveBeenCalledTimes(4);
+    jest.mocked(listHarnessProfiles).mockImplementation(async () => [structuredClone(mockProfile)]);
+    await evidence();
+    await passTime(480_000);
+    expect(createHarnessRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('works on the other profiles while one is held by another FLUJO', async () => {
+    await evidence();
+    const { withWorkspaceRuntimeLock } = jest.requireMock('@/backend/services/enduringAgents/runtimeLock') as { withWorkspaceRuntimeLock: jest.Mock };
+    const free = withWorkspaceRuntimeLock.getMockImplementation()!;
+    const other = { ...structuredClone(mockProfile), id: 'held' };
+    mockData.set('harness-queues/held', { pending: ['a', 'b', 'c', 'd'], nextRunAt: 0 });
+    jest.mocked(listHarnessProfiles).mockImplementation(async () => [other, structuredClone(mockProfile)]);
+    const heldLock = harnessDigest({ lock: 'drain', id: 'held' });
+    withWorkspaceRuntimeLock.mockImplementation(async (name: string, ...rest: unknown[]) => {
+      if (name.includes(heldLock)) throw new Error('held');
+      return free(name, ...rest);
+    });
+    startHarnessWorker();
+    for (let turns = 0; turns < 50; turns += 1) await passTime(1);
+    withWorkspaceRuntimeLock.mockImplementation(free);
+    expect(createHarnessRun).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(createHarnessRun).mock.calls[0][1]?.profileId).toBe('profile');
+  });
+});
+
+it('keeps the newest tasks when more wait than it gets to', async () => {
+  for (let task = 0; task < 130; task += 1) await observeHarnessConversation(turn(`task ${task}`), { source: 'chat' });
+  const queue = mockData.get('harness-queues/profile') as { pending: string[] };
+  expect(queue.pending).toHaveLength(128);
+  const kept = [...mockData.entries()].filter(([key]) => key.startsWith('harness-observations/')).map(([, value]) => (value as { input: string }).input);
+  expect(kept).toHaveLength(128);
+  expect(kept).toContain('task 129');
+  expect(kept).not.toContain('task 1');
 });
 
 it('wakes the background worker only when a turn queues new evidence', async () => {

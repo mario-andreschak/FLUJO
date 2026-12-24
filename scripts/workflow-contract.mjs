@@ -70,6 +70,7 @@ const FRONT_DOOR = 'npm run journey:front-door';
 const TOOL_RESULT_LIMIT = 'npm run check:tool-result-limit';
 const FEATURE_STEPS = 'npm run journey:feature-steps';
 const MULTI_USER = 'npm run journey:multi-user';
+const PERSONA_PROGRAMS = 'node --test scripts/persona-browser-acceptance/environment.test.mjs scripts/persona-goal-acceptance/terminal-fixture.test.mjs';
 const DRIVE_HOME = '${{ runner.temp }}/flujo-drive';
 const TOOL_APPROVAL = 'npm run journey:tool-approval';
 
@@ -130,12 +131,12 @@ export function assertFeatureStepsJob(workflow) {
   const evidence = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   const kept = (evidence?.with?.path ?? '').split('\n').map(line => line.trim());
   if (build < 0 || job.strategy || browser < 0 || browser > build || steps[build].id !== 'build'
-      || checks.some(index => index <= build || steps[index].env?.FLUJO_DRIVE_HOME !== DRIVE_HOME)
+      || at(PERSONA_PROGRAMS) <= build || checks.some(index => index <= build || steps[index].env?.FLUJO_DRIVE_HOME !== DRIVE_HOME)
       || steps.some((step, index) => step.run && (index < build ? step.if !== undefined || step['continue-on-error'] : optional(step)))
       || evidence?.if !== 'always()' || evidence.with['if-no-files-found'] !== 'error'
       || !['feature-steps', 'multi-user'].every(folder => kept.some(line => line.endsWith(`/flujo-drive/evidence/${folder}/`)))) {
-    throw new Error(`The broad qualification must run every feature map step file (\`${FEATURE_STEPS}\`) and the two-person `
-      + `journey (\`${MULTI_USER}\`) ${TAKES_THE_BUILD}, unfiltered and with nothing optional, with FLUJO_DRIVE_HOME set to `
+    throw new Error(`The broad qualification must run every feature map step file (\`${FEATURE_STEPS}\`), the two-person `
+      + `journey (\`${MULTI_USER}\`) and the tests of the Persona programs (\`${PERSONA_PROGRAMS}\`) ${TAKES_THE_BUILD}, unfiltered and with nothing optional, with FLUJO_DRIVE_HOME set to `
       + `${DRIVE_HOME}, and keep their screenshots and reports even when they fail.`);
   }
 }

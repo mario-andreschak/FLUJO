@@ -80,7 +80,7 @@ function thinksInsideOutputCap(model: Pick<Model, 'provider' | 'adapter' | 'name
 
 /**
  * The output cap for one of FLUJO's own calls on the side: a decision, a
- * summary, a Harness Lab operation. `answerTokens` is the room the answer
+ * summary, a question of an agent test. `answerTokens` is the room the answer
  * needs. A model that thinks inside the cap also gets the room its thinking
  * level needs, as the Process-step default does, so it does not come back empty
  * (#1701); the cap is never below the answer's room. A cap the user set for

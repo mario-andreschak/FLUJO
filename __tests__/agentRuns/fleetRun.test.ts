@@ -108,6 +108,8 @@ describe('marks and steps', () => {
     expect(step).toMatchObject({ type: 'tool_result', toolCallId: 'c' });
     expect((step as { content: string }).content).toMatch(/^x{20000}\n… 5 more characters stay in the conversation/);
     expect(step).toMatchObject({ dropped: 5 });
+    expect(step).not.toHaveProperty('failed');
+    expect(fleetAgentStep({ id: 't', role: 'tool', tool_call_id: 'c', content: 'No such file.', toolFailed: true, timestamp: 1 })).toMatchObject({ failed: true });
     expect(fleetAgentStep({ id: 't', role: 'tool', tool_call_id: 'c', content: 'short', timestamp: 1 })).not.toHaveProperty('dropped');
     expect(fleetAgentStep({ id: 'a', role: 'assistant', content: 'Only text', timestamp: 1 })).toBeNull();
   });

@@ -649,6 +649,9 @@ for (const [label, change, expected] of [
     [`${command} before the production build`, files => { beforeTheBuild(featureJob(files), command); }, /every feature map step file/],
     [`${command} without its evidence folder`, files => { delete stepOf(featureJob(files), command).env; }, /every feature map step file/],
   ]),
+  ['no tests of the Persona programs on the build', files => {
+    featureJob(files).steps = featureJob(files).steps.filter(step => !step.run?.includes('persona-goal-acceptance/terminal-fixture.test.mjs'));
+  }, /tests of the Persona programs/],
   ['no job for the feature map step files', files => { delete files['verify.yml'].jobs['feature-steps']; }, /every feature map step file/],
   ['a verification gate that ignores the feature map step files', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'feature-steps'); }, /evaluate every prerequisite/],
   // The journeys, the pilot and the load test take the build this run made instead of making their own.

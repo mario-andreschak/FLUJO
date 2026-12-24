@@ -1240,6 +1240,12 @@ jobs:
         env:
           FLUJO_DRIVE_HOME: ${{ runner.temp }}/flujo-drive
         run: npm run journey:multi-user
+      # The Persona acceptance programs that need this build: the browser
+      # journey's own FLUJO never touches a listener that is not its own and
+      # keeps its data over a restart, and the goal's terminal finds the tools.
+      - name: Test the Persona acceptance programs on the same build
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node --test scripts/persona-browser-acceptance/environment.test.mjs scripts/persona-goal-acceptance/terminal-fixture.test.mjs
       - name: Keep the screenshots and reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import ServerTools from '@/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/ServerTools/ServerTools';

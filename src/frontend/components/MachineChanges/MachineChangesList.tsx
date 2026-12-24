@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Box, ButtonBase, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { changedItem } from '@/frontend/components/Fleet/settingNames';
 import { changeLine } from './changeWords';
 import MachineChangeSheet from './MachineChangeSheet';
 import { useMachineChanges } from './machineChanges';
@@ -27,7 +28,7 @@ export default function MachineChangesList({ onNotice }: { onNotice: (text: stri
               onClick={() => setOpenId(change.id)}
               sx={{ width: '100%', display: 'block', textAlign: 'left', px: 1, py: 0.75, mx: -1, borderRadius: 1.5, '&:hover, &.Mui-focusVisible': { bgcolor: 'action.hover' } }}
             >
-              <Typography variant="body2" sx={{ fontWeight: 650, overflowWrap: 'anywhere' }}>{t(`machineChange.item.${change.kind}`, { name: change.name })}</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 650, overflowWrap: 'anywhere' }}>{changedItem(change, t)}</Typography>
               <Typography variant="caption" color="text.secondary">{changeLine(change, t, formatDate)}</Typography>
             </ButtonBase>
           </li>

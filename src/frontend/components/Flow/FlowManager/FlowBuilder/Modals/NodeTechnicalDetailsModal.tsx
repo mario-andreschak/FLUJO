@@ -20,6 +20,7 @@ export interface NodeTechnicalDetailsModalProps {
   node: FlowNode | null;
   /** Flow id → flow name, so subflow targets resolve to readable names. */
   flowNames?: ReadonlyMap<string, string>;
+  shownServerNames?: ReadonlyMap<string, string>;
   onClose: () => void;
 }
 
@@ -39,6 +40,7 @@ export const NodeTechnicalDetailsModal = ({
   open,
   node,
   flowNames,
+  shownServerNames,
   onClose,
 }: NodeTechnicalDetailsModalProps) => {
   const { t, tp, formatList } = useI18n();
@@ -46,8 +48,8 @@ export const NodeTechnicalDetailsModal = ({
   const information = useMemo(() => {
     if (!node) return null;
     const nodeType = (node.data?.type ?? node.type ?? 'process') as NodeType;
-    return buildNodeInformation(node.data, nodeType, { t, tp, formatList }, flowNames);
-  }, [node, flowNames, t, tp, formatList]);
+    return buildNodeInformation(node.data, nodeType, { t, tp, formatList }, flowNames, shownServerNames);
+  }, [node, flowNames, shownServerNames, t, tp, formatList]);
 
   return (
     <Dialog
