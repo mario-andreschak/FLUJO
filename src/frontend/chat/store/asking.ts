@@ -1,3 +1,5 @@
+import type { ChatProblem } from './state';
+
 /** The answer to a request may still come, but nobody waits for it: the connection it went over is gone. */
 class ConnectionRenewed extends Error {}
 
@@ -26,11 +28,25 @@ export function detailOf(error: unknown): string | undefined {
   return error instanceof Error ? error.message : undefined;
 }
 
+/** The words for an error nobody has better ones for. */
+export function problemOf(error: unknown): ChatProblem {
+  const status = statusOf(error);
+  const isUnanswered = error instanceof TypeError || (status !== undefined && !isRefusal(error));
+  return {
+    key: isUnanswered ? 'chat.page.notReached'
+      : isGone(error) ? 'chat.page.notThereAnyMore'
+        : status === 409 ? 'chat.page.changedMeanwhile' : 'chat.page.didNotWork',
+    detail: detailOf(error),
+  };
+}
+
 export interface AskOptions {
   /** Which errors end the asking. */
   isFinal: (error: unknown) => boolean;
   /** Called with every error that is followed by another try, and without one when a later try got an answer. */
   onTrouble?: (error?: unknown) => void;
+  /** Nobody wants it any more: the asking ends. An answer that is on its way is still waited for. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -41,15 +57,20 @@ export function createAsking() {
   const sleeping = new Set<() => void>();
   const waiting = new Set<(reason: ConnectionRenewed) => void>();
 
+  /** The network or the person is back: whoever pauses tries again at once. */
+  const wake = () => {
+    for (const goOn of [...sleeping]) goOn();
+  };
+
   const pause = (attempt: number) => new Promise<void>(resolve => {
-    const wake = () => {
+    const goOn = () => {
       clearTimeout(timer);
-      sleeping.delete(wake);
+      sleeping.delete(goOn);
       resolve();
     };
     const length = Math.min(LONGEST_PAUSE_MS, FIRST_PAUSE_MS * 2 ** attempt);
-    const timer = setTimeout(wake, length * (0.75 + Math.random() / 2));
-    sleeping.add(wake);
+    const timer = setTimeout(goOn, length * (0.75 + Math.random() / 2));
+    sleeping.add(goOn);
   });
 
   const once = <Value>(request: () => Promise<Value>) => new Promise<Value>((resolve, reject) => {
@@ -57,26 +78,23 @@ export function createAsking() {
     request().then(resolve, reject).finally(() => waiting.delete(reject));
   });
 
-  const until = async <Value>(request: () => Promise<Value>, { isFinal, onTrouble }: AskOptions): Promise<Value> => {
+  const until = async <Value>(request: () => Promise<Value>, { isFinal, onTrouble, signal }: AskOptions): Promise<Value> => {
     let troubled = false;
+    signal?.addEventListener('abort', wake);
     for (let attempt = 0; ; attempt += 1) {
+      signal?.throwIfAborted();
       try {
         const answer = await once(request);
         if (troubled) onTrouble?.();
         return answer;
       } catch (error) {
         if (error instanceof ConnectionRenewed) continue;
-        if (isFinal(error)) throw error;
+        if (signal?.aborted || isFinal(error)) throw error;
         troubled = true;
         onTrouble?.(error);
         await pause(attempt);
       }
     }
-  };
-
-  /** The network or the person is back: whoever pauses tries again at once. */
-  const wake = () => {
-    for (const goOn of [...sleeping]) goOn();
   };
 
   return {

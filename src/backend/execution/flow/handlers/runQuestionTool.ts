@@ -1,3 +1,6 @@
+import {
+  CUSTOM_OPTION_LABEL, DECLINED_QUESTION_REPLY, UNATTENDED_QUESTION_REPLY,
+} from '@/shared/questionTool';
 import { createLogger } from '@/utils/logger';
 import { ToolDefinition } from '../types';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
@@ -62,8 +65,7 @@ export function isQuestionToolName(name: string): boolean {
   return name === QUESTION_TOOL_NAME;
 }
 
-/** Label auto-appended as the free-text option when a question has `custom` on. */
-export const CUSTOM_OPTION_LABEL = 'Type your own answer';
+export { CUSTOM_OPTION_LABEL, UNATTENDED_QUESTION_REPLY };
 
 /**
  * The `question` tool definition. Deterministic (fixed name / description /
@@ -182,7 +184,6 @@ function parseQuestions(args: Record<string, unknown>): { questions: QuestionSpe
   return { questions };
 }
 
-export const UNATTENDED_QUESTION_REPLY = 'Nobody can answer during this run. Continue with your best option and say which one you chose.';
 const UNATTENDED_QUESTION_REPORT_CLAUSE = ' If this blocks you, call report_problem.';
 
 /**
@@ -210,13 +211,12 @@ function recordUnattendedQuestion(ctx: QuestionToolContext, questions: QuestionS
   return offersReportProblem(state) ? UNATTENDED_QUESTION_REPLY + UNATTENDED_QUESTION_REPORT_CLAUSE : UNATTENDED_QUESTION_REPLY;
 }
 
-const DECLINED_REPLY = 'The user declined to answer your question. Do not ask again; stop and end your turn.';
 
 /** What a person's answer means for the tool call that asked, live or after a restart. */
 export function questionResult(questions: QuestionSpec[], resolution: QuestionResolution): PendingInputResolution {
   return resolution.action === 'answer'
     ? { action: 'answer', value: resolution.answers, toolResult: formatAnswers(questions, resolution.answers) }
-    : { action: resolution.action, toolResult: resolution.action === 'cancel' ? NEW_MESSAGE_RESULT : DECLINED_REPLY };
+    : { action: resolution.action, toolResult: resolution.action === 'cancel' ? NEW_MESSAGE_RESULT : DECLINED_QUESTION_REPLY };
 }
 
 /** Format the user's answers as prose the model can act on directly. */

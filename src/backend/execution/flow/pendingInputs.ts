@@ -1,6 +1,7 @@
 // What a chat asks a person and waits for: questions, forms and approvals. Each one is saved with the
 // chat the moment it is asked and ends only with an answer, a stop, a deletion or a new message
 // (docs/architecture/human-input-waiting.md).
+import { NEW_MESSAGE_RESULT } from '@/shared/questionTool';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type OpenAI from 'openai';
@@ -77,8 +78,7 @@ export interface PendingInputAnswer {
 
 export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn' | 'toolFailed'>;
 
-/** What a call gets that waited for a person who wrote a new message instead. */
-export const NEW_MESSAGE_RESULT = 'The person did not answer and wrote a new message instead.';
+export { NEW_MESSAGE_RESULT };
 
 export function isWaitingForPerson(state: Pick<SharedState, 'pendingInputs'> | undefined): boolean {
   return Boolean(state?.pendingInputs?.length);

@@ -1,12 +1,15 @@
 import { contentOf, withWord } from '@/frontend/chat/store/chatWords';
 import { joinBeside } from '@/frontend/chat/store/messagePages';
 import type { ChatContent } from '@/frontend/chat/store/state';
+import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { answersOf, canFold, stepsOf, turnsOf } from '@/frontend/chat/talk/turns';
 import type { TalkPart, TalkTurn } from '@/frontend/chat/talk/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, ChatSnapshot } from '@/shared/types/chatPage';
+import { DECLINED_QUESTION_REPLY, LATE_QUESTION_REPLY, NEW_MESSAGE_RESULT, UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
+import { HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import { answers, asks, calls, pagesOf, results, says } from './talkFixtures';
 
 const turnsIn = (messages: FlujoChatMessage[], run?: ChatRun) => turnsOf(pagesOf(messages), run, []);
@@ -103,6 +106,66 @@ describe('turnsOf', () => {
     expect(slots.map(slot => slot.kind)).toEqual(['app', 'workflow', 'files']);
     expect(slots[0].kind === 'app' && slots[0].message.id).toBe('5');
     expect(slots[2].kind === 'files' && slots[2].files).toHaveLength(2);
+  });
+
+  it('leaves nothing of a workflow the person did not allow but their no', () => {
+    const [turn] = turnsIn([asks('1'), calls('2', 'w', 'run_workflow'), results('3', 'w', 'tool denied'), answers('4')]);
+    expect(turn.parts.map(part => part.kind === 'slot' ? part.slot.kind : part.kind)).toEqual(['answered', 'text']);
+  });
+
+  it('turns a no of the person, a team, a to-do list, a summary and a new setup into cards', () => {
+    const [before, turn] = turnsIn([
+      answers('1', `${COMPACTION_SUMMARY_MARKER} The shop`),
+      asks('2'), calls('3', 'no', 'bash__run', { command: 'x' }), results('4', 'no', 'tool denied'),
+      calls('5', 'plan', 'update_plan', { plan: [{ step: 'Look', status: 'completed' }, { step: 'Build', status: 'pending' }] }),
+      results('6', 'plan'), calls('7', 'team', 'team_start'), results('8', 'team', '{"teamId":"t-1"}'),
+      answers('9'), { ...says('user', '10', ''), role: 'system', setupChange: { folder: null } } as FlujoChatMessage,
+    ]);
+    const slotsOf = ({ parts }: TalkTurn) => parts.flatMap(part => part.kind === 'slot' ? [part.slot] : []);
+    expect(slotsOf(before).map(({ kind }) => kind)).toEqual(['summary']);
+    expect(slotsOf(turn).map(({ kind }) => kind)).toEqual(['answered', 'team', 'checklist', 'setup']);
+    expect(stepsOf(turn).map(({ id }) => id)).toEqual(['plan', 'team']);
+    expect(slotsOf(turn)).toContainEqual(expect.objectContaining({ kind: 'team', teamId: 't-1' }));
+    expect(slotsOf(turn)).toContainEqual(expect.objectContaining({
+      items: [{ text: 'Look', state: 'done' }, { text: 'Build', state: 'open' }],
+    }));
+  });
+});
+
+describe('what the person decided', () => {
+  const asked = { questions: [{ prompt: 'Which?', options: ['A'] }] };
+  const slotsOf = (messages: FlujoChatMessage[], live = false) =>
+    turnsOf(pagesOf(messages), live ? run() : undefined, [])[0].parts.flatMap(part => part.kind === 'slot' ? [part.slot] : []);
+  const kindOf = (result: string, name = 'question', args: object = asked, facts = {}) => {
+    const messages = [asks('1'), calls('2', 'q', name, args), results('3', 'q', result, facts)];
+    const [slot] = slotsOf(messages);
+    return slot?.kind === 'answered' ? slot.answered.kind : stepsOf(turnsIn(messages)[0]).map(({ state }) => state);
+  };
+
+  it('is told by what the tool says, and nothing else is taken for a decision', () => {
+    expect(kindOf('User has answered your questions: "Which?" = "A".')).toBe('answer');
+    expect(kindOf(DECLINED_QUESTION_REPLY)).toBe('no-answer');
+    expect(kindOf(NEW_MESSAGE_RESULT)).toBe('no-answer');
+    expect(kindOf(`${UNATTENDED_QUESTION_REPLY} Report it.`)).toBe('nobody');
+    expect(kindOf(JSON.stringify({ error: LATE_QUESTION_REPLY }))).toBe('too-late');
+    expect(kindOf('{"error":"questions must be a list"}')).toEqual(['failed']);
+    expect(kindOf('approved', HUMAN_STEP_TOOL_NAME, { title: 'Send it?' })).toBe('yes');
+    expect(kindOf('{"error":"No such step"}', HUMAN_STEP_TOOL_NAME, { title: 'Send it?' })).toEqual(['failed']);
+  });
+
+  it('leaves the view of an app where it is when the app is used again', () => {
+    const shows = (id: string, call: string) => results(id, call, 'map', { ui: { serverName: 'maps', uri: 'ui://map' } });
+    const parts = turnsIn([
+      asks('1'), calls('2', 'a', 'maps__show'), shows('3', 'a'), answers('4', 'Paris'), calls('5', 'b', 'maps__show'), shows('6', 'b'),
+    ])[0].parts;
+    expect(parts.map(({ kind }) => kind)).toEqual(['steps', 'slot', 'text', 'steps']);
+    expect(parts[1].kind === 'slot' && parts[1].slot.kind === 'app' && parts[1].slot.message.id).toBe('6');
+  });
+
+  it('shows nothing as in progress once the work is over', () => {
+    const list = [asks('1'), calls('2', 't', 'TodoWrite', { todos: [{ content: 'Write', status: 'in_progress' }] }), results('3', 't')];
+    const stateIn = (live: boolean) => slotsOf(list, live).flatMap(slot => slot.kind === 'checklist' ? slot.items.map(({ state }) => state) : []);
+    expect([stateIn(true), stateIn(false)]).toEqual([['now'], ['open']]);
   });
 });
 
@@ -262,6 +325,33 @@ describe('turns while the chat goes on', () => {
     expect(turnsOf([cut(0, 2)], undefined, [])[0].gapAfter).toEqual({ fromAbove: { side: 'around', messageId: '8' } });
   });
 
+  it('takes an answered question out of the steps, also when its result stands behind missing messages', () => {
+    const both = {
+      ...answers('2', ''),
+      tool_calls: [calls('2', 'q', 'question', { question: 'Which?' }), calls('2', 'a')]
+        .flatMap(message => message.role === 'assistant' ? message.tool_calls ?? [] : []),
+    } as FlujoChatMessage;
+    const begin = { id: '1', at: 1000, steps: 6, files: [] };
+    const [turn] = turnsOf([
+      { messages: [asks('1'), both], after: '2' },
+      { messages: [results('7', 'q', 'User has answered your questions: "Which?" = "A".'), calls('8', 'b'), results('9', 'b')], before: '7', begin },
+    ], undefined, []);
+    const [steps, answered] = turn.parts;
+    expect(steps).toMatchObject({ steps: [{ id: 'a' }], gaps: [{ at: 1, steps: 4 }] });
+    expect(answered).toMatchObject({ slot: { kind: 'answered', answered: { kind: 'answer' } } });
+    expect(turn.stepCount).toBe(6);
+  });
+
+  it('shows the to-do list only when no later one can be missing', () => {
+    const list = [asks('1'), calls('2', 't', 'TodoWrite', { todos: [{ content: 'Write', status: 'in_progress' }] }), results('3', 't')];
+    const begin = { id: '1', at: 1000, steps: 6, files: [] };
+    const kinds = (pages: Parameters<typeof turnsOf>[0]) =>
+      turnsOf(pages, undefined, [])[0].parts.flatMap(part => part.kind === 'slot' ? [part.slot.kind] : []);
+    expect(kinds([{ messages: list }])).toEqual(['checklist']);
+    expect(kinds([{ messages: list, after: '3' }])).toEqual([]);
+    expect(kinds([{ messages: list, after: '3' }, { messages: [answers('9')], before: '9', begin }])).toEqual([]);
+  });
+
   it('does not take steps of the run for new ones when their messages are not loaded', () => {
     const begin = { id: '1', at: 1000, steps: 5, files: [] };
     const step = (id: string, startedAt: number) => ({ id, toolName: 'bash', startedAt, state: 'working' as const });
@@ -283,6 +373,7 @@ describe('turns while the chat goes on', () => {
   });
 
   it('leaves out what helpers and the system said', () => {
-    expect(turnsIn([asks('1'), answers('2', 'inside', { depth: 1 }), says('user', '3', 'x', { depth: 1 })])[0].parts).toEqual([]);
+    const said = { ...says('user', '4', 'x'), role: 'system' } as FlujoChatMessage;
+    expect(turnsIn([asks('1'), answers('2', 'inside', { depth: 1 }), says('user', '3', 'x', { depth: 1 }), said])[0].parts).toEqual([]);
   });
 });

@@ -10,9 +10,9 @@ export function startsTurn(message: FlujoChatMessage): boolean {
   return isFromPerson(message) || (message.role === 'user' && !message.injected && !message.flujoNotice);
 }
 
-/** What helpers and the system said does not stand in the talk. */
-export function belongsToTalk({ role, depth }: FlujoChatMessage): boolean {
-  return !depth && (role === 'user' || role === 'assistant' || role === 'tool');
+/** What helpers and the system said does not stand in the talk, but a line about a changed setup does. */
+export function belongsToTalk({ role, depth, setupChange }: FlujoChatMessage): boolean {
+  return !depth && (role === 'user' || role === 'assistant' || role === 'tool' || setupChange !== undefined);
 }
 
 /** The steps this message adds to the work: the tools it calls, and the helper it is the answer of. */

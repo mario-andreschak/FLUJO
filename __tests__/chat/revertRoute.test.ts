@@ -1,3 +1,4 @@
+import { waitUntil } from '../helpers/waitFor';
 import type { NextRequest } from 'next/server';
 import path from 'node:path';
 
@@ -45,6 +46,7 @@ jest.mock('@/backend/services/snapshot/ShadowRepoService', () => ({
   snapshotsEnabled: jest.fn(async () => true),
 }));
 
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { getConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { GET, POST } from '@/app/v1/chat/conversations/[conversationId]/revert/route';
@@ -88,11 +90,12 @@ function restore(body: Record<string, unknown>) {
 }
 
 beforeEach(() => {
+  FlowExecutor.conversationStates.clear();
   assertUnlockedMock.mockClear();
   assertLocalRequestMock.mockReset().mockReturnValue(null);
   readConversationLogMock.mockReset();
   projectMessagesMock.mockReset();
-  appendAsOneMock.mockClear();
+  appendAsOneMock.mockReset();
   jest.mocked(persistConversationState).mockClear();
   loadConversationStateMock.mockReset();
   diffMock.mockReset();
@@ -281,6 +284,74 @@ describe('conversation revert route', () => {
         { type: 'message', message: chatMessage('m2') },
       ],
     );
+  });
+
+  it('does the same request once when it is made again because its answer was lost', async () => {
+    readConversationLogMock.mockResolvedValue([
+      message('m1', 'user'), changedFiles('before', 'after', ['file.ts']), message('m2'),
+    ]);
+    revertMock.mockResolvedValueOnce('undo-files').mockResolvedValueOnce('redo-files');
+    const { previewId } = await (await preview('m1')).json();
+    const operationId = '7b0f6b0e-3a0e-4d0c-9d5e-2f6a4b1c8d90';
+    const goBack = { messageId: 'm1', previewId, mode: 'chat-and-files', operationId };
+
+    expect(await (await restore(goBack)).json()).toMatchObject({ operationId });
+    (await loadConversationStateMock()).status = 'running';
+    const again = await restore(goBack);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ operationId, restoredChat: true, restoredFiles: true });
+    expect(revertMock).toHaveBeenCalledTimes(1);
+    expect(appendAsOneMock).toHaveBeenCalledTimes(1);
+
+    (await loadConversationStateMock()).status = 'completed';
+    projectMessagesMock.mockReturnValueOnce([]);
+    expect((await restore({ action: 'undo', operationId })).status).toBe(204);
+    expect((await restore({ action: 'undo', operationId })).status).toBe(204);
+    expect(revertMock).toHaveBeenCalledTimes(2);
+    expect(appendAsOneMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does the same request once when it is made twice at the same time, and undoes what is still being done', async () => {
+    readConversationLogMock.mockResolvedValue([
+      message('m1', 'user'), changedFiles('before', 'after', ['file.ts']), message('m2'),
+    ]);
+    const snapshots = ['undo-files', 'redo-files'];
+    let goOn = () => {};
+    const held = new Promise<void>(resolve => { goOn = resolve; });
+    revertMock.mockImplementation(() => held.then(() => snapshots.shift() ?? 'one too many'));
+    const { previewId } = await (await preview('m1')).json();
+    const operationId = '7b0f6b0e-3a0e-4d0c-9d5e-2f6a4b1c8d90';
+    appendAsOneMock.mockImplementation(async (_state, raws) => {
+      projectMessagesMock.mockReturnValue((raws as Array<{ type: string; message: unknown }>)
+        .flatMap(raw => raw.type === 'message' ? [raw.message] : []));
+    });
+    const goBack = { messageId: 'm1', previewId, mode: 'chat-and-files', operationId };
+    const undo = { action: 'undo', operationId };
+
+    const asked = [goBack, goBack, undo, undo].map(restore);
+    await waitUntil(() => revertMock.mock.calls.length > 0);
+    goOn();
+    const [first, second, ...undone] = await Promise.all(asked);
+    expect([first.status, second.status, ...undone.map(({ status }) => status)]).toEqual([200, 200, 204, 204]);
+    expect(await second.json()).toEqual(await first.json());
+    expect(revertMock.mock.calls).toEqual([[ROOT, 'before', ['file.ts']], [ROOT, 'undo-files', ['file.ts']]]);
+    expect(appendAsOneMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that a restore can no longer be undone once the chat went on, also while the agent works', async () => {
+    readConversationLogMock.mockResolvedValue([message('m1', 'user'), message('m2')]);
+    const { previewId } = await (await preview('m1')).json();
+    const { operationId } = await (await restore({ messageId: 'm1', previewId, mode: 'chat-only' })).json();
+    projectMessagesMock.mockReturnValue([chatMessage('m3', 'user')]);
+    expect((await restore({ action: 'undo', operationId })).status).toBe(410);
+    (await loadConversationStateMock()).status = 'running';
+    expect((await restore({ action: 'undo', operationId })).status).toBe(410);
+    expect((await restore({ messageId: 'm3', previewId, mode: 'chat-only' })).status).toBe(409);
+  });
+
+  it('takes only an id that cannot be mistaken for something else', async () => {
+    const response = await restore({ messageId: 'm1', previewId: 'p', mode: 'chat-only', operationId: '__proto__' });
+    expect(response.status).toBe(400);
   });
 });
 

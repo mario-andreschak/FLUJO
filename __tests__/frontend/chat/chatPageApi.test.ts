@@ -82,14 +82,35 @@ describe('the requests of the chat page', () => {
     ['restoreChats', () => api.restoreChats(['a']), 'POST', '/v1/chat/conversations/restore', { ids: ['a'] }],
     ['needsYou', () => api.needsYou(), 'GET', '/api/needs-you', undefined],
     ['answerMatter', () => api.answerMatter('q/1', { action: 'approve' }), 'POST', '/api/needs-you/q%2F1', { action: 'approve' }],
+    ['findInChat', () => api.findInChat('a/b', 'one two'), 'GET', `${chat}/search?q=one+two`, undefined],
+    ['branchChat', () => api.branchChat('a/b', 'm', 'New', 'id'), 'POST', `${chat}/fork`, { messageId: 'm', half: 'head', title: 'New', id: 'id' }],
+    ['leaveOut', () => api.leaveOut('a/b', 'm', true), 'PATCH', `${chat}/disabled-messages`, { messageIds: ['m'], disabled: true }],
+    ['askAnotherAi', () => api.askAnotherAi('a/b', 'm'), 'POST', '/v1/meetings/consult', { conversationId: 'a/b', upToMessageId: 'm' }],
+    ['stopSecondOpinion', () => api.stopSecondOpinion('o/1'), 'POST', '/v1/meetings/o%2F1/cancel', undefined],
   ] as const)('%s goes to its route', async (_name, ask, method, url, body) => {
     await ask();
     expect(calls).toEqual([[method, url, body]]);
   });
 
+  it('stops a search that nobody needs any more', async () => {
+    const fetched = jest.spyOn(globalThis, 'fetch');
+    const { signal } = new AbortController();
+    await api.findInChat('a', 'key', signal);
+    expect(fetched.mock.calls.at(-1)![1]!.signal).toBe(signal);
+  });
+
   it('unpacks the helpers', async () => {
     answer = () => Response.json({ id: 'a', children: [{ id: 'helper', children: [] }] });
     expect(await api.helpers('a')).toEqual([{ id: 'helper', children: [] }]);
+  });
+
+  it('counts only other AIs that read this chat and have not finished', async () => {
+    const asked = (id: string, status: string, conversationId?: string) =>
+      ({ id, status, participantNames: [id], ...(conversationId ? { origin: { conversationId } } : {}) });
+    answer = () => Response.json([
+      asked('works', 'running', 'a'), asked('done', 'completed', 'a'), asked('other chat', 'running', 'b'), asked('meeting', 'running'),
+    ]);
+    expect((await api.secondOpinions('a')).map(({ id }) => id)).toEqual(['works']);
   });
 
   it.each([
