@@ -33,8 +33,10 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
     if (wasOpen.current === detailsOpen) return;
     wasOpen.current = detailsOpen;
     if (detailsOpen) {
-      const isInside = detailsPane.current?.contains(document.activeElement);
-      if (listPane.current && isHidden(listPane.current) && !isInside) detailsPane.current?.focus();
+      const pane = detailsPane.current;
+      if (!pane || !listPane.current || !isHidden(listPane.current)) return;
+      if (!pane.contains(document.activeElement)) pane.focus({ preventScroll: true });
+      if (pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' });
       return;
     }
     const focused = document.activeElement;
@@ -71,6 +73,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           tabIndex={-1}
           sx={{
             minWidth: 0,
+            scrollMarginTop: `calc${BELOW_THE_BAR}`,
             display: detailsOpen ? 'block' : 'none',
             [SIDE_BY_SIDE]: {
               display: detailsOpen || suggested ? 'block' : 'none',
