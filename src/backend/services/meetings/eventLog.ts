@@ -13,14 +13,19 @@ import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
 const log = createLogger('backend/services/meetings/eventLog');
 
 const SAFE_EVENT_ID = /^[A-Za-z0-9_.:-]{1,200}$/;
+const NEWLINE = 0x0a;
 
 let logDirOverride: string | undefined;
 const logDir = () =>
   logDirOverride ?? path.join(getWorkspaceDataDir(), 'db', 'meeting-logs');
 
+/** What an append and a resumed reader need to know about a log; the events themselves stay in the file. */
 interface MeetingLogState {
   nextSeq: number;
-  eventsById: Map<string, MeetingEvent>;
+  seqById: Map<string, number>;
+  /** Everything from `seq` on is behind the byte `at`. */
+  positions: Array<{ seq: number; at: number }>;
+  bytes: number;
   /** A crash may leave a partial final line without its newline terminator. */
   needsSeparator: boolean;
 }
@@ -41,12 +46,16 @@ const runtimeRoot = globalThis as typeof globalThis & {
     appendChains: Map<string, Promise<unknown>>;
     states: Map<string, MeetingLogState>;
     stateInitializers: Map<string, Promise<MeetingLogState>>;
+    releases: Map<string, ReturnType<typeof setTimeout>>;
   };
 };
 const runtime = runtimeRoot.__flujoMeetingEventLogRuntime ??= {
-  appendChains: new Map(), states: new Map(), stateInitializers: new Map(),
+  appendChains: new Map(), states: new Map(), stateInitializers: new Map(), releases: new Map(),
 };
-const { appendChains, states, stateInitializers } = runtime;
+const { appendChains, states, stateInitializers, releases } = runtime;
+
+/** A log nobody used for this long is forgotten; its next use reads the file once. */
+const KEPT_WHILE_UNUSED_MS = 10 * 60_000;
 
 function cacheKey(meetingId: string): string {
   return workspaceCacheKey('meeting-event-log', logDir(), meetingId);
@@ -54,6 +63,20 @@ function cacheKey(meetingId: string): string {
 
 function logFilePath(meetingId: string): string {
   return path.join(logDir(), `${meetingId}.jsonl`);
+}
+
+function forget(key: string): void {
+  clearTimeout(releases.get(key));
+  releases.delete(key);
+  states.delete(key);
+  stateInitializers.delete(key);
+}
+
+function keepWhileUsed(key: string): void {
+  clearTimeout(releases.get(key));
+  const release = setTimeout(() => forget(key), KEPT_WHILE_UNUSED_MS);
+  release.unref?.();
+  releases.set(key, release);
 }
 
 export function assertSafeMeetingEventId(eventId: string): void {
@@ -118,46 +141,91 @@ function parseEventLines(content: string, meetingId: string): MeetingEvent[] {
   return events;
 }
 
-async function readFileSnapshot(
-  meetingId: string,
-): Promise<{ events: MeetingEvent[]; needsSeparator: boolean }> {
-  let content: string;
+/** The log from the byte `start` on, and how long the whole file is. */
+async function readBytes(meetingId: string, start = 0): Promise<{ content: Buffer; bytes: number }> {
+  let file: Awaited<ReturnType<typeof fs.open>>;
   try {
-    content = await fs.readFile(logFilePath(meetingId), 'utf8');
+    file = await fs.open(logFilePath(meetingId), 'r');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return { events: [], needsSeparator: false };
-    }
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { content: Buffer.alloc(0), bytes: 0 };
     throw error;
   }
-  return {
-    events: parseEventLines(content, meetingId),
-    needsSeparator: content.length > 0 && !content.endsWith('\n'),
-  };
+  try {
+    const { size } = await file.stat();
+    const content = Buffer.alloc(Math.max(0, size - start));
+    let filled = 0;
+    while (filled < content.length) {
+      const { bytesRead } = await file.read(content, filled, content.length - filled, start + filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    return { content: content.subarray(0, filled), bytes: size };
+  } finally {
+    await file.close();
+  }
 }
 
-async function readFileEvents(meetingId: string): Promise<MeetingEvent[]> {
-  return (await readFileSnapshot(meetingId)).events;
+function addRecord(state: MeetingLogState, at: number, events: readonly MeetingEvent[]): void {
+  // A record that an older version wrote out of order gets no place of its own: readers find it from an earlier one.
+  if (events.length > 0 && events.every((event) => event.seq >= state.nextSeq)) state.positions.push({ seq: state.nextSeq, at });
+  for (const event of events) {
+    // File order is authoritative. Preserve the first occurrence if a log
+    // written by an older implementation contains a duplicate id.
+    if (!state.seqById.has(event.eventId)) state.seqById.set(event.eventId, event.seq);
+    state.nextSeq = Math.max(state.nextSeq, event.seq + 1);
+  }
+}
+
+function startOf(state: MeetingLogState, seq: number): number {
+  let low = 0;
+  let high = state.positions.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (state.positions[middle].seq <= seq) low = middle + 1;
+    else high = middle;
+  }
+  return low === 0 ? 0 : state.positions[low - 1].at;
+}
+
+/** The events from `fromSeq` on, reading only that part of the file. */
+async function readFrom(meetingId: string, state: MeetingLogState, fromSeq: number): Promise<MeetingEvent[]> {
+  if (fromSeq >= state.nextSeq) return [];
+  const { content } = await readBytes(meetingId, startOf(state, fromSeq));
+  return parseEventLines(content.toString('utf8'), meetingId).filter((event) => event.seq >= fromSeq);
+}
+
+/** The saved events with these ids. */
+async function savedEvents(meetingId: string, state: MeetingLogState, eventIds: readonly string[]): Promise<Map<string, MeetingEvent>> {
+  const found = new Map<string, MeetingEvent>();
+  const seqs = eventIds.flatMap((eventId) => state.seqById.get(eventId) ?? []);
+  if (seqs.length === 0) return found;
+  const wanted = new Set(eventIds);
+  for (const event of await readFrom(meetingId, state, seqs.reduce((first, seq) => Math.min(first, seq)))) {
+    if (wanted.has(event.eventId) && !found.has(event.eventId)) found.set(event.eventId, event);
+  }
+  return found;
 }
 
 async function loadState(meetingId: string): Promise<MeetingLogState> {
   const key = cacheKey(meetingId);
+  keepWhileUsed(key);
   const cached = states.get(key);
   if (cached) return cached;
   const pending = stateInitializers.get(key);
   if (pending) return pending;
 
   const initializer = (async () => {
-    const { events, needsSeparator } = await readFileSnapshot(meetingId);
-    let maxSeq = -1;
-    const eventsById = new Map<string, MeetingEvent>();
-    for (const event of events) {
-      if (event.seq > maxSeq) maxSeq = event.seq;
-      // File order is authoritative. Preserve the first occurrence if a log
-      // written by an older implementation contains a duplicate id.
-      if (!eventsById.has(event.eventId)) eventsById.set(event.eventId, event);
+    const { content, bytes } = await readBytes(meetingId);
+    const state: MeetingLogState = {
+      nextSeq: 0, seqById: new Map(), positions: [], bytes,
+      needsSeparator: content.length > 0 && content[content.length - 1] !== NEWLINE,
+    };
+    for (let at = 0; at < content.length;) {
+      const end = content.indexOf(NEWLINE, at);
+      const next = end === -1 ? content.length : end + 1;
+      addRecord(state, at, parseEventLines(content.toString('utf8', at, next), meetingId));
+      at = next;
     }
-    const state = { nextSeq: maxSeq + 1, eventsById, needsSeparator };
     states.set(key, state);
     return state;
   })();
@@ -188,22 +256,19 @@ async function appendRecord(
   record: MeetingEvent | PersistedMeetingEventBatch,
 ): Promise<void> {
   await fs.mkdir(logDir(), { recursive: true });
-  const separator = state.needsSeparator ? '\n' : '';
+  const line = `${state.needsSeparator ? '\n' : ''}${JSON.stringify(record)}\n`;
   try {
-    await fs.appendFile(
-      logFilePath(meetingId),
-      `${separator}${JSON.stringify(record)}\n`,
-      'utf8',
-    );
+    await fs.appendFile(logFilePath(meetingId), line, 'utf8');
   } catch (error) {
     // appendFile can reject after writing some or all bytes. Discard every
     // cached projection so the next queued append rescans both sequence/id
     // state and whether a separator is needed from the actual file tail.
-    const key = cacheKey(meetingId);
-    states.delete(key);
-    stateInitializers.delete(key);
+    forget(cacheKey(meetingId));
     throw error;
   }
+  addRecord(state, state.bytes, 'events' in record ? record.events : [record]);
+  state.bytes += Buffer.byteLength(line);
+  state.needsSeparator = false;
 }
 
 export interface AppendMeetingEventResult {
@@ -247,7 +312,7 @@ export async function appendMeetingEvent(
 
   return enqueue(meetingId, async () => {
     const state = await loadState(meetingId);
-    const existing = state.eventsById.get(requestedEventId);
+    const existing = (await savedEvents(meetingId, state, [requestedEventId])).get(requestedEventId);
     if (existing) return { event: existing, appended: false };
 
     const { eventId: _eventId, ...body } = raw;
@@ -268,16 +333,13 @@ export async function appendMeetingEvent(
       // successful append so live publishers do not skip it.
       try {
         const recovered = await loadState(meetingId);
-        const durable = recovered.eventsById.get(requestedEventId);
+        const durable = (await savedEvents(meetingId, recovered, [requestedEventId])).get(requestedEventId);
         if (durable) return { event: durable, appended: true };
       } catch {
         // Preserve the append error; a later retry performs the same rescan.
       }
       throw new MeetingEventAppendError(error, [requestedEventId]);
     }
-    state.nextSeq += 1;
-    state.needsSeparator = false;
-    state.eventsById.set(requestedEventId, event);
     return { event, appended: true };
   });
 }
@@ -303,11 +365,12 @@ export async function appendMeetingEventBatch(
     const appendedEvents: MeetingEvent[] = [];
     const pendingById = new Map<string, MeetingEvent>();
     let nextSeq = state.nextSeq;
+    const saved = await savedEvents(meetingId, state, raws.flatMap((raw) => raw.eventId ?? []));
 
     for (const raw of raws) {
       const requestedEventId = raw.eventId ?? randomUUID();
       assertSafeMeetingEventId(requestedEventId);
-      const existing = state.eventsById.get(requestedEventId)
+      const existing = saved.get(requestedEventId)
         ?? pendingById.get(requestedEventId);
       if (existing) {
         requested.push(existing);
@@ -340,10 +403,9 @@ export async function appendMeetingEventBatch(
       } catch (error) {
         try {
           const recovered = await loadState(meetingId);
-          const durableAppended = appendedEvents.map((event) =>
-            recovered.eventsById.get(event.eventId));
-          const durableRequested = requested.map((event) =>
-            recovered.eventsById.get(event.eventId));
+          const durable = await savedEvents(meetingId, recovered, requested.map((event) => event.eventId));
+          const durableAppended = appendedEvents.map((event) => durable.get(event.eventId));
+          const durableRequested = requested.map((event) => durable.get(event.eventId));
           if (
             durableAppended.every((event): event is MeetingEvent => Boolean(event))
             && durableRequested.every((event): event is MeetingEvent => Boolean(event))
@@ -361,9 +423,6 @@ export async function appendMeetingEventBatch(
           appendedEvents.map((event) => event.eventId),
         );
       }
-      state.nextSeq = nextSeq;
-      state.needsSeparator = false;
-      for (const event of appendedEvents) state.eventsById.set(event.eventId, event);
     }
 
     return { events: requested, appendedEvents };
@@ -390,8 +449,19 @@ export async function readMeetingEvents(
   const limit = Number.isSafeInteger(options.limit) && (options.limit ?? 0) >= 0
     ? options.limit
     : undefined;
-  const events = (await readFileEvents(meetingId)).filter((event) => event.seq >= fromSeq);
+  const events = fromSeq === 0
+    ? parseEventLines((await readBytes(meetingId)).content.toString('utf8'), meetingId)
+    : await readFrom(meetingId, await currentState(meetingId), fromSeq);
   return limit === undefined ? events : events.slice(0, limit);
+}
+
+/** What is known about the log, read again when the file was changed by something else, for example a restored backup. */
+async function currentState(meetingId: string): Promise<MeetingLogState> {
+  const state = await loadState(meetingId);
+  const bytes = await fs.stat(logFilePath(meetingId)).then((file) => file.size, () => 0);
+  if (bytes === state.bytes || appendChains.has(cacheKey(meetingId))) return state;
+  forget(cacheKey(meetingId));
+  return loadState(meetingId);
 }
 
 /** Highest committed sequence, or -1 for a meeting with no event log. */
@@ -482,9 +552,7 @@ export async function anonymizeMeetingParticipantEvents(
     if (changedEvents === 0) return 0;
 
     await writeFileAtomic(logFilePath(meetingId), rewritten);
-    const key = cacheKey(meetingId);
-    states.delete(key);
-    stateInitializers.delete(key);
+    forget(cacheKey(meetingId));
     return changedEvents;
   });
 }
@@ -498,9 +566,7 @@ export async function deleteMeetingEventLog(meetingId: string): Promise<void> {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
-    const key = cacheKey(meetingId);
-    states.delete(key);
-    stateInitializers.delete(key);
+    forget(cacheKey(meetingId));
   });
 }
 
@@ -508,8 +574,7 @@ export async function deleteMeetingEventLog(meetingId: string): Promise<void> {
 export function _setMeetingEventLogDirForTests(dir: string): string {
   const previous = logDir();
   logDirOverride = dir;
-  states.clear();
-  stateInitializers.clear();
+  for (const key of [...states.keys(), ...stateInitializers.keys()]) forget(key);
   appendChains.clear();
   return previous;
 }

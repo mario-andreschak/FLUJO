@@ -1,43 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useTimeout } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { automationMapService, isAutomationMapLocalOnlyError } from '@/frontend/services/automationMap';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 
-const AGAIN_MS = 30_000;
+const APART_MS = 10_000;
 const GIVE_UP_MS = 60_000;
 
-/** What starts what, read again while somebody looks at it. A slow answer is waited for, not asked for twice. */
+/** What starts what, read again when something on it changes. A slow answer is waited for, not asked for twice. */
 export function useAutomationMap() {
   const [map, setMap] = useState<AutomationMapResponse>();
   const [problem, setProblem] = useState<'failed' | 'localOnly'>();
-  const [reads, setReads] = useState(0);
   const reading = useRef<AbortController>(undefined);
 
-  const read = useCallback(() => {
-    if (reading.current) return;
+  const read = useCallback((): Promise<boolean> => {
+    if (reading.current) return Promise.resolve(false);
     const controller = new AbortController();
     reading.current = controller;
     const isCurrent = () => reading.current === controller;
-    void automationMapService.load(AbortSignal.any([controller.signal, AbortSignal.timeout(GIVE_UP_MS)])).then(answer => {
-      if (!isCurrent()) return;
+    return automationMapService.load(AbortSignal.any([controller.signal, AbortSignal.timeout(GIVE_UP_MS)])).then(answer => {
+      if (!isCurrent()) return true;
       setMap(answer);
       setProblem(undefined);
+      return true;
     }, error => {
       if (isCurrent()) setProblem(isAutomationMapLocalOnlyError(error) ? 'localOnly' : 'failed');
-    }).finally(() => {
-      if (!isCurrent()) return;
-      reading.current = undefined;
-      setReads(count => count + 1);
-    });
+      return false;
+    }).finally(() => { if (isCurrent()) reading.current = undefined; });
   }, []);
 
-  useEffect(() => {
-    read();
-    return () => {
-      reading.current?.abort();
-      reading.current = undefined;
-    };
-  }, [read]);
-  useTimeout(read, reads && problem !== 'localOnly' ? AGAIN_MS : null, reads);
+  useEffect(() => () => {
+    reading.current?.abort();
+    reading.current = undefined;
+  }, []);
+  useUpToDate(['agents', 'automations', 'personas'], read, { apartMs: APART_MS, enabled: problem !== 'localOnly' });
   return { map, problem, read };
 }

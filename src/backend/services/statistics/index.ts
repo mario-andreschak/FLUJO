@@ -11,6 +11,8 @@ import {
 } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
 import { loadItem, writeFileAtomic } from '@/utils/storage/backend';
+import { getCurrentWorkspace } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 import { eventsOf, forgetPersonaInTotals, packFinishedDays } from './days';
 import {
   absentAs,
@@ -82,6 +84,7 @@ export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
   // and test/runtime teardown can restore it while this append is waiting on a
   // previous write. A queued event must never migrate to that later root.
   const directory = statisticsDir();
+  const workspace = getCurrentWorkspace();
   const machine = sanitized.type === 'tool.invocation' && sanitized.provider && !sanitized.machineId
     ? machineOfApp(sanitized.provider.id)
     : undefined;
@@ -93,6 +96,7 @@ export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
       `${JSON.stringify(machineId ? { ...sanitized, machineId } : sanitized)}\n`,
       'utf8',
     );
+    tellChange('usage', workspace);
   });
 }
 

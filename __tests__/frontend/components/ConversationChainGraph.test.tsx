@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { EventStreamHandlers } from '@/frontend/services/chat';
+import { installChangeStream } from '../../helpers/changeStream';
 
 const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
@@ -18,12 +18,10 @@ jest.mock('next/navigation', () => ({
 
 const mockGetConversationChains = jest.fn();
 const mockGetConversation = jest.fn();
-const mockSubscribeToSidebarEvents = jest.fn();
 jest.mock('@/frontend/services/chat', () => ({
   chatService: {
     getConversationChains: (...args: unknown[]) => mockGetConversationChains(...args),
     getConversation: (...args: unknown[]) => mockGetConversation(...args),
-    subscribeToSidebarEvents: (...args: unknown[]) => mockSubscribeToSidebarEvents(...args),
   },
 }));
 
@@ -98,7 +96,6 @@ beforeEach(() => {
   mockPush.mockReset();
   mockGetConversationChains.mockReset();
   mockGetConversation.mockReset();
-  mockSubscribeToSidebarEvents.mockReset().mockImplementation(() => ({ close: jest.fn() }));
   mockGetConversation.mockResolvedValue({
     id: 'root 1',
     title: 'Root chain',
@@ -110,24 +107,21 @@ beforeEach(() => {
 });
 
 describe('Chain Chat page container (#405)', () => {
-  it('reloads the canonical graph on recovery and cancels delayed reconnection on unmount', async () => {
+  it('reads the graph again when a chat changed, and never after it was left', async () => {
     jest.useFakeTimers();
+    const stream = installChangeStream();
     try {
       mockGetConversationChains.mockResolvedValue(chainResponse());
       const { unmount } = render(<ConversationChainGraph />);
-      await act(async () => { await Promise.resolve(); });
-      const handlers = mockSubscribeToSidebarEvents.mock.calls[0][0] as EventStreamHandlers;
-      await act(async () => handlers.onReset?.({ version: 1, reason: 'replay-gap', recovery: 'reload-snapshot', nextSeq: 42 }));
+      await act(async () => { stream.open()[0].hello(); });
+      expect(mockGetConversationChains).toHaveBeenCalledTimes(1);
+      await act(async () => { stream.open()[0].changed('chats'); await jest.advanceTimersByTimeAsync(2_000); });
       expect(mockGetConversationChains).toHaveBeenCalledTimes(2);
-      expect(mockSubscribeToSidebarEvents).toHaveBeenCalledTimes(1);
-      act(() => jest.advanceTimersByTime(3000));
-      expect(mockSubscribeToSidebarEvents).toHaveBeenCalledTimes(2);
-      const current = mockSubscribeToSidebarEvents.mock.calls[1][0] as EventStreamHandlers;
-      await act(async () => current.onReset?.({ version: 1, reason: 'slow-consumer', recovery: 'reload-snapshot', nextSeq: 50 }));
+      await act(async () => { stream.open()[0].changed('chats'); });
       unmount();
-      act(() => jest.advanceTimersByTime(3000));
-      expect(mockSubscribeToSidebarEvents).toHaveBeenCalledTimes(2);
-      expect(mockGetConversation).not.toHaveBeenCalled();
+      await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+      expect(mockGetConversationChains).toHaveBeenCalledTimes(2);
+      expect(stream.open()).toHaveLength(0);
     } finally { jest.useRealTimers(); }
   });
   it('renders the projected family as a semantic top-down tree', async () => {

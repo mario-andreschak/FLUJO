@@ -6,6 +6,7 @@ import { recordFleetEvent } from './events';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink, updateLink } from './links';
 import { type CodexLogin, envelopeOf, loginFromEnvelope, readCodexLogin, writeCodexLogin } from './codexLogin';
+import { lookRegularly } from './regularLook';
 import { readFleetState, updateFleetState } from './stateFile';
 
 /**
@@ -285,11 +286,12 @@ const timerState = globalThis as typeof globalThis & { __flujoFleetLoginRoaming?
 /** Starts the once-a-minute watcher (idempotent). It does nothing while no login is shared. */
 export function startLoginRoaming(): void {
   if (timerState.__flujoFleetLoginRoaming) return;
-  const timer = setInterval(() => {
-    void roamOnce().catch(error => log.warn('Codex login roaming round failed; trying again next minute', problemFrom(error)));
-  }, LOGIN_ROAMING_INTERVAL_MS);
-  timer.unref?.();
-  timerState.__flujoFleetLoginRoaming = timer;
+  timerState.__flujoFleetLoginRoaming = lookRegularly(LOGIN_ROAMING_INTERVAL_MS, async () => {
+    const state = await readRoamingState();
+    if (!state || (!state.home && state.copies.length === 0)) return 'nothing';
+    await roamOnce().catch(error => log.warn('Codex login roaming round failed; trying again next minute', problemFrom(error)));
+    return 'something';
+  });
 }
 
 export function stopLoginRoaming(): void {

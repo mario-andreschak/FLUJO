@@ -1,12 +1,15 @@
 import { act, render, screen } from '@testing-library/react';
 import StorageNotice from '@/frontend/components/StorageNotice';
 import type { StorageStatus } from '@/shared/types/waitingSave';
+import { installChangeStream } from '../../helpers/changeStream';
 
 const status = jest.fn<StorageStatus, []>();
 const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 
+let stream: ReturnType<typeof installChangeStream>;
 beforeEach(() => {
   jest.useFakeTimers();
+  stream = installChangeStream();
   globalThis.fetch = jest.fn(async () => ({ ok: true, json: async () => status() })) as unknown as typeof fetch;
 });
 afterEach(() => { jest.useRealTimers(); });
@@ -21,6 +24,7 @@ it('says on every page what is not saved yet and why, until it is saved', async 
   expect(screen.getByText(/Waiting: the goal of a chat, an AI team\./)).toBeInTheDocument();
 
   status.mockReturnValue({ traceNotWritten: false, waiting: [] });
+  await act(async () => { stream.open()[0].hello(); stream.open()[0].changed('saving'); });
   await passTime(5_000);
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

@@ -67,7 +67,7 @@ function factorySummary(fleet: FactoryFleet, machineId: string): FleetSwarmSumma
 async function workspaceTeams(workspace: string, machineId: string, now: number): Promise<FleetSwarmSummary[]> {
   return runWithWorkspace(workspace, async () => {
     const summaries: FleetSwarmSummary[] = [];
-    for (const record of await listUltrateams()) {
+    for (const record of await listUltrateams((team) => team.open || now - team.changedAt <= ENDED_SHOWN_MS)) {
       if (hasUltrateamEnded(record) && now - (record.finishedAt ?? record.updatedAt) > ENDED_SHOWN_MS) continue;
       try {
         summaries.push(hostedUltrateamSummary(await ultrateamFleetSummary(record), machineId, workspace, record.updatedAt));

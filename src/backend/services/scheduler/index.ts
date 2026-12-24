@@ -4,6 +4,7 @@ import { backgroundWorkPause } from '@/backend/services/accounts/background';
 import { currentAccountPrincipal, currentAutomationStarter, runForAutomationStarter } from '@/backend/services/accounts/context';
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
+import isEqual from 'lodash/isEqual';
 import { v4 as uuidv4 } from 'uuid';
 import { FILE_RECORD_ID_RULE, newRecordId } from '@/shared/recordId';
 import { createHash } from 'crypto';
@@ -56,6 +57,7 @@ import type { McpEventStreamHandlers } from '@/backend/services/mcp/serverEventS
 import { subscribeInboundEvents } from '@/backend/services/mcp/inboundEvents';
 import { healDeadConnection, withLiveConnection } from '@/backend/services/mcp/liveConnection';
 import { composeTriggerPrompt } from './triggerPrompt';
+import { ToldMap, tellChange } from '@/utils/workspaceChanges';
 import { intervalMsToCron } from '@/utils/shared/cron';
 import { armUrlWatch } from './triggers/urlWatch';
 import { armFlowEvent } from './triggers/flowEvent';
@@ -343,10 +345,10 @@ function createSchedulerServiceResource(): AsyncResource {
 
 export class SchedulerService {
   private readonly serviceResource = createSchedulerServiceResource();
-  private workerRecoveryStatuses = new Map<string, WorkerRecoveryStatus>();
+  private workerRecoveryStatuses = new ToldMap<WorkerRecoveryStatus>('automations');
   private workerLocalClaims = new Set<string>();
   /** Armed trigger per enabled execution id. */
-  private armed = new Map<string, ArmedTrigger>();
+  private armed = new ToldMap<ArmedTrigger>('automations');
   /** Config captured by each callback; unchanged timers survive reconciliation. */
   private armedConfigurations = new Map<string, string>();
   private scheduleStateChains = new Map<string, Promise<unknown>>();
@@ -357,9 +359,9 @@ export class SchedulerService {
    * surfacing a live "Running…" state + earliest-start elapsed timer via
    * getStatus() — issue #50.
    */
-  private running = new Map<string, Map<string, string>>();
+  private running = new ToldMap<Map<string, string>>('automations');
   /** Every start between its acceptance and the end of its run, by run id. */
-  private live = new Map<string, LiveStart>();
+  private live = new ToldMap<LiveStart>('automations');
   /** Starts that wait for the run before them, per execution id. */
   private queued = new Map<string, LiveStart[]>();
   /** Starts that wait because automations are paused, switched off, deleted, or nothing can start yet. */
@@ -386,7 +388,7 @@ export class SchedulerService {
   /** Other starts that wait while an exclusive one holds or awaits the lock (issue #171). */
   private blockedByExclusive: LiveStart[] = [];
   /** Most recent trigger-level error (watcher/poll failures), for the UI. */
-  private startProblems = new Map<string, { message: string; reason?: AutomationReason }>();
+  private startProblems = new ToldMap<{ message: string; reason?: AutomationReason }>('automations');
   /** Serializes reconcile/arm mutations so concurrent API calls can't interleave. */
   private reconcileChain: Promise<unknown> = Promise.resolve();
   /** Pause state as of the last reconcile (for synchronous status reads). */
@@ -1153,7 +1155,7 @@ export class SchedulerService {
 
   /** Says it at once, and then what solves it: signing in, switching the app on, or asking it for something else. */
   private setAppStartProblem(id: string, app: string, message: string, reason?: AutomationReason): void {
-    this.setStartProblem(id, message, reason);
+    if (reason || this.startProblems.get(id)?.message !== message) this.setStartProblem(id, message, reason);
     if (reason) return;
     void this.inWorkspace(async () => {
       const { mcpService } = await import('@/backend/services/mcp');
@@ -1162,15 +1164,16 @@ export class SchedulerService {
       const kind = isOff ? 'app-off'
         : status === 'requires_authentication' ? 'app-signed-out'
           : status === 'connected' ? 'app-refused' : undefined;
-      if (kind && this.startProblems.get(id)?.message === message) this.setStartProblem(id, message, { kind, app });
+      if (this.startProblems.get(id)?.message === message) this.setStartProblem(id, message, kind && { kind, app });
     }).catch(error => log.warn(`Could not look at app ${app} for ${id}:`, error));
   }
 
   private setStartProblem(id: string, problem: unknown, reason?: AutomationReason): void {
-    this.startProblems.set(id, {
+    const said = {
       message: problem instanceof Error ? problem.message : String(problem),
       reason: problem instanceof AutomationProblem ? problem.reason : reason,
-    });
+    };
+    if (!isEqual(said, this.startProblems.get(id))) this.startProblems.set(id, said);
   }
 
   async get(id: string): Promise<PlannedExecution | null> {
@@ -1957,10 +1960,10 @@ export class SchedulerService {
     const next = line.findIndex(other => other.start.sequence > live.start.sequence);
     line.splice(next === -1 ? line.length : next, 0, live);
     return new Promise(resolve => {
-      live.state = 'waiting';
+      this.moveTo(live, 'waiting');
       live.wake = () => {
         live.wake = undefined;
-        live.state = 'checking';
+        this.moveTo(live, 'checking');
         line.splice(line.indexOf(live), 1);
         resolve();
       };
@@ -2103,6 +2106,11 @@ export class SchedulerService {
       ownedWorkerRunIds: new Set(this.workerLocalClaims),
       statuses: executions.map(execution => ({ id: execution.id, status: this.getStatus(execution, waiting) })),
     };
+  }
+
+  private moveTo(live: LiveStart, state: LiveStart['state']): void {
+    live.state = state;
+    tellChange('automations');
   }
 
   private waitingStarts(): Map<string, { count: number; oldestAt: string }> {
@@ -2948,7 +2956,7 @@ export class SchedulerService {
       admissionSettled = true;
       admissionObserver?.resolve({ runId, dispatchId: submission.dispatch.id });
       if (live) {
-        live.state = 'running';
+        this.moveTo(live, 'running');
         await this.leaveLine(live);
         this.drainQueue(execution.id);
       }
@@ -3371,7 +3379,7 @@ export class SchedulerService {
     }
 
     this.addRunning(execution.id, runId, firedAt);
-    live.state = 'running';
+    this.moveTo(live, 'running');
     if (this.exclusiveClaim === live) this.exclusiveClaim = null;
     if (this.exclusiveHolder === execution.id && !this.exclusiveHolderPersistent) {
       this.exclusiveHolder = null;
@@ -3577,7 +3585,7 @@ export class SchedulerService {
       this.drainExclusive();
       // Start the next queued fire (if any) now that this run has ended.
       if (record) this.drainQueue(execution.id);
-      else live.state = 'checking';
+      else this.moveTo(live, 'checking');
     }
     if (!record) return 'again';
     if (isWorkerMode() && this.workerLocalClaims.has(runId)) {

@@ -1,4 +1,5 @@
 import { loadItem, saveItem } from '@/utils/storage/backend';
+import { rememberedItem } from '@/utils/storage/collectionIndex';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace } from '@/utils/workspace';
@@ -84,11 +85,15 @@ async function mutate(change: (file: IndexFile) => boolean): Promise<void> {
   }
 }
 
+export function finishedLongAgo(entry: HumanTaskIndexEntry, now: number): boolean {
+  const finished = entry.finishedAt ? Date.parse(entry.finishedAt) : NaN;
+  return Number.isFinite(finished) && now - finished > FINISHED_RETENTION_MS;
+}
+
 function pruneFinished(file: IndexFile, now: number): boolean {
   let changed = false;
   for (const [requestId, entry] of Object.entries(file)) {
-    const finished = entry.finishedAt ? Date.parse(entry.finishedAt) : NaN;
-    if (Number.isFinite(finished) && now - finished > FINISHED_RETENTION_MS) {
+    if (finishedLongAgo(entry, now)) {
       delete file[requestId];
       changed = true;
     }
@@ -96,9 +101,17 @@ function pruneFinished(file: IndexFile, now: number): boolean {
   return changed;
 }
 
-export async function listHumanTaskEntries(): Promise<HumanTaskIndexEntry[]> {
-  const file = await readForCaller();
+/** The list as FLUJO saved it last, for the sweep that looks every minute. */
+export async function listRememberedHumanTaskEntries(): Promise<HumanTaskIndexEntry[]> {
+  return oldestFirst(await rememberedItem<IndexFile>(KEY, {}));
+}
+
+function oldestFirst(file: IndexFile): HumanTaskIndexEntry[] {
   return Object.values(file).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export async function listHumanTaskEntries(): Promise<HumanTaskIndexEntry[]> {
+  return oldestFirst(await readForCaller());
 }
 
 export async function getHumanTaskEntry(requestId: string): Promise<HumanTaskIndexEntry | null> {

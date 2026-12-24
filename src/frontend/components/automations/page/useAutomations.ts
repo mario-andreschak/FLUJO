@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import {
   plannedExecutionsService,
   type PlannedExecutionListEntry,
@@ -10,22 +11,21 @@ import { createLogger } from '@/utils/logger';
 
 const log = createLogger('frontend/components/automations/page/useAutomations');
 
-const WHILE_WORKING_MS = 3_000;
-const AT_REST_MS = 10_000;
+const MINUTE = 60_000;
 
 interface Loaded {
   entries: PlannedExecutionListEntry[];
   paused: boolean;
   timezone?: string;
-  /** When FLUJO said so. "3 hours ago" counts from here. */
+  /** "3 hours ago" counts from here. */
   at: number;
 }
 
 export type AutomationChanges = Pick<PlannedExecutionPatch, 'enabled' | 'favorite' | 'folder'>;
 
 /**
- * The automations as FLUJO has them, read again and again while the page is
- * looked at. A change shows at once; no answer from before it can undo it.
+ * The automations as FLUJO has them, read again when one of them or a run
+ * changes. A change shows at once; no answer from before it can undo it.
  */
 export function useAutomations() {
   const [loaded, setLoaded] = useState<Loaded>();
@@ -38,30 +38,27 @@ export function useAutomations() {
   const writes = useRef(0);
 
   const load = useCallback(() => {
-    if (writes.current) return Promise.resolve();
+    if (writes.current) return Promise.resolve(false);
     const read = ++lastRead.current;
     const isCurrent = () => read === lastRead.current;
     isReading.current = true;
     return plannedExecutionsService.list({ throwOnError: true }).then(({ executions, paused, timezone }) => {
-      if (!isCurrent()) return;
+      if (!isCurrent()) return true;
       setLoaded({ entries: executions, paused, timezone, at: Date.now() });
       setIsStale(false);
       setPauseInDoubt(wanted => wanted === paused ? undefined : wanted);
+      return true;
     }, error => {
-      if (!isCurrent()) return;
+      if (!isCurrent()) return true;
       log.warn('Could not read the automations', error);
       setIsStale(true);
+      return false;
     }).finally(() => { if (isCurrent()) isReading.current = false; });
   }, []);
 
-  useEffect(() => {
-    void load();
-    return () => { lastRead.current += 1; };
-  }, [load]);
-  const isAnyWorking = loaded?.entries.some(({ status }) => status.running) ?? false;
-  useInterval(() => {
-    if (!document.hidden && !isReading.current) void load();
-  }, isAnyWorking ? WHILE_WORKING_MS : AT_REST_MS);
+  useEffect(() => () => { lastRead.current += 1; }, []);
+  useUpToDate(['automations'], () => isReading.current ? false : load());
+  useInterval(() => setLoaded(shown => shown && { ...shown, at: Date.now() }), MINUTE);
 
   const write = async <Answer>(send: () => Promise<Answer>): Promise<Answer> => {
     writes.current += 1;

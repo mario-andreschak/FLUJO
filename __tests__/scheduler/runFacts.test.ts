@@ -2,6 +2,7 @@ import { nextTurn, waitForCalls, waitUntil } from '../helpers/waitFor';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 import { changesOf, draftOf } from '@/frontend/components/automations/form/automationDraft';
 import { SchedulerService } from '@/backend/services/scheduler';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { automationAiGate, type PlannedExecution, type RunRecord, type TriggerFirePayload } from '@/shared/types/plannedExecution';
 
@@ -163,6 +164,23 @@ describe('a change to an automation with rules from before', () => {
     expect(error).toBeUndefined();
     expect(execution).toMatchObject({ overlapStrategy: 'parallel', startRestriction: 'unrestricted' });
   });
+});
+
+it('says nothing new while an app keeps failing for the same reason', async () => {
+  callTool.mockResolvedValue({ success: false, error: 'no answer' });
+  isServerDisabled.mockResolvedValue(false);
+  getServerStatus.mockResolvedValue({ status: 'requires_authentication' });
+  await scheduler.start();
+  const execution = await create({ trigger: { type: 'mcp-poll', serverName: 'gmail', toolName: 'list', args: {}, cron: '* * * * * *', evaluate: { mode: 'on-change' } } });
+  await waitUntil(() => scheduler.getStatus(execution).startProblem !== undefined);
+  let told = 0;
+  const stop = followWorkspaceChanges(topic => { if (topic === 'automations') told += 1; });
+  const asked = getServerStatus.mock.calls.length;
+  await waitUntil(() => getServerStatus.mock.calls.length > asked);
+  await nextTurn();
+  stop();
+  expect(told).toBe(0);
+  await scheduler.delete(execution.id);
 });
 
 it('stars and moves an automation without starting it anew', async () => {

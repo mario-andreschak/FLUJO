@@ -92,19 +92,6 @@ export async function readEventsPage(teamId: string, after: string | null, limit
   return answer<UltrateamEventsPage>(response);
 }
 
-/** Every event after `after`, page by page (bounded, so a huge history cannot hold the view forever). */
-export async function readAllEvents(teamId: string, after: string | null, place: TeamPlace = {}, maxPages = 50): Promise<{ events: UltrateamEvent[]; cursor: string | null }> {
-  const events: UltrateamEvent[] = [];
-  let cursor = after;
-  for (let page = 0; page < maxPages; page++) {
-    const next = await readEventsPage(teamId, cursor, 1000, place);
-    events.push(...next.events);
-    cursor = next.cursor;
-    if (!next.more) break;
-  }
-  return { events, cursor };
-}
-
 /** Where to read a machine's AIs: here (no machine), a linked machine, or a machine only the team's machine reaches. */
 export interface ModelSource {
   machineId?: string;

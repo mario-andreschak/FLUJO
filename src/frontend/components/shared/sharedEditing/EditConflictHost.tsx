@@ -17,7 +17,7 @@ import EditConflictDialog from './EditConflictDialog';
 export default function EditConflictHost({ kind, onReload }: {
   readonly kind: SharedItemKind;
   /** Load the newest versions from the server again. */
-  readonly onReload: () => void | Promise<void>;
+  readonly onReload: () => unknown;
 }) {
   const [pending, setPending] = useState<EditConflictEventDetail | null>(null);
   const [busy, setBusy] = useState(false);

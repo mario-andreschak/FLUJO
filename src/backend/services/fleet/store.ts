@@ -26,10 +26,18 @@ interface StoreGlobals {
   chains: Map<string, Promise<unknown>>;
   cache: Map<string, { signature: string; value: unknown }>;
   installs: Map<string, Map<string, unknown>>;
+  writes: number;
 }
 
 const globals = globalThis as typeof globalThis & { __flujoFleetStore?: StoreGlobals };
-const shared = (): StoreGlobals => (globals.__flujoFleetStore ??= { chains: new Map(), cache: new Map(), installs: new Map() });
+const shared = (): StoreGlobals => (globals.__flujoFleetStore ??= { chains: new Map(), cache: new Map(), installs: new Map(), writes: 0 });
+
+/** How many Fleet files this process has written so far; the same number means that nothing changed since. */
+export const fleetWrites = (): number => shared().writes;
+
+export function noteFleetWrite(): void {
+  shared().writes += 1;
+}
 
 /**
  * In-memory fleet state of the install whose data folder is in use (open lines, last routes, activity). A FLUJO
@@ -134,8 +142,9 @@ export async function writeFleetFile(name: string, value: unknown): Promise<void
   const file = fleetFile(name);
   const text = `${JSON.stringify(value, null, 2)}\n`;
   await writePrivateFile(file, text, `fleet-${name}`);
-  await writePrivateFile(`${file}.bak`, text, `fleet-${name}-bak`);
   shared().cache.delete(file);
+  noteFleetWrite();
+  await writePrivateFile(`${file}.bak`, text, `fleet-${name}-bak`);
 }
 
 /** Keeps a file nobody can read beside the one that takes its place. */

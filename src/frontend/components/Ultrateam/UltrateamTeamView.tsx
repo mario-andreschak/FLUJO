@@ -7,15 +7,17 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
+import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { FleetMachineView } from '@/shared/types/fleet';
-import type { UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
-import { actOnTeam, readAllEvents, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace } from './api';
+import type { UltrateamView } from '@/shared/types/ultrateam';
+import { actOnTeam, readEventsPage, readLinkedMachines, readTeam, type TeamMachine, type TeamPlace } from './api';
 import { BoardTab } from './BoardTab';
 import { GraphTab } from './GraphTab';
 import { LeadMessage, type Act } from './LeadMessage';
 import { MembersTab, type TeamMachines } from './MembersTab';
 import { MessagesTab } from './MessagesTab';
-import { messagesOf } from './replay';
+import { messagesOf, type MessageEvent } from './replay';
 
 /**
  * One Ultrateam in full (#1870): Members, Board, Messages and a Graph that replays who talked to whom. Opened from the
@@ -25,6 +27,7 @@ import { messagesOf } from './replay';
 
 const WORKING_REFRESH_MS = 3_000;
 const RESTING_REFRESH_MS = 30_000;
+const EVENTS_PER_PAGE = 1_000;
 type TabId = 'members' | 'board' | 'messages' | 'graph';
 const TABS: Array<{ id: TabId; label: TranslationKey }> = [
   { id: 'members', label: 'ultrateam.tab.members' },
@@ -48,51 +51,80 @@ export function teamStatusColor(status: UltrateamView['status']): 'success' | 'i
 }
 
 /** Reads now, and once more when somebody asks while it reads: the answer under way may be older than the change. */
-function oneAtATime(read: () => Promise<void>): () => Promise<void> {
-  let isReading = false;
+function oneAtATime(read: () => Promise<boolean>): () => Promise<boolean> {
+  let reading: Promise<boolean> | undefined;
   let isAsked = false;
-  return async () => {
-    isAsked = true;
-    if (isReading) return;
-    isReading = true;
-    while (isAsked) {
+  const readAll = async () => {
+    let answer: boolean;
+    do {
       isAsked = false;
-      await read();
-    }
-    isReading = false;
+      answer = await read();
+    } while (isAsked);
+    reading = undefined;
+    return answer;
+  };
+  return () => {
+    isAsked = true;
+    return reading ??= readAll();
   };
 }
 
-/** A host says when something changed, so only what could not be read is read again by itself. */
-const refreshAfter = (host: TeamViewHost | undefined, hasProblem: boolean, isWorking: boolean): number | null =>
-  (host ? hasProblem : isWorking) ? WORKING_REFRESH_MS : host ? null : RESTING_REFRESH_MS;
+/**
+ * Reads now and after each change of the team. A host says itself when that is. A team in another workspace or on a
+ * linked machine cannot tell this window what changed, so it is asked again as long as it is not over.
+ */
+function useTeamChanges(
+  { teamId, place, host }: ShownTeam, status: UltrateamView['status'] | undefined, read: () => Promise<boolean>,
+) {
+  const readOnce = useMemo(() => oneAtATime(read), [read]);
+  const working = status === 'working';
+  const far = Boolean(place.machineId) || (place.workspace !== undefined && place.workspace !== getSelectedWorkspace());
+  useUpToDate(host ? [] : working ? ['teams', 'work'] : ['teams'], readOnce, {
+    of: `${place.machineId}/${place.workspace}/${teamId} ${host?.version}`, apartMs: WORKING_REFRESH_MS,
+  });
+  useInterval(
+    () => { if (document.visibilityState === 'visible') void readOnce(); },
+    far && !host ? (working ? WORKING_REFRESH_MS : status === 'paused' ? RESTING_REFRESH_MS : null) : null,
+  );
+}
 
-/** The team's whole history, read once and then only what is new. */
-function useTeamHistory(teamId: string, place: TeamPlace, live: boolean, host: TeamViewHost | undefined) {
-  const [state, setState] = useState<{ teamId: string; events: UltrateamEvent[]; problem: string | null }>({ teamId, events: [], problem: null });
+/** The team's messages: its history is read once, page by page, and then only what is new. */
+function useTeamMessages(shown: ShownTeam, status: UltrateamView['status'] | undefined) {
+  const { teamId, place } = shown;
+  const [state, setState] = useState<{ teamId: string; messages: MessageEvent[]; problem: string | null }>({ teamId, messages: [], problem: null });
   const cursor = useRef<{ teamId: string; value: string | null }>({ teamId, value: null });
-  const load = useMemo(() => oneAtATime(async () => {
-    const from = cursor.current.teamId === teamId ? cursor.current.value : null;
+  const reading = useRef(0);
+  const read = useCallback(async () => {
+    const turn = ++reading.current;
     try {
-      const page = await readAllEvents(teamId, from, place);
-      cursor.current = { teamId, value: page.cursor };
-      setState((current) => ({
-        teamId,
-        events: from === null || current.teamId !== teamId ? page.events : page.events.length ? [...current.events, ...page.events] : current.events,
-        problem: null,
-      }));
+      for (let more = true; more;) {
+        const from = cursor.current.teamId === teamId ? cursor.current.value : null;
+        const page = await readEventsPage(teamId, from, EVENTS_PER_PAGE, place);
+        if (turn !== reading.current) return true;
+        cursor.current = { teamId, value: page.cursor };
+        setState((current) => ({ teamId, messages: messagesOf(page.events, from === null || current.teamId !== teamId ? [] : current.messages), problem: null }));
+        more = page.more && page.cursor !== from;
+      }
+      return true;
     } catch (error) {
-      setState((current) => ({ ...current, problem: errorText(error) }));
+      if (turn === reading.current) setState((current) => ({ ...current, problem: errorText(error) }));
+      return false;
     }
-  }), [teamId, place]);
-  useEffect(() => { void load(); }, [load, host?.version]);
-  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, refreshAfter(host, state.problem !== null, live));
-  return state.teamId === teamId ? state : { teamId, events: [], problem: null };
+  }, [teamId, place]);
+  useTeamChanges(shown, status, read);
+  useEffect(() => () => { reading.current += 1; }, []);
+  return state.teamId === teamId ? state : { teamId, messages: [], problem: null };
 }
 
 /** A panel that shows the view under its own title and knows when the team changed, so the view asks only then. */
 export interface TeamViewHost {
-  version: unknown;
+  version: number | undefined;
+}
+
+interface ShownTeam {
+  teamId: string;
+  place: TeamPlace;
+  host?: TeamViewHost;
 }
 
 export interface UltrateamTeamViewProps {
@@ -144,12 +176,11 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   const view = team?.teamId === teamId ? team.view : null;
   const live = view?.status === 'working' || view?.status === 'paused';
 
-  const load = useMemo(() => oneAtATime(() => Promise.resolve().then(() => readTeam(teamId, place)).then(
-    (next) => { setTeam({ teamId, view: next.team, machines: next.machines, machinesProblem: next.machinesProblem }); setReadProblem(null); },
-    (error) => setReadProblem(errorText(error)),
-  )), [teamId, place]);
-  useEffect(() => { void load(); }, [load, host?.version]);
-  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, refreshAfter(host, readProblem !== null, view?.status === 'working'));
+  const load = useCallback(() => Promise.resolve().then(() => readTeam(teamId, place)).then(
+    (next) => { setTeam({ teamId, view: next.team, machines: next.machines, machinesProblem: next.machinesProblem }); setReadProblem(null); return true; },
+    (error) => { setReadProblem(errorText(error)); return false; },
+  ), [teamId, place]);
+  useTeamChanges({ teamId, place, host }, view?.status, load);
   useEffect(() => {
     let cancelled = false;
     // Members can move to linked machines and the graph groups them by machine; without Fleet every member is here.
@@ -162,8 +193,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   const hostMachines = team?.teamId === teamId ? team.machines : undefined;
   const machines = useMemo(() => teamMachines(place, fleet, t('ultrateam.member.thisMachine'), hostMachines), [place, fleet, t, hostMachines]);
   const machinesProblem = fleet.problem ?? (machineId && team?.teamId === teamId ? team.machinesProblem ?? null : null);
-  const history = useTeamHistory(teamId, place, live, host);
-  const messages = messagesOf(history.events);
+  const history = useTeamMessages({ teamId, place, host }, view?.status);
 
   const act = useCallback<Act>(async (action) => {
     setBusy(true);
@@ -182,7 +212,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
   const working = view?.members.filter((member) => member.state === 'working').length ?? 0;
   return (
     <Box data-ultrateam-view={teamId}>
-      <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
         {!host && <Typography variant="h6" component="h2" id={titleId(teamId)} sx={{ flex: 1, minWidth: 200 }}>
           {view ? (view.title ?? (view.goal.length > 120 ? `${view.goal.slice(0, 119)}…` : view.goal)) : t('ultrateam.card.label')}
         </Typography>}
@@ -212,8 +242,8 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
           <Box role="tabpanel" id={`ultrateam-panel-${tab}`} aria-labelledby={`ultrateam-tab-${tab}`}>
             {tab === 'members' && <MembersTab team={view} act={act} busy={busy} machines={machines} machinesProblem={machinesProblem} />}
             {tab === 'board' && <BoardTab team={view} act={act} busy={busy} machines={machines} />}
-            {tab === 'messages' && <MessagesTab team={view} messages={messages} />}
-            {tab === 'graph' && <GraphTab team={view} messages={messages} machines={machines.list} teamMachineName={machines.teamMachineName} />}
+            {tab === 'messages' && <MessagesTab team={view} messages={history.messages} />}
+            {tab === 'graph' && <GraphTab team={view} messages={history.messages} machines={machines.list} teamMachineName={machines.teamMachineName} />}
           </Box>
           {view.result && (
             <>

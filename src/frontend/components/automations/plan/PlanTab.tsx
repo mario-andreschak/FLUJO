@@ -39,7 +39,7 @@ export default function PlanTab({ view, day, onDay, openId, onOpen, onFollow, wh
   const isShown = useMemo<IsShown>(() => names =>
     choice === ALL || (choice === OWN ? names.length === 0 : names.some(name => packageChoice(name) === choice)), [choice]);
 
-  const again = <QuietButton size="small" onClick={read}>{t('common.tryAgain')}</QuietButton>;
+  const again = <QuietButton size="small" onClick={() => void read()}>{t('common.tryAgain')}</QuietButton>;
   if (!map) {
     if (!problem) return <Spinner />;
     return <EmptyState title={t(problem === 'localOnly' ? 'automations.plan.localOnly' : 'automations.plan.notRead')} action={problem === 'failed' && again} />;

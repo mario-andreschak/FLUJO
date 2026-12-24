@@ -6,6 +6,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
 import type { PlannedExecutionListResponse } from '@/frontend/services/plannedExecutions';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
+import { installChangeStream } from '../../helpers/changeStream';
 import { entry, minutesAgo, NOW, run } from './automations';
 import { flows, navigationOfTheWindow, renderPage, rowNames, rowOf } from './automationsPage';
 
@@ -25,6 +26,10 @@ const pick = async (label: RegExp | string, option: string) => {
 };
 const seconds = (count: number) => act(() => jest.advanceTimersByTimeAsync(count * 1_000));
 
+let stream: ReturnType<typeof installChangeStream>;
+/** FLUJO says that an automation or a run changed. */
+const changed = async () => { stream.changed('automations'); await seconds(11); };
+
 // jsdom knows no container widths, so it shows one pane at a time. A person at a computer sees both.
 configure({ defaultHidden: true });
 
@@ -34,6 +39,7 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
 });
 beforeEach(() => {
+  stream = installChangeStream();
   window.localStorage.clear();
   jest.useFakeTimers({ now: NOW, advanceTimers: true });
 });
@@ -80,7 +86,7 @@ describe('the list', () => {
     const { list } = renderPage([mail()]);
     await screen.findByRole('heading', { level: 2, name: 'Morning mail' });
     list.mockRejectedValue(new Error('gone'));
-    await seconds(11);
+    await changed();
     expect(await screen.findByText(/does not answer right now/)).toBeInTheDocument();
     expect(rowNames()).toEqual(['mail']);
   });
@@ -129,7 +135,7 @@ describe('the list', () => {
 });
 
 describe('what stands beside the list', () => {
-  const again = async () => { await seconds(11); };
+  const again = async () => { await changed(); };
 
   it('stays the same automation when another one ran later', async () => {
     const { flujo } = renderPage([mail({}, { lastRun: run('1', { firedAt: minutesAgo(5) }) }), report()]);
@@ -216,12 +222,23 @@ describe('a change', () => {
     const enabled = await screen.findByRole('switch', { name: 'Switched on' });
     let answerOld: (value: { paused: boolean; executions: ReturnType<typeof entry>[] }) => void = () => {};
     list.mockImplementationOnce(() => new Promise(resolve => { answerOld = resolve; }));
-    await seconds(11);
+    await changed();
     click(enabled);
     expect(enabled).not.toBeChecked();
     await act(async () => answerOld({ paused: false, executions: [mail()] }));
     expect(enabled).not.toBeChecked();
     await waitFor(() => expect(flujo.entries[0].execution.enabled).toBe(false));
+  });
+
+  it('is what makes the page read again: while nothing changes it asks for nothing, and its times go on', async () => {
+    const { list } = renderPage([mail({}, { lastRun: run('1', { finishedAt: minutesAgo(1) }) })]);
+    await screen.findAllByText(/1 minute ago/);
+    stream.open().forEach(line => line.hello());
+    await stream.quiet(300_000, passed => act(() => jest.advanceTimersByTimeAsync(passed)));
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText(/6 minutes ago/).length).toBeGreaterThan(0);
+    await changed();
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it('comes back with a plain message when it was refused', async () => {
@@ -252,7 +269,7 @@ describe('a change', () => {
     await press('Pause all');
     expect(await screen.findByText(/may still be running/)).toBeInTheDocument();
     flujo.paused = true;
-    await seconds(11);
+    await changed();
     await waitFor(() => expect(screen.queryByText(/may still be running/)).not.toBeInTheDocument());
   });
 });
@@ -312,7 +329,7 @@ describe('one automation', () => {
     expect(await screen.findByText(/FLUJO was locked/)).toBeInTheDocument();
     flujo.runs = [run('1'), run('2', { firedAt: minutesAgo(1) })];
     flujo.entries = [mail({}, { lastRun: flujo.runs[1] })];
-    await seconds(11);
+    await changed();
     await waitFor(() => expect(loadRuns).toHaveBeenLastCalledWith('mail'));
     expect(screen.getByText(/FLUJO was locked/)).toBeInTheDocument();
   });
@@ -454,7 +471,7 @@ describe('the form', () => {
     const { update, flujo } = renderPage([mail()], { address: '/automation/triggers?edit=mail' });
     await screen.findByRole('dialog', { name: 'Change the automation' });
     flujo.entries = [mail({ trigger: { type: 'schedule', cron: '0 7 * * *' } })];
-    await seconds(11);
+    await changed();
     type('Message to the agent', 'Only the urgent ones.');
     await press('Save');
     await waitFor(() => expect(update).toHaveBeenCalledWith('mail', { prompt: 'Only the urgent ones.' }));
@@ -478,7 +495,7 @@ describe('the form', () => {
     expect(await screen.findByText('The agents could not be loaded.')).toBeInTheDocument();
     expect(screen.queryByText(/was deleted/)).not.toBeInTheDocument();
     readFlows.mockResolvedValue(flows);
-    await seconds(11);
+    await changed();
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Agent' })).toHaveValue('Research assistant'));
     expect(screen.queryByText('The agents could not be loaded.')).not.toBeInTheDocument();
   });

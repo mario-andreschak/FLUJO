@@ -5,7 +5,10 @@ import type { FleetEvent, FleetOverview, FleetProblem } from '@/shared/types/fle
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback, useInterval, useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
+import type { ChangeTopic } from '@/shared/types/changes';
 import { FLEET_API, fleetRequest, made } from './api';
+import { usePageHidden } from './visibility';
 
 export type FleetLiveState = 'connecting' | 'live' | 'reconnecting';
 export type FleetEventListener = (event: FleetEvent) => void;
@@ -24,15 +27,16 @@ export interface FleetOverviewState {
    * Reads the overview again; `fresh` asks every linked machine again instead of using descriptions up to 30 s old.
    * Asked while a read is on its way, it reads once more after that one, so a change just saved always shows.
    */
-  refresh: (options?: { fresh?: boolean }) => Promise<void>;
+  refresh: (options?: { fresh?: boolean }) => Promise<boolean>;
   /** Live events as they arrive (for pulses on the map). */
   subscribe: (listener: FleetEventListener) => () => void;
 }
 
 const KEEP_EVENTS = 200;
 const REFRESH_AFTER_MS = 600;
-const SAFETY_POLL_MS = 120_000;
-const OFFLINE_POLL_MS = 30_000;
+/** What the picture shows of this machine, and what the others said. This machine's part is kept for 15 s on the server. */
+const SHOWN: readonly ChangeTopic[] = ['agents', 'chats', 'fleet', 'meetings', 'models', 'personas', 'servers', 'teams'];
+const READS_APART_MS = 15_000;
 const OVERVIEW_TIMEOUT_MS = 20_000;
 /** While the server reads a provider account again (#1976), the overview is read this often to show the answer. */
 const ACCOUNT_READING_POLL_MS = 5_000;
@@ -84,9 +88,9 @@ function withDefaults(overview: FleetOverview): FleetOverview {
 }
 
 /**
- * The whole fleet as `GET /api/fleet` describes it, kept fresh by the live event stream. When the stream drops it
- * reconnects with a growing pause and reloads the overview once it is back; until then a slower poll keeps the page
- * current. A failed refresh keeps the last picture and reports the problem.
+ * The whole fleet as `GET /api/fleet` describes it, read again when something in it changed. Live events come over a
+ * stream that is open while the page can be seen; when it drops it is opened again with a growing pause, or as soon as
+ * the fleet could be read, and brings what happened meanwhile. A failed read keeps the last picture, reports the problem and is tried again.
  */
 export function useFleetOverview(): FleetOverviewState {
   const { t } = useI18n();
@@ -101,23 +105,25 @@ export function useFleetOverview(): FleetOverviewState {
   const [connection, setConnection] = useState(0);
   const attempts = useRef(0);
   const listeners = useRef(new Set<FleetEventListener>());
-  const inFlight = useRef<Promise<void> | null>(null);
-  const next = useRef<{ promise: Promise<void>; fresh: boolean } | null>(null);
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const next = useRef<{ promise: Promise<boolean>; fresh: boolean } | null>(null);
   const lastEventId = useRef<string | null>(null);
   const freshWanted = useRef(false);
 
-  const read = useCallback((fresh: boolean): Promise<void> => {
+  const read = useCallback((fresh: boolean): Promise<boolean> => {
     const url = fresh ? `${FLEET_API.overview}?refresh=1` : FLEET_API.overview;
-    const run: Promise<void> = fleetRequest<FleetOverview>(url, { timeoutMs: OVERVIEW_TIMEOUT_MS }, translate.current).then((result) => {
+    const run: Promise<boolean> = fleetRequest<FleetOverview>(url, { timeoutMs: OVERVIEW_TIMEOUT_MS }, translate.current).then((result) => {
       if (result.ok && isOverview(result.data)) {
         setOverview(withDefaults(result.data));
         setProblem(null);
         setRefreshedAt(Date.now());
-      } else {
-        setProblem(result.ok
-          ? made('INTERNAL', translate.current('fleet.problem.unreadable'), { action: translate.current('fleet.problem.tryAgainAction') })
-          : result.problem);
+        setRetryDelay((pause) => (pause === null ? null : 0));
+        return true;
       }
+      setProblem(result.ok
+        ? made('INTERNAL', translate.current('fleet.problem.unreadable'), { action: translate.current('fleet.problem.tryAgainAction') })
+        : result.problem);
+      return false;
     }).finally(() => {
       if (inFlight.current === run) inFlight.current = null;
       setLoading(false);
@@ -126,7 +132,7 @@ export function useFleetOverview(): FleetOverviewState {
     return run;
   }, [translate]);
 
-  const refresh = useCallback(({ fresh = false }: { fresh?: boolean } = {}): Promise<void> => {
+  const refresh = useCallback(({ fresh = false }: { fresh?: boolean } = {}): Promise<boolean> => {
     const queued = next.current;
     if (queued) {
       queued.fresh ||= fresh;
@@ -134,7 +140,7 @@ export function useFleetOverview(): FleetOverviewState {
     }
     const running = inFlight.current;
     if (!running) return read(fresh);
-    const following = { fresh, promise: Promise.resolve() };
+    const following = { fresh, promise: running };
     const readAfter = () => {
       next.current = null;
       return read(following.fresh);
@@ -150,15 +156,15 @@ export function useFleetOverview(): FleetOverviewState {
     void refresh({ fresh });
   }, REFRESH_AFTER_MS);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useUpToDate(SHOWN, refresh, { apartMs: READS_APART_MS });
 
+  const hidden = usePageHidden();
   useEffect(() => {
-    if (typeof EventSource !== 'function') return undefined;
+    if (hidden || typeof EventSource !== 'function') return undefined;
     const after = lastEventId.current;
     const source = new EventSource(after ? `${FLEET_API.events}?after=${encodeURIComponent(after)}` : FLEET_API.events);
     source.onopen = () => {
       setLive('live');
-      if (attempts.current > 0) void refresh();
       attempts.current = 0;
     };
     const receive = (message: MessageEvent) => {
@@ -179,16 +185,12 @@ export function useFleetOverview(): FleetOverviewState {
       attempts.current += 1;
     };
     return () => source.close();
-  }, [connection, refresh, refreshSoon]);
+  }, [connection, hidden, refreshSoon]);
 
   useTimeout(() => {
     setRetryDelay(null);
     setConnection((value) => value + 1);
   }, retryDelay);
-
-  useInterval(() => {
-    if (typeof document === 'undefined' || document.visibilityState === 'visible') void refresh();
-  }, live === 'live' ? SAFETY_POLL_MS : OFFLINE_POLL_MS);
 
   const accountReading = Boolean(overview?.accounts.some((account) => account.reading));
   useInterval(() => { void refresh(); }, accountReading ? ACCOUNT_READING_POLL_MS : null);

@@ -138,7 +138,7 @@ describe('adding a machine', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('radio', { name: 'Modal' }));
     expect(await within(dialog).findByLabelText(t('fleet.account.tokenId'), { exact: false })).toBeInTheDocument();
-    expect(within(dialog).getByText(t('fleet.account.modalWorkspace', { workspace: 'studio-lab' }))).toBeInTheDocument();
+    expect(await within(dialog).findByText(t('fleet.account.modalWorkspace', { workspace: 'studio-lab' }))).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.account.useModalLogin') }));
 
     const start = await within(dialog).findByRole('button', { name: t('fleet.cloud.start', { provider: 'Modal' }) });
@@ -242,7 +242,10 @@ describe('the cloud form', () => {
       fireEvent.click(start);
       await act(() => jest.advanceTimersByTimeAsync(0));
       expect(within(dialog).getByText(t('fleet.cloud.canClose'))).toBeInTheDocument();
-      for (let read = 0; read < 2; read += 1) await act(() => jest.advanceTimersByTimeAsync(4_000));
+      for (let read = 0; read < 2; read += 1) {
+        FakeEventSource.fleetChanged();
+        await act(() => jest.advanceTimersByTimeAsync(4_000));
+      }
       expect(within(dialog).getByText('The machine did not answer within 6 minutes.')).toBeInTheDocument();
       expect(within(dialog).queryByText(t('fleet.cloud.canClose'))).toBeNull();
     } finally {

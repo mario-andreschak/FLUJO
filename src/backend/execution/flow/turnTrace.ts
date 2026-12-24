@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 
 /**
  * Opt-in timing of one flow turn (issue #1404).
@@ -50,6 +51,12 @@ export function isTurnTraceNotWritten(): boolean {
   return globalThis.__flujoTurnTraceNotWritten === true;
 }
 
+function setNotWritten(notWritten: boolean): void {
+  if (isTurnTraceNotWritten() === notWritten) return;
+  globalThis.__flujoTurnTraceNotWritten = notWritten;
+  tellChangeEverywhere('saving');
+}
+
 /** Both files together take at most 1 % of the free disk, and less on a small machine. */
 async function moveOnWhenFull(file: string, bytes: number): Promise<void> {
   const { size } = await fs.stat(file).catch((error: NodeJS.ErrnoException) => {
@@ -67,9 +74,9 @@ async function appendLine(file: string, line: string): Promise<void> {
   try {
     await moveOnWhenFull(file, Buffer.byteLength(line));
     await fs.appendFile(file, line);
-    globalThis.__flujoTurnTraceNotWritten = false;
+    setNotWritten(false);
   } catch {
-    globalThis.__flujoTurnTraceNotWritten = true;
+    setNotWritten(true);
   }
 }
 
