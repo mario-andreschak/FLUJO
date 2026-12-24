@@ -1,41 +1,45 @@
-# Statistics (Activity)
+# Usage
 
-Routes: `/statistics`
+Routes: `/statistics`, `/statistics/all`
 
-Statistics shows how the user's agents have been behaving: how many runs there were, how many succeeded, tokens used, run time, failed tool calls and cache hits. Numbers come from run records with private content removed; no conversations or keys are shown. The user picks a date range and filters, then looks at rankings per flow, trigger, model, provider, node, tool and subflow, opens a detail list of single runs, or compares two saved versions of a setup side by side. The navigation calls this page "Activity"; the page itself is titled "Statistics" and marked "Experimental".
+Usage answers four questions: what is left of each plan, what was spent, how much was read and written each day, and which AI, agent or app did it. "All numbers" (`/statistics/all`) holds the rest: more tables, filters, single runs and the comparison of two versions. The numbers come from the same records as the ones in chats and on AI models. Those records hold names, times and amounts, never what was said. The page was once called "Activity" and "Statistics"; its address stayed.
 
 ## Sub-features
 
-- `statistics-plans`: "Subscription allowance" at the top shows what is left of each plan, when each limit resets and why a number is missing; "Refresh" asks again. It is there once an AI with a sign-in or a plan is saved.
-- `statistics-summary`: summary cards "Logical runs", "Success rate", "Tokens", "Run wall-clock time", "Failed tool calls" and "Cache hit rate". When model calls ran but their AI server sent no token counts, "Tokens" says "Not reported" instead of 0.
-- `statistics-filters`: "Shared filters" with "From", "To", "Sources", "Statuses", "Subflow mode", "Cache outcome", "Content category", "Sort by" and "Direction"; "Reset" and "Refresh" buttons.
-- `statistics-tabs`: views "Overview", "Agents", "Executions", "Models", "Providers & Keys", "Nodes", "Tools", "Subflows", "Compare".
-- `statistics-nudges`: on "Overview", the "FLUJO nudges" box counts each time FLUJO stepped in to keep a model going (a repeated tool call, an unattended step that stopped early, a step that reached its round limit, a missing answer, a request sent again after an empty reply), by kind. It says "FLUJO did not need to step in." when there were none.
-- `statistics-drilldown`: choosing a row in a ranking, or a day in a chart, applies it as a filter for the whole page.
-- `statistics-any-range`: any range of days since the first one, in the time zone of the browser. A ranking with more than 100 rows ends with "Load more".
-- `statistics-details`: "Open metadata details" buttons open a side panel listing single runs, tool calls or subflow calls, newest first, with "Load more" and "Close".
-- `statistics-compare`: "Revision comparison" with "Baseline revision", "Candidate revision" and "Compare revisions".
+- `statistics-plans`: one card for each plan an AI signs in with ("Claude plan", "41% left", "full again on Friday, 18:00"). Several AIs on one plan share a card. The limit with the least left counts, as on the page AI models. "All limits" opens a side sheet with every limit, the AI models on this plan and "Refresh". While FLUJO checks a plan again, the last number stays, or the card says "Checking…"; when that check fails, the number says how old it is. "Why?" is only there when the check found no number.
+- `statistics-spent`: one card for each AI service that says what its answers cost (OpenRouter does), with the sum for the chosen days. FLUJO never estimates a price, so a service that stays silent has no card.
+- `statistics-any-range`: the button at the upper right chooses the days: "Today", "Last 7 days" (at the start), "Last 30 days", "Last 90 days", "This month", "Last 12 months", "Since the first day" or "Other days…" (two dates in any order; one alone is that day). There is no longest time. Days are days in the time zone of the browser.
+- `statistics-chart`: "Read and written per day": one bar for each day, in tokens, and the sum above it. Longer times show weeks, then months. Pointing at a bar or reaching it with the arrow keys tells its number; choosing it shows only its days, and Back returns.
+- `statistics-table`: the tabs "By AI", "By agent" and "By app". AIs show runs, how many worked, tokens and cost ("in your plan", "nothing" for one that runs at home, or the sum the service told); agents show their working time instead of the cost; apps how often they were used, how many uses worked and how long one took. "Show more" goes on to the last row; when the numbers are read again, all open rows are read again together. A name opens "All numbers" at its top with only its numbers, and Back returns to the same row. Two things with the same name get something that tells them apart: the service of an AI model, the folder of an agent, the agent of a step, or the end of the ID.
+- `statistics-tabs`: "All numbers" has "Overview", "AI models", "Agents", "Automations", "Apps and tools", "Services and keys", "Machines", "Steps", "Helpers" and "Compare versions". A column heading sorts by it.
+- `statistics-summary`: the cards of the overview: runs, how many worked, tokens, working time, failed tool uses and how much was reused instead of read again. When an AI service did not say how many tokens it used, the page says "not reported" instead of 0.
+- `statistics-reasons`: the overview also says why something failed, where the time went and what kind of content tools sent and received.
+- `statistics-nudges`: "Times FLUJO helped along" on the overview counts each time FLUJO stepped in to keep an AI going (a repeated tool call, a step that stopped too early while nobody was there, a step that reached its limit, a missing answer, an empty answer), by kind.
+- `statistics-filters`: "Filter and sort" opens a side sheet: who started a run, how it ended, how helpers worked, what was reused, what tools sent or received, the order of the tables, and any AI, agent, app, tool and more by its name or ID. An ID that names nothing leads to "Nothing fits these filters". Every choice counts at once and stands above the numbers, where it can be taken away again.
+- `statistics-details`: "Single runs", "Single tool uses" and "Single calls of helpers" on the overview open a side sheet, the newest first, with "Show more". Old single uses make room on the disk after a while; the sheet says from which day on there are any.
+- `statistics-compare`: "Compare versions" shows two saved versions of an agent side by side as soon as both are chosen (each by the agent's name, the end of its ID and its runs), and warns when one of them has too few runs.
+- `statistics-address`: the days, the tab, the filters and the order stand in the address, so Back, reload and a copied link keep them.
+- `statistics-current`: both pages read the numbers again every minute while someone looks. When that fails, the last numbers stay, a line says so (also when they are still those from before the last choice), and FLUJO tries again every ten seconds.
 
 ## How to get to it (user POV)
 
-- From any page in the More group (Automations, Meetings, Settings), choose the `Experimental` section tab, then `Activity` in that menu (`data-tour="nav-statistics"`).
-- On a window 1199 px wide or narrower, choose "Open navigation menu", then `Activity` under the "Experimental" heading.
-- Open `http://127.0.0.1:<port>/statistics` directly.
+- From any page in the More group (Automations, Meetings, Settings), choose the `Usage` section tab (`data-tour="nav-statistics"`).
+- On a window 1199 px wide or narrower, choose "Open navigation menu", then `Usage`.
+- Open `http://127.0.0.1:<port>/statistics` directly, or `/statistics/all` for all numbers.
+- An address can name everything: `?period=today|30|90|month|year|all`, `?from=2026-07-01&to=2026-07-31`, `?by=flows|apps`, and on `/statistics/all` also `?show=apps`, `?flowId=<id>`, `?status=error` and `?sort=tokens&direction=desc`.
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill. Numbers only appear after some flows have run; a fresh instance shows "No telemetry for this selection".
+Preconditions: a throwaway instance from the verify-flujo skill. Numbers only appear after some runs; a fresh instance says "No numbers yet". To see the pages with numbers, let `writeUsage(<data folder>, { days: 40 })` from `e2e/features/usage-records.mjs` write forty days of made-up records into the folder given to `launch --data-dir`.
 
-- **Open the page**: `node scripts/flujo-drive.mjs open /statistics` → heading "Statistics" with "Shared filters" (or, with no data, "No telemetry for this selection").
-- **Read the numbers** (needs runs in the chosen date range; a fresh instance has none): `node scripts/flujo-drive.mjs text /statistics` → the summary cards and the "Overview" tab when there is data.
-- **See the empty state on a fresh instance**: `node scripts/flujo-drive.mjs text /statistics` → "No telemetry for this selection" (the tabs and detail buttons below stay hidden until there is data).
-- **Look at one view** (needs runs in the chosen date range; a fresh instance has none): `node scripts/flujo-drive.mjs click /statistics --role tab --name "Agents" --then-shot statistics-flows.png` → the agent ranking table.
-- **Open run details** (needs runs in the chosen date range; a fresh instance has none): `node scripts/flujo-drive.mjs click /statistics --role button --name "Open metadata details: Runs" --then-aria statistics-runs.aria.txt` → the "Details · Runs" side panel.
-- **See the nudge counts** (needs a run in which FLUJO stepped in, for example an unattended run whose step stopped early): `node scripts/flujo-drive.mjs text /statistics` → "FLUJO nudges" with one row per kind.
-- **Proof**: an ARIA snapshot and a screenshot of the Statistics page with the summary cards.
+- **Without numbers**: `node scripts/flujo-drive.mjs steps /statistics --file docs/feature-map/steps/usage-empty.json` → "No numbers yet" with "Start a chat"; "Last 30 days" and "Other days…" change the address, and "All numbers" leads back to "Usage".
+- **With numbers**: `node scripts/flujo-drive.mjs text /statistics` → the sum, one bar for each of the last 7 days and the table by AI.
+- **One table of all numbers**: `node scripts/flujo-drive.mjs shot "/statistics/all?show=apps" --out usage-apps.png` → "Apps" and "Tools".
+- **In a real browser with 2,000 AIs, a keyboard, 360 px and 200 %**: `npx playwright test -c playwright.features.config.mjs usage` with `FEATURE_BROWSER_APP_DIR` set to a folder with a production build.
+- **Proof**: an ARIA snapshot and a screenshot of `/statistics` with the cards, the chart and the table.
 
 ## Gotchas
 
-- The default range is today and the six days before it, in the time zone of the browser.
-- The tabs and detail buttons only appear when there is data for the chosen range.
-- Clearing either date shows "Choose both days." and disables "Refresh".
+- "Worked" counts finished runs only: a run somebody stopped, or one that still goes on, neither worked nor failed.
+- The plans are read by the same panel as on AI models. A throwaway instance without a signed-in AI shows no cards; a check can answer `/api/model/allowance` itself.
+- When FLUJO does not know the browser's time zone, both pages say that days are counted in world time.
