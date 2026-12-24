@@ -106,6 +106,16 @@ it('deletes at once and brings it back to its place with Undo', async () => {
   expect(flujo.models).toHaveLength(3);
 });
 
+it('brings back a name that was typed just before deleting', async () => {
+  const { flujo } = renderPage(three(), { address: '/models?edit=GPT' });
+  type(await screen.findByRole('textbox', { name: 'Name' }), 'Mine');
+  menuOf('Mine');
+  choose('Delete');
+  await waitFor(() => expect(flujo.models).toHaveLength(2));
+  click(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(flujo.models.map(({ displayName }) => displayName)).toEqual(['Claude', 'Mine', 'Qwen']));
+});
+
 it('does one thing with several chosen ones', async () => {
   const { flujo } = renderPage(three());
   await screen.findByRole('heading', { level: 2, name: 'Claude' });
