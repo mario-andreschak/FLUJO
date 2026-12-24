@@ -156,7 +156,7 @@ it('knows from when a list is, also when the machine is said to be back while it
     await isHeard;
     return says(matter('q'));
   });
-  await list();
+  ends.push(watchMachineMatters());
   await waitUntil(async () => (await ids()).length === 1, { waitingFor: 'the list of the machine' });
   expect((await list()).matters[0].machine).not.toHaveProperty('knownAt');
 });
