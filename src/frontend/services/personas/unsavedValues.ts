@@ -5,10 +5,10 @@ const statusOf = (cause: unknown): unknown => (
   cause && typeof cause === 'object' && 'status' in cause ? cause.status : undefined
 );
 
-/** FLUJO did not answer or is not able to right now, which passes; otherwise it said no. */
+/** FLUJO did not answer, waits for its password or is not able to right now, which passes; otherwise it said no. */
 export function mayWorkLater(cause: unknown): boolean {
   const status = statusOf(cause);
-  return typeof status !== 'number' || status >= 500 || status === 408 || status === 429;
+  return typeof status !== 'number' || status >= 500 || [408, 423, 429].includes(status);
 }
 
 let reasonsToStay = 0;
@@ -28,6 +28,8 @@ export interface SaveWay<T> {
   /** `before` is what was stored last as far as this window knows, to tell its changes from those of others. */
   save: (value: T, before: T) => Promise<unknown>;
   ready: (value: T) => boolean;
+  /** Half of what is typed would count already, so only leaving the field saves it. */
+  onlyWhenLeft?: boolean;
 }
 
 export interface UnsavedValue<T> {
@@ -98,7 +100,7 @@ export const unsavedValues = {
     entries.set(key, entry);
     entry.draft = { value, failure: null };
     clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => send(key, entry), TYPING_PAUSE_MS);
+    if (!way.onlyWhenLeft) entry.timer = setTimeout(() => send(key, entry), TYPING_PAUSE_MS);
     announce();
   },
   /** Stores it now instead of after a pause in typing. */

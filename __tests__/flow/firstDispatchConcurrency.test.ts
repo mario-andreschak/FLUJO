@@ -189,7 +189,8 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
       const summary = JSON.parse(await fs.readFile(path.join(getWorkspaceDataDir(), 'db', 'conversation-summaries', `${id}.json`), 'utf8'));
       expect(summary).toMatchObject({ id, status: 'completed' });
     }
-    expect(refused).toHaveLength(Math.max(0, count - getFlowRunAdmissionDiagnostics().maxWorkspaceRuns));
+    expect(refused).toHaveLength(0);
+    expect(results.filter(result => result.status === 'completed')).toHaveLength(count);
     expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 0, reservedBytes: 0, workspaceActiveRuns: 0 });
     expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: 0, writers: 0, allocationBytes: 0,
       retainedBytes: 0, queuedWriters: 0, openBatches: 0, chains: 0, fences: 0, receipts: 0, quarantinedWriterSlots: 0 });

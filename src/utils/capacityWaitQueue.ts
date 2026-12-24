@@ -14,6 +14,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * group's turn in the current pass: its later waiters would only be refused
  * the same way. Without this, every release retried every waiter, and a burst
  * of 300 chats spent more time building refusals than running (#757).
+ *
+ * A caller may bring a `spare`: capacity only it can use, whatever is full. Every pass offers it to each such
+ * waiter that did not fit.
  */
 export interface CapacityWaitOptions {
   /** `Date.now()` value after which the caller gets the last refusal; without it the wait has no end. */
@@ -33,7 +36,7 @@ export interface CapacityRules {
 }
 
 type Attempt = 'settled' | 'waiting' | 'blocked' | 'group-blocked';
-interface Waiter { attempt: () => Attempt; group?: string; refusal: unknown }
+interface Waiter { attempt: () => Attempt; useSpare: () => boolean; group?: string; refusal: unknown }
 
 const RETRY_MS = 250;
 
@@ -50,8 +53,9 @@ export class CapacityWaitQueue {
    * Every attempt runs in the caller's async context (its workspace), even
    * when another request's release wakes it.
    */
-  acquire<T>(attempt: () => T, rules: CapacityRules, options: CapacityWaitOptions): Promise<T> {
+  acquire<T>(attempt: () => T, rules: CapacityRules, options: CapacityWaitOptions, spare?: () => T | undefined): Promise<T> {
     const tryAcquire = AsyncLocalStorage.bind(attempt);
+    const trySpare = spare && AsyncLocalStorage.bind(spare);
     const group = rules.group?.();
     let firstRefusal: unknown;
     // Newcomers never overtake callers that are already waiting.
@@ -99,6 +103,13 @@ export class CapacityWaitQueue {
           resolve(value);
           return 'settled';
         },
+        useSpare: () => {
+          const value = trySpare?.();
+          if (value === undefined) return false;
+          finish();
+          resolve(value);
+          return true;
+        },
         group,
         refusal: firstRefusal,
       };
@@ -118,15 +129,15 @@ export class CapacityWaitQueue {
   /** Capacity was freed: admit every waiter that fits now, oldest first. */
   wake(): void {
     let full: Map<string, unknown> | undefined;
+    let allFull = false;
     for (const waiter of [...this.waiters]) {
       if (!this.waiters.has(waiter)) continue;
-      if (waiter.group !== undefined && full?.has(waiter.group)) {
-        // Skipped, not forgotten: a wait that ends now reports why its group was full.
-        waiter.refusal = full.get(waiter.group);
-        continue;
-      }
-      const result = waiter.attempt();
-      if (result === 'blocked') return;
+      const groupFull = waiter.group !== undefined && full?.has(waiter.group);
+      // Skipped, not forgotten: a wait that ends now reports why its group was full.
+      if (groupFull) waiter.refusal = full!.get(waiter.group!);
+      const result = allFull || groupFull ? 'waiting' : waiter.attempt();
+      if (result === 'settled' || waiter.useSpare()) continue;
+      if (result === 'blocked') allFull = true;
       if (result === 'group-blocked') (full ??= new Map()).set(waiter.group!, waiter.refusal);
     }
   }

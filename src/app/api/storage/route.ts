@@ -128,7 +128,7 @@ async function POST_handler(request: NextRequest) {
     await saveItem(key as StorageKey, value, settingsSave ? () => compared ??= compareSettings() : undefined);
     log.info(`Successfully saved item with key: ${key} [${requestId}]`);
     if (settingsSave && (!settingsBefore || mcpFolderAccessOf(settingsBefore.value) !== mcpFolderAccessOf(value))) {
-      // Connected servers ask for their folders again (Settings → Folder access).
+      // Connected servers ask for their folders again (Settings → Folders apps may use).
       try {
         const { mcpService } = await import('@/backend/services/mcp');
         mcpService.notifyAllRootsChanged();

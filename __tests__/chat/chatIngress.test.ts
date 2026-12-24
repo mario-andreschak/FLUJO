@@ -204,7 +204,7 @@ it('bounds GET raw URL and parameter count before URL decoding while accepting t
 
 it('observes fixed shared reservations before allocating and does not mutate failed observations', () => {
   // Larger than the whole heap: refused by heap headroom on any machine size.
-  setAllocationReservation('output', getHeapStatistics().heap_size_limit);
+  setAllocationReservation('run', getHeapStatistics().heap_size_limit);
   try {
     const snapshot = getAllocationReservationSnapshot();
     expect(Object.isFrozen(snapshot)).toBe(true);
@@ -213,7 +213,7 @@ it('observes fixed shared reservations before allocating and does not mutate fai
     expect(() => setAllocationReservation('unknown' as 'run', 1)).toThrow('Invalid');
     expect(() => setAllocationReservation('run', NaN)).toThrow('Invalid');
     expect(getAllocationReservationSnapshot()).toEqual(snapshot);
-  } finally { setAllocationReservation('output', 0); }
+  } finally { setAllocationReservation('run', 0); }
 });
 
 it('preserves live reservations and opaque claims across another module instance', () => {

@@ -97,7 +97,7 @@ export async function audioInputFor(
   }
   if (hears === 'unknown' && accepted) return undefined;
   const reason = transcript.kind === 'no-model'
-    ? 'no transcription model is set up. Choose one in Settings > Speech to get transcripts'
+    ? 'no transcription model is set up. Choose one in Settings to get transcripts'
     : transcript.kind === 'unsupported-format'
       ? `FLUJO cannot make transcripts of ${audio.mimeType} files (MP3, WAV, M4A, Ogg, FLAC and WebM work)`
       : `making a transcript failed (${transcript.reason}). FLUJO tries again with the next message`;

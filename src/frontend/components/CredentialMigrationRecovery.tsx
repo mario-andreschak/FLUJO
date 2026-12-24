@@ -59,7 +59,7 @@ export default function CredentialMigrationRecovery({ workspace, onSettled }: {
     <Alert severity="warning">{t('encryption.recovery.help')}</Alert>
     {failed && <Alert severity="error">{t('encryption.recovery.failed')}</Alert>}
     <TextField autoFocus type="password" autoComplete="new-password" disabled={busy}
-      label={t('encryption.recovery.passphrase')} value={passphrase}
+      label={t('encryption.recovery.passphrase')} helperText={t('encryption.recovery.minLength')} value={passphrase}
       onChange={event => setPassphrase(event.target.value)} />
     <FormControlLabel control={<Checkbox checked={confirmed} disabled={busy}
       onChange={event => setConfirmed(event.target.checked)} />} label={t('encryption.recovery.confirm')} />

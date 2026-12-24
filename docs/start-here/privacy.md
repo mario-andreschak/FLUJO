@@ -12,7 +12,7 @@ Cloud API calls, connection tests and scheduled runs may incur provider charges.
 
 Set a private encryption password in **Settings**. The public default password provides obfuscation, not a private vault. Older plaintext records require explicit repair; follow the [encryption and migration guide](../../src/utils/encryption/README.md).
 
-Store keys in connection fields or **More → Settings → Global variables**, then bind them where needed. Do not put secrets in prompts, screenshots or issue reports.
+Store keys in connection fields or **More → Settings → Running and limits → Values apps share**, then bind them where needed. Do not put secrets in prompts, screenshots or issue reports.
 
 Backups and portable-worker snapshots can contain credentials. Keep them private and use the [workspace transfer guide](../features/hot-clone-workspace.md) before moving them to another machine.
 
@@ -35,7 +35,7 @@ In the chat you answer **Allow for this agent**, **Always allow** or **Not now**
 
 FLUJO sends one anonymous daily-active pulse by default. Its payload contains the app version, platform, install method, UTC date and an identifier that changes each day. It does not include flows, prompts, models, keys, filenames, account details or a permanent installation identifier.
 
-A daily in-app notice discloses the check. Sharing and the notice can be controlled independently in **Settings → Privacy & Usage**. Operators can point `FLUJO_TELEMETRY_URL` at a compatible self-hosted collector.
+The start page says so once, before the first one is sent, and offers to turn it off. Later the switch is in **Settings → Privacy and access → Be counted once a day**. Operators can point `FLUJO_TELEMETRY_URL` at a compatible self-hosted collector.
 
 ## Keep the default local boundary
 

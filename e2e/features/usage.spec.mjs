@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { closeNotice, cutOff } from './page-checks.mjs';
+import { cutOff } from './page-checks.mjs';
 import { writeUsage } from './usage-records.mjs';
 
 let environment;
@@ -25,7 +25,6 @@ const open = async (page, address = '/statistics') => {
 };
 
 test('a person goes from the week to a day, to an agent and back with the keyboard alone', async ({ page }) => {
-  await closeNotice(page);
   await open(page);
   const bars = page.getByRole('list', { name: 'Read and written per day' }).getByRole('link');
   await expect(bars).toHaveCount(7);
@@ -53,7 +52,6 @@ test('a person goes from the week to a day, to an agent and back with the keyboa
 });
 
 test('2,000 AI models can be read to the last one, and other days are one choice away', async ({ page }) => {
-  await closeNotice(page);
   await open(page, '/statistics?period=90');
   const rows = page.getByRole('table', { name: 'By AI' }).getByRole('rowheader');
   await expect(rows).toHaveCount(100);
@@ -66,7 +64,6 @@ test('2,000 AI models can be read to the last one, and other days are one choice
 });
 
 test('a name far down opens the next page at its top, and Back returns to that name', async ({ page }) => {
-  await closeNotice(page);
   await open(page, '/statistics?period=90');
   await page.getByRole('button', { name: 'Show more' }).click();
   const far = page.getByRole('table', { name: 'By AI' }).getByRole('rowheader').nth(170).getByRole('link');
@@ -83,14 +80,12 @@ test('a name far down opens the next page at its top, and Back returns to that n
 });
 
 test('services have the names people know, also in older records', async ({ page }) => {
-  await closeNotice(page);
   await open(page, '/statistics/all?show=services&period=90');
   const services = page.getByRole('table', { name: 'AI services' }).getByRole('rowheader');
   for (const name of ['Claude', 'OpenRouter', 'Ollama']) await expect(services.getByText(name, { exact: true })).toBeVisible();
 });
 
 test('all numbers can be limited, listed one by one and compared', async ({ page }) => {
-  await closeNotice(page);
   await open(page, '/statistics/all');
   await page.getByRole('button', { name: 'Single tool uses' }).click();
   const sheet = page.getByRole('dialog', { name: 'Single tool uses' });
@@ -112,7 +107,6 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
     for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
       const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
-      await closeNotice(page);
       const views = ['models', 'flows', 'automations', 'apps', 'services', 'machines', 'steps', 'helpers', 'compare'];
       for (const address of ['/statistics', '/statistics?by=apps&period=year', '/statistics?by=flows&period=today', '/statistics/all?modelId=ai-1999', ...views.map(view => `/statistics/all?show=${view}`)]) {
         await open(page, address);
