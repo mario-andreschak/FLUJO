@@ -12,6 +12,7 @@ import { assertMcpHostInstallationAllowed, createMcpInstallerEnvironment } from 
 import { mcpService } from '@/backend/services/mcp';
 import type { EnvVarValue, MCPServerConfig, MCPServerSource } from '@/shared/types/mcp';
 import type { McpArgTemplate } from '@/shared/types/package';
+import { canonicalRealpath } from '@/utils/realpath';
 
 export interface GithubInstallInput {
   name: string;
@@ -204,7 +205,7 @@ async function pathExists(target: string): Promise<boolean> {
 }
 
 async function resolveWorkingDirectory(repoPath: string, subdirectory?: string): Promise<string> {
-  const realRepoPath = await fs.realpath(repoPath);
+  const realRepoPath = await canonicalRealpath(repoPath);
   if (!subdirectory || subdirectory.trim() === '.') return realRepoPath;
 
   const portable = subdirectory.trim().replace(/\\/g, '/');
@@ -215,7 +216,7 @@ async function resolveWorkingDirectory(repoPath: string, subdirectory?: string):
     throw new Error('GitHub server subdirectory must stay inside the repository');
   }
 
-  const realWorkingDirectory = await fs.realpath(path.resolve(realRepoPath, portable));
+  const realWorkingDirectory = await canonicalRealpath(path.resolve(realRepoPath, portable));
   const relative = path.relative(realRepoPath, realWorkingDirectory);
   if (relative.startsWith('..') || path.isAbsolute(relative)) {
     throw new Error('GitHub server subdirectory resolves outside the repository');
