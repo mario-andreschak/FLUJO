@@ -1,10 +1,10 @@
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
-import { getHarnessExecution, replayHarnessTool } from '@/backend/services/harness/executionScope';
+import { answerHarnessTool, getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { fleetToolRefusal, linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 
 /**
- * The answer to a tool call that never reaches its server, or null when the call goes on: a harness run replays the
- * recorded output, and work a linked machine started may not use this machine's fleet tools (#1894).
+ * The answer to a tool call that never reaches its server, or null when the call goes on: a test gives the recorded
+ * or given answer unless the person lets this tool really run, and work a linked machine started may not use this machine's fleet tools (#1894).
  */
 export async function answerWithoutServer(
   serverName: string,
@@ -13,9 +13,11 @@ export async function answerWithoutServer(
   loadConfig: () => Promise<MCPServerConfig | null>,
 ): Promise<MCPServiceResponse | null> {
   if (getHarnessExecution()) {
-    const output = replayHarnessTool(`${serverName}::${toolName}`, args);
-    try { return { success: true, data: JSON.parse(output) }; }
-    catch { return { success: true, data: { content: [{ type: 'text', text: output }] } }; }
+    const output = answerHarnessTool(`${serverName}::${toolName}`, args);
+    if (output === null) return null;
+    let recorded: unknown;
+    try { recorded = JSON.parse(output); } catch { /* a plain text answer */ }
+    return { success: true, data: recorded && typeof recorded === 'object' ? recorded : { content: [{ type: 'text', text: output }] } };
   }
   if (!linkedMachineCaller()) return null;
   const refusal = fleetToolRefusal(toolName, await loadConfig().catch(() => null));

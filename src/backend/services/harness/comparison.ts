@@ -36,11 +36,12 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isHandoffToolCall } from '@/backend/execution/flow/stagedHandoff';
 import { scoreHarnessOutput } from './evaluation';
 import { withHarnessExecution, type HarnessExecutionScope } from './executionScope';
+import { givenToolAnswers, isSameTool, toolNameFromCall } from './toolAnswers';
 import {
-  addCall, addCost, addUsage, comparisonRunsToolForReal, costPerPassed, emptyCost, emptyUsage,
+  addCall, addCost, addUsage, evaluationRunsToolForReal, costPerPassed, emptyCost, emptyUsage,
   FIRST_QUIET_ALLOWANCE_MS, QUIET_FACTOR, watchQuiet, type QuietRecord,
 } from './comparisonTools';
-import { assertHarnessEnabled, HarnessError } from './service';
+import { assertHarnessEnabled, HarnessError } from './errors';
 import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 
 const log = createLogger('backend/services/harness/comparison');
@@ -54,38 +55,6 @@ const root = globalThis as typeof globalThis & {
   __flujoHarnessComparisons?: Map<string, { controller: AbortController; done: Promise<void> }>;
 };
 const active = root.__flujoHarnessComparisons ??= new Map();
-
-const sanitizeToolName = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_');
-
-/**
- * Turns the name a tool call arrived under into the tool's own name. Depending on the
- * path that is `mcp_<tool>_<hash>`, `server::tool` or, in a self-orchestrating adapter,
- * `server__tool`.
- */
-function toolNameFromCall(name: string): string {
-  if (name.includes('::')) return name.slice(name.lastIndexOf('::') + 2);
-  const encoded = /^mcp_(.+)_[a-z0-9]+$/.exec(name);
-  if (encoded) return encoded[1];
-  if (name.includes('__')) return name.slice(name.lastIndexOf('__') + 2);
-  return name;
-}
-
-/** A long name is cut short when it is encoded, so the called name can be a prefix. */
-function isSameTool(called: string, wanted: string): boolean {
-  const clean = sanitizeToolName(wanted);
-  return called === wanted || called === clean || (called.length >= 40 && clean.startsWith(called));
-}
-
-/** A list of replies answers call by call, then keeps giving its last entry. */
-function resultForTool(example: HarnessComparisonCase, called: string, served: Map<string, number>): string {
-  const match = Object.entries(example.toolResults ?? {}).find(([name]) => isSameTool(called, name));
-  if (!match) return NOT_RUN_RESULT;
-  const [name, reply] = match;
-  if (typeof reply === 'string') return reply;
-  const index = served.get(name) ?? 0;
-  served.set(name, index + 1);
-  return reply[Math.min(index, reply.length - 1)];
-}
 
 /** The flow as this variant runs it, leaving the saved flow untouched. */
 function variantFlow(flow: Flow, modelId: string | undefined): Flow {
@@ -151,7 +120,7 @@ async function runAdmittedCase({ flow, example, variant, guidance, id, repeat, m
   const reportedModels = new Set<string>();
   const source = example.source ?? 'chat';
   const unattended = isUnattendedFlowInvocation(source);
-  const served = new Map<string, number>();
+  const answers = givenToolAnswers(example.toolResults);
   const usage = emptyUsage();
   const cost = emptyCost();
   const sentChars = { system: 0, tools: 0 };
@@ -165,7 +134,6 @@ async function runAdmittedCase({ flow, example, variant, guidance, id, repeat, m
       target: { kind: 'flow', flowId: flow.id, nodeId: '' },
       flow,
       baseRevision: '',
-      contextHash: '',
       modelFingerprints: {},
       invocation: 'flow',
       maxModelCallsPerProbe: maxModelCalls,
@@ -179,16 +147,16 @@ async function runAdmittedCase({ flow, example, variant, guidance, id, repeat, m
     beforeCall: async () => { controller.signal.throwIfAborted(); },
     afterCall: async (used) => { if (used !== null) tokens = (tokens ?? 0) + used; },
     authorize: async () => { controller.signal.throwIfAborted(); },
+    runsForReal: (name) => evaluationRunsToolForReal(name, unattended),
+    activity: watch.activity,
     comparison: {
-      toolResult: (name) => resultForTool(example, toolNameFromCall(name), served),
+      toolResult: (name) => answers(name) ?? NOT_RUN_RESULT,
       reportedModels,
-      runsForReal: (name) => comparisonRunsToolForReal(name, unattended),
       recordCall: (call) => {
         addCall(usage, cost, call);
         sentChars.system += call.systemChars;
         sentChars.tools += call.toolChars;
       },
-      activity: watch.activity,
       ...(guidance ? { guidance } : {}),
     },
   };

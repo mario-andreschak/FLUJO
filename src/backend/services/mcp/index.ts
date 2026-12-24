@@ -2201,7 +2201,7 @@ export class MCPService {
     uri: string,
     source: ToolCallSource = 'host',
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source));
+    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source), `${serverName}::${uri}`);
   }
 
   private async readResourceUncached(serverName: string, uri: string, source: ToolCallSource): Promise<MCPServiceResponse<MCPReadResourceResult>> {

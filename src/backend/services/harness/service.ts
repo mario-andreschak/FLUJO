@@ -3,282 +3,220 @@ import { z } from 'zod';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { flowService } from '@/backend/services/flow';
 import { resolveCompletionAdapterRoute } from '@/backend/services/model/adapters/completionRoute';
-import { assertSafeCollectionId, listCollectionItemEntriesStrict, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
-import { HarnessInputSchema, harnessCallLimit, normalizeHarnessTask, type HarnessRun, type HarnessProbe } from '@/shared/types/harness';
+import { deleteCollectionItem } from '@/utils/storage/backend';
+import {
+  HarnessInputSchema, normalizeHarnessTask, type HarnessExampleEvidence, type HarnessProbe, type HarnessRun, type HarnessRunView,
+} from '@/shared/types/harness';
+import { DEFAULT_HARNESS_RUBRIC } from '@/shared/types/harnessIntegration';
 import type { Flow } from '@/shared/types/flow';
-import { acceptHarnessLesson, acceptHarnessProposal, nextHarnessOperation, promptHash } from './engine';
-import { scoreHarnessOutput } from './evaluation';
-import { completeHarnessOperation, getHarnessModel, modelFingerprint } from './model';
+import { promptHash } from './engine';
+import { harnessMetrics } from './evaluation';
+import { getHarnessModel, modelFingerprint } from './model';
 import { captureHarnessTarget, harnessTargetId, harnessTargetPrompt } from './targets';
 import { configureHarnessProfile, getHarnessProfile, publishHarnessVersion } from './profiles';
-import { probeHarnessRuntime } from './runtimeProbe';
-import { harnessAssessmentOperation, parseHarnessAssessment } from './assessment';
+import { findRecordedTurn, type RecordedTurn } from './examples';
 import { harnessDigest } from './executionScope';
-import { isEncryptionLocked } from '@/utils/encryption/secure';
-import { initializeHarnessHistory, readHarnessSummaries, indexHarnessRun, hasSeenHarnessTask, reserveHarnessTasks } from './history';
-
-const COLLECTION = 'harness-experiments';
-export class HarnessError extends Error {
-  constructor(message: string, public readonly status = 400) { super(message); }
-}
-
-export async function assertHarnessEnabled() {
-  if (await isEncryptionLocked()) throw new HarnessError('Unlock this workspace before running Harness Lab.', 423);
-}
-
-export async function listHarnessRuns(): Promise<HarnessRun[]> {
-  const entries = await listCollectionItemEntriesStrict<HarnessRun>(COLLECTION);
-  for (const { id, item } of entries) {
-    if (!item || item.schemaVersion !== 1 || item.id !== id || !HarnessInputSchema.safeParse(item.input).success) {
-      throw new HarnessError('An experiment record is invalid. Restore workspace storage before admitting new held-out data.', 409);
-    }
-  }
-  return entries.map(entry => entry.item).sort((a, b) => b.createdAt - a.createdAt);
-}
+import { assertHarnessEnabled, HarnessError } from './errors';
+import { deleteHarnessRunFiles, listHarnessRunRows, loadHarnessRun, saveHarnessRun } from './runStore';
+import { harnessLessons, hasSeenHarnessTask, initializeHarnessHistory, keepHarnessLesson, LESSONS, lessonId, reserveHarnessTasks } from './history';
+import { drivenHarnessRun, driveHarnessRun, harnessRunLock, stopHarnessDriver } from './driver';
 
 export async function getHarnessRun(id: string): Promise<HarnessRun> {
-  try { assertSafeCollectionId(id); } catch { throw new HarnessError('Invalid experiment ID.'); }
-  const run = await loadCollectionItem<HarnessRun | null>(COLLECTION, id, null);
-  if (!run) throw new HarnessError('Experiment not found.', 404);
-  if (run.schemaVersion !== 1 || run.id !== id) throw new HarnessError('Unsupported experiment record.', 409);
+  const run = drivenHarnessRun(id) ?? await loadHarnessRun(z.uuid().parse(id));
+  if (!run) throw new HarnessError('This test is no longer there.', 404, 'test-gone');
   return run;
 }
 
-async function persist(run: HarnessRun) {
-  run.updatedAt = Date.now();
-  await saveCollectionItem(COLLECTION, run.id, run);
-  await indexHarnessRun(run);
+export async function listHarnessRuns(options?: Parameters<typeof listHarnessRunRows>[0]) {
+  await withWorkspaceRuntimeLock('harness-create', initializeHarnessHistory);
+  return listHarnessRunRows(options);
 }
 
-export async function listHarnessRunSummaries() {
-  await withWorkspaceRuntimeLock('harness-create', () => initializeHarnessHistory(listHarnessRuns));
-  return readHarnessSummaries();
-}
-
-export async function createHarnessRun(raw: unknown, automatic?: { profileId: string; caseMessages?: HarnessRun['caseMessages']; caseInputs?: HarnessRun['caseInputs']; caseInvocations?: HarnessRun['caseInvocations']; casePersonaToolPolicies?: HarnessRun['casePersonaToolPolicies'] }) {
+/** `turns` are the recorded requests behind the examples, by example. Without them an example is only its text. */
+export async function createHarnessRun(raw: unknown, automatic?: { profileId: string; turns: Record<string, Partial<RecordedTurn>> }) {
   await assertHarnessEnabled();
   const parsed = z.object({ id: z.uuid(), input: HarnessInputSchema }).strict().safeParse(raw);
   if (!parsed.success) throw new HarnessError(parsed.error.issues.map(issue => issue.message).join(' '));
   const { id, input } = parsed.data;
-  // Creation and task-history admission are serialized across processes and route bundles.
+  // Tests are created one after the other, so that two of them never both take an example for new.
   return withWorkspaceRuntimeLock('harness-create', async lock => {
-    await assertHarnessEnabled();
-    const existing = await loadCollectionItem<HarnessRun | null>(COLLECTION, id, null);
-    if (existing) {
-      const normalized = input.target ? { ...input, basePrompt: existing.input.basePrompt } : input;
-      if (JSON.stringify(existing.input) !== JSON.stringify(normalized)) throw new HarnessError('Experiment ID already used for another input.', 409);
-      return existing;
-    }
-    const { model, route } = await getHarnessModel(input.modelId);
+    const existing = await loadHarnessRun(id);
+    if (existing) return existing;
+    await initializeHarnessHistory();
+    const model = await getHarnessModel(input.modelId);
+    const turns = automatic?.turns ?? await recordedTurns(input.cases);
     const profileId = input.target ? harnessTargetId(input.target) : undefined;
-    let profile = profileId ? await getHarnessProfile(profileId) : null;
-    if (input.target && !profile) profile = await configureHarnessProfile(input.target, { modelId: input.modelId });
-    if (automatic && (!profile?.policy.automatic || profile.id !== automatic.profileId)) throw new HarnessError('Automatic improvement is disabled.', 409);
-    if (automatic && input.cases.some(item => !item.source)) throw new HarnessError('Recorded invocation semantics are missing. Collect fresh task evidence.', 409);
-    if (automatic && (profile!.policy.modelId !== input.modelId || profile!.policy.rubric !== input.rubric || profile!.policy.rounds !== input.rounds)) {
-      throw new HarnessError('Automatic improvement settings changed before admission.', 409);
-    }
+    const profile = input.target ? await getHarnessProfile(profileId!)
+      ?? await configureHarnessProfile(input.target, { modelId: input.modelId }) : undefined;
+    if (automatic && !profile?.policy.automatic) throw new HarnessError('Automatic improvement was switched off.', 409, 'stopped');
     const runtime = input.target ? await captureHarnessTarget(input.target, profile?.policy.maxModelCallsPerProbe) : undefined;
+    const invocations = runtime && runtime.invocation !== 'flow'
+      ? Object.fromEntries(Object.entries(turns).map(([key, turn]) => [key, turn.invocation ?? runtime.invocation])) : undefined;
     const runtimeVariants: HarnessRun['runtimeVariants'] = {};
-    if (input.target?.kind === 'persona') {
-      for (const invocation of new Set(Object.values(automatic?.caseInvocations ?? {}))) {
-        if (invocation === 'flow' || invocation === runtime?.invocation) continue;
-        runtimeVariants[invocation] = await captureHarnessTarget(input.target, profile?.policy.maxModelCallsPerProbe, 'evaluation', invocation);
-        if (runtimeVariants[invocation]!.baseRevision !== runtime?.baseRevision) throw new HarnessError('The Persona behavior changed during context capture.', 409);
-      }
+    for (const invocation of new Set(Object.values(invocations ?? {}))) {
+      if (invocation === 'flow' || invocation === runtime!.invocation) continue;
+      runtimeVariants[invocation] = await captureHarnessTarget(input.target!, profile?.policy.maxModelCallsPerProbe, 'evaluation', invocation);
     }
-    if (runtime) {
-      input.basePrompt = harnessTargetPrompt(runtime.flow, runtime.target.nodeId);
-      runtime.policyHash = profile ? harnessDigest(profile.policy) : undefined;
-      const active = profile?.versions.find(version => version.id === profile.activeVersionId);
-      if (automatic && (runtime.target.kind === 'persona' ? active?.behaviorRevisionId : active?.flowHash) !== runtime.baseRevision) {
-        throw new HarnessError('The selected source changed outside Harness Lab. Capture its baseline before resuming automatic improvement.', 409);
-      }
-    }
-    await initializeHarnessHistory(listHarnessRuns);
-    if ((await Promise.all(input.cases.filter(item => item.split === 'holdout').map(item => hasSeenHarnessTask(item.input)))).some(Boolean)) {
-      throw new HarnessError('Held-out inputs must be fresh in this workspace. Previously inspected examples may be reused as training examples.');
-    }
-    const fingerprint = modelFingerprint(model);
-    const lessonScope = harnessDigest({ target: runtime?.target, domain: normalizeHarnessTask(input.domain), fingerprint,
-      models: runtime?.modelFingerprints, invocations: automatic?.caseInvocations
-        ? [...new Set(Object.values(automatic.caseInvocations))].sort() : runtime ? [runtime.invocation] : undefined,
-      sources: runtime ? [...new Set(input.cases.map(item => item.source ?? (runtime.invocation === 'flow' ? 'chat'
-        : runtime.invocation === 'persona-behavior' ? 'subflow' : 'internal')))].sort() : undefined,
-      personaToolPolicies: automatic?.casePersonaToolPolicies ? [...new Set(Object.values(automatic.casePersonaToolPolicies)
-        .map(policy => policy.maintenanceMemoryProposal))].sort() : undefined,
-      rubric: input.rubric });
-    const lessons = input.reuseLessons ? (await readHarnessSummaries()).filter(run => run.status === 'completed'
-      && run.eligible && run.promotedPromptHash && run.lesson && run.modelFingerprint === fingerprint
-      && (run.lessonScope === lessonScope || (!runtime && !input.rubric && !run.lessonScope && normalizeHarnessTask(run.domain) === normalizeHarnessTask(input.domain)))).slice(0, 5)
-      .map(run => ({ sourceId: run.id, domain: run.domain, text: run.lesson! })) : [];
+    if (runtime) input.basePrompt = harnessTargetPrompt(runtime.flow, runtime.target.nodeId);
+    input.domain ||= input.name;
+    if (input.cases.some(item => !item.required.length && !item.forbidden.length)) input.rubric ??= DEFAULT_HARNESS_RUBRIC;
+    const seen = await Promise.all(input.cases.map(async item => item.split === 'holdout' && await hasSeenHarnessTask(item.input) ? [item.id] : []));
+    const lessonScope = harnessDigest({ target: runtime?.target, domain: runtime ? undefined : normalizeHarnessTask(input.domain),
+      model: modelFingerprint(model), models: runtime?.modelFingerprints, rubric: input.rubric });
+    const byExample = <T>(pick: (turn: Partial<RecordedTurn>) => T | undefined) => Object.fromEntries(
+      Object.entries(turns).flatMap(([key, turn]) => { const value = pick(turn); return value === undefined ? [] : [[key, value]]; })) as Record<string, T>;
     const run: HarnessRun = {
-      schemaVersion: 1, id, createdAt: Date.now(), updatedAt: Date.now(), status: 'pending', input,
-      model: { id: model.id, name: model.name, adapter: resolveCompletionAdapterRoute(model), authentication: route },
-      modelFingerprint: fingerprint, lessonScope, lessons, frontierIds: [], callsStarted: 0, callsCompleted: 0,
-      runtime, runtimeVariants, caseInvocations: automatic?.caseInvocations, casePersonaToolPolicies: automatic?.casePersonaToolPolicies,
-      profileId, origin: automatic ? 'automatic' : 'manual',
-      caseMessages: automatic?.caseMessages, caseInputs: automatic?.caseInputs,
-      toolReplays: Object.fromEntries(input.cases.map(item => [item.id, item.tools ?? []])),
+      schemaVersion: 1, id, createdAt: Date.now(), updatedAt: 0, status: 'pending', input,
+      model: { id: model.id, name: model.name, adapter: resolveCompletionAdapterRoute(model), contextWindow: model.contextWindow },
+      modelFingerprint: modelFingerprint(model), lessonScope, lessons: input.reuseLessons ? await harnessLessons(lessonScope) : [],
+      frontierIds: [], callsStarted: 0, callsCompleted: 0,
+      runtime, runtimeVariants, caseInvocations: invocations, casePersonaToolPolicies: byExample(turn => turn.personaToolPolicy),
+      profileId, origin: automatic ? 'automatic' : 'manual', seenBefore: seen.flat(),
+      caseMessages: byExample(turn => turn.messages), caseInputs: byExample(turn => turn.executionInputs),
+      toolReplays: Object.fromEntries(input.cases.map(item => [item.id, [...item.tools ?? [], ...turns[item.id]?.tools ?? []]])),
       modelCallsStarted: 0, modelCallsCompleted: 0,
       totalTokens: 0, unknownUsageCalls: 0, modelTimeMs: 0,
       candidates: [{ id: 'baseline', round: 0, scope: 'baseline', prompt: input.basePrompt,
-        promptHash: promptHash(input.basePrompt), rationale: 'Original instructions.', probes: [] }],
+        promptHash: promptHash(input.basePrompt), rationale: '', probes: [] }],
     };
     await lock.assertOwned();
     await reserveHarnessTasks(run);
-    await persist(run);
+    await saveHarnessRun(run);
     return run;
   });
 }
 
-export async function advanceHarnessRun(id: string, signal: AbortSignal) {
+/** An example whose chat was deleted since is asked as the text it shows. */
+async function recordedTurns(cases: HarnessRun['input']['cases']) {
+  const found = await Promise.all(cases.map(async item => [item.id, item.from && await findRecordedTurn(item.from)] as const));
+  return Object.fromEntries(found.flatMap(([key, turn]) => turn ? [[key, turn] as const] : []));
+}
+
+/** Creates a test and starts it. It goes on by itself, also when nobody looks and after a restart. */
+export async function startHarnessRun(raw: unknown) {
+  const run = await createHarnessRun(raw);
+  void driveHarnessRun(run.id);
+  return run;
+}
+
+/** Stops what the test does now, lets `change` have it and goes on if the test is still open. */
+async function changeHarnessRun(id: string, change: (run: HarnessRun) => void | Promise<void>) {
+  await stopHarnessDriver(id);
+  const run = await harnessRunLock(id, async lock => {
+    const current = await getHarnessRun(id);
+    await change(current);
+    await lock.assertOwned();
+    await saveHarnessRun(current);
+    return current;
+  });
+  if (run.status === 'pending' && !run.paused) void driveHarnessRun(id);
+  return run;
+}
+
+export const pauseHarnessRun = (id: string) => changeHarnessRun(id, run => {
+  // An automatic one stops with the switch of its agent.
+  if (run.status === 'pending' && run.origin !== 'automatic') run.paused = 'person';
+});
+
+/** Goes on after a pause, a failure or a stop with everything that is already there, and ends a wait early. */
+export const continueHarnessRun = (id: string) => changeHarnessRun(id, async run => {
+  if (run.status === 'completed') return;
   await assertHarnessEnabled();
-  z.uuid().parse(id);
-  return withWorkspaceRuntimeLock(`harness-${id}`, async lock => {
+  Object.assign(run, { status: 'pending', paused: undefined, waiting: undefined, unusableAnswers: undefined,
+    pendingOperation: undefined, error: undefined, errorCode: undefined });
+});
+
+export const cancelHarnessRun = (id: string) => changeHarnessRun(id, run => {
+  if (run.status === 'pending') Object.assign(run, { status: 'cancelled', paused: undefined, waiting: undefined, pendingOperation: undefined });
+});
+
+export async function deleteHarnessRun(id: string) {
+  await stopHarnessDriver(id);
+  await harnessRunLock(id, async () => {
     const run = await getHarnessRun(id);
-    if (run.status !== 'pending') return run;
-    const assertPolicy = async () => {
-      if (run.origin !== 'automatic') return;
-      const profile = await getHarnessProfile(run.profileId!);
-      if (!profile?.policy.automatic || harnessDigest(profile.policy) !== run.runtime?.policyHash) throw new HarnessError('Automatic improvement settings changed or were disabled.', 409);
-    };
-    await assertPolicy();
-    if (run.pendingOperation) {
-      run.status = 'failed';
-      run.error = 'A previous model request has an unknown outcome. Its call was counted and will not be replayed. Start a new experiment with fresh held-out examples.';
-      await lock.assertOwned();
-      await persist(run);
-      return run;
-    }
-    signal.throwIfAborted();
-    const operation = nextHarnessOperation(run);
-    if (!operation) { await lock.assertOwned(); await persist(run); return run; }
-    if (run.callsStarted >= harnessCallLimit(run.input)) throw new HarnessError('Experiment call limit reached.', 409);
-    const { model } = await getHarnessModel(run.input.modelId, run.modelFingerprint);
-    await assertHarnessEnabled();
-    await lock.assertOwned();
-    run.pendingOperation = operation.key;
-    run.callsStarted++;
-    await persist(run);
-    const beforeCall = async () => {
-      await assertHarnessEnabled();
-      await assertPolicy();
-      await lock.assertOwned();
-      run.modelCallsStarted = (run.modelCallsStarted ?? 0) + 1;
-      await persist(run);
-    };
-    const afterCall = async (tokens: number | null, completedCalls = 1) => {
-      run.modelCallsCompleted = (run.modelCallsCompleted ?? 0) + completedCalls;
-      if (tokens === null) run.unknownUsageCalls += completedCalls; else run.totalTokens += tokens;
-      await lock.assertOwned(); await persist(run);
-    };
-    const invoke = async (next: import('./engine').HarnessOperation) => {
-      await getHarnessModel(run.input.modelId, run.modelFingerprint);
-      await beforeCall();
-      const result = await completeHarnessOperation(model, next, signal);
-      await afterCall(result.tokens);
-      return result;
-    };
-    try {
-      const result: Awaited<ReturnType<typeof completeHarnessOperation>> & Partial<HarnessProbe> = operation.kind === 'probe' && run.runtime
-        ? await probeHarnessRuntime(run, operation, signal, beforeCall, afterCall) : await invoke(operation);
-      await lock.assertOwned();
-      run.modelTimeMs += result.durationMs;
-      if (operation.kind === 'probe') {
-        const candidate = run.candidates.find(item => item.id === operation.candidateId)!;
-        const textScore = scoreHarnessOutput(operation.example, result.output);
-        const evaluationFailure = 'evaluationFailure' in result && result.evaluationFailure;
-        const originalSystemPrompts = candidate.id === 'baseline'
-          ? ('systemPrompts' in result ? result.systemPrompts : undefined)
-          : run.candidates[0].probes.find(probe => probe.caseId === operation.example.id)?.systemPrompts;
-        const assessment = run.input.rubric && !evaluationFailure ? await invoke(harnessAssessmentOperation(run, operation.example, result.output,
-          { originalSystemPrompts, toolTrace: 'toolTrace' in result ? result.toolTrace : undefined })) : undefined;
-        if (assessment) run.modelTimeMs += assessment.durationMs;
-        const assessed = evaluationFailure ? { quality: 0, compliance: 0, evaluatorReason: String(evaluationFailure) }
-          : assessment ? parseHarnessAssessment(assessment.output) : undefined;
-        candidate.probes.push({ caseId: operation.example.id, split: operation.example.split,
-          promptHash: candidate.promptHash, ...result, ...textScore,
-          ...(assessed ? { quality: Math.min(textScore.quality, assessed.quality), compliance: Math.min(textScore.compliance, assessed.compliance), evaluatorReason: assessed.evaluatorReason } : {}) });
-      } else if (operation.kind === 'propose') {
-        acceptHarnessProposal(run, operation, result.output);
-      } else {
-        run.lesson = acceptHarnessLesson(result.output);
-      }
-      run.callsCompleted++;
-      run.pendingOperation = undefined;
-      nextHarnessOperation(run); // Freeze selection before returning any held-out evidence.
-    } catch {
-      run.status = signal.aborted ? 'cancelled' : 'failed';
-      // Provider errors may contain URLs, credentials or customer output; never persist them.
-      run.error = signal.aborted ? 'Cancelled. Completed evidence is retained.'
-        : 'The model request failed, timed out, or returned invalid output. Harness Lab did not retry or switch providers. Completed evidence is retained.';
-      run.pendingOperation = undefined;
-    }
-    await lock.assertOwned();
-    await persist(run);
-    return run;
+    await deleteHarnessRunFiles(run);
+    if (run.lessonScope) await deleteCollectionItem(`${LESSONS}/${run.lessonScope}`, lessonId(run));
   });
 }
 
-export async function cancelHarnessRun(id: string) {
-  z.uuid().parse(id);
-  return withWorkspaceRuntimeLock(`harness-${id}`, async lock => {
-    const run = await getHarnessRun(id);
-    if (run.status === 'pending') {
-      run.status = 'cancelled'; run.pendingOperation = undefined;
-      await lock.assertOwned(); await persist(run);
-    }
-    return run;
-  });
+/** Everything kept about tests of one step, when its agent is deleted. */
+export async function deleteHarnessRunsOfProfile(profileId: string) {
+  for (;;) {
+    const { runs } = await listHarnessRunRows({ profileId });
+    if (!runs.length) return;
+    for (const run of runs) await deleteHarnessRun(run.id);
+  }
 }
 
+/** Uses the better instructions: in the agent they were made for, or as a new agent when there was none. */
 export async function promoteHarnessRun(id: string, automatic = false) {
   await assertHarnessEnabled();
-  z.uuid().parse(id);
-  return withWorkspaceRuntimeLock(`harness-${id}`, async lock => {
+  return harnessRunLock(id, async lock => {
     const run = await getHarnessRun(id);
-    if (run.status !== 'completed' || !run.decision?.eligible || !run.selectedId) throw new HarnessError('This experiment has no eligible candidate.', 409);
+    if (run.status !== 'completed' || !run.decision?.eligible || !run.selectedId) {
+      throw new HarnessError('This test found no better version.', 409, 'no-better-version');
+    }
+    if (run.promotedPromptHash) return run;
+    const selected = run.candidates.find(candidate => candidate.id === run.selectedId)!;
     if (run.runtime) {
-      if (run.activatedVersionId) return run;
       const profile = await publishHarnessVersion(run, automatic);
       run.activatedVersionId = profile.versions.find(version => version.experimentId === run.id)!.id;
-      run.promotedPromptHash = run.candidates.find(candidate => candidate.id === run.selectedId)!.promptHash;
-      await lock.assertOwned(); await persist(run);
-      return run;
-    }
-    await getHarnessModel(run.input.modelId, run.modelFingerprint);
-    await assertHarnessEnabled();
-    const selected = run.candidates.find(candidate => candidate.id === run.selectedId)!;
-    // Persist identity first so a lost HTTP response cannot create duplicate agent copies.
-    if (!run.promotedFlowId) { run.promotedFlowId = randomUUID(); await lock.assertOwned(); await persist(run); }
-    const existing = await flowService.readFlowExecutionSnapshot(run.promotedFlowId);
-    if (existing) {
-      const node = existing.flow.nodes.find(item => item.type === 'process');
-      if (node?.data.properties?.harnessExperimentId !== run.id || node.data.properties.promptTemplate !== selected.prompt) {
-        throw new HarnessError('The created agent has changed. It will not be overwritten.', 409);
-      }
     } else {
-      const flow: Flow = {
-        id: run.promotedFlowId, name: `${run.input.name} (evolved)`, folder: 'Harness Lab',
-        description: `Experimental text-only instructions from Harness Lab ${run.id}. Checks are limited to the supplied examples.`,
-        nodes: [
-          { id: 'start', type: 'start', position: { x: 200, y: 0 }, data: { label: 'Start', type: 'start', properties: {} } },
-          { id: 'agent', type: 'process', position: { x: 200, y: 160 }, data: { label: 'Agent', type: 'process', properties: {
-            boundModel: run.input.modelId, promptTemplate: selected.prompt, excludeModelPrompt: true,
-            excludeStartNodePrompt: true, excludeSystemPrompt: true, inputMode: 'latest-message',
-            maxTurns: 1, harnessExperimentId: run.id, harnessPromptHash: selected.promptHash,
-          } } },
-          { id: 'finish', type: 'finish', position: { x: 200, y: 320 }, data: { label: 'Finish', type: 'finish', properties: {} } },
-        ],
-        edges: [{ id: 'start-agent', source: 'start', target: 'agent' }, { id: 'agent-finish', source: 'agent', target: 'finish' }],
-      };
-      await lock.assertOwned();
-      const saved = await flowService.saveFlow(flow);
-      if (!saved.success) throw new HarnessError('Could not save the evolved agent. Retry creation to reuse its reserved ID.', 500);
+      // The id is kept first, so that a second click after a lost answer does not make a second agent.
+      if (!run.promotedFlowId) { run.promotedFlowId = randomUUID(); await saveHarnessRun(run); }
+      if (!await flowService.readFlowExecutionSnapshot(run.promotedFlowId)) {
+        const saved = await flowService.saveFlow(agentWith(run, run.promotedFlowId, selected.prompt));
+        if (!saved.success) throw new HarnessError('The agent could not be saved. Try it again.', 500, 'not-saved');
+      }
     }
     run.promotedPromptHash = selected.promptHash;
-    await lock.assertOwned(); await persist(run);
+    await lock.assertOwned();
+    await saveHarnessRun(run);
+    await keepHarnessLesson(run);
     return run;
   });
 }
+
+const agentWith = (run: HarnessRun, id: string, prompt: string): Flow => ({
+  id, name: run.input.name,
+  nodes: [
+    { id: 'start', type: 'start', position: { x: 200, y: 0 }, data: { label: 'Start', type: 'start', properties: {} } },
+    { id: 'agent', type: 'process', position: { x: 200, y: 160 }, data: { label: run.input.name, type: 'process', properties: {
+      boundModel: run.input.modelId, promptTemplate: prompt, excludeModelPrompt: true, excludeStartNodePrompt: true, excludeSystemPrompt: true,
+    } } },
+    { id: 'finish', type: 'finish', position: { x: 200, y: 320 }, data: { label: 'Finish', type: 'finish', properties: {} } },
+  ],
+  edges: [{ id: 'start-agent', source: 'start', target: 'agent' }, { id: 'agent-finish', source: 'agent', target: 'finish' }],
+});
+
+const mark = (probe: HarnessProbe | undefined) => probe && Math.min(probe.quality, probe.compliance);
+
+export function harnessRunView(run: HarnessRun): HarnessRunView {
+  const { input } = run, baseline = run.candidates[0];
+  const selected = run.candidates.find(candidate => candidate.id === run.selectedId);
+  return {
+    id: run.id, createdAt: run.createdAt, updatedAt: run.updatedAt, status: run.status, paused: run.paused, waiting: run.waiting,
+    errorCode: run.errorCode, error: run.error, model: run.model, profileId: run.profileId, origin: run.origin, selectedId: run.selectedId,
+    decision: run.decision, lesson: run.lesson, untestable: run.untestable, seenBefore: run.seenBefore, promotedFlowId: run.promotedFlowId,
+    activatedVersionId: run.activatedVersionId, totalTokens: run.totalTokens, modelCallsStarted: run.modelCallsStarted, modelTimeMs: run.modelTimeMs,
+    used: Boolean(run.promotedPromptHash),
+    input: { name: input.name, target: input.target, rounds: input.rounds, rubric: input.rubric, basePrompt: input.basePrompt,
+      realTools: input.realTools, realReads: input.realReads },
+    candidates: run.candidates.map(({ id, round, scope, prompt, rationale, probes, ...candidate }) => {
+      const { quality, compliance } = harnessMetrics({ id, round, scope, prompt, rationale, probes, ...candidate }, 'train');
+      return { id, round, scope, prompt, rationale, quality, compliance, tried: probes.length };
+    }),
+    examples: input.cases.map(item => {
+      const of = (candidate: typeof baseline | undefined) => mark(candidate?.probes.find(probe => probe.caseId === item.id));
+      return { id: item.id, split: item.split, input: item.input, before: of(baseline), after: selected === baseline ? undefined : of(selected) };
+    }),
+  };
+}
+
+export function harnessExampleEvidence(run: HarnessRun, exampleId: string): HarnessExampleEvidence {
+  const example = run.input.cases.find(item => item.id === exampleId);
+  if (!example) throw new HarnessError('This example is no longer there.', 404, 'test-gone');
+  return { case: example, probes: run.candidates.flatMap(candidate => candidate.probes
+    .filter(probe => probe.caseId === exampleId).map(probe => ({ ...probe, candidateId: candidate.id }))) };
+}
+

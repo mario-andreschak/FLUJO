@@ -393,6 +393,8 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
   // The authoring lock drains earlier Flow saves before scanning. Later saves
   // observe the tombstone and cannot recreate owned definitions or versions.
   await flowService.deletePersonaOwnedFlows(personaId);
+  const { deleteHarnessOwner } = await import('@/backend/services/harness/worker');
+  for (const item of behaviorBindings) await deleteHarnessOwner({ kind: 'persona', personaId, behaviorId: item.id });
   // Runtime writers are quiescent under the Persona lock. Delete indexed
   // records through the dirty-generation protocol so a crash between source
   // removal and sidecar mutation is recovered by rebuilding the index.

@@ -1,8 +1,8 @@
 /**
- * What a comparison runs for real, and what a call costs.
+ * What a test runs for real, and what a call costs.
  *
- * FLUJO's own tools only read or change the run they belong to, so a comparison runs
- * them as a real run would: tool search and the calls it makes (whose MCP calls the MCP
+ * FLUJO's own tools only read or change the run they belong to, so a comparison and a
+ * test of an agent's instructions run them as a real run would: tool search and the calls it makes (whose MCP calls the MCP
  * service answers from the case), stored results, MCP resource lists and the task list.
  * `question` runs only where nobody watches, since it then answers at once instead of
  * waiting for a person. Sub-agent, Persona, meeting and skill tools answer from the case.
@@ -21,7 +21,7 @@ import type {
 import type { HarnessComparisonCall } from './executionScope';
 import { isReportProblemToolName } from '@/backend/execution/flow/handlers/reportProblemTool';
 
-export function comparisonRunsToolForReal(name: string, unattended: boolean): boolean {
+export function evaluationRunsToolForReal(name: string, unattended: boolean): boolean {
   return isToolLoadingToolName(name) || isRunResourceToolName(name) || isMCPResourceToolName(name)
     || isTodoToolName(name) || isReportProblemToolName(name) || (unattended && isQuestionToolName(name));
 }
@@ -130,4 +130,26 @@ export function watchQuiet(record: QuietRecord, onQuiet: (allowanceMs: number) =
     },
     stop: () => clearTimeout(timer),
   };
+}
+
+/** Nothing came from an AI for much longer than it usually takes; asking again later may help. */
+export class HarnessQuiet extends Error {
+  constructor(allowanceMs: number) { super(`Nothing happened for ${Math.round(allowanceMs / 1000)} seconds.`); }
+}
+
+/** Runs a task for as long as it shows activity, and stops it when it goes quiet. */
+export async function whileActive<T>(signal: AbortSignal, record: QuietRecord,
+  task: (signal: AbortSignal, activity: () => void) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal.reason);
+  if (signal.aborted) cancel();
+  signal.addEventListener('abort', cancel, { once: true });
+  let quiet: HarnessQuiet | undefined;
+  const watch = watchQuiet(record, allowanceMs => { quiet = new HarnessQuiet(allowanceMs); controller.abort(quiet); });
+  try { return await task(controller.signal, watch.activity); }
+  catch (error) { throw quiet ?? error; }
+  finally {
+    watch.stop();
+    signal.removeEventListener('abort', cancel);
+  }
 }
