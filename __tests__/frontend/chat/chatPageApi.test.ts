@@ -17,7 +17,41 @@ class FakeEventSource {
   say(type: string, data: string) { this.listeners.get(type)?.({ data }); }
 }
 
-const before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource };
+/** A server that has some of a file already, and says no when it is told to. */
+class FakeUploadRequest {
+  static received = 0;
+  static status = 200;
+  static beforeAnswer = () => {};
+  upload: { onprogress?: (event: { loaded: number }) => void } = {};
+  onload?: () => void;
+  onabort?: () => void;
+  onloadend?: () => void;
+  status = 200;
+  responseText = '';
+  private url = '';
+  open(_method: string, url: string) { this.url = withoutWorkspace(url); }
+  setRequestHeader() {}
+  abort() { this.onabort?.(); this.onloadend?.(); }
+  send(body: Blob | null) {
+    calls.push(['PUT', this.url, body?.size]);
+    const offset = Number(new URL(this.url, 'http://flujo').searchParams.get('offset'));
+    void Promise.resolve().then(() => {
+      FakeUploadRequest.beforeAnswer();
+      this.status = body && offset > FakeUploadRequest.received ? 409 : FakeUploadRequest.status;
+      if (body && this.status === 200) {
+        this.upload.onprogress?.({ loaded: body.size });
+        FakeUploadRequest.received = Math.max(FakeUploadRequest.received, offset + body.size);
+      }
+      this.responseText = JSON.stringify(this.status === 507
+        ? { error: 'The disk is full.' }
+        : body ? { received: FakeUploadRequest.received } : { id: 'f', name: 'film.mov' });
+      this.onload?.();
+      this.onloadend?.();
+    });
+  }
+}
+
+const before = { fetch: globalThis.fetch, EventSource: globalThis.EventSource, XMLHttpRequest: globalThis.XMLHttpRequest };
 beforeEach(() => {
   calls.length = 0;
   answer = () => Response.json({});
@@ -114,5 +148,69 @@ describe('the stream of the chat page', () => {
     const { close, source, lost } = listen();
     close();
     expect([source.closed, lost()]).toEqual([true, 0]);
+  });
+});
+
+describe('a file on its way to the server', () => {
+  const api = createChatPageApi();
+  const MB = 1024 * 1024;
+  const film = { id: 'f', name: 'film.mov', type: 'video/quicktime' };
+  const parts = () => calls.map(([, url, size]) => [url, size]);
+  const named = ['/api/chat/attachments/f?name=film.mov&type=video%2Fquicktime', undefined];
+
+  beforeEach(() => {
+    Object.assign(FakeUploadRequest, { received: 0, status: 200, beforeAnswer: () => {} });
+    globalThis.XMLHttpRequest = FakeUploadRequest as unknown as typeof XMLHttpRequest;
+  });
+
+  it('goes in parts, says how far it is, and gets its name at the end', async () => {
+    const shares: number[] = [];
+    const file = await api.uploadFile(film, new Blob([new Uint8Array(40 * MB)]), {
+      signal: new AbortController().signal, onProgress: share => shares.push(share),
+    });
+    expect(file).toEqual({ id: 'f', name: 'film.mov' });
+    expect(parts()).toEqual([
+      [`/api/uploads/f?offset=0&size=${40 * MB}`, 16 * MB],
+      [`/api/uploads/f?offset=${16 * MB}&size=${40 * MB}`, 16 * MB],
+      [`/api/uploads/f?offset=${32 * MB}&size=${40 * MB}`, 8 * MB],
+      named,
+    ]);
+    expect(shares).toEqual([0.4, 0.8, 1]);
+  });
+
+  const offsets = () => parts().flatMap(([url]) => /offset=(\d+)/.exec(String(url))?.[1] ?? []).map(offset => Number(offset) / MB);
+
+  it('goes on behind what the server has', async () => {
+    FakeUploadRequest.received = 32 * MB;
+    await api.uploadFile(film, new Blob([new Uint8Array(40 * MB)]), { signal: new AbortController().signal, onProgress: () => undefined });
+    expect(offsets()).toEqual([0, 32]);
+  });
+
+  it('goes back to what the server has when that is less', async () => {
+    let asked = 0;
+    FakeUploadRequest.beforeAnswer = () => {
+      asked += 1;
+      if (asked === 2) FakeUploadRequest.received = 0;
+    };
+    await api.uploadFile(film, new Blob([new Uint8Array(40 * MB)]), { signal: new AbortController().signal, onProgress: () => undefined });
+    expect(offsets()).toEqual([0, 16, 0, 16, 32]);
+  });
+
+  it('says why the server does not take it', async () => {
+    FakeUploadRequest.status = 507;
+    const upload = api.uploadFile(film, new Blob(['bytes']), { signal: new AbortController().signal, onProgress: () => undefined });
+    await expect(upload).rejects.toMatchObject({ status: 507, message: 'The disk is full.' });
+  });
+
+  it('ends when it is taken back', async () => {
+    const end = new AbortController();
+    const upload = api.uploadFile(film, new Blob(['bytes']), { signal: end.signal, onProgress: () => end.abort(new Error('Taken back')) });
+    await expect(upload).rejects.toThrow('Taken back');
+    expect(parts()).toHaveLength(1);
+  });
+
+  it('may be empty', async () => {
+    await api.uploadFile(film, new Blob([]), { signal: new AbortController().signal, onProgress: () => undefined });
+    expect(parts()).toEqual([named]);
   });
 });
