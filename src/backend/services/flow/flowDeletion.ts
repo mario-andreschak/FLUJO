@@ -13,7 +13,6 @@ import {
   type PersonaFlowAnswers,
 } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { getPersonaDeletionTombstone, listPersonas } from '@/backend/services/enduringAgents/store';
-import { withAutomationStarter } from '@/backend/services/accounts/automationStarter';
 import { recordChange, type SharedEditor } from '@/backend/services/sharedItems/guard';
 import { discardTrashItem, putInTrash } from '@/backend/services/trash';
 import { deletedSummary } from '@/backend/services/trash/deletedSummary';
@@ -388,7 +387,7 @@ export async function deleteFlowAndMoveUses(
       const execution = await scheduler.get(executionId);
       if (!execution) continue;
       const patch = automationPatch(execution, flowId, answers);
-      const result = await scheduler.update(executionId, withAutomationStarter(patch));
+      const result = await scheduler.update(executionId, patch);
       if (result.error) {
         return { status: 'refused', error: notDeleted(`Could not change automation "${execution.name}": ${result.error}.`) };
       }
