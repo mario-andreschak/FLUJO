@@ -7,7 +7,7 @@ export const COPYABLE_SETTINGS: readonly StorageKey[] = [
   StorageKey.THEME, StorageKey.THEME_STYLE, StorageKey.LIVING_WORLD_ENABLED, StorageKey.SPEECH_SETTINGS,
   StorageKey.MCP_AUTO_INSTALL_SETTINGS, StorageKey.MCP_QUALITY_SETTINGS, StorageKey.RUN_RESOURCE_SETTINGS,
   StorageKey.MEMORY_SETTINGS, StorageKey.SUBFLOW_TASK_SETTINGS, StorageKey.AGENT_CAPACITY_SETTINGS,
-  StorageKey.MCP_REMOTE_TASK_SETTINGS, StorageKey.KV_STORE_SETTINGS, StorageKey.EXPERIMENTAL_SETTINGS,
+  StorageKey.MCP_REMOTE_TASK_SETTINGS, StorageKey.KV_STORE_SETTINGS,
 ];
 
 export const CLAUDE_LOGIN_NOTICE = 'This is your own Claude subscription (the token from "claude setup-token"). '

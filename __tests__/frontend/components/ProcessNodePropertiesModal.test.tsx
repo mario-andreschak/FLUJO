@@ -369,7 +369,7 @@ describe('ProcessNodePropertiesModal Persona abilities', () => {
 });
 
 describe('ProcessNodePropertiesModal tool result size limit (#1226)', () => {
-  const WORKSPACE_CHOICE = 'Use the workspace setting (Settings → Advanced)';
+  const WORKSPACE_CHOICE = 'Use the workspace setting (Settings → Running and limits)';
   const chooseLimit = (label: string) => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Tool result size limit' }));
     fireEvent.click(screen.getByRole('option', { name: label }));

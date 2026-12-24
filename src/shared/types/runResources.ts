@@ -145,8 +145,8 @@ export interface RunResourceSettings {
    */
   replaceLargeTextWithStub: boolean;
   /**
-   * Master switch for the tool result size limit (Settings → Advanced →
-   * Context management, issues #1226 and #1491). Off by default: results go to
+   * Master switch for the tool result size limit (Settings → Running
+   * and limits → Context management, issues #1226 and #1491). Off by default: results go to
    * the model whole.
    *
    * On: a result over the limit (see `toolResultLimitMode`) is stored as a run
@@ -179,7 +179,7 @@ export interface RunResourceSettings {
    * disable that dimension of the bound. `toolResultMaxBytes` applies in
    * 'custom' mode only; the line limit applies whenever the switch is on.
    */
-  toolResultMaxLines?: number; // default 10,000
+  toolResultMaxLines?: number; // default 0: no line limit
   toolResultMaxBytes?: number; // default 256 * 1024 (256 KiB)
   /**
    * Retention sweep (issue #251): spilled run resources older than this many
@@ -190,7 +190,7 @@ export interface RunResourceSettings {
 
 export type ToolResultLimitMode = 'auto' | 'custom';
 
-export const DEFAULT_TOOL_RESULT_MAX_LINES = 10_000;
+export const DEFAULT_TOOL_RESULT_MAX_LINES = 0;
 export const DEFAULT_TOOL_RESULT_MAX_BYTES = 256 * 1024;
 
 export const DEFAULT_RUN_RESOURCE_SETTINGS: RunResourceSettings = {

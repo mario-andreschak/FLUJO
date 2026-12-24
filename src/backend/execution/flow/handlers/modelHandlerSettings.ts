@@ -14,10 +14,9 @@ const log = createLogger('backend/flow/execution/handlers/modelHandlerSettings')
 export async function getCompactionGlobalSettings(): Promise<CompactionGlobalSettings> {
   try {
     const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
-    const exp = settings?.experimental;
     return {
-      compactionKeepTokens: exp?.compactionKeepTokens,
-      compactionThresholdPercent: exp?.compactionThresholdPercent,
+      compactionKeepTokens: settings?.context?.compactionKeepTokens,
+      compactionThresholdPercent: settings?.context?.compactionThresholdPercent,
     };
   } catch (err) {
     log.warn('Failed to read compaction settings; using the defaults', { err });
@@ -26,15 +25,15 @@ export async function getCompactionGlobalSettings(): Promise<CompactionGlobalSet
 }
 
 /**
- * Read the opt-in `toolDescriptionMaxChars` cap from the persisted Settings
- * blob. Best-effort like the flag above: any failure (or a missing value) reads
+ * Read a saved `toolDescriptionMaxChars` cap from the persisted Settings
+ * blob. Best-effort like the read above: any failure (or a missing value) reads
  * as 0, which leaves every tool description intact and keeps only the lossless
  * trimming tier active.
  */
 export async function toolDescriptionCap(): Promise<number> {
   try {
     const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
-    const cap = settings?.experimental?.toolDescriptionMaxChars;
+    const cap = settings?.context?.toolDescriptionMaxChars;
     return typeof cap === 'number' && cap > 0 ? cap : 0;
   } catch (err) {
     log.warn('Failed to read toolDescriptionMaxChars setting; leaving descriptions intact', { err });
@@ -57,14 +56,14 @@ export interface HistoryWireAging {
 }
 
 /**
- * Read the opt-in `historyKeepRecentMessages` window from persisted Settings
+ * Read a saved `historyKeepRecentMessages` window from persisted Settings
  * (issue #286). Clamped to >= 2 so a tail can never be too small to hold a
  * tool_calls/tool pair verbatim.
  */
 export async function historyWireAging(): Promise<HistoryWireAging> {
   try {
     const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
-    const keep = settings?.experimental?.historyKeepRecentMessages;
+    const keep = settings?.context?.historyKeepRecentMessages;
     if (typeof keep === 'number' && Number.isFinite(keep)) {
       return { keepRecentMessages: Math.max(2, Math.floor(keep)), routine: true };
     }

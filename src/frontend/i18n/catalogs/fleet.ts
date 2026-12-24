@@ -232,7 +232,6 @@ export const fleetMessageRows = {
   'fleet.copy.setting.agent_capacity_settings': ['How much runs at once', 'Cuánto se ejecuta a la vez', 'Wie viel gleichzeitig läuft', 'Ce qui tourne en même temps', 'Quanto gira contemporaneamente', 'Quanto roda ao mesmo tempo', '同时运行的数量'],
   'fleet.copy.setting.mcp_remote_task_settings': ['Long-running tool tasks', 'Tareas largas de herramientas', 'Lang laufende Werkzeug-Aufgaben', 'Tâches d’outils de longue durée', 'Attività lunghe degli strumenti', 'Tarefas longas de ferramentas', '长时间运行的工具任务'],
   'fleet.copy.setting.kv_store_settings': ['Agents’ shared notes', 'Notas compartidas de los agentes', 'Gemeinsame Notizen der Agenten', 'Notes partagées des agents', 'Note condivise degli agenti', 'Notas compartilhadas dos agentes', '智能体共享笔记'],
-  'fleet.copy.setting.experimental_settings': ['Experimental features', 'Funciones experimentales', 'Experimentelle Funktionen', 'Fonctions expérimentales', 'Funzioni sperimentali', 'Recursos experimentais', '实验性功能'],
   'fleet.copy.selectAll': ['Select all', 'Elegir todo', 'Alle wählen', 'Tout choisir', 'Seleziona tutto', 'Selecionar tudo', '全选'],
   'fleet.copy.selectNone': ['Select none', 'Quitar todo', 'Keine wählen', 'Ne rien choisir', 'Deseleziona tutto', 'Limpar seleção', '全不选'],
   'fleet.copy.nothingHere': ['Nothing to copy.', 'Nada que copiar.', 'Nichts zu kopieren.', 'Rien à copier.', 'Niente da copiare.', 'Nada para copiar.', '没有可复制的内容。'],

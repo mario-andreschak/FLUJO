@@ -167,14 +167,14 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('compaction settings', () => {
   it('loads a saved percentage and falls back to the defaults after a settings error', async () => {
-    loadItemMock.mockResolvedValueOnce({ experimental: { compactionThresholdPercent: 60 } });
+    loadItemMock.mockResolvedValueOnce({ context: { compactionThresholdPercent: 60 } });
     expect(await getCompactionGlobalSettings()).toMatchObject({ compactionThresholdPercent: 60 });
     loadItemMock.mockRejectedValueOnce(new Error('settings unavailable'));
     expect(await getCompactionGlobalSettings()).toEqual({});
   });
 
   it('loads settings saved by older versions and leaves out the keys no longer read', async () => {
-    loadItemMock.mockResolvedValueOnce({ experimental: { compactionBufferTokens: 400_000, compactionKeepTokens: 3_000 } });
+    loadItemMock.mockResolvedValueOnce({ context: { compactionBufferTokens: 400_000, compactionKeepTokens: 3_000 } });
     const loaded = await getCompactionGlobalSettings();
     expect(loaded).toEqual({ compactionKeepTokens: 3_000 });
     expect(loaded).not.toHaveProperty('compactionBufferTokens');
