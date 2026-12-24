@@ -33,6 +33,18 @@ export type RunStateOpening = {
 };
 
 /**
+ * Approval/debug resumes are continuations of the same logical run. A new user
+ * turn on a completed/error conversation is a run of its own.
+ */
+export function isPausedRunContinued(loadedState: SharedState | undefined, userTurn: boolean): boolean {
+  return Boolean(!userTurn && loadedState?.logicalRunId && (
+    loadedState.status === 'awaiting_tool_approval'
+    || loadedState.status === 'paused_debug'
+    || (loadedState.status === 'running' && loadedState.resumesPausedRun)
+  ));
+}
+
+/**
  * The state object this run works on: the loaded conversation, reset to
  * running when it had finished, errored or never run (or to the edited step),
  * or a new conversation. Also reports whether this resumes an errored run.

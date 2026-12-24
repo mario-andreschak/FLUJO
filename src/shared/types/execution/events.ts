@@ -158,6 +158,7 @@ export type ExecutionEventType =
   | 'resource:write'
   | 'todo:update'
   | 'workflow:update'
+  | 'setup:changed'
   | 'breakpoint:hit'
   | 'error';
 
@@ -640,6 +641,10 @@ export interface WorkflowUpdateEvent extends ExecutionEventBase {
   helperCount?: number;
   error?: string;
 }
+/** Who or what answers next in this chat changed. Not kept in the log; whoever shows it reads the setup again. */
+export interface SetupChangedEvent extends ExecutionEventBase {
+  type: 'setup:changed';
+}
 export interface ErrorEvent extends ExecutionEventBase {
   type: 'error';
   node?: NodeRef;
@@ -685,6 +690,7 @@ export type ExecutionEvent =
   | ResourceWriteEvent
   | TodoUpdateEvent
   | WorkflowUpdateEvent
+  | SetupChangedEvent
   | BreakpointHitEvent
   | ErrorEvent;
 

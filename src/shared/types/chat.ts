@@ -131,6 +131,9 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
 
   /** Read-only durable-log projection; caller-supplied values are discarded. */
   executionOrigin?: 'input' | 'internal';
+
+  /** On the first message of an answer: who and what gave it. Only the server writes it; the AI is never given it. */
+  answeredBy?: import('./chatPage').AnsweredBy;
   
   /** Timestamp in milliseconds since epoch when the message was created/added */
   timestamp: number;

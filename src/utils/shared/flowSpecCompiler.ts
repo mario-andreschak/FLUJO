@@ -711,7 +711,7 @@ function resourceEdge(source: FlowNode, target: FlowNode): Edge {
 }
 
 /** An MCP tool-wiring edge, shaped exactly like `createEdgeFromConnection`'s MCP branch. */
-function mcpEdge(consumerNode: FlowNode, mcpNode: FlowNode): Edge {
+export function mcpEdge(consumerNode: FlowNode, mcpNode: FlowNode): Edge {
   const sourceHandle = consumerNode.type === 'static' ? 'static-right-mcp' : 'process-right-mcp';
   const targetHandle = 'mcp-left';
   return {

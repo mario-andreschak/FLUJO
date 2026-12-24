@@ -4,7 +4,9 @@ import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { traceSpan } from './turnTrace';
 import { SharedState } from '@/backend/execution/flow/types';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
+import { isAiGone } from '@/backend/execution/flow/chatSetup/setupOfChat';
+import { answererIsMissing } from '@/backend/execution/flow/chatSetup/types';
 import { validateFlowForRun, validateFlowObjectForRun } from '@/backend/execution/flow/validateFlowForRun';
 import { entryConditionStartNodeId } from '@/utils/shared/edgeConditions';
 import { isQuickChatFlowId } from '@/utils/shared/quickChat';
@@ -70,7 +72,8 @@ export async function runPreflightChecks(preflight: RunPreflight): Promise<boole
         : await validateFlowForRun(sharedState.flowId));
       if (!validation.isRunnable) {
         const errs = validation.issues.filter(i => i.severity === 'error');
-        const message =
+        const missing = await isAiGone(sharedState) ? answererIsMissing('ai') : undefined;
+        const message = missing?.message ??
           `This flow can't run yet — please fix the following before running:\n` +
           errs.map(e => `• ${e.message}`).join('\n');
         log.warn(`Pre-run validation blocked flow ${sharedState.flowId} for conv ${effectiveConvId}`, {
@@ -80,7 +83,7 @@ export async function runPreflightChecks(preflight: RunPreflight): Promise<boole
         sharedState.lastResponse = {
           success: false,
           error: message,
-          errorDetails: { message, type: 'invalid_request_error', code: 'flow_invalid', status: 400 },
+          errorDetails: missing?.details ?? { message, type: 'invalid_request_error', code: 'flow_invalid', status: 400 },
         };
         preflightError = true;
       }
@@ -95,7 +98,7 @@ export async function runPreflightChecks(preflight: RunPreflight): Promise<boole
   // only narrow within a conversation, and a subflow may not widen its parent's.
   if (sharedState.flowId && !preflightError) {
     try {
-      const flowAllowed = (sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId))?.allowedModels;
+      const flowAllowed = (await agentOfChat(sharedState))?.allowedModels;
       const parentState = input.parentRunId ? FlowExecutor.conversationStates.get(input.parentRunId) : undefined;
       const parentAllowed = parentState?.allowedModels;
       // A subflow's model steps stay inside the tools its parent's decision allows.
@@ -140,7 +143,7 @@ export async function runPreflightChecks(preflight: RunPreflight): Promise<boole
   // model step, so a flow with such a condition always re-enters at its Start node.
   if (userTurn && stateSource !== 'new' && sharedState.flowId && !preflightError) {
     try {
-      const entryNodeId = entryConditionStartNodeId(sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId));
+      const entryNodeId = entryConditionStartNodeId(await agentOfChat(sharedState));
       if (entryNodeId && entryNodeId !== sharedState.currentNodeId) {
         log.info(`Entry condition: re-entering ${effectiveConvId} at Start node ${entryNodeId} (was ${sharedState.currentNodeId}).`);
         sharedState.currentNodeId = entryNodeId;

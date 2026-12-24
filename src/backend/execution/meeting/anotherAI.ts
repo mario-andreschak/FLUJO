@@ -6,7 +6,7 @@ import { writesOnlyText } from '@/shared/mcpModelRiskAssessment';
 import { isSmallModel } from '@/shared/types/model/guidance';
 import { providerGroupOf } from '@/shared/types/model/providerGroups';
 import { getProviderProfile } from '@/shared/types/model/provider';
-import { flowService } from '@/backend/services/flow';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { modelService } from '@/backend/services/model';
 import { MeetingActionError } from './meetingAccess';
 
@@ -21,7 +21,7 @@ function companyOf(model: Model): string {
 
 /** The model that wrote the chat's last answer, or would write the next one when there is none yet. */
 async function answeringModelId(state: SharedState): Promise<string | undefined> {
-  const flow = state.flowSnapshot ?? (state.flowId ? await flowService.getFlow(state.flowId) : null);
+  const flow = await agentOfChat(state);
   const steps = (flow?.nodes ?? []).filter((node) => node.data?.properties?.boundModel);
   const lastStepId = state.messages.findLast((message) => message.role === 'assistant' && !message.depth)?.processNodeId;
   const step = steps.find((node) => node.id === lastStepId) ?? steps[0];

@@ -8,6 +8,7 @@ import {
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { isSubflowToolName, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow/index';
 import {
   classifyStatisticsError,
@@ -215,8 +216,7 @@ export async function executeSubflowToolCall(
     if (!targetNodeId) {
       return { success: false, error: `Unknown call_subflow tool "${name}" — no matching target node.` };
     }
-    const flow = sharedState.flowSnapshot
-      ?? await flowService.getFlow(sharedState.flowId);
+    const flow = await agentOfChat(sharedState);
     const flowNode = flow?.nodes.find((n) => n.id === targetNodeId);
     const props = flowNode?.data?.properties as SubflowNodeProperties | undefined;
     const subflowId = props?.subflowId;

@@ -207,6 +207,20 @@ tester.run('no-endless-file-copy', rules['no-endless-file-copy'], {
 });
 
 
+tester.run('agent-of-chat-through-helper', rules['agent-of-chat-through-helper'], {
+  valid: [
+    'const flow = await agentOfChat(chat);',
+    'const flow = await flowService.getFlow(id);',
+    'const name = chat.flowSnapshot?.name ?? chat.title;',
+    'const saved = chat.flowSnapshot && await flowService.getFlow(chat.flowId);',
+  ],
+  invalid: [
+    { code: 'const flow = chat.flowSnapshot ?? await flowService.getFlow(chat.flowId);', errors: [{ messageId: 'ownRule' }] },
+    { code: 'const flow = options?.flowSnapshot || (id ? await getFlow(id).catch(() => null) : null);', errors: [{ messageId: 'ownRule' }] },
+    { code: 'const models = (flowSnapshot ?? await flowService.getFlow(id))?.allowedModels;', errors: [{ messageId: 'ownRule' }] },
+  ],
+});
+
 tester.run('conversation-files-through-module', rules['conversation-files-through-module'], {
   valid: [
     { code: "const folder = 'conversation-messages';", filename: '/repo/src/backend/execution/flow/conversationFiles.ts' },

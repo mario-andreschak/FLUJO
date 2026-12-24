@@ -11,7 +11,7 @@ import { findParentStep } from '@/backend/execution/flow/helperAgents/helperFlow
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { createLiveToolApproval, requireApprovalOf, ToolApprovalUnavailableError, ToolApprovalWaitExpiredError } from '@/backend/execution/flow/toolApprovalGate';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { flowService } from '@/backend/services/flow';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { findProgramWithoutShell } from '@/backend/services/fleet/programCheck';
 import { mcpService } from '@/backend/services/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
@@ -99,7 +99,7 @@ export async function unusableHandIn(handle: Pick<FactoryTeamMember, 'call'>, to
 
 /** Whether the chat's own agent can run commands unasked: then its team's tests give it nothing it does not have. */
 async function runsCommands(chat: SharedState): Promise<boolean> {
-  const flow = chat.flowSnapshot ?? await flowService.getFlow(chat.flowId) ?? undefined;
+  const flow = await agentOfChat(chat) ?? undefined;
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) return false;
   const commandTool: Record<string, string> = { bash: 'run', flujo: 'call_mcp_tool' };

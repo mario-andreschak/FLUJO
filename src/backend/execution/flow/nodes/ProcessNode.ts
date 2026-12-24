@@ -18,7 +18,7 @@ import { buildQuestionTool, QUESTION_TOOL_NAME } from '../handlers/runQuestionTo
 import { buildTodoTool, TODO_TOOL_NAME, formatTodoBlock, offersTodoTool } from '../handlers/todoTool';
 import { buildReportProblemTool, offersReportProblem, REPORT_PROBLEM_TOOL_NAME } from '../handlers/reportProblemTool';
 import { buildHandBackTools, isHandBackToolName, offersHandBackTools } from '../handlers/handedBackToolCalls';
-import { hasChosenTools, makesPicturesOrVideos, markToolsLeftOut } from '../mediaModelSteps';
+import { hasChosenTools, makesPicturesOrVideos, markToolsLeftOut, takesNoTools } from '../mediaModelSteps';
 import { stepToolSetNames, toolSetToolsFor } from '../toolSets';
 import {
   agentsMayStartTeams,
@@ -41,6 +41,7 @@ import { buildPersonaTools } from '../handlers/personaTools';
 import { harnessPersonaToolPolicy } from '@/backend/services/harness/executionScope';
 import { buildDetachedSubflowTool, SUBFLOW_DETACHED_TOOL_PREFIX } from '../handlers/subflowDetachedInvocation';
 import { buildSubflowCommunicationTools } from '../subflowCommunication';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { replaceResponsesSession } from '@/backend/services/model/adapters/responsesSessionState';
@@ -201,7 +202,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // Subflow target's `invocationMode` can be read while partitioning targets.
     let flowNodesById: Map<string, FlowNode> | null = null;
     try {
-      const flow = sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId);
+      const flow = await agentOfChat(sharedState);
       if (flow) {
         flowNodesById = new Map(flow.nodes.map(n => [n.id, n]));
       }
@@ -839,8 +840,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         ...buildMeetingTools({ teams: agentsMayStartTeams(sharedState.meetingParticipant) }),
       ];
     }
-    const leavesToolsOut = makesPicturesOrVideos(admission.model);
-    const toolsLeftOut = leavesToolsOut && hasChosenTools(availableTools, sharedState.conversationId);
+    const leavesToolsOut = takesNoTools(admission.model, sharedState.flowId);
+    const toolsLeftOut = makesPicturesOrVideos(admission.model) && hasChosenTools(availableTools, sharedState.conversationId);
     if (leavesToolsOut) availableTools = [];
 
     // Record the model-facing-name -> (server, tool) mapping for MCP tools so the
@@ -1129,7 +1130,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     let collapsedNodeIds = new Set<string>();
     if (!preserveFullHistoryForClaudeResume) {
       try {
-        const flow = sharedState.flowSnapshot ?? await flowService.getFlow(flowId);
+        const flow = await agentOfChat({ ...sharedState, flowId });
         collapsedNodeIds = new Set(
           (flow?.nodes ?? [])
             .filter((n) => n.type === 'process' && n.data?.properties?.outputMode === 'latest-message')

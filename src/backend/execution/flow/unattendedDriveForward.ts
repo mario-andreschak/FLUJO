@@ -2,7 +2,7 @@
 import { createLogger } from '@/utils/logger';
 import type { EmitFn } from '@/shared/types/execution/events';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import type { Flow } from '@/shared/types/flow';
 import { pushStepNotice } from './flujoControlMessage';
 import { addProblemReport, offersReportProblem } from './handlers/reportProblemTool';
@@ -82,10 +82,9 @@ export async function unattendedDriveForward(
   const nodeId = state.currentNodeId;
   if (!nodeId) return 'complete';
 
-  let flow: Flow | undefined;
+  let flow: Flow | null;
   try {
-    flow = state.flowSnapshot
-      ?? (state.flowId ? (await flowService.getFlow(state.flowId)) ?? undefined : undefined);
+    flow = await agentOfChat(state);
   } catch (err) {
     log.debug('[Unattended] flow load failed; completing normally', { err });
     return 'complete';
