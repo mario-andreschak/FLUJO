@@ -321,7 +321,6 @@ export interface OutboxEntry {
   files?: FileReference[];
   when: 'now' | 'after';
   state: 'waiting' | 'delivered' | 'failed';
-  reason?: string;
   acceptedAt: number;
 }
 

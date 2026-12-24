@@ -16,7 +16,7 @@ import {
   personaRelatedAction,
 } from '@/backend/execution/flow/conversationSteeringTarget';
 import { readJsonBody } from '@/utils/http/jsonBody';
-import { sendMessage } from '@/backend/execution/flow/chatMessages';
+import { sendMessage, sentMessageOf } from '@/backend/execution/flow/chatMessages';
 import { answerChatRequest } from '@/backend/execution/flow/chatRequestError';
 import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 
@@ -113,7 +113,7 @@ async function POST_handler(
     || (sharedState.personaAttribution && !relatedAction)) {
     return answerChatRequest(async () => {
       const { entry } = await sendMessage(
-        conversationId, { clientId: messageId, text: content, when: 'now' }, currentAccountPrincipal()?.userId);
+        conversationId, sentMessageOf({ clientId: messageId, text: content, when: 'now' }), currentAccountPrincipal()?.userId);
       return NextResponse.json({ status: entry.state, accepted: true, conversation_id: conversationId, message_id: messageId }, { status: 202 });
     });
   }

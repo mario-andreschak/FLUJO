@@ -722,7 +722,7 @@ describe('a message that waits until the agent is finished', () => {
     const { server, page } = await chatWithRun();
     page.store.send('a', { text: 'One', when: 'after' });
     await settle();
-    server.failWaiting('a', 'The agent is gone');
+    server.failWaiting('a');
     await settle();
     expect(page.own()).toEqual([['One', 'failed']]);
     await page.store.tryAgain('a', page.content()!.outbox[0].clientId);

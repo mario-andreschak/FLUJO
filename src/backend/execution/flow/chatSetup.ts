@@ -11,6 +11,7 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import { getQuickChatModelId, QUICK_CHAT_DISCOVERY_TOOLS } from '@/utils/shared/quickChat';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
+import { createLogger } from '@/utils/logger';
 import { ChatRequestError } from './chatRequestError';
 import { saveConversationFile } from './conversationFiles';
 import { warmConversationSequence } from './conversationLog';
@@ -19,6 +20,8 @@ import { executionEventBus } from './engine/ExecutionEventBus';
 import { loadConversationStateReadOnly } from './loadConversationState';
 import { chatFolderOf } from './summarizeConversation';
 import type { SharedState } from './types';
+
+const log = createLogger('backend/execution/flow/chatSetup');
 
 type AnsweredBy = Pick<SharedState, 'flowId' | 'flowSnapshot' | 'personaTargetId' | 'personaBehaviorSlotKey'>;
 
@@ -39,7 +42,7 @@ async function answeredBy(chat: string, { answerer, instructions, apps }: ChatSe
   if (answerer.kind === 'memory') {
     const persona = await getPersonaDeletionTombstone(answerer.id) ? undefined : await getPersona(answerer.id);
     if (!persona || persona.provisioningState === 'pending' || ['disabled', 'error'].includes(persona.lifecycleState)) {
-      throw new ChatRequestError(400, 'This memory agent cannot answer now. Choose somebody else for this chat.');
+      throw new ChatRequestError(400, 'This agent with memory cannot answer now. Choose somebody else for this chat.');
     }
     return { flowId: '', personaTargetId: answerer.id, personaBehaviorSlotKey: 'primary' };
   }
@@ -161,9 +164,13 @@ export async function setupOf(chat: string, state: Omit<SharedState, 'messages'>
   };
 }
 
-/** The setup of a chat changed. Windows that show the chat hear of it. */
+/** The setup of a chat changed, and that is saved. Windows that show the chat hear of it, or see it when they open it again. */
 export async function tellSetup(chat: string): Promise<void> {
-  const state = await loadConversationStateReadOnly(chat);
-  await warmConversationSequence(chat);
-  if (state) executionEventBus.change(chat, { type: 'setup', setup: await setupOf(chat, state) });
+  try {
+    const state = await loadConversationStateReadOnly(chat);
+    await warmConversationSequence(chat);
+    if (state) executionEventBus.change(chat, { type: 'setup', setup: await setupOf(chat, state) });
+  } catch (error) {
+    log.warn(`The windows that show chat ${chat} did not hear how it is set up now.`, error);
+  }
 }

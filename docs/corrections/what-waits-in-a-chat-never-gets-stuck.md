@@ -1,0 +1,25 @@
+# What waits in a chat never gets stuck, and Stop never waits for it
+
+Messages that wait are kept in a small file of their chat. Stop, opening the
+chat and deleting it once depended on that file: when it was damaged, or while
+a big file of a message was read, they failed or waited. And a message given
+to an agent with memory before its turn could be neither held by Stop nor
+changed, and after a restart it was refused as unknown.
+
+- Stop holds what waits in memory first and saves that afterwards
+  (`holdMessages`). It never fails because of the file.
+- Do nothing slow inside `inOutboxLane`: whoever opens the chat waits there.
+  Read before it, then look again whether the message still waits.
+- A damaged file is set aside once (`readOutbox`). What fails for a moment is
+  tried again by itself (`keepAt`), never left until somebody opens the chat.
+- An agent with memory gets a message only when its turn has come
+  (`personaChatDelivery.ts`), and the entry goes out of its inbox again when
+  the message is held, changed or taken back.
+- Start work of an agent with memory with `outsideConversationExecutionLock`:
+  the lock is handed on to what is started inside it, and would count as held
+  after it is free.
+
+Enforced by:
+- `__tests__/chat/sendingIsSafe.test.ts`
+- `__tests__/chat/sendingToMemoryAgent.test.ts`
+- `__tests__/chat/agentsWriteToEachOther.test.ts`

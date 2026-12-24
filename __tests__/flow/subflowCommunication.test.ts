@@ -27,6 +27,10 @@ jest.mock('@/backend/services/subflowTasks', () => ({
 const writeToAgent = jest.fn(async (..._letter: unknown[]) => undefined);
 jest.mock('@/backend/execution/flow/chatMessages', () => ({ writeToAgent: (...letter: unknown[]) => writeToAgent(...letter) }));
 jest.mock('@/backend/execution/flow/chatDelivery', () => ({ goesOnByItself: () => false }));
+let saved: Partial<SharedState> | undefined;
+jest.mock('@/backend/execution/flow/loadConversationState', () => ({
+  ...jest.requireActual('@/backend/execution/flow/loadConversationState'), loadConversationStateReadOnly: async () => saved,
+}));
 import { promises as fs } from 'node:fs';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { readRunResource } from '@/backend/services/runResources';
@@ -108,6 +112,12 @@ it('starts neither a child that was stopped nor a parent that ended', async () =
   expect(await execute('subflow_send_message', { target: 'parent', message: 'hello' }, { conversationId: 'child' })).toMatchObject({ success: false });
   state('parent'); state('child', 'parent').isCancelled = true;
   expect(await execute('subflow_send_message', { target: 'child', message: 'hello' }, { conversationId: 'parent' })).toMatchObject({ success: false });
+  FlowExecutor.conversationStates.delete('child');
+  task('completed');
+  saved = { status: 'error', recovery: { classification: 'cancelled' } } as Partial<SharedState>;
+  expect(await execute('subflow_send_message', { target: 'child', message: 'hello' }, { conversationId: 'parent' }))
+    .toMatchObject({ success: false, error: expect.stringContaining('not running') });
+  saved = undefined;
   expect(writeToAgent).not.toHaveBeenCalled();
 });
 

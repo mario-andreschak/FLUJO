@@ -4,7 +4,7 @@ import path from 'node:path';
 import { StorageKey } from '@/shared/types/storage';
 import { newKeyring, wrapKeyring, type EncryptionMetadata } from '@/utils/encryption/format';
 
-const passphrase = 'explicit-test-private-profile-passphrase';
+export const passphrase = 'explicit-test-private-profile-passphrase';
 let profile: Promise<EncryptionMetadata> | undefined;
 
 /** For existing disposable workspace fixtures, preserve their data-root selection. */

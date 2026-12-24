@@ -36,7 +36,7 @@ export async function stopConversationRun(
   requestId: string,
 ): Promise<'stopped' | 'save_failed'> {
   const storageKey = `conversations/${conversationId}` as StorageKey;
-  await holdMessages(conversationId);
+  const held = holdMessages(conversationId);
   // Stop also holds the chat's goal (#1225), so FLUJO starts no new goal turn.
   // The person's next message lets it go on.
   await pauseChatGoal(conversationId, 'stopped').catch((error) =>
@@ -56,7 +56,7 @@ export async function stopConversationRun(
   }, executionEventBus.emitterFor(conversationId));
   log.info(`Setting cancellation flag for conversation`, { requestId, conversationId });
   sharedState.isCancelled = true;
-  stopStart(conversationId);
+  void stopStart(conversationId);
   stopWaitingRuns(conversationId);
   const askingHelpers = dropPendingInputs(sharedState, 'The person stopped the run without an answer.');
   clearPendingQuestions(conversationId);
@@ -134,6 +134,8 @@ export async function stopConversationRun(
     sharedState.breakpoints = [];
     sharedState.lastBreakNodeId = undefined;
   }
+
+  await held;
 
   // 4. Save updated state (both memory and storage)
   getConversationStates().set(conversationId, sharedState); // Update memory map
