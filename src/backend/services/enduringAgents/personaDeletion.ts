@@ -31,6 +31,7 @@ import {
   retireMeetingPersonaParticipants,
 } from '@/backend/services/meetings';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { forgetMachineChanges } from '@/backend/services/fleet/machineChanges';
 import { flowService } from '@/backend/services/flow';
 
 import {
@@ -395,6 +396,7 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
   await flowService.deletePersonaOwnedFlows(personaId);
   const { deleteHarnessOwner } = await import('@/backend/services/harness/worker');
   for (const item of behaviorBindings) await deleteHarnessOwner({ kind: 'persona', personaId, behaviorId: item.id });
+  await forgetMachineChanges('persona', [personaId]);
   // Runtime writers are quiescent under the Persona lock. Delete indexed
   // records through the dirty-generation protocol so a crash between source
   // removal and sidecar mutation is recovered by rebuilding the index.

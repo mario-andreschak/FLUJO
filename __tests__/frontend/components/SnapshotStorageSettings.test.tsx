@@ -8,12 +8,7 @@ import {
 const updateSettings = jest.fn();
 jest.mock('@/frontend/contexts/StorageContext', () => ({
   useStorage: () => ({
-    settings: {
-      experimental: {
-        enabled: true,
-        snapshotsEnabled: true,
-      },
-    },
+    settings: {},
     updateSettings,
   }),
 }));

@@ -2,7 +2,7 @@ import { modelService } from '@/backend/services/model';
 import { resolveAndDecryptApiKey } from '@/backend/services/model/encryption';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
 import type { Model } from '@/shared/types/model/model';
-import type { WorkspaceAllowance } from '@/shared/types/model/allowance';
+import { allowanceLevel, modelAllowancePercent, type ModelAllowance, type WorkspaceAllowance } from '@/shared/types/model/allowance';
 import { allowanceAccountKey, readAllowanceSnapshot, recordAllowanceSnapshot, recordAllowanceFailure, allowanceRefreshFailure } from './store';
 import { projectModelAllowance, applyAllowanceFailure, allowancePlanProvider } from './projection';
 import { allowanceEntityModels } from './entities';
@@ -18,9 +18,7 @@ async function savedModels(): Promise<Model[]> {
   return result.models;
 }
 
-/** GET only projects observations; it never starts a CLI or contacts a provider. */
-export async function workspaceAllowance(): Promise<WorkspaceAllowance> {
-  const models = await savedModels();
+async function allowanceOf(models: readonly Model[]): Promise<ModelAllowance[]> {
   const hasCodexSubscription = models.some(model => !model.fallbackPolicy
     && resolveModelAdapter(model.provider, model.adapter) === 'codex-cli' && !model.ApiKey);
   const codexKey = hasCodexSubscription ? await readCodexAllowanceAccountKey().catch(() => undefined) : undefined;
@@ -46,7 +44,18 @@ export async function workspaceAllowance(): Promise<WorkspaceAllowance> {
     const row = projectModelAllowance(model, accountKey, accountKey ? readAllowanceSnapshot(accountKey) : undefined);
     rows.push(applyAllowanceFailure(row, accountKey ? allowanceRefreshFailure(accountKey) : undefined));
   }
-  return { models: rows, entities: await allowanceEntityModels(), observedAt: new Date().toISOString() };
+  return rows;
+}
+
+/** GET only projects observations; it never starts a CLI or contacts a provider. */
+export async function workspaceAllowance(): Promise<WorkspaceAllowance> {
+  return { models: await allowanceOf(await savedModels()), entities: await allowanceEntityModels(), observedAt: new Date().toISOString() };
+}
+
+/** Whether the last reading of this AI's plan says that little is left. */
+export async function isPlanNearlyUsedUp(model: Model): Promise<boolean> {
+  const left = modelAllowancePercent((await allowanceOf([model]))[0]);
+  return left !== null && allowanceLevel(left) === 'critical';
 }
 
 /** Explicit refresh is account telemetry only, never a model test or completion. */

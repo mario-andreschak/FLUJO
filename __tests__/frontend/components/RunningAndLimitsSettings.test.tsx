@@ -68,7 +68,7 @@ jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
 
 import Navigation, { COMPACT_NAVIGATION_QUERY } from '@/frontend/components/Navigation';
 import { subscribeNewChatRequests } from '@/frontend/utils/quickActions';
-import ExperimentalFeaturesSettings from '@/frontend/components/Settings/ExperimentalFeaturesSettings';
+import RunningAndLimitsSettings from '@/frontend/components/Settings/RunningAndLimitsSettings';
 
 describe('setup-first navigation (#184, #325, #1449)', () => {
   beforeEach(() => {
@@ -260,14 +260,14 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
   });
 });
 
-describe('Settings > Advanced (#184, #1449)', () => {
+describe('Settings > Running and limits (#184, #1449)', () => {
   beforeEach(() => {
     mockUpdateSettings.mockClear();
   });
 
   it('keeps only real choices, in task-oriented order', () => {
     mockStorageValue = { settings: { speech: { enabled: true } }, settingsHydrated: true, updateSettings: mockUpdateSettings };
-    render(<ExperimentalFeaturesSettings />);
+    render(<RunningAndLimitsSettings />);
 
     const headings = ['Context management', 'MCP and apps', 'Snapshots and recovery']
       .map((name) => screen.getByRole('heading', { name }));
@@ -276,7 +276,7 @@ describe('Settings > Advanced (#184, #1449)', () => {
         .toBeTruthy();
     });
     expect(screen.getAllByRole('switch').map((toggle) => toggle.getAttribute('name')).filter(Boolean).sort())
-      .toEqual(['requireMcpAppLaunchClick']);
+      .toEqual(['requireAppLaunchClick']);
     expect(screen.queryByRole('switch', { name: /Experimental Features/i })).not.toBeInTheDocument();
   });
 
@@ -286,10 +286,10 @@ describe('Settings > Advanced (#184, #1449)', () => {
       settingsHydrated: true,
       updateSettings: mockUpdateSettings,
     };
-    render(<ExperimentalFeaturesSettings />);
+    render(<RunningAndLimitsSettings />);
 
     expect(screen.getByRole('switch', {
-      name: /Require a click to open allowed MCP Apps/i,
+      name: /Ask before a view of an app opens/i,
     })).not.toBeChecked();
     expect(screen.queryByText(/folder access/i)).not.toBeInTheDocument();
     expect(screen.queryByText('MCP App consent')).not.toBeInTheDocument();
@@ -299,7 +299,7 @@ describe('Settings > Advanced (#184, #1449)', () => {
     mockStorageValue = {
       settings: {
         speech: { enabled: true },
-        experimental: { requireMcpAppLaunchClick: true },
+        mcp: { requireAppLaunchClick: true },
       },
       settingsHydrated: true,
       updateSettings: mockUpdateSettings,
@@ -337,7 +337,7 @@ describe('Settings > Advanced (#184, #1449)', () => {
     global.fetch = fetchSpy as typeof fetch;
 
     try {
-      render(<ExperimentalFeaturesSettings />);
+      render(<RunningAndLimitsSettings />);
 
       expect(await screen.findByText('MCP App consent')).toBeInTheDocument();
       expect(await screen.findByText('ui://acme/dashboard')).toBeInTheDocument();
@@ -362,26 +362,51 @@ describe('Settings > Advanced (#184, #1449)', () => {
     }
   });
 
+  it('shows values saved by hand and hands each back to FLUJO, but offers none to set', () => {
+    mockStorageValue = {
+      settings: { speech: { enabled: true }, context: { compactionThresholdPercent: 60, toolDescriptionMaxChars: 1200 } },
+      settingsHydrated: true,
+      updateSettings: mockUpdateSettings,
+    };
+    const { rerender } = render(<RunningAndLimitsSettings />);
+
+    expect(screen.getByText('Descriptions of tools are cut after 1,200 characters.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Let FLUJO decide: Older messages are summarized once a chat fills 60 %/ }));
+    expect(mockUpdateSettings).toHaveBeenLastCalledWith({
+      speech: { enabled: true },
+      context: { compactionThresholdPercent: undefined, toolDescriptionMaxChars: 1200 },
+    });
+
+    mockStorageValue = { settings: { speech: { enabled: true } }, settingsHydrated: true, updateSettings: mockUpdateSettings };
+    rerender(<RunningAndLimitsSettings key="empty" />);
+    expect(screen.queryByRole('button', { name: /Let FLUJO decide/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/set by hand/)).not.toBeInTheDocument();
+  });
+
+  it.each([0, 1, 2])('shows a saved %i for the newest messages as the two it means, and removes it', (historyKeepRecentMessages) => {
+    mockStorageValue = { settings: { context: { historyKeepRecentMessages } }, settingsHydrated: true, updateSettings: mockUpdateSettings };
+    render(<RunningAndLimitsSettings />);
+    fireEvent.click(screen.getByRole('button', { name: /Let FLUJO decide: Only the newest 2 messages/ }));
+    expect(mockUpdateSettings).toHaveBeenLastCalledWith({ context: { historyKeepRecentMessages: undefined } });
+  });
+
   it('persists the MCP App click choice without dropping other settings', () => {
     mockStorageValue = {
       settings: {
         speech: { enabled: true },
-        experimental: { historyKeepRecentMessages: 8 },
+        mcp: { lazyStart: true },
       },
       settingsHydrated: true,
       updateSettings: mockUpdateSettings,
     };
-    render(<ExperimentalFeaturesSettings />);
+    render(<RunningAndLimitsSettings />);
 
     fireEvent.click(screen.getByRole('switch', {
-      name: /Require a click to open allowed MCP Apps/i,
+      name: /Ask before a view of an app opens/i,
     }));
     expect(mockUpdateSettings).toHaveBeenLastCalledWith({
       speech: { enabled: true },
-      experimental: {
-        historyKeepRecentMessages: 8,
-        requireMcpAppLaunchClick: true,
-      },
+      mcp: { lazyStart: true, requireAppLaunchClick: true },
     });
 
   });

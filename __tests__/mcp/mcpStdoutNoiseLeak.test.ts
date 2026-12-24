@@ -21,8 +21,8 @@ jest.mock('@/backend/services/mcp/config', () => {
     saveConfig: jest.fn(async () => ({ success: true })),
   };
 });
-jest.mock('@/backend/services/mcp/betaClient', () => ({
-  ...jest.requireActual('@/backend/services/mcp/betaClient'),
+jest.mock('@/backend/services/mcp/negotiatingClient', () => ({
+  ...jest.requireActual('@/backend/services/mcp/negotiatingClient'),
   usesNegotiatingClient: jest.fn(() => false),
 }));
 jest.mock('@/backend/services/mcp/runtimeHomeIsolation', () => ({

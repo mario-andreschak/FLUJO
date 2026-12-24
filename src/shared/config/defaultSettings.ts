@@ -10,6 +10,5 @@ export function createDefaultSettings(): Settings {
   return {
     speech: { enabled: true },
     update: { checkOnStartup: false },
-    experimental: {},
   };
 }

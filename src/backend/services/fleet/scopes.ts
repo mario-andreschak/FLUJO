@@ -118,6 +118,14 @@ export function requiredScope(method: string, path: string): FleetScope | null {
   return rule?.scope ?? null;
 }
 
+const AI_WORK: readonly (FleetScope | null)[] = ['chat', 'models', 'tools', 'operate'];
+
+/** Whether a fleet call sets an AI, a tool or a team to work here, unlike a person's own click in the opened machine. */
+export function startsAiWork(request: Pick<Request, 'method' | 'url'>): boolean {
+  const { pathname, search } = new URL(request.url);
+  return AI_WORK.includes(requiredScope(request.method, pathname + search));
+}
+
 /** Throws SCOPE_DENIED naming the scope the call would need. */
 export function assertFleetScope(method: string, path: string, granted: readonly FleetScope[]): void {
   const pathname = normalizeFleetPath(path).split('?')[0];

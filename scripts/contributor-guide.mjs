@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { STARTUP_FAILURE, probe, readLog, startupProblem, startupStillFailing } from './flujo-drive.mjs';
+import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const GUIDE = 'docs/contributing/README.md';
@@ -287,7 +288,7 @@ export async function walk({ source = ROOT, reportDir, echo = process.stdout } =
   const workdir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'flujo-guide-')));
   const stateFile = path.join(workdir, '.walkthrough-state.json');
   const fork = path.join(workdir, 'fork', 'FLUJO.git');
-  let state = { cwd: workdir, env: { ...process.env } };
+  let state = { cwd: workdir, env: { ...process.env, ...UNCOUNTED_INSTANCE } };
   const report = {
     guide: GUIDE, commit, startedAt: new Date().toISOString(),
     system: { platform: process.platform, release: os.release(), arch: process.arch },
