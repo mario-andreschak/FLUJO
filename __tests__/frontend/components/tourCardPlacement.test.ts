@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
-import { placeCard, SPOTLIGHT_PADDING, visibleTargets } from '@/frontend/components/Tour/cardPlacement';
+import { act, renderHook } from '@testing-library/react';
+import { placeCard, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets } from '@/frontend/components/Tour/cardPlacement';
 
 const PHONE = { width: 390, height: 844 };
 const CARD = { width: 360, height: 300 };
@@ -40,6 +41,35 @@ describe('tour card placement', () => {
     const position = placeCard({ top: 0, left: 0, width: 390, height: 844 }, CARD, PHONE, 'bottom');
     expect(position.top).toBeGreaterThanOrEqual(8);
     expect(position.top + CARD.height).toBeLessThanOrEqual(PHONE.height - 8);
+  });
+});
+
+describe('in a low window', () => {
+  const low = { width: 640, height: 400 };
+  const button = (top: number) => ({ top, left: 64, width: 512, height: 36 });
+
+  it('says when the card fits on no side, and fits once the button stands at the edge', () => {
+    expect(placeCard(button(182), { width: 360, height: 200 }, low, 'top').cramped).toBe(true);
+    expect(placeCard(button(364), { width: 360, height: 200 }, low, 'top').cramped).toBe(false);
+  });
+
+  it('leaves a target alone that is as high as the window', () => {
+    expect(placeCard({ top: 0, left: 0, width: 640, height: 500 }, { width: 360, height: 200 }, low, 'top').cramped).toBe(false);
+  });
+
+  it('scrolls the button to the edge to make room', () => {
+    const element = document.createElement('button');
+    element.id = 'low';
+    element.getBoundingClientRect = () => new DOMRect(64, 300, 512, 36);
+    element.scrollIntoView = jest.fn();
+    document.body.append(element);
+    const middle = { top: window.innerHeight / 2, left: 64, width: 512, height: 36 };
+    const card = document.createElement('div');
+    Object.defineProperty(card, 'offsetHeight', { value: window.innerHeight / 2 });
+    const { result } = renderHook(() => useCardPlacement('#low', middle, 'top'));
+    expect(element.scrollIntoView).not.toHaveBeenCalled();
+    act(() => result.current.cardRef(card));
+    expect(element.scrollIntoView).toHaveBeenCalledWith({ block: 'end' });
   });
 });
 

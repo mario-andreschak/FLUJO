@@ -91,7 +91,7 @@ export default function TourOverlay() {
   }, [step, pathname, stepIndex]);
 
   const showSpotlight = pathname === step?.path && rect !== null;
-  const { cardRef, cardStyle } = useCardPlacement(showSpotlight ? rect : null, step?.placement);
+  const { cardRef, cardStyle } = useCardPlacement(step?.target, showSpotlight ? rect : null, step?.placement);
 
   if (!isActive || !step) {
     return null;

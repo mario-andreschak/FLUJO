@@ -1065,6 +1065,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
             sx={{
               mt: 1,
               display: "flex",
+              flexWrap: "wrap",
               alignItems: "center",
               gap: 0.8,
               minWidth: 0,
@@ -1077,7 +1078,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
             }}
           >
             <ErrorIcon sx={{ fontSize: 18, flexShrink: 0 }} />
-            <Typography variant="caption" sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+            <Typography variant="caption" sx={{ flex: "1 1 160px", minWidth: 0, overflowWrap: "anywhere" }}>
               {error || t("mcp.card.errorLabel")}
             </Typography>
             <Button
@@ -1087,7 +1088,7 @@ const ServerCard: React.FC<ServerCardProps> = ({
                 e.stopPropagation();
                 setShowErrorModal(true);
               }}
-              sx={{ flexShrink: 0, minWidth: 0, px: 0.8 }}
+              sx={{ flexShrink: 0, minWidth: 0, ml: "auto", px: 0.8 }}
             >
               {t("mcp.card.viewError")}
             </Button>

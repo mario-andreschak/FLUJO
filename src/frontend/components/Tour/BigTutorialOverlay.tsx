@@ -223,7 +223,7 @@ export default function BigTutorialOverlay() {
 
   // The measured spotlight only belongs to a step whose target is on this page.
   const showSpotlight = spotlightActive && rect !== null;
-  const { cardRef, cardStyle } = useCardPlacement(showSpotlight ? rect : null, step?.placement);
+  const { cardRef, cardStyle } = useCardPlacement(target, showSpotlight ? rect : null, step?.placement);
 
   if (!isBigTutorialActive || !step) return null;
 
