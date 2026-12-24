@@ -9,6 +9,7 @@ import {
   getWorkspaceDbDir,
 } from '@/utils/workspace';
 import { ENDURING_AGENT_COLLECTIONS } from './collections';
+import { canonicalRealpath } from '@/utils/realpath';
 
 async function ensureLinkFreeChild(boundary: string, segments: readonly string[]): Promise<string> {
   const resolvedBoundary = path.resolve(boundary);
@@ -27,8 +28,8 @@ async function ensureLinkFreeChild(boundary: string, segments: readonly string[]
   }
 
   const [canonicalBoundary, canonicalChild] = await Promise.all([
-    fs.realpath(resolvedBoundary),
-    fs.realpath(current),
+    canonicalRealpath(resolvedBoundary),
+    canonicalRealpath(current),
   ]);
   const relative = path.relative(canonicalBoundary, canonicalChild);
   if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
