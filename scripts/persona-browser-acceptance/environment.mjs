@@ -38,9 +38,9 @@ export async function createJourneyEnvironment({ applicationRoot = process.cwd()
   let appLog;
   let stopped = false;
 
-  async function request(route, body, workspace = 'default-workspace') {
+  async function request(route, body, workspace = 'default-workspace', method = body === undefined ? 'GET' : 'POST') {
     const response = await fetch(`${baseURL}${route}${route.includes('?') ? '&' : '?'}workspace=${encodeURIComponent(workspace)}`, {
-      method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json' },
+      method, headers: { 'Content-Type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(30_000),
     });
     const text = await response.text();
@@ -136,13 +136,13 @@ export async function createJourneyEnvironment({ applicationRoot = process.cwd()
       ApiKey: 'disposable-fixture-no-secret', baseUrl: `${fixture.url}/v1`, provider: 'openai', adapter: 'openai', supportsTools: true });
     for (const flow of [journeyFlow('journey-core', 'Journey model-ready Core'),
       journeyFlow('journey-specialist', 'Journey receipt specialist', true)]) await request('/api/flow', flow);
-    const serverConfigs = await request('/api/storage?key=mcp_servers');
-    const configs = Object.fromEntries(Object.entries(serverConfigs.value ?? {}).map(([name, config]) => [name, { ...config, disabled: true }]));
-    for (const name of ['Journey receipt App', 'Journey alternate App', 'Journey replacement App']) {
-      configs[name] = { disabled: false, transport: 'stdio', command: process.execPath,
-        args: [path.join(directory, 'receipt-app.cjs'), fixture.url], cwd: path.resolve(directory, '../..'), env: {} };
+    for (const { name } of await request('/api/mcp/servers')) {
+      await request(`/api/mcp/servers/${encodeURIComponent(name)}`, { disabled: true }, undefined, 'PUT');
     }
-    await request('/api/storage', { key: 'mcp_servers', value: configs });
+    for (const name of ['Journey receipt App', 'Journey alternate App', 'Journey replacement App']) {
+      await request('/api/mcp/servers', { name, disabled: false, transport: 'stdio', command: process.execPath,
+        args: [path.join(directory, 'receipt-app.cjs'), fixture.url], cwd: path.resolve(directory, '../..'), env: {} });
+    }
     await request('/api/workspaces', { name: 'journey-isolation' });
     const manifest = { dataDir, baseURL, applicationRoot, buildId: (await fs.readFile(path.join(applicationRoot, '.next', 'BUILD_ID'), 'utf8')).trim(),
       fixtureMode: 'deterministic-local-model-and-app', epochs };

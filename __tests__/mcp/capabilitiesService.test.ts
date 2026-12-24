@@ -405,6 +405,21 @@ describe('MCPService.readResource / getPrompt pass-through', () => {
     expect(readResourceMock).not.toHaveBeenCalled();
   });
 
+  it('tells the resources layer when an App asks, so it fills in no stored secrets', async () => {
+    createNewClientMock.mockReturnValue(makeClient());
+    const svc = new MCPService();
+    await svc.connectServer('srv');
+    readResourceMock.mockResolvedValue({ success: true, data: { contents: [] } });
+
+    await svc.readResourceFromApp('srv', 'ui://dashboard');
+    await svc.readResource('srv', 'ui://dashboard');
+
+    expect(readResourceMock.mock.calls.map(call => call.slice(1))).toEqual([
+      ['srv', 'ui://dashboard', 'app'],
+      ['srv', 'ui://dashboard', 'host'],
+    ]);
+  });
+
   it('does not exempt a stored server merely because it shadows a built-in name', async () => {
     loadServerConfigsMock.mockResolvedValue([
       {

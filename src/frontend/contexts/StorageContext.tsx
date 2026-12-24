@@ -1,9 +1,10 @@
 "use client";
 
-import React, { createContext, useContext, useCallback, useState, useEffect } from 'react';
+import React, { createContext, useContext, useCallback, useState, useEffect, useRef } from 'react';
 import {
   saveItem,
   StorageKey,
+  StorageSaveError,
 } from '@/utils/storage';
 import { isSecretEnvVar } from '@/utils/shared/common';
 import { createLogger } from '@/utils/logger';
@@ -13,6 +14,8 @@ import {
   ENCRYPTION_UNLOCKED_EVENT,
   encryptionSessionStorageKey,
 } from '@/frontend/utils/encryptionLock';
+import { useLatest } from '@/frontend/hooks/useLatest';
+import { reapplyChange } from '@/frontend/utils/reapplyChange';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/contexts/StorageContext');
@@ -46,7 +49,13 @@ interface StorageContextType {
    */
   settingsHydrated: boolean;
   updateSettings: (newSettings: Settings) => Promise<void>; // Update settings
+  /** Why the last change was not saved: only an admin may make it, or saving failed. */
+  settingsSaveProblem?: SettingsSaveProblem;
+  /** The person saw the problem and moved on. */
+  dismissSettingsSaveProblem: () => void;
 }
+
+type SettingsSaveProblem = 'admin' | 'failed';
 
 const StorageContext = createContext<StorageContextType>({
   setKey: async () => {},
@@ -63,6 +72,7 @@ const StorageContext = createContext<StorageContextType>({
   settings: createDefaultSettings(),
   settingsHydrated: false,
   updateSettings: async () => {},
+  dismissSettingsSaveProblem: () => {},
 });
 
 export const useStorage = () => useContext(StorageContext);
@@ -223,7 +233,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // mark settingsHydrated true; on a non-ok response (e.g. 423 while encryption
   // is locked) we keep the defaults and leave settingsHydrated false so the
   // guided tour won't auto-start on fallback data.
-  const loadSettings = useCallback(async () => {
+  const loadSettings = useCallback(async (): Promise<Settings | undefined> => {
     const defaultSettings = createDefaultSettings();
     try {
       const response = await fetch(
@@ -231,7 +241,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       );
       if (!response.ok) {
         log.debug('loadSettings: settings read not ok, keeping defaults', { status: response.status });
-        return;
+        return undefined;
       }
       const data = await response.json();
       const loadedSettings = data.value ?? defaultSettings;
@@ -244,8 +254,10 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
       log.debug('Loaded settings from storage', { settings: loadedSettings });
       setSettings(loadedSettings);
       setSettingsHydrated(true);
+      return loadedSettings;
     } catch (error) {
       log.warn('loadSettings: failed to load settings:', error);
+      return undefined;
     }
   }, []);
 
@@ -516,16 +528,35 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, []);
   
+  const [settingsSaveProblem, setSettingsSaveProblem] = useState<SettingsSaveProblem>();
+  const dismissSettingsSaveProblem = useCallback(() => setSettingsSaveProblem(undefined), []);
+  const shownSettings = useLatest(settings);
+  const newestSave = useRef(0);
   // Update application settings
   const updateSettings = useCallback(async (newSettings: Settings) => {
     log.debug('updateSettings: Updating settings', { newSettings });
-    try {
-      await saveItem(StorageKey.SPEECH_SETTINGS, newSettings);
-      setSettings(newSettings);
-    } catch (error) {
-      log.error('updateSettings: Error updating settings:', error);
+    const before = shownSettings.current;
+    const thisSave = ++newestSave.current;
+    const save = async (value: Settings): Promise<SettingsSaveProblem | undefined> => {
+      try {
+        await saveItem(StorageKey.SPEECH_SETTINGS, value);
+        setSettings(value);
+        return undefined;
+      } catch (error) {
+        log.error('updateSettings: Error updating settings:', error);
+        return error instanceof StorageSaveError && error.code === 'WORKSPACE_ADMIN_REQUIRED' ? 'admin' : 'failed';
+      }
+    };
+    let problem = await save(newSettings);
+    if (problem === 'admin') {
+      // An admin may have changed the access after this page loaded: put only the person's own change on top of that.
+      const saved = await loadSettings();
+      if (saved && JSON.stringify(saved) !== JSON.stringify(before)) {
+        problem = await save(reapplyChange(before, newSettings, saved));
+      }
     }
-  }, []);
+    if (thisSave === newestSave.current) setSettingsSaveProblem(problem);
+  }, [loadSettings, shownSettings]);
 
   return (
     <StorageContext.Provider
@@ -544,6 +575,8 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         settings,
         settingsHydrated,
         updateSettings,
+        settingsSaveProblem,
+        dismissSettingsSaveProblem,
       }}
     >
       {children}

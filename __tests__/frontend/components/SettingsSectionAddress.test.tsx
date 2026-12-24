@@ -8,6 +8,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import Settings from '@/frontend/components/Settings';
+import StorageContext, { useStorage } from '@/frontend/contexts/StorageContext';
 
 function mockSection(name: string) {
   return function Section() { return <p>{name} section body</p>; };
@@ -39,6 +40,36 @@ function renderSettings(initialSection?: string) {
     </ThemeProvider>,
   );
 }
+
+describe('a change that was not saved', () => {
+  function SettingsWith({ problem }: { problem?: 'admin' | 'failed' }) {
+    return (
+      <StorageContext.Provider value={{ ...useStorage(), settingsSaveProblem: problem }}>
+        <Settings />
+      </StorageContext.Provider>
+    );
+  }
+  it.each([
+    [undefined, null],
+    ['admin', /Only the owner or an admin of this workspace/],
+    ['failed', /not saved\. Please try again/],
+  ] as const)('says so on the page (%s)', (problem, text) => {
+    render(<ThemeProvider theme={createTheme()}><I18nProvider><SettingsWith problem={problem} /></I18nProvider></ThemeProvider>);
+    if (text) expect(screen.getByRole('alert')).toHaveTextContent(text);
+    else expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+it('forgets a change that was not saved when the person leaves the page', () => {
+  const dismissSettingsSaveProblem = jest.fn();
+  function Page() {
+    return <StorageContext.Provider value={{ ...useStorage(), dismissSettingsSaveProblem }}><Settings /></StorageContext.Provider>;
+  }
+  const { unmount } = render(<ThemeProvider theme={createTheme()}><I18nProvider><Page /></I18nProvider></ThemeProvider>);
+  expect(dismissSettingsSaveProblem).not.toHaveBeenCalled();
+  unmount();
+  expect(dismissSettingsSaveProblem).toHaveBeenCalledTimes(1);
+});
 
 describe('Settings section in the address', () => {
   beforeEach(() => window.history.replaceState(null, '', '/settings'));
