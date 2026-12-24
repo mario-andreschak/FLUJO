@@ -12,7 +12,7 @@ Saved connections can be reused across agents and conversations. Folders and fav
 
 ## Add a connected tool
 
-Open **Connected Apps → Connect App**. Use a curated choice, registry entry, GitHub repository, remote URL or local command. Review its source and requested access, finish setup, and test one harmless operation in the tool inspector.
+Open **Apps → Add an app**. Say what you need, or paste an address, a GitHub link or a command. Review where it comes from and what it asks for, then press **Try** beside one harmless tool.
 
 Connecting a server and getting a successful tool result are separate checks. Attach the connection to your agent's AI step and review the tools it makes available. **MCP** is the connection standard that lets FLUJO and compatible AI apps use these tools.
 

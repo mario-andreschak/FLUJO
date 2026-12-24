@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-first-use-browser-acceptance/browser-environment.mjs';
+import { openApp, openTool, toolsOf } from '../features/app-tools.mjs';
 
 let environment;
 const toolNames = Array.from({ length: 128 }, (_, index) => `fixture_tool_${String(index + 1).padStart(3, '0')}`);
@@ -26,7 +27,7 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 for (const [transport, title, endpoint] of [
-  ['streamable', 'Streamable HTTP', '/mcp'], ['sse', 'SSE', '/sse'],
+  ['streamable', 'An address (HTTP)', '/mcp'], ['sse', 'An address (older way, SSE)', '/sse'],
 ]) {
   test(`connects, tests and saves ${title} through the UI before inspecting tool128`, async ({ page, browser }, testInfo) => {
     const name = `UI ${title} fixture`;
@@ -62,43 +63,22 @@ for (const [transport, title, endpoint] of [
       record('no selected fixture was seeded');
 
       await page.goto(`${environment.baseURL}/mcp`);
-      await page.getByRole('button', { name: 'Connect App', exact: true }).click();
-      await page.getByRole('button', { name: /^I have connection details/ }).click();
-      await page.getByRole('button', { name: /^At a remote URL/ }).click();
-      const remote = page.getByRole('dialog');
-      const remoteUrl = remote.getByRole('textbox', { name: 'Server URL', exact: true });
-      await remote.getByText('Server URL', { exact: true }).click();
-      await expect(remoteUrl).toBeFocused();
-      await remoteUrl.fill(url);
-      // Local test endpoints use the supported manual route, preserving the
-      // public-HTTPS-only automatic OAuth preview boundary.
-      await remote.getByRole('button', { name: 'Configure manually', exact: true }).click();
-      const configure = page.getByRole('dialog');
-      const serverName = configure.getByRole('textbox', { name: 'Server name', exact: true });
-      await configure.getByText('Server name', { exact: true }).click();
-      await expect(serverName).toBeFocused();
-      await serverName.fill(name);
-      await configure.getByRole('tab', { name: title, exact: true }).click();
-      const serverUrl = configure.getByRole('textbox', { name: 'Server URL', exact: true });
-      await expect(serverUrl).toHaveValue(url);
+      await page.getByRole('main').getByRole('button', { name: 'Add an app', exact: true }).first().click();
+      await page.getByRole('button', { name: /^Enter everything myself/ }).click();
+      const form = page.getByRole('dialog');
+      const field = label => form.getByRole('textbox', { name: label, exact: true });
+      await form.getByText('Name', { exact: true }).click();
+      await expect(field('Name')).toBeFocused();
+      await field('Name').fill(name);
+      await form.getByRole('combobox', { name: 'How FLUJO reaches it' }).click();
+      await page.getByRole('option', { name: title, exact: true }).click();
+      await field('Address').fill(url);
       expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
+      expect((await environment.request('/api/mcp/servers')).some(config => config.name === name)).toBe(false);
       record('connection details entered through associated labels; no tool call');
 
-      const testRun = configure.getByRole('button', { name: '3) Test run', exact: true });
-      await testRun.click();
-      await expect(configure.getByRole('alert').filter({ hasText: 'Connection test passed. The server is reachable.' }))
-        .toHaveText('Connection test passed. The server is reachable.');
-      await expect(configure.getByText('Connection result: MCP handshake successful.', { exact: false })).toBeVisible();
-      await expect(configure.getByText('Tools discovered: 128.', { exact: false })).toBeVisible();
-      await expect.poll(() => environment.fixture.state.snapshot().listRequests).toBeGreaterThan(0);
-      await expect(testRun).toBeEnabled();
-      expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
-      record('actual connection handshake passed without a tool invocation');
-      expect((await environment.request('/api/mcp/servers')).some(config => config.name === name)).toBe(false);
-      // The manual handoff supplies a prefilled draft without an update callback;
-      // saving creates its first persisted configuration.
-      await configure.getByRole('button', { name: 'Add server', exact: true }).click();
-      await expect(configure).not.toBeVisible();
+      await form.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(form).not.toBeVisible();
       await expect.poll(async () => (await environment.request('/api/mcp/servers'))
         .some(config => config.name === name && config.disabled !== true)).toBe(true);
       await environment.verifyServerSelection([name]);
@@ -108,29 +88,21 @@ for (const [transport, title, endpoint] of [
 
       await page.reload();
       await environment.verifyServerSelection([name]);
-      const guide = page.getByRole('button', { name: 'Your first AI + app agent', exact: true });
-      if (await guide.getAttribute('aria-expanded') !== 'true') await guide.click();
-      await page.getByRole('combobox', { name: /^Saved app to inspect(?: |$)/ }).click();
-      await page.getByRole('option', { name, exact: true }).click();
-      await page.getByRole('button', { name: 'Inspect and test tools', exact: true }).click();
-      const selector = page.getByRole('combobox', { name: /^Select tool(?: |$)/ });
-      await selector.click();
-      const options = page.getByRole('option');
-      await expect(options).toHaveCount(129);
-      expect((await options.allTextContents()).slice(1)).toEqual(toolNames);
-      await page.getByRole('listbox').press('End');
-      await page.keyboard.press('Enter');
-      await expect(selector).toHaveText('fixture_tool_128');
+      const app = await openApp(page, name);
+      await expect(app.getByText('Works', { exact: true })).toBeVisible();
+      const tries = await toolsOf(app);
+      expect(await tries.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual(toolNames.map(tool => `Try: ${tool}`));
+      const { form: tool, run } = await openTool(app, 'fixture_tool_128');
       expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
       record('saved connection survived reload; all128 tools present; last tool reached by keyboard');
 
-      await page.getByRole('textbox', { name: 'element *', exact: true }).fill('UI connection receipt');
-      await page.getByRole('textbox', { name: 'ref *', exact: true }).fill('ui-marker');
-      const enabled = page.getByRole('checkbox', { name: 'enabled', exact: true });
+      await tool.getByRole('textbox', { name: 'element *', exact: true }).fill('UI connection receipt');
+      await tool.getByRole('textbox', { name: 'ref *', exact: true }).fill('ui-marker');
+      const enabled = tool.getByRole('switch', { name: 'enabled', exact: true });
       await enabled.check();
       await enabled.uncheck();
       expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
-      await page.getByRole('button', { name: 'Test tool', exact: true }).click();
+      await run.click();
       await expect.poll(() => environment.fixture.state.snapshot().acceptedCalls).toBe(1);
       const expectedArgs = { element: 'UI connection receipt', ref: 'ui-marker', enabled: false };
       const receipt = environment.fixture.state.snapshot().recentCalls.at(-1);

@@ -1,8 +1,12 @@
 [
+  { "do": "click", "role": "button", "name": "More for the list" },
+  { "do": "click", "role": "menuitem", "name": "Browser and screen" },
   { "do": "click", "role": "combobox", "name": "Use a browser" },
   { "do": "click", "role": "option", "name": "Ask me first" },
   { "do": "goto", "route": "/mcp" },
-  { "do": "expect-text", "text": "Ask me first" },
+  { "do": "click", "role": "button", "name": "More for the list" },
+  { "do": "click", "role": "menuitem", "name": "Browser and screen" },
+  { "do": "expect-text", "text": "Ask me first", "within": { "role": "dialog", "name": "Browser and screen" } },
   { "do": "shot", "out": "connected-apps/on-this-computer.png" },
   { "do": "aria", "out": "connected-apps/on-this-computer.yml" },
   { "do": "click", "role": "combobox", "name": "Use a browser" },

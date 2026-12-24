@@ -97,7 +97,7 @@ export default function AppDetails({ app, status, state, line, problem, usedBy, 
       {state?.kind === 'broken' && <AppTrouble app={app} state={state} onRestart={act.onRestart} onSave={act.onSave} />}
       <AppUpdate updating={updating} />
       <AppAbilities app={app} state={state} status={status} tool={tool} onTool={act.onTool} />
-      {usedBy && <UsedByList refs={usedBy} title={tp('apps.usedByAgents', usedBy.length, { count: usedBy.length })} unused={t('apps.unused')} />}
+      {usedBy && usedBy.length > 0 && <UsedByList refs={usedBy} title={tp('apps.usedByAgents', usedBy.length, { count: usedBy.length })} unused={t('apps.unused')} />}
       <Stack component="section" aria-label={t('apps.settings')} spacing={2}>
         <Typography component="h3" sx={{ fontWeight: 600 }}>{t('apps.settings')}</Typography>
         <AppSettings app={app} onRename={act.onRename} onSave={act.onSave} />

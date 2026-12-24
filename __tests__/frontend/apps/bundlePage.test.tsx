@@ -88,6 +88,7 @@ it('says what went wrong and marks the field that is at fault', async () => {
   press('Add');
   expect(await screen.findByText(/Fill in "API key" before installing\./)).toBeInTheDocument();
   expect(screen.getByLabelText(/^API key/)).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByText('The app needs this.')).toBeInTheDocument();
   expect(onAdded).not.toHaveBeenCalled();
 });
 

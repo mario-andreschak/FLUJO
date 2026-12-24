@@ -114,9 +114,9 @@ try {
     const open = async () => {
       const before = fixture.state.calls.length;
       await page.goto(`${base}/mcp?server=${serverName}&tool=open_view&appToken=${randomUUID()}`);
-      await expect(page.getByRole('button', { name: 'Test tool', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Try', exact: true })).toBeVisible();
       assert.equal(fixture.state.calls.length, before, 'Opening the tester must not invoke its tool');
-      await page.getByRole('button', { name: 'Test tool', exact: true }).click();
+      await page.getByRole('button', { name: 'Try', exact: true }).click();
     };
     await open();
     let frame = await view(page);
@@ -251,7 +251,7 @@ try {
     await frame.locator('#pending').click();
     await expect.poll(() => fixture.activeWaits.size).toBe(1);
     const cancelledBefore = fixture.state.cancelledWaits;
-    await page.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await page.getByRole('button', { name: /^Close: / }).click();
     await expect.poll(() => frame.isDetached()).toBe(true);
     await expect.poll(() => fixture.state.cancelledWaits).toBe(cancelledBefore + 1);
     assert.equal(fixture.activeWaits.size, 0);

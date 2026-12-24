@@ -11,6 +11,7 @@
  * | Python package missing   | `ModuleNotFoundError: No module named 'fastmcp'`           |
  * | Node.js file missing     | `Error: Cannot find module '/…/index.js'` (MODULE_NOT_FOUND) |
  * | Node.js package missing  | `Error: Cannot find module 'express'` / `Cannot find package` |
+ * | Program missing          | `spawn uvx ENOENT`                                         |
  *
  * `MODULE_NOT_FOUND` is a Node.js error code; Python never prints it.
  *
@@ -21,17 +22,19 @@ export type StartupFailureKind =
   | 'pythonScriptMissing'
   | 'pythonPackageMissing'
   | 'nodeFileMissing'
-  | 'nodePackageMissing';
+  | 'nodePackageMissing'
+  | 'programMissing';
 
 export interface StartupFailureHint {
   kind: StartupFailureKind;
-  /** The file path or module/package name the runtime could not find. */
+  /** The file path, package or program that could not be found. */
   target: string;
 }
 
 const PYTHON_SCRIPT_MISSING = /can't open file (['"])((?:\\.|(?!\1).)+)\1: \[Errno 2\]/;
 const PYTHON_MODULE_MISSING = /ModuleNotFoundError: No module named (['"])([^'"\r\n]+)\1/;
 const PYTHON_RUN_MODULE_MISSING = /^.*python[\w.]*(?:\.exe)?: No module named ([\w.]+)\s*$/im;
+const PROGRAM_NOT_FOUND = /\bspawn ([^\r\n]+) ENOENT\b/;
 const NODE_NOT_FOUND = /Cannot find (module|package) '([^'\r\n]+)'/;
 
 function unescapePythonRepr(text: string): string {
@@ -79,5 +82,6 @@ export function findStartupFailureHint(output: string | null | undefined): Start
   const node = output.match(NODE_NOT_FOUND);
   if (node) return nodeHint(node);
 
-  return null;
+  const program = output.match(PROGRAM_NOT_FOUND);
+  return program ? { kind: 'programMissing', target: program[1] } : null;
 }

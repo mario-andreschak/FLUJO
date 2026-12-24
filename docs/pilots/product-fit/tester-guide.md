@@ -49,19 +49,19 @@ long that took. That time is not counted against FLUJO.
 Apps (also called MCP servers) give the AI extra abilities, such as reading
 files or opening web pages.
 
-1. Choose **Connected Apps**. FLUJO comes with a few built-in apps, for example
+1. Choose **Apps**. FLUJO comes with a few built-in apps, for example
    **filesystem** (read and write files in allowed folders) and **browser**.
-   You can also choose **Connect App** to add another one.
-2. Open the app's card and go to the **Tools** tab.
-3. Pick a tool that only reads, fill in its fields and choose **Test**.
+   You can also choose **Add an app** to get another one.
+2. Click the app.
+3. Press **Try** beside a tool that only reads, fill in its fields and press **Try** below them.
 
-**It worked when** a result from the tool appears. Opening the form without
-pressing Test does not count.
+**It worked when** a result from the tool appears. Opening the form alone
+does not count.
 
 Practice idea, if you don't have your own yet: make a folder called
 `flujo-practice` with a text file `practice-note.txt` that contains the line
 `Receipt phrase: pocket-garden-042`. For the built-in filesystem app, the
-folders it may use are set on its **Environment Variables** tab
+folders it may use are set under **What the app needs to know**
 (`FLUJO_FS_ROOTS`). Allow only the practice folder, never your whole home folder.
 
 The [connected apps guide](../../features/mcp/overview.md) explains the screens.

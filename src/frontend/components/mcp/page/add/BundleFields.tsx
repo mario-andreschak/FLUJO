@@ -7,6 +7,11 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { McpbUserConfigField } from '@/shared/types/mcp/mcpb';
 import type { BundleValue, BundleValues } from './bundleValues';
 
+const problemWith = ({ type }: McpbUserConfigField, value: BundleValue | undefined) => {
+  if (value === undefined || value === '') return 'values.needed';
+  return type === 'directory' || type === 'file' ? 'apps.bundle.wrongPath' : 'apps.bundle.wrongValue';
+};
+
 /** What a bundle asks for, in the words of its maker. */
 export default function BundleFields({ fields, values, wrong, onChange }: {
   fields: readonly McpbUserConfigField[];
@@ -38,7 +43,7 @@ export default function BundleFields({ fields, values, wrong, onChange }: {
           label: title,
           value: String(values[key] ?? ''),
           required: field.required && !field.hasSavedSecret,
-          error: wrong.includes(key) && t('apps.bundle.wrongValue'),
+          error: wrong.includes(key) && t(problemWith(field, values[key])),
           help: [
             description,
             type === 'number' && min !== undefined && max !== undefined && t('mcp.bundle.numberRange', { min, max }),

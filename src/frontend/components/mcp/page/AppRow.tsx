@@ -8,6 +8,7 @@ import { CutText, ItemRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { nameOfApp, type AppConfig, type AppState } from './appFacts';
 import AppStateText from './AppStateText';
+import { useWhyBroken } from './useWhyBroken';
 
 /** One app: its name, how many tools it has, who uses it, and whether it works. */
 export default function AppRow({ app, line, state, href, isOpen, isChosen, onSelect }: {
@@ -23,7 +24,8 @@ export default function AppRow({ app, line, state, href, isOpen, isChosen, onSel
 }) {
   const { t } = useI18n();
   const name = nameOfApp(app);
-  const reason = state?.kind === 'broken' ? state.reason : undefined;
+  const whyBroken = useWhyBroken();
+  const reason = state?.kind === 'broken' ? whyBroken(app, state).text : undefined;
   return (
     <Box component="li" data-app-name={app.name}>
       <ItemRow

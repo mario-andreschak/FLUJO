@@ -5,7 +5,7 @@ import {
 } from './check-docs-claims.mjs';
 
 const readme = [
-  '### AI models', 'Connect model connections.', '### Connected Apps (MCP)', '### Agent Builder', 'Debugging and tool approvals.',
+  '### AI models', 'Connect model connections.', '### Apps (MCP)', '### Agent Builder', 'Debugging and tool approvals.',
   '### Automations', 'An OpenAI-compatible API and an MCP proxy.',
   '| Meetings, Personas and Waves | Experimental |',
   '| Shared or team use (several users on one FLUJO) | Not supported yet |',

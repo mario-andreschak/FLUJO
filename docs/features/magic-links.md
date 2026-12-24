@@ -16,7 +16,9 @@ authoritative.
 | Message | `/chat?conversation=<id>&message=<msgId>` | select conversation, scroll to + highlight message |
 | New chat bound to a flow | `/chat?flow=<id>` | create a new conversation for that flow (one-shot) |
 | Model | `/models?edit=<id>` | open that AI beside the list |
-| MCP server | `/mcp?server=<id>` | open that server's details modal |
+| App (MCP server) | `/mcp?server=<id>` | open that app beside the list |
+| Tool of an app | `/mcp?server=<id>&tool=<name>&args=<json>` | open that app with the tool filled in; it runs only when the person presses "Try" |
+| Add an app | `/mcp?add=menu`, `?add=ai`, `?add=myself` | open the sheet that adds one |
 
 Rules:
 
@@ -25,9 +27,8 @@ Rules:
   tokens, or key material.
 - Params that represent *durable* state (`flow`, `mode`, `conversation`,
   `server`) stay in the URL so Back/Forward and refresh keep working.
-- Params that represent a *one-shot action* (`?flow=<id>` on `/chat`, the
-  `?server=<id>&tool=<name>` tool-tester deep link) are consumed and cleared
-  with `router.replace()` once handled.
+- Params that represent a *one-shot action* (`?flow=<id>` on `/chat`)
+  are consumed and cleared with `router.replace()` once handled.
 
 ## Building blocks
 
@@ -44,9 +45,8 @@ Rules:
   fallback for non-secure origins where the Clipboard API is unavailable (also
   exports the underlying `copyText()` helper for call sites, like the
   per-message "Copy link" menu item, that need a `MenuItem`/non-`IconButton`
-  affordance instead). Present on flows, MCP servers, conversations
-  (`ChatHistory.tsx`), models (`ModelCard.tsx`), and messages (the per-message
-  menu in `ChatMessages.tsx`).
+  affordance instead). Present on flows, conversations  (`ChatHistory.tsx`) and messages (the per-message menu in
+  `ChatMessages.tsx`). AI models and apps have "Copy link" in their menu.
 
 ## Back means Back in the FlowBuilder
 
@@ -69,25 +69,13 @@ its own `useState`. Pressing Back:
 
 ## Back means Back
 
-Opening the MCP server details modal (`handleOpenDetails` in
-`MCPServerManager/index.tsx`) pushes its `?server=<id>` URL, so opening is a
-real history entry, not just local `useState`. It tracks whether *it* pushed
-the current entry (`detailsPushedByUsRef`), so closing prefers `router.back()`
-and only falls back to `router.replace()` when the modal was opened from a deep
-link with nothing safe to pop back to. It also listens for `popstate` while
-open, so pressing Back clears the local `detailsServerName` state.
-
-The page AI models does the same without any state of its own: what is open is
-read from the address on every render (`useModelAddress.ts`). The first thing
-that opens adds one history entry; going from one AI to the next replaces it,
-so Back always leads to the plain list.
+The pages AI models and Apps keep no state of their own for what is open: it is
+read from the address on every render (`useModelAddress.ts`, `useAppAddress.ts`).
+The first thing that opens adds one history entry; going from one entry to the
+next replaces it, so Back always leads to the plain list.
 
 ## Known follow-ups (out of scope for this pass)
 
 - `/waves` and `/executions` have no URL state at all. Low priority per the
   issue — neither page has a single "open thing" that a link obviously points
   to the way a flow/conversation/model/server does.
-- The MCP Apps dashboard's "open tool tester" shortcut
-  (`onOpenToolTester` in `MCPServerManager/index.tsx`) still opens the details
-  modal via local `useState` only, without pushing a history entry — a much
-  narrower path than the main server-card click handler covered above.

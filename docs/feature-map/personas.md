@@ -15,7 +15,7 @@ Personas are long-lived AI teammates. Each one is built from a Role, remembers c
 - `personas-tasks`: "Saved Tasks" with "New Task", then per task "Edit Task", "Pause", "Stop", "Move earlier", "Move later" and "Delete" (shown depending on the task's state).
 - `personas-memory`: "Memory" tab. Notes the Persona wrote by itself wait to be confirmed; one that only resembles a confirmed note (another customer, another number) waits as its own, one with the same words is added to it; one nobody confirms expires (7 days unless changed) and leaves the list by itself within ten minutes, and a contradiction disappears once one of its two notes is gone. The upkeep runs in the background for every Persona and leaves one that is working alone until later.
 - `personas-interrupted-work`: when a run on another machine was stopped or lost in the middle, the task, or the goal on "Overview", says "This work was interrupted. What it had already done is not certain." with "Go on" and "Start again". Nothing starts again before one of them is chosen.
-- `personas-apps`: "Apps" tab lists granted tool servers, with "Manage MCP configs" leading to Connected Apps.
+- `personas-apps`: "Apps" tab lists granted tool servers, with "Manage MCP configs" leading to the page "Apps".
 - `personas-settings`: "Settings" tab with preferences, "Preview export" and "Delete Persona".
 
 ## How to get to it (user POV)

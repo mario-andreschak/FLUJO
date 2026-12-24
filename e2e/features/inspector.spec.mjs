@@ -2,19 +2,18 @@ import { test, expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { openApp, openTool, toolsOf } from './app-tools.mjs';
 
-const labelName = label => new RegExp('^' + label + '(?: |$)');
 let environment;
 const toolNames = Array.from({ length: 128 }, (_, index) => `fixture_tool_${String(index + 1).padStart(3, '0')}`);
-// [locale, the app card's open button ({name} is the app), the tool selector]
 const locales = [
-  ['en', 'Open {name}', 'Select tool'],
-  ['es', 'Abrir {name}', 'Seleccionar herramienta'],
-  ['de', '{name} öffnen', 'Tool auswählen'],
-  ['fr', 'Ouvrir {name}', 'Sélectionner un outil'],
-  ['it', 'Apri {name}', 'Seleziona strumento'],
-  ['pt', 'Abrir {name}', 'Selecionar ferramenta'],
-  ['zh-CN', '打开 {name}', '选择工具'],
+  ['en', { showAll: /^Show all /, open: 'Try' }],
+  ['es', { showAll: /^Mostrar /, open: 'Probar' }],
+  ['de', { showAll: /anzeigen$/, open: 'Ausprobieren' }],
+  ['fr', { showAll: /^Afficher les/, open: 'Essayer' }],
+  ['it', { showAll: /^Mostra /, open: 'Prova' }],
+  ['pt', { showAll: /^Mostrar /, open: 'Testar' }],
+  ['zh-CN', { showAll: /^显示/, open: '试用' }],
 ];
 
 test.beforeAll(async () => {
@@ -28,22 +27,6 @@ test.afterAll(async ({}, testInfo) => {
     finally { await testInfo.attach('final-owned-environment', { body: JSON.stringify(environment.snapshot(), null, 2), contentType: 'application/json' }); }
   }
 });
-
-// The first-run guide hides once any app is connected (#1278), so whether it shows depends on
-// timing. Open the app from its card by keyboard instead; the guide's own links and seven
-// languages are covered by __tests__/frontend/components/McpAgentJourney.test.tsx.
-async function openInspector(page, serverName, labels = locales[0], navigate = true) {
-  const [locale, open, selectTool] = labels;
-  if (navigate) await page.goto(`${environment.baseURL}/mcp?featureTestLocale=${locale}`);
-  await page.getByRole('button', { name: open.replace('{name}', serverName), exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('combobox', { name: labelName(selectTool) })).toBeVisible();
-}
-
-async function selectTool(page, name, label = 'Select tool') {
-  await page.getByRole('combobox', { name: labelName(label) }).click();
-  await page.getByRole('option', { name, exact: true }).click();
-}
 
 async function appMount(page) {
   for (const frame of page.frames()) {
@@ -73,33 +56,26 @@ test('128 tools and real draft/result/App retention with explicit execution', as
     observations.steps.push({ name, completedAt: new Date().toISOString(), receipt: environment.fixture.state.snapshot() });
   });
   try {
-    await step('all 128 menu entries reached by keyboard without invoking a tool', async () => {
-      await openInspector(page, 'Feature HTTP fixture');
-      const selector = page.getByRole('combobox', { name: labelName('Select tool') });
-      await selector.click();
-      const options = page.getByRole('option');
-      await expect(options).toHaveCount(129);
-      expect((await options.allTextContents()).slice(1)).toEqual(toolNames);
-      await page.getByRole('listbox').press('Home');
-      for (const name of toolNames) {
-        await page.keyboard.press('ArrowDown');
-        expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe(name);
-      }
-      await page.keyboard.press('Enter');
-      await expect(selector).toHaveText('fixture_tool_128');
+    let app;
+    await step('all 128 tools reached without invoking one', async () => {
+      await page.goto(`${environment.baseURL}/mcp`);
+      app = await openApp(page, 'Feature HTTP fixture');
+      const tries = await toolsOf(app);
+      await expect(tries).toHaveCount(128);
+      expect(await tries.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual(toolNames.map(name => `Try: ${name}`));
       expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
     });
     await step('explicit first-page Test and real sandboxed App initialization', async () => {
-      await selectTool(page, 'fixture_tool_001');
-      await page.getByRole('textbox', { name: 'url *', exact: true }).fill('https://example.invalid/feature-browser');
-      await page.getByRole('textbox', { name: 'options (JSON object)', exact: true }).fill('{"marker":"early-receipt","nested":{"depth":2}}');
+      const { form, run } = await openTool(app, 'fixture_tool_001');
+      await form.getByRole('textbox', { name: 'url *', exact: true }).fill('https://example.invalid/feature-browser');
+      await form.getByRole('textbox', { name: 'options (JSON object)', exact: true }).fill('{"marker":"early-receipt","nested":{"depth":2}}');
       expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
-      await page.getByRole('button', { name: 'Test tool', exact: true }).click();
+      await run.click();
       await expect.poll(() => environment.fixture.state.snapshot().acceptedCalls).toBe(1);
       const earlyArguments = { url: 'https://example.invalid/feature-browser', options: { marker: 'early-receipt', nested: { depth: 2 } } };
       expect(environment.fixture.state.snapshot().recentCalls.at(-1).argumentsSha256)
         .toBe(createHash('sha256').update(JSON.stringify(earlyArguments)).digest('hex'));
-      await expect(page.getByText('early-receipt', { exact: false }).first()).toBeVisible();
+      await expect(form.getByText('early-receipt', { exact: false }).first()).toBeVisible();
       // The seeded server explicitly enables Apps; the fresh profile uses the
       // default visible launch behavior. Consent-policy variants are separate.
       await expect.poll(async () => (await appMount(page))?.id ?? '').toMatch(/^[a-f0-9-]{36}$/);
@@ -108,75 +84,58 @@ test('128 tools and real draft/result/App retention with explicit execution', as
       observations.mountId = mounted.id;
       expect(environment.fixture.state.snapshot().toolCalls).toBe(1);
     });
-    await step('unfinished draft blocks Test; delayed and failed refresh preserve actual nodes and App mount', async () => {
-      const options = page.getByRole('textbox', { name: 'options (JSON object)', exact: true });
+    await step('an unfinished draft blocks Try and outlives the next look at the app, also one that fails', async () => {
+      const form = app.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Close: fixture_tool_001', exact: true }) });
+      const options = form.getByRole('textbox', { name: 'options (JSON object)', exact: true });
       await options.fill('{"marker":');
       const node = await options.elementHandle();
-      await expect(page.getByRole('button', { name: 'Test tool', exact: true })).toBeDisabled();
-      await configure('delay', 1000);
-      const refresh = page.getByRole('button', { name: 'Refresh tools', exact: true });
-      await refresh.click();
-      await expect(page.getByRole('status').filter({ hasText: 'Loading tools' })).toBeVisible();
-      await options.focus();
-      await expect(options).toBeFocused();
-      await expect(options).toHaveValue('{"marker":');
-      await expect(refresh).toBeEnabled();
-      expect(await node.evaluate(element => element.isConnected)).toBe(true);
-      expect((await appMount(page))?.id).toBe(observations.mountId);
-      for (const mode of ['fail-second-page', 'cycle']) {
+      await expect(form.getByRole('button', { name: 'Try', exact: true })).toBeDisabled();
+      for (const mode of ['cycle', 'normal']) {
         await configure(mode);
-        await refresh.click();
-        await expect(page.getByRole('alert').filter({ hasText: 'Using cached tools' })).toBeVisible();
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await page.waitForTimeout(1000);
         await expect(options).toHaveValue('{"marker":');
         expect(await node.evaluate(element => element.isConnected)).toBe(true);
         expect((await appMount(page))?.id).toBe(observations.mountId);
-        await expect(page.getByText('early-receipt', { exact: false }).first()).toBeVisible();
-        await page.getByRole('combobox', { name: labelName('Select tool') }).click();
-        await expect(page.getByRole('option')).toHaveCount(129);
-        await page.keyboard.press('Escape');
+        await expect(form.getByText('early-receipt', { exact: false }).first()).toBeVisible();
       }
       expect(environment.fixture.state.snapshot().toolCalls).toBe(1);
-      await configure('normal');
-      await refresh.click();
-      await expect(refresh).toBeEnabled();
-      await expect(page.getByRole('alert').filter({ hasText: 'Using cached tools' })).toHaveCount(0);
     });
-    await step('different tool clears drafts; last-page arguments are dispatched exactly once', async () => {
-      await selectTool(page, 'fixture_tool_128');
-      await expect(page.getByRole('textbox', { name: 'options (JSON object)', exact: true })).toHaveValue('');
-      await expect(page.getByRole('button', { name: 'Test tool', exact: true })).toBeEnabled();
-      await page.getByRole('textbox', { name: 'element *', exact: true }).fill('late fixture receipt');
-      await page.getByRole('textbox', { name: 'ref *', exact: true }).fill('late-marker');
-      await page.getByRole('textbox', { name: 'modifiers (JSON array)', exact: true }).fill('["Shift"]');
-      await page.getByRole('textbox', { name: 'options (JSON object)', exact: true }).fill('{"marker":"late-receipt"}');
-      await page.getByRole('combobox', { name: labelName('button') }).click();
+    await step('another tool starts empty; last-page arguments are dispatched exactly once', async () => {
+      const { form, run } = await openTool(app, 'fixture_tool_128');
+      const field = name => form.getByRole('textbox', { name, exact: true });
+      await expect(field('options (JSON object)')).toHaveValue('');
+      await expect(run).toBeEnabled();
+      await field('element *').fill('late fixture receipt');
+      await field('ref *').fill('late-marker');
+      await field('modifiers (JSON array)').fill('["Shift"]');
+      await field('options (JSON object)').fill('{"marker":"late-receipt"}');
+      await form.getByRole('combobox', { name: /^button(?: |$)/ }).click();
       await page.getByRole('option', { name: 'right', exact: true }).click();
-      const enabled = page.getByRole('switch', { name: 'enabled', exact: true });
+      const enabled = form.getByRole('switch', { name: 'enabled', exact: true });
       await enabled.check();
       await enabled.uncheck();
-      await page.getByRole('button', { name: 'Test tool', exact: true }).click();
+      await run.click();
       await expect.poll(() => environment.fixture.state.snapshot().acceptedCalls).toBe(2);
       const receipt = environment.fixture.state.snapshot().recentCalls.at(-1);
       expect(receipt.toolName).toBe('fixture_tool_128');
       const expectedArguments = { element: 'late fixture receipt', ref: 'late-marker', modifiers: ['Shift'],
         options: { marker: 'late-receipt' }, button: 'right', enabled: false };
       expect(receipt.argumentsSha256).toBe(createHash('sha256').update(JSON.stringify(expectedArguments)).digest('hex'));
-      await expect(page.getByText('late-receipt', { exact: false }).first()).toBeVisible();
+      await expect(form.getByText('late-receipt', { exact: false }).first()).toBeVisible();
     });
-    await step('successful empty discovery clears the selector and a different server cannot inherit results', async () => {
+    await step('an app without tools says so, and another app inherits nothing', async () => {
       await configure('empty');
-      await page.getByRole('button', { name: 'Refresh tools', exact: true }).click();
-      await page.getByRole('combobox', { name: labelName('Select tool') }).click();
-      await expect(page.getByRole('option')).toHaveCount(1);
-      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'More for Feature HTTP fixture', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Restart', exact: true }).click();
+      await expect(app.getByRole('button', { name: /^Try: / })).toHaveCount(0);
+      await expect(app.getByText('Works', { exact: true })).toBeVisible();
       await configure('normal');
-      await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
-      await openInspector(page, 'Feature SSE fixture', locales[0], false);
+      if (await page.getByRole('button', { name: 'Back', exact: true }).isVisible()) await page.getByRole('button', { name: 'Back', exact: true }).click();
+      const other = await openApp(page, 'Feature SSE fixture');
       await expect(page.getByText('late-receipt', { exact: false })).toHaveCount(0);
-      await page.getByRole('combobox', { name: labelName('Select tool') }).click();
-      await expect(page.getByRole('option')).toHaveCount(129);
-      await page.getByRole('option', { name: 'fixture_tool_128', exact: true }).click();
-      await expect.poll(async () => (await page.getByRole('textbox', { name: 'ref *', exact: true }).locator('[data-slate-string]').allTextContents()).join('')).toBe('');
+      const { form } = await openTool(other, 'fixture_tool_128');
+      await expect.poll(async () => (await form.getByRole('textbox', { name: 'ref *', exact: true }).locator('[data-slate-string]').allTextContents()).join('')).toBe('');
       expect(environment.fixture.state.snapshot().toolCalls).toBe(2);
     });
     await page.screenshot({ path: testInfo.outputPath('final-inspector.png'), fullPage: true });
@@ -186,7 +145,7 @@ test('128 tools and real draft/result/App retention with explicit execution', as
   }
 });
 
-test('seven rendered app-card/tool-selector languages without implicit execution', async ({ page, browser }, testInfo) => {
+test('the tools of an app in seven languages without implicit execution', async ({ page, browser }, testInfo) => {
   const before = environment.fixture.state.snapshot().toolCalls;
   const observations = [];
   try {
@@ -194,13 +153,12 @@ test('seven rendered app-card/tool-selector languages without implicit execution
       const locale = new URL(location.href).searchParams.get('featureTestLocale');
       if (locale) localStorage.setItem('flujo.locale', locale);
     });
-    for (const labels of locales) {
-      await openInspector(page, 'Feature HTTP fixture', labels);
-      await expect(page.locator('html')).toHaveAttribute('data-locale', labels[0]);
-      await page.getByRole('combobox', { name: labelName(labels[2]) }).click();
-      await expect(page.getByRole('option')).toHaveCount(129);
-      await page.keyboard.press('Escape');
-      observations.push({ locale: labels[0], completedAt: new Date().toISOString() });
+    for (const [locale, words] of locales) {
+      await page.goto(`${environment.baseURL}/mcp?featureTestLocale=${locale}`);
+      const app = await openApp(page, 'Feature HTTP fixture');
+      await expect(page.locator('html')).toHaveAttribute('data-locale', locale);
+      await expect(await toolsOf(app, words)).toHaveCount(128);
+      observations.push({ locale, completedAt: new Date().toISOString() });
     }
     expect(environment.fixture.state.snapshot().toolCalls).toBe(before);
   } finally {

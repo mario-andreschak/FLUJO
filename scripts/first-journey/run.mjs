@@ -103,15 +103,16 @@ export const STAGES = [
     title: 'Inspect a connected app and test one tool',
     async run({ page, baseUrl, log }) {
       await openNavigationTo(page, routeUrl(baseUrl, 'mcp'), log);
-      // The built-in apps connect on their own, so the first-run guide is already gone (#1278).
-      // Open the app from its card with the keyboard, the way a keyboard or screen-reader user must.
-      await button(page, `Open ${NAMES.app}`, true).focus();
+      // Open the app from its row with the keyboard, the way a keyboard or screen-reader user must.
+      await visible(page.getByRole('main').getByRole('link', { name: NAMES.app })).focus();
       await page.keyboard.press('Enter');
-      await visible(page.getByRole('combobox', { name: /^Select tool/ })).click();
-      await visible(page.getByRole('option', { name: NAMES.tool, exact: true })).click();
-      await button(page, 'Test tool', true).click();
+      const app = visible(page.getByRole('region', { name: NAMES.app, exact: true }));
+      const showAll = app.getByRole('button', { name: /^Show all / });
+      await app.getByRole('button', { name: /^Try: / }).first().waitFor({ timeout: WAIT });
+      if (await showAll.count()) await showAll.click();
+      await app.getByRole('button', { name: `Try: ${NAMES.tool}`, exact: true }).click();
+      await app.getByRole('button', { name: 'Try', exact: true }).click();
       await seeText(page, '"directories"');
-      await page.keyboard.press('Escape');
     },
   },
   {
@@ -183,10 +184,11 @@ export const STAGES = [
     title: 'Expose the app and use it from an outside MCP client',
     async run({ page, baseUrl, log, notes }) {
       await openNavigationTo(page, routeUrl(baseUrl, 'mcp'), log);
-      const card = page.locator(`[data-tutorial-server-name="${NAMES.app}"]`).first();
-      await visible(card.getByRole('button', { name: 'Show advanced options' })).click();
-      await visible(card.getByLabel('Expose to external apps')).check();
-      const address = (await visible(card.getByText(/\/mcp-proxy\//)).innerText({ timeout: WAIT })).trim();
+      await visible(page.getByRole('main').getByRole('link', { name: NAMES.app })).click();
+      const app = visible(page.getByRole('region', { name: NAMES.app, exact: true }));
+      await app.getByRole('button', { name: 'Others may use it' }).click();
+      await app.getByRole('switch', { name: 'Let programs outside FLUJO use it' }).check();
+      const address = (await visible(app.getByText(/^http\S+\/mcp-proxy\//)).innerText({ timeout: WAIT })).trim();
       notes.proxyUrl = address;
       const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
       const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');

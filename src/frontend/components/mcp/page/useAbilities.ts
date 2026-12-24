@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
 import { viewsIn, type McpDiscoveredApp } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { mcpService } from '@/frontend/services/mcp';
@@ -38,15 +38,17 @@ async function ask(name: string): Promise<Abilities> {
   };
 }
 
-/** What an app can do. `version` changes when the app has news. */
+/** What an app can do. `version` changes when the app has news. When it does not answer again, what it said before stays. */
 export function useAbilities(name: string | null, version: string) {
   const loaded = useLoaded(ask, name);
-  const { readAgain } = loaded;
+  const { value, readAgain } = loaded;
+  const [last, setLast] = useState<{ name: string; value: Abilities }>();
+  if (name && value && !value.failed && last?.value !== value) setLast({ name, value });
   const seen = useRef(version);
   useEffect(() => {
     if (seen.current === version) return;
     seen.current = version;
     readAgain();
   }, [version, readAgain]);
-  return loaded;
+  return { value: value?.failed && last?.name === name ? { ...last.value, failed: value.failed } : value, readAgain };
 }

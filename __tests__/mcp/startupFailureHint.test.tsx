@@ -52,6 +52,7 @@ describe('findStartupFailureHint', () => {
     ['a missing Node.js entry file', NODE_ENTRY_MISSING, 'nodeFileMissing', 'C:\\srv\\weather\\dist\\index.js'],
     ['a missing scoped Node.js package', NODE_DEPENDENCY_MISSING, 'nodePackageMissing', '@modelcontextprotocol/sdk'],
     ['a missing Node.js package in an ES module', NODE_ESM_PACKAGE_MISSING, 'nodePackageMissing', 'express'],
+    ['a missing program', 'spawn uvx ENOENT', 'programMissing', 'uvx'],
     ['a missing Node.js file in an ES module', NODE_ESM_FILE_MISSING, 'nodeFileMissing', '/srv/weather/dist/tools.js'],
   ])('recognises %s', (_label, output, kind, target) => {
     expect(findStartupFailureHint(output)).toEqual({ kind, target });
@@ -75,6 +76,16 @@ describe('why an app does not start', () => {
   const app = { name: 'weather', transport: 'stdio', command: 'python', args: ['server.py'], env: {}, disabled: false } as unknown as AppConfig;
   const show = (output: string | undefined, reason = 'Connection closed') =>
     render(<AppTrouble app={app} state={{ kind: 'broken', reason, output }} onRestart={jest.fn()} onSave={jest.fn()} />);
+
+  it('says that nobody answers at the address of an app on the web', () => {
+    render(<AppTrouble
+      app={{ ...app, transport: 'streamable', serverUrl: 'https://web.example/mcp' } as unknown as AppConfig}
+      state={{ kind: 'broken', reason: 'Version negotiation probe failed: fetch failed: ECONNREFUSED' }}
+      onRestart={jest.fn()}
+      onSave={jest.fn()}
+    />);
+    expect(screen.getByText('Nothing answers at https://web.example/mcp. Check the address, or try again when the app is running there.')).toBeInTheDocument();
+  });
 
   it('names the missing Python file and where to correct it', () => {
     show(PYTHON_SCRIPT_MISSING_LINUX);
