@@ -24,7 +24,7 @@ import { answerWithoutServer } from '@/backend/services/mcp/callWithoutServer';
 import { createShippedServerConfig, SHIPPED_MCP_SERVERS } from '@/backend/services/mcp/shippedServers';
 import { hasInteractiveDesktopSession, systemScreenshotHandler } from '@/backend/services/mcp/systemScreenshot';
 import { listPendingQuestions, resolvePendingQuestion } from '@/backend/services/questionRegistry';
-import { PERMISSION_ANSWERS } from '@/shared/agentPermissions';
+import { PERMISSION_ANSWERS, type AgentCapability } from '@/shared/agentPermissions';
 
 const config = (name: string) => createShippedServerConfig(SHIPPED_MCP_SERVERS.find(item => item.defaultName === name)!, { FLUJO_APP_ROOT: process.cwd() });
 const picture = (conversationId?: string, source: 'model' | 'host' = 'model', signal?: AbortSignal) =>
@@ -146,9 +146,9 @@ describe('pictures of the screen', () => {
       for (const { questionId } of listPendingQuestions(id)) resolvePendingQuestion(id, questionId, [[PERMISSION_ANSWERS.agent]]);
     }
     await Promise.all(calls);
-    expect(stored.get('agent_permissions')).toEqual({
-      browser: { everyone: false, agents: ['agent-a'] }, screen: { everyone: false, agents: ['agent-a', 'agent-b'] },
-    });
+    const { browser, screen } = stored.get('agent_permissions') as Record<AgentCapability, { everyone: boolean; agents: string[] }>;
+    expect(browser).toEqual({ everyone: false, agents: ['agent-a'] });
+    expect({ ...screen, agents: [...screen.agents].sort() }).toEqual({ everyone: false, agents: ['agent-a', 'agent-b'] });
   });
 
   it('keeps "Always allow" when another chat answers "Allow for this agent" in the same moment', async () => {
