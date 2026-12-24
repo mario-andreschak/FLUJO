@@ -1,0 +1,45 @@
+.name {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.fact {
+  margin: 0 0 2px;
+}
+
+.room {
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: var(--sunken);
+}
+
+.room > div {
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.when,
+.role {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--font-small);
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.facts {
+  display: flex;
+  gap: 10px;
+}
+
+.picture {
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 8px;
+}

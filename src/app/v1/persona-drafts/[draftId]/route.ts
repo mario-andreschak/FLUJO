@@ -3,8 +3,6 @@ import { ZodError } from 'zod';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import {
-  PersonaDraftConflictError,
-  PersonaDraftNotFoundError,
   deletePersonaCreationDraft,
   getPersonaCreationDraft,
   updatePersonaCreationDraft,
@@ -32,19 +30,6 @@ function draftErrorResponse(error: unknown): NextResponse | null {
       { error: 'Invalid Persona draft.', details: error.flatten() },
       { status: 400 },
     );
-  }
-  if (error instanceof PersonaDraftNotFoundError) {
-    return NextResponse.json({
-      error: error.message,
-      code: error.code,
-    }, { status: 404 });
-  }
-  if (error instanceof PersonaDraftConflictError) {
-    return NextResponse.json({
-      error: error.message,
-      code: error.code,
-      details: error.details,
-    }, { status: 409 });
   }
   return null;
 }
@@ -85,10 +70,9 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const locked = await assertUnlocked({ openai: true }); if (locked) return locked;
   const { draftId } = await params;
   const invalid = invalidDraftId(draftId); if (invalid) return invalid;
-  const body = await readJsonBodyOr(request, null);
   try {
-    await deletePersonaCreationDraft(draftId, body);
-    return new NextResponse(null, { status: 204 });
+    const entry = await deletePersonaCreationDraft(draftId);
+    return entry ? NextResponse.json(entry) : new NextResponse(null, { status: 204 });
   } catch (error) {
     const response = draftErrorResponse(error); if (response) return response;
     log.error(`Failed to discard Persona draft ${JSON.stringify(draftId)}`, error);

@@ -8,7 +8,6 @@ import { MASKED_API_KEY } from '@/shared/types/constants';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { flowService } from '@/backend/services/flow';
-import { PersonaDomainBusyError } from '@/backend/services/enduringAgents/domainMutation';
 import {
   copiedPersonaId, PersonaCopySchema, PersonaMemoryCopySchema, storePersonaCopy, storePersonaMemories,
 } from '@/backend/services/enduringAgents/personaCopy';
@@ -254,11 +253,6 @@ async function storePersona(transfer: FleetTransferItem, from: string): Promise<
     const stored = await storePersonaCopy(transfer.item.id, copy, memory === undefined ? undefined : PersonaMemoryCopySchema.parse(memory));
     return { name: stored.name };
   } catch (error) {
-    if (error instanceof PersonaDomainBusyError) {
-      throw FleetError.of('COPY_PARTIAL', `"${transfer.name}" is at work on this machine right now, so it was not changed.`, {
-        action: 'Copy it again when it is done.',
-      });
-    }
     throw FleetError.of('INVALID_REQUEST', 'This agent with memory could not be saved here.', {
       detail: error instanceof Error ? error.message : String(error),
       action: 'Check that everything it needs was copied, then copy it again.',

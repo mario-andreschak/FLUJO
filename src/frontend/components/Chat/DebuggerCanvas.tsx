@@ -69,6 +69,8 @@ interface DebuggerCanvasProps {
    *  bulk actions (clear all, arm/disarm the tool-call breakpoint). */
   onSetBreakpoints?: (breakpoints: string[]) => void;
   onClose?: () => void; // Callback to dismiss/hide the debugger panel
+  /** It stands in a panel with its own title: no frame, and everything below each other. */
+  isHosted?: boolean;
   /** Whether the debugger is currently shown in the large (modal) layout. */
   isExpanded?: boolean;
   /** Toggle between the docked side panel and the large modal layout. */
@@ -220,6 +222,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   onToggleBreakpoint,
   onSetBreakpoints,
   onClose,
+  isHosted = false,
   isExpanded,
   onToggleExpand,
   liveActivity,
@@ -667,7 +670,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   }, [flowCache]);
 
   // The visible sections, in the user's chosen order.
-  const visibleOrder = useMemo(() => order.filter((k) => visible[k]), [order, visible]);
+  const visibleOrder = useMemo(() => isHosted ? SECTION_KEYS : order.filter((k) => visible[k]), [isHosted, order, visible]);
 
   // Toggle a section's visibility.
   const toggleSection = useCallback((key: SectionKey) => {
@@ -745,8 +748,8 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   // --- Section bodies ---
 
   const trackerBody = (
-    <Box sx={{ flexGrow: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
-      <TracePanel>
+    <Box sx={isHosted ? undefined : { flexGrow: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
+      <TracePanel sx={isHosted ? { width: 'auto', borderRight: 0, p: 0 } : undefined}>
         <Typography variant="caption" color="textSecondary" gutterBottom sx={{ display: 'block' }}>{t('chat.debug.executionTrace')}</Typography>
         <List dense disablePadding>
           {debugState.executionTrace?.map((step, index) => (
@@ -786,7 +789,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
           )}
         </List>
       </TracePanel>
-      <FlowDisplayPanel>
+      <FlowDisplayPanel sx={isHosted ? { height: 320, my: 1 } : undefined}>
         <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <Box sx={{ px: 1, py: 0.5, borderBottom: `1px solid ${theme.palette.divider}`, flexShrink: 0 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, overflowX: 'auto' }}>
@@ -961,7 +964,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   );
 
   const detailBody = (
-    <Box sx={{ flexGrow: 1, overflowY: 'auto', minHeight: 0, p: 2 }}>
+    <Box sx={isHosted ? undefined : { flexGrow: 1, overflowY: 'auto', minHeight: 0, p: 2 }}>
       {debugBoundary && (
         <Box data-testid="debug-boundary-detail" sx={{ mb: currentStepData ? 2 : 0 }}>
           <Alert
@@ -1143,6 +1146,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
 
   // The detail inspector is fixed-width; the tracker fills the remainder.
   const renderSection = (key: SectionKey) => {
+    if (isHosted) return <Box>{sectionBodies[key]}</Box>;
     const isFixed = key === 'detail';
     const width = isFixed ? detailWidth : undefined;
     return (
@@ -1177,10 +1181,10 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   };
 
   return (
-    <DebuggerContainer elevation={2}>
-      <Header sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+    <DebuggerContainer elevation={isHosted ? 0 : 2} sx={isHosted ? { p: 0, background: 'none' } : undefined}>
+      <Header sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', ...(isHosted && { px: 0, pt: 0 }) }}>
         <Box>
-          <Typography variant="h6">{t('chat.debug.title')}</Typography>
+          {!isHosted && <Typography variant="h6">{t('chat.debug.title')}</Typography>}
           <Typography variant="caption" color="textSecondary" sx={{ display: "block" }}>
             {t('chat.debug.breakpointHelp')}
             {activeBreakpoints.length > 0 ? ` · ${tp('chat.debug.activeBreakpoints', activeBreakpoints.length)}` : ''}
@@ -1227,7 +1231,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
             </Box>
           )}
         </Box>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+        {!isHosted && <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           {/* Section visibility toggles */}
           <Tooltip title={visible.tracker ? t('chat.debug.hideSection', { section: sectionTitles.tracker }) : t('chat.debug.showSection', { section: sectionTitles.tracker })}>
             <IconButton
@@ -1263,9 +1267,9 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
               </IconButton>
             </Tooltip>
           )}
-        </Box>
+        </Box>}
       </Header>
-      <ContentArea>
+      <ContentArea sx={isHosted ? { display: 'block', overflowY: 'auto' } : undefined}>
         {visibleOrder.length === 0 ? (
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', p: 3 }}>
             <Typography variant="body2" color="textSecondary">
@@ -1276,12 +1280,12 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
           visibleOrder.map((key, idx) => (
             <React.Fragment key={key}>
               {renderSection(key)}
-              {idx < visibleOrder.length - 1 && renderResizer(key, visibleOrder[idx + 1])}
+              {!isHosted && idx < visibleOrder.length - 1 && renderResizer(key, visibleOrder[idx + 1])}
             </React.Fragment>
           ))
         )}
       </ContentArea>
-       <ControlsPanel>
+       <ControlsPanel sx={isHosted ? { px: 0, flexWrap: 'wrap', justifyContent: 'flex-start' } : undefined}>
             <Button variant="outlined" size="small" onClick={handlePreviousStep} disabled={isLoading || stepPending || currentStepIndex <= 0}>
                 {t('chat.debug.previous')}
             </Button>

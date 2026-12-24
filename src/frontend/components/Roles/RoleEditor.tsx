@@ -9,7 +9,7 @@ import {
 import CardPickerDialog from '@/frontend/components/shared/CardPickerDialog';
 import { useMcpAppsDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscovery';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { RolesApiError, rolesService } from '@/frontend/services/roles';
+import { rolesService } from '@/frontend/services/roles';
 import RoleLoadProblem, { roleLoadProblemKind, type RoleLoadProblemKind } from './RoleLoadProblem';
 
 export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; roleId?: string }) {
@@ -23,7 +23,7 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
   const [loading, setLoading] = useState(mode === 'edit');
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [error, setError] = useState<'roles.saveFailed' | 'roles.changed' | null>(null);
+  const [error, setError] = useState(false);
   const [loadProblem, setLoadProblem] = useState<RoleLoadProblemKind | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const discovery = useMcpAppsDiscovery({ active: pickerOpen, includeAllServers: true });
@@ -82,7 +82,7 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
     event.preventDefault();
     if (!name.trim() || !prompt.trim() || saving) return;
     setSaving(true);
-    setError(null);
+    setError(false);
     try {
       const suggestedApps = selectedApps.map((mcpServerName) => ({ mcpServerName }));
       const role = mode === 'create'
@@ -95,8 +95,8 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
         });
       setDirty(false);
       router.push(`/roles/${encodeURIComponent(role.id)}`);
-    } catch (caught) {
-      setError(caught instanceof RolesApiError && caught.status === 409 ? 'roles.changed' : 'roles.saveFailed');
+    } catch {
+      setError(true);
     } finally {
       setSaving(false);
     }
@@ -114,7 +114,7 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
     }}>
       <Typography variant="h4" component="h1">{mode === 'create' ? t('roles.createTitle') : t('roles.editTitle')}</Typography>
       <Typography color="text.secondary" sx={{ mb: 3 }}>{t('roles.editorDescription')}</Typography>
-      {error && <Alert severity="error" sx={{ mb: 2 }}>{t(error)}</Alert>}
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{t('roles.saveFailed')}</Alert>}
       <Box component="form" onSubmit={submit}>
         <Stack spacing={3}>
           <TextField

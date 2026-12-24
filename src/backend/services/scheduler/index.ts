@@ -1804,14 +1804,12 @@ export class SchedulerService {
       } = await import('@/backend/services/enduringAgents/store');
       const persona = await getPersona(input.personaId);
       if (!persona) return `Persona "${input.personaId}" was not found`;
-      if (
-        persona.provisioningState !== 'ready'
-        || await getPersonaDeletionTombstone(input.personaId)
-      ) {
-        return `Persona "${input.personaId}" is not ready to accept work`;
+      if (await getPersonaDeletionTombstone(input.personaId)) {
+        return `Persona "${input.personaId}" is being deleted`;
       }
-      if (persona.lifecycleState === 'disabled') {
-        return `Persona "${input.personaId}" is not accepting work`;
+      if (persona.provisioningState === 'pending') {
+        const { finishPersonaProvisioning } = await import('@/backend/services/enduringAgents/domainMutation');
+        await finishPersonaProvisioning(input.personaId);
       }
       const slotKey = input.behaviorSlotKey ?? 'primary';
       const binding = (await listBehaviorBindings(input.personaId))

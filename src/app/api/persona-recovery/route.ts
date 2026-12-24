@@ -7,8 +7,7 @@ import { assertValidWorkspaceName, InvalidWorkspaceNameError } from '@/utils/wor
 import { PersonaRecoveryError } from '@/backend/services/enduringAgents/personaRecoveryError';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
-import { planPersonaRecoveryRestore } from '@/backend/services/enduringAgents/personaRecoveryPlan';
-import { restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
+import { previewPersonaRecovery, restorePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryRestore';
 import { PERSONA_RECOVERY_ZIP_LIMITS } from '@/backend/services/enduringAgents/personaRecoveryZip';
 import type { PersonaRecoveryBackupSummary } from '@/shared/types/personaRecovery';
 import { contentDisposition } from '@/shared/contentDisposition';
@@ -16,6 +15,7 @@ import { contentDisposition } from '@/shared/contentDisposition';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'no-store' };
+const NAMES_IN_A_HEADER = 5;
 
 async function readArchive(request: NextRequest): Promise<Buffer> {
   const limit = PERSONA_RECOVERY_ZIP_LIMITS.archiveBytes;
@@ -60,6 +60,7 @@ async function POST_handler(request: NextRequest) {
       const summary: PersonaRecoveryBackupSummary = {
         sourceWorkspace: result.manifest.sourceWorkspace, captureId: result.manifest.captureId,
         capturedAt: result.manifest.capturedAt, counts: result.manifest.counts, archiveBytes: result.bytes.length,
+        leftOut: { count: result.leftOut.length, names: result.leftOut.slice(0, NAMES_IN_A_HEADER) },
       };
       return new NextResponse(new Uint8Array(result.bytes), { headers: {
         ...headers, 'Content-Type': 'application/zip',
@@ -72,14 +73,13 @@ async function POST_handler(request: NextRequest) {
     }
     const destination = assertValidWorkspaceName(url.searchParams.get('destination'));
     const archive = await readArchive(request);
-    if (action === 'inspect') return NextResponse.json(planPersonaRecoveryRestore(archive, destination).preview, { headers });
-    const previewToken = request.headers.get('x-persona-recovery-preview') ?? '';
-    return NextResponse.json(await restorePersonaRecovery(archive, destination, previewToken, { signal: request.signal }), { headers });
+    if (action === 'inspect') return NextResponse.json(await previewPersonaRecovery(archive, destination), { headers });
+    return NextResponse.json(await restorePersonaRecovery(archive, destination, { signal: request.signal }), { headers });
   } catch (error) {
     const expected = error instanceof PersonaRecoveryError || error instanceof ZodError || error instanceof InvalidWorkspaceNameError;
     const message = error instanceof ZodError ? 'The recovery archive contains invalid or unsupported records.'
-      : expected ? error.message : 'Persona recovery could not finish. Retry when the workspace is idle and storage is available.';
-    return NextResponse.json({ error: message }, { status: expected ? (action === 'capture' ? 409 : 400) : 500, headers });
+      : expected ? error.message : 'Persona recovery could not finish.';
+    return NextResponse.json({ error: message }, { status: expected ? 400 : 500, headers });
   }
 }
 

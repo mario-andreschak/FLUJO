@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
 import { Trouble } from '../Trouble';
@@ -12,7 +13,7 @@ import styles from './Cards.module.css';
 interface OtherAiProps {
   chatId: string;
   /** The sentence for a no. */
-  refused?: string;
+  refused?: TranslationKey;
   onChanged?: () => void;
 }
 

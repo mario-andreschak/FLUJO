@@ -13,11 +13,9 @@ jest.mock('@/backend/services/enduringAgents', () => {
     }
   }
   class PersonaDomainConflictError extends Error {}
-  class PersonaDomainBusyError extends Error {}
   return {
     PersonaDomainNotFoundError,
     PersonaDomainConflictError,
-    PersonaDomainBusyError,
     grantPersonaAppAccess: (...args: unknown[]) => grantMock(...args),
     listPersonaDirectAppGrants: (...args: unknown[]) => listMock(...args),
     revokePersonaAppAccess: (...args: unknown[]) => revokeMock(...args),

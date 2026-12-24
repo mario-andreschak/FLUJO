@@ -9,6 +9,7 @@ import RemoveRounded from '@mui/icons-material/RemoveRounded';
 import { CutText } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
+import { useDuration } from '@/frontend/hooks/useDuration';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { GapMark } from './GapMark';
 import { useTalk } from './talkContext';
@@ -20,21 +21,6 @@ import styles from './ReadingColumn.module.css';
 
 const LAST_STEPS = 3;
 const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-
-export function useDuration(): (milliseconds: number) => string {
-  const { formatNumber } = useI18n();
-  const part = (value: number, unit: 'hour' | 'minute' | 'second') =>
-    formatNumber(Math.floor(value), { style: 'unit', unit, unitDisplay: 'short' });
-  return milliseconds => {
-    if (milliseconds < MINUTE) return part(milliseconds / SECOND, 'second');
-    if (milliseconds < HOUR) return part(milliseconds / MINUTE, 'minute');
-    const minutes = (milliseconds % HOUR) / MINUTE;
-    const hours = part(milliseconds / HOUR, 'hour');
-    return minutes >= 1 ? `${hours} ${part(minutes, 'minute')}` : hours;
-  };
-}
 
 function Took({ step }: { step: TalkStep }) {
   const duration = useDuration();

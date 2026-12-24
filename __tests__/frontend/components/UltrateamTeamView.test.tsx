@@ -137,6 +137,30 @@ describe('the team view', () => {
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   });
 
+  it('has no title of its own in a panel that shows it', async () => {
+    render(<UltrateamTeamView teamId={TEAM} isUntitled />);
+    expect(await screen.findByRole('region', { name: 'Guide team' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Guide team' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Pause team' })).toBeInTheDocument();
+  });
+
+  it('goes on by itself after the team could not be read, and then rests', async () => {
+    jest.useFakeTimers({ advanceTimers: true });
+    const stream = installChangeStream();
+    const [team, events] = [`/api/ultrateam/${TEAM}`, `/api/ultrateam/${TEAM}/events`].map(path => ({ path, answer: routes[path] }));
+    for (const { path } of [team, events]) routes[path] = () => ({ status: 500, body: { error: 'The board is locked.' } });
+    render(<UltrateamTeamView teamId={TEAM} />);
+    expect((await screen.findAllByText(/The board is locked\./)).length).toBeGreaterThan(0);
+    for (const { path, answer } of [team, events]) routes[path] = answer;
+    await act(async () => { stream.open()[0].hello(); await jest.advanceTimersByTimeAsync(20_000); });
+    expect(screen.queryByText(/The board is locked\./)).toBeNull();
+    expect(screen.getByText('Write part one')).toBeInTheDocument();
+    const read = calls.length;
+    await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
+    expect(calls).toHaveLength(read);
+    jest.useRealTimers();
+  });
+
   describe('on the board (#1918)', () => {
     const sent = () => calls.filter((call) => call.init?.method === 'PATCH').map((call) => JSON.parse(String(call.init!.body)));
     const job = (column: 'doing' | 'review') => ({ taskId: 'goal', title: 'Write a short guide', assignee: 'boss', reviewer: 'rita', status: 'running', column });

@@ -38,7 +38,6 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
       const pane = detailsPane.current;
       if (!pane || !listPane.current || !isHidden(listPane.current)) return;
       if (!pane.contains(document.activeElement)) pane.focus({ preventScroll: true });
-      if (pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' });
       return;
     }
     const focused = document.activeElement;
