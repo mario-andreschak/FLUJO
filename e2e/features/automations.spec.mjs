@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { closeNotice, cutOff } from './page-checks.mjs';
+import { cutOff } from './page-checks.mjs';
 
 let environment;
 
@@ -38,7 +38,6 @@ const open = async (page, address = PAGE) => {
 };
 
 test('a person opens, switches, deletes and brings back an automation with the keyboard alone', async ({ page }) => {
-  await closeNotice(page);
   await open(page);
   await rows(page).filter({ hasText: 'Morning news' }).focus();
   await page.keyboard.press('Enter');
@@ -60,7 +59,6 @@ test('a person opens, switches, deletes and brings back an automation with the k
 });
 
 test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
-  await closeNotice(page);
   await open(page, '/executions?automation=report');
   await expect(page).toHaveURL(/\/automation\/triggers\?automation=report$/);
   await expect(page.getByRole('heading', { level: 2, name: 'Weekly report' })).toBeVisible();
@@ -76,7 +74,6 @@ test('old addresses lead to the same places, and Back leads to the list', async 
 });
 
 test('every sheet closed too early comes back, and its message never lies over the buttons of the next one', async ({ page }) => {
-  await closeNotice(page);
   await open(page);
   for (const text of ['First thought', 'Second thought']) {
     await page.getByRole('button', { name: 'New automation', exact: true }).click();
@@ -92,7 +89,6 @@ test('every sheet closed too early comes back, and its message never lies over t
 });
 
 test('Back and Delete stay on the page after a change of the tab', async ({ page }) => {
-  await closeNotice(page);
   await open(page);
   await rows(page).filter({ hasText: 'Weekly report' }).click();
   await page.getByRole('tab', { name: 'Day' }).click();
@@ -110,7 +106,6 @@ test('Back and Delete stay on the page after a change of the tab', async ({ page
 });
 
 test('a sheet that is closed too early brings everything back', async ({ page }) => {
-  await closeNotice(page);
   await open(page, `${PAGE}?add=1`);
   const form = page.getByRole('dialog', { name: 'New automation' });
   await form.getByLabel('Message to the agent').fill('Read the news.');
@@ -126,7 +121,6 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
     for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
       const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
-      await closeNotice(page);
       for (const search of ['', '?automation=invoices', '?automation=report', '?add=1', '?edit=invoices', '?edit=report', '?view=day']) {
         await open(page, `${PAGE}${search}`);
         const folds = page.getByRole('dialog').getByRole('button', { expanded: false });
