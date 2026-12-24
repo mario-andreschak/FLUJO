@@ -11,10 +11,9 @@ import {
 import {
   _clearStatisticsAggregateCacheForTests,
   aggregateStatistics,
-  parseStatisticsRequest,
-  statisticsDetails,
-  statisticsPercentile,
 } from '@/backend/services/statistics/aggregation';
+import { statisticsDetails } from '@/backend/services/statistics/details';
+import { parseStatisticsRequest } from '@/backend/services/statistics/requests';
 
 describe('statistics aggregation', () => {
   let tempDir: string;
@@ -236,7 +235,7 @@ describe('statistics aggregation', () => {
     expect(empty.daily.map(bucket => bucket.summary.runs)).toEqual([0, 0]);
     expect(empty.rankings).toEqual({
       flows: [], plannedExecutions: [], models: [], providers: [], credentials: [], nodes: [], tools: [],
-      subflows: [], revisions: [],
+      subflows: [], revisions: [], apps: [], machines: [], personas: [], people: [],
     });
   });
 
@@ -377,16 +376,23 @@ describe('statistics aggregation', () => {
       activityIds: ['activity-1'],
       behaviorRevisionIds: ['behavior-revision-1'],
     });
-    expect(() => parseStatisticsRequest(new URLSearchParams('from=2026-02-30'))).toThrow('valid UTC calendar date');
-    expect(() => parseStatisticsRequest(new URLSearchParams('from=2026-01-01&to=2026-07-30'))).toThrow('limited to 90 days');
+    expect(() => parseStatisticsRequest(new URLSearchParams('from=2026-02-30'))).toThrow('valid calendar date');
+    expect(parseStatisticsRequest(new URLSearchParams('timeZone=Mars/Olympus')).timeZone).toBe('UTC');
     expect(() => parseStatisticsRequest(new URLSearchParams('credentialId=sk-secret'))).toThrow('Invalid credentialId filter');
     expect(() => parseStatisticsRequest(new URLSearchParams('personaId=../unsafe'))).toThrow('Invalid personaId filter');
     expect(() => parseStatisticsRequest(new URLSearchParams('raw=true'))).toThrow('Unknown statistics query parameter');
   });
 
-  it('uses deterministic nearest-rank percentiles', () => {
-    expect(statisticsPercentile([40, 10, 30, 20], 0.5)).toBe(20);
-    expect(statisticsPercentile([40, 10, 30, 20], 0.95)).toBe(40);
-    expect(statisticsPercentile([], 0.95)).toBe(0);
+  it('names percentiles within one percent of the exact nearest rank', async () => {
+    const durations = Array.from({ length: 200 }, (_, index) => 7 + index * index);
+    for (const [index, durationMs] of durations.entries()) {
+      await appendStatisticsEvent(createStatisticsEvent({
+        type: 'model.attempt', runId: 'run-1', timestamp: '2026-07-30T10:00:01.000Z', durationMs,
+        model: { id: 'model-1' }, provider: { id: 'provider-1' }, attempt: index + 1, outcome: 'completed',
+      }));
+    }
+    const { providerDuration } = (await aggregateStatistics({ range: { from: '2026-07-30', to: '2026-07-30' } })).summary;
+    expect(Math.abs(providerDuration.p50Ms / durations[99] - 1)).toBeLessThan(0.01);
+    expect(Math.abs(providerDuration.p95Ms / durations[189] - 1)).toBeLessThan(0.01);
   });
 });

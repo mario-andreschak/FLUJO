@@ -9,7 +9,8 @@ export type ShippedMcpServerDescriptor = {
   packageId: string;
   legacyPackageIds?: readonly string[];
   packageDirectory: string;
-  enableMcpApps?: boolean;
+  /** Turned on by hand for this server, which also gives its views the runtime broker (mcpClientFeatures.ts). */
+  enableMcpApps?: true;
   icons: MCPServerIcon[];
   hostPathAccess?: MCPHostPathAccessConfig;
 };
@@ -221,7 +222,7 @@ export function createShippedServerConfig(
     source: { type: 'marketplace', id: descriptor.packageId },
     icons: descriptor.icons,
     exposeAsMcpServer: true,
-    enableMcpApps: descriptor.enableMcpApps ?? false,
+    ...(descriptor.enableMcpApps ? { enableMcpApps: true } : {}),
     ...(descriptor.hostPathAccess
       ? { hostPathAccess: descriptor.hostPathAccess }
       : {}),

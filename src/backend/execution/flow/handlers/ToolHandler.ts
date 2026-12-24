@@ -384,7 +384,7 @@ export class ToolHandler {
         }
         // Skills over MCP: the skill catalog of bound servers, loaded on demand.
         try {
-          for (const skillTool of await buildMcpSkillTools(mcpNodes, input.signal)) {
+          for (const skillTool of await buildMcpSkillTools(mcpNodes, input.contextWindow, input.signal)) {
             if (!allTools.some((t) => t.name === skillTool.name)) allTools.push(skillTool);
           }
         } catch (skillErr) {

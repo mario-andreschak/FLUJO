@@ -17,10 +17,10 @@ jest.mock('@/backend/services/mcp/connection', () => ({
   shouldRecreateClient: (...args: unknown[]) => mockReuse(...args),
   safelyCloseClient: jest.fn(),
 }));
-jest.mock('@/backend/services/mcp/betaClient', () => ({
+jest.mock('@/backend/services/mcp/negotiatingClient', () => ({
   usesNegotiatingClient: (...args: unknown[]) => mockFactory(...args),
-  createBetaTransport: (...args: unknown[]) => mockFactory(...args),
-  createNewBetaClient: (...args: unknown[]) => mockFactory(...args),
+  createNegotiatingTransport: (...args: unknown[]) => mockFactory(...args),
+  createNegotiatingClient: (...args: unknown[]) => mockFactory(...args),
 }));
 
 import { MCPService } from '@/backend/services/mcp';

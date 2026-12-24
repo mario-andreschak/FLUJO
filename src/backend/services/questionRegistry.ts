@@ -1,9 +1,8 @@
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import type { AgentCapability } from '@/shared/agentPermissions';
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
-import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
+import type { EmitFn, NodeRef, QuestionPrompt } from '@/shared/types/execution/events';
 
 const log = createLogger('backend/services/questionRegistry');
 
@@ -29,19 +28,7 @@ const QUESTION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 const MAX_PENDING_PER_CONVERSATION = 8;
 const MAX_PENDING_PROCESS = 128;
 
-/** One prompt the model asked, plus its offered options. */
-export interface QuestionSpec {
-  /** The question text shown to the user. */
-  prompt: string;
-  /** The offered options (already including any auto-appended custom option). */
-  options: string[];
-  /** Whether more than one option may be selected. */
-  multiple?: boolean;
-  /** Whether a free-text "Type your own answer" option is offered. */
-  custom?: boolean;
-  /** FLUJO asks whether the agent may do this on the computer. */
-  permission?: AgentCapability;
-}
+export type QuestionSpec = QuestionPrompt;
 
 /** How a pending question was resolved. */
 export type QuestionResolution =

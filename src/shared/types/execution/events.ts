@@ -266,6 +266,11 @@ export interface QuestionPrompt {
   custom?: boolean;
   /** FLUJO asks whether the agent may do this on the computer; the options are `PERMISSION_ANSWERS`. */
   permission?: AgentCapability;
+  /**
+   * FLUJO itself asks whether the agent may use this skill. The chat words the
+   * question in the person's language; `options` stay "yes", then "no".
+   */
+  skill?: { name: string; description: string };
 }
 /**
  * A model asked the user a structured multiple-choice question mid-run via the
