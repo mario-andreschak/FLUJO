@@ -25,7 +25,11 @@ export interface CopyDialogProps {
   onClose: () => void;
   onCopied: (notice: string) => void;
   openWindow?: OpenWindow;
+  /** What is chosen already, for example the agent somebody wants to copy. */
+  initial?: FleetCopyItem[];
 }
+
+const NOTHING: FleetCopyItem[] = [];
 
 const COPY_TIMEOUT_MS = 5 * 60_000;
 /** Where a person signs in to Antigravity and other AI logins on the other machine. */
@@ -50,11 +54,11 @@ export function noticeText(entry: FleetCopyResultItem, items: LocalItems | null,
 }
 
 /** Copy models, agents, tool servers, logins and settings to another machine; each item answers on its own. */
-export default function CopyDialog({ machine, actions, onClose, onCopied, openWindow = defaultOpenWindow }: CopyDialogProps) {
+export default function CopyDialog({ machine, actions, onClose, onCopied, openWindow = defaultOpenWindow, initial = NOTHING }: CopyDialogProps) {
   const { t, tp, locale } = useI18n();
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'));
   const { items, loading } = useLocalItems(Boolean(machine));
-  const [chosen, setChosen] = useState<FleetCopyItem[]>([]);
+  const [chosen, setChosen] = useState<FleetCopyItem[]>(initial);
   const [withSecrets, setWithSecrets] = useState(false);
   const [asking, setAsking] = useState(false);
   const [result, setResult] = useState<(FleetCopyResult & { loginsStayed: boolean }) | null>(null);
@@ -63,7 +67,7 @@ export default function CopyDialog({ machine, actions, onClose, onCopied, openWi
   const travel = secretsToSend(chosen, items);
 
   const close = () => {
-    setChosen([]);
+    setChosen(initial);
     setResult(null);
     setProblem(null);
     setAsking(false);

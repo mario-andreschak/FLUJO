@@ -2,7 +2,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
-import type { MachineChangeView } from '@/shared/types/fleet';
+import type { MachineChangeValue, MachineChangeView } from '@/shared/types/fleet';
 import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { Edge } from '@xyflow/react';
 import { NEW_SUBFLOW_PROPERTIES } from '@/shared/utils/subflowSessions';
@@ -46,6 +46,8 @@ export interface FlowVersionRecord {
   flowId: string;
   savedAt: number;
   flow: Flow;
+  /** In what the agent as it is now differs from it. */
+  values: MachineChangeValue[];
 }
 
 export type ConvertProcessToSubflowResult =
@@ -633,6 +635,16 @@ class FlowService {
     }));
     this.recordSavedChange(flows => withFlow(flows, saved));
     return saved;
+  }
+
+  /** The instructions an AI step gets, with everything FLUJO adds to them. Reads the saved agent. */
+  async previewInstructions(flowId: string, nodeId: string): Promise<string> {
+    const { prompt } = await readAnswer<{ prompt: string }>(await fetch('/api/flow/prompt-renderer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ flowId, nodeId, options: { renderMode: 'rendered', includeConversationHistory: false } }),
+    }));
+    return prompt;
   }
 
   /**

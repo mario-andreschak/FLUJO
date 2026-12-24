@@ -1,0 +1,35 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { MenuItem, Stack } from '@mui/material';
+import ImproveAgents from '@/frontend/components/HarnessLab';
+import Spinner from '@/frontend/components/shared/Spinner';
+import { Field } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useAgentEditor } from '../steps/editor';
+import { stepName } from '../steps/stepWords';
+
+/** Tests of this agent, and improving by itself. */
+export default function ImproveTab() {
+  const { t } = useI18n();
+  const { agent, save } = useAgentEditor();
+  const steps = agent.nodes.filter(({ data }) => data.type === 'process');
+  const [chosen, setChosen] = useState<string>();
+  const [isSaved, setSaved] = useState(false);
+  const step = steps.find(({ id }) => id === chosen) ?? steps[0];
+
+  // The tests read the saved agent.
+  useEffect(() => { void save().then(() => setSaved(true)); }, [save]);
+
+  if (!step) return t('agentEdit.improve.noAi');
+  return (
+    <Stack spacing={2}>
+      {steps.length > 1 && (
+        <Field select label={t('agentEdit.improve.step')} value={step.id} onChange={event => setChosen(event.target.value)}>
+          {steps.map(item => <MenuItem key={item.id} value={item.id}>{stepName(item, t)}</MenuItem>)}
+        </Field>
+      )}
+      {isSaved ? <ImproveAgents key={step.id} flowId={agent.id} nodeId={step.id} /> : <Spinner />}
+    </Stack>
+  );
+}

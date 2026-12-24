@@ -1,0 +1,73 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Stack, Typography } from '@mui/material';
+import Spinner from '@/frontend/components/shared/Spinner';
+import { ItemRow, LongList, QuietButton, Sheet } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useFreshRead } from '@/frontend/hooks/useFreshRead';
+import { flowService, type FlowVersionRecord, type FlowVersionSummary } from '@/frontend/services/flow';
+import type { FlowDifference } from '@/shared/utils/flowDifference';
+import { useAgentEditor } from '../steps/editor';
+import VersionChanges from './VersionChanges';
+
+/** What the agent was before: who made it, when, and what was different. */
+export default function VersionsTab() {
+  const { t, formatDate, formatList } = useI18n();
+  const { agent, change, save } = useAgentEditor();
+  const [versions, setVersions] = useState<FlowVersionSummary[]>();
+  const [compared, setCompared] = useState<{ time: string; record: FlowVersionRecord | null }>();
+  const { readNow } = useFreshRead(() => save().then(() => flowService.listFlowVersions(agent.id)), setVersions, () => undefined);
+  useEffect(() => { void readNow(); }, [readNow, agent.updatedAt]);
+
+  const timeOf = ({ madeAt, savedAt }: FlowVersionSummary) => formatDate(madeAt ?? savedAt, { dateStyle: 'medium', timeStyle: 'short' });
+  const compare = async (version: FlowVersionSummary) => {
+    setCompared({ time: timeOf(version), record: await flowService.getFlowVersion(agent.id, version.versionId) });
+  };
+  const use = ({ flow: { name, description, nodes, edges } }: FlowVersionRecord) => {
+    setCompared(undefined);
+    change(({ description: _now, ...current }) => ({ ...current, name, ...(description ? { description } : {}), nodes, edges }));
+  };
+  const useVersion = async (version: FlowVersionSummary) => {
+    const record = await flowService.getFlowVersion(agent.id, version.versionId);
+    if (record) use(record);
+    else setCompared({ time: timeOf(version), record });
+  };
+  const words = ({ added, removed, changed, renamed, reconnected }: FlowDifference): string => [
+    added.length > 0 && t('agentEdit.versions.added', { names: formatList(added) }),
+    removed.length > 0 && t('agentEdit.versions.removed', { names: formatList(removed) }),
+    changed.length > 0 && t('agentEdit.versions.changed', { names: formatList(changed) }),
+    renamed && t('agentEdit.versions.renamed'),
+    reconnected && t('agentEdit.versions.reconnected'),
+  ].filter(Boolean).join(' · ') || t('agentEdit.versions.same');
+
+  if (!versions) return <Spinner />;
+  if (versions.length === 0) return <Typography color="textSecondary">{t('agentEdit.versions.none')}</Typography>;
+  return (
+    <Stack spacing={2} sx={{ maxWidth: 820 }}>
+      <Typography color="textSecondary">{t('agentEdit.versions.about')}</Typography>
+      <LongList items={versions} itemKey={({ versionId }) => versionId} label={t('agentEdit.tab.versions')}>
+        {version => {
+          const who = version.changedBy?.name ?? version.person;
+          return (
+            <ItemRow
+              primary={who ? t('agentEdit.versions.by', { time: timeOf(version), name: who }) : timeOf(version)}
+              secondary={version.difference ? words(version.difference) : t('agentEdit.versions.first')}
+              trailing={(
+                <>
+                  <QuietButton size="small" onClick={() => void compare(version)}>{t('agentEdit.versions.compare')}</QuietButton>
+                  <QuietButton size="small" onClick={() => void useVersion(version)}>{t('agentEdit.versions.use')}</QuietButton>
+                </>
+              )}
+            />
+          );
+        }}
+      </LongList>
+      {compared && (
+        <Sheet open title={t('agentEdit.versions.compareTitle', { time: compared.time })} onClose={() => setCompared(undefined)}>
+          {compared.record ? <VersionChanges values={compared.record.values} onUse={() => use(compared.record!)} /> : <Typography role="alert">{t('agentEdit.versions.gone')}</Typography>}
+        </Sheet>
+      )}
+    </Stack>
+  );
+}

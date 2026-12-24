@@ -1,12 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Alert, Box, useMediaQuery } from '@mui/material';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Alert, Box, Typography, useMediaQuery } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { EmptyState, MainButton, QuietButton, TabbedContent } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
-import { useKeyPress } from '@/frontend/hooks/useKeyPress';
 import { trashService } from '@/frontend/services/trash';
 import type { AgentRow } from '@/shared/types/agents';
 import { AgentEditorContext, type AgentEditor } from '../steps/editor';
@@ -37,102 +36,104 @@ export interface AgentPageProps {
 /** One agent on a page of its own: how it works, how it gets better, what it was before and who may have it. */
 export default function AgentPage(props: AgentPageProps) {
   const { t } = useI18n();
-  const opened = useOpenedAgent(props.id);
+  const [opened, openAgain] = useOpenedAgent(props.id);
   if (opened === 'loading') return <Spinner />;
-  if (opened === 'failed') return <EmptyState title={t('agentEdit.failed')} />;
-  if (opened === 'missing') return <Missing {...props} />;
-  return <OpenedAgent {...props} document={opened} />;
+  if (opened === 'failed') return <EmptyState wholePage title={t('agentEdit.failed')} action={<QuietButton onClick={openAgain}>{t('ui.tryAgain')}</QuietButton>} />;
+  if (opened === 'missing') {
+    return (
+      <EmptyState
+        wholePage
+        title={t('agentEdit.missing')}
+        action={(
+          <>
+            <BringBack id={props.id} onBack={openAgain} />
+            <QuietButton onClick={() => props.navigation.close()}>{t('agentEdit.allAgents')}</QuietButton>
+          </>
+        )}
+      />
+    );
+  }
+  return <OpenedAgent {...props} work={opened} />;
 }
-
-function Missing({ id, navigation }: AgentPageProps) {
-  const { t } = useI18n();
-  return (
-    <EmptyState
-      title={t('agentEdit.missing')}
-      action={<Stack2><BringBack id={id} onBack={() => window.location.reload()} /><MainButton onClick={() => navigation.close()}>{t('agentEdit.allAgents')}</MainButton></Stack2>}
-    />
-  );
-}
-
-const Stack2 = ({ children }: { children: React.ReactNode }) => <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'center' }}>{children}</Box>;
 
 /** Takes a deleted agent out of the trash again. */
 function BringBack({ id, onBack }: { id: string; onBack: () => void }) {
   const { t } = useI18n();
-  const [hasFailed, setFailed] = useState(false);
-  const restore = async () => {
+  const [state, setState] = useState<'idle' | 'working' | 'failed'>('idle');
+  const bringBack = async () => {
+    setState('working');
     try {
-      const entry = (await trashService.list('flow')).find(item => item.itemId === id);
-      if (!entry) throw new Error('not in the trash');
+      const entry = (await trashService.list('flow')).find(({ itemId }) => itemId === id);
+      if (!entry) throw new Error('This agent is not in the trash.');
       await trashService.restore(entry.id);
+      setState('idle');
       onBack();
     } catch {
-      setFailed(true);
+      setState('failed');
     }
   };
-  return hasFailed ? <Alert severity="error">{t('agentEdit.bringBackFailed')}</Alert> : <QuietButton onClick={() => void restore()}>{t('agentEdit.bringBack')}</QuietButton>;
+  if (state === 'failed') return <Typography role="alert" color="error">{t('agentEdit.bringBackFailed')}</Typography>;
+  return <MainButton loading={state === 'working'} onClick={() => void bringBack()}>{t('ui.bringBack')}</MainButton>;
 }
 
-function OpenedAgent({ id, document, navigation, agents, ais, apps, onConnectAi, onDuplicate, onDelete }: AgentPageProps & { document: AgentDocument }) {
+function useUndoKeys({ undo, redo }: AgentDocument) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase();
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
+      if ((event.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return;
+      event.preventDefault();
+      if (key === 'y' || event.shiftKey) redo();
+      else undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
+}
+
+function OpenedAgent({ id, work, navigation, agents, ais, apps, onConnectAi, onDuplicate, onDelete }: AgentPageProps & { work: AgentDocument }) {
   const { t, formatList } = useI18n();
-  const state = useAgentState(document);
-  const { agent } = state;
+  const { agent, refused, isGone } = useAgentState(work);
   const { others } = useEditLease('flow', id, true);
   const [sheet, setSheet] = useState<'change' | 'check'>();
   const isWide = useMediaQuery('(min-width: 1200px)', { noSsr: true });
+  useUndoKeys(work);
 
-  useKeyPress(event => {
-    const key = event.key.toLowerCase();
-    if (!(event.ctrlKey || event.metaKey) || (key !== 'z' && key !== 'y')) return;
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('input, textarea, [contenteditable="true"]')) return;
-    event.preventDefault();
-    if (key === 'y' || event.shiftKey) document.redo();
-    else document.undo();
-  });
-
-  const editor = useMemo<AgentEditor>(() => ({
+  const editor: AgentEditor = {
     agent,
-    change: document.change,
+    change: work.change,
     models: ais.models,
     apps: apps.apps,
     agents,
     open: step => navigation.change({ step }),
     openAgent: other => navigation.open({ agent: other, isPage: true }),
     connectAi: onConnectAi,
-    save: document.flush,
-  }), [agent, document, ais.models, apps.apps, agents, navigation, onConnectAi]);
-
-  const tryIt = async () => {
-    await document.flush();
-    navigation.change({ isTrying: true });
+    save: work.flush,
   };
-  const content: Record<AgentTab, () => React.ReactNode> = {
+  const content: Record<AgentTab, () => ReactNode> = {
     build: () => <BuildTab view={navigation.view} shown={navigation.step} onView={view => navigation.change({ view })} />,
     improve: () => <ImproveTab />,
-    versions: () => <VersionsTab document={document} />,
+    versions: () => <VersionsTab />,
     share: () => <ShareTab />,
   };
-  const trying = <TryPanel key={id} agent={agent} isBeside={isWide} onClose={() => navigation.change({ isTrying: false })} />;
 
   return (
     <AgentEditorContext value={editor}>
       <Box sx={{ display: 'flex', gap: 3, alignItems: 'flex-start' }}>
         <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
           <AgentHead
-            document={document}
-            isTrying={navigation.isTrying}
+            work={work}
             onAll={() => navigation.close()}
-            onTry={() => void tryIt()}
+            onTry={() => void work.flush().then(() => navigation.change({ isTrying: true }))}
             onChangeWithAi={() => setSheet('change')}
             onCheck={() => setSheet('check')}
             onDuplicate={() => onDuplicate(id)}
             onDelete={() => onDelete(id)}
           />
           <div aria-live="polite">
-            {others.length > 0 && <Alert severity="info" sx={{ mt: 1.5 }}>{t('agentEdit.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Alert>}
-            {state.refused && <Alert severity="error" sx={{ mt: 1.5 }}>{t('agentEdit.refused', { reason: state.refused })}</Alert>}
-            {state.isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringBack id={id} onBack={() => void document.flush()} />}>{t('agentEdit.gone')}</Alert>}
+            {others.length > 0 && <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>{t('agentEdit.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>}
+            {refused && <Alert severity="error" sx={{ mt: 1.5 }}>{t('agentEdit.refused', { reason: refused })}</Alert>}
+            {isGone && <Alert severity="warning" sx={{ mt: 1.5 }} action={<BringBack id={id} onBack={() => void work.flush()} />}>{t('agentEdit.gone')}</Alert>}
           </div>
           <Box sx={{ mt: 2 }}>
             <TabbedContent label={t('agentEdit.tabs')} tabs={AGENT_TABS.map(key => ({ key, label: t(`agentEdit.tab.${key}`) }))} selected={navigation.tab} onSelect={tab => navigation.change({ tab })}>
@@ -140,7 +141,7 @@ function OpenedAgent({ id, document, navigation, agents, ais, apps, onConnectAi,
             </TabbedContent>
           </Box>
         </Box>
-        {navigation.isTrying && trying}
+        {navigation.isTrying && <TryPanel agent={agent} isBeside={isWide} onClose={() => navigation.change({ isTrying: false })} />}
       </Box>
       {sheet === 'change' && <ChangeWithAi onClose={() => setSheet(undefined)} />}
       {sheet === 'check' && <CheckAgent onClose={() => setSheet(undefined)} />}

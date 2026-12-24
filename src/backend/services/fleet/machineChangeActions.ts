@@ -125,6 +125,11 @@ async function itemNames(): Promise<Map<string, string>> {
   return new Map([...models.map(model => [model.id, model.displayName || model.name] as const), ...flows.map(flow => [flow.id, flow.name] as const)]);
 }
 
+/** Every value in which two states of an agent differ, named as a person knows it and without keys. */
+export async function agentDifferences(before: Flow, after: Flow): Promise<MachineChangeValue[]> {
+  return agentValues(before, after, await itemNames());
+}
+
 async function itemValues(change: MachineChange): Promise<MachineChangeValue[]> {
   const names = await itemNames();
   const after = await currentItem(change);

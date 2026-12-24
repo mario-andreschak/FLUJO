@@ -38,8 +38,8 @@ async function openDocument(workspace: string, id: string): Promise<AgentDocumen
 
 export type OpenedAgent = 'loading' | 'missing' | 'failed' | AgentDocument;
 
-/** Opens an agent to work on it and keeps it in step with what others save. */
-export function useOpenedAgent(id: string): OpenedAgent {
+/** Opens an agent to work on it and keeps it in step with what others save. The second value opens it again. */
+export function useOpenedAgent(id: string): [OpenedAgent, () => void] {
   const [workspace] = useState(getSelectedWorkspace);
   const [opened, setOpened] = useState<OpenedAgent>('loading');
 
@@ -71,7 +71,7 @@ export function useOpenedAgent(id: string): OpenedAgent {
     }).catch(() => undefined);
   };
   useInterval(refresh, REFRESH_MS);
-  return opened;
+  return [opened, () => void open()];
 }
 
 export function useAgentState(document: AgentDocument) {

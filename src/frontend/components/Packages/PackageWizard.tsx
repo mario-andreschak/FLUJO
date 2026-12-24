@@ -98,6 +98,8 @@ interface WizardEntities {
 interface Props {
   open: boolean;
   onClose: () => void;
+  /** Agents that are chosen already. */
+  flowIds?: readonly string[];
 }
 
 /**
@@ -107,7 +109,7 @@ interface Props {
  * backend (`/api/packages/resolve`); the final manifest is assembled and
  * downloaded via `/api/packages/build`. No secret values ever leave the host.
  */
-export default function PackageWizard({ open, onClose }: Props) {
+export default function PackageWizard({ open, onClose, flowIds }: Props) {
   const theme = useTheme();
   const { t, tp, formatNumber, formatList } = useI18n();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
@@ -121,7 +123,7 @@ export default function PackageWizard({ open, onClose }: Props) {
     plannedExecutions: [],
   });
   const [loadingEntities, setLoadingEntities] = useState(true);
-  const [selectedFlows, setSelectedFlows] = useState<Set<string>>(new Set());
+  const [selectedFlows, setSelectedFlows] = useState<Set<string>>(() => new Set(flowIds));
   const [selectedModels, setSelectedModels] = useState<Set<string>>(new Set());
   const [selectedServers, setSelectedServers] = useState<Set<string>>(new Set());
   const [selectedPlanned, setSelectedPlanned] = useState<Set<string>>(new Set());

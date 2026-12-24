@@ -17,7 +17,7 @@ import { directConfigurationTargetFor, shouldOpenNodePicker } from '@/frontend/c
 import { FLOW_QUICK_CONNECT_EVENT, type FlowQuickConnectEventDetail } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes';
 import { FlowNamesContext } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/flowNamesContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useLatest } from '@/frontend/hooks/timing';
+import useLatest from '@/frontend/hooks/useLatest';
 import type { FlowNode, NodeType } from '@/shared/types/flow';
 import { validTargetTypesFor } from '@/utils/shared/connectionRules';
 import AddStep from '../steps/AddStep';

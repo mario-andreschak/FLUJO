@@ -2,39 +2,16 @@
 
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, CircularProgress, Stack, Typography } from '@mui/material';
-import type { FleetProblem, MachineChangeDetail, MachineChangeValue, MachineChangeView } from '@/shared/types/fleet';
+import type { FleetProblem, MachineChangeDetail, MachineChangeView } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
 import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
 import { MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import UndoRounded from '@mui/icons-material/UndoRounded';
-import { changeLine, changeTime, differingLines, fieldName, valueText } from './changeWords';
+import { changeLine, changeTime } from './changeWords';
+import ValueDifference, { TEXT_BOX } from './ValueDifference';
 import { machineChangeUndone, refreshMachineChanges } from './machineChanges';
-
-const TEXT_BOX = {
-  m: 0, p: 1, borderRadius: 1.5, bgcolor: 'action.hover', typography: 'caption', fontFamily: 'var(--font-geist-mono), ui-monospace, monospace', fontVariantLigatures: 'none',
-  whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 320, overflow: 'auto',
-} as const;
-
-function ValueDifference({ value }: { value: MachineChangeValue }) {
-  const { t } = useI18n();
-  const shown = differingLines(value);
-  const title = [value.step, fieldName(value.field, t)].filter(Boolean).join(' · ');
-  return (
-    <Box role="group" aria-label={title}>
-      <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.5, overflowWrap: 'anywhere' }}>{title}</Typography>
-      <Stack spacing={1}>
-        {([['machineChange.before', shown.before], ['machineChange.now', shown.after]] as const).map(([label, text]) => (
-          <Box key={label} sx={{ minWidth: 0 }}>
-            <Typography variant="caption" color="text.secondary">{t(label)}</Typography>
-            <Box component="pre" sx={TEXT_BOX}>{valueText(text, t)}</Box>
-          </Box>
-        ))}
-      </Stack>
-    </Box>
-  );
-}
 
 function lineColor(line: string): string {
   if (/^(diff |index |new file |deleted file |--- |\+\+\+ |@@)/.test(line)) return 'text.secondary';
