@@ -6,6 +6,8 @@ export type { FlowNode, NodeType } from '@/shared/types/flow/flow';
 export interface Flow {
   id: string;
   name: string;
+  /** The name for programs, when another agent already has this name. */
+  apiName?: string;
   /** Optional, user-authored free-text description shown on the Flow Card. */
   description?: string;
   /**

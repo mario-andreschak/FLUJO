@@ -141,7 +141,7 @@ describe('addDetectedSubscriptionModels', () => {
 
   it('never brings back a model the person deleted', async () => {
     const [model] = await addDetectedSubscriptionModels(dependencies());
-    expect(await modelService.deleteModel(model.id)).toEqual({ success: true });
+    expect(await modelService.deleteModel(model.id)).toMatchObject({ success: true });
     later();
     const deps = dependencies();
     expect(await addDetectedSubscriptionModels(deps)).toEqual([]);

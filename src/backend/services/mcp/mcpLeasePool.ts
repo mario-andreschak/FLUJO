@@ -19,13 +19,18 @@
  */
 import os from 'node:os';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { runningChatsWith } from '@/backend/execution/flow/conversationStateRegistry';
+import { isProtectedExecutionServer } from '@/backend/execution/extensions';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import { createLogger } from '@/utils/logger';
+import { stepUsesApp } from '@/utils/shared/whereUsed';
 import { DEFAULT_IDLE_CLOSE_MINUTES } from '@/shared/config/mcpIdleClose';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
 import {
   addLease,
   addPin,
   getRuntime,
+  hasPinnedWork,
   hasWorkToInterrupt,
   holdRuntime,
   listAllRuntimes,
@@ -36,6 +41,7 @@ import {
   type McpRuntimeRecord,
   type McpRuntimeState,
 } from './lifecycleCoordinator';
+import { forgetRetiringServer, keepRetiringServer, retiringServerConfig } from './retiringServers';
 import { bundledWorkloadEndsWithin } from './trustedHost';
 
 const log = createLogger('backend/services/mcp/mcpLeasePool');
@@ -107,6 +113,42 @@ interface PoolCounters {
 declare global {
   var __flujo_mcp_pool_counters: PoolCounters | undefined;
   var __flujo_mcp_pool_counters_by_workspace: Map<string, PoolCounters> | undefined;
+  var __flujo_mcp_running_calls: Map<Client, RunningCalls> | undefined;
+}
+
+const RETIREMENT_CHECK_MS = 1_000;
+
+function usedByWork(serverName: string, begunBy: number): boolean {
+  const record = peekRuntime(serverName);
+  return Boolean(record && (record.leases > 0 || record.holds.size > 0))
+    || runningChatsWith((flow) => flow.nodes.some((node) => stepUsesApp(node, serverName)), begunBy) > 0;
+}
+
+/**
+ * Keeps an app that is being deleted for the work that uses it. The returned
+ * function closes it now, or once that work has ended, and then calls `onClosed`.
+ */
+export function retireServer(
+  backend: Pick<LeaseBackend, 'getClient' | 'disconnectServer'>,
+  config: MCPServerConfig,
+  onClosed: () => Promise<void>,
+): () => Promise<void> {
+  const deletedAt = Date.now();
+  const isRetiring = () => retiringServerConfig(config.name) === config;
+  const mayClose = () => isRetiring() && !usedByWork(config.name, deletedAt);
+  keepRetiringServer(config);
+  const close = async (): Promise<void> => {
+    if (mayClose()) {
+      await backend.disconnectServer(config.name, { onlyIf: mayClose })
+        .catch((error: unknown) => log.warn(`Could not close the deleted app ${config.name} yet`, error));
+      if (isRetiring() && !backend.getClient(config.name)) {
+        forgetRetiringServer(config.name);
+        await onClosed().catch((error: unknown) => log.warn(`Could not remove the files of the deleted app ${config.name}`, error));
+      }
+    }
+    if (isRetiring()) setTimeout(() => void close(), RETIREMENT_CHECK_MS).unref?.();
+  };
+  return close;
 }
 
 function counters(): PoolCounters {
@@ -135,9 +177,61 @@ function counters(): PoolCounters {
   return value;
 }
 
+/** Calls still running on each connection, and how to close one that a newer connection replaced meanwhile. */
+type RunningCalls = { calls: number; workspace: string; close?: () => Promise<void> };
+
+function runningCalls(): Map<Client, RunningCalls> {
+  return global.__flujo_mcp_running_calls ??= new Map<Client, RunningCalls>();
+}
+
+function callEnded(client: Client): void {
+  const running = runningCalls().get(client);
+  if (!running || --running.calls > 0) return;
+  runningCalls().delete(client);
+  void running.close?.();
+}
+
+/** An isolated or protected app is never started a second time beside its first connection. */
+export const mayRunBeside = (serverName: string, config: MCPServerConfig | null | undefined): boolean =>
+  config?.isolation === undefined && !isProtectedExecutionServer(serverName);
+
+/** An open App keeps its session in the connection, and some apps may not run twice: such a connection is not replaced while in use. */
+export const staysWhileInUse = (serverName: string, config: MCPServerConfig | null | undefined): boolean =>
+  hasPinnedWork(serverName) || !mayRunBeside(serverName, config);
+
+/** False when the caller closes `client` now: nothing runs on it, or it may not stay beside a new one. Otherwise its last call closes it. */
+export function closeAfterRunningCalls(
+  client: Client,
+  serverName: string,
+  config: MCPServerConfig | null | undefined,
+  close: () => Promise<unknown>,
+): boolean {
+  const running = runningCalls().get(client);
+  if (!running || !mayRunBeside(serverName, config)) return false;
+  log.info(`The replaced connection of ${serverName} closes when its ${running.calls} running call(s) finish.`);
+  running.close = async () => {
+    try { await close(); }
+    catch (error) { log.warn(`Closing the replaced connection of ${serverName} failed:`, error); }
+  };
+  return true;
+}
+
+/** Shutting down: replaced connections no longer wait for the calls that keep them open. */
+export async function closeReplacedConnections(): Promise<void> {
+  const workspace = getCurrentWorkspace();
+  const replaced = [...runningCalls()].filter(([, running]) => running.close && running.workspace === workspace);
+  await Promise.all(replaced.map(([client, running]) => {
+    runningCalls().delete(client);
+    return running.close!();
+  }));
+}
+
 function makeLease(serverName: string, client: Client, generation: number): McpLease {
   let released = false;
   addLease(serverName);
+  const running = runningCalls().get(client) ?? { calls: 0, workspace: getCurrentWorkspace() };
+  running.calls += 1;
+  runningCalls().set(client, running);
   return {
     serverName,
     generation,
@@ -153,6 +247,7 @@ function makeLease(serverName: string, client: Client, generation: number): McpL
       if (released) return;
       released = true;
       removeLease(serverName);
+      callEnded(client);
     },
   };
 }

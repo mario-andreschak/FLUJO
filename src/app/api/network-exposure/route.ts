@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getSandboxPort, SANDBOX_PUBLIC_URL_ENV } from '@/backend/mcpApps/sandboxServer';
 import { getExposureMode } from '@/utils/http/exposureMode';
 import { getInstallMode } from '@/utils/paths';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -13,6 +14,8 @@ export async function GET() {
     {
       active: getExposureMode(),
       installMode: getInstallMode(),
+      appViewPort: getSandboxPort(),
+      appViewAddressSet: Boolean(process.env[SANDBOX_PUBLIC_URL_ENV]?.trim()),
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );

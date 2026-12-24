@@ -24,17 +24,21 @@ jest.mock('@/backend/services/mcp/mcpb/trustedRoots', () => ({
 }));
 
 const mockServers = new Map<string, MCPServerConfig>();
-const mockUpdateServerConfig = jest.fn(async (name: string, updates: Partial<MCPServerConfig>) => {
-  const merged = { ...(mockServers.get(name) ?? {}), ...updates } as MCPServerConfig;
+const mockUpdateServerConfig = jest.fn(async (asked: string, updates: Partial<MCPServerConfig>, options?: { addBeside?: boolean }) => {
+  const beside = options?.addBeside && mockServers.has(asked);
+  const name = beside ? `${asked}-2` : asked;
+  const merged = { ...(mockServers.get(name) ?? {}), ...updates, name, ...(beside ? { givenName: asked } : {}) } as MCPServerConfig;
   mockServers.set(name, merged);
   return merged;
 });
 const mockDisconnectServer = jest.fn(async () => ({ success: true }));
 const mockConnectServer = jest.fn(async () => ({ success: true }));
+const mockRootsOfDeletedServers = jest.fn(async (): Promise<string[]> => []);
+jest.mock('@/backend/services/mcp/retiringServers', () => ({ rootsOfDeletedServers: () => mockRootsOfDeletedServers() }));
 jest.mock('@/backend/services/mcp', () => ({
   mcpService: {
     loadServerConfigs: async () => [...mockServers.values()],
-    updateServerConfig: (name: string, updates: Partial<MCPServerConfig>) => mockUpdateServerConfig(name, updates),
+    updateServerConfig: (...args: Parameters<typeof mockUpdateServerConfig>) => mockUpdateServerConfig(...args),
     disconnectServer: () => mockDisconnectServer(),
     connectServer: () => mockConnectServer(),
   },
@@ -469,6 +473,24 @@ describe('installing', () => {
     expect((await listRoot()).sort()).toEqual(['hello-bundle']);
   });
 
+  it('leaves the files of a deleted app alone and takes the next folder, also for the next update', async () => {
+    const kept = mcpbInstallDir('hello-bundle');
+    await fs.mkdir(kept, { recursive: true });
+    await fs.writeFile(path.join(kept, 'mine.txt'), 'old');
+    mockRootsOfDeletedServers.mockResolvedValue([kept]);
+    try {
+      for (const upgraded of [false, true]) {
+        const result = await install(await validBundle(), { api_key: 'secret-value-1', roots: dataFolder });
+        expect(result).toMatchObject({ serverName: 'hello-bundle', upgraded });
+        expect(mockServers.get('hello-bundle')!.rootPath).toBe(mcpbInstallDir('hello-bundle-2'));
+      }
+      await expect(fs.readFile(path.join(kept, 'mine.txt'), 'utf8')).resolves.toBe('old');
+      expect((await listRoot()).sort()).toEqual(['hello-bundle', 'hello-bundle-2']);
+    } finally {
+      mockRootsOfDeletedServers.mockResolvedValue([]);
+    }
+  });
+
   it('asks for a required setting before writing anything', async () => {
     const error = await expectMcpbError(install(await validBundle(), {}), 'missing-config');
     expect(error.fields).toEqual(['api_key']);
@@ -482,11 +504,13 @@ describe('installing', () => {
     await expectMcpbError(installMcpbBundle({ bytes: other, reviewedDigest: reviewed.digest, serverName: 'hello-bundle', userConfig: { api_key: 'k' } }), 'changed-since-review');
   });
 
-  it('refuses a name another connected app already uses', async () => {
+  it('installs beside another connected app that has the same name, and upgrades that install later', async () => {
     mockServers.set('hello-bundle', { name: 'hello-bundle', transport: 'stdio', command: 'node', args: [], env: {}, disabled: false, rootPath: '', _buildCommand: '', _installCommand: '' } as MCPServerConfig);
     const review = await reviewMcpbBundle(await validBundle());
     expect(review.suggestedServerName).toBe('hello-bundle-2');
-    await expectMcpbError(install(await validBundle(), { api_key: 'k' }, 'hello-bundle'), 'name-taken');
+    await expect(install(await validBundle(), { api_key: 'k', roots: dataFolder }, 'hello-bundle')).resolves.toMatchObject({ serverName: 'hello-bundle-2', upgraded: false });
+    expect(mockServers.get('hello-bundle')).toMatchObject({ command: 'node', rootPath: '' });
+    await expect(install(await validBundle({ version: '2.0.0' }), { roots: dataFolder }, 'hello-bundle')).resolves.toMatchObject({ serverName: 'hello-bundle-2', upgraded: true });
     await expectMcpbError(install(await validBundle(), { api_key: 'k' }, '../escape'), 'invalid-name');
   });
 

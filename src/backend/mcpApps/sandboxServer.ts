@@ -84,19 +84,20 @@ export function sandboxAllowAllContent(): boolean {
 }
 
 /**
- * Whether the hosted sandbox settings are read at all.
+ * Whether the extra dashboard origins are read at all. The address for app views
+ * is always used: it can be entered on the Settings page, and in Localhost mode
+ * it applies only to requests that arrive through a front door.
  *
  *  - Local Network, Public, legacy installs and starts without the launcher:
  *    always.
  *  - Localhost set by the operator where FLUJO is started
  *    (`FLUJO_EXPOSURE_MODE=localhost`): yes. FLUJO then sits behind a trusted
- *    front door on the same machine, and the settings apply only to requests
- *    that arrive through it (see {@link deriveSandboxPublicUrl}).
+ *    front door on the same machine.
  *  - Localhost chosen on the Settings page, or forced by the launcher's secure
  *    default: no. Variables left over from an older hosted setup must not
  *    outlive the narrower choice.
  */
-function shouldUseSandboxEndpointConfiguration(): boolean {
+function shouldUseConfiguredHostOrigins(): boolean {
   const source = process.env.FLUJO_EXPOSURE_MODE_SOURCE;
   return !source
     || source === 'legacy'
@@ -298,7 +299,7 @@ function parseHttpOrigin(value: string): string | undefined {
  * empty (fail closed); same-host fallback applies only when it is omitted.
  */
 export function getConfiguredSandboxHostOrigins(): string[] {
-  if (!shouldUseSandboxEndpointConfiguration()) return [];
+  if (!shouldUseConfiguredHostOrigins()) return [];
   const raw = process.env[SANDBOX_HOST_ORIGINS_ENV];
   if (!raw?.trim()) return [];
 
@@ -321,7 +322,7 @@ export function getConfiguredSandboxHostOrigins(): string[] {
  * dashboard origins: this computer's own dashboard keeps working unchanged.
  */
 function configuredHostOriginsReplaceDefaults(): boolean {
-  return shouldUseSandboxEndpointConfiguration()
+  return shouldUseConfiguredHostOrigins()
     && getExposureMode() !== 'localhost'
     && Boolean(process.env[SANDBOX_HOST_ORIGINS_ENV]?.trim());
 }
@@ -331,9 +332,8 @@ function configuredHostOriginsReplaceDefaults(): boolean {
  * TLS for this distinct origin and proxy it to the plain HTTP listener.
  * Supports `{app}` as a hostname label for hosted/network templating.
  */
-export function getSandboxPublicUrl(): string | undefined {
-  if (!shouldUseSandboxEndpointConfiguration()) return undefined;
-  const raw = process.env[SANDBOX_PUBLIC_URL_ENV]?.trim();
+export function getSandboxPublicUrl(address = process.env[SANDBOX_PUBLIC_URL_ENV]): string | undefined {
+  const raw = address?.trim();
   if (!raw) return undefined;
   try {
     const parsed = new URL(raw);
@@ -355,11 +355,6 @@ export function getSandboxPublicUrl(): string | undefined {
   }
 }
 
-export function hasSandboxPublicUrlConfiguration(): boolean {
-  return shouldUseSandboxEndpointConfiguration()
-    && Boolean(process.env[SANDBOX_PUBLIC_URL_ENV]?.trim());
-}
-
 /**
  * Origin keys are embedded as exactly one DNS label. The route derives them
  * from verified app identity; this boundary still validates its input so a
@@ -372,8 +367,7 @@ function isValidSandboxOriginKey(originKey: unknown): originKey is string {
 }
 
 /** Parse the configured hosted URL only when `{app}` is one whole DNS label. */
-function getValidSandboxAppUrlTemplate(): URL | undefined {
-  const configured = getSandboxPublicUrl();
+function getValidSandboxAppUrlTemplate(configured = getSandboxPublicUrl()): URL | undefined {
   if (!configured) return undefined;
 
   try {
@@ -427,21 +421,6 @@ export function describeSandboxEndpointConfiguration():
   const mode = getExposureMode();
   const prefix = `MCP Apps sandbox (${mode} mode):`;
 
-  if (!shouldUseSandboxEndpointConfiguration()) {
-    const names = [rawUrl && SANDBOX_PUBLIC_URL_ENV, rawOrigins && SANDBOX_HOST_ORIGINS_ENV]
-      .filter(Boolean)
-      .join(' and ');
-    const reason = process.env.FLUJO_EXPOSURE_MODE_SOURCE === 'settings'
-      ? 'Localhost was chosen on the Settings page'
-      : 'the saved network setting could not be read, so FLUJO started in safe Localhost mode';
-    return {
-      level: 'warn',
-      message: `${prefix} ignoring ${names} because ${reason}; `
-        + 'app views use <app>.localhost on this computer. Behind a trusted front door on '
-        + 'this machine, also set FLUJO_EXPOSURE_MODE=localhost where FLUJO is started.',
-    };
-  }
-
   const used: string[] = [];
   const ignored: string[] = [];
   if (rawUrl) {
@@ -453,7 +432,8 @@ export function describeSandboxEndpointConfiguration():
         + '{app} may only be one whole part of the host name)');
     }
   }
-  if (rawOrigins) {
+  const originsAreRead = shouldUseConfiguredHostOrigins();
+  if (rawOrigins && originsAreRead) {
     const valid = getConfiguredSandboxHostOrigins();
     const invalid = rawOrigins.split(',')
       .map(value => value.trim())
@@ -479,7 +459,14 @@ export function describeSandboxEndpointConfiguration():
         ? 'app views keep the local <app>.localhost address.'
         : 'app views fall back to the automatic address, which HTTPS dashboards cannot load.'));
   }
-  return { level: ignored.length > 0 ? 'warn' : 'info', message: parts.join(' ') };
+  if (rawOrigins && !originsAreRead) {
+    const reason = process.env.FLUJO_EXPOSURE_MODE_SOURCE === 'settings'
+      ? 'Localhost was chosen on the Settings page'
+      : 'the saved network setting could not be read, so FLUJO started in safe Localhost mode';
+    parts.push(`Ignoring ${SANDBOX_HOST_ORIGINS_ENV} because ${reason}. Behind a trusted front door on `
+      + 'this machine, also set FLUJO_EXPOSURE_MODE=localhost where FLUJO is started.');
+  }
+  return { level: ignored.length > 0 || (rawOrigins && !originsAreRead) ? 'warn' : 'info', message: parts.join(' ') };
 }
 
 /**
@@ -506,8 +493,7 @@ function logSandboxEndpointConfigurationOnce(state: SandboxRuntimeState): void {
  * `{app}` outside the hostname, so a misplaced placeholder is rejected in
  * either spelling.
  */
-function getSharedSandboxPublicUrl(): string | undefined {
-  const configured = getSandboxPublicUrl();
+function getSharedSandboxPublicUrl(configured = getSandboxPublicUrl()): string | undefined {
   if (!configured || configured.includes('{app}') || /%7Bapp%7D/i.test(configured)) {
     return undefined;
   }
@@ -520,8 +506,8 @@ function getSharedSandboxPublicUrl(): string | undefined {
  * like the LAN fallback; each proxy token stays scoped to that key and
  * untrusted App HTML still renders in the nested sandboxed View).
  */
-function configuredSandboxUrlFor(originKey: string): string | undefined {
-  const template = getValidSandboxAppUrlTemplate();
+function configuredSandboxUrlFor(originKey: string, configured = getSandboxPublicUrl()): string | undefined {
+  const template = getValidSandboxAppUrlTemplate(configured);
   if (template) {
     const labels = template.hostname.toLowerCase().split('.');
     template.hostname = labels
@@ -530,11 +516,24 @@ function configuredSandboxUrlFor(originKey: string): string | undefined {
     return template.href;
   }
 
-  const shared = getSharedSandboxPublicUrl();
+  const shared = getSharedSandboxPublicUrl(configured);
   if (!shared) return undefined;
   const sharedUrl = new URL(shared);
   sharedUrl.searchParams.set('originKey', originKey);
   return sharedUrl.href;
+}
+
+/** Whether a page at `pageOrigin` can show app views from this sandbox URL. */
+export function sandboxUrlFitsPage(sandboxUrl: string, pageOrigin: string): boolean {
+  const sandbox = new URL(sandboxUrl);
+  const page = new URL(pageOrigin);
+  return sandbox.origin !== page.origin && (page.protocol !== 'https:' || sandbox.protocol === 'https:');
+}
+
+/** The same rules for an address somebody wants to save. */
+export function isUsableSandboxAddress(address: string, pageOrigin: string): boolean {
+  const url = configuredSandboxUrlFor('app', getSandboxPublicUrl(address) ?? '');
+  return url !== undefined && sandboxUrlFitsPage(url, pageOrigin);
 }
 
 /**
@@ -545,8 +544,8 @@ function configuredSandboxUrlFor(originKey: string): string | undefined {
  *   - A configured public URL WITHOUT `{app}` serves every app from that one
  *     TLS-terminated shared origin (one DNS record, one certificate). The
  *     scoped key travels in the authenticated URL like the LAN fallback.
- *   - Plain-HTTP LAN requests reuse the already-working request hostname and
- *     sandbox port. The scoped key travels in the authenticated URL because a
+ *   - Every other request reuses its already-working protocol and hostname with
+ *     the sandbox port. The scoped key travels in the authenticated URL because a
  *     server cannot create DNS records for invented LAN subdomains.
  *
  * In Localhost mode this computer always gets `<originKey>.localhost`. Only a
@@ -587,9 +586,11 @@ export function deriveSandboxPublicUrl(
   const configured = configuredSandboxUrlFor(originKey);
   if (configured) return configured;
 
-  // Browsers block an HTTP iframe inside an HTTPS page. HTTPS deployments need
-  // a real TLS endpoint, but ordinary HTTP LAN use needs no DNS/proxy config.
-  if (hostUrl.protocol !== 'http:') return undefined;
+  // A wrong address in Settings or from the administrator is reported, never replaced by a shared one behind https.
+  if (hostUrl.protocol !== 'http:' && process.env[SANDBOX_PUBLIC_URL_ENV]?.trim()) return undefined;
+  // The same name on the sandbox port, with the page's own protocol because a
+  // browser blocks an HTTP frame inside an HTTPS page. When a proxy serves only
+  // the main port, the frame stays silent and the app view points to Settings.
   hostUrl.port = String(port);
   hostUrl.pathname = '/sandbox.html';
   hostUrl.search = '';

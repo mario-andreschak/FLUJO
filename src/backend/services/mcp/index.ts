@@ -36,7 +36,6 @@ import {
   MCPServiceResponse,
   MCPToolResponse as ToolResponse,
   MCPStdioOAuthStatus,
-  type MCPShutdownReceipt,
   type McpGetSkillResult,
   type McpLoadedSkill,
   type McpReadSkillDirectoryResult,
@@ -60,11 +59,16 @@ import {
 } from "./lifecycleCoordinator";
 import {
   acquireLease,
+  closeAfterRunningCalls,
   getPoolDiagnostics,
   pinServer,
+  staysWhileInUse,
   unpinServer,
   type AcquireResult,
 } from "./mcpLeasePool";
+import { serverConfigInUse } from "./retiringServers";
+import { disconnectAllServers, type DisconnectAllResult } from "./disconnectAll";
+import { currentServerName } from "./renamedServers";
 import { observeHostRequests } from "./runtimeActivity";
 import { forgetServerBusy } from "./serverBusy";
 import {
@@ -486,14 +490,9 @@ export class MCPService {
       return null;
     }
 
-    const config = configs.find((c) => c.name === serverName);
-
-    if (!config) {
-      log.warn(`getServerConfig: Server ${serverName} not found in configs`);
-      return null;
-    }
-
-    return config;
+    const config = serverConfigInUse(configs, serverName);
+    if (!config) log.warn(`getServerConfig: Server ${serverName} not found in configs`);
+    return config ?? null;
   }
 
   /**
@@ -788,9 +787,13 @@ export class MCPService {
         // Deregister BEFORE closing so the transport's own close event is recognized
         // as FLUJO-initiated and does not schedule a reconnect (see deregisterClient).
         this.deregisterClient(config.name);
+        const replaced = client;
+        const close = () => safelyCloseClient(replaced, config.name, config);
         try {
-          const closed = await safelyCloseClient(client, config.name, config);
-          if (closed.isolation?.cleanupOutcome === 'unknown') throw new McpIsolationError('ISOLATION_UNAVAILABLE');
+          if (!closeAfterRunningCalls(replaced, config.name, config, close)) {
+            const closed = await close();
+            if (closed.isolation?.cleanupOutcome === 'unknown') throw new McpIsolationError('ISOLATION_UNAVAILABLE');
+          }
         } catch (closeError) {
           if (closeError instanceof McpRuntimeAuthorityRetirementError || closeError instanceof BundledFlujoWorkloadError) throw closeError;
           if (closeError instanceof McpIsolationError) throw closeError;
@@ -1312,7 +1315,7 @@ export class MCPService {
    */
   async disconnectServer(
     serverName: string,
-    options: { onlyIf?: () => boolean } = {},
+    options: { onlyIf?: () => boolean; afterRunningCalls?: boolean } = {},
   ): Promise<MCPServiceResponse> {
     log.debug(`disconnectServer: Entering method for server ${serverName}`);
 
@@ -1378,7 +1381,9 @@ export class MCPService {
         catch (error) { teardownFailure = error; }
         // Cleanup owns the client now and must finish even after request revocation.
         try {
-          const observation = await safelyCloseClient(closingClient, serverName, config);
+          const close = () => safelyCloseClient(closingClient, serverName, config);
+          if (options.afterRunningCalls && !teardownFailure && closeAfterRunningCalls(closingClient, serverName, config, close)) return;
+          const observation = await close();
           if (teardownFailure) throw teardownFailure;
           return observation;
         }
@@ -1427,51 +1432,14 @@ export class MCPService {
    * calling this from several signal handlers at once is safe. Never rejects — a
    * shutdown path must not be derailed by one uncooperative server.
    */
-  async disconnectAll(reason: string): Promise<{
-    /** Legacy connection-disconnect outcomes; these names do not certify exit. */
-    closed: string[];
-    failed: string[];
-    shutdownReceipts: MCPShutdownReceipt[];
-  }> {
-    const closed: string[] = [];
-    const failed: string[] = [];
-    const shutdownReceipts: MCPShutdownReceipt[] = [];
-    // Snapshot the names first: closing mutates the shared registry.
-    const serverNames = Array.from(new Set(Array.from(this.clients.keys())));
-    log.info(`disconnectAll: tearing down ${serverNames.length} MCP server(s) (${reason})`);
-
-    const outcomes = await Promise.allSettled(serverNames.map(async (serverName) => {
-      // Retry timers must die first, or a pending retry fires mid-shutdown and
-      // re-forks the very server we just closed.
-      this.clearRetryTimer(serverName);
-      this.connectionRetryAttempts.delete(serverName);
-      try {
-        const result = await this.disconnectServer(serverName);
-        if (result.shutdownReceipt) shutdownReceipts.push(result.shutdownReceipt);
-        if (result.success) closed.push(serverName);
-        else failed.push(serverName);
-      } catch (error) {
-        if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
-        log.warn(
-          `disconnectAll: teardown of ${serverName} threw: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        failed.push(serverName);
-      }
-    }));
-    for (const outcome of outcomes) if (outcome.status === 'rejected') throw outcome.reason;
-
-    // Any record still holding a retry timer (a server that was cold but
-    // scheduled to retry) must be silenced too, or the process cannot exit.
-    for (const [serverName] of Array.from(this.connectionRetryTimers)) {
-      this.clearRetryTimer(serverName);
-      this.connectionRetryAttempts.delete(serverName);
-    }
-
-    log.info(
-      `disconnectAll: closed=${closed.length} failed=${failed.length} (${reason})`,
-    );
-    return { closed, failed, shutdownReceipts };
-  }
+  disconnectAll(reason: string): Promise<DisconnectAllResult> {
+    return disconnectAllServers({
+      connected: () => [...this.clients.keys()],
+      retrying: () => [...this.connectionRetryTimers.keys()],
+      forgetRetry: (name) => { this.clearRetryTimer(name); this.connectionRetryAttempts.delete(name); },
+      disconnectServer: (name) => this.disconnectServer(name),
+    }, reason);
+ }
 
   /**
    * Bounded lifecycle/pool diagnostics (issue #413).
@@ -1559,12 +1527,12 @@ export class MCPService {
     await assertBundledFlujoWorkloadEffectCurrent();
     assertMcpRuntimeAuthorityRetired(serverName);
     if (expectedClient) {
-      // Read-only recovery waits for other borrowers instead of interrupting them, and
-      // must not retire a replacement published while its failed request was finishing.
+      // Read-only recovery first waits for other borrowers, then leaves them their connection,
+      // and must not retire a replacement published while its failed request was finishing.
       const unused = await waitUntilUnused(serverName);
       const current = this.getClient(serverName);
       if (current !== expectedClient) return current ? { success: true } : this.connectServer(serverName);
-      if (!unused) return { success: false, error: `Server '${serverName}' is in use. Retry discovery when its current work finishes.` };
+      if (!unused && staysWhileInUse(serverName, await this.getServerConfig(serverName))) return { success: true };
     }
     log.info(
       `forceReconnect: Forcing fresh connection for server ${serverName}`,
@@ -1576,8 +1544,9 @@ export class MCPService {
       // (see deregisterClient) and does not schedule a competing reconnect.
       this.deregisterClient(serverName);
       const config = await this.getServerConfig(serverName);
+      const close = () => safelyCloseClient(existing, serverName, config || undefined);
       try {
-        await safelyCloseClient(existing, serverName, config || undefined);
+        if (!expectedClient || !closeAfterRunningCalls(existing, serverName, config, close)) await close();
       } catch (closeError) {
           if (closeError instanceof McpRuntimeAuthorityRetirementError || closeError instanceof BundledFlujoWorkloadError) throw closeError;
         log.debug(
@@ -1773,8 +1742,9 @@ export class MCPService {
     trustedContext?: TrustedMcpToolInvocationContext,
     executionExtensionContext?: ExecutionExtensionContext,
   ): Promise<MCPServiceResponse> {
+    serverName = await currentServerName(serverName, async name => Boolean(await this.getServerConfig(name)));
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
-    const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName));
+    const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName), source, trustedContext?.conversationId, signal);
     if (answered) return answered;
     // The calling chat's project folder and folder limits (shipped bash/filesystem
     // only). Resolved up front because it reads — and on a chat's first call
@@ -2323,7 +2293,7 @@ export class MCPService {
       getClient: (name) => this.getClient(name),
       connectServer: (configOrName) => typeof configOrName === 'string'
         ? this.connectServer(configOrName) : this.connectServer(configOrName),
-      disconnectServer: (name) => this.disconnectServer(name),
+      disconnectServer: (name, options) => this.disconnectServer(name, options),
       clearRetryTimer: (name) => this.clearRetryTimer(name),
       notifyRootsChanged: (name) => this.notifyRootsChanged(name),
       ensureManagedServerRootDir: (config) => this.ensureManagedServerRootDir(config),
@@ -2351,6 +2321,10 @@ export class MCPService {
 
   async deleteServerConfig(serverName: string): Promise<MCPServiceResponse> {
     return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName);
+  }
+
+  restoreServerConfig(deleted: MCPServerConfig): Promise<string> {
+    return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted);
   }
 
   /**

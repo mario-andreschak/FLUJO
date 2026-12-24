@@ -1,7 +1,7 @@
 /**
  * Tests for the backend pre-run guard (validateFlowForRun). It loads the flow + current
  * models/servers and delegates to the shared validator. These tests mock the three
- * services to assert wiring: a deleted bound model blocks the run, a clean flow passes,
+ * services to assert wiring: a deleted bound model blocks the run when no other may answer, a clean flow passes,
  * a missing flow is reported, and a failed model/server load skips that family of checks
  * (rather than falsely blocking).
  */
@@ -39,14 +39,24 @@ beforeEach(() => {
 });
 
 describe('validateFlowForRun', () => {
-  it('blocks when the bound model no longer exists', async () => {
-    getFlow.mockResolvedValue(flowFixture('deleted-model'));
+  it('blocks when the bound model no longer exists and the agent may use no other', async () => {
+    getFlow.mockResolvedValue({ ...flowFixture('deleted-model'), allowedModels: ['deleted-model'] });
     loadModels.mockResolvedValue([{ id: 'other', name: 'x' }]);
     loadServerConfigs.mockResolvedValue([]);
 
     const result = await validateFlowForRun('f1');
     expect(result.isRunnable).toBe(false);
     expect(result.issues.map((i) => i.code)).toContain('process-model-missing');
+  });
+
+  it('runs with another model when the bound one no longer exists, and says so', async () => {
+    getFlow.mockResolvedValue(flowFixture('deleted-model'));
+    loadModels.mockResolvedValue([{ id: 'other', name: 'x', displayName: 'Other' }]);
+    loadServerConfigs.mockResolvedValue([]);
+
+    const result = await validateFlowForRun('f1');
+    expect(result.isRunnable).toBe(true);
+    expect(result.issues).toEqual([expect.objectContaining({ code: 'process-model-stand-in', severity: 'warning' })]);
   });
 
   it('passes a clean flow', async () => {

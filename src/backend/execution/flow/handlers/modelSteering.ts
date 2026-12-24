@@ -1,5 +1,6 @@
 // Mid-run steering for agent SDK adapters: claim, send, acknowledge or return waiting messages.
 import { takeSteeringMessages, requeueSteeringMessages, subscribeSteeringMessages, markSteeringDelivered } from '@/backend/execution/flow/steeringInbox';
+import { tellWorkingFolder } from '@/backend/execution/flow/workingFolder';
 import { isSelfOrchestratingAdapter, type ModelAdapter } from '@/shared/types/model/provider';
 import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import type { ModelSteering } from '@/backend/services/model/adapters/types';
@@ -36,8 +37,8 @@ export function createModelSteering(context: ModelSteeringContext): ModelSteerin
         await executionAuthority?.pollRelatedInputs?.();
         const waiting = takeSteeringMessages(conversationId);
         if (!waiting.length) return undefined;
-        const pending = waiting.map(message =>
-          !message.processNodeId && nodeId ? { ...message, processNodeId: nodeId } : message);
+        const pending = await tellWorkingFolder(waiting.map(message =>
+          !message.processNodeId && nodeId ? { ...message, processNodeId: nodeId } : message), conversationId);
         let accepted = false;
         let returned = false;
         return {

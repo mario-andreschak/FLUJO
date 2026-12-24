@@ -44,7 +44,9 @@ import {
   systemScreenshotToolDefinition,
   systemScreenshotHandler,
 } from './systemScreenshot';
+import { SeveralMeantError, theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
+import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -414,7 +416,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'delete_flow',
       description:
-        'PERMANENTLY delete a FLUJO flow (by name or id). This cannot be undone — the flow\'s version history is deleted with it. Verify the target with list_flow_building_blocks first. A flow that Personas, automations or other flows still use is not deleted unless replace_with names a flow to use there instead.',
+        'Delete a FLUJO flow (by name or id). A person can bring it back for 30 days under "Recently deleted" on the Agents page. Verify the target with list_flow_building_blocks first. Personas, automations and other flows that use it need another flow afterwards; replace_with names one to use there instead.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -639,10 +641,8 @@ export function internalToolDefinitions(): Tool[] {
   ];
 }
 
-/** Resolve a flow by id first (exact), then by name. */
 async function resolveFlow(ref: string) {
-  const flows = await flowService.loadFlows();
-  return flows.find((f) => f.id === ref) ?? flows.find((f) => f.name === ref);
+  return theOneMeant(ref, flowsMeantBy(ref, await flowService.loadFlows()));
 }
 
 async function executeFlow(args: Record<string, unknown>): Promise<CallToolResult> {
@@ -673,7 +673,7 @@ async function executeFlow(args: Record<string, unknown>): Promise<CallToolResul
       requireApproval: false,
     });
     if (result.flowNotFound) {
-      return textResult({ error: `Flow not found: ${result.flowNotFound.name}` }, true);
+      return textResult({ error: result.error?.message ?? `Flow not found: ${result.flowNotFound.name}` }, true);
     }
     if (result.status === 'error') {
       return textResult({ error: result.error?.message ?? 'Unknown error during flow execution.' }, true);
@@ -708,12 +708,16 @@ async function deleteFlow(args: Record<string, unknown>): Promise<CallToolResult
   const outcome = await deleteFlowAndMoveUses(flow.id, plan, null);
   switch (outcome.status) {
     case 'deleted':
-      return textResult({ deleted: true, flowId: flow.id, flowName: flow.name, ...(plan ? { switched: outcome.summary } : {}) });
+      return textResult({
+        deleted: true, flowId: flow.id, flowName: flow.name,
+        ...(plan ? { switched: outcome.summary } : {}),
+        ...(outcome.deleted.needsReplacement > 0 ? { needAnotherFlow: usage?.uses.map((use) => use.place) } : {}),
+      });
     case 'not-found':
       return textResult({ error: `No flow named or with id "${ref}".` }, true);
     case 'in-use':
       return textResult({
-        error: `${flowInUseBody(outcome.usage, outcome.changed).error} Call delete_flow again with replace_with (a flow name or id) to switch every place to that flow first, or ask the person to delete it on the Flows page, where they can choose for each place.`,
+        error: `${flowInUseBody(outcome.usage, outcome.changed).error} Call delete_flow again with replace_with (a flow name or id) to switch every place to that flow first, or without replace_with to delete it now; the places then say that they need another flow.`,
         usedBy: outcome.usage.uses.map((use) => use.place),
       }, true);
     case 'refused':
@@ -818,7 +822,7 @@ async function explainFlow(args: Record<string, unknown>): Promise<CallToolResul
   const ref = String(args?.flow ?? '').trim();
   if (!ref) return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   const flows = await flowService.loadFlows();
-  const flow = flows.find((candidate) => candidate.id === ref) ?? flows.find((candidate) => candidate.name === ref);
+  const flow = theOneMeant(ref, flowsMeantBy(ref, flows));
   if (!flow) return textResult({ error: `No flow named or with id "${ref}". Use list_flows or discover_capabilities.` }, true);
   const executions = await getSchedulerService().list().catch((error) => {
     log.warn('explain_flow could not load planned executions; omitting Waves context', error);
@@ -1281,6 +1285,7 @@ async function listFlows(args: Record<string, unknown>): Promise<CallToolResult>
     const flowList = flows.map((f) => ({
       id: f.id,
       name: f.name,
+      ...(f.apiName ? { apiName: f.apiName } : {}),
       ...(f.description ? { description: truncate(f.description, MAX_FLOW_DESCRIPTION_CHARS) } : {}),
       nodeCount: f.nodes?.length ?? 0,
       ...(f.folder ? { folder: f.folder } : {}),
@@ -1289,7 +1294,7 @@ async function listFlows(args: Record<string, unknown>): Promise<CallToolResult>
       ...(f.updatedAt !== undefined ? { updatedAt: f.updatedAt } : {}),
     })).filter((flow) => {
       const timestamp = flow.updatedAt ?? flow.createdAt ?? 0;
-      return (!parsed.query || `${flow.id} ${flow.name} ${flow.description ?? ''} ${flow.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)) &&
+      return (!parsed.query || `${flow.id} ${flow.name} ${flow.apiName ?? ''} ${flow.description ?? ''} ${flow.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)) &&
         (folder === undefined || (flow.folder ?? '') === folder) &&
         (favorite === undefined || Boolean(flow.favorite) === favorite) &&
         (updatedAfter === undefined || timestamp >= updatedAfter) &&
@@ -1338,7 +1343,7 @@ async function listModels(args: Record<string, unknown>): Promise<CallToolResult
   // Strict whitelist: model configs carry the (encrypted) ApiKey, which must never
   // reach a model's context. Only inert metadata goes out.
   const safeModels = models.filter((model) =>
-    (!parsed.query || `${model.id} ${model.name} ${model.displayName ?? ''} ${model.description ?? ''} ${model.provider ?? ''} ${model.adapter ?? ''} ${model.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)) &&
+    (!parsed.query || `${model.id} ${model.name} ${model.displayName ?? ''} ${model.apiName ?? ''} ${model.description ?? ''} ${model.provider ?? ''} ${model.adapter ?? ''} ${model.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)) &&
     (!providers || providers.includes(model.provider ?? 'openai')) &&
     (!adapters || adapters.includes(model.adapter ?? 'openai')) &&
     (supportsTools === undefined || model.supportsTools === supportsTools) &&
@@ -1350,6 +1355,7 @@ async function listModels(args: Record<string, unknown>): Promise<CallToolResult
       id: m.id,
       name: m.name,
       ...(m.displayName ? { displayName: m.displayName } : {}),
+      ...(m.apiName ? { apiName: m.apiName } : {}),
       ...(m.description ? { description: m.description } : {}),
       ...(m.provider ? { provider: m.provider } : {}),
       ...(m.adapter ? { adapter: m.adapter } : {}),
@@ -2021,6 +2027,7 @@ export async function internalCallTool(
     }
   } catch (err) {
     if (err instanceof BundledFlujoWorkloadError) throw err;
+    if (err instanceof SeveralMeantError) return textResult({ error: err.message }, true);
     log.error('internalCallTool failed', { toolName, err });
     return textResult(
       { error: `Tool failed: ${err instanceof Error ? err.message : String(err)}` },

@@ -1,5 +1,6 @@
 "use client";
 
+import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import React, {
   forwardRef,
@@ -289,12 +290,14 @@ async function loadEnhancedHitlist(): Promise<{ suggestions: PromptReferenceSugg
       }
       return [...apps].map(([uri, app]) => ({ ...app, uri, serverName: config.name }));
     }))).flat();
+  const flowNames = distinctFlowNames(flows);
+  const modelNames = distinctModelNames(models);
   const suggestions: PromptReferenceSuggestion[] = [
     ...flows.map((flow) => ({
       kind: 'mention' as const,
       server: '',
       name: flow.id,
-      label: flow.name,
+      label: flowNames.get(flow.id)!,
       value: encodeDynamicReference('flows', flow.id),
       description: flow.description || flow.id,
       category: 'flow' as const,
@@ -303,7 +306,7 @@ async function loadEnhancedHitlist(): Promise<{ suggestions: PromptReferenceSugg
       kind: 'mention' as const,
       server: '',
       name: model.id,
-      label: model.displayName || model.name,
+      label: modelNames.get(model.id)!,
       value: encodeDynamicReference('model', model.id),
       description: model.description || model.id,
       category: 'model' as const,

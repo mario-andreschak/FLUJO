@@ -651,8 +651,8 @@ const ConfigureTab: React.FC<TabProps> = ({
               </AccordionSummary>
               <AccordionDetails sx={{ px: 3, py: 2 }}>
                 <LocalServerForm
-                  name={localConfig.name}
-                  setName={(name) => setLocalConfig({ ...localConfig, name })}
+                  name={localConfig.givenName ?? localConfig.name}
+                  setName={(name) => setLocalConfig({ ...localConfig, name, givenName: undefined })}
                   rootPath={localConfig.rootPath || ''}
                   setRootPath={(rootPath) => setLocalConfig({ ...localConfig, rootPath })}
                   onRootPathSelect={onRootPathSelect}

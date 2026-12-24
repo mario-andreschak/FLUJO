@@ -16,7 +16,8 @@ import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { combineAbortSignals } from '../combineAbortSignals';
 import { runWithConcurrency } from '@/backend/services/mcp/utils/boundedConcurrency';
-import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
+import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
+import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS, type MCPServerConfig } from '@/shared/types/mcp';
 import { extractUiResourceUri } from '@/shared/utils/mcpApps';
 import { resolveInvokedToolUiLink } from '@/backend/mcpApps/toolUi';
 import { getRunResourceSettings, writeRunResource } from '@/backend/services/runResources';
@@ -156,16 +157,10 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
     // Per-server concurrency caps (MCPManagerConfig.maxConcurrency). Loaded once
     // up front; a server that declares none (or a non-positive value) uses the
     // conservative module default. Failure to load caps is non-fatal.
-    const concurrencyByServer = new Map<string, number>();
+    let savedServers: MCPServerConfig[] = [];
     try {
       const serverConfigs = await mcpService.loadServerConfigs();
-      if (Array.isArray(serverConfigs)) {
-        for (const cfg of serverConfigs) {
-          if (typeof cfg.maxConcurrency === 'number' && cfg.maxConcurrency > 0) {
-            concurrencyByServer.set(cfg.name, cfg.maxConcurrency);
-          }
-        }
-      }
+      if (Array.isArray(serverConfigs)) savedServers = serverConfigs;
     } catch (error) {
       log.warn('Failed to load server configs for concurrency caps; using default', error);
     }
@@ -204,8 +199,8 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
     });
     const limitForGroup = (key: string): number => {
       if (key === LOCAL_GROUP) return Math.max(1, toolCalls.length);
-      const server = key.slice('srv:'.length);
-      return concurrencyByServer.get(server) ?? DEFAULT_TOOL_CALL_CONCURRENCY;
+      const cap = serverConfigInUse(savedServers, key.slice('srv:'.length))?.maxConcurrency;
+      return typeof cap === 'number' && cap > 0 ? cap : DEFAULT_TOOL_CALL_CONCURRENCY;
     };
 
     // Per-call worker. Runs the EXACT same dispatch logic as the old loop body,
@@ -1117,7 +1112,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           )
             ? (result.error || 'Tool execution cancelled.')
             : undefined;
-        const uiLink = await resolveToolUiLink(
+        const uiLink = result.errorType === 'not-allowed' ? undefined : await resolveToolUiLink(
           serverName,
           toolName,
           result.data,

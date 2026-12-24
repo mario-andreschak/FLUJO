@@ -11,7 +11,7 @@ afterEach(async () => { await privateFixture?.restore(); });
  * `cancel` / `test-connection` action routes:
  *
  *   GET    /api/mcp/servers                       -> list
- *   POST   /api/mcp/servers                       -> create (body = config, 409 on duplicate)
+ *   POST   /api/mcp/servers                       -> create (body = config, a taken name gets a free one)
  *   GET    /api/mcp/servers/{name}                -> read
  *   PUT    /api/mcp/servers/{name}                -> update (partial body is merged)
  *   DELETE /api/mcp/servers/{name}                -> delete
@@ -47,9 +47,9 @@ jest.mock('@/backend/services/flow', () => ({
 
 // In-memory storage so the backend service never touches disk.
 const store: Record<string, unknown> = {};
+const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
-  // No Personas: deleting a server looks for Personas that use it.
-  listCollectionItems: jest.fn(async () => []),
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
 }));
@@ -115,10 +115,15 @@ describe('MCP REST API', () => {
     await expect(res.json()).resolves.toHaveProperty('error');
   });
 
-  it('POST /api/mcp/servers rejects a duplicate name with 409', async () => {
+  it('POST /api/mcp/servers adds a server whose name is in use beside the other one, under a free name of its own', async () => {
     await createServer(req(serverFixture()));
     const res = await createServer(req(serverFixture({ command: 'other' })));
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(201);
+    await expect(res.json()).resolves.toMatchObject({ name: 'srv1-2', givenName: 'srv1', command: 'other' });
+    await expect((await listServers()).json()).resolves.toMatchObject([
+      { name: 'srv1', command: 'echo' },
+      { name: 'srv1-2', shownName: 'srv1 (srv1-2)', command: 'other' },
+    ]);
   });
 
   it('POST and PUT say 403 with a code when this person may not choose what a local app starts (#1970)', async () => {
@@ -231,7 +236,10 @@ describe('MCP REST API', () => {
 
     const del = await deleteServer(req(), ctx('srv1'));
     expect(del.status).toBe(200);
-    await expect(del.json()).resolves.toEqual({ success: true });
+    await expect(del.json()).resolves.toMatchObject({
+      success: true,
+      deleted: { trashId: expect.any(String), runningChats: 0, needsReplacement: 0 },
+    });
 
     const afterList = (await (await listServers()).json()) as MCPServerConfig[];
     expect(afterList).toEqual([]);
@@ -355,18 +363,24 @@ describe('MCP REST API', () => {
     expect(migrateMcpServerReferences).toHaveBeenCalledWith('old', 'new');
   });
 
-  it('PUT rejects a rename onto an existing name (409) and keeps both servers intact', async () => {
+  it('PUT renames a server to a name another one has, keeps both, and saving it again changes no name', async () => {
     await createServer(req(serverFixture({ name: 'a' })));
     await createServer(req(serverFixture({ name: 'b', command: 'bbb' })));
 
     const res = await updateServer(req({ name: 'b' }), ctx('a'));
-    expect(res.status).toBe(409);
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toMatchObject({ name: 'b-2', givenName: 'b', command: 'echo' });
+    expect(migrateMcpServerReferences).toHaveBeenLastCalledWith('a', 'b-2');
 
-    // Neither server was lost or clobbered.
-    const list = await (await listServers()).json();
-    expect((list as MCPServerConfig[]).map((c) => c.name).sort()).toEqual(['a', 'b']);
-    await expect(
-      getServer(req(), ctx('b')).then((r) => r.json())
-    ).resolves.toMatchObject({ command: 'bbb' });
+    for (const name of ['b', 'b-2']) {
+      const again = await updateServer(req({ name, alwaysOn: false }), ctx('b-2'));
+      await expect(again.json()).resolves.toMatchObject({ name: 'b-2', givenName: 'b' });
+    }
+    await expect(getServer(req(), ctx('b')).then((r) => r.json())).resolves.toMatchObject({ command: 'bbb' });
+
+    const free = await updateServer(req({ name: 'c' }), ctx('b-2'));
+    const renamed = await free.json();
+    expect(renamed).toMatchObject({ name: 'c', command: 'echo' });
+    expect(renamed.givenName).toBeUndefined();
   });
 });

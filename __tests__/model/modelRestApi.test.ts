@@ -1,3 +1,4 @@
+import { readDeletedHeader } from '@/shared/types/trash';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 let privateFixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
 afterEach(async () => { await privateFixture?.restore(); });
@@ -22,7 +23,10 @@ import type { Model } from '@/shared/types/model';
 
 // In-memory storage so the backend service never touches disk.
 const store: Record<string, unknown> = {};
+const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('@/utils/storage/backend'),
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
 }));
@@ -42,6 +46,9 @@ const mockAdoptFirstModel = jest.fn(async (_model: unknown) => true);
 jest.mock('@/backend/services/flow/defaultAgent', () => ({
   adoptFirstModelForDefaultAgent: (model: unknown) => mockAdoptFirstModel(model),
 }));
+jest.mock('@/backend/services/flow', () => ({
+  flowService: { loadFlows: async () => [] },
+}));
 
 const mockTestModelConnection = jest.fn(async (_params: unknown) => ({ ok: true }));
 jest.mock('@/backend/services/model/testConnection', () => ({
@@ -51,7 +58,7 @@ jest.mock('@/backend/services/model/testConnection', () => ({
 import { POST as testModel } from '@/app/api/model/test/route';
 import { GET as listModels, POST as createModel } from '@/app/api/model/route';
 import { GET as getModel, PUT as updateModel, DELETE as deleteModel } from '@/app/api/model/[id]/route';
-import { withModelCatalogLease } from '@/backend/services/model/catalogAdmission';
+import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 
 // The handlers only call request.json(); a minimal stub stands in for NextRequest.
@@ -214,13 +221,13 @@ describe('Model REST API', () => {
     await expect(res.json()).resolves.toMatchObject({ id: 'm2', name: 'gpt-test' });
   });
 
-  it('rejects a duplicate display name with 409 (case-insensitive)', async () => {
+  it('saves a second model with the same display name and says how other programs call it', async () => {
     await createModel(req(modelFixture()));
     const res = await createModel(
       req(modelFixture({ id: 'm2', name: 'different-technical', displayName: 'gpt test' })),
     );
-    expect(res.status).toBe(409);
-    await expect(res.json()).resolves.toHaveProperty('error');
+    expect(res.status).toBe(201);
+    await expect(res.json()).resolves.toMatchObject({ id: 'm2', displayName: 'gpt test', apiName: 'gpt test-2' });
   });
 
   it('GET /api/model/{id} reads a model, 404 when missing', async () => {
@@ -269,6 +276,7 @@ describe('Model REST API', () => {
 
     const del = await deleteModel(req(), ctx('m1'));
     expect(del.status).toBe(204);
+    expect(readDeletedHeader(del.headers)).toMatchObject({ trashId: expect.any(String), needsReplacement: 0 });
 
     const afterList = await listModels();
     await expect(afterList.json()).resolves.toEqual([]);
@@ -294,21 +302,13 @@ describe('Model REST API', () => {
     await expect(res.json()).resolves.toMatchObject({ id: 'm1' });
   });
 
-  it('returns a retryable 409 for a busy catalog on update, delete and a create that could change what the call uses', async () => {
+  it('saves edits and deletes at once while a step is still working with the model', async () => {
     expect((await createModel(req(modelFixture()))).status).toBe(201);
-    await withModelCatalogLease(async () => {
-      expect((await createModel(req(modelFixture({ id: 'm3', name: 'gpt-new', displayName: 'New' })))).status).toBe(201);
-      const requests = [
-        createModel(req(modelFixture({ id: 'm2', displayName: 'gpt-test' }))),
-        updateModel(req(modelFixture({ displayName: 'Renamed' })), ctx('m1')),
-        deleteModel(req(), ctx('m1')),
-      ];
-      for (const response of await Promise.all(requests)) {
-        expect(response.status).toBe(409);
-        await expect(response.json()).resolves.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
-      }
-    });
-    const current = await getModel(req(), ctx('m1'));
-    await expect(current.json()).resolves.toMatchObject({ displayName: 'GPT Test' });
+    const step = await admitCatalogModel('m1');
+    expect((await updateModel(req(modelFixture({ displayName: 'Renamed' })), ctx('m1'))).status).toBe(200);
+    expect((await admitCatalogModel('m1')).model.displayName).toBe('Renamed');
+    expect((await deleteModel(req(), ctx('m1'))).status).toBe(204);
+    expect(step.model.displayName).toBe('GPT Test');
+    await expect(admitCatalogModel('m1')).rejects.toMatchObject({ code: 'execution_model_not_found' });
   });
 });

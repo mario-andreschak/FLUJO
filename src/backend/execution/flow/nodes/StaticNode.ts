@@ -9,6 +9,7 @@ import { boundStaticText, staticResultJson, staticResultText, MAX_STATIC_ERROR_C
 import { resolveRunResourceRefs } from '../resolveRunResourceRefs';
 import { mcpService } from '@/backend/services/mcp';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
+import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import type { MCPServiceResponse } from '@/shared/types/mcp';
 import type { ModelMediaPart } from '@/shared/types/model/media';
@@ -438,7 +439,7 @@ export class StaticNode extends BaseNode<
                   if (!Array.isArray(serverConfigs)) {
                     throw new Error(`Static node ${nodeId}: could not load MCP parameter presets for "${serverName}".`);
                   }
-                  const serverConfig = serverConfigs.find(config => config.name === serverName);
+                  const serverConfig = serverConfigInUse(serverConfigs, serverName);
                   const effectiveArgs = await applyPresetArguments(args, mergeToolParameterPresets(
                     serverConfig?.toolParameterPresets,
                     binding.properties.toolParameterPresets,

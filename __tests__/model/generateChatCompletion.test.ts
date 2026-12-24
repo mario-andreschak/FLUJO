@@ -8,7 +8,7 @@ afterEach(async () => { await privateFixture?.restore(); });
  *
  * Covers:
  *  - /v1/models lists flow- AND model- entries with a strict id/object
- *    whitelist (secret-leak scan), dedupes repeated ids, and degrades to
+ *    whitelist (secret-leak scan), one id for each, and degrades to
  *    flows-only when model storage fails.
  *  - identifier resolution: displayName first, technical-name fallback,
  *    case-insensitivity, model_not_found (404), model_ambiguous (400).
@@ -23,7 +23,10 @@ import Anthropic from '@anthropic-ai/sdk';
 
 // In-memory storage so the backend service never touches disk.
 const store: Record<string, unknown> = {};
+const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('@/utils/storage/backend'),
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => {
     if (store.__throwOnLoad === key) throw new Error('storage exploded');
@@ -134,12 +137,12 @@ describe('fallback policy lifecycle', () => {
     expect(saved?.ApiKey).toBe('');
     expect(saved?.fallbackPolicy?.modelIds).toEqual(['m1', 'm2']);
   });
-  it('rejects dangling references and prevents deletion of members', async () => {
+  it('rejects dangling references and keeps a list whose member was deleted', async () => {
     expect((await modelService.addModel({ ...policy(), fallbackPolicy: { modelIds: ['m1', 'missing'] } })).success).toBe(false);
     await modelService.addModel(policy());
-    expect((await modelService.deleteModel('m1')).success).toBe(false);
-    expect((await modelService.deleteModel('policy')).success).toBe(true);
     expect((await modelService.deleteModel('m1')).success).toBe(true);
+    const saved = (store[StorageKey.MODELS] as Model[]).find(item => item.id === 'policy');
+    expect(saved?.fallbackPolicy?.modelIds).toEqual(['m1', 'm2']);
   });
   it('refuses an owner-bound fallback member on save', async () => {
     store[StorageKey.MODELS] = [
@@ -157,6 +160,39 @@ describe('fallback policy lifecycle', () => {
     expect(result.success).toBe(true);
     if (result.success) expect(result.completion).toMatchObject({ model: 'actual-backup', flujo_routing: routing });
     expect(mockCreateCompletion.mock.calls[0][0]).toMatchObject({ model: { id: 'policy' }, apiKey: '' });
+  });
+});
+
+describe('models that have the same name', () => {
+  const messages = [{ role: 'user' as const, content: 'Hi' }];
+  const listedIds = async () => ((await (await listModels()).json()).data as Array<{ id: string }>).map(({ id }) => id);
+  const askedModel = async (modelIdentifier: string) => {
+    mockCreateCompletion.mockClear().mockResolvedValue({ completion: completionFixture() });
+    await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier, messages });
+    return mockCreateCompletion.mock.calls[0]?.[0].model.id;
+  };
+
+  it('are saved, listed and called under names of their own that stay when another one is renamed or deleted', async () => {
+    await modelService.addModel(modelFixture());
+    expect(await modelService.addModel(modelFixture({ id: 'm2', name: 'other-tech', displayName: 'gpt test' })))
+      .toMatchObject({ success: true, model: { displayName: 'gpt test', apiName: 'gpt test-2' } });
+    await modelService.addModel(modelFixture({ id: 'm3', name: 'third-tech', displayName: 'Third' }));
+    expect(await modelService.updateModel(modelFixture({ id: 'm3', name: 'third-tech', displayName: 'GPT Test' })))
+      .toMatchObject({ success: true });
+    expect(await listedIds()).toEqual(['model-GPT Test', 'model-gpt test-2', 'model-GPT Test-3']);
+    expect([await askedModel('GPT Test'), await askedModel('gpt test-2'), await askedModel('GPT Test-3')]).toEqual(['m1', 'm2', 'm3']);
+
+    await modelService.updateModel(modelFixture({ displayName: 'Main' }));
+    await modelService.updateModel(modelFixture({ id: 'm3', name: 'third-tech', displayName: 'GPT Test', temperature: '1' }));
+    expect(await listedIds()).toEqual(['model-Main', 'model-gpt test-2', 'model-GPT Test-3']);
+    await modelService.deleteModel('m2');
+    expect(await askedModel('GPT Test-3')).toBe('m3');
+  });
+
+  it('that were saved before FLUJO gave them names of their own can be told apart too', async () => {
+    store[StorageKey.MODELS] = [modelFixture(), modelFixture({ id: 'm2', name: 'other-tech' })];
+    expect(await listedIds()).toEqual(['model-GPT Test', 'model-GPT Test-2']);
+    expect(await askedModel('GPT Test-2')).toBe('m2');
   });
 });
 
@@ -189,11 +225,11 @@ describe('/v1/models listing', () => {
     expect(raw).not.toContain('prompt template');
   });
 
-  it('falls back to the technical name and dedupes repeated ids', async () => {
+  it('falls back to the technical name, and gives every model an id of its own', async () => {
     store[StorageKey.FLOWS] = [];
     store[StorageKey.MODELS] = [
       modelFixture({ id: 'm1', displayName: undefined }),
-      modelFixture({ id: 'm2', displayName: undefined }), // same technical name → one entry
+      modelFixture({ id: 'm2', displayName: undefined }),
       modelFixture({ id: 'm3', displayName: 'Other' }),
     ];
 
@@ -201,6 +237,7 @@ describe('/v1/models listing', () => {
     const body = await res.json();
     expect(body.data).toEqual([
       { id: 'model-gpt-test', object: 'model' },
+      { id: 'model-gpt-test-2', object: 'model' },
       { id: 'model-Other', object: 'model' },
     ]);
   });

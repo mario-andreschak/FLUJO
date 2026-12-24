@@ -86,7 +86,7 @@ export async function readChatSnapshot(
       if (news.some(isRewrite)) continue;
       const open = getConversationStates().get(chat)?.openMessage;
       const run = chatRunOf(chat);
-      const todos = news.findLast(event => event.type === 'todo:update' && !event.depth)?.todos ?? page.state.todos;
+      const todos = news.flatMap(event => event.type === 'todo:update' && !event.depth ? [event.todos] : []).at(-1) ?? page.state.todos;
       const talk = messagePageOf(page);
       return {
         ...talk,

@@ -18,7 +18,7 @@ import { getOperatorWorkerBootstrapKey, getSystemKeyWorkerBootstrapKey } from '@
 import type { EncryptionMetadata } from '@/utils/encryption/format';
 import { CODEX_AUTH_SOURCE_FILE, WORKSPACE_CODEX_AUTH_SOURCE, readCodexAuthForTransfer } from '@/backend/services/model/adapters/codexAuth';
 import { transformCredentialValues } from './credentialTransfer';
-import { retireIdleModelCatalogReader, retireIdleWorkspaceWriterRegistration } from '@/backend/services/enduringAgents/runtimeLock';
+import { retireIdleWorkspaceWriterRegistration } from '@/backend/services/enduringAgents/runtimeLock';
 import { CREDENTIAL_STORES, StorageKey } from '@/shared/types/storage';
 import { getServerDek } from '@/utils/encryption/session';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -248,10 +248,8 @@ export async function captureWorkspaceSnapshot(
   }
 
   // A capture normally retires this process's idle shared writer registration
-  // before admission; a direct capture must not archive its lock file either,
-  // nor the idle model catalog reader registration.
+  // before admission; a direct capture must not archive its lock file either.
   await retireIdleWorkspaceWriterRegistration(workspace);
-  await retireIdleModelCatalogReader(workspace);
 
   const limits = getSnapshotLimits();
   const maxFileBytes = limits.maxFileBytes;
@@ -313,6 +311,8 @@ export async function captureWorkspaceSnapshot(
       // Original receipts, payloads and host bindings are runtime authority.
       'db/native-tool-journal', 'db/native-session-payloads',
       'db/native-session-origins',
+      // Deleted and earlier versions of AI models and apps, with their keys.
+      'db/trash', 'db/machine-changes',
     ];
     const skipRuntimePath = (entryPath: string): boolean =>
       excludedRuntimePaths.some(prefix => entryPath === prefix || entryPath.startsWith(`${prefix}/`))
