@@ -34,7 +34,7 @@ export function buildSubflowCommunicationTools(): ToolDefinition[] {
     },
     {
       name: 'subflow_send_message',
-      description: 'Send a progress update, question, or instruction to "parent", a child or sibling (name, conversation ID or task ID), or "family" (every running member; write @name to point at one). Queued for the recipient\'s next safe model boundary; subflow_list shows when it was delivered, which does not mean answered. Children can reply without ending their work. A child or sibling that has ended goes on with your message, and its answer arrives in your chat; one that was stopped does not. Synchronous handoffs/calls hold the parent until the child returns: use start_subflow_* for an ongoing exchange.',
+      description: 'Send an update, question, or instruction to "parent", a child or sibling (name, conversation ID or task ID), or "family" (every running member; write @name to point at one). Arrives at the recipient\'s next safe model boundary; subflow_list shows when (delivered is not answered). Children can reply without ending their work. An ended one goes on, its answer reaches your chat; a stopped one is refused. Synchronous calls hold the parent until the child returns: for an exchange use start_subflow_*.',
       inputSchema: {
         type: 'object', properties: {
           target: { type: 'string', minLength: 1 },

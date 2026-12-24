@@ -68,6 +68,8 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
   recoverConversationTranscript: (...args: [SharedState]) => mockRecoverConversationTranscript(...args),
   replaceConversationTranscript: (...args: [SharedState, SharedState['messages']]) =>
     mockReplaceConversationTranscript(...args),
+  warmConversationSequence: jest.fn(async () => undefined),
+  currentSequence: () => 0,
 }));
 jest.mock('@/backend/execution/flow/chatSetup', () => ({ tellSetup: jest.fn(async () => undefined) }));
 jest.mock('@/backend/services/runResources', () => ({

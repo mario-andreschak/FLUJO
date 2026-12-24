@@ -474,7 +474,7 @@ export class StandInServer {
       }
     }
     const answer = this.answers.get(matterId);
-    if (!answer) throw new StandInApiError('This item is no longer waiting.', 404);
+    if (!answer) throw new StandInApiError('Nothing waits for this answer any more.', 404);
     return { at: { matters: this.mattersVersion, list: this.listVersion }, answer };
   }
 

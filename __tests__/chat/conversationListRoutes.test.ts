@@ -267,7 +267,7 @@ describe('the stream of a window', () => {
     const window = open();
     await said(window);
     expect(window.words[0]).toEqual({
-      type: 'hello', data: { life: server.index.serverLife, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]) } },
+      type: 'hello', data: { life: server.index.serverLife, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]), matters: expect.any(Number) } },
     });
     await saveChat(server, 'chat-1', { title: 'Again', updatedAt: 9_000 });
     await saveChat(server, 'chat-1', { title: 'And again', updatedAt: 9_001 });
@@ -305,10 +305,10 @@ describe('the stream of a window', () => {
       await saveChat(server, 'chat-a', { updatedAt: 9_000 });
       jest.advanceTimersByTime(15_000);
       await said(window, 3);
-      expect(window.words[1]).toEqual({ type: 'ping', data: { from: { list: begun } } });
+      expect(window.words[1]).toEqual({ type: 'ping', data: { from: { list: begun, matters: expect.any(Number) } } });
       jest.advanceTimersByTime(15_000);
       await said(window, 4);
-      expect(window.words[3]).toEqual({ type: 'ping', data: { from: { list: lists(window)[0].version } } });
+      expect(window.words[3]).toEqual({ type: 'ping', data: { from: { list: lists(window)[0].version, matters: expect.any(Number) } } });
       expect(lists(window)[0].version).toBeGreaterThan(begun);
     } finally {
       jest.useRealTimers();

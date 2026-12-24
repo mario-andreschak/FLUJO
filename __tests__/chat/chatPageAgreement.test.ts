@@ -261,7 +261,7 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
     const second = await api.answerMatter(matter.id, { action: 'decline' } as never);
     expect(second.answer).toEqual(given);
     expect((await api.needsYou()).matters.map(({ id }) => id)).not.toContain(matter.id);
-    await refused(api.answerMatter(`${matter.id}-other`, given as never), 404, 'This item is no longer waiting.');
+    await refused(api.answerMatter(`${matter.id}-other`, given as never), 404, 'Nothing waits for this answer any more.');
     await finish('first');
     await ends();
   });

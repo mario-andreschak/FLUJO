@@ -270,7 +270,8 @@ it('serializes replacement, snapshot, and later appends with monotonic SSE curso
   expect(records.map(event => event.type)).toEqual(['message', 'message:removed', 'message', 'message']);
   const resumed = await readConversationLogForReplay(value.conversationId!, seqs[2] + 1);
   expect(resumed.events?.map(event => event.seq)).toEqual([seqs[3]]);
-  expect(await latestSequence(value.conversationId!)).toBe(seqs[3]);
+  const toldToPages = seqs[3] + 1;
+  expect(await latestSequence(value.conversationId!)).toBe(toldToPages);
 });
 
 it('rolls back only the owned suffix after a definitely precommit snapshot failure, then admits the waiting append', async () => {
@@ -288,7 +289,8 @@ it('seals the reserved rewrite cursor in its final event so a cold restart scan 
   const value = state(); await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
   await replaceConversationTranscript(value, [message('replacement')]);
   const records = await events(value), last = records.at(-1)!.seq;
-  expect(await latestSequence(value.conversationId!)).toBe(last);
+  const toldToPages = last + 1;
+  expect(await latestSequence(value.conversationId!)).toBe(toldToPages);
   _setConversationLogDirForTests(directory);
   expect(await latestSequence(value.conversationId!)).toBe(last);
   await appendRawForState(value, [{ type: 'message', message: message('after-restart') }]);
