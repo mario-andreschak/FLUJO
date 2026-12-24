@@ -1,9 +1,10 @@
-import { createChatPageApi, type ChatPageApi } from '@/frontend/chat/api';
+import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import type { ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
 import { createChats } from './chats';
+import { contentOf } from './chatWords';
 import { createConnection } from './connection';
 import { createCore } from './core';
 import { createDeviceStorage, type DeviceStorage } from './deviceStorage';
@@ -18,11 +19,13 @@ import { createUploads } from './uploads';
 import { createChatWork } from './work';
 
 export * from './state';
+export type { ChatListener } from './chats';
+export type { ChatWord } from './chatWords';
 export type { DraftChange } from './drafts';
 export { freeName, withNames, withWords, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
-export { problemOf } from './asking';
-export { OTHER_NOT_TAKEN, type Waiting } from './talkActions';
+export { problemOf, type Waiting } from './asking';
+export { OTHER_NOT_TAKEN } from './talkActions';
 export type { WorkTopic } from './work';
 
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
@@ -49,6 +52,7 @@ export function createChatStore(
     openedChat: () => core.openedChat(),
     onMoved: settle,
     onReadAgain: known => chats.listReadAgain(known),
+    onChanged: chatIds => chats.changed(chatIds),
   });
   const matters = createMatters({
     api, asking, core,
@@ -213,12 +217,21 @@ export function createChatStore(
     showAll: list.showAll,
     showMore: list.showMore,
     helpersOf: list.helpersOf,
+    /** Asks for the helpers of a chat once, for a part that says by itself when they do not come. */
+    readHelpers: list.readHelpers,
     async findChats(q: string): Promise<ConversationListItem[]> {
       const { groups, rows } = await api.list({ q });
       return [...groups.needsYou, ...groups.working, ...rows];
     },
+    /** The newest messages of a chat and its run, for a part that shows more of them than the talk keeps. */
+    readContent: async (chatId: string, limit: number) => contentOf(await api.openChat(chatId, { limit }), undefined),
+    readMessages: (chatId: string, query: MessagePageQuery) => api.messages(chatId, query),
+
+    ask: asking.ask,
 
     openChat: chats.open,
+    showBeside: chats.showBeside,
+    listen: chats.listen,
     readBefore: chats.readBefore,
     readAfter: chats.readAfter,
     readNewest: chats.readNewest,
@@ -296,8 +309,6 @@ export function createChatStore(
     uploadDraftFileAgain: drafts.uploadAgain,
     readDraftFile: uploads.read,
 
-    /** Reads something else the page shows. Asks until there is an answer, like everything on this page. */
-    ask: asking.until,
     /** What a chat is set to, without opening it. */
     setupOf: async (chatId: string) => (await api.openChat(chatId, { limit: 1 })).setup,
 
