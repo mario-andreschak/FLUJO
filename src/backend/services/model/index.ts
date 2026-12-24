@@ -50,6 +50,9 @@ import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { CompletionInput, ModelStreamDelta } from './adapters/types';
 import { historyHasCallerTools, runCallerToolCompletion } from './clientTools/directTurn';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { changedModel, movedBefore, type ModelChanges } from '@/shared/types/model/changes';
+import { validateStandIn } from '@/shared/types/model/standIn';
+import { MASKED_API_KEY } from '@/shared/types/constants';
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
 import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
@@ -115,6 +118,18 @@ export type DirectCompletionResult =
 
 // Create a logger instance for this file
 const log = createLogger('backend/services/model/index');
+
+interface SomeChanges {
+  id: string;
+  changes: ModelChanges;
+}
+
+/** The whole model a save asks for. Changes come from a page that never saw the key: it stays. */
+function requestedModel(requested: Model | SomeChanges, models: readonly Model[]): Model {
+  if (!('changes' in requested)) return requested;
+  const saved = models.find(model => model.id === requested.id);
+  return changedModel({ ...saved, id: requested.id, ApiKey: saved?.ApiKey ? MASKED_API_KEY : '' } as Model, requested.changes);
+}
 
 /** How long to wait before trying again to write back healed model ids. */
 const MODEL_ID_HEAL_RETRY_MS = 5_000;
@@ -261,7 +276,7 @@ class ModelService {
       // A catalog that cannot be read is never replaced by one holding only this model.
       const { models } = await loadStoredModels();
 
-      const policyError = validateFallbackPolicy(model, models);
+      const policyError = validateFallbackPolicy(model, models) ?? validateStandIn(model, models);
       if (policyError) return { success: false, error: policyError };
       if (models.some(item => item.id === model.id)) {
         return { success: false, error: `A model with the id "${model.id}" already exists` };
@@ -377,25 +392,34 @@ class ModelService {
    * shadow.
    */
   async updateModel(model: Model): Promise<ModelOperationResponse> {
+    return this.saveUpdate(model);
+  }
+
+  /** Changes only the named fields, on the model as it is saved now, so other edits stay. */
+  async changeModel(id: string, changes: ModelChanges): Promise<ModelOperationResponse> {
+    return this.saveUpdate({ id, changes });
+  }
+
+  private async saveUpdate(requested: Model | SomeChanges): Promise<ModelOperationResponse> {
     try {
       let mustWait = false;
-      const updated = await withModelCatalogAdditionLease(() => this.updateModelWithinLease(model, (existing, next) => {
+      const updated = await withModelCatalogAdditionLease(() => this.updateModelWithinLease(requested, (existing, next) => {
         mustWait = !isReasoningEffortOnlyUpdate(existing, next);
         return !mustWait;
       }));
       if (!mustWait) return updated;
       return await withModelCatalogWriteLease(
-        () => this.updateModelWithinLease(model),
+        () => this.updateModelWithinLease(requested),
         {
           resolveTarget: async () => {
-            if (!model.id) return { scope: [] };
+            if (!requested.id) return { scope: [] };
             let models: Model[];
             try {
               ({ models } = await loadStoredModels());
             } catch {
               return { scope: '*' };
             }
-            const affected = affectedModelsForUpdate(model, models);
+            const affected = affectedModelsForUpdate(requestedModel(requested, models), models);
             return {
               scope: affected.map(item => item.id),
               modelLabels: affected.map(modelDisplayLabel),
@@ -439,26 +463,20 @@ class ModelService {
   }
 
   private async updateModelWithinLease(
-    requested: Model,
+    requested: Model | SomeChanges,
     maySave: (existing: Model, next: Model) => boolean = () => true,
   ): Promise<ModelOperationResponse> {
-    const { keyChosenHere, ...model } = requested as ModelToSave;
-    log.debug('updateModel: Entering method');
+    log.debug('updateModel: Entering method', { modelId: requested.id });
     try {
-      log.debug('updateModel: validating model metadata', {
-        modelId: model.id,
-        provider: model.provider,
-        adapter: model.adapter,
-        credentialConfigured: Boolean(model.ApiKey?.trim()),
-      });
       // Validate required fields
-      if (!model.id) {
+      if (!requested.id) {
         log.warn('updateModel: Missing model ID');
         return { success: false, error: 'Model ID is required' };
       }
 
       // Load current models
       const models = await this.loadModels();
+      const { keyChosenHere, ...model } = requestedModel(requested, models) as ModelToSave;
       
       // Check if model exists
       const existingModel = models.find(m => m.id === model.id);
@@ -484,6 +502,8 @@ class ModelService {
         withDeletedMembers: String(model.fallbackPolicy?.modelIds) === String(existingModel.fallbackPolicy?.modelIds),
       });
       if (policyError) return { success: false, error: policyError };
+      const standInError = validateStandIn(candidateForValidation, models);
+      if (standInError) return { success: false, error: standInError };
       if (model.fallbackPolicy && models.some(item => item.id !== model.id && item.fallbackPolicy?.modelIds.includes(model.id))) {
         return { success: false, error: 'A referenced model cannot become a fallback policy' };
       }
@@ -546,9 +566,9 @@ class ModelService {
       if (!maySave(existingModel, updatedModel)) return { success: false };
 
       // Update all the models
-      const updatedModels = models.map(m => 
-        m.id === model.id ? updatedModel : m
-      );
+      const saved = models.map(m => m.id === model.id ? updatedModel : m);
+      const before = 'changes' in requested ? requested.changes.before : undefined;
+      const updatedModels = before === undefined ? saved : movedBefore(saved, model.id, before);
       
       // Log the update details
       log.verbose('updateModel: Updating models', JSON.stringify(updatedModel));
@@ -566,8 +586,7 @@ class ModelService {
     } catch (error) {
       // Log detailed error
       log.error('updateModel: Failed to update model', { 
-        modelId: model.id,
-        displayName: model.displayName,
+        modelId: requested.id,
         error: error instanceof Error ? error.message : error
       });
 

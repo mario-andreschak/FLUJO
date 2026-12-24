@@ -35,6 +35,8 @@ import { stripHandoffPlumbing } from '../buildNodeContext';
 import OpenAI from 'openai';
 import { modelService } from '@/backend/services/model';
 import { admissionModelIds, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
+import { markAway } from '@/backend/services/model/awayModels';
+import { fallbackReason } from '@/backend/services/model/adapters/fallbackAdapter';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { loadCallModel, loadCallModelFacts } from './callModel';
 import { resolveEffectiveMaxTurns } from './maxTurns';
@@ -420,6 +422,7 @@ export class ModelHandler {
       executionExtensionContext: input.executionExtensionContext,
       authorizePersonaCoreMcp: input.executionAuthority?.authorizePersonaCoreMcp,
       onModelRouted: input.onModelRouted,
+      leaveToStandIn: input.leaveToStandIn,
       beforeModelDispatch: input.beforeModelDispatch ?? (() => assertFlowExecutionCurrent(durableContext)),
       durableContext,
       flushTranscriptProjection: flushLiveProjection,
@@ -1395,6 +1398,10 @@ export class ModelHandler {
           // An outer rate-limit replay must not restart that decision (including
           // a disabled trigger or steering/approval activity observed inside it).
           if (model.fallbackPolicy) return attemptResult;
+          if (opts?.modelCatalogAdmission?.hasStandIn && opts.leaveToStandIn && fallbackReason(attemptResult.error)) {
+            markAway(model, planAutomaticRetry(attemptResult.error)?.retryAt);
+            return { success: false, error: { ...attemptResult.error, details: { ...attemptResult.error.details, leftToStandIn: true } } };
+          }
           if (['codex-cli', 'antigravity-cli', 'fleet'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
           if (!plan) return attemptResult;

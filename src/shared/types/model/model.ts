@@ -34,6 +34,8 @@ export function normalizeMaxTokens(value: unknown): number | undefined {
 }
 
 export interface Model {
+    /** The AI that answers instead while this one cannot, for example when its plan is used up. */
+    standInId?: string;
     /** A reusable ordered routing alias backed by existing workspace models. */
     fallbackPolicy?: import('./fallbackPolicy').ModelFallbackPolicy;
     /** Set on a model of another machine that "Use here" made usable here (provider `fleet`, #1954). */

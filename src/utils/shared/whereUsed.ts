@@ -1,6 +1,6 @@
 /**
  * Where-used lookups for the Models and Agents pages (#1278): which agents
- * (flows) bind a model, which fallback policies include it, and which agents
+ * (flows) bind a model, which other AIs it stands in for, and which agents
  * call a flow as a subflow. Pure functions over already-loaded data.
  */
 export interface WhereUsedRef {
@@ -19,6 +19,7 @@ interface ModelLike {
   name?: string;
   displayName?: string;
   fallbackPolicy?: { modelIds?: string[] };
+  standInId?: string;
 }
 
 const byName = (left: WhereUsedRef, right: WhereUsedRef) => left.name.localeCompare(right.name);
@@ -38,7 +39,7 @@ export function modelUsage(flows: readonly FlowLike[], models: readonly ModelLik
     }
   }
   for (const model of models) {
-    for (const member of model.fallbackPolicy?.modelIds ?? []) {
+    for (const member of [...(model.fallbackPolicy?.modelIds ?? []), ...(model.standInId ? [model.standInId] : [])]) {
       add(usage, member, { kind: 'policy', id: model.id, name: model.displayName || model.name || model.id });
     }
   }

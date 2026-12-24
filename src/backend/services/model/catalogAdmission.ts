@@ -15,12 +15,14 @@ import {
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { isOwnerCredentialBoundModel, type Model } from '@/shared/types/model';
+import { answeringModel } from '@/shared/types/model/standIn';
 import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/model/guidance';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
 import { readTrashItems } from '@/backend/services/trash';
 import { canAnswer, standInModel } from '@/utils/shared/flowModelReplacement';
 import { loadItem } from '@/utils/storage/backend';
+import { isAway } from './awayModels';
 import { withCurrentFleetModels, withStoredModelIds } from './storedModels';
 
 export type {
@@ -55,6 +57,8 @@ export interface ModelCatalogAdmission {
    * check compares as JSON. Absent counts as Full.
    */
   readonly guidance?: ResolvedGuidance;
+  /** Another AI can answer when this one cannot; the next admission names it. */
+  readonly hasStandIn?: boolean;
 }
 
 function freezeSnapshot<T>(value: T): T {
@@ -291,6 +295,7 @@ export async function admitCatalogModel(modelId: string, run?: ModelRun): Promis
       if (copy) models = [...models, copy];
       stored = copy ?? standInModel(models, run.allowedModels);
     }
+    if (run && stored) stored = answeringModel(stored, models, isAway, run.allowedModels) ?? stored;
     if (!stored || hasOwnerBoundFallbackMember(stored, models)) {
       throw new ExecutionExtensionError('execution_model_not_found');
     }
@@ -311,6 +316,7 @@ export async function admitCatalogModel(modelId: string, run?: ModelRun): Promis
   }
 
   const model = materializeFallbackPolicy(stored, models);
+  const hasStandIn = Boolean(run && answeringModel(stored, models, candidate => candidate.id === stored.id || isAway(candidate), run.allowedModels));
   const comparison = getHarnessExecution()?.comparison?.guidance;
   const guidance = comparison ? { level: comparison, reason: { kind: 'comparison' as const } } : resolveModelGuidance(stored, models);
   return freezeSnapshot({
@@ -320,6 +326,7 @@ export async function admitCatalogModel(modelId: string, run?: ModelRun): Promis
     admissionFingerprint: computeAdmissionFingerprint(stored, models),
     conflicts: catalogConflicts(stored, models),
     guidance,
+    ...(hasStandIn ? { hasStandIn } : {}),
   });
 }
 

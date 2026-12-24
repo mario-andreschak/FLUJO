@@ -1,6 +1,7 @@
 // Local implementation of PocketFlow for debugging
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { BaseNode } from '../pocketflow';
+import { propertyOf } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
 import { traceSpan } from '../turnTrace';
 import { promptRenderer } from '@/backend/utils/PromptRenderer';
@@ -403,6 +404,17 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     ];
   }
 
+  /** When its AI cannot answer, the step begins again with the stand-in, prepared for that AI. */
+  async run(sharedState: SharedState): ReturnType<BaseNode<ProcessNodeParams, SharedState, ProcessNodePrepResult, ProcessNodeExecResult>['run']> {
+    for (;;) {
+      try {
+        return await super.run(sharedState);
+      } catch (error) {
+        if (!propertyOf(propertyOf(error, 'details'), 'leftToStandIn')) throw error;
+      }
+    }
+  }
+
   async prep(sharedState: SharedState, node_params?: ProcessNodeParams): Promise<ProcessNodePrepResult> {
     if (isExecutionProtectedState(sharedState) && !sharedState.executionExtensionContext) {
       throw new ExecutionExtensionError('trusted_execution_context_required');
@@ -449,7 +461,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     const nodeReasoningEffort = typeof node_params?.properties?.reasoningEffort === 'string'
       ? node_params.properties.reasoningEffort.trim()
       : '';
-    if (nodeReasoningEffort && !admission.model.fallbackPolicy) {
+    const isBoundModel = boundModel === node_params?.properties?.boundModel;
+    if (nodeReasoningEffort && isBoundModel && !admission.model.fallbackPolicy) {
       const caps = getModelConfigurationCapabilities(
         admission.model.provider,
         admission.model.adapter,
@@ -560,6 +573,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     await assertModelCatalogLeaseOwned();
     const renderedPrompt = await traceSpan('prep.renderPrompt', () => promptRenderer.renderPrompt(flowId, nodeId, {
       admittedModel: admission.model,
+      admittedFor: node_params?.properties?.boundModel,
       renderMode: 'rendered',
       includeConversationHistory: false,
       excludeModelPrompt: executionExtensionContext ? true : excludeModelPrompt,
@@ -1598,6 +1612,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             },
             beforeModelDispatch: () => assertFlowExecutionCurrent(prepResult),
             onModelRouted: prepResult.recordModelUsed,
+            leaveToStandIn: true,
             nativeOriginalHost: await createProcessNativeOriginalHost({
               context: prepResult.executionExtensionContext,
               authority: prepResult.executionAuthority, conversationId: prepResult.conversationId,

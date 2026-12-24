@@ -34,6 +34,8 @@ interface PromptNodeProperties {
 export interface PromptRenderOptions {
   /** Process preparation's detached catalog model; never reread it mid-render. */
   admittedModel?: Model;
+  /** The model the step names, when `admittedModel` stands in for it. */
+  admittedFor?: string;
   /** The caller's requested view, recorded in the render log; tool pills stay readable pills in both. */
   renderMode?: 'raw' | 'rendered';
   includeConversationHistory?: boolean;
@@ -184,7 +186,7 @@ export class PromptRenderer {
 
     // 2. Model Prompt (if not excluded)
     if (!excludeModelPrompt) {
-      const modelPromptResult = await this.findModelPrompt(nodeId, flowId, options?.flowSnapshot, options?.admittedModel);
+      const modelPromptResult = await this.findModelPrompt(nodeId, flowId, options?.flowSnapshot, options?.admittedModel, options?.admittedFor);
       if (modelPromptResult.prompt) {
         log.debug('Adding model prompt', { modelId: modelPromptResult.modelId, length: modelPromptResult.prompt.length });
         completePrompt += modelPromptResult.prompt + '\n\n';
@@ -307,7 +309,7 @@ export class PromptRenderer {
    * @param flowId - The ID of the flow
    * @returns The prompt template of the model, the model ID, and the reasoning and function calling schemas
    */
-  private async findModelPrompt(nodeId: string, flowId: string, flowSnapshot?: Flow, admittedModel?: Model): Promise<{
+  private async findModelPrompt(nodeId: string, flowId: string, flowSnapshot?: Flow, admittedModel?: Model, admittedFor = admittedModel?.id): Promise<{
     prompt: string;
     modelId: string | null;
     reasoningSchema: string | null;
@@ -338,7 +340,7 @@ export class PromptRenderer {
     }
 
     // Get the model
-    if (admittedModel && modelId !== admittedModel.id) {
+    if (admittedModel && modelId !== admittedFor) {
       throw new ExecutionExtensionError('execution_model_binding_changed');
     }
     const model = admittedModel ?? await modelService.getModel(modelId);
