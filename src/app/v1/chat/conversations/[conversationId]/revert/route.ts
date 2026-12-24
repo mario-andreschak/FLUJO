@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import {
-  appendRawForState,
+  appendAsOne,
   projectModelContextMessages,
   projectMessages,
   withConversationLogEvents,
@@ -14,6 +14,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
 import { StorageKey } from '@/shared/types/storage';
@@ -284,7 +285,7 @@ async function POST_handler(
           message,
           ...(depth ? { depth } : {}),
         }));
-        await appendRawForState(state, rawMessages);
+        await appendAsOne(state, rawMessages);
         const existingIds = new Set(state.messages.map(message => message.id));
         state.messages.push(...restoredMessages
           .filter(({ message, depth }) => !depth && !existingIds.has(message.id))
@@ -347,7 +348,8 @@ async function POST_handler(
 
     if (restoresChat(mode)) {
       const { messages, selectedIndex } = context;
-      await appendRawForState(state, removeFromChat(state, messages.slice(0, selectedIndex), messages.slice(selectedIndex)));
+      await rememberTakenOut(conversationId, messages.slice(selectedIndex));
+      await appendAsOne(state, removeFromChat(state, messages.slice(0, selectedIndex), messages.slice(selectedIndex)));
     }
 
     const operationId = crypto.randomUUID();

@@ -62,16 +62,22 @@ function tell(chat: string): void {
 
 export interface OutboxChange {
   messages?: (now: WaitingMessage[]) => WaitingMessage[];
-  takenBack?: string;
+  takenBack?: readonly string[];
 }
 
 /** Saves the change and tells it. When it cannot be saved, everything stays as it was. Call it in the lane. */
-export async function changeOutbox(chat: string, outbox: Outbox, { messages = now => now, takenBack }: OutboxChange): Promise<void> {
-  const taken = takenBack === undefined ? outbox.takenBack : [...outbox.takenBack, takenBack];
+export async function changeOutbox(chat: string, outbox: Outbox, { messages = now => now, takenBack = [] }: OutboxChange): Promise<void> {
+  const taken = [...outbox.takenBack, ...takenBack];
   await saveOutbox(chat, { ...outbox, messages: messages(outbox.messages), takenBack: taken });
   outbox.messages = messages(outbox.messages);
   outbox.takenBack = taken;
   tell(chat);
+}
+
+/** The person took these messages out of the talk. When one is sent again late, it does not come back. */
+export function rememberTakenOut(chat: string, removed: readonly FlujoChatMessage[]): Promise<void> {
+  const takenBack = removed.flatMap(({ role, id }) => role === 'user' ? [id] : []);
+  return inOutboxLane(chat, async () => changeOutbox(chat, await openOutbox(chat), { takenBack }));
 }
 
 /** After Stop everything that waits stays until the person says something. A full disk does not keep Stop from working. */

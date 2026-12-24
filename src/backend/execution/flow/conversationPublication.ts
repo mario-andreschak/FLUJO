@@ -9,26 +9,20 @@ export const CONVERSATION_PUBLICATION_LIMITS = Object.freeze({
   writers: 4, depth: 128, bufferBytes: 64 * 1024, stringChars: 8192,
 });
 type PublicationCode = ConversationPublicationError['code'];
-type Owner = { key: string; live: boolean; bytes: number; quarantined: boolean; descriptorUncertain?: boolean;
+type Owner = { key: string; live: boolean; quarantined: boolean; descriptorUncertain?: boolean;
   snapshotCommits: number };
 type Frame = { owner: Owner; live: boolean; tail: Promise<unknown>; pending: Set<Promise<unknown>>; failure?: unknown };
 type Ledger = { bytes: number; retained: number; owners: number; writers: number; quarantined: number;
   rejected: number; chains: Map<string, Promise<unknown>>; fences: Map<string, ConversationPublicationError>;
   receipts: Map<string, Readonly<Record<string, string>>>; waiters: Array<() => void>; context: AsyncLocalStorage<Frame>;
-  batches: Map<string, Batch>;
-  captures: WeakMap<object, Frame>; immutableSnapshots: WeakSet<object> };
+  batches: Map<string, Batch> };
 /** An appendable, not-yet-started batch publication (group commit). */
 type Batch = { items: unknown[]; started: boolean; settled?: Promise<unknown>; parent: Frame | undefined;
   owner: unknown; bytes: number; retained: number };
 const host = globalThis as typeof globalThis & { __flujoConversationPublicationV1?: Ledger };
 const ledger: Ledger = host.__flujoConversationPublicationV1 ??= { bytes: 0, retained: 0, owners: 0, writers: 0,
   quarantined: 0, rejected: 0, chains: new Map(), fences: new Map(), receipts: new Map(), waiters: [], context: new AsyncLocalStorage(),
-  batches: new Map(), captures: new WeakMap(), immutableSnapshots: new WeakSet() };
-// Keep a live development process compatible when an earlier module instance
-// initialized the shared ledger before immutable snapshot reuse was loaded.
-ledger.captures ??= new WeakMap();
-ledger.immutableSnapshots ??= new WeakSet();
-ledger.batches ??= new Map();
+  batches: new Map() };
 setAllocationReservation('publication', ledger.bytes);
 function refuse(code: PublicationCode, reason: string): never {
   ledger.rejected++;
@@ -69,12 +63,8 @@ const omitted = (value: unknown) => value === undefined || typeof value === 'fun
 /** Two synchronous descriptor passes: validate first, then copy containers.
  * String primitives are shared, and root message arrays are captured separately
  * by the segmented conversation writer. */
-function capture<T>(key: string, value: T, omitRootKeys?: ReadonlySet<string>): { value: T; retained: number; bytes: number; borrowed: boolean } {
+function capture<T>(value: T, omitRootKeys?: ReadonlySet<string>): { value: T; retained: number; bytes: number } {
   let retained = 0, metadata = 0;
-  const source = value !== null && typeof value === 'object' ? ledger.captures.get(value) : undefined;
-  const current = ledger.context.getStore();
-  const borrowed = !!source?.live && source === current && source.owner.live && source.owner.key === key
-    && ledger.immutableSnapshots.has(value as object) && !omitRootKeys;
   const ancestors = new Set<object>();
   const visit = (item: unknown, depth: number, copying: boolean): unknown => {
     if (!copying && depth > CONVERSATION_PUBLICATION_LIMITS.depth) {
@@ -117,12 +107,12 @@ function capture<T>(key: string, value: T, omitRootKeys?: ReadonlySet<string>): 
     return item;
   };
   if (omitted(value)) refuse('CONVERSATION_PUBLICATION_DATA', 'publication has no JSON value');
-  if (!borrowed) visit(value, 0, false);
+  visit(value, 0, false);
   // Fixed allowance also covers each owner's bounded encoder/receipt/queue.
   const bytes = metadata * 2 + 512 * 1024;
   ledger.bytes += bytes; ledger.retained += retained + metadata;
   setAllocationReservation('publication', ledger.bytes);
-  try { return { value: borrowed ? value : visit(value, 0, true) as T, retained: retained + metadata, bytes, borrowed }; }
+  try { return { value: visit(value, 0, true) as T, retained: retained + metadata, bytes }; }
   catch (error) {
     ledger.bytes -= bytes; ledger.retained -= retained + metadata;
     setAllocationReservation('publication', ledger.bytes);
@@ -151,15 +141,14 @@ export function publishConversation<T, R>(key: string, value: T, task: (owned: T
   const inherited = ledger.context.getStore();
   const nested = inherited?.live && inherited.owner.live && inherited.owner.key === key;
   // Captures retain their measured allocation until the queued publication settles.
-  const owned = capture(key, value, omitRootKeys);
+  const owned = capture(value, omitRootKeys);
   try { prepare?.(owned.value); } catch (error) {
     ledger.bytes -= owned.bytes; ledger.retained -= owned.retained;
     setAllocationReservation('publication', ledger.bytes);
     throw error;
   }
-  const owner: Owner = nested ? inherited.owner : { key, live: true, bytes: 0, quarantined: false, snapshotCommits: 0 };
+  const owner: Owner = nested ? inherited.owner : { key, live: true, quarantined: false, snapshotCommits: 0 };
   const frame: Frame = { owner, live: true, tail: Promise.resolve(), pending: new Set() };
-  if (!owned.borrowed && owned.value !== null && typeof owned.value === 'object') ledger.captures.set(owned.value, frame);
   ledger.owners++;
   const invoke = async () => {
     let primary: unknown;
@@ -195,7 +184,6 @@ export function publishConversation<T, R>(key: string, value: T, task: (owned: T
         owner.descriptorUncertain = false; ledger.quarantined = Math.max(0, ledger.quarantined - 1);
         ledger.waiters.shift()?.();
       }
-      ledger.bytes -= owner.bytes;
       if (ledger.chains.get(key) === settled) ledger.chains.delete(key);
     }
     // Release even on unknown commit: the finite fence retains only a receipt.
@@ -213,20 +201,6 @@ export function publishConversation<T, R>(key: string, value: T, task: (owned: T
     });
   }
   return settled;
-}
-
-/** Only a privately captured snapshot may opt into immutable nested reuse.
- * The owning frame drains nested work before releasing its original charge. */
-export function freezeConversationSnapshot<T extends object>(value: T): T {
-  const frame = ledger.captures.get(value);
-  if (!frame?.live || frame.owner !== ledger.context.getStore()?.owner) throw new Error('Snapshot is not owned by this live publication');
-  const freeze = (item: unknown): void => {
-    if (item === null || typeof item !== 'object') return;
-    for (const key in item) if (Object.hasOwn(item, key)) freeze((item as Record<string, unknown>)[key]);
-    if (!Object.isFrozen(item)) Object.freeze(item);
-  };
-  freeze(value); ledger.immutableSnapshots.add(value);
-  return value;
 }
 
 export function conversationPublicationSnapshotCommits(): number { return ledger.context.getStore()?.owner.snapshotCommits ?? 0; }
@@ -314,7 +288,7 @@ export function publishConversationBatch<E>(key: string, item: E, task: (owned: 
   const open = ledger.batches.get(key);
   if (open && !open.started && open.settled && open.parent === parent && open.owner === owner
     && open.settled === (parent ? parent.tail : ledger.chains.get(key))) {
-    const owned = capture(key, item);
+    const owned = capture(item);
     open.items.push(owned.value);
     open.bytes += owned.bytes; open.retained += owned.retained;
     return open.settled as Promise<void>;

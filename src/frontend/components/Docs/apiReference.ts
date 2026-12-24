@@ -276,7 +276,7 @@ const CURATED_GROUPS: ApiGroup[] = [
       {
         method: 'POST',
         path: '/v1/chat/conversations/{conversationId}/fork',
-        summary: 'Copy a conversation up to a message, or from it on, into a new one.',
+        summary: 'Copy a conversation up to a message, or from it on, into a new one. Does not wait for a run in it.',
         paramsLabel: 'Body',
         params: [
           { name: 'messageId', type: 'string', required: true, description: 'The last message of the head, or the first of the tail.' },

@@ -66,9 +66,9 @@ function wordOf(event: FollowedEvent, from: number): ChatPageWord {
   const { conversationId: chat, seq } = event;
   if (event.type === 'outbox') return { type: 'outbox', data: { chat, from, seq, entries: event.entries } };
   if (event.type === 'setup') return { type: 'setup', data: { chat, from, seq, setup: event.setup } };
-  return snapshotEventPayload(event)
-    ? { type: 'chat', data: { from, event } }
-    : { type: 'chat-reset', data: { chat, from, seq } };
+  return event.type === 'rewrite' || !snapshotEventPayload(event)
+    ? { type: 'chat-reset', data: { chat, from, seq } }
+    : { type: 'chat', data: { from, event } };
 }
 
 function missedIn(chat: string, asked: number | undefined, now: number): FollowedEvent[] | undefined {

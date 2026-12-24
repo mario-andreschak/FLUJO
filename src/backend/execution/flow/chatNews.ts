@@ -5,6 +5,8 @@ import type { ExecutionEvent } from '@/shared/types/execution/events';
 export type ChatChange = { conversationId: string; seq: number } & (
   | { type: 'outbox'; entries: OutboxEntry[] }
   | { type: 'setup'; setup: ChatSetup }
+  /** So much changed at once that whoever shows the chat reads it again. */
+  | { type: 'rewrite' }
 );
 
 /** Everything that changes a chat, in the order of its numbers. */
@@ -12,7 +14,7 @@ export type FollowedEvent = ExecutionEvent | ChatChange;
 
 declare global {
   var __flujoChatReaders: Map<string, (event: FollowedEvent) => void> | undefined;
-  var __flujoLogLineReader: ((event: ExecutionEvent) => void) | undefined;
+  var __flujoLogLineReader: ((event: FollowedEvent) => void) | undefined;
 }
 
 const readers = globalThis.__flujoChatReaders ??= new Map();
@@ -27,10 +29,10 @@ export function tellChatReaders(event: FollowedEvent): void {
 }
 
 /** The event bus takes over the lines that somebody writes straight into the log of a chat. */
-export function readLogLines(reader: (event: ExecutionEvent) => void): void {
+export function readLogLines(reader: (event: FollowedEvent) => void): void {
   globalThis.__flujoLogLineReader = reader;
 }
 
-export function tellLogLine(event: ExecutionEvent): void {
+export function tellLogLine(event: FollowedEvent): void {
   globalThis.__flujoLogLineReader?.(event);
 }

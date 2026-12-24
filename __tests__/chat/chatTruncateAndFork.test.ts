@@ -1,9 +1,12 @@
+import { promises as fs } from 'node:fs';
 import { makeLocalRequest } from '../utils/localRequest';
+import { conversationLogFiles, conversationStateFiles } from '@/backend/execution/flow/conversationFiles';
 import { POST as TRUNCATE } from '@/app/v1/chat/conversations/[conversationId]/truncate/route';
 import { POST as FORK } from '@/app/v1/chat/conversations/[conversationId]/fork/route';
-import { appendRawForState, readConversationLog } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState, readConversationLog, replaceConversationTranscript } from '@/backend/execution/flow/conversationLog';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { readConversationPage } from '@/backend/execution/flow/conversationPage';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { addAndSave, newChat, restartFlujo, saveChat, says, keepLogsNextToChats } from '../helpers/chatOnDisk';
@@ -24,6 +27,19 @@ async function savedChat(conversationId: string) {
   return state;
 }
 
+/** A run that goes on until `finish`, and then does its last `work`. */
+async function goingOn(conversationId: string, work = async () => {}) {
+  let finish!: () => void;
+  await new Promise<void>(started => {
+    void withConversationExecutionLock(conversationId, async () => {
+      started();
+      await new Promise<void>(resolve => { finish = resolve; });
+      await work();
+    });
+  });
+  return { finish };
+}
+
 beforeAll(keepLogsNextToChats);
 
 describe('going back in a chat', () => {
@@ -40,20 +56,12 @@ describe('going back in a chat', () => {
 
   it('waits for the run that is going on, and works on what it left', async () => {
     const state = await savedChat('back-while-running');
-    let finish!: () => void;
-    const started = new Promise<void>(entered => {
-      void withConversationExecutionLock('back-while-running', async () => {
-        entered();
-        await new Promise<void>(resolve => { finish = resolve; });
-        await addAndSave(state, [says('late', 'late', 'assistant')]);
-      });
-    });
-    await started;
+    const run = await goingOn('back-while-running', () => addAndSave(state, [says('late', 'late', 'assistant')]));
     let answered = false;
     const going = call(TRUNCATE, 'back-while-running', { messageId: 'late' }).then(response => { answered = true; return response; });
     await new Promise(resolve => setImmediate(resolve));
     expect(answered).toBe(false);
-    finish();
+    run.finish();
     expect((await going).status).toBe(200);
     expect(await shown('back-while-running')).toEqual(['question-1', 'step', 'answer-1', 'question-2', 'answer-2']);
   });
@@ -74,6 +82,37 @@ describe('forking a chat', () => {
     expect(ids(copy.messages)).toEqual(given);
     expect((await readConversationLog(conversationId))!.filter(event => event.type === 'message')).toHaveLength(copied.length);
     expect(await shown(`fork-${half}`)).toHaveLength(5);
+  });
+
+  it('leaves nothing behind when the copy cannot be saved', async () => {
+    await savedChat('fork-full-disk');
+    const logs = await fs.readdir(conversationLogFiles());
+    const rename = fs.rename.bind(fs);
+    const full = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to).startsWith(conversationStateFiles())) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
+    await expect(call(FORK, 'fork-full-disk', { messageId: 'answer-1' })).rejects.toMatchObject({ cause: { code: 'ENOSPC' } });
+    full.mockRestore();
+    expect(await fs.readdir(conversationLogFiles())).toEqual(logs);
+  }, 30_000);
+
+  it('answers at once while a run is going on, and leaves the chat of the run as it is', async () => {
+    const state = await savedChat('fork-while-running');
+    getConversationStates().set('fork-while-running', state);
+    await replaceConversationTranscript(state, state.messages.filter(message => message.id !== 'question-1'));
+    state.messages.push(says('writing', 'just said', 'assistant'));
+    await appendRawForState(state, [{ type: 'message', message: state.messages.at(-1)! }]);
+    const given = [...state.messages];
+
+    const run = await goingOn('fork-while-running');
+    const response = await call(FORK, 'fork-while-running', { messageId: 'writing' });
+    run.finish();
+    expect(response.status).toBe(201);
+    expect(state.messages).toEqual(given);
+    const { conversationId } = await response.json() as { conversationId: string };
+    expect(await shown(conversationId)).toEqual(['question-1', 'step', 'answer-1', 'question-2', 'answer-2', 'writing']);
+    expect(ids((await loadConversationState(conversationId))!.messages)).toEqual(['rules', 'answer-1', 'question-2', 'answer-2', 'writing']);
   });
 });
 

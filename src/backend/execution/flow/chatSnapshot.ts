@@ -48,7 +48,7 @@ export async function visibleChats(chat: string, personas: boolean): Promise<Cha
   throw new ChatRequestError(404, 'There is no such chat.');
 }
 
-const isRewrite = (event: FollowedEvent) => event.type === 'message:removed';
+const isRewrite = (event: FollowedEvent) => event.type === 'rewrite' || event.type === 'message:removed';
 
 function withNewer(messages: FlujoChatMessage[], news: FollowedEvent[]): FlujoChatMessage[] {
   const all = new Map(messages.map(message => [message.id, message]));

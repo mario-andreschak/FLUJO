@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
-import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
 import { checkpointsAfterEdit } from '@/backend/execution/flow/context/checkpoint';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
@@ -81,6 +81,7 @@ async function PATCH_handler(
       sharedState.messages[messageIndex] = message;
       sharedState.contextCheckpoints = checkpointsAfterEdit(sharedState.contextCheckpoints, sharedState.messages, message.id);
       applied = true;
+      await warmConversationSequence(conversationId);
       // Record the edit in the append-only conversation log: the projection
       // upserts by message id, so the edited copy replaces the original in place.
       await appendRawForState(sharedState, [{ type: 'message', message }]);

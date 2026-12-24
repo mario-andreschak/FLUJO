@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { getHeapStatistics } from 'node:v8';
 
 export class ConversationLogReadPressureError extends Error {
@@ -6,19 +7,17 @@ export class ConversationLogReadPressureError extends Error {
     this.name = 'ConversationLogReadPressureError';
   }
 }
-const runtime = globalThis as typeof globalThis & { __flujoConversationLogReadAdmission?: { active: number; bytes: number; waiters?: Array<() => void> } };
+type Slot = { open: boolean; nested: Set<Promise<unknown>> };
+const runtime = globalThis as typeof globalThis & { __flujoConversationLogReadAdmission?: {
+  active: number; bytes: number; waiters?: Array<() => void>; slots?: AsyncLocalStorage<Slot> } };
 const admission = runtime.__flujoConversationLogReadAdmission ??= { active: 0, bytes: 0 };
 const waiters = admission.waiters ??= [];
+const slots = admission.slots ??= new AsyncLocalStorage();
 export const CONVERSATION_LOG_READ_CONCURRENCY = 4;
 /** A read waits this long for a slot or memory before it is refused. */
 export const CONVERSATION_LOG_READ_WAIT_MS = 30_000;
 /** UTF-16 text (2x) plus parsed objects and projection; measured well below this. */
 const RESERVATION_FACTOR = 6;
-
-/** Opaque identity; only tokens registered in this module are valid. */
-export interface ConversationReadReservation { readonly __conversationReadReservation: unique symbol }
-type ReservationState = { open: boolean; pending: Set<Promise<unknown>> };
-const reservations = new WeakMap<object, ReservationState>();
 
 function reservationBytes(size: number): number {
   const bytes = size * RESERVATION_FACTOR + 128 * 1024;
@@ -51,33 +50,27 @@ async function admitRoot(bytes: number): Promise<void> {
 }
 
 /** Conservative UTF-16, parsed object, array and projection reservation; not a measured heap guarantee.
- * Nested reads explicitly share a root slot, but add their own byte reservations.
+ * A read that starts within another one shares its slot and never waits: the slot it would wait for
+ * could be the one it holds. It adds its own byte reservation.
  * Root release waits for all nested work, even if its callback returns or throws early.
  */
-export async function withConversationLogReadAdmission<T>(size: number,
-  task: (reservation: ConversationReadReservation) => Promise<T>, token?: ConversationReadReservation): Promise<T> {
-  if (token !== undefined) {
-    const state = token && reservations.get(token);
-    if (!state?.open) throw new Error('Conversation read reservation is invalid or has expired.');
-    const bytes = reservationBytes(size);
-    // A nested read already owns its root slot: waiting here could deadlock, so only others wait.
-    admission.bytes += bytes;
-    const pending = Promise.resolve().then(() => task(token)).finally(() => { admission.bytes -= bytes; wake(); });
-    state.pending.add(pending);
-    void pending.then(() => state.pending.delete(pending), () => state.pending.delete(pending));
-    return pending;
-  }
+export async function withConversationLogReadAdmission<T>(size: number, task: () => Promise<T>): Promise<T> {
   const bytes = reservationBytes(size);
+  const held = slots.getStore();
+  if (held?.open) {
+    admission.bytes += bytes;
+    const nested = Promise.resolve().then(task).finally(() => { admission.bytes -= bytes; wake(); });
+    held.nested.add(nested);
+    void nested.then(() => held.nested.delete(nested), () => held.nested.delete(nested));
+    return nested;
+  }
   await admitRoot(bytes);
-  const reservation = Object.freeze({}) as ConversationReadReservation;
-  const state: ReservationState = { open: true, pending: new Set() };
-  reservations.set(reservation, state);
+  const slot: Slot = { open: true, nested: new Set() };
   admission.active++; admission.bytes += bytes;
-  try { return await task(reservation); }
+  try { return await slots.run(slot, task); }
   finally {
-    state.open = false;
-    await Promise.allSettled([...state.pending]);
-    reservations.delete(reservation);
+    slot.open = false;
+    await Promise.allSettled([...slot.nested]);
     admission.active--; admission.bytes -= bytes;
     wake();
   }

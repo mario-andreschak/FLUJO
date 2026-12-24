@@ -1,5 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { rememberTakenOut } from '@/backend/execution/flow/chatOutbox';
+import { appendAsOne } from '@/backend/execution/flow/conversationLog';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
@@ -41,7 +42,8 @@ async function POST_handler(
     const index = messages.findIndex(message => message.id === messageId);
     if (index < 0) return NextResponse.json({ error: 'Message not found in conversation' }, { status: 404 });
 
-    await appendRawForState(state, removeFromChat(state, messages.slice(0, index), messages.slice(index)));
+    await rememberTakenOut(conversationId, messages.slice(index));
+    await appendAsOne(state, removeFromChat(state, messages.slice(0, index), messages.slice(index)));
     state.updatedAt = Date.now();
     await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
     return NextResponse.json({ messageCount: state.messages.length });

@@ -63,7 +63,7 @@ it('preserves explicit token/temperature overrides', async () => {
 
 it.each([
   new ConversationPublicationError('CONVERSATION_PUBLICATION_BUSY', 'fixture'),
-  new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'fixture'),
+  new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'fixture'),
   new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_EXHAUSTED', 'fixture'),
   new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT'),
 ])('does not route or cool down a provider for local admission failure %s', async failure => {

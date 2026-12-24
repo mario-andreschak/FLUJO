@@ -179,7 +179,7 @@ export async function deleteMessage(chat: string, clientId: string): Promise<Cha
       if (!waited) throw shownMessage(state, clientId) ? agentHasIt() : noSuchMessage();
       const isWaiting = outbox.messages.some(message => message.clientId === clientId);
       if (!isWaiting || !takeFromAgent(chat, clientId)) throw agentHasIt();
-      await changeOutbox(chat, outbox, { messages: now => now.filter(message => message.clientId !== clientId), takenBack: clientId });
+      await changeOutbox(chat, outbox, { messages: now => now.filter(message => message.clientId !== clientId), takenBack: [clientId] });
     }
     return { at: positionsOf(chat) };
   });

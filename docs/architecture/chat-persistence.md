@@ -26,7 +26,12 @@ Finished messages never change in place: they are frozen, and a change puts a ne
 object in the list. So a save finds the message files that still fit by comparing
 objects. It writes the others under new names, replaces the state file, and then
 removes the files it no longer names. Adding a message writes one message file and
-the state file, however long the chat is.
+the state file, however long the chat is. A save that fails removes the files it
+wrote, so a full disk does not get fuller with every attempt.
+
+Going back in a chat adds one unit to its log (`appendAsOne`): after a crash the chat
+holds all of it or none. A copy gets its log first and its state file last, so it is
+there as a whole or not at all, and it never waits for a run in the first chat.
 
 A chat whose log does not hold all of its messages yet is saved in one piece, with
 the messages in the state file, as FLUJO 3.51.4 and older did.
@@ -35,7 +40,12 @@ the messages in the state file, as FLUJO 3.51.4 and older did.
 
 The state file says how much of the log the message files hold, so only what was
 logged after the last save is read and added. Without that number, or when a
-message file is missing, the whole log is read once.
+message file is missing, the whole log is read once. A log that is there but cannot
+be read right now changes nothing; the next opening goes on from the same place. A
+backup fills missing messages from the log the same way, and says so when it cannot.
+
+Only a few chats are read at the same time. A read inside another one shares its place
+and never waits for a second one, so chats that wait for each other cannot happen.
 
 A page is read from the message files it lies in. The list of files says how many
 messages each holds, and holds two bytes of every id, which is enough to find the
