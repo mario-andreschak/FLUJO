@@ -165,7 +165,7 @@ describe('an outside agent in a meeting', () => {
     const id = await newConsult([AUDITOR, SECOND]);
     await auditor.goAway();
     const over = meetingEngine.runToCompletion(id);
-    await waitUntil(async () => Boolean((await seat(id)).unreachable));
+    await waitUntil(async () => Boolean((await seat(id)).unreachable) && (await answersInTheChat()).length > 0);
     expect(await answersInTheChat()).toEqual([expect.stringContaining('Second answer 1.')]);
     await auditor.comeBack();
     await over;

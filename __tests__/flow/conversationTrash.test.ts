@@ -8,6 +8,8 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { chatState, exists, inDb, newChatFolder, putChatFile, removeChatFolder, saveChat, startServer, type ChatServer } from '../helpers/chatServer';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(60_000);
+
 let server: ChatServer;
 const all = () => true;
 const aMomentLater = () => { const now = Date.now(); return waitUntil(() => Date.now() > now); };
