@@ -4,7 +4,6 @@ import path from 'node:path';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import type { FlowRunInput, FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { runFlow } from '@/backend/execution/flow/runFlow';
-import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
 import type { Model } from '@/shared/types/model';
@@ -118,6 +117,8 @@ import { createPersonaWorkItem } from '@/backend/services/enduringAgents/workIte
 import { createRoleVersion, getPersonaWorkItem, savePersonaWorkItem } from '@/backend/services/enduringAgents/store';
 import { stopPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { buildTestRoleVersion, createPersonaFromRole, ensureTestRole } from '../enduringAgents/fixtures/personaFactory';
+import { archivedTurns } from './fixtures/archivedTurns';
+import { updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
 import { runWithWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { loadCollectionItem, saveCollectionItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
@@ -761,8 +762,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
         const reservation = (await ledger()).reservations[0];
         expect(reservation.state).not.toBe('released');
         const archive = path.join(getWorkspaceDataDir(), 'db', 'model-turns', reservation.owner.conversationId);
-        const outcome = JSON.parse(await fs.readFile(path.join(archive, `${reservation.invocationId}.outcome.json`), 'utf8'));
-        expect(outcome.outcome).toBe('error');
+        expect((await archivedTurns(archive)).outcomes.get(reservation.invocationId)).toBe('error');
       } finally { FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
   }, NATIVE_CASE_CEILING_MS);
@@ -871,10 +871,7 @@ describe('Original host with real Persona lease and actual child / offline SDK e
           else before.reservations[0].sdkUsage = { source: 'codex-app-server-turn', inputTokens: 1 };
           await fs.writeFile(path.join(folder, (await fs.readdir(folder))[0]), JSON.stringify(before));
         } else if (condition === 'archive-success') {
-          const outcomeFile = path.join(getWorkspaceDataDir(), 'db', 'model-turns', failed.owner.conversationId,
-            `${failed.invocationId}.outcome.json`);
-          const outcome = JSON.parse(await fs.readFile(outcomeFile, 'utf8'));
-          await fs.writeFile(outcomeFile, JSON.stringify({ ...outcome, outcome: 'completed' }));
+          await updateModelDispatchOutcome(failed.owner.conversationId, failed.invocationId, 'completed');
         }
         before = await ledger();
         codexForeignScope = '';
@@ -1189,16 +1186,16 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(saved).toBeDefined();
       expect(JSON.stringify(saved!.messages)).not.toContain(transcriptText);
       const archive = path.join(getWorkspaceDataDir(), 'db', 'model-turns', reservation.owner.conversationId);
-      const immutable = JSON.parse(gunzipSync(await fs.readFile(path.join(archive, `${reservation.invocationId}.v2.json.gz`))).toString('utf8'));
-      expect(immutable.entry.outcome).toBe('running');
-      await expect(fs.access(path.join(archive, `${reservation.invocationId}.outcome.json`))).rejects.toMatchObject({ code: 'ENOENT' });
+      const { turns, outcomes } = await archivedTurns(archive);
+      expect(turns.get(reservation.invocationId)?.entry.outcome).toBe('running');
+      expect(outcomes.has(reservation.invocationId)).toBe(false);
       const holdId = createHash('sha256').update(JSON.stringify(reservation.owner.conversationId)).digest('hex');
       expect(JSON.parse(await fs.readFile(path.join(getWorkspaceDataDir(), 'db', 'native-tool-journal',
         'holds', `${holdId}.json`), 'utf8'))).toMatchObject({ invocationId: reservation.invocationId });
     }, 'handoff-refusal');
     } finally { unsubscribe(); }
   }, NATIVE_CASE_CEILING_MS);
-  it('runs the production Core dispatch through ProcessNode and V2 saved Original to actual child release', async () => {
+  it('runs the production Core dispatch through ProcessNode and saved Original to actual child release', async () => {
     await withClaim(async () => {
       beforePrompt = async () => {
         expect(['accepted', 'registered']).toContain((await ledger()).reservations[0].state);
@@ -1210,14 +1207,11 @@ describe('Original host with real Persona lease and actual child / offline SDK e
       expect(reservation).toMatchObject({ state: 'released', exit: { code: 0, signal: null } });
       const original = JSON.parse(await fs.readFile(path.join(getWorkspaceDataDir(), 'db',
         'native-session-origins', `${reservation.invocationId}.json`), 'utf8'));
-      expect(original.descriptor.archive.archiveVersion).toBe(2);
+      expect(original.descriptor.archive.archiveVersion).toBe(3);
       const archiveDir = path.join(getWorkspaceDataDir(), 'db', 'model-turns', reservation.owner.conversationId);
-      const immutable = JSON.parse(gunzipSync(await fs.readFile(path.join(archiveDir,
-        `${reservation.invocationId}.v2.json.gz`))).toString('utf8'));
-      expect(immutable).toMatchObject({ version: 2, entry: { archiveVersion: 2, outcome: 'running' } });
-      expect(JSON.parse(await fs.readFile(path.join(archiveDir,
-        `${reservation.invocationId}.outcome.json`), 'utf8'))).toMatchObject({
-        archiveVersion: 2, dispatchId: reservation.invocationId, outcome: 'completed' });
+      const { turns, outcomes } = await archivedTurns(archiveDir);
+      expect(turns.get(reservation.invocationId)?.entry).toMatchObject({ archiveVersion: 3, outcome: 'running' });
+      expect(outcomes.get(reservation.invocationId)).toBe('completed');
     }, 'no-handoff');
   }, NATIVE_CASE_CEILING_MS);
 

@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { archiveModelDispatch, updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
+import { encodeFrame, frameAt, type Frame, type FrameHead } from '@/backend/execution/flow/modelTurnFrames';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
 import { PERSONA_RECOVERY_MANIFEST, inspectPersonaRecoveryFiles, validatePersonaRecoveryArchive } from '@/backend/services/enduringAgents/personaRecoveryArchive';
 import { decodePersonaRecoveryZip } from '@/backend/services/enduringAgents/personaRecoveryZip';
@@ -19,11 +20,29 @@ import { RoleVersionSchema } from '@/shared/types/enduringAgent';
 import { loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { keepLogsNextToChats } from '../helpers/chatOnDisk';
+import { writeFormerTurn } from '../flow/fixtures/formerModelTurnArchive';
 import { buildTestRoleVersion, createPersonaFromRole } from './fixtures/personaFactory';
 
 jest.setTimeout(60_000);
 let sequence = 0;
 const fresh = <T>(task: () => Promise<T>) => runWithWorkspace(`persona-capture-${process.pid}-${++sequence}`, task);
+
+const modelTurn = {
+  conversationId: 'conversation_recovery', nodeId: 'model_node', modelId: 'model-test', modelName: 'Test model',
+  adapter: 'test', operation: 'create', attempt: 1, canonicalMessages: [], genericWire: [],
+  sdkRequest: { image: `data:image/png;base64,${Buffer.from('model-image').toString('base64')}` },
+};
+const formerModelTurn = { ...modelTurn, id: 'former-dispatch', timestamp: 1, outcome: 'completed' as const };
+
+function withHeads(file: Buffer, change: (head: FrameHead) => FrameHead): Buffer {
+  const frames: Buffer[] = [];
+  for (let at = 0; at < file.length;) {
+    const { head, body, end } = frameAt(file, at) as Frame;
+    frames.push(encodeFrame(change(head), file.subarray(body, end)));
+    at = end;
+  }
+  return Buffer.concat(frames);
+}
 
 async function fixture() {
   const { persona } = await createPersonaFromRole({
@@ -41,11 +60,7 @@ async function fixture() {
   const home = path.join(root, 'userdata', 'personas', persona.id);
   await fs.mkdir(home, { recursive: true });
   await fs.writeFile(path.join(home, 'notes.txt'), 'Private home file');
-  const entry = await archiveModelDispatch({
-    conversationId: 'conversation_recovery', nodeId: 'model_node', modelId: 'model-test', modelName: 'Test model',
-    adapter: 'test', operation: 'create', attempt: 1, canonicalMessages: [], genericWire: [],
-    sdkRequest: { image: `data:image/png;base64,${Buffer.from('model-image').toString('base64')}` },
-  });
+  const entry = await archiveModelDispatch(modelTurn);
   await updateModelDispatchOutcome('conversation_recovery', entry.id, 'completed');
   return { persona, root, home, flowId };
 }
@@ -216,8 +231,39 @@ describe('Persona recovery capture and complete manifest preflight', () => {
     await expect(capturePersonaRecovery()).rejects.toThrow('Conflicting legacy');
   }));
 
-  it('checks model archive outcome, counts, media descriptors and compression before trusting a new manifest', async () => fresh(async () => {
+  it('checks the archived requests of a chat before trusting a new manifest', async () => fresh(async () => {
     await fixture();
+    const payload = decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes).filter((file) => file.path !== PERSONA_RECOVERY_MANIFEST);
+    const turns = payload.find((file) => file.path === 'model-turns/conversation_recovery/turns.log')!;
+    const media = payload.find((file) => file.path.startsWith('model-turns/conversation_recovery/media/'))!;
+    const inspect = (files: typeof payload) => () => inspectPersonaRecoveryFiles(files, getCurrentWorkspace());
+    const inspectWith = (change: (head: FrameHead) => FrameHead) =>
+      inspect(payload.map((file) => file === turns ? { ...file, bytes: withHeads(turns.bytes, change) } : file));
+    expect(inspectWith((head) => head)).not.toThrow();
+    expect(inspectWith((head) => head.turn ? { ...head, turn: { ...head.turn, entry: { ...head.turn.entry, mediaCount: 0 } } } : head)).toThrow('Invalid recovery model-turn archive');
+    expect(inspectWith((head) => head.outcome ? { outcome: { ...head.outcome, outcome: 'invented' as never } } : head)).toThrow('Invalid recovery model-turn archive');
+    expect(inspectWith((head) => head.turn ? { ...head, turn: { ...head.turn, entry: { ...head.turn.entry, conversationId: 'foreign' } } } : head)).toThrow('Invalid recovery model-turn archive');
+    expect(inspectWith((head) => head.pieces ? { ...head, pieces: head.pieces.replace(/^./, (first) => first === 'x' ? 'y' : 'x') } : head)).toThrow('Invalid recovery model-turn archive');
+    expect(inspect(payload.filter((file) => file !== media))).toThrow('missing model-turns');
+    expect(inspect(payload.map((file) => file === media ? { ...file, bytes: Buffer.from('cut') } : file))).toThrow('media digest');
+  }));
+
+  it('leaves out what is unfinished in the archive of a chat or was never read', async () => fresh(async () => {
+    const { root } = await fixture();
+    const archive = path.join(root, 'db', 'model-turns', 'conversation_recovery');
+    for (const file of ['canonical/page.json.gz', 'packing/turns.log', 'media/unfinished.tmp', 'old.v2.json.gz.1.tmp']) {
+      await fs.mkdir(path.dirname(path.join(archive, file)), { recursive: true });
+      await fs.writeFile(path.join(archive, file), 'unfinished');
+    }
+    const paths = decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes).map((file) => file.path).filter((name) => name.startsWith('model-turns/'));
+    expect(paths.map((name) => name.replace(/[a-f0-9]{64}$/, 'picture')).sort()).toEqual([
+      'model-turns/conversation_recovery/media/picture', 'model-turns/conversation_recovery/turns.log',
+    ]);
+  }));
+
+  it('checks model archive outcome, counts, media descriptors and compression of a former request', async () => fresh(async () => {
+    const { root } = await fixture();
+    await writeFormerTurn(path.join(root, 'db', 'model-turns'), formerModelTurn, 2);
     const payload = decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes).filter((file) => file.path !== PERSONA_RECOVERY_MANIFEST);
     const model = payload.find((file) => file.path.endsWith('.json.gz'))!;
     const snapshot = JSON.parse(gunzipSync(model.bytes).toString());
@@ -230,7 +276,8 @@ describe('Persona recovery capture and complete manifest preflight', () => {
   }));
 
   it('binds bounded v2 outcomes to immutable snapshots and retains v1 recovery compatibility', async () => fresh(async () => {
-    await fixture();
+    const { root } = await fixture();
+    await writeFormerTurn(path.join(root, 'db', 'model-turns'), formerModelTurn, 2);
     const files = decodePersonaRecoveryZip((await capturePersonaRecovery()).bytes);
     expect(() => validatePersonaRecoveryArchive(files)).not.toThrow();
     const payload = files.filter(file => file.path !== PERSONA_RECOVERY_MANIFEST);

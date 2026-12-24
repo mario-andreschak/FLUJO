@@ -420,7 +420,7 @@ export default function ModelTurnInspector({
                 {snapshot.media.map(media => {
                   const src = chatService.modelTurnMediaUrl(conversationId, entry.id, media.id);
                   return (
-                    <Paper key={media.id} variant="outlined" sx={{ p: 1, minWidth: 0 }}>
+                    <Paper key={media.parameterPath} variant="outlined" sx={{ p: 1, minWidth: 0 }}>
                       {media.kind === 'image' ? (
                         <Box component="img" src={src} alt={media.parameterPath} sx={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 1, bgcolor: 'action.hover' }} />
                       ) : media.kind === 'audio' ? (

@@ -3,7 +3,6 @@ import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import { OpenRouterAgentAdapter, mapOpenRouterEnvelopeKeys } from '@/backend/services/model/adapters/openrouterAgentAdapter';
 import { __resetReasoningStore } from '@/backend/services/model/adapters/openaiResponsesAdapter';
 import { FlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
-import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 
@@ -276,13 +275,6 @@ it('stops a dispatch when request admission loses execution authority', async ()
   const lost = new FlowExecutionAuthorityError('Lease expired');
   const data = { ...input(), onSdkRequest: async () => { throw lost; } };
   await expect(new OpenRouterAgentAdapter().createCompletion(data)).rejects.toBe(lost);
-});
-
-it('refuses archive memory pressure before the provider dispatch', async () => {
-  const refused = new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT');
-  await expect(new OpenRouterAgentAdapter().createCompletion({ ...input(),
-    onSdkRequest: async () => { throw refused; },
-  })).rejects.toBe(refused);
 });
 
 it.each(['sequence', 'publication'])('propagates %s refusal through the request hook', async kind => {

@@ -15,11 +15,9 @@ jest.mock('zod', () => {
     },
   } };
 });
-import { buildOwnedArchiveSchema, buildOwnedToolInputShape, createOwnedToolSchemaBuilder,
-  getOwnedArchiveSchema, OWNED_SCHEMA_LIMITS, projectArchiveSchema, requireOwnedArchiveSchema } from '@/backend/services/model/adapters/ownedArchiveSchema';
+import { buildOwnedArchiveSchema, buildOwnedToolInputShape,
+  getOwnedArchiveSchema, isArchiveSchema, projectArchiveSchema, requireOwnedArchiveSchema } from '@/backend/services/model/adapters/ownedArchiveSchema';
 import { buildToolInputShape, jsonSchemaNodeToZod } from './fixtures/legacyJsonSchemaToZod';
-import { estimateArchivePayload, getArchiveWritePressure, ModelTurnArchiveMemoryError,
-  withArchiveWriteMemory, isArchiveSchema } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { _setModelTurnArchiveDirForTests, archiveModelDispatch, readModelTurnSnapshot } from '@/backend/execution/flow/modelTurnArchive';
 
 const cases: Array<{ name: string; schema: unknown; values: unknown[] }> = [
@@ -80,21 +78,30 @@ it.each(cases)('retains actual SDK raw shape and fallback contract: $name', ({ s
 it('rejects descriptor getters and callback/private input before any evaluation', () => {
   const getter = jest.fn(() => ({ type: 'string' }));
   const input = Object.defineProperty({}, 'properties', { enumerable: true, get: getter });
-  expect(() => buildOwnedArchiveSchema(input)).toThrow(ModelTurnArchiveMemoryError);
+  expect(() => buildOwnedArchiveSchema(input)).toThrow('too large or not plain JSON');
   expect(getter).not.toHaveBeenCalled();
   const trap = jest.fn();
-  expect(() => buildOwnedArchiveSchema(new Proxy({}, { ownKeys: trap }))).toThrow(ModelTurnArchiveMemoryError);
+  expect(() => buildOwnedArchiveSchema(new Proxy({}, { ownKeys: trap }))).toThrow('too large or not plain JSON');
   expect(trap).not.toHaveBeenCalled();
 });
 
-it('shares constructor/output capacity across tools instead of renewing per-tool capacity', () => {
-  const build = createOwnedToolSchemaBuilder();
+it('builds any number of tools, however long their descriptions are together', () => {
   const schema = { properties: { text: { type: 'string', description: 'x'.repeat(32 * 1024) } } };
-  let admitted = 0;
-  expect(() => { for (; admitted < 100; admitted++) build(schema); }).toThrow(ModelTurnArchiveMemoryError);
-  expect(admitted).toBeGreaterThan(0);
-  expect(admitted).toBeLessThan(100);
-  expect(OWNED_SCHEMA_LIMITS.representedBytes).toBe(8 * 1024 * 1024);
+  for (let tool = 0; tool < 1000; tool++) {
+    const { shape, fallbackSchema } = buildOwnedToolInputShape(schema);
+    expect(fallbackSchema).toBeUndefined();
+    expect(shape.text.safeParse(1).success).toBe(false);
+  }
+});
+
+it('offers a tool whose schema has no end or is huge, with its fields open and the schema in its description', () => {
+  const properties = Object.fromEntries(Array.from({ length: 5000 }, (_, index) => [`field${index}`, { type: 'string' }]));
+  const { shape, archiveShape, fallbackSchema } = buildOwnedToolInputShape({ type: 'object', properties, required: ['field0'] });
+  expect(fallbackSchema).toEqual({ type: 'object', properties, required: ['field0'] });
+  expect(Object.keys(shape)).toEqual(Object.keys(properties));
+  expect(Object.keys(archiveShape)).toEqual(Object.keys(properties));
+  const parsed = z.object(shape).parse({ field1: 'kept' });
+  expect(parsed).toEqual({ field1: 'kept' });
 });
 
 it('charges distributed intersection expansion before exceeding owned construction capacity', () => {
@@ -103,7 +110,7 @@ it('charges distributed intersection expansion before exceeding owned constructi
     type: 'object', properties: { [`b${index}`]: { type: 'number' } },
   })) }] };
   projectionProbe.mockClear();
-  expect(() => buildOwnedArchiveSchema(schema)).toThrow(ModelTurnArchiveMemoryError);
+  expect(() => buildOwnedArchiveSchema(schema)).toThrow('too large or not plain JSON');
   expect(projectionProbe).not.toHaveBeenCalled();
 });
 
@@ -113,7 +120,7 @@ it('charges retained and repeatedly flattened nested members against the same co
     type: 'object', properties: { [`a${index}`]: { type: 'string' } },
   }] };
   projectionProbe.mockClear();
-  expect(() => buildOwnedArchiveSchema(schema)).toThrow(ModelTurnArchiveMemoryError);
+  expect(() => buildOwnedArchiveSchema(schema)).toThrow('too large or not plain JSON');
   expect(projectionProbe).not.toHaveBeenCalled();
 });
 
@@ -130,7 +137,6 @@ it('writes and reads exact owned archive bytes without invoking the actual Zod p
   let failed = false;
   let primary: unknown;
   try {
-    expect(estimateArchivePayload({ schema }, true)).toBeGreaterThan(0);
     const entry = await archiveModelDispatch({ conversationId: 'owned-schema', nodeId: 'node', modelId: 'model',
       modelName: 'offline', adapter: 'control', operation: 'archive', attempt: 1,
       canonicalMessages: [{ id: 'original', role: 'user', timestamp: 1, content: 'retained history' }],
@@ -144,14 +150,13 @@ it('writes and reads exact owned archive bytes without invoking the actual Zod p
   finally {
     forbidProjection = false;
     const errors: unknown[] = [];
-    const pressure = getArchiveWritePressure();
     const steps: Array<() => void | Promise<void>> = [
       () => { _setModelTurnArchiveDirForTests(priorArchive); },
       () => { if (priorData === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = priorData; },
       () => { if (priorParent === undefined) delete process.env.FLUJO_PARENT_DATA_DIR; else process.env.FLUJO_PARENT_DATA_DIR = priorParent; },
       async () => {
-        if (failed || errors.length || pressure.bytes || pressure.writers || pressure.quarantined) {
-          await fs.writeFile(path.join(fixture.root, 'failed-owned-schema-control.json'), JSON.stringify({ failed, pressure }));
+        if (failed || errors.length) {
+          await fs.writeFile(path.join(fixture.root, 'failed-owned-schema-control.json'), JSON.stringify({ failed }));
           throw new Error(`Preserving failed/uncertain fixture ${fixture.root}`);
         }
         await removeArchiveOwnedFixture(fixture);
@@ -160,22 +165,6 @@ it('writes and reads exact owned archive bytes without invoking the actual Zod p
     for (const step of steps) { try { await step(); } catch (error) { errors.push(error); } }
     if (errors.length) throw new AggregateError(primary === undefined ? errors : [primary, ...errors], 'Owned schema control cleanup failed');
   }
-});
-
-it('rejects an unowned default closure under explicit owned-only policy', async () => {
-  const closure = jest.fn(() => 'generated');
-  const schema = z.string().default(closure);
-  const callback = jest.fn(async () => undefined);
-  await expect(withArchiveWriteMemory({ schema }, callback, 'owned-only')).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT' });
-  expect(closure).not.toHaveBeenCalled();
-  expect(callback).not.toHaveBeenCalled();
-});
-
-it('retains default admission compatibility for an ordinary unowned Zod schema', async () => {
-  const schema = z.string().describe('Legacy SDK input');
-  const callback = jest.fn(async () => 'admitted');
-  await expect(withArchiveWriteMemory({ schema }, callback)).resolves.toBe('admitted');
-  expect(callback).toHaveBeenCalledTimes(1);
 });
 
 it('does not execute inherited getters on absent declarative fields', () => {
@@ -205,8 +194,7 @@ it('recognizes actual installed SDK schema prototypes without reading projector 
     const getter = jest.fn(() => { throw new Error('Projector accessor evaluated'); });
     Object.defineProperty(schema, 'toJSONSchema', { get: getter });
     expect(isArchiveSchema(schema)).toBe(true);
-    expect(estimateArchivePayload({ schema }, true)).toBeGreaterThan(0);
-    expect(projectArchiveSchema(schema, 'legacy-unbounded')).toEqual(z.toJSONSchema(schema));
+    expect(projectArchiveSchema(schema)).toEqual(z.toJSONSchema(schema));
     expect(getter).not.toHaveBeenCalled();
   }
 });
@@ -237,7 +225,5 @@ it('treats a second actual Zod module as opaque without traversing its schema gr
   Object.defineProperty(foreign, 'privateArchiveHook', { enumerable: true, get: getter });
   Object.defineProperty(foreign, 'toJSONSchema', { get: getter });
   expect(isArchiveSchema(foreign)).toBe(false);
-  expect(estimateArchivePayload({ foreign }, true)).toBeGreaterThan(0);
-  expect(() => estimateArchivePayload(foreign)).toThrow(ModelTurnArchiveMemoryError);
   expect(getter).not.toHaveBeenCalled();
 });

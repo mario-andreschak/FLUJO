@@ -58,7 +58,6 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { _setConversationLogDirForTests, flushConversationLog, readConversationLog } from '@/backend/execution/flow/conversationLog';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { saveCollectionItem } from '@/utils/storage/backend';
-import { getArchiveWritePressure } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { ensureWorkspaceDirs, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { withWorkspaceRecoveryCapture } from '@/backend/services/workspace/workspaceMutationGate';
 import { modelService } from '@/backend/services/model';
@@ -204,16 +203,12 @@ it.each([[1, 0], [16, 1], [16, 2]])('profiles real saved-model dispatch (concurr
     const peakPressure = pressureSnapshot();
     const controller = new AbortController();
     const deadline = setTimeout(() => controller.abort(new Error('Bounded local dispatch deadline')), 60_000);
-    const peak = { bytes: 0, writers: 0, waiters: 0 };
     const sampler = setInterval(() => {
       const sample = pressureSnapshot();
       for (const group of ['publication', 'run', 'allocation', 'memory'] as const) {
         const current: Record<string, number> = sample[group], maximum: Record<string, number> = peakPressure[group];
         for (const key of Object.keys(current)) maximum[key] = Math.max(maximum[key], current[key]);
       }
-      const pressure = getArchiveWritePressure();
-      peak.bytes = Math.max(peak.bytes, pressure.bytes); peak.writers = Math.max(peak.writers, pressure.writers);
-      peak.waiters = Math.max(peak.waiters, (globalThis as typeof globalThis & { __flujoArchiveWriteQueue?: unknown[] }).__flujoArchiveWriteQueue?.length ?? 0);
     }, 10);
     let submissions: PromiseSettledResult<Awaited<ReturnType<typeof runFlow>>>[];
     try {
@@ -276,11 +271,10 @@ it.each([[1, 0], [16, 1], [16, 2]])('profiles real saved-model dispatch (concurr
     const first = Math.min(...ids.map(id => requests.get(id)![0].monotonic));
     const result = { label, count, repetition, completed: results.length, physicalHttpRequests: ids.reduce((n, id) => n + requests.get(id)!.length, 0),
       firstDispatchFromInvocationMs: first - started, preModelDispatch: stats(preDispatch), afterStartToHttp: stats(afterStartToHttp), completedMs: completeMs,
-      admission: stats(admissions.map(span => span.admitted! - span.start)), phases, archivePeak: peak,
+      admission: stats(admissions.map(span => span.admitted! - span.start)), phases,
       eventLoop: { meanMs: delay.mean / 1e6, p99Ms: delay.percentile(99) / 1e6, maxMs: delay.max / 1e6 },
     };
     summaries.push(result); console.info('DISPATCH_ADMISSION_PROFILE', JSON.stringify(result));
-    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
     expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 0, reservedBytes: 0, workspaceActiveRuns: 0 });
     expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: 0, writers: 0, allocationBytes: 0,
       retainedBytes: 0, queuedWriters: 0, openBatches: 0, chains: 0, fences: 0, receipts: 0, quarantinedWriterSlots: 0 });

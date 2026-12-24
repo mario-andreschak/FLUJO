@@ -16,9 +16,10 @@ export const PERSONA_RECOVERY_ZIP_LIMITS = Object.freeze({
 export interface PersonaRecoveryZipFile { path: string; bytes: Buffer }
 type Limits = { [Key in keyof typeof PERSONA_RECOVERY_ZIP_LIMITS]: number };
 // The previous source archive is opaque evidence, never recursively inflated.
-// It may exceed an ordinary file's limit, but still consumes the total budget.
+// Like the requests of a chat, it may exceed an ordinary file's limit, but still
+// consumes the total budget.
 export const personaRecoveryFileByteLimit = (name: string, limits: Limits = PERSONA_RECOVERY_ZIP_LIMITS) => (
-  name === 'evidence/recovery-source.zip' ? limits.archiveBytes
+  name === 'evidence/recovery-source.zip' || /^model-turns\/[^/]+\/turns\.(?:pack|log)$/.test(name) ? limits.archiveBytes
     : name.startsWith('model-turns/') && name.endsWith('.outcome.json')
       ? Math.min(limits.fileBytes, MODEL_TURN_OUTCOME_MAX_BYTES) : limits.fileBytes
 );

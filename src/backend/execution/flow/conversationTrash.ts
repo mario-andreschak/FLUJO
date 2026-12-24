@@ -20,6 +20,7 @@ import {
 import { flushConversationLogForRead } from './conversationLog';
 import { forgetConversationMarks } from './conversationMarks';
 import { isConversationPublicationError, publishConversation } from './conversationPublication';
+import { inModelTurnQueue } from './modelTurnArchive';
 import { summarizeConversation } from './summarizeConversation';
 import type { SharedState } from './types';
 
@@ -72,7 +73,7 @@ function partsBeside(id: string): Part[] {
     { files: [path.join(CONVERSATION_FILE_FOLDERS.messages, id), path.join(CONVERSATION_FILE_FOLDERS.logs, `${id}.jsonl`)],
       queue: task => inPublicationQueue(id, task) },
     { files: [path.join('chat-projects', `${id}.json`)], queue: task => runInWriteChain(`chat-projects/${id}`, task) },
-    { files: [path.join('model-turns', id)], queue: withWorkspaceMutation },
+    { files: [path.join('model-turns', id)], queue: task => inModelTurnQueue(id, task) },
     { files: [path.join('run-resources', id)], queue: task => withRunResourcesOf(id, task) },
   ];
 }

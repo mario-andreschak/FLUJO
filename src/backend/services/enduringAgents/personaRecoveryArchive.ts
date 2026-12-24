@@ -5,6 +5,8 @@ import { z } from 'zod';
 import type { Flow } from '@/shared/types/flow';
 import { CONVERSATION_SUMMARY_VERSION } from '@/shared/types/conversationSummary';
 import { CONVERSATION_FILE_FOLDERS } from '@/backend/execution/flow/conversationFiles';
+import { TurnFiles } from '@/backend/execution/flow/modelTurnFrames';
+import { TURN_FILES } from '@/backend/execution/flow/modelTurnStore';
 import { parseModelTurnOutcomeRecord } from '@/shared/types/modelTurn';
 import {
   EnduringAgentIdSchema, FlowSnapshotSchema, PersonaAttributionSchema, PersonaInstructionContextSchema,
@@ -32,22 +34,24 @@ const decoder = new TextDecoder('utf-8', { fatal: true });
 const sharded = new Set<string>(PERSONA_SHARDED_COLLECTIONS);
 const countsSchema = z.record(z.string(), z.number().int().nonnegative());
 const CountSchema = z.number().int().nonnegative();
+const ModelTurnEntrySchema = z.object({
+  archiveVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]), id: EnduringAgentIdSchema, conversationId: EnduringAgentIdSchema,
+  runId: z.string().optional(), node: z.object({ nodeId: z.string().min(1), nodeName: z.string().optional() }).strict(),
+  modelId: z.string().min(1).max(256), modelName: z.string(), adapter: z.string().min(1), operation: z.string().min(1),
+  timestamp: CountSchema, outcome: z.enum(['running', 'completed', 'error', 'cancelled']), attempt: z.number().int().positive(),
+  inputMode: z.enum(['full-history', 'latest-message', 'isolated']).optional(),
+  canonicalMessageCount: CountSchema, wireMessageCount: CountSchema, mediaCount: CountSchema,
+}).strict();
+const ModelTurnMediaSchema = z.array(z.object({
+  id: z.string().min(1), parameterPath: z.string().min(1), kind: z.enum(['image', 'audio', 'video', 'file']),
+  mimeType: z.string().min(1), byteLength: CountSchema, sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  encoding: z.enum(['data-url', 'base64', 'file']), filename: z.string().optional(),
+}).strict());
 const ModelArchiveSchema = z.object({
   version: z.union([z.literal(1), z.literal(2)]),
-  entry: z.object({
-    archiveVersion: z.union([z.literal(1), z.literal(2)]), id: EnduringAgentIdSchema, conversationId: EnduringAgentIdSchema,
-    runId: z.string().optional(), node: z.object({ nodeId: z.string().min(1), nodeName: z.string().optional() }).strict(),
-    modelId: z.string().min(1).max(256), modelName: z.string(), adapter: z.string().min(1), operation: z.string().min(1),
-    timestamp: CountSchema, outcome: z.enum(['running', 'completed', 'error', 'cancelled']), attempt: z.number().int().positive(),
-    inputMode: z.enum(['full-history', 'latest-message', 'isolated']).optional(),
-    canonicalMessageCount: CountSchema, wireMessageCount: CountSchema, mediaCount: CountSchema,
-  }).strict(),
+  entry: ModelTurnEntrySchema,
   canonicalMessages: z.array(z.unknown()), genericWire: z.array(z.unknown()), sdkRequest: z.unknown(),
-  media: z.array(z.object({
-    id: z.string().min(1), parameterPath: z.string().min(1), kind: z.enum(['image', 'audio', 'video', 'file']),
-    mimeType: z.string().min(1), byteLength: CountSchema, sha256: z.string().regex(/^[a-f0-9]{64}$/),
-    encoding: z.enum(['data-url', 'base64', 'file']), filename: z.string().optional(),
-  }).strict()),
+  media: ModelTurnMediaSchema,
   provenance: z.array(z.unknown()).optional(), counts: countsSchema.optional(),
   visualCompaction: z.unknown().optional(), contextCompaction: z.unknown().optional(),
 }).strict();
@@ -259,6 +263,26 @@ export function inspectPersonaRecoveryFiles(files: readonly PersonaRecoveryZipFi
     throw new PersonaRecoveryError('Recovery includes an unrelated conversation.');
   }
   let expandedModelBytes = 0;
+  const checkMedia = (conversationId: string, media: z.infer<typeof ModelTurnMediaSchema>) => {
+    for (const { sha256, byteLength } of media) {
+      if (requirePath(`model-turns/${conversationId}/media/${sha256}`).length !== byteLength) throw new PersonaRecoveryError('Recovery media length mismatch.');
+    }
+  };
+  const savedTurns = (conversationId: string, mostBytes: number) => {
+    try {
+      const saved = new TurnFiles([TURN_FILES.packed, TURN_FILES.log].flatMap(name => byPath.get(`model-turns/${conversationId}/${name}`) ?? []), mostBytes);
+      expandedModelBytes += saved.unpackedBytes;
+      saved.check();
+      return [...saved.turns].map(([dispatchId, turn]) => {
+        const entry = ModelTurnEntrySchema.parse({ ...turn.entry, outcome: saved.outcomes.get(dispatchId) ?? turn.entry.outcome });
+        const media = ModelTurnMediaSchema.parse(saved.part(turn, 'media'));
+        if (entry.id !== dispatchId || entry.conversationId !== conversationId || entry.mediaCount !== media.length) throw new Error('It belongs to another request.');
+        return { entry, media };
+      });
+    } catch (error) {
+      throw new PersonaRecoveryError(`Invalid recovery model-turn archive: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
   for (const [name, bytes] of byPath) {
     if (name === PERSONA_RECOVERY_ORIGIN_PATH) continue;
     if (name === 'evidence/recovery-source.zip') {
@@ -312,6 +336,14 @@ export function inspectPersonaRecoveryFiles(files: readonly PersonaRecoveryZipFi
         continue;
       }
       if (third) throw new PersonaRecoveryError('Invalid recovery model-turn path.');
+      if (second === TURN_FILES.packed || second === TURN_FILES.log) {
+        if (second === TURN_FILES.log && byPath.has(`model-turns/${first}/${TURN_FILES.packed}`)) continue;
+        for (const { entry, media } of savedTurns(first, PERSONA_RECOVERY_ZIP_LIMITS.totalBytes - totalBytes - expandedModelBytes)) {
+          modelIds.add(entry.modelId);
+          checkMedia(first, media);
+        }
+        continue;
+      }
       if (second.endsWith('.outcome.json')) {
         const dispatchId = id(second.slice(0, -13));
         try {
@@ -342,9 +374,7 @@ export function inspectPersonaRecoveryFiles(files: readonly PersonaRecoveryZipFi
         throw new PersonaRecoveryError('Invalid recovery model-turn snapshot.');
       }
       modelIds.add(entry.modelId);
-      for (const media of value.media) {
-        if (requirePath(`model-turns/${first}/media/${media.sha256}`).length !== media.byteLength) throw new PersonaRecoveryError('Recovery media length mismatch.');
-      }
+      checkMedia(first, value.media);
     } else if (kind === 'home') {
       if (!personas.has(id(first)) || !second) throw new PersonaRecoveryError('Recovery home belongs to an unknown Persona.');
       if (bytes.subarray(0, 16).toString('binary') === 'SQLite format 3\0'

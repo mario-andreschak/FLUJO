@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
+import { archivedIds } from '../flow/fixtures/archivedTurns';
 import { createArchiveOwnedFixture, removeArchiveOwnedFixture, type ArchiveOwnedFixture } from '../flow/fixtures/archiveOwnedFixture';
 
 const queryMock = jest.fn();
@@ -25,7 +26,6 @@ jest.mock('@/backend/services/runResources', () => ({ getRunResourceSettings: as
 
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
 import { _setModelTurnArchiveDirForTests, archiveModelDispatch, readModelTurnSnapshot, updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
-import { getArchiveWritePressure, withArchiveWriteMemory } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { flushStatisticsEvents } from '@/backend/services/statistics';
 
 jest.setTimeout(30_000);
@@ -121,7 +121,6 @@ afterEach(async () => {
   for (const child of children) {
     try { await child.drained; } catch (error) { errors.push(error); }
   }
-  const pressure = getArchiveWritePressure();
   const steps: Array<() => void | Promise<void>> = [
     async () => { await flushStatisticsEvents(); },
     async () => {
@@ -132,7 +131,7 @@ afterEach(async () => {
     () => { if (priorData === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = priorData; },
     () => { if (priorParent === undefined) delete process.env.FLUJO_PARENT_DATA_DIR; else process.env.FLUJO_PARENT_DATA_DIR = priorParent; },
     async () => {
-      if (errors.length || uncertain || pressure.bytes || pressure.writers || pressure.quarantined) {
+      if (errors.length || uncertain) {
         throw new Error(`Unresolved ownership; preserve ${fixture.root}`);
       }
       await removeArchiveOwnedFixture(fixture);
@@ -185,35 +184,18 @@ it.each(['query', 'stream'] as const)('preserves a primary Claude %s failure and
   if (stage === 'stream') expect(close).toHaveBeenCalledTimes(1);
 });
 
-it('rejects actual archive pressure before Claude query/SDK/HTTP and removes the external abort listener', async () => {
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const writers = Array.from({ length: 4 }, () => withArchiveWriteMemory('held', async () => { await gate; }));
-  const signal = new AbortController().signal;
-  const remove = jest.spyOn(signal, 'removeEventListener');
-  try {
-    await expect(new ClaudeSubscriptionAdapter().createCompletion(input({ signal, onSdkRequest: capture })))
-      .rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
-    expect(queryMock).not.toHaveBeenCalled();
-    expect(children).toHaveLength(0);
-    expect(requests).toHaveLength(0);
-    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
-  } finally { release(); await Promise.allSettled(writers); remove.mockRestore(); }
-});
-
-it('archives through the actual Claude adapter and installed SDK protocol with one loopback dispatch after capacity drains', async () => {
+it('archives through the actual Claude adapter and installed SDK protocol with one loopback dispatch', async () => {
   const result = await new ClaudeSubscriptionAdapter().createCompletion(input({ onSdkRequest: capture,
     onSdkRequestResult: ({ dispatchId, outcome }) => updateModelDispatchOutcome('claude-memory', dispatchId, outcome),
   }));
   expect(result.completion.choices[0].message.content).toBe('done');
   expect(queryMock).toHaveBeenCalledTimes(1);
   expect(requests).toHaveLength(1);
-  const files = (await fs.readdir(path.join(fixture.root, 'archives', 'claude-memory'))).filter(file => file.endsWith('.v2.json.gz'));
-  expect(files).toHaveLength(1);
-  const snapshot = await readModelTurnSnapshot('claude-memory', files[0].slice(0, -'.v2.json.gz'.length));
+  const ids = await archivedIds(path.join(fixture.root, 'archives', 'claude-memory'));
+  expect(ids).toHaveLength(1);
+  const snapshot = await readModelTurnSnapshot('claude-memory', ids[0]);
   expect(snapshot!.canonicalMessages).toEqual(canonical);
   expect(snapshot!.entry.outcome).toBe('completed');
-  expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
 });
 
 it('preserves best-effort ordinary diagnostic failures while the actual SDK and loopback dispatch still complete', async () => {

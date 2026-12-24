@@ -204,7 +204,7 @@ describe('portable workspace capture', () => {
       canonicalMessages: [{ id: 'ordinary-user', role: 'user', content: 'Preserve ordinary Core history', timestamp: 1 }],
       genericWire: [{ role: 'user', content: 'Preserve ordinary Core history' }], sdkRequest: { ordinary: true },
     }));
-    const ordinaryPath = `db/model-turns/chat-one/${ordinary.id}.v2.json.gz`;
+    const ordinaryPath = 'db/model-turns/chat-one/turns.log';
     const ordinaryBytes = await fs.readFile(path.join(workspace, ordinaryPath));
     await put('mcp-servers/old-path/node_modules/dependency/index.js', 'old runtime');
     await put('userdata/mcp-runtime/provider-state.sqlite', Buffer.from('SQLite format 3\0synthetic'));

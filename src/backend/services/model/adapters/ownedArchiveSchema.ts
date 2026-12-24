@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { types } from 'node:util';
-import { isArchivePlainObject, ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 
 type Json = Record<string, unknown>;
 interface Built { schema: z.ZodType; json: Readonly<Json>; objectShape?: Record<string, z.ZodType>;
@@ -8,23 +7,50 @@ interface Built { schema: z.ZodType; json: Readonly<Json>; objectShape?: Record<
 const owned = new WeakMap<object, Readonly<Json>>();
 const descriptors = new WeakSet<object>();
 const DIALECT = 'https://json-schema.org/draft/2020-12/schema';
-export type ArchiveSchemaProjectionPolicy = 'owned-only' | 'legacy-unbounded';
 
-/** Baseline compatibility policy; this path retains its explicit allocation gap. */
-export function projectArchiveSchema(schema: z.ZodType, policy: ArchiveSchemaProjectionPolicy): Readonly<Json> {
-  const descriptor = owned.get(schema);
-  if (descriptor) return descriptor;
-  if (policy === 'owned-only') refuse();
-  return z.toJSONSchema(schema);
+// Use only the installed library's public constructor prototypes. In Zod 4.6
+// toJSONSchema moved to a prototype accessor; reading it would evaluate a hook.
+const archiveSchemaPrototypes = new Set<object>(Object.entries(z)
+  .filter(([name, constructor]) => name.startsWith('Zod') && typeof constructor === 'function')
+  .map(([, constructor]) => Object.getOwnPropertyDescriptor(constructor, 'prototype')?.value)
+  .filter((prototype): prototype is object => !!prototype && typeof prototype === 'object'));
+
+export function isArchiveSchema(value: object): value is z.ZodType {
+  if (types.isProxy(value)) return false;
+  // Zod's Symbol.hasInstance reads _zod.traits and can invoke a user getter.
+  // Recognize its trusted prototype and opaque own descriptors without
+  // following that graph or reading any inherited property.
+  const marker = Object.getOwnPropertyDescriptor(value, '_zod');
+  const kind = Object.getOwnPropertyDescriptor(value, 'type');
+  return !!marker && !marker.enumerable && 'value' in marker
+    && typeof kind?.value === 'string' && archiveSchemaPrototypes.has(Object.getPrototypeOf(value));
 }
 
-/** Proposed constructor work units, not a V8/RSS allocation measurement. */
+/** Intrinsic Object prototypes can come from another VM/structuredClone realm. */
+export function isArchivePlainObject(value: object): boolean {
+  if (types.isProxy(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype === null || prototype === Object.prototype) return true;
+  if (types.isProxy(prototype) || Object.getPrototypeOf(prototype) !== null) return false;
+  const constructor = Object.getOwnPropertyDescriptor(prototype, 'constructor');
+  if (!constructor || !('value' in constructor) || typeof constructor.value !== 'function'
+      || types.isProxy(constructor.value)) return false;
+  const constructorPrototype = Object.getOwnPropertyDescriptor(constructor.value, 'prototype');
+  return constructorPrototype?.value === prototype
+    && Function.prototype.toString.call(constructor.value) === Function.prototype.toString.call(Object);
+}
+
+export function projectArchiveSchema(schema: z.ZodType): Readonly<Json> {
+  return owned.get(schema) ?? z.toJSONSchema(schema);
+}
+
+/** How far one schema is followed. References can make a small schema endless. */
 export const OWNED_SCHEMA_LIMITS = Object.freeze({ inputBytes: 1024 * 1024, inputValues: 16_384,
   constructionUnits: 4096, representedBytes: 8 * 1024 * 1024, depth: 48, refs: 8 });
 
 export function getOwnedArchiveSchema(schema: object): Readonly<Json> | undefined { return owned.get(schema); }
 export function isOwnedArchiveDescriptor(value: object): boolean { return descriptors.has(value); }
-function refuse(): never { throw new ModelTurnArchiveMemoryError('MODEL_TURN_ARCHIVE_MEMORY_LIMIT'); }
+function refuse(): never { throw new Error('The JSON schema is too large or not plain JSON.'); }
 
 class Meter {
   units = 0;
@@ -381,17 +407,20 @@ function buildShape(value: unknown, meter: Meter): {
   return { shape: wrapped, archiveShape: representedShape(wrapped, meter), fallbackSchema: value };
 }
 
-/** Shared meter across ALL tools in one adapter invocation, not one per tool. */
-export function createOwnedToolSchemaBuilder(): (value: unknown) => ReturnType<typeof buildShape> {
-  const meter = new Meter();
-  return value => buildShape(value, meter);
-}
-
+/** A schema that cannot be followed to its end stays in the description, and its fields are taken as they come. */
 export function buildOwnedToolInputShape(value: unknown): ReturnType<typeof buildShape> {
-  return buildShape(value, new Meter());
+  try {
+    return buildShape(value, new Meter());
+  } catch {
+    const names = object(value) && object(value.properties) ? Object.keys(value.properties) : [];
+    return {
+      shape: Object.fromEntries(names.map(name => [name, z.any().optional()])),
+      archiveShape: Object.freeze(Object.fromEntries(names.map(name => [name, {}]))),
+      fallbackSchema: object(value) ? value : undefined,
+    };
+  }
 }
 
-/** Explicit policy: unowned closures cannot be projected by this bounded route. */
 export function requireOwnedArchiveSchema(schema: object): Readonly<Json> {
   const descriptor = owned.get(schema);
   if (!descriptor) refuse();

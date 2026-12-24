@@ -2,8 +2,6 @@ import { isConversationDurabilityError, isConversationDurabilityCode } from '@/b
 import { getConversationStates } from '../conversationStateRegistry';
 import { isCancelledByAncestry } from '../cancellation';
 import { traceSpan } from '../turnTrace';
-import { reserveArchiveSnapshot, estimateArchiveSnapshotBytes,
-  ModelTurnArchiveMemoryError, type ArchiveMemoryReservation } from '../modelTurnArchiveWriteBudget';
 import { createLogger } from '@/utils/logger';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { randomUUID } from 'node:crypto';
@@ -65,7 +63,7 @@ import type { ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/m
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { archiveModelDispatch, preparePagedCanonicalArchive, updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
+import { archiveModelDispatch, updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
 import { flushConversationLog } from '@/backend/execution/flow/conversationLog';
 import {
   assertFlowExecutionCurrent,
@@ -75,7 +73,7 @@ import {
   type FlowDurableMutationContext,
 } from '@/backend/execution/flow/executionAuthority';
 import { createLiveToolApproval, requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
-import { upsertMessageById } from '@/backend/execution/flow/conversationMessages';
+import { keepMessage, upsertMessageById } from '@/backend/execution/flow/conversationMessages';
 import { normaliseOllamaRoot, withOllamaLock, getLoadedModel, setLoadedModel } from '@/backend/services/ollama/modelRegistry';
 import { unloadModel } from '@/backend/services/ollama';
 import { v4 as uuidv4 } from 'uuid'; // Import uuid
@@ -535,7 +533,6 @@ export class ModelHandler {
     // flag and permanently disables replay for that attempt.
     let attemptProducedOutput = false;
     let singlePhysicalAttempt = false;
-    let archiveSnapshotReservation: ArchiveMemoryReservation | undefined;
 
     try {
       if (opts?.executionExtensionContext) {
@@ -703,20 +700,7 @@ export class ModelHandler {
       // dispatch archive captures the canonical conversation as it existed at
       // that exact request boundary, not the call's initial static array.
       const canonicalSource = opts?.canonicalMessages ?? messages;
-      const pagedCanonical = opts?.archiveModelTurns && opts.conversationId
-        && (canonicalSource.length > 1000 || estimateArchiveSnapshotBytes(canonicalSource) > 8 * 1024 * 1024)
-        ? await preparePagedCanonicalArchive(opts.conversationId, canonicalSource, opts.durableContext,
-          // Same opt-in as the dispatch archive below: page preparation of one
-          // large history must wait for concurrent writes rather than refuse.
-          !opts.nativeBrokerAuthority ? { wait: true, signal: abortController.signal } : undefined)
-        : undefined;
-      if (opts?.archiveModelTurns) {
-        archiveSnapshotReservation = reserveArchiveSnapshot(pagedCanonical ? [] : canonicalSource);
-      }
-      const archiveCanonicalMessages = opts?.archiveModelTurns
-        ? pagedCanonical ? [] : structuredClone(canonicalSource)
-        : undefined;
-      const archivedMessageBytes = new Map(archiveCanonicalMessages?.map(message => [message.id, estimateArchiveSnapshotBytes(message)]));
+      const archiveCanonicalMessages = opts?.archiveModelTurns ? canonicalSource.map(keepMessage) : undefined;
       const recordProviderAttempt = createProviderAttemptRecorder({
         runId: opts?.runId,
         nodeId: opts?.nodeId,
@@ -787,15 +771,7 @@ export class ModelHandler {
           // attempt is no longer safe to replay automatically (issue #400).
           attemptProducedOutput = true;
           if (isStreamedAssistantProse(message)) streamedAssistantProseIds.add(message.id);
-          if (archiveCanonicalMessages) {
-            const nextBytes = estimateArchiveSnapshotBytes(message);
-            const difference = nextBytes - (archivedMessageBytes.get(message.id) ?? 0);
-            if (difference > 0) archiveSnapshotReservation?.grow(difference);
-            if (pagedCanonical) pagedCanonical.upsert(message);
-            else upsertMessageById(archiveCanonicalMessages, structuredClone(message));
-            if (difference < 0) archiveSnapshotReservation?.shrink(-difference);
-            archivedMessageBytes.set(message.id, nextBytes);
-          }
+          if (archiveCanonicalMessages) upsertMessageById(archiveCanonicalMessages, keepMessage(message));
           opts?.onTranscriptMessage?.(message);
         };
 
@@ -962,27 +938,18 @@ export class ModelHandler {
                       throw new NativeInvocationHeldError(nativeReceipt.invocationId);
                     }
                     try {
-                      const archiveInput = {
-                        ...(nativeReceipt ? { id: nativeReceipt.invocationId } : {}),
+                      const entry = await archiveModelDispatch({
+                        id: nativeReceipt?.invocationId,
                         durableContext: opts?.durableContext,
-                        ...(!nativeReceipt ? { writeAdmission: { wait: true, signal: abortController.signal } } : {}),
                         conversationId: opts!.conversationId!, runId: opts?.runId,
                         nodeId: opts!.nodeId!, nodeName: opts?.nodeName,
                         modelId: routingModel.id, modelName: routingModel.displayName || routingModel.name,
                         adapter: snapshot.adapter, operation: snapshot.operation,
                         attempt: ++sdkDispatchOrdinal,
-                        canonicalMessages: archiveCanonicalMessages ?? opts?.canonicalMessages ?? messages,
-                        canonicalArchive: pagedCanonical,
+                        canonicalMessages: [...archiveCanonicalMessages ?? canonicalSource],
                         genericWire: snapshot.wireMessages ?? hydratedMessages,
                         sdkRequest: snapshot.request, modelInput: modelInputForArchive,
-                      };
-                      const entry = await archiveModelDispatch(archiveInput, () => ({
-                        ...archiveInput,
-                        canonicalMessages: archiveCanonicalMessages
-                          ? structuredClone(archiveCanonicalMessages) : archiveInput.canonicalMessages,
-                        genericWire: snapshot.wireMessages !== undefined
-                          ? structuredClone(snapshot.wireMessages) : archiveInput.genericWire,
-                      }));
+                      });
                       executionEventBus.emit(opts!.conversationId!, {
                         type: 'model:dispatch',
                         turn: entry,
@@ -1005,8 +972,7 @@ export class ModelHandler {
                       }
                       return entry.id;
                     } catch (error) {
-                      if (error instanceof ModelTurnArchiveMemoryError || isConversationDurabilityError(error)) throw error;
-                      if (nativeReceipt) throw error;
+                      if (nativeReceipt || isConversationDurabilityError(error)) throw error;
                       rethrowFlowExecutionAuthorityError(error);
                       log.warn('Could not archive model SDK dispatch; continuing request', { error });
                       return undefined;
@@ -1528,7 +1494,6 @@ export class ModelHandler {
       // outer return path, including a held invocation, must then release it.
       stopCancelWatch();
       if (completionScope) releaseToolCall(completionScope, completionCallId);
-      archiveSnapshotReservation?.release();
     }
   }
 

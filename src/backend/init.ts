@@ -7,6 +7,7 @@ import { sweepOldRunResources } from '@/backend/services/runResources';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
+import { startModelTurnPacking } from '@/backend/execution/flow/modelTurnPacking';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { reconcileOrphanedTasks, sweepOldSubflowTasks } from '@/backend/services/subflowTasks';
 import { loadAgentCapacitySettings } from '@/backend/services/agentCapacity';
@@ -446,6 +447,7 @@ export function ensureWorkspaceInitialized(workspace: string): Promise<void> {
     await ensureWorkspaceDirs(workspace);
     startConversationIndex();
     startConversationTrash();
+    startModelTurnPacking();
     await ensureBackendInitialized();
   });
 }

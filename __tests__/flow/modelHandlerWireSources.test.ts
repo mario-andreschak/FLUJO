@@ -16,7 +16,7 @@ jest.mock('@/backend/services/model/adapters', () => ({
 import { OpenAiAdapter } from '@/backend/services/model/adapters/openaiAdapter';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { _setModelTurnArchiveDirForTests, readModelTurnSnapshot } from '@/backend/execution/flow/modelTurnArchive';
-import { getArchiveWritePressure } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
+import { archivedIds } from './fixtures/archivedTurns';
 
 it('continues on the OpenAI route after handoff projection and archives unchanged canonical history', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-wire-sources-'));
@@ -60,13 +60,12 @@ it('continues on the OpenAI route after handoff projection and archives unchange
       { role: 'user', content: 'Review the project.' },
       { role: 'assistant', content: 'One child failed with HTTP 400.' },
     ]);
-    const files = (await fs.readdir(path.join(root, 'archives', 'wire-parent'))).filter(name => name.endsWith('.v2.json.gz'));
-    expect(files).toHaveLength(1);
-    const snapshot = await readModelTurnSnapshot('wire-parent', files[0].slice(0, -'.v2.json.gz'.length));
+    const ids = await archivedIds(path.join(root, 'archives', 'wire-parent'));
+    expect(ids).toHaveLength(1);
+    const snapshot = await readModelTurnSnapshot('wire-parent', ids[0]);
     expect(snapshot!.entry.outcome).toBe('completed');
     expect(snapshot!.canonicalMessages).toEqual(messages);
     expect(JSON.stringify(messages)).toBe(before);
-    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
   } finally {
     _setModelTurnArchiveDirForTests(priorArchive);
     server.closeAllConnections();

@@ -21,7 +21,7 @@
         "__tests__/workspace/workspaceRouteWrapper.test.ts",
         "__tests__/flow/conversationLogReadAdmission.test.ts",
         "__tests__/flow/conversationSnapshotAdmission.test.ts",
-        "__tests__/flow/modelTurnArchiveWriteBudget.test.ts",
+        "__tests__/flow/modelTurnArchive.test.ts",
         "__tests__/mcp/toolDiscoveryPagination.test.ts",
         "__tests__/mcp/storedTransportAdmission.test.ts",
         "__tests__/mcp/tasksGenerationsProtocol.test.ts",
