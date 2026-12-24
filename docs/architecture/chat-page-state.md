@@ -239,6 +239,46 @@ taken from the own changes on top of the server's copy). What can be done with
 chats is decided in one place, `actionsFor`: the menu, the bar for several chats
 and the keys ask it.
 
+## What a part reads by itself
+
+The to-do list of the agent comes with the chat, and the stream keeps it up to
+date. Goal, AI teams, workflows, files, helpers, what was used and the debugger
+do not stand in the copy: only the panel at the right shows them, and only while
+the person looks at them. For each of these topics `chat.changes` counts how
+often the stream said that something is another one. A part reads its answer with
+`ask` when it is opened and again when its count is another one, so nothing asks
+the server at rest. The server says a changed goal and a changed team with the
+live events `goal:update` and `team:update` (`executionEventBus.announce`). They
+are sent where the goal and the team are saved, carry no content, are not kept
+in the log and go nowhere when nobody has the chat open. Helpers in the
+background say nothing on the stream of the chat; its row counts them, so what
+shows helpers uses `useChangesOfHelpers`.
+
+What grows with the chat is not read again for each change. The requests to an
+AI and the steps of the work are read once and then changed by the words of the
+stream (`listen`), and read again only after a gap. The steps have pages of
+their own (`useWork`), because the talk lets go of pages nobody looks at.
+
+`ask` goes on after trouble like every other request. It ends when the part is
+closed or with a no of the server. An error inside the server (500 and above) is
+no such no: only the server's own words "this is not here" show as nothing.
+
+The page follows one chat. For the chat of a helper that is shown beside it
+(`showBeside`) or read by a part (`listen`), the stream brings the changed rows
+of the whole family of the opened chat: its starter, its helpers and theirs. A
+changed row means that the chat is read again, once more when it changes while
+it is being read. A chat somebody shows or listens to is never let go of.
+
+The panel in `src/frontend/chat/details` keeps on this device whether it is
+open, its part and its width, and in this window, for each chat, what was opened
+in it, its app views and a goal somebody has begun to write. The page gives it
+the talk of another chat, the steps of the work and the way back to an earlier
+message (`ChatWithDetails`), because the parts of the page do not know each
+other. Other parts lead into it with `useDetails().open({ part, section })`, and
+to the view of an app with `openApp`. An app has one view, which gets each newer
+result. The way to the opened chat itself closes the panel: two talks of one
+chat would share its pages, and each would let go of what the other one shows.
+
 ## Drafts
 
 Every change of a box is written to IndexedDB at once, one write at a time, and

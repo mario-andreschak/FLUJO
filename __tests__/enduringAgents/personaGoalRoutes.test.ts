@@ -58,12 +58,12 @@ it.each([
   expect(createWorkItemMock).not.toHaveBeenCalled();
 });
 
-it('allows changing a goal budget with a revision check but rejects controller-state edits', async () => {
+it('allows changing a goal budget but rejects controller-state edits', async () => {
   const response = await PATCH(request('PATCH', { expectedUpdatedAt: 42, goal: { maxRounds: null, continuationIntervalMs: 120_000 } }), context);
   expect(response.status).toBe(200);
   expect(updateWorkItemMock).toHaveBeenCalledWith('persona_frederik', 'work_marketing', {
     expectedUpdatedAt: 42, goal: { maxRounds: null, continuationIntervalMs: 120_000 },
-  }, { whileWorking: true });
+  });
   updateWorkItemMock.mockClear();
   expect((await PATCH(request('PATCH', { goal: { rounds: 0, state: 'active' } }), context)).status).toBe(400);
   expect(updateWorkItemMock).not.toHaveBeenCalled();

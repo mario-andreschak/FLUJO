@@ -8,6 +8,7 @@ import {
   PersonaRuntimeRecoveryConflictError,
   PersonaRuntimeUnavailableError,
   inspectAndReconcilePersonaRuntime,
+  pumpPersonaFlowDispatches,
   recoverPersonaRuntime,
 } from '@/backend/services/enduringAgents';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
@@ -33,6 +34,9 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
     const recovery = await recoverPersonaRuntime({
       ...(body && typeof body === 'object' ? body : {}),
       personaId,
+    });
+    void pumpPersonaFlowDispatches(personaId).catch((error) => {
+      log.error(`Failed to resume queued work for Persona ${JSON.stringify(personaId)}`, error);
     });
     const runtime = await inspectAndReconcilePersonaRuntime(personaId);
     return runtime

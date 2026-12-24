@@ -1,5 +1,5 @@
 import { ExecutionEventBus, CONVERSATION_REPLAY_LIMITS } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { appendFromBus } from '@/backend/execution/flow/conversationLog';
+import { appendFromBus, releaseConversationSequence, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
 
 jest.mock('@/utils/workspace', () => {
@@ -12,7 +12,7 @@ jest.mock('@/backend/execution/flow/conversationLog', () => {
   return { appendFromBus: jest.fn(), allocateSeq: (id: string) => {
     const key = jest.requireMock('@/utils/workspace').workspaceCacheKey(id);
     const seq = sequences.get(key) ?? 0; sequences.set(key, seq + 1); return seq;
-  }, resetSequences: () => sequences.clear(), releaseConversationSequence: jest.fn() };
+  }, resetSequences: () => sequences.clear(), releaseConversationSequence: jest.fn(), warmConversationSequence: jest.fn(async () => undefined) };
 });
 const delta = (text: string): RawExecutionEvent => ({ type: 'model:delta', delta: text, messageId: 'draft' });
 const setWorkspace = (value: string) => jest.requireMock('@/utils/workspace').setWorkspace(value);
@@ -20,7 +20,7 @@ let bus: ExecutionEventBus;
 beforeEach(() => {
   jest.useFakeTimers(); setWorkspace('alpha');
   jest.requireMock('@/backend/execution/flow/conversationLog').resetSequences();
-  jest.mocked(appendFromBus).mockClear(); bus = new ExecutionEventBus();
+  jest.mocked(appendFromBus).mockClear(); jest.mocked(warmConversationSequence).mockClear(); bus = new ExecutionEventBus();
 });
 afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
 
@@ -81,6 +81,53 @@ it('bounds the combined process ledger across conversation and global caches', (
   expect(bus.getReplayPressure().processUtf8Bytes).toBe(actualBytes);
   setWorkspace('workspace-0'); expect(bus.getBufferedSince('c', 0)).toEqual([]);
   setWorkspace('workspace-19'); expect(bus.getBufferedSince('c', 0)).toHaveLength(1);
+});
+
+describe('a change beside the run', () => {
+  const change: RawExecutionEvent = { type: 'goal:update' };
+  const idle = () => jest.advanceTimersByTimeAsync(5 * 60 * 1000);
+  const channels = () => bus.getConversationReplayPressure().channels;
+
+  it('costs nothing for a chat that nobody has open and that does not run', async () => {
+    await bus.announce('c', change);
+    expect(warmConversationSequence).not.toHaveBeenCalled();
+    expect(appendFromBus).not.toHaveBeenCalled();
+    expect(channels()).toBe(0);
+  });
+
+  it('reaches the window that has the chat open, and waits for the log instead of holding up the server', async () => {
+    const listener = jest.fn(); bus.subscribe('c', listener);
+    let isRead!: () => void;
+    jest.mocked(warmConversationSequence).mockReturnValueOnce(new Promise(resolve => { isRead = resolve; }));
+    const told = bus.announce('c', change);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(listener).not.toHaveBeenCalled();
+    isRead();
+    await told;
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ ...change, conversationId: 'c' }));
+  });
+
+  it('does not keep the channel once the window is closed', async () => {
+    const release = bus.subscribe('c', jest.fn());
+    await bus.announce('c', change);
+    await idle();
+    expect(channels()).toBe(1);
+    release();
+    await idle();
+    expect(channels()).toBe(0);
+    expect(releaseConversationSequence).toHaveBeenCalledWith('c');
+  });
+
+  it('does not keep the channel of a run that is over, and leaves the one of a run that goes on', async () => {
+    bus.emit('over', { type: 'run:done', status: 'completed' });
+    bus.emit('goes-on', { type: 'run:start', flowId: 'flow' });
+    await bus.announce('over', change);
+    await bus.announce('goes-on', change);
+    expect(bus.getBufferedSince('over', 1)).toHaveLength(1);
+    await idle();
+    expect(bus.getBufferedSince('over', 0)).toEqual([]);
+    expect(bus.getBufferedSince('goes-on', 0)).toHaveLength(2);
+  });
 });
 
 it('bounds channel metadata but never evicts a currently subscribed channel', () => {

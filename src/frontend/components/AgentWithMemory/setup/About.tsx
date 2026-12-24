@@ -89,10 +89,7 @@ export default function About({ options }: { options: PersonaSettingsOptions | n
             description={t('agentPage.setup.templateHelp')}
             stored={persona.roleVersionId}
             options={withStored(templates, persona.roleVersionId, t('agentPage.setup.templateSaved', { name: roleVersion.name }))}
-            save={(roleVersionId) => change(async () => {
-              const { persona: { updatedAt } } = await personasService.get(id);
-              return personasService.update(id, { roleVersionId, expectedUpdatedAt: updatedAt });
-            })}
+            save={(roleVersionId) => save({ roleVersionId })}
           />
         </Box>
       </Stack>

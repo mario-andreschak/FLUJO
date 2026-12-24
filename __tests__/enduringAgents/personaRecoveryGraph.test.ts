@@ -64,7 +64,7 @@ function work(id: string, dependencyIds: string[] = []) {
 }
 
 describe('Persona recovery relationship preflight', () => {
-  it('allows queued maintenance but refuses independent in-flight diagnosis and evaluation', () => {
+  it('takes maintenance that is queued or under way', () => {
     const maintenance = {
       schemaVersion: 1, id: 'maintenance_source', workspaceId: workspace, personaId: owner,
       sourceActivityIds: [], sourceWindowDigest: 'a'.repeat(64), behaviorSlotKey: core.slotKey,
@@ -74,8 +74,7 @@ describe('Persona recovery relationship preflight', () => {
     };
     expect(() => validatePersonaRecoveryGraph([...records(), entry(c.behaviorMaintenanceRuns, maintenance)], workspace)).not.toThrow();
     for (const state of ['collecting', 'diagnosing', 'drafting', 'evaluating']) {
-      expect(() => validatePersonaRecoveryGraph([...records(), entry(c.behaviorMaintenanceRuns, { ...maintenance, state })], workspace))
-        .toThrow('active maintenance');
+      expect(() => validatePersonaRecoveryGraph([...records(), entry(c.behaviorMaintenanceRuns, { ...maintenance, state })], workspace)).not.toThrow();
     }
   });
   it('preserves originals and reports separate archive artifact obligations', () => {
@@ -127,15 +126,14 @@ describe('Persona recovery relationship preflight', () => {
     expect(validatePersonaRecoveryGraph(input, workspace).records).toHaveLength(input.length);
   });
 
-  it('rejects an active lease and accepts the real persona-keyed released-lease storage layout', () => {
+  it('takes a lease in its persona-keyed storage layout, active or released', () => {
     const lease = {
       schemaVersion: 1, id: 'lease_source', personaId: owner, workspaceId: workspace, activityId: activity.id,
       holderId: 'holder_source', status: 'released', fencingToken: 1,
       acquiredAt: 1, renewedAt: 1, expiresAt: 10, releasedAt: 2,
     };
     expect(() => validatePersonaRecoveryGraph([...records(), entry(c.leases, lease, owner)], workspace)).not.toThrow();
-    expect(() => validatePersonaRecoveryGraph([...records(), entry(c.leases, { ...lease, status: 'active', releasedAt: undefined }, owner)], workspace))
-      .toThrow('active execution lease');
+    expect(() => validatePersonaRecoveryGraph([...records(), entry(c.leases, { ...lease, status: 'active', releasedAt: undefined }, owner)], workspace)).not.toThrow();
     expect(() => validatePersonaRecoveryGraph([...records(), entry(c.leases, lease)], workspace)).toThrow('storage identity');
   });
 

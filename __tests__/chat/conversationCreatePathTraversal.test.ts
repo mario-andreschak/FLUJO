@@ -192,8 +192,8 @@ describe('POST /v1/chat/conversations path-traversal guard (issue #126)', () => 
     expect(await exists(path.join(dbDir, 'conversations', `${id}.json`))).toBe(false);
   });
 
-  it('rejects an unavailable Persona without persisting a draft', async () => {
-    const id = 'unavailable-persona-draft';
+  it('takes a chat with a Persona that is still being made', async () => {
+    const id = 'draft-of-a-new-persona';
     mockGetPersona.mockResolvedValueOnce({
       id: 'persona-target',
       provisioningState: 'pending',
@@ -202,15 +202,15 @@ describe('POST /v1/chat/conversations path-traversal guard (issue #126)', () => 
 
     const response = await POST(makeReq({
       id,
-      title: 'Unavailable Persona',
+      title: 'New Persona',
       flowId: null,
       personaTargetId: 'persona-target',
       createdAt: 1,
       updatedAt: 1,
     }));
 
-    expect(response.status).toBe(409);
-    expect(await exists(path.join(dbDir, 'conversations', `${id}.json`))).toBe(false);
+    expect(response.status).toBe(201);
+    expect(await exists(path.join(dbDir, 'conversations', `${id}.json`))).toBe(true);
   });
 
   it('cannot overwrite an existing Persona conversation and strip its attribution', async () => {

@@ -174,7 +174,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
       case 'in-use':
         return json(flowInUseBody(outcome.usage, outcome.changed), 409);
       case 'refused':
-        return json({ error: outcome.error, code: outcome.busy ? 'PERSONA_BUSY' : 'FLOW_DELETE_REFUSED' }, 409);
+        return json({ error: outcome.error, code: 'FLOW_DELETE_REFUSED' }, 409);
       case 'deleted':
         return plan
           ? json({ deleted: true, summary: outcome.summary }, 200, deletedHeaders(outcome.deleted))

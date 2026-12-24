@@ -5,11 +5,11 @@ import { v4 as uuidv4 } from 'uuid';
 import { Box, Stack, Typography } from '@mui/material';
 import { Field, Fold, LongList, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { PersonasApiError, personasService } from '@/frontend/services/personas';
+import { personasService } from '@/frontend/services/personas';
 import { dayInputValue } from '@/frontend/utils/dayInput';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
-import { dayTime, earlierTexts, newestVersion, noteSource } from './notes';
+import { dayTime, earlierTexts, noteSource } from './notes';
 
 function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void }) {
   const { t } = useI18n();
@@ -26,21 +26,11 @@ function NoteForm({ note, onClose }: { note?: MemoryItem; onClose: () => void })
   const changed = content.trim() !== (note?.content ?? '').trim() || validFrom !== note?.validFrom || validUntil !== note?.validUntil;
   const readOnly = note?.status === 'forgotten' || note?.status === 'superseded';
 
-  const correctNewest = async (known: MemoryItem) => {
-    const correct = (version: MemoryItem) => personasService.correctMemory(id, version, content.trim(), { validFrom, validUntil });
-    try {
-      return await correct(known);
-    } catch (cause) {
-      if (!(cause instanceof PersonasApiError) || cause.code !== 'memory_changed') throw cause;
-      const { memoryItems } = await personasService.get(id);
-      return correct(newestVersion(known.id, memoryItems) ?? known);
-    }
-  };
   const save = async () => {
     setSaving(true);
     setFailed(false);
     try {
-      await change<unknown>(() => (note ? correctNewest(note) : personasService.createMemory(id, {
+      await change<unknown>(() => (note ? personasService.correctMemory(id, note, content.trim(), { validFrom, validUntil }) : personasService.createMemory(id, {
         content: content.trim(),
         requestId,
         ...(validFrom === undefined ? {} : { validFrom }),

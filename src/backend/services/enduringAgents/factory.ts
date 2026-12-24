@@ -47,8 +47,9 @@ import {
 } from './ids';
 import { ensurePersonaNamespaces } from './namespaces';
 import { notePersonaSave } from './personaChangeNotes';
+import { finishPersonaCreationDraft } from './personaDrafts';
 import { resolveAvailablePersonaAppRefs } from './personaCoreApps';
-import { withPersonaRuntimeLock } from './runtimeLock';
+import { withPersonaRuntimeLock, type PersonaRuntimeLock } from './runtimeLock';
 import {
   createBehaviorRevision,
   createBehaviorBindingIfAbsent,
@@ -107,14 +108,10 @@ function withDefaultPersonaAbilities(source: Flow): Flow {
   return flow;
 }
 
+/** The same request finds what it already made; one that was changed after a lost answer makes its own Persona. */
 function resolvePersonaId(input: CreatePersonaInput): string {
   if (input.id) return input.id;
-  if (input.idempotencyKey) {
-    return stableEnduringAgentId('persona', {
-      purpose: 'persona-factory-v1',
-      idempotencyKey: input.idempotencyKey,
-    });
-  }
+  if (input.idempotencyKey) return stableEnduringAgentId('persona', { purpose: 'persona-factory-v2', request: input });
   return randomEnduringAgentId('persona');
 }
 
@@ -166,13 +163,8 @@ function assertRetryMatches(
   existing: Persona,
   personaId: string,
   requestHash: string,
-  request: Record<string, unknown>,
 ): void {
-  if (
-    existing.factoryKeyHash !== requestHash
-    || existing.name !== request.name
-    || existing.roleVersionId !== request.roleVersionId
-  ) {
+  if (existing.factoryKeyHash !== requestHash) {
     throw new PersonaFactoryConflictError(
       `Persona ${JSON.stringify(personaId)} already exists and was not created by `
       + 'the same deterministic factory request.',
@@ -543,186 +535,219 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
   const personaId = resolvePersonaId(input);
   assertSafeCollectionId(personaId);
 
-  return withPersonaRuntimeLock(personaId, async (lock) => {
+  const created = await withPersonaRuntimeLock(personaId, async (lock) => {
     if (await getPersonaDeletionTombstone(personaId)) {
       throw new PersonaFactoryConflictError(
         `Persona ${JSON.stringify(personaId)} was deleted and cannot be recreated in this workspace.`,
       );
     }
-    const roleVersion = await resolveRoleVersion(input.roleVersionId);
-    const {
-      selectedCoreFlow, behaviorFlows, coreTemplate, preparedCore, preparedRoleFlows, preparedBehaviorFlows,
-    } = await preparePersonaCreationFlows(input, roleVersion);
-    log.info('Persona Role version validated for provisioning', {
+    return provisionPersona(input, personaId, lock);
+  });
+  if (input.idempotencyKey) {
+    await finishPersonaCreationDraft(input.idempotencyKey)
+      .catch((error) => log.warn('Could not clear away the draft of a new Persona', error));
+  }
+  return created;
+}
+
+/**
+ * FLUJO was stopped while it made this Persona. Everything it was asked to become is made now, so nobody has to
+ * wait for a Persona that would never be ready. What a person changed on it meanwhile stays.
+ */
+export async function finishPersonaProvisioningWithinRuntimeLock(
+  persona: Persona,
+  lock: PersonaRuntimeLock,
+): Promise<Persona> {
+  if (persona.provisioningState !== 'pending') return persona;
+  const request = persona.provisioningRequest ?? {
+    name: persona.name, roleVersionId: persona.roleVersionId, mission: persona.mission,
+  };
+  const input = CreatePersonaInputSchema.parse(request) as CreatePersonaInput;
+  return (await provisionPersona(input, persona.id, lock, persona)).persona;
+}
+
+async function provisionPersona(
+  input: CreatePersonaInput,
+  personaId: string,
+  lock: PersonaRuntimeLock,
+  begun?: Persona,
+): Promise<PersonaBundle> {
+  const roleVersion = await resolveRoleVersion(input.roleVersionId);
+  const {
+    selectedCoreFlow, behaviorFlows, coreTemplate, preparedCore, preparedRoleFlows, preparedBehaviorFlows,
+  } = await preparePersonaCreationFlows(input, roleVersion);
+  log.info('Persona Role version validated for provisioning', {
+    roleVersionId: roleVersion.id,
+    expectedSlotCount: roleVersion.behaviorSlots.length,
+    failureCategory: null,
+  });
+
+  const effectiveRequest = effectiveFactoryRequest(input, roleVersion);
+  const requestHash = sha256({
+    idempotencyKey: input.idempotencyKey ?? null,
+    request: effectiveRequest,
+  });
+
+  await ensurePersonaNamespaces(personaId);
+  let persona = begun ?? await getPersona(personaId);
+  if (persona) {
+    if (!begun) assertRetryMatches(persona, personaId, requestHash);
+  } else {
+    const now = Date.now();
+    const presentation = editablePersonaPresentation(
+      input.presentation ?? roleVersion.defaults?.presentation,
+    );
+    persona = PersonaSchema.parse({
+      schemaVersion: PERSONA_SCHEMA_VERSION,
+      id: personaId,
+      name: input.name,
       roleVersionId: roleVersion.id,
-      expectedSlotCount: roleVersion.behaviorSlots.length,
-      failureCategory: null,
+      lifecycleState: 'disabled',
+      mission: input.mission ?? roleVersion.mission,
+      ...(presentation ? { presentation } : {}),
+      autonomyLevel:
+        input.autonomyLevel
+        ?? roleVersion.defaults?.autonomyLevel
+        ?? 'propose_overrides',
+      interruptionPolicy:
+        input.interruptionPolicy ?? roleVersion.defaults?.interruptionPolicy ?? 'queue',
+      coreMemoryItemIds: [],
+      factoryKeyHash: requestHash,
+      provisioningState: 'pending',
+      provisioningRequest: { ...input },
+      createdAt: now,
+      updatedAt: now,
     });
+    await createPersona(persona);
+  }
 
-    const effectiveRequest = effectiveFactoryRequest(input, roleVersion);
-    const requestHash = sha256({
-      idempotencyKey: input.idempotencyKey ?? null,
-      request: effectiveRequest,
-    });
-
-    await ensurePersonaNamespaces(personaId);
-    let persona = await getPersona(personaId);
-    if (persona) {
-      assertRetryMatches(persona, personaId, requestHash, effectiveRequest);
-    } else {
-      const now = Date.now();
-      const presentation = editablePersonaPresentation(
-        input.presentation ?? roleVersion.defaults?.presentation,
-      );
-      persona = PersonaSchema.parse({
-        schemaVersion: PERSONA_SCHEMA_VERSION,
-        id: personaId,
-        name: input.name,
-        roleVersionId: roleVersion.id,
-        lifecycleState: 'disabled',
-        mission: input.mission ?? roleVersion.mission,
-        ...(presentation ? { presentation } : {}),
-        autonomyLevel:
-          input.autonomyLevel
-          ?? roleVersion.defaults?.autonomyLevel
-          ?? 'propose_overrides',
-        interruptionPolicy:
-          input.interruptionPolicy ?? roleVersion.defaults?.interruptionPolicy ?? 'queue',
-        coreMemoryItemIds: [],
-        factoryKeyHash: requestHash,
-        provisioningState: 'pending',
-        createdAt: now,
-        updatedAt: now,
-      });
-      await createPersona(persona);
-    }
-
-    const roleBehaviorBindings = await Promise.all(
-      roleVersion.behaviorSlots.map((slot, index) => (
-        materializeBehavior(persona!, roleVersion, slot, preparedRoleFlows[index])
-      )),
-    );
-    const roleBehaviorFlows = await Promise.all(roleVersion.behaviorSlots.map((slot, index) => (
-      savePersonaOwnedFlow({
-        persona: persona!,
-        source: preparedRoleFlows[index],
-        id: stableEnduringAgentId('personaflow', {
-          personaId: persona!.id,
-          behaviorId: roleBehaviorBindings[index].id,
-        }),
-        name: `${persona!.name} ${slot.name}`,
-        sourceFlowId: slot.flowTemplate.id,
-        kind: 'role_behavior',
-      })
-    )));
-    const selectedBehaviorBindings = await Promise.all(
-      preparedBehaviorFlows.map((flow) => materializeSelectedBehavior(persona!, flow)),
-    );
-    const supplementalFlows = await Promise.all(preparedBehaviorFlows.map((flow) => (
-      savePersonaOwnedFlow({
-        persona: persona!,
-        source: flow,
-        id: stableEnduringAgentId('personaflow', {
-          personaId: persona!.id,
-          sourceFlowId: flow.id,
-          kind: 'supplemental',
-        }),
-        name: `${persona!.name} ${flow.name}`,
-        sourceFlowId: flow.id,
-        kind: 'supplemental',
-      })
-    )));
-    const coreFlow = await savePersonaOwnedFlow({
+  const roleBehaviorBindings = await Promise.all(
+    roleVersion.behaviorSlots.map((slot, index) => (
+      materializeBehavior(persona!, roleVersion, slot, preparedRoleFlows[index])
+    )),
+  );
+  const roleBehaviorFlows = await Promise.all(roleVersion.behaviorSlots.map((slot, index) => (
+    savePersonaOwnedFlow({
       persona: persona!,
-      source: preparedCore,
+      source: preparedRoleFlows[index],
       id: stableEnduringAgentId('personaflow', {
         personaId: persona!.id,
-        kind: 'core',
+        behaviorId: roleBehaviorBindings[index].id,
       }),
-      name: `${persona!.name} Core`,
-      sourceFlowId: coreTemplate.id,
+      name: `${persona!.name} ${slot.name}`,
+      sourceFlowId: slot.flowTemplate.id,
+      kind: 'role_behavior',
+    })
+  )));
+  const selectedBehaviorBindings = await Promise.all(
+    preparedBehaviorFlows.map((flow) => materializeSelectedBehavior(persona!, flow)),
+  );
+  const supplementalFlows = await Promise.all(preparedBehaviorFlows.map((flow) => (
+    savePersonaOwnedFlow({
+      persona: persona!,
+      source: flow,
+      id: stableEnduringAgentId('personaflow', {
+        personaId: persona!.id,
+        sourceFlowId: flow.id,
+        kind: 'supplemental',
+      }),
+      name: `${persona!.name} ${flow.name}`,
+      sourceFlowId: flow.id,
+      kind: 'supplemental',
+    })
+  )));
+  const coreFlow = await savePersonaOwnedFlow({
+    persona: persona!,
+    source: preparedCore,
+    id: stableEnduringAgentId('personaflow', {
+      personaId: persona!.id,
       kind: 'core',
-    });
-    const initialMemoryIds = await materializeInitialMemories(persona, input);
-
-    log.info('Persona Flows materialized', {
-      roleVersionId: roleVersion.id,
-      expectedSlotCount: roleVersion.behaviorSlots.length,
-      materializedBindingCount: roleBehaviorBindings.length,
-      supplementalCount: supplementalFlows.length,
-      failureCategory: null,
-    });
-
-    if (persona.provisioningState !== 'ready') {
-      const roleSuggestedAppRefs = roleVersion.suggestedApps !== undefined
-        ? roleVersion.suggestedApps.map((app) => app.mcpServerName)
-        : roleVersion.capabilityRequirements?.preferredMcpServers ?? [];
-      const initialAppRefs = await resolveAvailablePersonaAppRefs(
-        input.appRefs ?? roleSuggestedAppRefs,
-      );
-      await Promise.all(initialAppRefs.map((mcpServerName) => createPersonaAppGrant(
-        PersonaAppGrantSchema.parse({
-          schemaVersion: ENDURING_AGENT_SCHEMA_VERSION,
-          id: personaAppGrantId(persona!.id, mcpServerName),
-          personaId: persona!.id,
-          mcpServerName,
-          createdAt: persona!.createdAt,
-          updatedAt: persona!.createdAt,
-        }),
-      )));
-      persona = await updatePersonaWithinRuntimeLock(PersonaSchema.parse({
-        ...persona,
-        lifecycleState: 'idle',
-        provisioningState: 'ready',
-        coreMemoryItemIds: initialMemoryIds,
-        composition: {
-          description: '',
-          coreFlowRef: coreFlow.id,
-          coreBinding: {
-            mode: 'persona_copy',
-            ...(selectedCoreFlow ? { sharedFlowRef: selectedCoreFlow.id } : {}),
-            personaFlowRef: coreFlow.id,
-          },
-          appRefs: initialAppRefs,
-          memoryRefs: initialMemoryIds,
-          behaviors: [
-            ...roleVersion.behaviorSlots.map((slot, index) => ({
-              ref: stableEnduringAgentId('behavior', {
-                personaId: persona!.id,
-                slotKey: slot.key,
-              }),
-              slotKey: slot.key,
-              name: slot.name,
-              ...(slot.description ? { description: slot.description } : {}),
-              order: index,
-              binding: {
-                mode: 'persona_copy' as const,
-                personaFlowRef: roleBehaviorFlows[index].id,
-              },
-            })),
-            ...behaviorFlows.map((flow, index) => ({
-              ref: selectedBehaviorBindings[index].id,
-              slotKey: selectedBehaviorBindings[index].slotKey,
-              name: flow.name,
-              ...(flow.description ? { description: flow.description } : {}),
-              order: roleVersion.behaviorSlots.length + index,
-              binding: {
-                mode: 'persona_copy' as const,
-                sharedFlowRef: flow.id,
-                personaFlowRef: supplementalFlows[index].id,
-              },
-            })),
-          ],
-        },
-        updatedAt: Date.now(),
-      }), lock);
-      await notePersonaSave(null, persona);
-    }
-
-    const bundle = await listPersonaBundle(persona.id);
-    if (!bundle) throw new Error(`Persona ${JSON.stringify(persona.id)} vanished after creation.`);
-    return bundle;
+    }),
+    name: `${persona!.name} Core`,
+    sourceFlowId: coreTemplate.id,
+    kind: 'core',
   });
+  const initialMemoryIds = await materializeInitialMemories(persona, input);
+
+  log.info('Persona Flows materialized', {
+    roleVersionId: roleVersion.id,
+    expectedSlotCount: roleVersion.behaviorSlots.length,
+    materializedBindingCount: roleBehaviorBindings.length,
+    supplementalCount: supplementalFlows.length,
+    failureCategory: null,
+  });
+
+  if (persona.provisioningState !== 'ready') {
+    const roleSuggestedAppRefs = roleVersion.suggestedApps !== undefined
+      ? roleVersion.suggestedApps.map((app) => app.mcpServerName)
+      : roleVersion.capabilityRequirements?.preferredMcpServers ?? [];
+    const initialAppRefs = await resolveAvailablePersonaAppRefs(
+      input.appRefs ?? roleSuggestedAppRefs,
+    );
+    await Promise.all(initialAppRefs.map((mcpServerName) => createPersonaAppGrant(
+      PersonaAppGrantSchema.parse({
+        schemaVersion: ENDURING_AGENT_SCHEMA_VERSION,
+        id: personaAppGrantId(persona!.id, mcpServerName),
+        personaId: persona!.id,
+        mcpServerName,
+        createdAt: persona!.createdAt,
+        updatedAt: persona!.createdAt,
+      }),
+    )));
+    persona = await updatePersonaWithinRuntimeLock(PersonaSchema.parse({
+      ...persona,
+      lifecycleState: 'idle',
+      provisioningState: 'ready',
+      provisioningRequest: undefined,
+      coreMemoryItemIds: initialMemoryIds,
+      composition: {
+        description: '',
+        coreFlowRef: coreFlow.id,
+        coreBinding: {
+          mode: 'persona_copy',
+          ...(selectedCoreFlow ? { sharedFlowRef: selectedCoreFlow.id } : {}),
+          personaFlowRef: coreFlow.id,
+        },
+        appRefs: initialAppRefs,
+        memoryRefs: initialMemoryIds,
+        behaviors: [
+          ...roleVersion.behaviorSlots.map((slot, index) => ({
+            ref: stableEnduringAgentId('behavior', {
+              personaId: persona!.id,
+              slotKey: slot.key,
+            }),
+            slotKey: slot.key,
+            name: slot.name,
+            ...(slot.description ? { description: slot.description } : {}),
+            order: index,
+            binding: {
+              mode: 'persona_copy' as const,
+              personaFlowRef: roleBehaviorFlows[index].id,
+            },
+          })),
+          ...behaviorFlows.map((flow, index) => ({
+            ref: selectedBehaviorBindings[index].id,
+            slotKey: selectedBehaviorBindings[index].slotKey,
+            name: flow.name,
+            ...(flow.description ? { description: flow.description } : {}),
+            order: roleVersion.behaviorSlots.length + index,
+            binding: {
+              mode: 'persona_copy' as const,
+              sharedFlowRef: flow.id,
+              personaFlowRef: supplementalFlows[index].id,
+            },
+          })),
+        ],
+        ...persona.composition,
+      },
+      updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
+    }), lock);
+    await notePersonaSave(null, persona);
+  }
+
+  const bundle = await listPersonaBundle(persona.id);
+  if (!bundle) throw new Error(`Persona ${JSON.stringify(persona.id)} vanished after creation.`);
+  return bundle;
 }
 
 /**
