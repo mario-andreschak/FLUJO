@@ -704,6 +704,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         await assertModelCatalogLeaseOwned();
         const mcpResult = await traceSpan('prep.mcpTools', () => ToolHandler.processMCPNodes({
           mcpNodes,
+          signal: sharedState.abortSignal,
           executionExtensionContext,
         }));
 

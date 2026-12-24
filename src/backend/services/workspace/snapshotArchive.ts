@@ -22,6 +22,7 @@ import { retireIdleModelCatalogReader, retireIdleWorkspaceWriterRegistration } f
 import { StorageKey } from '@/shared/types/storage';
 import { getServerDek } from '@/utils/encryption/session';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import type { RunResourceEntry } from '@/shared/types/runResources';
 import type { Model } from '@/shared/types/model';
 import type { Flow } from '@/shared/types/flow';
 import appPackage from '../../../../package.json';
@@ -55,6 +56,14 @@ export interface WorkspaceSnapshotManifest {
   };
   /** Runtime directories rebuilt by the same FLUJO/package installers. */
   excludedRuntimePaths: string[];
+  /** Files people added to chats that did not fit into the limits; the chats themselves are complete. */
+  leftOutChatFiles?: LeftOutChatFile[];
+}
+
+export interface LeftOutChatFile {
+  path: string;
+  name?: string;
+  size: number;
 }
 
 export interface CapturedWorkspaceSnapshot {
@@ -195,6 +204,22 @@ async function addWorkspaceMetadata(
  * spool ranges. The caller holds the workspace mutation boundary during this phase;
  * compression and archive persistence happen after the boundary is released.
  */
+/** The files people added to chats, which may have any size, by their path in the archive. */
+async function chatFilesOfPeople(root: string): Promise<Map<string, LeftOutChatFile>> {
+  const files = new Map<string, LeftOutChatFile>();
+  const folder = 'db/run-resources';
+  for (const chat of await fs.readdir(path.join(root, folder)).catch(() => [])) {
+    const index = await fs.readFile(path.join(root, folder, chat, 'index.json'), 'utf8').then(JSON.parse).catch(() => undefined) as unknown;
+    for (const entry of Array.isArray(index) ? index as Array<RunResourceEntry | null> : []) {
+      if (entry?.producedBy?.source !== 'user-input') continue;
+      const file = `${folder}/${chat}/${entry.id}.dat`;
+      const stats = await fs.lstat(path.join(root, file)).catch(() => undefined);
+      if (stats) files.set(file, { path: file, name: entry.name, size: stats.size });
+    }
+  }
+  return files;
+}
+
 export async function captureWorkspaceSnapshot(
   workspace: string,
   generation: number,
@@ -293,6 +318,50 @@ export async function captureWorkspaceSnapshot(
       excludedRuntimePaths.some(prefix => entryPath === prefix || entryPath.startsWith(`${prefix}/`))
         || /^db\/codex-private-[^/]*(?:\/|$)/i.test(entryPath);
 
+    const chatFiles = await chatFilesOfPeople(root);
+    /** The payload and the second name it may have for programs that need a file extension. */
+    const isChatFile = (entryPath: string): boolean => chatFiles.has(entryPath.replace(/\.[^./]+$/, '.dat'));
+
+    const addSubtree = (subtree: string, skipPath: (entryPath: string) => boolean, refusesDatabases: boolean) => addFolderToZipLinkSafe(
+      zip,
+      path.join(root, subtree),
+      subtree,
+      root,
+      (entryPath, reason) => {
+        throw new SnapshotArchiveError(
+          reason.includes('size limit') ? 'SIZE_LIMIT' : 'UNSAFE_ENTRY',
+          `Cannot safely snapshot ${entryPath}: ${reason}`,
+        );
+      },
+      {
+        maxFileBytes,
+        skippedDirectories: new Set(['node_modules', '.venv', '__pycache__']),
+        skipPath,
+        signal,
+        preserveMode: true,
+        allowHardLinks: true,
+        onFileStream: async (archivePath, chunks, stats) => {
+          const size = Number(stats.size);
+          if (totalBytes + size > maxSnapshotBytes) throw new SnapshotArchiveError('SIZE_LIMIT', 'Workspace snapshot exceeds the configured total size limit.');
+          const position = store.size;
+          const hash = createHash('sha256');
+          let prefix = Buffer.alloc(0);
+          for await (const chunk of chunks) {
+            signal?.throwIfAborted();
+            if (prefix.length < 16) prefix = Buffer.concat([prefix, chunk.subarray(0, 16 - prefix.length)]);
+            hash.update(chunk);
+            await store.append(chunk);
+          }
+          if (store.size - position !== size) throw new SnapshotArchiveError('UNSAFE_ENTRY', 'Snapshot member changed while being captured.');
+          if (refusesDatabases && prefix.equals(Buffer.from('SQLite format 3\0'))) throw new SnapshotArchiveError('UNSAFE_ENTRY', `Live SQLite state is not portable: ${archivePath}. Export it with its owning tool first.`);
+          totalBytes += size;
+          files.push({ path: archivePath, size, sha256: hash.digest('hex'), mode: 0o600 | Number(stats.mode & BigInt(0o100)) });
+          zip.file(archivePath, Buffer.alloc(0), { unixPermissions: Number(stats.mode & BigInt(0o100777)) });
+          members.set(archivePath, { position, size, file: zip.file(archivePath)! });
+        },
+      },
+    );
+
     for (const subtree of WORKSPACE_SUBTREES) {
       signal?.throwIfAborted();
       if (skipRuntimePath(subtree)) { zip.folder(subtree); continue; }
@@ -315,46 +384,22 @@ export async function captureWorkspaceSnapshot(
       }
 
       zip.folder(subtree);
-      await addFolderToZipLinkSafe(
-        zip,
-        source,
-        subtree,
-        root,
-        (entryPath, reason) => {
-          throw new SnapshotArchiveError(
-            reason.includes('size limit') ? 'SIZE_LIMIT' : 'UNSAFE_ENTRY',
-            `Cannot safely snapshot ${entryPath}: ${reason}`,
-          );
-        },
-        {
-          maxFileBytes,
-          skippedDirectories: new Set(['node_modules', '.venv', '__pycache__']),
-          skipPath: skipRuntimePath,
-          signal,
-          preserveMode: true,
-          allowHardLinks: true,
-          onFileStream: async (archivePath, chunks, stats) => {
-            const size = Number(stats.size);
-            if (totalBytes + size > maxSnapshotBytes) throw new SnapshotArchiveError('SIZE_LIMIT', 'Workspace snapshot exceeds the configured total size limit.');
-            const position = store.size;
-            const hash = createHash('sha256');
-            let prefix = Buffer.alloc(0);
-            for await (const chunk of chunks) {
-              signal?.throwIfAborted();
-              if (prefix.length < 16) prefix = Buffer.concat([prefix, chunk.subarray(0, 16 - prefix.length)]);
-              hash.update(chunk);
-              await store.append(chunk);
-            }
-            if (store.size - position !== size) throw new SnapshotArchiveError('UNSAFE_ENTRY', 'Snapshot member changed while being captured.');
-            if (prefix.equals(Buffer.from('SQLite format 3\0'))) throw new SnapshotArchiveError('UNSAFE_ENTRY', `Live SQLite state is not portable: ${archivePath}. Export it with its owning tool first.`);
-            totalBytes += size;
-            files.push({ path: archivePath, size, sha256: hash.digest('hex'), mode: 0o600 | Number(stats.mode & BigInt(0o100)) });
-            zip.file(archivePath, Buffer.alloc(0), { unixPermissions: Number(stats.mode & BigInt(0o100777)) });
-            members.set(archivePath, { position, size, file: zip.file(archivePath)! });
-          },
-        },
-      );
+      await addSubtree(subtree, entryPath => skipRuntimePath(entryPath) || isChatFile(entryPath), true);
     }
+
+    // A file someone attached is no reason to have no snapshot: as many as fit go along, small ones first.
+    const spareBytes = Math.min(limits.maxManifestBytes, maxSnapshotBytes / 16);
+    let room = maxSnapshotBytes - spareBytes - totalBytes;
+    const left = new Map(chatFiles);
+    for (const file of [...chatFiles.values()].sort((a, b) => a.size - b.size)) {
+      if (file.size > maxFileBytes || file.size > room) break;
+      left.delete(file.path);
+      room -= file.size;
+    }
+    if (left.size < chatFiles.size) {
+      await addSubtree('db/run-resources', entryPath => /\.[^./]+$/.test(entryPath) && (!chatFiles.has(entryPath) || left.has(entryPath)), false);
+    }
+    const leftOutChatFiles = [...left.values()];
 
     await store.finish();
     const capturedContents = async (name: string): Promise<Buffer> => {
@@ -478,6 +523,7 @@ export async function captureWorkspaceSnapshot(
       source: { version: appPackage.version, platform: process.platform },
       runtime: { mcpTransfer, codexAuth, encryption, ...(selectedFlowIds ? { selectedFlowIds } : {}) },
       excludedRuntimePaths,
+      ...(leftOutChatFiles.length > 0 ? { leftOutChatFiles } : {}),
     };
     const manifestBytes = Buffer.from(JSON.stringify(manifest, null, 2));
     if (manifestBytes.length > limits.maxManifestBytes || Object.keys(zip.files).length + 1 > limits.maxMembers) throw new SnapshotArchiveError('SIZE_LIMIT', 'Snapshot manifest or member count exceeds the restore limit.');

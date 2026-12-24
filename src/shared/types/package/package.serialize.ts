@@ -9,7 +9,6 @@ import {
   isPersonaControlledPlannedExecution,
   type PlannedExecution,
 } from '../plannedExecution/plannedExecution';
-import { MANIFEST_SIZE_CAP_BYTES } from './constants';
 import { collectSecretPlaceholdersDeep } from './secrets';
 import type { PackageSecret } from './secrets';
 import type {
@@ -26,11 +25,6 @@ import type {
   PackageGlobal,
 } from './package';
 import { flujoPackageSchema, hasEncryptedBlob } from './package.schema';
-
-/** UTF-8 byte length of a string (isomorphic; used for the size cap). */
-export function byteLength(value: string): number {
-  return new TextEncoder().encode(value).length;
-}
 
 /**
  * Throw if `value` contains any `encrypted:` string anywhere. A hard backstop
@@ -178,7 +172,7 @@ function buildPackage(input: SerializePackageInput): FlujoPackage {
 /**
  * Build, sanitize, validate, and serialize a package to canonical JSON.
  * Strips model `ApiKey`s and webhook tokens, refuses `encrypted:` blobs,
- * validates against the shared schema, and enforces the size cap.
+ * and validates against the shared schema.
  */
 export function serializePackage(input: SerializePackageInput): {
   json: string;
@@ -188,26 +182,13 @@ export function serializePackage(input: SerializePackageInput): {
   assertNoEncryptedBlobs(draft);
   const validated: FlujoPackage = flujoPackageSchema.parse(draft);
   const json = JSON.stringify(validated);
-  const size = byteLength(json);
-  if (size > MANIFEST_SIZE_CAP_BYTES) {
-    throw new Error(
-      `Package exceeds size cap: ${size} bytes > ${MANIFEST_SIZE_CAP_BYTES} bytes.`,
-    );
-  }
   return { json, package: validated };
 }
 
 /**
- * Parse + validate a package JSON string. Enforces the size cap first, then
- * throws (via Zod) on any schema violation.
+ * Parse + validate a package JSON string. Throws (via Zod) on any schema violation.
  */
 export function parsePackage(json: string): FlujoPackage {
-  const size = byteLength(json);
-  if (size > MANIFEST_SIZE_CAP_BYTES) {
-    throw new Error(
-      `Package exceeds size cap: ${size} bytes > ${MANIFEST_SIZE_CAP_BYTES} bytes.`,
-    );
-  }
   const raw = JSON.parse(json);
   return flujoPackageSchema.parse(raw);
 }
