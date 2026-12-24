@@ -1,0 +1,115 @@
+# When a person has to say yes: one decision for every AI
+
+What the person sees and chooses: [When the agent asks you](../features/tool-approval.md).
+How a run waits for the answer: [Waiting for a person](human-input-waiting.md).
+
+## One question, one answer
+
+`needsApproval()` in `src/backend/services/approvals/needsApproval.ts` decides whether a call has to wait for a person.
+Every path asks it, with the same facts: AIs with an API key, Claude, Codex, Antigravity, helpers, AI teams, programs an
+AI writes (`run_tool_script`, `call_tool`), agents with memory, automations and calls from another machine. The function
+reads no saved state. It gets
+
+- the **level** of the chat: `ask` (before every use of a tool), `matters` (when it matters) or `never`,
+- the **action**: the tool, the id of its app, what kind of app it is, its marks and its arguments,
+- the **place**: the folder the chat works in as the disk spells it, where FLUJO keeps its own data, and a way to follow
+  links,
+- the **permissions** this person gave for this tool in this place,
+- **atLeast**: how often this computer asks at least, whatever a chat says.
+
+It answers whether to ask, why (`AskReason`), about what, and what "Always allow here" would allow. The pieces around it:
+
+| File | What it does |
+|---|---|
+| `askedCall.ts` | Gathers the facts for a real call and turns the answer into what a card shows (`AskedCall`) |
+| `toolAction.ts` | What FLUJO knows about a tool: its own one, one of its own apps, or an app of somebody else |
+| `chatPlace.ts` | The folder of the chat, links followed also when the end does not exist yet |
+| `shellLine.ts`, `commandRules.ts` | Which programs a command line runs, and what each of them does |
+| `permissions.ts` | What people allowed for good, and `atLeast` |
+| `refusalText.ts` | What the AI reads after a no |
+
+`src/backend/execution/flow/approvalSetting.ts` keeps the level with the chat. Outside programs go on reading and writing
+`requireApproval`: yes means `ask`, no means `never`. The middle level is `requireApproval: true` together with
+`chosen.level: "matters"`, so an older FLUJO that opens such a chat asks before everything instead of never.
+
+The card, the settings and today's chat page take their sentences from `src/frontend/i18n/catalogs/approvals.ts`: one for
+every reason, a type error when one is missing.
+
+## What never asks
+
+Asking the person, reading what FLUJO itself keeps of this chat and waiting for a tool never ask, at no level. A chat
+that asks before everything would otherwise ask whether it may ask.
+
+## What matters
+
+Work inside the folder of the chat goes on without a question. These ask:
+
+- deleting or changing something outside the folder, or the folder itself; a chat without a folder has nothing inside,
+- changing the computer: installing for everybody, services, users, settings of the system,
+- publishing (`git push`, releases, packages), sending data to another computer,
+- running a program that has to be fetched first,
+- reading passwords and keys, signing in, paying (every time, "always" is not offered),
+- typing into a program that already runs, clicking or typing on a web page,
+- changing FLUJO itself, starting an agent through FLUJO's own app,
+- a tool of an app by its name (deletes, sends, pays, invites), by its mark ("destructive"), or because the app does not
+  say that the tool only reads,
+- a command nobody can judge.
+
+The last one is the rule the others rest on: **what FLUJO does not know, it asks about.** A program that is not listed,
+a `$(…)` in a place that matters, a path only the running program knows: all ask.
+
+## Reading a command line
+
+`shellLine.ts` splits a line the way bash, PowerShell or cmd would, into every program it runs: behind `;`, `&&`, `|`, a
+line break, in `$(…)`, backticks, `<(…)`, in `sh -c "…"`, `cmd /c`, `powershell -Command`, `-EncodedCommand`, `xargs`,
+`find -exec`, `env`, `sudo` and the like. When the shell is not known (Windows, where the app chooses PowerShell or Git
+Bash by the line), the line is read both ways and both have to be harmless. A grammar this reader does not follow is
+"unclear" and asks.
+
+Existing readers were looked at first: `shell-quote` splits words only and drops what it does not know, `tree-sitter-bash`
+and `mvdan-sh` are exact for bash but bring a large binary and know neither PowerShell nor cmd. None says what a program
+does, which is most of the work. The own reader may be simpler than theirs because it may give up: giving up asks.
+
+Paths are followed to where they really lead, step by step (`link/../x` lies beside what the link leads to), before they
+are compared with the folder. Looking at `\\server\share` alone signs in to the other computer, so such a path is never
+followed, only judged by its name.
+
+## "Always allow here"
+
+A permission holds the person, the place, the app's id, the tool, the kind of action and, for a command, the program with
+its subcommand (`git push`), for a file outside the chat the folder. The place is the folder of the chat, or the chat
+itself when it has none. Names are never the key: two apps, agents or folders may have the same name.
+
+- It also keeps what the tool was (`definition`: description, arguments and marks). When the app changes it, the next
+  call asks again and says why.
+- It is saved before the AI goes on, so the next call of the same kind does not ask.
+- What is allowed comes from the question FLUJO saved, never from the request that answers it.
+- A permission for a chat ends with the chat. All of them stand in Settings → Privacy and access, and those that count in
+  one chat in its details (`GET /api/permissions`, `?chat=`).
+
+An earlier FLUJO had "always allow" too, by the name of a tool, in several places and for the self-running programs only;
+it was removed in #438. This one is part of the one decision, holds ids and can be read and taken back.
+
+## Nobody gets around it
+
+- **A helper** asks at the level of its chat, in that chat. It can start with nothing freer.
+- **A request** (`metadata.requireApproval`, `metadata.approvalLevel`) can make a chat ask more, not less. Only a person
+  at the page, or the machine a fleet chat belongs to, can choose less.
+- **Another machine** decides with its own `atLeast` on top of what the asking chat wants, and a step of an agent can say
+  that certain tools always ask (`requireApprovalFor`, `requireApprovalForWrites`), at every level.
+- **`atLeast`** is asked first and no permission takes it away. Only an admin of the computer can change it.
+
+## What it is not
+
+A question is not a lock. A script that lies in the folder of the chat may run without a question, and it can do whatever
+the person can do. The marks of an app are what the app says about itself. Whoever wants a wall needs a machine or a
+user account of its own for the work.
+
+## Tests
+
+- `__tests__/approvals/needsApproval.test.ts`: the table of commands, files and app tools, with the hostile ones.
+- `__tests__/approvals/askedCall.test.ts`: links on a real disk, changed tools after "always", people, chats, `atLeast`.
+- `__tests__/approvals/levels.test.ts`: what today's settings mean, and that no request makes a chat ask less.
+- `__tests__/flow/waitingForPerson.test.ts`: every level with an AI with an API key, Codex, Claude and Antigravity, also
+  after a restart.
+- `npm run journey:tool-approval`: the same in a browser.

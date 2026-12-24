@@ -521,7 +521,7 @@ tester.run('no-hand-rolled-file-retry', rules['no-hand-rolled-file-retry'], {
 
 tester.run('single-tool-approval-gate', rules['single-tool-approval-gate'], {
   valid: [
-    'const on = requireApprovalOf(state.requireApproval);',
+    'const level = approvalLevelOf(state);',
     'setRequireApproval(conversation.requireApproval ?? false);',
     'if (requireApproval || held.length > 0) hold();',
     "import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';",

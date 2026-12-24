@@ -1969,7 +1969,8 @@ default one.
     after an approval goes on for the machine that asked, never with that
     FLUJO's own rights. An app that continues a response without sending its
     tools again still continues the run that waits for them.
-  - Tool approvals follow this chat's "Require tool approvals" setting: the
+  - The machine asks as often as this chat does ("When it asks you"), and at least as
+    often as that machine demands itself: the
     Fleet model sends it as `metadata.requireApproval` with every turn. A tool
     step there that waits for an approval arrives as an
     `mcp_approval_request` item and asks a person in this chat, named

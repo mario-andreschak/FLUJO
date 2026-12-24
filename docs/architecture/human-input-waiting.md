@@ -25,10 +25,11 @@ history.
 | A helper (a sub-flow step, or an agent an AI calls as a tool) | The helper asks in its own chat, and the chats that wait for it show the same card. They wait as long as the helper. | The answer goes to the helper. Its result becomes the result of the parent's call or step, and the parent goes on. |
 | A Persona | Like the AI it uses | Its Activity waits. The answer resumes it through the dispatcher. |
 | An agent in a meeting, or one that gives a second opinion | The meeting waits for that turn | The round ends without this participant, and a meeting is paused. The answer goes to the participant's own chat; the next round starts when somebody continues the meeting. |
-| An automation, or a flow an outside app started | Nobody watches it, so its run ends at once when it only waits. Its next start and the app do not wait for the person. A form still waits inside its tool. | Parked already |
+| An automation, a flow an outside app or another agent (A2A) started, or the upkeep of an agent's memory | Nobody watches it, so its run ends at once when it only waits. Its next start and the app do not wait for the person. A form still waits inside its tool. | Parked already |
 | A Human step | The run pauses at once; nothing keeps running | Still there |
-| Work beside a chat (a workflow, a team), and an AI program that asks for a permission of its own | Waits, and is listed like the others | Not saved: the work starts again or is gone, and asks again |
-| An app that wants to give an AI new skills | Like the approval of a tool. In a run nobody watches it is refused at once. | Asked again |
+| Work beside a chat (a workflow, an AI team) | Waits, and is listed like the others | The work itself is saved. It goes on and asks again under the same id |
+| An AI program that asks for a permission of its own | The program waits; the question is saved with the chat | Parked. A yes counts for the call the AI makes again |
+| An app that wants to give an AI new skills | Like the approval of a tool, also in a run nobody watches: it waits as an open matter | Parked. A yes allows the skills and the chat goes on |
 
 Waiting needs a saved chat. FLUJO therefore saves the run of a flow that has a
 Human step, a step that may ask questions or a step that needs approvals, also
