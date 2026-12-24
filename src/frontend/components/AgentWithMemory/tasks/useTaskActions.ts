@@ -1,0 +1,45 @@
+"use client";
+
+import { useMemo } from 'react';
+import { v4 as uuidv4 } from 'uuid';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { personasService, type PersonaWorkItemControlAction } from '@/frontend/services/personas';
+import type { PersonaTaskSummary, UpdatePersonaWorkItemInput } from '@/shared/types/enduringAgent';
+import { useAgentPage } from '../AgentContext';
+
+type Named = Pick<PersonaTaskSummary, 'id' | 'title'>;
+
+/** What a person does with a task or a goal. Everything happens at once; what ends something offers Undo. */
+export function useTaskActions() {
+  const { t } = useI18n();
+  const { id: agentId, act, change, offerUndo, bringBack, hrefTo } = useAgentPage();
+  return useMemo(() => {
+    const control = (task: Named, action: PersonaWorkItemControlAction) => act(
+      () => personasService.controlWorkItem(agentId, task.id, action),
+      action === 'stop' ? {
+        message: t('agentPage.task.stoppedNote', { title: task.title }),
+        run: () => personasService.controlWorkItem(agentId, task.id, 'retry'),
+      } : undefined,
+    );
+    const save = (taskId: string, input: UpdatePersonaWorkItemInput) => (
+      change(() => personasService.updateWorkItem(agentId, taskId, input))
+    );
+    return {
+      control,
+      save,
+      openHref: (taskId: string) => hrefTo({ tab: 'tasks', section: taskId }),
+      start: (task: Named) => act(async () => {
+        const { updatedAt } = await personasService.getWorkItem(agentId, task.id);
+        return personasService.assignWorkItem(agentId, task.id, { expectedUpdatedAt: updatedAt, idempotencyKey: uuidv4() });
+      }),
+      complete: (task: Named & Pick<PersonaTaskSummary, 'paused'>) => act(() => personasService.updateWorkItem(agentId, task.id, { status: 'completed' }), {
+        message: t('agentPage.task.doneNote', { title: task.title }),
+        run: () => personasService.updateWorkItem(agentId, task.id, { status: task.paused ? 'blocked' : 'open' }),
+      }),
+      remove: (task: Named) => act(async () => {
+        const entry = await personasService.deleteWorkItem(agentId, task.id);
+        offerUndo({ message: t('agentPage.task.deletedNote', { title: task.title }), run: () => bringBack(entry) });
+      }),
+    };
+  }, [act, agentId, bringBack, change, hrefTo, offerUndo, t]);
+}
