@@ -9,7 +9,10 @@ const NOTHING: readonly Matter[] = [];
 /** What waits for the person on this computer and on each linked machine, from the one list of open matters. */
 export function useOpenMatters(thisId: string | undefined): (machineId: string) => readonly Matter[] {
   const [matters, setMatters] = useState(NOTHING);
-  useUpToDate(['fleet', 'chats'], async () => setMatters((await createChatPageApi().needsYou()).matters));
+  useUpToDate(['fleet', 'chats'], async () => {
+    const { matters: listed } = await createChatPageApi().needsYou();
+    setMatters(listed.filter(({ answeredAt }) => answeredAt === undefined));
+  });
   const byMachine = useMemo(() => groupBy(matters, ({ machine }) => machine?.id ?? thisId), [matters, thisId]);
   return useCallback((machineId) => byMachine[machineId] ?? NOTHING, [byMachine]);
 }

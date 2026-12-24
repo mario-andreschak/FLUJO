@@ -27,6 +27,11 @@ export function timeWords(time: number, today: number, { formatDate }: Pick<I18n
   return formatDate(time, startOfDay(time) === today ? clock : { ...clock, day: 'numeric', month: 'short' });
 }
 
+/** Where an answer to a linked machine is that this machine does not have yet. */
+export function sayAnswer({ name, knownAt, isAsleep }: MatterMachine, { t }: Pick<I18n, 't'>): string {
+  return t(knownAt === undefined || isAsleep ? 'chat.elsewhere.answerOnItsWay' : 'chat.elsewhere.answerWaits', { machine: name });
+}
+
 /** The name of a linked machine, and how old its words are while it does not answer. */
 export function sayMachine({ name, knownAt }: MatterMachine, today: number, i18n: Pick<I18n, 't' | 'formatDate'>): string {
   return knownAt === undefined ? name : i18n.t('chat.elsewhere.asOf', { machine: name, time: timeWords(knownAt, today, i18n) });

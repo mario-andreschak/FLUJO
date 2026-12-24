@@ -486,6 +486,6 @@ test('what waits on another machine stands on Start with the name of the machine
   const server = new StandInServer();
   server.askElsewhere({ id: 'm_studio', name: 'Studio' }, 'Trip', 'question', { text: 'Which day?' });
   const { onOpenChat } = await start({ server });
-  fireEvent.click(await screen.findByRole('button', { name: /Trip.*Studio · Which day\?/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /Trip.*Which day\? · Studio/ }));
   expect(onOpenChat).toHaveBeenCalledWith('m_studio~Trip');
 });

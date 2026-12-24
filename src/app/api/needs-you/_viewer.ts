@@ -5,11 +5,16 @@ import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import type { MatterViewer } from '@/backend/services/pendingInputs/matterNews';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
+/** Whether this person may use every workspace: with several people only an admin. */
+export async function mayUseEveryWorkspace(): Promise<boolean> {
+  const route = { kind: 'admin', workspace: null, workspaceAction: 'edit' } as const;
+  return decideRouteAccess(await loadEnabledAccounts(), currentAccountPrincipal(), route, Date.now()).allowed;
+}
+
 /** Whether this person may use the linked machines, as on the Machines page: at this computer or behind its sign-in, and with several people only an admin. */
 async function mayUseMachines(request: Request): Promise<boolean> {
   if (linkedMachineCaller() || assertLocalRequest(request, { strictLoopback: true, ownerGate: true })) return false;
-  const route = { kind: 'admin', workspace: null, workspaceAction: 'edit' } as const;
-  return decideRouteAccess(await loadEnabledAccounts(), currentAccountPrincipal(), route, Date.now()).allowed;
+  return mayUseEveryWorkspace();
 }
 
 /** Which open matters the person behind this request sees and answers. A linked machine never reaches the machines this one is linked with. */

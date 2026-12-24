@@ -10,13 +10,13 @@ import {
   type MatterMachine,
 } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
-import { clock, sayMachine, startOfDay, timeWords } from '../store/timeWords';
+import { clock, sayAnswer, sayMachine, startOfDay, timeWords } from '../store/timeWords';
 
 type I18n = ReturnType<typeof useI18n>;
 
 /** What the second line of a row says. A chat about which there is nothing to say has no second line. */
 type RowFact =
-  | { kind: 'elsewhere'; machine: MatterMachine }
+  | { kind: 'elsewhere' | 'answered'; machine: MatterMachine }
   | { kind: 'asks' | 'wants' | 'failed'; text?: string }
   | { kind: 'paused'; until?: number }
   | { kind: 'step'; step: ChatActivity }
@@ -43,8 +43,8 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
 function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[] {
   const state = stateFact(row, chatStateOf(row));
   return [
-    ...(row.elsewhere ? [{ kind: 'elsewhere', machine: row.elsewhere } as const] : []),
     ...(state ? [state] : []),
+    ...(row.elsewhere ? [{ kind: row.elsewhere.isAnswered ? 'answered' : 'elsewhere', machine: row.elsewhere } as const] : []),
     ...(worthSaying.archived && row.archivedAt !== undefined ? [{ kind: 'archived' } as const] : []),
     ...(worthSaying.folder && row.folder ? [{ kind: 'folder', name: row.folder.name } as const] : []),
   ];
@@ -54,14 +54,19 @@ export function hasTwoLines(row: ConversationListItem, worthSaying: WorthSaying)
   return Boolean(row.helpers?.total) || factsOf(row, worthSaying).length > 0;
 }
 
+/** What a chat asks the person, or which tool it wants to use. */
+export function sayAsked(kind: 'asks' | 'wants', text: string | undefined, t: I18n['t']): string {
+  if (!text) return t('chat.list.asksYou');
+  return kind === 'asks' ? t('chat.list.asks', { text }) : t('chat.list.wants', { tool: text.replaceAll('_', ' ') });
+}
+
 function sayFact(fact: RowFact, today: number, i18n: I18n): string {
   const { t } = i18n;
   switch (fact.kind) {
     case 'elsewhere': return sayMachine(fact.machine, today, i18n);
-    case 'asks': return fact.text ? t('chat.list.asks', { text: fact.text }) : t('chat.list.asksYou');
-    case 'wants': return fact.text
-      ? t('chat.list.wants', { tool: fact.text.replaceAll('_', ' ') })
-      : t('chat.list.asksYou');
+    case 'answered': return sayAnswer(fact.machine, i18n);
+    case 'asks':
+    case 'wants': return sayAsked(fact.kind, fact.text, t);
     case 'failed': return fact.text ? t('chat.list.notFinished', { text: fact.text }) : t('chat.list.stoppedEarly');
     case 'paused':
       if (fact.until === undefined) return t('chat.list.state.paused');

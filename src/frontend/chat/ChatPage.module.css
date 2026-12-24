@@ -23,6 +23,20 @@
   flex: 1;
 }
 
+.cards {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.cards > div {
+  display: grid;
+  gap: 16px;
+  max-width: 808px;
+  margin: 0 auto;
+  padding: 8px 24px 16px;
+}
+
 .problem {
   margin: 0;
   padding: 24px;
@@ -89,5 +103,9 @@
 @media (max-width: 599.95px) {
   .question {
     margin: auto 0;
+  }
+
+  .cards > div {
+    padding: 4px 16px 16px;
   }
 }

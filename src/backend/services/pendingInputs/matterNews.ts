@@ -3,7 +3,7 @@ import { isMachineId } from '@/backend/services/fleet/identity';
 import { followMachineMatters, machinesThatAsk, mattersOfMachine } from '@/backend/services/fleet/machineMatters';
 import { machineInId, type ChatPageWord, type Matter, type MattersAnswer } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
-import { bindToCurrentWorkspace, getCurrentWorkspace } from '@/utils/workspace';
+import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace, listKnownWorkspaceNames, runWithWorkspace } from '@/utils/workspace';
 import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
 
 const log = createLogger('backend/services/pendingInputs/matterNews');
@@ -32,6 +32,11 @@ interface MatterNews {
   loaded: boolean;
   /** Chats, and linked machines, that changed since they were looked at. */
   changed: Set<string>;
+  /**
+   * What an agent on a linked machine asks and a chat here asks for it: the machine and the end of the matter's id. It
+   * is not listed a second time. `endedAt`: the chat here does not ask any more; what the machine says later counts.
+   */
+  askedHere: Map<string, { chat: string; endedAt?: number }>;
 }
 
 declare global {
@@ -47,7 +52,7 @@ function currentNews(): MatterNews {
     const version = Date.now();
     news = {
       version, firstVersion: version, matters: new Map(), onlyHere: new Set(), changedAt: new Map(), listeners: new Set(),
-      turn: Promise.resolve(), loaded: false, changed: new Set(),
+      turn: Promise.resolve(), loaded: false, changed: new Set(), askedHere: new Map(),
     };
     everyWorkspace.set(workspace, news);
   }
@@ -83,11 +88,37 @@ async function readAll(news: MatterNews): Promise<void> {
   news.loaded = true;
 }
 
+function noteAskedHere({ askedHere, changed }: MatterNews, chat: string, standsFor: readonly string[] = []): void {
+  for (const id of standsFor) {
+    if (!askedHere.has(id)) changed.add(chatOfMatter(id));
+    askedHere.set(id, { chat });
+  }
+  for (const [id, asked] of askedHere) if (asked.chat === chat && !standsFor.includes(id)) asked.endedAt ??= Date.now();
+}
+
+async function lookAtMachine({ askedHere }: MatterNews, machineId: string): Promise<Matter[]> {
+  const { matters, at } = await mattersOfMachine(machineId);
+  return matters.filter(({ id, kind }) => {
+    const callId = `${machineId}~${id.slice(id.lastIndexOf('~') + 1)}`;
+    const asked = kind === 'approval' ? askedHere.get(callId) : undefined;
+    if (!asked) return true;
+    if (asked.endedAt === undefined || at <= asked.endedAt) return false;
+    askedHere.delete(callId);
+    return true;
+  });
+}
+
 async function lookAtChanged(news: MatterNews): Promise<void> {
-  for (const chat of [...news.changed]) {
+  for (const chat of news.changed) {
     news.changed.delete(chat);
     try {
-      take(news, chat, isMachineId(chat) ? { matters: await mattersOfMachine(chat), onlyHere: false } : await openMattersOf(chat));
+      if (isMachineId(chat)) {
+        take(news, chat, { matters: await lookAtMachine(news, chat), onlyHere: false });
+      } else {
+        const open = await openMattersOf(chat);
+        noteAskedHere(news, chat, open.standsFor);
+        take(news, chat, open);
+      }
     } catch (error) {
       news.changed.add(chat);
       throw error;
@@ -128,6 +159,20 @@ export async function listOpenMatters(viewer: MatterViewer): Promise<MattersAnsw
     version: news.version,
     matters: [...news.matters.values()].filter(matter => isSeen(matter.id)).sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id)),
   };
+}
+
+/** The same of every workspace, for a linked machine. A workspace that cannot be read does not hide the others. */
+export async function listMattersOfEveryWorkspace(viewer: MatterViewer): Promise<MattersAnswer> {
+  const lists = await Promise.all((await listKnownWorkspaceNames()).map(workspace => runWithWorkspace(workspace, async () => {
+    try {
+      const { matters } = await listOpenMatters(viewer);
+      return workspace === DEFAULT_WORKSPACE ? matters : matters.map(matter => ({ ...matter, workspace }));
+    } catch (error) {
+      log.warn('Could not list what waits for a person in a workspace', { workspace, error });
+      return [];
+    }
+  })));
+  return { version: currentNews().version, matters: lists.flat() };
 }
 
 /** The number at which the last changes of these chats are in. */

@@ -33,7 +33,7 @@ function MachineStateIn({ machine, note, waiting }: { machine: FleetMachineView;
   const detail = note ?? shown.detail;
   return (
     <RowState>
-      {waiting > 0 && <div><StatusLabel state="needs-you" label={`${words.t('chat.list.state.needsYou')} · ${waiting}`} /></div>}
+      {waiting > 0 && <div><StatusLabel state="needs-you" label={words.t('machines.state.needsYou', { count: waiting })} /></div>}
       <StateWords shown={shown} />
       {detail && <Typography component="div" variant="body2" color="textSecondary">{detail}</Typography>}
     </RowState>

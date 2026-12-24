@@ -33,6 +33,7 @@ export const machinesMessageRows = {
 
   'machines.state.chats.one': ['{count} chat working', '{count} chat trabajando', '{count} Chat arbeitet', '{count} discussion au travail', '{count} chat al lavoro', '{count} chat trabalhando', '{count} 个对话在工作'],
   'machines.state.chats.other': ['{count} chats working', '{count} chats trabajando', '{count} Chats arbeiten', '{count} discussions au travail', '{count} chat al lavoro', '{count} chats trabalhando', '{count} 个对话在工作'],
+  'machines.state.needsYou': ['Needs you: {count}', 'Te necesita: {count}', 'Braucht dich: {count}', 'A besoin de vous : {count}', 'Ha bisogno di te: {count}', 'Precisa de você: {count}', '需要你：{count}'],
   'machines.state.ready': ['Ready', 'Lista', 'Bereit', 'Prête', 'Pronta', 'Pronta', '就绪'],
   'machines.state.asking': ['Asking how it is…', 'Preguntando cómo está…', 'Wird gerade gefragt …', 'En attente de sa réponse…', 'In attesa di risposta…', 'Perguntando como está…', '正在询问状态…'],
   'machines.state.slow': ['Answers slowly', 'Responde despacio', 'Antwortet langsam', 'Répond lentement', 'Risponde lentamente', 'Responde devagar', '响应缓慢'],

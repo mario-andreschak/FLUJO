@@ -39,18 +39,23 @@ describe('the list', () => {
 
   it('says on which machines something waits for the person, and leads to the chat where it is answered', async () => {
     const matter = (id: string, text: string, machine?: { id: string; name: string }) => ({
-      id, chat: machine ? `${machine.id}~trip` : 'shop', kind: 'question', source: 'chat', title: 'Trip', text, actions: ['answer'], askedAt: 1, machine,
+      id, chat: machine ? `${machine.id}~trip` : 'shop', kind: 'question', source: 'chat', title: 'Trip planner', chatTitle: 'Trip', text, actions: ['answer'], askedAt: 1, machine,
     });
     const home = { id: IDS.home, name: 'Home server' };
-    const matters = [matter('a', 'Which shop?'), matter('b', 'Which day?', home), matter('c', 'Which place?', home)];
+    const matters = [
+      matter('a', 'Which shop?'), matter('b', 'Which day?', home),
+      { ...matter('c', 'send_email', home), kind: 'approval' }, { ...matter('d', 'Which place?', home), answeredAt: 2 },
+    ];
     answerAlways('GET /api/needs-you', () => ({ status: 200, body: { version: 1, matters } }));
     showPage();
-    await waitFor(async () => expect(await row('Home server')).toHaveTextContent('Needs you · 2'));
-    expect(await row('This computer')).toHaveTextContent('Needs you · 1');
+    await waitFor(async () => expect(await row('Home server')).toHaveTextContent('Needs you: 2'));
+    expect(await row('This computer')).toHaveTextContent('Needs you: 1');
     expect(await row('Fly backup')).not.toHaveTextContent('Needs you');
     const part = await openRow('Home server');
     expect(within(part).getByRole('heading', { name: 'Needs you' })).toBeInTheDocument();
-    expect(within(part).getByRole('link', { name: /Which day\?/ })).toHaveAttribute('href', chatAddress(`${IDS.home}~trip`));
+    expect(within(part).getByRole('link', { name: /Trip.*Asks: Which day\?/ })).toHaveAttribute('href', chatAddress(`${IDS.home}~trip`));
+    expect(within(part).getByRole('link', { name: /Trip.*Wants to use send email/ })).toBeInTheDocument();
+    expect(within(part).queryByText(/Which place/)).not.toBeInTheDocument();
   });
 
   it('names only the day for a machine that has been away for longer', async () => {

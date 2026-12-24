@@ -48,10 +48,17 @@ export interface PendingFormInput extends PendingInputBase {
   serverName?: string;
 }
 
+export interface CallOnMachine {
+  machineId: string;
+  toolCallId: string;
+}
+
 export interface PendingApprovalInput extends PendingInputBase {
   kind: 'approval';
   /** The call a person decides on. A tool that calls other tools asks for each of them, so its id can differ from `toolCallId`. */
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall;
+  /** The call of an agent on a linked machine. That machine asks for the same approval. */
+  standsFor?: CallOnMachine;
 }
 
 export type PendingInput = PendingQuestionInput | PendingFormInput | PendingApprovalInput;

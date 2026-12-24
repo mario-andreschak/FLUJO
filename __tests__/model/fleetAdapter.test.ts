@@ -341,7 +341,9 @@ describe('approvals and Stop', () => {
     const asked: Array<{ id: string; name: string; args: unknown }> = [];
     const { result } = await run(fleetModel(), { requestToolApproval: async call => { asked.push(call); return true; } });
     const step = result.transcript![0];
-    expect(asked).toEqual([{ id: step.tool_calls![0].id, name: 'write · Fly.io 1', args: { x: 1 }, needsPerson: true }]);
+    expect(asked).toEqual([{
+      id: step.tool_calls![0].id, name: 'write · Fly.io 1', args: { x: 1 }, needsPerson: true, standsFor: { machineId: ONE, toolCallId: 'r1' },
+    }]);
     expect(sent(1)).toMatchObject({ previous_response_id: answered[0], input: [{ type: 'mcp_approval_response', approval_request_id: 'mcpr_r1', approve: true }] });
     expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
     expect(result.transcript![1]).toMatchObject({ tool_call_id: step.tool_calls![0].id, content: 'written' });

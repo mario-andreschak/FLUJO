@@ -18,7 +18,8 @@ function toldHere(state: ChatPageState, chatId: string): Told | undefined {
   }).find(([about, id, { chats }]) => {
     if (about === 'messages') return id === chatId;
     if (about === 'message') return messageOf(state, chatId, id) !== undefined;
-    return chats?.includes(chatId) && !(about === 'matter' && state.matters.has(id));
+    const card = about === 'matter' ? state.matters.get(id) : undefined;
+    return chats?.includes(chatId) && (!card || card.answeredAt !== undefined);
   });
 }
 

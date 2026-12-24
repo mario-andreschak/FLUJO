@@ -7,6 +7,7 @@ import { supportsMcpModelRiskAssessment } from '@/shared/mcpModelRiskAssessment'
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { RunResourceEntry } from '@/shared/types/runResources';
 import type { CodexSessionMetadata, ToolReferenceContext } from '@/backend/execution/flow/types';
+import type { CallOnMachine } from '@/backend/execution/flow/pendingInputs';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { ResponsesSessionState } from './responsesSessionState';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
@@ -285,6 +286,8 @@ export interface CompletionInput {
     decisionReason?: string;
     /** Another machine waits for this approval: only a person answers it, whatever this chat's setting (#1954). */
     needsPerson?: boolean;
+    /** The call on that machine, so that it does not stand a second time in the list of what waits for the person. */
+    standsFor?: CallOnMachine;
     /** Aborts when the AI program lets go of this call: the chat is then parked with what it asked. */
     programSignal?: AbortSignal;
   }) => Promise<boolean>;

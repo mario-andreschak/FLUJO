@@ -42,8 +42,8 @@ function earlierAnswer({ action, value }: PendingInputAnswer, now: MatterAnswer)
   return { action, ...(value === undefined ? {} : { answers: value as MatterAnswer['answers'] }) };
 }
 
-const answered = async (id: string, answer: MatterAnswer, by?: string) =>
-  Response.json({ at: await positionsAfter([chatOfMatter(id)]), answer, ...(by ? { by } : {}) } satisfies AnsweredMatter);
+const answered = async (id: string, answer: MatterAnswer, by?: string, status = 200) =>
+  Response.json({ at: await positionsAfter([chatOfMatter(id)]), answer, ...(by ? { by } : {}) } satisfies AnsweredMatter, { status });
 
 /** Where the answer that counts was given, for the person who answers now: nothing when it was the same machine. */
 async function answererOf(answeredOn: string | undefined): Promise<string | undefined> {
@@ -55,6 +55,7 @@ async function answererOf(answeredOn: string | undefined): Promise<string | unde
 
 async function answerOnMachine(machineId: string, id: string, answer: MatterAnswer): Promise<Response> {
   const reply = await answerThere(machineId, id.slice(machineId.length + 1), answer);
+  if (!(reply instanceof Response)) return answered(id, reply, undefined, 202);
   const body = await reply.json();
   return reply.ok ? answered(id, body.answer, body.by) : Response.json(body, { status: reply.status });
 }
@@ -70,7 +71,8 @@ async function answerOnMachine(machineId: string, id: string, answer: MatterAnsw
  * The answer is saved before this replies; the chat goes on by itself. The first answer
  * counts and is the one in the reply; `by` names the machine it was given on, when that is
  * another one. `at` says from which version of the list it is in. What waits on a linked
- * machine is answered there; a machine that sleeps wakes up for it.
+ * machine is answered there; a machine that sleeps wakes up for it. When that machine cannot take
+ * it now, the answer is kept here (202) and goes there as soon as the machine is back.
  */
 async function POST_handler(request: Request, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const locked = await assertUnlocked({ openai: true });

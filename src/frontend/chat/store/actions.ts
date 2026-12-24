@@ -227,9 +227,13 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
     async answerMatter(matterId: string, given: MatterAnswer) {
       const matter = core.server.matters().get(matterId);
       const saidIn = [matter?.chat, matter?.helper].filter(chat => chat !== undefined);
+      const answeredAt = Date.now();
       const answered = await changes.make({
         chats: new Set(),
-        hidesMatter: matter => matter.id === matterId,
+        matter: matter => {
+          if (matter.id !== matterId) return matter;
+          return matter.machine && { ...matter, answeredAt };
+        },
         lanes: [`matter:${matterId}`],
         request: () => api.answerMatter(matterId, given),
         about: 'matter',

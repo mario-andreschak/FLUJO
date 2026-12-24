@@ -516,6 +516,19 @@ describe('what needs the person', () => {
     expect([...page.state().rows.keys()]).toEqual(['a']);
   });
 
+  it('keeps the row of a chat whose machine is away once all is answered', async () => {
+    const server = new StandInServer();
+    const studio = { id: 'm_studio', name: 'Studio', knownAt: 1 };
+    const page = await openWindow(server);
+    server.askElsewhere(studio, 'trip', 'day', { title: 'Review', chatTitle: 'Trip' });
+    await settle();
+    await page.store.answerMatter('m_studio~day', { action: 'answer', answers: [['Friday']] });
+    await settle();
+    const row = page.state().rows.get('m_studio~trip');
+    expect(row).toMatchObject({ title: 'Trip', elsewhere: { ...studio, isAnswered: true } });
+    expect(row).not.toHaveProperty('waitingFor');
+  });
+
   it('says on which machine the person answered already, also when the answer was the same', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });

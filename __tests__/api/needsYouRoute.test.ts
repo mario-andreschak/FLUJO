@@ -21,6 +21,7 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { getThisMachine } from '@/backend/services/fleet/identity';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import type { StorageKey } from '@/shared/types/storage';
+import { runWithWorkspace } from '@/utils/workspace';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { MattersAnswer } from '@/shared/types/chatPage';
 import { installOwnerFixture } from '../utils/ownerFixture';
@@ -98,6 +99,24 @@ describe('GET /api/needs-you', () => {
     expect(listed[4]).toMatchObject({ text: 'write_file', options: { tool: 'write_file', app: 'files' } });
     expect(await matters()).toEqual(listed);
   });
+});
+
+it('names the chat, also when one of its helpers asks', async () => {
+  await save('chat-1', { title: 'Letter', status: 'running' });
+  await save('helper-1', { title: 'Review', status: 'running', source: 'subflow', parentConversationId: 'chat-1', rootConversationId: 'chat-1', pendingInputs: [question] });
+  expect(await matters()).toEqual([expect.objectContaining({ chat: 'chat-1', title: 'Review', chatTitle: 'Letter' })]);
+});
+
+it('lists every workspace for who may use them all, and answers in the one that asks', async () => {
+  await fs.mkdir(path.join(dataDir, 'workspaces', 'shop', 'db'), { recursive: true });
+  await save('chat-1', { status: 'running', pendingInputs: [question] });
+  await runWithWorkspace('shop', () => save('chat-2', { title: 'Prices', status: 'running', pendingInputs: [approval] }));
+  const response = await GET(new Request('http://localhost/api/needs-you?machines=none&workspaces=all', { headers }) as never);
+  const listed = (await response.json() as MattersAnswer).matters;
+  expect(listed.map(({ id, workspace }) => ({ id, workspace }))).toEqual([
+    { id: 'chat-1~question-1', workspace: undefined }, { id: 'chat-2~call-approval', workspace: 'shop' },
+  ]);
+  expect((await matters()).map(({ id }) => id)).toEqual(['chat-1~question-1']);
 });
 
 describe('from a phone in the same network', () => {

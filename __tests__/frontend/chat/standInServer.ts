@@ -364,7 +364,7 @@ export class StandInServer {
     const matter: Matter = {
       id: `${machine.id}~${id}`,
       kind: 'question',
-      source: 'machine',
+      source: 'chat',
       chat: `${machine.id}~${chat}`,
       title: chat,
       text: 'Which one?',
@@ -633,8 +633,13 @@ export class StandInServer {
       const { reason, content, value, ...heard } = copy(given);
       this.given.set(matterId, copy(given));
       this.answers.set(matterId, { ...heard, ...(matter.takesReason && reason ? { reason } : {}) });
-      this.matters.delete(matterId);
-      this.sayMatters([], [matterId]);
+      if (matter.machine?.knownAt === undefined) {
+        this.matters.delete(matterId);
+        this.sayMatters([], [matterId]);
+      } else {
+        this.matters.set(matterId, { ...matter, answeredAt: this.now() });
+        this.sayMatters([this.matters.get(matterId)!], []);
+      }
       const open = [...this.matters.values()].some(other => other.chat === matter.chat);
       if (on) this.answeredOn.set(matterId, on);
       if (!open && !matter.machine) {

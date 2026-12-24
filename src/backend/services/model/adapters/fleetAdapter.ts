@@ -2,6 +2,7 @@ import type OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FleetErrorCode } from '@/shared/types/fleet';
+import { toolCallOfApprovalRequest } from '@/shared/openaiResponses/fleetSteps';
 import { MODEL_FAILURE_PREFIX } from '@/shared/types/execution/errors';
 import type { Model } from '@/shared/types/model';
 import { LOCKED_ERROR_CODE } from '@/utils/encryption/lockGate';
@@ -418,7 +419,7 @@ export class FleetAdapter implements CompletionAdapter {
         }
         if (outcome.approvals.length && input.requestToolApproval && mark) {
           waitingThere = outcome.responseId;
-          const answers = await this.askApprovals(input, outcome.approvals, machineName);
+          const answers = await this.askApprovals(input, outcome.approvals, { id: machineId, name: machineName });
           if (!answers) {
             waitingThere = undefined;
             break;
@@ -504,10 +505,14 @@ export class FleetAdapter implements CompletionAdapter {
    * these: this chat's own "Require tool approvals" setting covers the tools that run here, never the other
    * machine's. Null when nobody here can be asked: the run there keeps waiting, and its own chat can answer.
    */
-  private async askApprovals(input: CompletionInput, requests: readonly FleetApprovalRequest[], machineName: string): Promise<Json[] | null> {
+  private async askApprovals(input: CompletionInput, requests: readonly FleetApprovalRequest[], machine: { id: string; name: string }): Promise<Json[] | null> {
     const answers: Json[] = [];
     for (const request of requests) {
-      const asked = { id: request.stepId ?? request.id, name: `${request.name} · ${machineName}`, args: argumentsOf(request.arguments), needsPerson: true };
+      const toolCallId = toolCallOfApprovalRequest(request.id);
+      const asked = {
+        id: request.stepId ?? request.id, name: `${request.name} · ${machine.name}`, args: argumentsOf(request.arguments), needsPerson: true,
+        ...(toolCallId ? { standsFor: { machineId: machine.id, toolCallId } } : {}),
+      };
       const approve = await input.requestToolApproval!(asked).catch((error: unknown) => {
         if (error instanceof ToolApprovalUnavailableError) return null;
         throw error;

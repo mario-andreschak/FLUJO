@@ -524,6 +524,7 @@ export interface FleetEvent {
     | 'swarm'
     | 'change'
     | 'in-step'
+    | 'answer'
     | 'problem';
   text: string;
   problem?: FleetProblem;
@@ -544,6 +545,8 @@ export interface FleetEvent {
   named?: { name: string; of: 'this' | 'machine' };
   /** `change`: what the work of the machine in `machineId` changed here, or what an agent here deleted on `toMachineId`. */
   changed?: Pick<MachineChangeView, 'kind' | 'what' | 'name'>;
+  /** `answer`: an answer from here reached the machine in `machineId` too late. `by`: the machine it was answered on, when that is known. */
+  answer?: { chat: string; by?: string };
   /** `in-step`: how many things the machine in `machineId` got, or kept as they are there, and the only one's name. */
   inStep?: { outcome: 'sent' | 'left-alone'; count: number; only?: { kind: FleetKeptKind; name: string } };
 }

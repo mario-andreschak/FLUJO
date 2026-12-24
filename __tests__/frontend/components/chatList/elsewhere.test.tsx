@@ -3,6 +3,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { ChatPage } from '@/frontend/chat/ChatPage';
+import type { Matter, MatterMachine } from '@/shared/types/chatPage';
 import { chooseMore, closeBrowser, hoursAgo, linkOf, menuOf, openBrowser, openPage, pass, rowOf, serverWith, shownGroups } from './listPage';
 
 jest.mock('next/navigation', () => jest.requireActual('./navigation'));
@@ -13,9 +14,9 @@ jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 const studio = { id: `m_${'a'.repeat(26)}`, name: 'Studio' };
 const day = `${studio.id}~day`;
 
-async function openWithTrip(machine: typeof studio & { knownAt?: number } = studio) {
+async function openWithTrip(machine: MatterMachine = studio, facts: Partial<Matter> = {}) {
   const server = serverWith({ id: 'Shop' });
-  server.askElsewhere(machine, 'Trip', 'day', { text: 'Which day?', options: [{ prompt: 'Which day?', options: ['Friday', 'Sunday'] }] });
+  server.askElsewhere(machine, 'Trip', 'day', { text: 'Which day?', options: [{ prompt: 'Which day?', options: ['Friday', 'Sunday'] }], ...facts });
   const page = await openPage(server, { page: <ChatPage /> });
   return { ...page, async openTrip() { fireEvent.click(linkOf('Trip')); await pass(); } };
 }
@@ -39,7 +40,7 @@ describe('a chat on a linked machine that waits for the person', () => {
   it('stands with the others that wait, with the name of its machine, and offers only what can be done from here', async () => {
     await openWithTrip();
     expect(shownGroups()['Needs you· 1']).toEqual(['Trip']);
-    expect(rowOf('Trip')).toHaveTextContent('Studio · Asks: Which day?');
+    expect(rowOf('Trip')).toHaveTextContent('Asks: Which day? · Studio');
     await menuOf('Trip');
     expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Copy link']);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
@@ -47,6 +48,15 @@ describe('a chat on a linked machine that waits for the person', () => {
     await chooseMore('Choose several chats');
     expect(within(rowOf('Shop')).getByRole('checkbox')).toBeInTheDocument();
     expect(within(rowOf('Trip')).queryByRole('checkbox')).not.toBeInTheDocument();
+    fireEvent.click(linkOf('Trip'));
+    await pass();
+    expect(screen.getByRole('heading', { level: 1, name: 'Trip' })).toBeInTheDocument();
+  });
+
+  it('has the name of its chat, also when an agent or a step asks', async () => {
+    const { openTrip } = await openWithTrip(studio, { title: 'Review', chatTitle: 'Trip' });
+    await openTrip();
+    expect(screen.getByRole('heading', { level: 1, name: 'Trip' })).toBeInTheDocument();
   });
 
   it('is answered here, leaves the list, and keeps its name on its page', async () => {
@@ -60,7 +70,8 @@ describe('a chat on a linked machine that waits for the person', () => {
     expect(server.given.get(day)).toEqual({ action: 'answer', answers: [['Friday']] });
     expect(screen.queryByText('Trip', { selector: '[data-part="title"]' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Trip' })).toBeInTheDocument();
-    expect(screen.getByText('Nothing waits for you in this chat.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing waits for you in this chat.')).toHaveAttribute('role', 'status');
+    expect(screen.queryByText('The AI is finished.')).not.toBeInTheDocument();
   });
 
   it('says who answered when the person was faster on another machine', async () => {
@@ -74,16 +85,35 @@ describe('a chat on a linked machine that waits for the person', () => {
     expect(server.given.get(day)).toMatchObject({ answers: [['Sunday']] });
   });
 
-  it('says from when the words are while the machine is away, and sends the answer when it is back', async () => {
-    const { server, network, openTrip } = await openWithTrip({ ...studio, knownAt: hoursAgo(2) });
-    expect(rowOf('Trip')).toHaveTextContent(/Studio, as of 10:00\sAM · Asks/);
+  it('says that the answer goes there while the machine is away', async () => {
+    const { server, openTrip } = await openWithTrip({ ...studio, knownAt: hoursAgo(2) });
+    expect(rowOf('Trip')).toHaveTextContent(/Asks: Which day\? · Studio, as of 10:00\sAM/);
     await openTrip();
     expect(screen.getByText(/^Studio does not answer right now\. This is from 10:00\sAM\./)).toBeInTheDocument();
-    network.refuseNext('answerMatter', 504);
     fireEvent.click(screen.getByRole('radio', { name: 'Friday' }));
     await click('Send');
-    await pass(60_000);
     expect(server.given.get(day)).toMatchObject({ answers: [['Friday']] });
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.getByText('Your answer goes to Studio as soon as it is back.', { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(rowOf('Trip')).toHaveTextContent('Your answer goes to Studio as soon as it is back');
+    expect(Object.keys(shownGroups())).not.toContain('Needs you· 1');
+  });
+
+  it('keeps trying, and says so, while this FLUJO did not save the answer', async () => {
+    const { network, openTrip } = await openWithTrip({ ...studio, knownAt: hoursAgo(2) });
+    await openTrip();
+    network.refuseNext('answerMatter', 503);
+    fireEvent.click(screen.getByRole('radio', { name: 'Friday' }));
+    await click('Send');
+    expect(screen.getByText(/^Not saved yet/)).toBeInTheDocument();
+    await pass(60_000);
+    expect(screen.queryByText(/^Not saved yet/)).not.toBeInTheDocument();
+  });
+
+  it('says that the answer wakes a machine that sleeps', async () => {
+    const { openTrip } = await openWithTrip({ ...studio, knownAt: hoursAgo(2), isAsleep: true });
+    await openTrip();
+    expect(screen.getByText(/^Studio is asleep\. This is from 10:00\sAM\. Your answer wakes it up\.$/)).toBeInTheDocument();
   });
 
   it('opens on its machine, and says why when that is not possible', async () => {

@@ -1,48 +1,44 @@
 'use client';
 
-import { useCallback, useState } from 'react';
-import { defaultOpenWindow, openMachine, reserveWindow } from '@/frontend/components/Fleet/openMachine';
+import { useState } from 'react';
+import { chatPath, defaultOpenWindow, openMachine, reserveWindow } from '@/frontend/components/Fleet/openMachine';
 import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
-import { pathThere } from '@/frontend/components/Fleet/page/thereLinks';
 import { useFleetAction } from '@/frontend/components/Fleet/useFleetAction';
 import { CutText, MenuButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { placeThere, type MatterMachine } from '@/shared/types/chatPage';
 import type { FleetProblem } from '@/shared/types/fleet';
 import { mattersOf } from './store';
-import { useChatActions, useChatStore } from './store/react';
+import { useChatStore } from './store/react';
 import { MatterCard } from './talk/cards/MatterCard';
-import { ReadingColumn } from './talk/ReadingColumn';
 import { TalkNotice } from './talk/TalkNotice';
-import type { TalkSlot } from './talk/types';
-import { timeWords, useStartOfToday } from './store/timeWords';
+import { sayAnswer, timeWords, useStartOfToday } from './store/timeWords';
 import styles from './ChatPage.module.css';
-
-const nothing = () => undefined;
-const nothingUnfolded: ReadonlySet<string> = new Set();
-const renderSlot = (slot: TalkSlot) => slot.kind === 'matter' && <MatterCard matter={slot.matter} />;
 
 /** A chat on a linked machine: what waits there for the person is answered here, everything else happens there. */
 export function ChatElsewhere({ chatId, machineId }: { chatId: string; machineId: string }) {
   const i18n = useI18n();
   const { t } = i18n;
   const today = useStartOfToday();
-  const { unfold } = useChatActions();
   const actions = useFleetAction();
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const row = useChatStore(({ rows }) => rows.get(chatId));
   const [known, setKnown] = useState(row);
   if (row && row !== known) setKnown(row);
   const matters = useChatStore(state => mattersOf(state, chatId));
-  const isNothing = useChatStore(state => state.mattersLoaded) && !matters.length;
-  const unfolded = useChatStore(state => state.unfolded.get(chatId)) ?? nothingUnfolded;
-  const onUnfold = useCallback((id: string, isOpen: boolean) => unfold(chatId, id, isOpen), [unfold, chatId]);
+  const isLoaded = useChatStore(state => state.mattersLoaded);
+  const open = matters.filter(({ answeredAt }) => answeredAt === undefined);
+  const answered = matters.find(({ answeredAt }) => answeredAt !== undefined)?.machine;
 
-  const machine = known?.machine ?? t('chat.elsewhere.otherMachine');
-  const knownAt = matters.length ? known?.elsewhere?.knownAt : undefined;
-  const open = async () => {
+  const sayWhere = (machine: MatterMachine | undefined) => {
+    const name = machine?.name ?? known?.machine ?? t('chat.elsewhere.otherMachine');
+    if (machine?.knownAt === undefined) return t('chat.elsewhere.isOn', { machine: name });
+    return t(machine.isAsleep ? 'chat.elsewhere.asleep' : 'chat.elsewhere.away', { machine: name, time: timeWords(machine.knownAt, today, i18n) });
+  };
+  const openThere = async () => {
     setProblem(null);
-    const path = pathThere('chats', chatId.slice(machineId.length + 1));
-    setProblem(await openMachine(actions, chatId, machineId, reserveWindow(), defaultOpenWindow, path));
+    const { id, workspace } = placeThere(chatId);
+    setProblem(await openMachine(actions, chatId, machineId, reserveWindow(), defaultOpenWindow, chatPath(id, workspace)));
   };
 
   return (
@@ -52,32 +48,18 @@ export function ChatElsewhere({ chatId, machineId }: { chatId: string; machineId
         {known && <CutText component="h1" variant="h3">{known.title}</CutText>}
       </header>
       <TalkNotice chatId={chatId} />
-      <div className={styles.talk}>
-        <ReadingColumn
-          pages={[]}
-          matters={matters}
-          unfolded={unfolded}
-          renderSlot={renderSlot}
-          end={isNothing && <p className={styles.quiet}>{t('chat.elsewhere.nothing')}</p>}
-          onReadBefore={nothing}
-          onReadAfter={nothing}
-          onReadAround={nothing}
-          onReadNewest={nothing}
-          onLetGo={nothing}
-          onPlace={nothing}
-          onSeen={nothing}
-          onUnfold={onUnfold}
-          onAction={nothing}
-        />
+      <div className={styles.cards}>
+        <div>
+          {open.map(matter => <MatterCard key={matter.id} matter={matter} />)}
+          <p role="status" className={styles.quiet}>
+            {answered ? sayAnswer(answered, i18n) : isLoaded && !open.length && t('chat.elsewhere.nothing')}
+          </p>
+        </div>
       </div>
       <footer className={styles.elsewhere}>
         {problem && <FleetProblemAlert dense problem={problem} />}
-        <p>
-          {knownAt === undefined
-            ? t('chat.elsewhere.isOn', { machine })
-            : t('chat.elsewhere.away', { machine, time: timeWords(knownAt, today, i18n) })}
-        </p>
-        <QuietButton disabled={actions.isPending(chatId)} onClick={() => void open()}>{t('chat.elsewhere.open')}</QuietButton>
+        {(isLoaded || known) && <p>{sayWhere(open[0]?.machine)}</p>}
+        <QuietButton disabled={actions.isPending(chatId)} onClick={() => void openThere()}>{t('chat.elsewhere.open')}</QuietButton>
       </footer>
     </div>
   );

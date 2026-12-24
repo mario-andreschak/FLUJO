@@ -39,7 +39,7 @@ export interface OwnChange {
   chats: ReadonlySet<string>;
   row?: (row: ConversationListItem | undefined) => ConversationListItem | undefined;
   content?: (content: ChatContent | undefined) => ChatContent | undefined;
-  hidesMatter?: (matter: Matter) => boolean;
+  matter?: (matter: Matter) => Matter | undefined;
   doing?: ChatDoing;
 }
 
@@ -180,9 +180,12 @@ export function createCore() {
 
   const shownMatters = (before: ChatPageState['matters']) => {
     if (!mattersChanged) return before;
-    const hiding = [...ownChanges].filter(change => change.hidesMatter);
-    if (!hiding.length) return matters;
-    return new Map([...matters].filter(([, matter]) => !hiding.some(change => change.hidesMatter!(matter))));
+    const changing = [...ownChanges].flatMap(change => change.matter ?? []);
+    if (!changing.length) return matters;
+    return new Map([...matters].flatMap(([id, matter]) => {
+      const shown = changing.reduce<Matter | undefined>((value, change) => value && change(value), matter);
+      return shown ? [[id, shown] as const] : [];
+    }));
   };
 
   const shownDoing = (before: ChatPageState['doing']) => !doingChanged ? before : new Map(
@@ -235,7 +238,7 @@ export function createCore() {
       if (change.row) changedRows.add(id);
       if (change.content) changedContents.add(id);
     }
-    mattersChanged ||= change.hidesMatter !== undefined;
+    mattersChanged ||= change.matter !== undefined;
     doingChanged ||= change.doing !== undefined;
     publishSoon();
   };

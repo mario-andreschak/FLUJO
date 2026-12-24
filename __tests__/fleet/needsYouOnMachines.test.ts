@@ -21,16 +21,16 @@ import { GET } from '@/app/api/needs-you/route';
 import { POST } from '@/app/api/needs-you/[id]/route';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { watchMachineMatters } from '@/backend/services/fleet/askForMatters';
+import { sendAnswersLeft, watchMachineMatters } from '@/backend/services/fleet/askForMatters';
 import { FleetError } from '@/backend/services/fleet/errors';
-import { recordFleetEvent } from '@/backend/services/fleet/events';
+import { recordFleetEvent, subscribeFleetEvents } from '@/backend/services/fleet/events';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import { updateFleetState } from '@/backend/services/fleet/stateFile';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { followMatters } from '@/backend/services/pendingInputs/matterNews';
 import type { Matter, MattersAnswer } from '@/shared/types/chatPage';
-import type { FleetLinkRecord } from '@/shared/types/fleet';
+import type { FleetEvent, FleetLinkRecord } from '@/shared/types/fleet';
 import type { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
 
@@ -103,12 +103,12 @@ it('opens at once with 40 linked machines of which half never answer, and has th
   for (const give of answers.slice(0, 20)) give(says(matter('q')));
   await waitUntil(async () => (await ids()).length === 21, { waitingFor: 'the machines that answer' });
   const { matters } = await list();
-  expect(matters[1]).toMatchObject({ source: 'machine', machine: { id: matters[1].id.split('~')[0], name: expect.stringMatching(/^Machine \d+$/) }, title: 'Plan launch' });
+  expect(matters[1]).toMatchObject({ source: 'chat', machine: { id: matters[1].id.split('~')[0], name: expect.stringMatching(/^Machine \d+$/) }, title: 'Plan launch' });
   expect(matters[1].id).toBe(`${matters[1].machine!.id}~chat-9~q`);
   expect(matters[1].chat).toBe(`${matters[1].machine!.id}~chat-9`);
   expect(matters[1].machine).not.toHaveProperty('knownAt');
   expect(mockFleetJson).toHaveBeenCalledTimes(40);
-  expect(mockFleetJson).toHaveBeenCalledWith(machineId(0), '/api/needs-you?machines=none', { background: true });
+  expect(mockFleetJson).toHaveBeenCalledWith(machineId(0), '/api/needs-you?machines=none&workspaces=all', { background: true });
 });
 
 it('keeps what a machine said last, with the time, when it goes away and after a restart, until it answers again', async () => {
@@ -131,6 +131,45 @@ it('keeps what a machine said last, with the time, when it goes away and after a
   mockFleetJson.mockResolvedValue(says(matter('q')));
   await list();
   await waitUntil(async () => !('knownAt' in (await list()).matters[0].machine!), { waitingFor: 'the machine to answer again' });
+});
+
+it('says from when a list is that was read before the last window closed', async () => {
+  await setLinks([link(1)]);
+  mockFleetJson.mockResolvedValue(says(matter('q')));
+  await list();
+  await waitUntil(async () => (await ids()).length === 1, { waitingFor: 'the first answer' });
+  const [{ machine: { knownAt } }] = (await list()).matters as Array<{ machine: { knownAt?: number } }>;
+  expect(knownAt).toBeUndefined();
+  mockFleetJson.mockImplementation(() => new Promise(() => undefined));
+  const later = Date.now() + 8 * 60 * 60_000;
+  jest.spyOn(Date, 'now').mockImplementation(() => later);
+  const [known] = (await list()).matters;
+  jest.restoreAllMocks();
+  expect(known.machine!.knownAt).toBeLessThan(later - 7 * 60 * 60_000);
+});
+
+it('does not list a second time what a chat here asks for an agent of that machine', async () => {
+  await setLinks([link(1)]);
+  const approval = (id: string): Matter => ({ ...matter(id), kind: 'approval', actions: ['approve', 'reject'] });
+  const own = (pendingInputs: unknown[]) => persistConversationState('conversations/chat-1' as StorageKey, {
+    conversationId: 'chat-1', flowId: 'flow', title: 'Here', messages: [], status: 'running', trackingInfo: { executionId: 'x', startTime: 0, nodeExecutionTracker: [] }, pendingInputs,
+  } as unknown as SharedState);
+  await own([{
+    askedBy: { kind: 'model' }, id: 'step-1', kind: 'approval', toolCallId: 'step-1', askedAt: 1, text: 'write', toolCall: { id: 'step-1', type: 'function', function: { name: 'write', arguments: '{}' } },
+    standsFor: { machineId: machineId(1), toolCallId: 'call-1' },
+  }]);
+  mockFleetJson.mockResolvedValue(says(approval('call-1'), approval('call-2')));
+  await list();
+  await waitUntil(async () => (await ids()).length === 2, { waitingFor: 'what the machine asks besides' });
+  expect(await ids()).toEqual(['chat-1~step-1', `${machineId(1)}~chat-9~call-2`]);
+
+  await own([]);
+  expect(await ids()).toEqual([`${machineId(1)}~chat-9~call-2`]);
+  const later = Date.now() + 60_000;
+  jest.spyOn(Date, 'now').mockImplementation(() => later);
+  await list();
+  await waitUntil(async () => (await ids()).length === 2, { waitingFor: 'the machine, which still asks' });
+  jest.restoreAllMocks();
 });
 
 it('sends a machine that sleeps nothing', async () => {
@@ -171,7 +210,10 @@ describe('while a window shows the list', () => {
     open();
     open();
     await untilAsked(2);
-    for (let step = 0; step < 20; step += 1) await passTime(30_000, 2);
+    for (let step = 0; step < 20; step += 1) {
+      await list();
+      await passTime(30_000, 2);
+    }
     const asked = (index: number) => mockFleetJson.mock.calls.filter(([id]) => id === machineId(index)).length;
     expect(asked(1)).toBeGreaterThanOrEqual(19);
     expect(asked(2)).toBeLessThanOrEqual(5);
@@ -250,10 +292,88 @@ describe('an answer', () => {
     jest.restoreAllMocks();
   });
 
-  it('waits in the list while the machine is away', async () => {
-    mockFleetFetch.mockRejectedValue(away());
-    expect((await answer(id)).status).toBe(502);
-    expect(await ids()).toContain(id);
+  describe('for a machine that is away', () => {
+    const answeredAt = async () => (await list()).matters.find((open) => open.id === id)?.answeredAt;
+    const isBack = () => recordFleetEvent({ kind: 'machine.reachable', machineId: machineId(1), text: 'back' });
+    const sent = () => mockFleetFetch.mock.calls.map(([, , init]) => JSON.parse(init.body));
+    const taken = (by?: string) => async () => Response.json({ at: {}, answer: { action: 'decline' }, ...(by ? { by } : {}) });
+    beforeEach(async () => {
+      mockFleetFetch.mockRejectedValue(away());
+      mockFleetJson.mockRejectedValue(away());
+      expect(await answer(id)).toMatchObject({ status: 202, body: { answer: { action: 'decline' } } });
+    });
+
+    it('is taken at once, stands in the list as answered, and goes there when the machine is back, also when nobody looks', async () => {
+      expect(await answeredAt()).toEqual(expect.any(Number));
+      expect(await answer(id, { action: 'answer', answers: [['Monday']] })).toMatchObject({ status: 202, body: { answer: { action: 'decline' } } });
+      await waitUntil(() => mockFleetFetch.mock.calls.length === 2, { waitingFor: 'the second try' });
+      mockFleetFetch.mockImplementation(taken());
+      mockFleetJson.mockResolvedValue(says(matter('r', 6)));
+      isBack();
+      await waitUntil(async () => !(await ids()).includes(id), { waitingFor: 'the machine to take it' });
+      expect(sent()).toEqual(Array(sent().length).fill({ action: 'decline' }));
+    });
+
+    it('is still there after a restart, which sends it', async () => {
+      await listsAreSaved();
+      forgetWhatIsInMemory();
+      expect(await answeredAt()).toEqual(expect.any(Number));
+      forgetWhatIsInMemory();
+      mockFleetFetch.mockClear().mockImplementation(taken());
+      await sendAnswersLeft();
+      await waitUntil(() => mockFleetFetch.mock.calls.length === 1, { waitingFor: 'the answer to be sent' });
+      expect(sent()).toEqual([{ action: 'decline' }]);
+    });
+
+    it.each([
+      ['on another machine', taken('Laptop'), { chat: 'Plan launch', by: 'Laptop' }],
+      ['by nobody any more', async () => Response.json({ error: 'gone' }, { status: 404 }), { chat: 'Plan launch' }],
+    ])('says with what happened when it came too late: it was awaited %s', async (_how, reply, late) => {
+      const events: FleetEvent[] = [];
+      ends.push(subscribeFleetEvents((event) => { events.push(event); }));
+      mockFleetFetch.mockImplementation(reply);
+      isBack();
+      await waitUntil(() => events.some(({ kind }) => kind === 'answer'), { waitingFor: 'the word about it' });
+      expect(events.find(({ kind }) => kind === 'answer')).toMatchObject({ machineId: machineId(1), answer: late });
+    });
+
+    it('is kept while that FLUJO is locked, and asks again when it does not fit', async () => {
+      mockFleetJson.mockResolvedValue(says(matter('q'), matter('r', 6)));
+      mockFleetFetch.mockClear().mockImplementation(async () => Response.json({ error: 'locked' }, { status: 423 }));
+      isBack();
+      await waitUntil(() => mockFleetFetch.mock.calls.length > 0, { waitingFor: 'the next try' });
+      await waitUntil(async () => (await list()).matters.every(({ machine }) => machine!.knownAt === undefined), { waitingFor: 'its list' });
+      expect(await answeredAt()).toEqual(expect.any(Number));
+      mockFleetFetch.mockImplementation(async () => Response.json({ error: 'It changed.' }, { status: 409 }));
+      isBack();
+      await waitUntil(async () => await answeredAt() === undefined, { waitingFor: 'the question to be open again' });
+      expect(await ids()).toContain(id);
+    });
+  });
+
+  it('reaches a matter in another workspace of its machine', async () => {
+    mockFleetJson.mockResolvedValue(says({ ...matter('q'), workspace: 'shop' }, { ...matter('evil'), workspace: '../x' } as Matter));
+    recordFleetEvent({ kind: 'machine.state', machineId: machineId(1), text: 'news' });
+    ends.push(watchMachineMatters());
+    const there = `${machineId(1)}~@shop~chat-9~q`;
+    await waitUntil(async () => (await ids()).includes(there), { waitingFor: 'the matter of the workspace' });
+    const { matters } = await list();
+    expect(matters.filter(({ machine }) => machine!.id === machineId(1)).map(({ chat }) => chat)).toEqual([`${machineId(1)}~@shop~chat-9`]);
+    mockFleetFetch.mockImplementation(async () => Response.json({ at: {}, answer: { action: 'decline' } }));
+    expect((await answer(there)).status).toBe(200);
+    expect(mockFleetFetch.mock.calls[0][1]).toBe('/api/needs-you/chat-9~q?workspace=shop');
+  });
+
+  it('does not make this FLUJO ask without end when the machine knows no such list', async () => {
+    mockFleetJson.mockClear().mockRejectedValue(FleetError.of('PEER_REFUSED', 'No.', { detail: '404: Not found' }));
+    open();
+    recordFleetEvent({ kind: 'machine.state', machineId: machineId(1), text: 'older' });
+    await waitUntil(() => mockFleetJson.mock.calls.length > 0, { waitingFor: 'the look at the older FLUJO' });
+    mockFleetFetch.mockImplementation(async () => Response.json({ error: 'Not found' }, { status: 404 }));
+    const timers = jest.spyOn(globalThis, 'setTimeout');
+    await answer(id);
+    await waitUntil(() => timers.mock.calls.some(([, ms]) => ms === 30_000 || ms === 60_000), { waitingFor: 'a pause before it is asked again' });
+    timers.mockRestore();
   });
 
   it('says what the machine says when it does not fit or nobody waits any more', async () => {
