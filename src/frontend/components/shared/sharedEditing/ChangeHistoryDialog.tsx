@@ -128,10 +128,14 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
   return (
     <Dialog open={open} onClose={busy ? undefined : close} maxWidth="md" fullWidth aria-labelledby="change-history-title">
       <DialogTitle id="change-history-title">{t(TITLES[kind])}</DialogTitle>
+      {notice && (
+        <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'} sx={{ mx: 3, mb: 2, flexShrink: 0 }}>
+          {notice.text}
+        </Alert>
+      )}
       <DialogContent>
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">{t('changeHistory.intro')}</Typography>
-          {notice && <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'}>{notice.text}</Alert>}
           {listing.state === 'loading' && <Typography role="status">{t('common.loading')}</Typography>}
           {listing.state === 'failed' && <Alert severity="error">{listing.message}</Alert>}
           {listing.state === 'ready' && listing.entries.length === 0 && (
@@ -140,22 +144,20 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
           {listing.state === 'ready' && listing.entries.length > 0 && (
             <List dense aria-label={t('changeHistory.listLabel')}>
               {listing.entries.map((entry, index) => (
-                <ListItem key={entry.entryId} divider
-                  secondaryAction={(
-                    <Box sx={{ display: 'flex', gap: 1 }}>
-                      <Button size="small" disabled={busy} onClick={() => void view(entry)}>{t('changeHistory.view')}</Button>
-                      {index > 0 && restorable(entry) && (
-                        <Button size="small" variant="outlined" disabled={busy} onClick={() => void restore(entry)}>
-                          {t('changeHistory.restore')}
-                        </Button>
-                      )}
-                    </Box>
-                  )}>
+                <ListItem key={entry.entryId} divider sx={{ flexWrap: 'wrap', columnGap: 2 }}>
                   <ListItemText
                     primary={index === 0 ? t('changeHistory.newest', { action: actionWords(entry) }) : actionWords(entry)}
                     secondary={`${entry.actor.name}, ${when(entry.at)}`}
-                    sx={{ pr: 24 }}
+                    sx={{ flex: '1 1 200px' }}
                   />
+                  <Box sx={{ display: 'flex', gap: 1, ml: 'auto' }}>
+                    <Button size="small" disabled={busy} onClick={() => void view(entry)}>{t('changeHistory.view')}</Button>
+                    {index > 0 && restorable(entry) && (
+                      <Button size="small" variant="outlined" disabled={busy} onClick={() => void restore(entry)}>
+                        {t('changeHistory.restore')}
+                      </Button>
+                    )}
+                  </Box>
                 </ListItem>
               ))}
             </List>
