@@ -540,6 +540,50 @@
       "reason": "The flagged JSON.stringify({ model: `flow-${agent}`, stream: true, messages: [{ role: 'user', content: question }], metadata: { flujo: 'true', ...(conversationId ? { conversationId } : {}) }, }) sends a made-up question to a made-up agent of the throwaway FLUJO that this script filled with test data on this computer. It holds no real chats and no keys. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
       "reviewed": "2026-12-24",
       "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 562,
+      "rule": "js/file-system-race",
+      "location": "__tests__/flow/modelTurnArchive.test.ts",
+      "flagged": "fs.readFile(log)",
+      "decision": "false-positive",
+      "reason": "The flagged fs.readFile(log) is in a test that damages its own log on purpose. It notes how long the log is, lets FLUJO write one more request, and reads the longer log here. The log is in a new temporary folder of this test, and nothing else writes to it in between. Tests are not part of the npm package.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 563,
+      "rule": "js/file-system-race",
+      "location": "__tests__/flow/modelTurnArchive.test.ts",
+      "flagged": "fs.writeFile(log, bytes)",
+      "decision": "false-positive",
+      "reason": "The flagged fs.writeFile(log, bytes) is in a test that damages its own log on purpose. It notes how long the log is, lets FLUJO write one more request, and writes the damaged log back here. The log is in a new temporary folder of this test, and nothing else writes to it in between. Tests are not part of the npm package.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 564,
+      "rule": "js/file-system-race",
+      "location": "__tests__/flow/modelTurnPacking.test.ts",
+      "flagged": "fs.readFile(log)",
+      "decision": "false-positive",
+      "reason": "The flagged fs.readFile(log) is in a test that damages its own log on purpose. It notes how long the log is, lets FLUJO write one more request, and reads the longer log here. The log is in a new temporary folder of this test, and nothing else writes to it in between. Tests are not part of the npm package.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 565,
+      "rule": "js/file-system-race",
+      "location": "__tests__/flow/modelTurnPacking.test.ts",
+      "flagged": "fs.writeFile(log, bytes)",
+      "decision": "false-positive",
+      "reason": "The flagged fs.writeFile(log, bytes) is in a test that damages its own log on purpose. It notes how long the log is, lets FLUJO write one more request, and writes the damaged log back here. The log is in a new temporary folder of this test, and nothing else writes to it in between. Tests are not part of the npm package.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
     }
   ]
 }
