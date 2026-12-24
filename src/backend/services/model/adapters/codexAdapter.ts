@@ -27,7 +27,7 @@ import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { CompletionAdapter, CompletionInput, CompletionResult, type SteeringDelivery } from './types';
-import { steeringSource, watchSteering, UncertainSteeringSubmissionError } from './liveSteering';
+import { steeringSource, steeringText, watchSteering, UncertainSteeringSubmissionError } from './liveSteering';
 import { normalizeMessageInput } from './messageNormalization';
 import { assertCodexTransportInput } from './codexInputCompaction';
 import { startCodexToolBridge, BridgeTool } from './codexToolBridge';
@@ -93,13 +93,13 @@ const MAX_TOOL_NAME_LEN = 110;
 // Fixed, short developer-level contract for the SDK integration. The flow's
 // potentially-large dynamic system prompt still travels over stdin, avoiding
 // Windows command-line limits; this invariant is small enough for `--config`
-// and prevents Codex from confusing its neutral runtime cwd/sandbox with the
-// separate filesystem authority exposed by FLUJO's MCP bridge.
+// and keeps Codex's own sandbox apart from the separate filesystem authority
+// exposed by FLUJO's MCP bridge.
 export const CODEX_FLUJO_INSTRUCTIONS =
   'FLUJO MCP tools are the authoritative interface for the operations they expose. ' +
   'Read flujo://run/ archive and image references using the FLUJO read_resource tool when offered; these are tool-managed resources, not MCP resources/list or read_mcp_resource entries. ' +
-  'When filesystem__ tools are available, use them for all file operations; they run outside the Codex sandbox under FLUJO-managed roots and approvals, so a path may be valid even when it is outside the Codex working directory. ' +
-  'Call filesystem__get_allowed_directories before guessing roots, and do not inspect the Codex runtime working directory unless the user explicitly asks.';
+  'When filesystem__ tools are available, use them for all file operations; they run outside the Codex sandbox under FLUJO-managed roots and approvals. ' +
+  'Call filesystem__get_allowed_directories before guessing roots.';
 
 function sanitizeName(s: string): string {
   return s.replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -1030,6 +1030,10 @@ export class CodexAdapter implements CompletionAdapter {
         // completes the turn but exits non-zero after printing the warning.
         service_tier: model.serviceTier ?? 'default',
         developer_instructions: CODEX_FLUJO_INSTRUCTIONS,
+        // Codex runs in a folder of FLUJO's own. Its notes name that folder and its
+        // skills there; the person's folder comes with the message (messageClock.ts).
+        include_environment_context: false,
+        skills: { include_instructions: false },
         ...(ordinaryThreadPath ? { web_search: 'disabled' } : {}),
         ...(ordinaryThreadPath ? { tools: {
           experimental_request_user_input: { enabled: Boolean(ordinaryQuestion) } } } : {}),
@@ -1192,7 +1196,7 @@ export class CodexAdapter implements CompletionAdapter {
               if (!ordinaryThread.canSteer()) { batch.requeue(); return; }
               for (const message of batch.messages) recordSteeringMessage(message);
               await batch.beforeSend();
-              const text = batch.messages.map(message => typeof message.content === 'string' ? message.content : JSON.stringify(message.content)).join('\n\n');
+              const text = steeringText(batch);
               try {
                 if (await ordinaryThread.steer(text)) await batch.acknowledge();
                 else { ordinarySessionCompatible = false; batch.requeue(); }
@@ -1457,14 +1461,10 @@ export class CodexAdapter implements CompletionAdapter {
             if (text) recordMessage({ role: 'assistant', content: text }, streamId(itemId));
           }
           const steeringMessages = turnSteering.messages;
-          const steeringText = steeringMessages
-            .map(message => typeof message.content === 'string'
-              ? message.content
-              : JSON.stringify(message.content))
-            .join('\n\n');
-          nextTurnInput = providerInputStarted ? steeringText
-            : typeof initialInput === 'string' ? `${initialInput}\n\n${steeringText}`
-              : [...initialInput, { type: 'text' as const, text: steeringText }];
+          const correction = steeringText(turnSteering);
+          nextTurnInput = providerInputStarted ? correction
+            : typeof initialInput === 'string' ? `${initialInput}\n\n${correction}`
+              : [...initialInput, { type: 'text' as const, text: correction }];
           nextTurnDelivery = turnSteering;
           nextTurnWireMessages = structuredClone(steeringMessages);
           // The next answer, not the superseded pre-intervention draft, is the

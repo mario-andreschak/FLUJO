@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Model } from '@/shared/types/model';
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
+import { prepareProviderWire } from '@/backend/execution/flow/handlers/providerWire';
 import { deleteA2APeer } from '@/backend/services/a2a';
 import { chatStart, isWaitingForA2AAnswer, loadA2AChatMemory, saveA2AChatMemory } from '@/backend/services/a2a/chatMemory';
 import { a2aModelFor } from '@/backend/services/a2a/peers';
@@ -55,6 +56,13 @@ describe('the chat an outside agent gets', () => {
     expect(texts()).toEqual(['System:\nBe brief.\n\nUser:\nIs this safe?', 'And this?']);
     expect(agent.asked[0].contextId).toBeUndefined();
     expect(agent.asked[1].contextId).toMatch(/^context-/);
+  });
+
+  it('never names a folder of this computer', async () => {
+    const wire = await prepareProviderWire(model.id, model, [{ ...says('user', 'Is this safe?'), workingFolder: '/home/me/app' }], undefined, undefined);
+    if (!('apiMessages' in wire)) throw new Error('No wire');
+    await ask(wire.apiMessages as FlujoChatMessage[]);
+    expect(texts()).toEqual(['Is this safe?']);
   });
 
   it('is the whole chat again, in a new conversation, when an earlier message was changed or taken out', async () => {
