@@ -73,7 +73,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
   };
   let isPauseAsked = false;
   const requests = Array.from({ length: 24 }, (_, index) => ({
-    id: `request-${index}`, conversationId: chat, node: { nodeId: 'work', nodeName: index % 3 ? 'Work' : 'Plan' },
+    id: `request-${index}`, conversationId: chat, node: index % 3 ? { nodeId: 'work', nodeName: 'Work' } : { nodeId: 'plan', nodeName: 'Plan' },
     modelId: 'demo', modelName: index % 3 ? 'claude-sonnet-5' : 'claude-opus-5', adapter: 'anthropic', operation: 'messages.stream',
     timestamp: now - (24 - index) * MINUTE, outcome: index === 23 ? 'running' : index === 9 ? 'error' : 'completed',
     attempt: index === 10 ? 2 : 1, canonicalMessageCount: index + 4, wireMessageCount: index + 4, mediaCount: 0, archiveVersion: 2,

@@ -114,6 +114,11 @@ button.opens:focus-visible,
   margin-left: -10px;
 }
 
+/* A button with a colour begins at the edge itself, not its text. */
+.buttons:has(> :global(.MuiButton-contained):first-child) {
+  margin-left: 0;
+}
+
 .buttons > :is(a, button) {
   min-width: 0;
 }

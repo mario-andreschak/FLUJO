@@ -396,12 +396,17 @@ describe('AI', () => {
     });
     const turns = [request('one'), request('two', { outcome: 'error', attempt: 2, timestamp: 2_000 })];
     const chat = await openedAt('ai', ({ reads }) => {
-      reads.give('', { id: 'a', messages: [], usage: { promptTokens: 900, completionTokens: 100, totalTokens: 1_000 }, contextInfo: { totalTokens: 50_000, contextWindow: 200_000 } });
+      reads.give('', { id: 'a', messages: [], usage: {
+        promptTokens: 900, completionTokens: 100, totalTokens: 1_000,
+        byNode: { work: { promptTokens: 700, completionTokens: 50, totalTokens: 750 }, plan: { promptTokens: 200, completionTokens: 50, totalTokens: 250 } },
+      }, contextInfo: { totalTokens: 50_000, contextWindow: 200_000 } });
       reads.give('model-turns', () => ({ conversationId: 'a', turns }));
     });
     expect(await screen.findByText('This AI is chosen for the chat.')).toBeVisible();
     expect(await screen.findByText('The AI has 50,000 of 200,000 tokens in view (25%)')).toBeVisible();
     const requests = await waitFor(() => section('Requests · 2'));
+    await click(screen.getByText('By step'));
+    expect(screen.getByText('Work: 750 tokens')).toBeVisible();
     expect(requests.getAllByRole('listitem')[0].textContent).toMatch(/AI two.*attempt 2/);
     await says(chat, { type: 'model:dispatch', node: { nodeId: 'work' }, turn: request('three', { outcome: 'running', timestamp: 3_000 }) });
     expect(section('Requests · 3').getAllByRole('listitem')[0].textContent).toMatch(/Working.*AI three/);
