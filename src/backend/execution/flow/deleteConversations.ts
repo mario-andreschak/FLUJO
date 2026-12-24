@@ -1,5 +1,7 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
-import { cancelPersonaFlowDispatchById, listPersonaActivities, listPersonaFlowDispatches } from '@/backend/services/enduringAgents';
+import {
+  cancelPersonaFlowDispatchById, listPersonaActivities, listPersonaFlowDispatches, PersonaFlowDispatchTimeoutError,
+} from '@/backend/services/enduringAgents';
 import { createLogger } from '@/utils/logger';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
 import { FlowExecutor } from './FlowExecutor';
@@ -60,13 +62,17 @@ async function personaConversationDeleteConflict(state: ConversationMetadata<Sha
   return null;
 }
 
-/** The messages of these chats that an agent with memory was still to answer. Without them the chats can go. */
+/**
+ * Takes back the messages of these chats that an agent with memory was still to answer. It drops them when it comes to
+ * them, which can be long after the chats are gone.
+ */
 async function withdrawFromPersonas(chats: ReadonlySet<string>): Promise<void> {
   try {
     const open = (await listPersonaFlowDispatches())
       .filter(({ flowInput, state }) => flowInput?.conversationId && chats.has(flowInput.conversationId) && OPEN_DISPATCHES.has(state));
     await Promise.all(open.map(({ id, personaId }) =>
-      cancelPersonaFlowDispatchById({ personaId, dispatchId: id, reason: 'The chat was deleted.' }, { waitForCompletion: true })));
+      cancelPersonaFlowDispatchById({ personaId, dispatchId: id, reason: 'The chat was deleted.' }, { waitForCompletion: true, timeoutMs: 0 })
+        .catch(error => { if (!(error instanceof PersonaFlowDispatchTimeoutError)) throw error; })));
   } catch (error) {
     log.warn('Could not take back every message to an agent with memory in chats that are deleted.', error);
   }

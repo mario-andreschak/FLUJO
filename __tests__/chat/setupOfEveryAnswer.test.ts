@@ -1,6 +1,7 @@
 /** Whatever a person changes, sends, deletes or restarts, and when: each answer has the setup that counted when it started. */
 import * as fc from 'fast-check';
 import { flowService } from '@/backend/services/flow';
+import { modelService } from '@/backend/services/model';
 import type { AnsweredBy, ChatSetup } from '@/shared/types/chatPage';
 import { ChatsWithAis } from '../helpers/chatsWithAis';
 import { waitUntil } from '../helpers/waitFor';
@@ -19,7 +20,7 @@ afterAll(() => chats.stop());
 type Answerer = { kind: 'ai' | 'agent'; id: string };
 type Step =
   | { do: 'change'; change: { answerer?: Answerer; instructions?: string | null; level?: ChatSetup['level']; options?: { effort: string } | null } }
-  | { do: 'send' | 'sendAndChange' | 'restart' | 'deleteAgent' | 'editAgent' };
+  | { do: 'send' | 'sendAndChange' | 'restart' | 'deleteAgent' | 'editAgent' | 'disconnectAi' };
 
 const change = fc.record({
   answerer: fc.oneof(
@@ -34,7 +35,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
   { weight: 4, arbitrary: change.map(value => ({ do: 'change' as const, change: value })) },
   { weight: 4, arbitrary: fc.constant({ do: 'send' as const }) },
   { weight: 2, arbitrary: fc.constant({ do: 'sendAndChange' as const }) },
-  { weight: 1, arbitrary: fc.constantFrom({ do: 'restart' as const }, { do: 'deleteAgent' as const }, { do: 'editAgent' as const }) },
+  { weight: 1, arbitrary: fc.constantFrom('restart' as const, 'deleteAgent' as const, 'editAgent' as const, 'disconnectAi' as const).map(what => ({ do: what })) },
 );
 
 /** What a record must say, as far as it does not depend on where this FLUJO runs. */
@@ -49,13 +50,20 @@ it('holds in every order', async () => {
     const chat = `order-${++round}`;
     const text = { poet: 1, cook: 1 };
     for (const id of ['poet', 'cook'] as const) await chats.saveAgent(id, 'two', `I am the ${id}, version 1.`);
+    if (!(await modelService.loadModels()).some(({ id }) => id === 'three')) await chats.connectAi('three');
     await chats.newChat(chat);
+    let isThreeGone = false;
+    let refused = 0;
     let counts = await chats.setup(chat, { answerer: { kind: 'ai', id: 'one' } });
     const answered: Array<{ setup: ReturnType<typeof expected>; told: string }> = [];
     const apply = async (wanted: typeof counts | Record<string, unknown>) => {
       const response = await chats.changeSetup(chat, wanted);
       const { answerer } = wanted as { answerer?: Answerer };
       if (answerer?.kind === 'agent' && !await flowService.getFlow(answerer.id) && counts.answerer.id !== answerer.id) {
+        expect(response.status).toBe(404);
+        return;
+      }
+      if (isThreeGone && answerer?.id === 'three' && counts.answerer.id !== 'three') {
         expect(response.status).toBe(404);
         return;
       }
@@ -75,7 +83,15 @@ it('holds in every order', async () => {
       else if (next.do === 'restart') await chats.restart(chat);
       else if (next.do === 'deleteAgent') await flowService.deleteFlow('poet');
       else if (next.do === 'editAgent') await chats.saveAgent('cook', 'two', `I am the cook, version ${++text.cook}.`);
-      else {
+      else if (next.do === 'disconnectAi') {
+        if (!isThreeGone) await modelService.deleteModel('three');
+        isThreeGone = true;
+      } else if (isThreeGone && counts.answerer.id === 'three') {
+        expect((await chats.read(chat)).setup.missing).toMatchObject({ kind: 'ai', name: 'AI three' });
+        expect((await chats.send(chat, 'Is somebody there?')).ok).toBe(false);
+        await chats.settle();
+        refused++;
+      } else {
         const started = expected(counts);
         const asked = chats.asked.length;
         chats.holdAnswers();
@@ -90,7 +106,7 @@ it('holds in every order', async () => {
       const { messages } = await chats.read(chat);
       const records = messages.flatMap(({ answeredBy }) => answeredBy ? [answeredBy] : []);
       expect(records.map(record => essence(record))).toEqual(answered.map(({ setup }) => expect.objectContaining(setup)));
-      expect(messages).toHaveLength(answered.length * 2);
+      expect(messages).toHaveLength(answered.length * 2 + refused);
     }
-  }), { numRuns: 12 });
+  }), { numRuns: 15 });
 });

@@ -8,6 +8,7 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
+import { appsOfAgent, withoutAdditions } from '@/backend/execution/flow/chatSetup/agentCopy';
 import { getConversationCacheDiagnostics } from '@/backend/execution/flow/conversationStateCache';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
@@ -437,17 +438,16 @@ describe('apps', () => {
       edges: [...steps.edges, { ...steps.edges[1], id: 'process-later', target: 'later' }, { ...steps.edges[1], id: 'later-finish', source: 'later' }],
     });
     await chats.newChat('to-save');
-    await chats.setup('to-save', { answerer: agent('to-save'), apps: [{ server: 'mail' }], options: { startAt: 'later' } });
-    const saved = await save('to-save');
-    await chats.newChat('uses-saved');
-    const { version } = (await chats.setup('uses-saved', { answerer: agent(saved) })).answerer;
+    await chats.setup('to-save', { answerer: agent('to-save'), options: { startAt: 'later' } });
+    await chats.newChat('uses-saved', { flowId: await save('to-save') });
     await chats.ask('uses-saved', 'Go');
     expect(chats.asked.at(-1)!.model).toBe('two');
-    expect((await answersOf('uses-saved'))[0].apps).toEqual([{ server: 'mail' }]);
-    expect((await chats.read('uses-saved')).setup).not.toHaveProperty('newerVersion');
-    expect(version).toBeUndefined();
 
-    await chats.connectAi('warm', { provider: 'gemini', name: 'gemini-3-flash-preview' });
+    await chats.setup('to-save', { apps: [{ server: 'mail' }] });
+    const withApp = await flowService.getFlow(await save('to-save'));
+    expect(appsOfAgent(withoutAdditions(withApp!))).toEqual([{ server: 'mail', tools: ['read', 'send'] }]);
+
+    await chats.connectAi('warm', { provider: 'gemini', adapter: 'gemini', name: 'gemini-3-flash-preview' });
     await chats.newChat('with-options');
     await chats.setup('with-options', { answerer: ai('warm'), options: { effort: 'high', temperature: 0.4 } });
     const agentWithOptions = await flowService.getFlow(await save('with-options'));
