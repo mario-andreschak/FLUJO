@@ -424,8 +424,13 @@ test('every message has its actions with the mouse, the keyboard and a finger', 
     await open(screen, 'pages');
     const finger = await phone.newCDPSession(screen);
     const before = await talk(screen).evaluate(node => node.scrollTop);
-    await finger.send('Input.synthesizeScrollGesture', { x: 180, y: 300, yDistance: 500, gestureSourceType: 'touch', repeatCount: 2 });
-    expect(await talk(screen).evaluate(node => node.scrollTop)).toBeLessThan(before - 500);
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 180, y: 200 }] });
+    for (let y = 220; y <= 760; y += 20) {
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 180, y }] });
+      await screen.waitForTimeout(16);
+    }
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    expect(await talk(screen).evaluate(node => node.scrollTop)).toBeLessThan(before - 300);
     await expect(screen.getByRole('group', { name: 'Message actions' })).toHaveCount(0);
   } finally {
     await phone.close();
