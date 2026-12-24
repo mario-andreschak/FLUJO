@@ -48,6 +48,7 @@ import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinat
 import { approvalsOf, openCardsOf } from '@/backend/services/pendingInputs/openMatters';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { jsonInPieces } from '@/utils/http/jsonInPieces';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/route');
 
@@ -182,13 +183,13 @@ async function GET_handler(
       // so the chat rebuilds its approval prompt from this: its own calls and its helpers'.
       const pendingToolCalls = sharedState.status === 'awaiting_tool_approval' && sharedState.pendingToolCalls?.length
         ? approvalsOf(conversationId, sharedState) : undefined;
-      return NextResponse.json({ ...conversationData, pendingToolCalls, pendingInputs: {
+      return jsonInPieces({ ...conversationData, pendingToolCalls, pendingInputs: {
         ...cards,
         ...(inputClosed ? { questions: [], elicitations: [] } : {}),
         // A team goes on asking after the chat's own run is over (#1965).
         ...(sharedState.personaArchived ? { toolCalls: undefined } : {}),
         nextSeq: executionEventBus.currentSeq(conversationId),
-      } }, { headers: { 'Cache-Control': 'private, no-store' } });
+      } }, { 'Cache-Control': 'private, no-store' });
     } else {
       // Use variable for logging
       log.warn(`Conversation state not found`, { requestId, conversationId });
