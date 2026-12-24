@@ -20,6 +20,7 @@ import type {
 } from '@/shared/types/meeting';
 import { meetingsService, type MeetingDetailResponse } from '@/frontend/services/meetings';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { createLogger } from '@/utils/logger';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import MeetingList from './MeetingList';
@@ -114,6 +115,7 @@ function MeetingsPage() {
     .catch((loadError) => {
       log.warn('Failed to load meetings', loadError);
       setListError(loadError instanceof Error ? loadError.message : t('meetings.error.load'));
+      return false;
     })
     .finally(() => setListLoading(false)), [t]);
 
@@ -131,14 +133,13 @@ function MeetingsPage() {
     .catch((loadError) => {
       log.warn('Failed to load meeting', { id, loadError });
       showMeetingError(id, 'load', loadError instanceof Error ? loadError.message : t('meetings.error.loadOne'));
+      return false;
     })
     .finally(() => {
       if (foreground && openMeetingIdRef.current === id) setDetailLoading(false);
     }), [showMeeting, showMeetingError, t]);
 
-  useEffect(() => {
-    void fetchList();
-  }, [fetchList]);
+  useUpToDate(['meetings'], fetchList, { apartMs: 5_000 });
 
   // A burst of live events reloads the meeting once.
   const refreshDetailSoon = useDebouncedCallback((id: string) => void loadDetail(id), 220);
@@ -147,9 +148,7 @@ function MeetingsPage() {
     if (!id) setDetail(null);
     setDetailLoading(Boolean(id));
   });
-  useEffect(() => {
-    if (selectedId) void loadDetail(selectedId, true);
-  }, [loadDetail, selectedId]);
+  useUpToDate([], () => selectedId ? loadDetail(selectedId, true) : undefined, { of: selectedId });
 
   const refreshSelected = useCallback(() => {
     if (selectedId) void loadDetail(selectedId);

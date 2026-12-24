@@ -1,6 +1,6 @@
 import type React from 'react';
 
-/** next/navigation in the shape a page uses: the address of the window, also after pushState. */
+/** next/navigation for a test: the address of the window, also after pushState. */
 export function navigationOfTheWindow() {
   const { useSyncExternalStore, useMemo } = jest.requireActual<typeof React>('react');
   const listeners = new Set<() => void>();

@@ -74,7 +74,7 @@ describe('Claude adapter allowance boundary', () => {
     expect(snapshot?.source).toBe('claude-rate-limit-event');
     const projected = projectModelAllowance({ ...model, ApiKey: token }, key, snapshot);
     expect(projected.status).toBe('available');
-    expect(projected.windows).toEqual([{ id: 'seven_day', label: 'Weekly', remainingPercent: 12, resetAt: new Date(resetsAt * 1000).toISOString() }]);
+    expect(projected.windows).toEqual([{ id: 'seven_day', label: '10080 minutes', remainingPercent: 12, resetAt: new Date(resetsAt * 1000).toISOString() }]);
   });
 
   it('does not record the observation for a cancelled model turn', async () => {

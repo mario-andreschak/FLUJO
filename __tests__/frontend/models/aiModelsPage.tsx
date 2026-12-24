@@ -9,6 +9,7 @@ import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { WORKSPACE_STORAGE_KEY } from '@/frontend/utils/workspaceSelection';
 import type { Flow } from '@/shared/types/flow';
+import { installChangeStream } from '../../helpers/changeStream';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
 
@@ -21,6 +22,7 @@ let workspaces = 0;
 export function startAfresh() {
   window.localStorage.clear();
   window.localStorage.setItem(WORKSPACE_STORAGE_KEY, `test-${++workspaces}`);
+  installChangeStream();
 }
 
 /** A FLUJO that keeps what the page saves. */

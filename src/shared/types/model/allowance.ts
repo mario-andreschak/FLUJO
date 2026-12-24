@@ -66,9 +66,16 @@ export function currentAllowanceWindows(windows: readonly AllowanceWindow[], now
   });
 }
 
-export function modelAllowancePercent(allowance: ModelAllowance): number | null {
-  if (allowance.status !== 'available' && allowance.status !== 'stale') return null;
-  const known = allowance.windows.map(window => window.remainingPercent).filter((value): value is number =>
-    typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100);
-  return known.length ? Math.min(...known) : null;
+type KnownWindow = AllowanceWindow & { remainingPercent: number };
+const isKnown = (window: AllowanceWindow): window is KnownWindow => {
+  const percent = window.remainingPercent;
+  return typeof percent === 'number' && percent >= 0 && percent <= 100;
+};
+
+/** Of the limits with a known number the one with the least left: it says what is left of the plan. */
+export function tightestLimit({ status, windows }: ModelAllowance): KnownWindow | undefined {
+  if (status !== 'available' && status !== 'stale') return undefined;
+  return windows.filter(isKnown).sort((left, right) => left.remainingPercent - right.remainingPercent)[0];
 }
+
+export const modelAllowancePercent = (allowance: ModelAllowance): number | null => tightestLimit(allowance)?.remainingPercent ?? null;

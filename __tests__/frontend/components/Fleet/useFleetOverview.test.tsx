@@ -170,6 +170,32 @@ it('reads the picture once and then only after a change, and lets go of the live
   }
 });
 
+it('opens the live line at once when the fleet can be read again, instead of waiting out the pause', async () => {
+  jest.useFakeTimers();
+  const realEventSource = global.EventSource;
+  installChangeStream();
+  const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  const live = () => ChangeStream.opened.filter((opened) => !opened.closed && opened.url.startsWith('/api/fleet/events'));
+  try {
+    failReads = true;
+    const { result } = renderHook(() => useFleetOverview(), { wrapper });
+    for (let failure = 0; failure < 6; failure += 1) {
+      await passTime(30_000);
+      act(() => { live()[0].onerror?.(); });
+    }
+    await passTime(100);
+    expect(live()).toHaveLength(0);
+
+    failReads = false;
+    await act(async () => { await result.current.refresh(); });
+    await passTime(0);
+    expect(live()).toHaveLength(1);
+  } finally {
+    global.EventSource = realEventSource;
+    jest.useRealTimers();
+  }
+});
+
 it('keeps what happened on the page however many calls between machines arrive after it', async () => {
   const receivers: Array<(message: MessageEvent) => void> = [];
   const realEventSource = global.EventSource;

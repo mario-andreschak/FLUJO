@@ -37,12 +37,16 @@ function currentToolCount(serverName: string, generation: number): number | null
   return known?.generation === generation ? known.count : undefined;
 }
 
-/** What the page says about the tools of an app. A running app is asked in the background; the next look has their number. */
-export function toolCountFor(serverName: string, status: string, generation: number, list: () => Promise<unknown>): { toolCount?: number; countingTools?: true } {
-  const counted = status === 'connected' ? currentToolCount(serverName, generation) : counts().get(serverName)?.count ?? null;
-  if (counted === undefined) {
-    countTools(serverName, generation, list);
-    return { countingTools: true };
-  }
-  return counted === null ? {} : { toolCount: counted };
+/** The number of tools of an app. Those of a running app are counted in the background; the next look has them. */
+export function toolCountOf(
+  serverName: string,
+  isRunning: boolean,
+  generation: number,
+  list: () => Promise<unknown>,
+): { toolCount?: number; countingTools?: true } {
+  const known = isRunning ? currentToolCount(serverName, generation) : counts().get(serverName)?.count;
+  if (typeof known === 'number') return { toolCount: known };
+  if (!isRunning || known === null) return {};
+  countTools(serverName, generation, list);
+  return { countingTools: true };
 }
