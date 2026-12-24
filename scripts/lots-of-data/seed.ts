@@ -10,7 +10,7 @@ import {
 export interface SeedRequest {
   size: SizeName;
   seed: number;
-  /** The day the data ends, as YYYY-MM-DD. */
+  /** The day at whose first minute the data ends, as YYYY-MM-DD, so that nothing lies in the future. */
   today: string;
   standIns: string;
 }
@@ -31,7 +31,7 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
   const dataDir = process.env.FLUJO_DATA_DIR;
   if (!dataDir) throw new Error('FLUJO_DATA_DIR names no folder to fill.');
   takeOverClockAndIds();
-  const plan: Plan = { size, seed: request.seed, today: Date.parse(`${request.today}T12:00:00Z`), standIns: request.standIns, dataDir };
+  const plan: Plan = { size, seed: request.seed, today: Date.parse(`${request.today}T00:00:00Z`), standIns: request.standIns, dataDir };
   const step = async <T>(what: string, make: () => Promise<T>): Promise<T> => {
     const started = performance.now();
     const made = await atMoment(plan.today, new Dice(request.seed, what), make);
@@ -43,7 +43,7 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
   const models = await step('AI models', () => seedModels(plan));
   const apps = await step('Connected apps', () => seedApps(plan));
   const agents = await step('Agents', () => seedAgents(plan, models, apps));
-  const standIns = await step('Agents to try out', () => seedStandInAgents(plan, models));
+  const standIns = await step('Agents to try out', () => seedStandInAgents(plan, models, apps[0]));
   const personas = await step('Agents with memory', () => seedPersonas(plan));
   await step('Automations', () => seedAutomations(plan, agents, apps));
   await step('Tickets', () => seedTickets(plan));

@@ -138,12 +138,12 @@ function chatSteps(route, seeded, baseUrl) {
   const messageBox = (page) => page.getByRole('textbox', { name: /message/i }).or(page.getByPlaceholder(/message/i)).filter({ visible: true }).first();
   return [
     { name: 'open the longest chat at its end', route: longest, async work(page) {
-      await page.waitForFunction(scrollMessages, undefined, { timeout: PATIENCE_MS });
+      await untilQuiet(page);
       const { fromEnd } = await page.evaluate(scrollMessages);
       return { reached: fromEnd < 60, note: `${Math.round(fromEnd)} px from the end` };
     } },
     { name: 'jump to its start', route: longest, async work(page) {
-      await page.waitForFunction(scrollMessages, undefined, { timeout: PATIENCE_MS });
+      await untilQuiet(page);
       const until = Date.now() + PATIENCE_MS;
       while (Date.now() < until) {
         if (await page.evaluate(showsWords, seeded.words.first)) return { reached: true };
@@ -155,7 +155,7 @@ function chatSteps(route, seeded, baseUrl) {
       return { reached: false, note: `not there after ${PATIENCE_MS / 1000} s` };
     } },
     { name: 'scroll up through 2,000 messages', route: longest, async work(page) {
-      await page.waitForFunction(scrollMessages, undefined, { timeout: PATIENCE_MS });
+      await untilQuiet(page);
       const { x, y } = await page.evaluate(scrollMessages);
       await page.mouse.move(x, y);
       await page.evaluate(() => {
@@ -170,6 +170,7 @@ function chatSteps(route, seeded, baseUrl) {
       return { reached: true, longestGapMs: Math.round(await page.evaluate(() => window.__frames.longest)) };
     } },
     { name: 'find a word that occurs once', route: longest, async work(page) {
+      await untilQuiet(page);
       const box = page.getByRole('searchbox').or(page.getByRole('textbox', { name: /search/i })).or(page.getByPlaceholder(/search/i)).filter({ visible: true }).first();
       if (!(await box.isVisible())) return { reached: false, note: 'this page has no search field in view' };
       await box.fill(seeded.words.once);
@@ -182,8 +183,8 @@ function chatSteps(route, seeded, baseUrl) {
       return `${route}?conversation=${conversationId}`;
     }, async work(page) {
       await page.waitForFunction(showsWords, 'Please answer in 5 words.', { timeout: PATIENCE_MS });
+      await untilQuiet(page);
       const box = messageBox(page);
-      await page.waitForTimeout(2_000);
       await box.fill('Tell me more in 1500 words, my friend.');
       const sent = Date.now();
       await box.press('Enter');
@@ -228,11 +229,8 @@ async function measureStep(session, { name, route, prepare, work }) {
 
 /** The address of each page; a page about one thing opens the first of its kind. */
 async function routesOf(baseUrl) {
-  const first = async (address, read) => read(await (await fetch(new URL(address, baseUrl))).json());
-  const ids = {
-    '[personaId]': () => first('api/personas', (body) => (body.personas ?? body)[0]?.id),
-    '[roleId]': () => first('api/roles', (body) => (body.roles ?? body)[0]?.id),
-  };
+  const firstOf = async (address, read) => read(await (await fetch(new URL(address, baseUrl))).json())[0].id;
+  const ids = { '[personaId]': () => firstOf('v1/personas', (personas) => personas), '[roleId]': () => firstOf('v1/roles', ({ roles }) => roles) };
   return Promise.all(pageRoutes(findPages(path.join(ROOT, 'src/app'))).map(async (route) => {
     const parameter = /\[[^\]]+\]/.exec(route)?.[0];
     return { name: route, route: parameter ? route.replace(parameter, await ids[parameter]()) : route };

@@ -77,7 +77,7 @@ export async function seedModels(plan: Plan): Promise<Model[]> {
       id: `model-${index + 1}`,
       name: standIn ?? `stand-in-${dice.oneOf([20, 50, 100, 400])}-words-a-second`,
       displayName: standIn ? `Stand-in: ${standIn.replace('stand-in-', '').replaceAll('-', ' ')}` : ownNameOf(index - STAND_INS.length, dice),
-      ApiKey: '', provider: 'openai', adapter: 'openai', baseUrl: `${plan.standIns}/v1`,
+      ApiKey: 'stand-in', provider: 'openai', adapter: 'openai', baseUrl: `${plan.standIns}/v1`,
       contextWindow: dice.oneOf([200_000, 400_000, 1_000_000]), supportsTools: index % 7 !== 6,
       ...(index % 4 === 1 ? { description: sentencesOf(3, dice) } : {}),
       ...(index % 5 === 0 ? { favorite: true } : {}),
@@ -144,7 +144,7 @@ export async function seedAgents(plan: Plan, models: Model[], apps: string[]): P
 }
 
 /** One agent for each stand-in, so that a chat can be started with the AI one wants. */
-export async function seedStandInAgents(plan: Plan, models: Model[]): Promise<Map<string, string>> {
+export async function seedStandInAgents(plan: Plan, models: Model[], app: string): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   for (const [index, standIn] of STAND_INS.entries()) {
     const dice = new Dice(plan.seed, 'stand-in-agent', index);
@@ -153,10 +153,10 @@ export async function seedStandInAgents(plan: Plan, models: Model[]): Promise<Ma
       const { flow, issues } = compileFlowSpec({
         name,
         nodes: [{ key: 'start', type: 'start' }, {
-          key: 'answer', type: 'process', label: 'Answer', prompt: '', model: models[index].id, servers: [{ name: 'filesystem', tools: ['list_allowed_directories'] }],
+          key: 'answer', type: 'process', label: 'Answer', prompt: '', model: models[index].id, servers: [{ name: app, tools: [`find_${app.replaceAll('-', '_')}`] }],
         }, { key: 'finish', type: 'finish' }],
         edges: [{ from: 'start', to: 'answer' }, { from: 'answer', to: 'finish' }],
-      }, { models, servers: [{ name: 'filesystem' }] });
+      }, { models, servers: [{ name: app }] });
       if (!flow) throw new Error(`Agent "${name}": ${JSON.stringify(issues)}`);
       mustWork(`Agent "${name}"`, await flowService.saveFlow(Object.assign(flow, { name })));
     });
