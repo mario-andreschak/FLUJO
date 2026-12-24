@@ -6542,8 +6542,9 @@ const Chat: React.FC = () => {
               }}
             >
               <ExecutedFlowPanel
+                conversationId={currentConversationId}
                 flowId={detailedConversation?.flowId || currentConversationSummary?.flowId || null}
-                flowSnapshot={debugState?.flowSnapshot ?? null}
+                runStatus={currentConversationSummary?.status}
                 executedNodeIds={executedNodeIds}
                 liveActivity={liveActivity}
                 selectedNodeId={selectedPreviewNodeId}
@@ -6660,8 +6661,9 @@ const Chat: React.FC = () => {
         >
           <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
             <ExecutedFlowPanel
+              conversationId={currentConversationId}
               flowId={detailedConversation?.flowId || currentConversationSummary?.flowId || null}
-              flowSnapshot={debugState?.flowSnapshot ?? null}
+              runStatus={currentConversationSummary?.status}
               executedNodeIds={executedNodeIds}
               liveActivity={liveActivity}
               selectedNodeId={selectedPreviewNodeId}
