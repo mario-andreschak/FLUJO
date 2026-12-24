@@ -541,12 +541,20 @@ describe('ongoing Persona goal runtime', () => {
       notifyPersonaGoalChanged(task.personaId);
       await reconcilePersonaGoals();
       expect(submitMock).toHaveBeenCalledTimes(2);
+    });
+  });
 
+  it('works on a stopped goal again when somebody lets it go on', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      await reconcilePersonaGoals(task.personaId);
+      await controlPersonaWorkItem(task.personaId, task.id, 'stop');
+      expect((await current(task)).goal!.state).toBe('stopped');
       now += 1_000;
       await controlPersonaWorkItem(task.personaId, task.id, 'retry');
       expect(await current(task)).toMatchObject({ status: 'open', goal: { state: 'active' } });
       await reconcilePersonaGoals();
-      expect(submitMock).toHaveBeenCalledTimes(3);
+      expect(submitMock).toHaveBeenCalledTimes(2);
     });
   });
 

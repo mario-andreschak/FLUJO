@@ -1,0 +1,205 @@
+/** @jest-environment jsdom */
+import '@testing-library/jest-dom';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { parseMeetingLaunchIntent } from '@/frontend/components/Meetings/meetingLaunchIntent';
+import { PersonasApiError, personasService } from '@/frontend/services/personas';
+import { trashService } from '@/frontend/services/trash';
+import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
+import { agentDetail, goal, note, openAgent, serve, task, trashEntry } from './agentPageHarness';
+
+jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
+jest.mock('next/link', () => jest.requireActual('./addressBar').linkModule);
+jest.mock('@/frontend/components/shared/AllowanceBar', () => ({ __esModule: true, default: () => null }));
+
+beforeEach(() => { jest.restoreAllMocks(); });
+
+const inTabs = () => screen.getByRole('tablist', { name: 'Parts of Ada' });
+const missing = () => new PersonasApiError(404, 'Persona was not found.', 'PERSONA_NOT_FOUND');
+
+it('has five parts, each with an address of its own, and Back works', async () => {
+  serve();
+  await openAgent();
+  expect(within(inTabs()).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Setup', 'Memory', 'Tasks', 'History']);
+  fireEvent.click(within(inTabs()).getByRole('tab', { name: 'Tasks' }));
+  expect(window.location.search).toContain('area=tasks');
+  expect(await screen.findByText('No tasks yet')).toBeInTheDocument();
+});
+
+it('opens an old address at its new place and shows that place in the address bar', async () => {
+  serve();
+  await openAgent('?area=conversations');
+  expect(within(inTabs()).getByRole('tab', { name: 'History' })).toHaveAttribute('aria-selected', 'true');
+  await waitFor(() => expect(window.location.search).toContain('area=history'));
+  expect(window.location.search).toContain('section=chats');
+});
+
+it('starts a chat with the agent and goes there', async () => {
+  serve();
+  const start = jest.spyOn(personasService, 'startConversation').mockResolvedValue({ id: 'chat-1' });
+  await openAgent();
+  fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+  await waitFor(() => expect(window.location.href).toContain('chat-1'));
+  expect(start).toHaveBeenCalledWith(expect.objectContaining({ personaTargetId: 'ada', title: 'Chat with Ada' }));
+});
+
+it('offers a meeting with this agent, and turning it on when it is off', async () => {
+  serve();
+  const view = await openAgent();
+  fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
+  const meet = await screen.findByRole('menuitem', { name: 'Start a meeting' });
+  expect(parseMeetingLaunchIntent(new URL(meet.getAttribute('href')!, 'http://localhost').search)?.participants)
+    .toEqual([{ personaId: 'ada', name: 'Ada' }]);
+  view.unmount();
+
+  serve({ persona: { lifecycleState: 'disabled' } });
+  const update = jest.spyOn(personasService, 'update').mockResolvedValue(undefined as never);
+  await openAgent();
+  expect(screen.queryByRole('button', { name: 'Chat' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith('ada', { lifecycleState: 'idle' }));
+});
+
+it('deletes the agent without a question and brings it back from the same page', async () => {
+  const server = serve();
+  const gone = jest.spyOn(personasService, 'delete').mockImplementation(async () => {
+    jest.spyOn(personasService, 'get').mockRejectedValue(missing());
+    jest.spyOn(trashService, 'list').mockResolvedValue([trashEntry()]);
+    return trashEntry();
+  });
+  const restore = jest.spyOn(trashService, 'restore').mockImplementation(async () => {
+    jest.spyOn(personasService, 'get').mockResolvedValue(server.detail);
+  });
+  await openAgent();
+  fireEvent.click(screen.getByRole('button', { name: 'More for Ada' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete agent' }));
+  expect(await screen.findByText('Ada is deleted')).toBeInTheDocument();
+  expect(gone).toHaveBeenCalledWith('ada');
+  fireEvent.click(screen.getByRole('button', { name: 'Bring back' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Ada' })).toBeInTheDocument();
+  expect(restore).toHaveBeenCalledWith('trash-1');
+});
+
+it('says so when there never was such an agent, and keeps trying when FLUJO does not answer', async () => {
+  serve();
+  jest.spyOn(personasService, 'get').mockRejectedValue(missing());
+  const view = await openAgent();
+  expect(await screen.findByText('This agent does not exist any more')).toBeInTheDocument();
+  view.unmount();
+
+  serve();
+  jest.spyOn(personasService, 'get').mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(agentDetail());
+  await openAgent();
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Ada' })).toBeInTheDocument();
+});
+
+it('waits with a change while the agent works instead of refusing it', async () => {
+  serve({ persona: { lifecycleState: 'disabled' } });
+  const update = jest.spyOn(personasService, 'update')
+    .mockRejectedValueOnce(new PersonasApiError(409, 'busy', 'PERSONA_DOMAIN_BUSY'))
+    .mockResolvedValue(undefined as never);
+  await openAgent();
+  jest.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText('Is saved as soon as the agent has finished its current work')).toBeInTheDocument();
+    await act(async () => { await jest.advanceTimersByTimeAsync(2_100); });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('shows on the overview what needs the person, the goals, the work and what it learned', async () => {
+  const stuck = task({ id: 'stuck', state: 'blocked', nextAction: 'Ask for the password' });
+  const waits = task({ id: 'waits', state: 'blocked', blockerTitles: ['Task stuck'] });
+  const running = task({ id: 'runs', state: 'in_progress' });
+  const done = task({ id: 'done', state: 'completed', completedAt: 5, resultSummary: 'Sent 12 answers' });
+  const detail = agentDetail({ tasks: [stuck, waits, running, done] });
+  serve({
+    tasks: [stuck, waits, running, done],
+    detail: {
+      workItems: [...detail.workItems, goal('mails')],
+      memoryItems: [note({ id: 'fact', content: 'Invoices are due after 14 days' }), note({ id: 'guess', status: 'candidate', trust: 'model_inference' })],
+    },
+  });
+  const control = jest.spyOn(personasService, 'controlWorkItem').mockResolvedValue(undefined as never);
+  await openAgent();
+
+  const needs = screen.getByRole('region', { name: 'Needs you' });
+  expect(within(needs).getByText('Task stuck')).toBeInTheDocument();
+  expect(within(needs).queryByText('Task waits')).not.toBeInTheDocument();
+  expect(within(needs).getByRole('link', { name: /1 note waits for a look/ })).toHaveAttribute('href', expect.stringContaining('area=memory'));
+  fireEvent.click(within(needs).getByRole('button', { name: 'Go on' }));
+  await waitFor(() => expect(control).toHaveBeenCalledWith('ada', 'stuck', 'retry'));
+
+  expect(within(screen.getByRole('region', { name: 'Goals' })).getByRole('heading', { name: 'Goal mails' })).toBeInTheDocument();
+  fireEvent.click(within(screen.getByRole('region', { name: 'Now' })).getByRole('button', { name: 'Pause' }));
+  await waitFor(() => expect(control).toHaveBeenCalledWith('ada', 'runs', 'pause'));
+  expect(within(screen.getByRole('region', { name: 'Done lately' })).getByText('Sent 12 answers')).toBeInTheDocument();
+  expect(within(screen.getByRole('region', { name: 'Learned lately' })).getByText('Invoices are due after 14 days')).toBeInTheDocument();
+  expect(await screen.findByText('Remembers things and looks them up')).toBeInTheDocument();
+});
+
+it('gets a stuck agent going again', async () => {
+  const detail = agentDetail();
+  serve({
+    detail: {
+      runtime: {
+        ...detail.runtime,
+        projection: { ...detail.runtime.projection, stuck: true, leaseStatus: 'expired' },
+        detectedStuckIndicators: ['expired_lease'],
+      },
+    },
+  });
+  const recover = jest.spyOn(personasService, 'recoverRuntime').mockResolvedValue(undefined);
+  await openAgent();
+  fireEvent.click(screen.getByRole('button', { name: 'Get it going again' }));
+  await waitFor(() => expect(recover).toHaveBeenCalledWith('ada'));
+});
+
+it('says at the top what failed and does it again on request', async () => {
+  serve({ tasks: [task({ id: 'runs', state: 'in_progress' })] });
+  const control = jest.spyOn(personasService, 'controlWorkItem')
+    .mockRejectedValueOnce(new PersonasApiError(400, 'The words of the server'))
+    .mockResolvedValue(undefined as never);
+  await openAgent();
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('That did not work.');
+  fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(control).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+});
+
+it('lists chats and what the agent did, and filters the list', async () => {
+  const entry = (key: string, part: Partial<PersonaHistoryEntry>): PersonaHistoryEntry => ({
+    key, kind: 'assignment', origin: 'assignment', outcome: 'completed', occurredAt: Date.UTC(2026, 11, 20), summary: key,
+    recordLinks: [], advanced: { activityKind: 'assignment', sourceKind: 'user', status: 'completed' }, ...part,
+  } as PersonaHistoryEntry);
+  serve({
+    presentation: {
+      conversations: [{ conversationId: 'c1', origin: 'user_chat', outcome: 'completed', occurredAt: 1, active: false, queuedInputCount: 2 }],
+      history: [
+        entry('Wrote the report', { resultSummary: 'Two pages' }),
+        entry('Interactive Chat', { kind: 'interactive_chat', summaryKind: 'interactive_chat', outcome: 'needs_attention' }),
+        entry('One step', { outcome: 'progress' }),
+      ],
+    },
+  });
+  await openAgent('?area=history');
+  const chats = screen.getByRole('region', { name: 'Chats' });
+  expect(within(chats).getByRole('link')).toHaveAttribute('href', expect.stringContaining('c1'));
+  expect(chats).toHaveTextContent('2 messages wait for their turn');
+  const did = screen.getByRole('region', { name: 'What it did' });
+  expect(did).toHaveTextContent('Two pages');
+  expect(did).toHaveTextContent('whether it reached what was asked for is not confirmed');
+  expect(did).toHaveTextContent('One step towards a goal.');
+  fireEvent.mouseDown(within(did).getByRole('combobox', { name: 'Kind' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Chat' }));
+  expect(did).not.toHaveTextContent('Wrote the report');
+  fireEvent.click(within(did).getByRole('button', { name: 'Show all again' }));
+  expect(did).toHaveTextContent('Wrote the report');
+});

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
 
-const source = readFileSync(path.join(process.cwd(), 'src/frontend/components/Personas/taskDeadline.ts'), 'utf8');
+const source = readFileSync(path.join(process.cwd(), 'src/frontend/components/AgentWithMemory/tasks/taskDeadline.ts'), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 
 it.each(['America/Bogota', 'America/New_York', 'America/Los_Angeles', 'UTC', 'Europe/Berlin', 'Asia/Tokyo', 'Pacific/Kiritimati'])('round-trips saved local Task dates in %s, including DST and month boundaries', (timeZone) => {

@@ -934,43 +934,7 @@
       "count": 1
     }
   },
-  "src/frontend/components/Personas/PersonaAppToolsDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Personas/PersonaCreationWizard.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Personas/PersonaDetailShell.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 2
-    }
-  },
-  "src/frontend/components/Personas/PersonaFlowsArea.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Personas/PersonaGoalDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Personas/PersonaImprovementsArea.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Personas/PersonaMemoryArea.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
     }
@@ -991,11 +955,6 @@
       "count": 2
     },
     "flujo/no-floating-over-content": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Personas/settings/PersonaSettings.tsx": {
-    "flujo/dialog-through-shell": {
       "count": 1
     }
   },
