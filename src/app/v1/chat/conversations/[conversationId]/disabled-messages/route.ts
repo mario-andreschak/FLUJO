@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { setMessagesDisabled } from '@/backend/execution/flow/disabledMessages';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -23,12 +23,14 @@ async function PATCH_handler(request: NextRequest, { params }: { params: Promise
   }
   const chat = await loadConversationStateReadOnly(conversationId);
   if (!chat) return NextResponse.json({ error: 'Conversation not found.' }, { status: 404 });
-  if (isPersonaOwnedConversationState(chat)) {
+  if (isAnsweredByPersona(chat)) {
     return NextResponse.json({
       code: 'agent_keeps_its_memory',
       error: 'An agent with memory looks after its own chats, so single messages cannot be disabled here.',
     }, { status: 409 });
   }
+  const notThisComputer = isPersonaOwnedConversationState(chat) ? assertLocalRequest(request, { strictLoopback: true }) : null;
+  if (notThisComputer) return notThisComputer;
   const unknown = await setMessagesDisabled(conversationId, body.messageIds as string[], body.disabled);
   return unknown?.length === 0
     ? NextResponse.json({ success: true })

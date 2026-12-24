@@ -237,6 +237,13 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/app/**/*.{js,ts}', 'src/backend/**/*.{js,ts}'],
+    ignores: ['src/backend/execution/flow/chatSetup/agentOfChat.ts'],
+    rules: {
+      'flujo/agent-of-chat-through-helper': 'error',
+    },
+  },
+  {
     files: ['src/frontend/**/*.tsx', 'src/app/**/*.tsx', 'src/frontend/**/hooks/**/*.ts'],
     ignores: ['src/frontend/hooks/timing.ts'],
     rules: {

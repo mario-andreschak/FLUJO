@@ -10,7 +10,7 @@ import type {
   WirePreviewUnavailableReason,
   WirePreviewWarning,
 } from '@/backend/execution/flow/types';
-import { flowService } from '@/backend/services/flow';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { promptRenderer } from '@/backend/utils/PromptRenderer';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Flow } from '@/shared/types/flow';
@@ -190,7 +190,7 @@ async function POST_handler(
     return unavailable(targetConversationId, nodeId, 'missing_history', targetState);
   }
 
-  const flow = targetState.flowSnapshot ?? await flowService.getFlow(targetState.flowId);
+  const flow = await agentOfChat(targetState);
   if (!flow) return unavailable(targetConversationId, nodeId, 'missing_node', targetState);
 
   const flowNode = flow.nodes.find(candidate => candidate.id === nodeId);

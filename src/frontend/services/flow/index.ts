@@ -2,6 +2,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
+import type { ChatSetup } from '@/shared/types/chatPage';
 import type { MachineChangeValue, MachineChangeView } from '@/shared/types/fleet';
 import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { Edge } from '@xyflow/react';
@@ -60,6 +61,7 @@ export interface CreateModelAgentSelection {
   name: string;
   servers: Array<{ name: string; enabledTools?: string[] }>;
   systemPrompt?: string;
+  options?: ChatSetup['options'];
 }
 
 export interface CreatedModelAgent {
