@@ -18,6 +18,7 @@ import { ProcessNode } from '@/backend/execution/flow/nodes/ProcessNode';
 import type { ProcessNodeParams, SharedState } from '@/backend/execution/flow/types';
 import { saveItem } from '@/utils/storage/backend';
 import { ensureWorkspaceDirs, runWithWorkspace } from '@/utils/workspace';
+import { startA2AAgent } from '../helpers/a2aAgent';
 
 const model = (id: string, standInId?: string): Model => ({
   id, displayName: id, name: `vendor/${id}`, provider: 'openai', adapter: 'openai', ApiKey: `key-${id}`,
@@ -82,6 +83,16 @@ it('goes on to the stand-in of the stand-in', isolated([model('claude', 'gpt'), 
   });
   expect((await ask()).lastResponse).toBe('From local');
   expect(asked()).toEqual(['claude', 'gpt', 'local']);
+}));
+
+it('does not wait for an outside agent that cannot be reached', isolated([
+  { ...model('claude', 'gpt'), provider: 'a2a', adapter: 'a2a', ApiKey: '', baseUrl: undefined, a2a: { peerId: 'peer_1' } }, model('gpt'),
+], async () => {
+  const agent = await startA2AAgent('Reviewer');
+  await agent.connect('peer_1');
+  await agent.goAway();
+  answers.mockResolvedValue(answered('From GPT'));
+  expect((await ask()).lastResponse).toBe('From GPT');
 }));
 
 it('never uses a stand-in the agent may not use', isolated([model('claude', 'gpt'), model('gpt')], async () => {

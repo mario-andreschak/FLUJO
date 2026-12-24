@@ -12,6 +12,7 @@ it.each([
   [model({ provider: 'codex', adapter: 'codex-cli' }), { kind: 'plan', plan: 'chatgpt' }],
   [model({ provider: 'openai', adapter: 'openai', baseUrl: 'http://localhost:11434/v1' }), { kind: 'here' }],
   [model({ provider: 'openai', adapter: 'openai', baseUrl: 'http://workshop:8000/v1', ApiKey: 'x' }), { kind: 'ownServer', name: 'workshop' }],
+  [model({ provider: 'a2a', adapter: 'a2a', a2a: { peerId: 'p' } }), { kind: 'agent' }],
   [{ ...openRouter, ApiKey: 'x' }, { kind: 'key', service: 'OpenRouter', isMissing: false }],
 ])('knows whose plan or key an AI uses, or where it runs', (item, expected) => {
   expect(connectionOf(item)).toEqual(expected);

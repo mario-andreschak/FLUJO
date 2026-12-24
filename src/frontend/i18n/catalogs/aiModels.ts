@@ -132,6 +132,12 @@ export const aiModelsMessageRows = {
     'Per esempio quando il tuo piano è esaurito. La risposta prosegue con l’altra IA.', 'Por exemplo, quando seu plano acaba. A resposta continua com a outra IA.',
     '例如你的套餐用完时，由另一个 AI 继续回答。',
   ],
+  'aiModels.standIn.helpAgent': [
+    'For example when the agent cannot be reached. The answer goes on with the other AI.', 'Por ejemplo, cuando no se puede contactar con el agente. La respuesta sigue con la otra IA.',
+    'Zum Beispiel, wenn der Agent nicht erreichbar ist. Die Antwort geht dann mit der anderen KI weiter.', 'Par exemple quand l’agent est injoignable. La réponse continue avec l’autre IA.',
+    'Per esempio quando l’agente non è raggiungibile. La risposta continua con l’altra IA.', 'Por exemplo, quando o agente não pode ser contatado. A resposta continua com a outra IA.',
+    '例如无法联系到该智能体时，由另一个 AI 继续回答。',
+  ],
   'aiModels.standIn.helpMachine': [
     'For example when the other machine is off. The answer goes on with the other AI.', 'Por ejemplo, cuando la otra máquina está apagada. La respuesta sigue con la otra IA.',
     'Zum Beispiel, wenn der andere Rechner aus ist. Die Antwort geht dann mit der anderen KI weiter.', 'Par exemple quand l’autre machine est éteinte. La réponse continue avec l’autre IA.',
@@ -214,6 +220,10 @@ export const aiModelsMessageRows = {
   'aiModels.cost.ownServer': ['Costs nothing.', 'No cuesta nada.', 'Kostet nichts.', 'Ne coûte rien.', 'Non costa nulla.', 'Não custa nada.', '不花钱。'],
   'aiModels.cost.machine': [
     'The other machine pays for it.', 'Lo paga la otra máquina.', 'Der andere Rechner bezahlt sie.', 'L’autre machine la paie.', 'La paga l’altra macchina.', 'A outra máquina paga por ela.', '由另一台机器支付。',
+  ],
+  'aiModels.cost.agent': [
+    'Whoever runs the agent pays for it.', 'Lo paga quien tiene el agente.', 'Wer den Agenten betreibt, bezahlt ihn.', 'C’est celui qui fait tourner l’agent qui le paie.', 'La paga chi gestisce l’agente.',
+    'Quem mantém o agente paga por ele.', '由运行该智能体的一方支付。',
   ],
   'aiModels.cost.order': [
     'Costs what the AI costs that answers.', 'Cuesta lo que cueste la IA que responde.', 'Kostet, was die antwortende KI kostet.', 'Coûte ce que coûte l’IA qui répond.', 'Costa quanto l’IA che risponde.',

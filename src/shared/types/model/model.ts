@@ -40,6 +40,8 @@ export interface Model {
     fallbackPolicy?: import('./fallbackPolicy').ModelFallbackPolicy;
     /** Set on a model of another machine that "Use here" made usable here (provider `fleet`, #1954). */
     fleet?: import('@/shared/fleetModels').FleetModelOrigin;
+    /** Set on an outside agent that the person connected (provider `a2a`). */
+    a2a?: import('@/shared/a2aModels').A2AModelOrigin;
     /**
      * Opaque reference to an upstream credential held by the execution owner.
      * This is not a credential or a grant to send: an owner-issued model-step

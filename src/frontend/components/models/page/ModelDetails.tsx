@@ -8,7 +8,7 @@ import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/Chan
 import { Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useEditLease } from '@/frontend/hooks/useEditLease';
-import { isFleetModel } from '@/shared/fleetModels';
+import { isA2AModel, runsElsewhere } from '@/shared/a2aModels';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
@@ -82,7 +82,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
   const connection = connectionOf(model, models);
   const capabilities = getModelConfigurationCapabilities(model.provider, model.adapter, model.name, model.reasoningEffortOptions);
   const nameProblem = problem?.refused && problem.fields.includes('displayName') ? problem.message : undefined;
-  const isElsewhere = isFleetModel(model);
+  const isElsewhere = runsElsewhere(model);
   const isBroken = state?.kind === 'signedOut' || state?.kind === 'noKey' || state?.kind === 'fails';
   const { fallbackPolicy } = model;
 
@@ -131,7 +131,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
           <MainSettings model={model} models={models} capabilities={capabilities} nameProblem={nameProblem} onChange={onChange} />
           <Fold title={t('aiModels.details.signIn')} open={props.isTechnicalOpen || props.isEnteringKey} onToggle={props.onTechnical}>
             <Stack spacing={3} sx={{ pt: 1 }}>
-              {isElsewhere && <Typography color="textSecondary">{t('models.fleet.modalInfo')}</Typography>}
+              {isElsewhere && <Typography color="textSecondary">{t(isA2AModel(model) ? 'models.outside.modalInfo' : 'models.fleet.modalInfo')}</Typography>}
               {isOwnerCredentialBoundModel(model) && <Typography color="textSecondary">{t('aiModels.ownerBound')}</Typography>}
               {!isElsewhere && !isOwnerCredentialBoundModel(model) && (
                 <ConnectionForm model={model} focusKey={props.isEnteringKey} onSave={props.onSaveConnection} />

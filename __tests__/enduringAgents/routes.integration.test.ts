@@ -1,3 +1,4 @@
+import { promises as fs } from 'node:fs';
 import { unlockPrivateFixtureInCurrentWorkspace } from '../utils/privateProfileFixture';
 import { NextRequest } from 'next/server';
 
@@ -11,6 +12,7 @@ import { GET as listWorkItems, POST as createWorkItem } from '@/app/v1/personas/
 import { POST as createPersona } from '@/app/v1/personas/route';
 import { GET as listRoles } from '@/app/v1/roles/route';
 import { saveMemoryItem } from '@/backend/services/enduringAgents/store';
+import { mutateOriginalOwnerBook, originalOwnerFilename, originalOwnerTaskFilename } from '@/backend/services/originalOwner/store';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { StorageKey } from '@/shared/types/storage';
 import { saveItem } from '@/utils/storage/backend';
@@ -113,6 +115,41 @@ describe('enduring-agent production routes', () => {
     });
     expect(bundle.persona.coreMemoryItemIds).toEqual([bundle.memoryItems[0].id]);
     expect(bundle.persona.composition.memoryRefs).toEqual([bundle.memoryItems[0].id]);
+  });
+
+  it('opens the page of a Persona whose owner record is damaged, with the notice on that Task only', async () => {
+    const { persona } = await (await createPersona(request('/v1/personas', workspaceA, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Dora', roleVersionId: TEST_ROLE_VERSION_ID, idempotencyKey: 'route-create-dora' }),
+    }) as never)).json();
+    const params = Promise.resolve({ personaId: persona.id });
+    const add = async (title: string): Promise<string> => (await (await createWorkItem(request(`/v1/personas/${persona.id}/work-items`, workspaceA, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title }),
+    }) as never, { params } as never)).json()).id;
+    const damaged = await add('Damaged'), healthy = await add('Healthy');
+    const digest = 'a'.repeat(64), task = { personaId: persona.id as string, taskId: damaged };
+    const interrupted = async () => {
+      const response = await getPersona(request(`/v1/personas/${persona.id}`, workspaceA) as never, { params } as never);
+      expect(response.status).toBe(200);
+      const { presentation } = await response.json() as { presentation: { tasks: Array<{ id: string; interrupted?: true }> } };
+      expect(presentation.tasks.map(({ id }) => id).sort()).toEqual([damaged, healthy].sort());
+      return presentation.tasks.filter((item) => item.interrupted).map(({ id }) => id);
+    };
+    expect(await interrupted()).toEqual([]);
+    await runWithWorkspace(workspaceA, async () => {
+      await mutateOriginalOwnerBook(task, async (book) => {
+        const stamp = { ownerId: 'owner', modelId: 'model-test', createdAt: 1, updatedAt: 1, state: 'active' as const,
+          approval: { ownerId: 'owner', credentialId: 'administrator', policyRevision: digest } };
+        book.accounts.push({ ...stamp, id: 'account', kind: 'openai', modelDigest: digest, credential: 'encrypted:x', routingHeaders: {} });
+        book.enrollments.push({ ...stamp, ...task, id: 'enrollment', workspace: workspaceA, accountId: 'account', workerAuthorizationDigest: digest,
+          budget: { maxModelSteps: null, maxOutputTokens: null }, allowedTools: [], commands: [] });
+      });
+      await fs.writeFile(originalOwnerTaskFilename(task), '{ damaged');
+    });
+    expect(await interrupted()).toEqual([damaged]);
+    await runWithWorkspace(workspaceA, () => fs.writeFile(originalOwnerFilename(), '{ damaged'));
+    expect(await interrupted()).toEqual([damaged]);
   });
 
   it('gives the review list in pages of the size asked for, without notes that are overdue', async () => {

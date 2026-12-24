@@ -184,7 +184,7 @@ describe('Persona meeting action routes', () => {
     expect(resumed.status).toBe(200);
     expect(assertLocalRequestMock).not.toHaveBeenCalled();
     expect(startMeetingMock).toHaveBeenCalledWith('meeting_1');
-    expect(resumeMeetingMock).toHaveBeenCalledWith('meeting_1', 'Revisit the render decision.');
+    expect(resumeMeetingMock).toHaveBeenCalledWith('meeting_1', 'Revisit the render decision.', {});
     expect(cancelMeetingMock).toHaveBeenCalledWith('meeting_1', undefined);
   });
 

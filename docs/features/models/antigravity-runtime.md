@@ -56,7 +56,12 @@ agy only gets FLUJO's tools. FLUJO's private agy settings use an agent with no
 built-in tools (no file reading or writing, no commands, no browsing, no
 sub-agents), keep every tool asking before it runs, and pin agy's default mode.
 If agy still tries a tool of its own, or a tool of another server, FLUJO stops
-the turn with "Antigravity CLI attempted an unbound native tool." Before a
+the turn with "Antigravity CLI attempted an unbound native tool." agy
+runs its own agent, with its own tools, when it cannot use FLUJO's, and does not
+say so. FLUJO therefore puts a sign into the private agy folder that agy lists
+only for its own agent, and sends nothing to an agy that lists it. When agy
+lists nothing at all within two seconds, FLUJO goes on and relies on stopping the
+turn at the first tool that is not FLUJO's. Before a
 FLUJO tool runs, agy asks; FLUJO answers that request itself and then shows its
 own approval card as usual, so **Require tool approval** works the same as
 for other models. agy 1.5.22 offers FLUJO's tools to the model one by one;
@@ -303,6 +308,7 @@ details). Google's suspension sentence and appeal link are the one exception.
 |---|---|
 | Not signed in | "Antigravity is not signed in to Google on this computer. Sign in under AI models → the model → Sign in with Google, or add a Gemini API key." |
 | agy too old or too new, or missing a required option | Which version is needed, `agy update`, or "update FLUJO" |
+| This agy version does not keep to FLUJO's limits | The version, that FLUJO sent it nothing, and to update FLUJO or choose another AI model |
 | Google wants a plan, a verification or rejected the sign-in | What to do with Google |
 | Key rejected, model or effort not available, quota used up, too many requests | The matching short text; FLUJO adds no retry of its own |
 | Google's service or the network had a problem, agy stopped, memory was short | Try again; FLUJO starts agy again on the next run |
@@ -326,23 +332,36 @@ over several turns with a FLUJO restart, a crash of agy, effort levels, agy's
 updater and usage reporting staying off, attempts to use agy's own tools,
 hostile settings in the home folder, steering, and Google's error answers. The
 `test-isolated` job runs it on Linux; the `antigravity-cli` job of
-`verify-full.yml` runs it on macOS and Windows. Both install the newest agy
-with FLUJO's own installer, on a GitHub-hosted runner that is thrown away after
-the run. The release pre-flight in `scripts/antigravity-cli-artifact.test.mjs`
-follows the same rule (`scripts/agy-test-mode.cjs`).
+`verify-full.yml` runs it on macOS and Windows. Both download the release named
+in `scripts/agy-checked-release.json` from Google and compare it with the
+SHA-256 recorded there, so a new agy never turns a pull request red. The release
+pre-flight in `scripts/antigravity-cli-artifact.test.mjs` follows the same rule
+(`scripts/agy-test-mode.cjs`).
+
+Google releases a new agy almost every day. The workflow **Newest Antigravity**
+runs the same tests on main with Google's newest release, installed the way
+FLUJO installs it, on a GitHub-hosted runner that is thrown away after the run.
+It runs once a day, and again on the next push to main after Google released a
+new version. When Google's installer still brings the version before, the result
+says nothing and the next push asks again. When the newest release fails, it opens the issue "The newest
+Antigravity version does not work with FLUJO" with the version and the failed
+tests, keeps it up to date and closes it when the newest release passes. After
+the fix, `node scripts/newest-antigravity.mjs raise` makes the newest release the
+one pull requests are tested with; commit the changed file.
 
 ### Running it on your computer
 
-On a developer's computer both are skipped unless `FLUJO_TEST_AGY` names a
-checked agy (1.5.22 or newer, from Google's own download, compared with the
-SHA-512 Google publishes). `CI=1` alone never counts. The tests copy it into
+On a developer's computer both are skipped unless `FLUJO_TEST_AGY` is set:
+`checked` downloads the release above; an absolute path names an agy you checked
+yourself (1.5.22 or newer, from Google's own download, compared with the SHA-512
+Google publishes). `CI=1` alone never counts. The tests copy it into
 their run's private `LOCALAPPDATA` (Windows) or home folder (macOS, Linux) and
 refuse any other agy, so your own agy is never started or updated and Google's
-installer never runs. Put the agy you test with in a folder of its own, outside
-your PATH:
+installer never runs. Put an agy you name yourself in a folder of its own,
+outside your PATH:
 
 ```sh
-FLUJO_TEST_AGY=/absolute/path/to/checked/agy.exe \
+FLUJO_TEST_AGY=checked \
   node scripts/run-local-jest.cjs __tests__/model/antigravityCliIntegration.test.ts --runInBand
 ```
 

@@ -125,7 +125,7 @@ export default function AiModelsPage() {
   };
   const remove = (ids: readonly string[]) => {
     if (address.openId && ids.includes(address.openId)) address.close();
-    void deletion.remove(ids);
+    void deletion.remove(models.filter(({ id }) => ids.includes(id)));
   };
   const actionsOf = (model: Model): ModelActions => {
     const rows = sections.flatMap(({ models: items }) => items);

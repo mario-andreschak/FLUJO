@@ -6,7 +6,7 @@ import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/fronten
 import { profileLabel } from '@/frontend/components/models/providerLabel';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { FLEET_MODEL_PROVIDER } from '@/shared/fleetModels';
+import { runsElsewhere } from '@/shared/a2aModels';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { keyDestinationName } from '@/shared/types/model/keyDestination';
@@ -18,7 +18,7 @@ import {
 import KeyField from './KeyField';
 import { factsOfListed, listedModel, useListedModels, type ListedModels } from './useListedModels';
 
-const SERVICES = groupProviderProfiles(PROVIDER_PROFILES.filter(({ provider }) => provider !== FLEET_MODEL_PROVIDER));
+const SERVICES = groupProviderProfiles(PROVIDER_PROFILES.filter(({ provider }) => !runsElsewhere({ provider, id: '' })));
 
 const matching = createFilterOptions<string>();
 

@@ -28,10 +28,12 @@ import {
   DescriptionRounded,
   DownloadRounded,
   FiberManualRecordRounded,
+  GroupsRounded,
   OpenInNewRounded,
   TokenRounded,
 } from '@mui/icons-material';
 import type { MeetingEvent, MeetingMotion, MeetingRecord } from '@/shared/types/meeting';
+import MeetingTeams, { CommissionTeamDialog } from './MeetingTeams';
 import type { TranslationKey } from '@/frontend/i18n';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MeetingStatusChip from './MeetingStatusChip';
@@ -45,6 +47,7 @@ import { countDiscussionRounds, isTranscriptVisibleEvent } from './meetingTransc
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { meetingParticipantSourceLabel } from './meetingParticipantPresentation';
+import { MeetingErrorAlert, meetingTitle } from './meetingWords';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface MeetingViewProps {
@@ -61,6 +64,8 @@ interface MeetingViewProps {
   onPrivateNote: (content: string) => Promise<void>;
   onSteer: (content: string) => Promise<void>;
   onCreateLog: () => void;
+  /** Something changed that the live stream does not report, such as an attached team. */
+  onRefresh: () => void;
 }
 
 export default function MeetingView({
@@ -77,11 +82,13 @@ export default function MeetingView({
   onPrivateNote,
   onSteer,
   onCreateLog,
+  onRefresh,
 }: MeetingViewProps) {
   const { t, formatNumber } = useI18n();
   const router = useRouter();
   const theme = useTheme();
   const [confirmStop, setConfirmStop] = useState(false);
+  const [teamDialogOpen, setTeamDialogOpen] = useState(false);
   const [briefExpanded, setBriefExpanded] = useState(false);
   const briefId = useId();
   const [selectedParticipantId, setSelectedParticipantId] = useState<string | null>(null);
@@ -111,18 +118,19 @@ export default function MeetingView({
           ) : null}
           {terminal && <Button variant="contained" startIcon={busy ? <CircularProgress color="inherit" size={17} /> : <ActionIcon.Resume />} disabled={busy} onClick={() => void onContinue()}>{t('meetings.continue')}</Button>}
           {terminal && <Button variant="outlined" startIcon={<AddRounded />} disabled={busy} onClick={onFollowup}>{t('meetings.followup')}</Button>}
+          <Button variant="outlined" color="secondary" startIcon={<GroupsRounded />} disabled={busy} onClick={() => setTeamDialogOpen(true)}>{t('meetings.team.commission')}</Button>
           {events.length > 0 && <Button color="inherit" startIcon={<DownloadRounded />} onClick={onCreateLog}>{t('meetings.createLog')}</Button>}
         </Stack>
       </Stack>
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-      {meeting.error && <Alert severity="error" sx={{ mb: 2 }}>{meeting.error}</Alert>}
+      <MeetingErrorAlert meeting={meeting} sx={{ mb: 2 }} />
 
       <Paper variant="outlined" sx={{ mb: 2, overflow: 'hidden', background: `linear-gradient(120deg, ${alpha(theme.palette.primary.main, 0.08)}, transparent 55%, ${alpha(theme.palette.secondary.main, 0.05)}), ${alpha(theme.palette.background.paper, 0.96)}`, backdropFilter: 'blur(16px)' }}>
         <Box sx={{ p: { xs: 2, sm: 2.5 } }}>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ justifyContent: "space-between", alignItems: { xs: 'flex-start', md: 'center' } }}>
             <Box sx={{ minWidth: 0 }}>
-              <Typography variant="h5" sx={{ fontWeight: 790, letterSpacing: '-0.03em' }}>{meeting.title}</Typography>
+              <Typography variant="h5" sx={{ fontWeight: 790, letterSpacing: '-0.03em' }}>{meetingTitle(meeting, t)}</Typography>
               <Typography id={briefId} variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 760, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: briefExpanded ? undefined : 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{meeting.openingPrompt}</Typography>
               <Button size="small" aria-expanded={briefExpanded} aria-controls={briefId} onClick={() => setBriefExpanded(value => !value)} sx={{ mt: 0.5 }}>
                 {t(briefExpanded ? 'meetings.brief.collapse' : 'meetings.brief.expand')}
@@ -139,6 +147,7 @@ export default function MeetingView({
       </Paper>
 
       <MeetingTable participants={meeting.participants} onParticipantClick={setSelectedParticipantId} />
+      <MeetingTeams meeting={meeting} onProgress={onRefresh} />
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 320px' }, gap: 2, alignItems: 'start' }}>
         <Box sx={{ minWidth: 0 }}>
@@ -171,6 +180,14 @@ export default function MeetingView({
         <DialogContent><Typography color="text.secondary">{t('meetings.stopConfirm.description')}</Typography></DialogContent>
         <DialogActions><Button onClick={() => setConfirmStop(false)}>{t('common.cancel')}</Button><Button color="error" variant="contained" onClick={() => { setConfirmStop(false); void onStop(); }}>{t('meetings.stop')}</Button></DialogActions>
       </Dialog>
+
+      <CommissionTeamDialog
+        open={teamDialogOpen}
+        meeting={meeting}
+        suggestedGoal={meetingTitle(meeting, t)}
+        onClose={() => setTeamDialogOpen(false)}
+        onStarted={onRefresh}
+      />
 
       {(() => {
         const participant = meeting.participants.find((item) => item.id === selectedParticipantId);

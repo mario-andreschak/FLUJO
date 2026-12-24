@@ -34,7 +34,9 @@ import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { MeetingEvent, MeetingMotionKind, MeetingRecord } from '@/shared/types/meeting';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isTranscriptVisibleEvent } from './meetingTranscriptProjection';
+import { meetingErrorText } from './meetingWords';
 import { ChatMarkdownContent } from '@/frontend/components/Chat/ChatMarkdown';
+import FleetRunNote, { FLEET_NOTICES_SAID_ONCE } from '@/frontend/components/Chat/FleetRunNote';
 import { useLater } from '@/frontend/hooks/timing';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
@@ -44,6 +46,7 @@ const MOTION_KIND_KEYS = {
   followup: 'meetings.control.motionFollowup',
   finish: 'meetings.control.motionFinish',
   cancel: 'meetings.control.motionCancel',
+  'commission-team': 'meetings.team.commission',
 } as const satisfies Record<MeetingMotionKind, string>;
 
 interface MeetingTranscriptProps {
@@ -82,15 +85,15 @@ function eventParticipantIds(event: MeetingEvent): string[] {
   return [];
 }
 
-function eventAnnouncement(event: MeetingEvent): string {
+function eventAnnouncement(event: MeetingEvent, t: ReturnType<typeof useI18n>['t']): string {
   switch (event.type) {
     case 'participant:spoke': return `${event.participantName}: ${event.content}`;
-    case 'participant:error': return `${event.participantName}: ${event.error}`;
+    case 'participant:error': return `${event.participantName}: ${meetingErrorText(event, t)}`;
     case 'private-note': return `Private note: ${event.content}`;
     case 'moderator:intervention': return `You: ${event.content}`;
     case 'meeting:resumed': return `Meeting continued: ${event.direction ?? ''}`;
     case 'motion:opened': return `Motion: ${event.motion.proposal ?? event.motion.kind}`;
-    case 'meeting:error': return event.error;
+    case 'meeting:error': return meetingErrorText(event, t);
     default: return event.type.replaceAll(':', ' ');
   }
 }
@@ -106,10 +109,11 @@ function SystemEvent({ event }: { event: MeetingEvent }) {
     case 'meeting:resumed': text = event.direction || t('meetings.transcript.resumed'); icon = <ActionIcon.Resume fontSize="small" />; color = 'primary'; break;
     case 'meeting:completed': text = event.reason || t('meetings.transcript.completed'); icon = <CheckCircleRounded fontSize="small" />; color = 'success'; break;
     case 'meeting:cancelled': text = event.reason || t('meetings.transcript.cancelled'); icon = <PauseCircleOutlineRounded fontSize="small" />; color = 'warning'; break;
-    case 'meeting:error': text = event.error; icon = <ErrorOutlineRounded fontSize="small" />; color = 'error'; break;
+    case 'meeting:error': text = meetingErrorText(event, t); icon = <ErrorOutlineRounded fontSize="small" />; color = 'error'; break;
+    case 'participant:joined': text = t('meetings.transcript.participantJoined', { name: event.participantName }); color = 'primary'; break;
     case 'participant:silent': text = event.reason ? t('meetings.transcript.silentReason', { name: event.participantName, reason: event.reason }) : t('meetings.transcript.silent', { name: event.participantName }); break;
     case 'participant:left': text = t('meetings.transcript.left', { name: event.participantName }); color = 'warning'; break;
-    case 'participant:error': text = t('meetings.transcript.agentError', { name: event.participantName, error: event.error }); color = 'error'; break;
+    case 'participant:error': text = t('meetings.transcript.agentError', { name: event.participantName, error: meetingErrorText(event, t) }); color = 'error'; break;
     case 'motion:opened': text = event.motion.proposal || event.motion.reason || t('meetings.transcript.motion', { kind: t(MOTION_KIND_KEYS[event.motion.kind]) }); icon = <HowToVoteRounded fontSize="small" />; color = 'secondary'; break;
     case 'vote:cast': text = t('meetings.transcript.voteCast', { choice: t(`meetings.motion.${event.choice}`) }); icon = <HowToVoteRounded fontSize="small" />; color = 'secondary'; break;
     case 'motion:resolved': text = t('meetings.transcript.motionResult', { outcome: t(`meetings.motion.outcome.${event.outcome}`) }); icon = <HowToVoteRounded fontSize="small" />; color = event.outcome === 'accepted' ? 'success' : 'warning'; break;
@@ -122,7 +126,9 @@ function SystemEvent({ event }: { event: MeetingEvent }) {
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: "center", justifyContent: "center",  height: '100%' }}>
       <Divider sx={{ flex: 1 }} />
-      <Chip size="small" variant="outlined" color={color} icon={icon} label={text} sx={{ maxWidth: '82%', '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }} />
+      <Chip size="small" variant="outlined" color={color} icon={icon} label={text} sx={color === 'error'
+        ? { maxWidth: '92%', height: 'auto', borderRadius: 2, py: 0.5, '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere' } }
+        : { maxWidth: '82%', '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' } }} />
       <Divider sx={{ flex: 1 }} />
     </Stack>
   );
@@ -134,6 +140,8 @@ interface RowData {
   collapsedSpeakers: Set<string>;
   toggleSpeaker: (participantId: string) => void;
   measureRow: (rowId: string, height: number) => void;
+  /** Answers whose note about their machine an earlier answer already gave. */
+  repeatedNotices: ReadonlySet<string>;
   formatDate: ReturnType<typeof useI18n>['formatDate'];
 }
 
@@ -230,6 +238,7 @@ function TranscriptListRow({ index, style, data, ariaAttributes }: RowComponentP
                   <ChatMarkdownContent>{event.content}</ChatMarkdownContent>
                 </Box>
                 <MediaStrip media={event.media} />
+                {event.fleetRun && <FleetRunNote run={event.fleetRun} showNotice={!data.repeatedNotices.has(event.eventId)} />}
               </AccordionDetails>
             </Accordion>
           </Stack>
@@ -274,7 +283,7 @@ function TranscriptListRow({ index, style, data, ariaAttributes }: RowComponentP
       <MeasuredTranscriptRow data={data} rowId={row.id} style={style} ariaAttributes={ariaAttributes}>
         <Box sx={{ px: 1.5, py: 0.6 }}>
           <Paper variant="outlined" sx={{ p: 1.5, ml: { sm: 6 }, borderStyle: 'dashed', bgcolor: alpha(theme.palette.secondary.main, 0.035) }}>
-            <Stack direction="row" spacing={0.8} sx={{ alignItems: "center",  mb: 0.7 }}><LockRounded sx={{ fontSize: 16, color: 'secondary.main' }} /><Typography variant="caption" sx={{ fontWeight: 750 }}>{t('meetings.transcript.privateFrom', { from: sender?.name ?? t('meetings.transcript.unknown'), to: recipients })}</Typography></Stack>
+            <Stack direction="row" spacing={0.8} sx={{ alignItems: "center",  mb: 0.7 }}><LockRounded sx={{ fontSize: 16, color: 'secondary.main' }} /><Typography variant="caption" sx={{ fontWeight: 750 }}>{t('meetings.transcript.privateFrom', { from: event.fromTeamId ? 'Ultrateam' : sender?.name ?? t('meetings.transcript.unknown'), to: recipients })}</Typography></Stack>
             <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{event.content}</Typography>
             <MediaStrip media={event.media} />
           </Paper>
@@ -284,7 +293,10 @@ function TranscriptListRow({ index, style, data, ariaAttributes }: RowComponentP
   }
   return (
     <MeasuredTranscriptRow data={data} rowId={row.id} style={style} ariaAttributes={ariaAttributes}>
-      <Box sx={{ px: 1.5, py: 0.4, minHeight: 52, boxSizing: 'border-box' }}><SystemEvent event={event} /></Box>
+      <Box sx={{ px: 1.5, py: 0.4, minHeight: 52, boxSizing: 'border-box' }}>
+        <SystemEvent event={event} />
+        {event.type === 'participant:error' && event.fleetRun && <FleetRunNote run={event.fleetRun} showNotice={!data.repeatedNotices.has(event.eventId)} />}
+      </Box>
     </MeasuredTranscriptRow>
   );
 }
@@ -344,10 +356,11 @@ export default function MeetingTranscript({ meeting, events }: MeetingTranscript
     if (event.type === 'participant:spoke') {
       if (collapsedSpeakers.has(event.participantId)) return 70;
       const lines = Math.ceil(event.content.length / 86) + (event.content.match(/\n/g)?.length ?? 0);
-      return Math.min(520, 112 + Math.max(1, lines) * 21 + (event.media?.length ? 170 : 0));
+      return Math.min(520, 112 + Math.max(1, lines) * 21 + (event.media?.length ? 170 : 0) + (event.fleetRun ? 40 : 0));
     }
     if (event.type === 'private-message') return Math.min(260, 90 + Math.ceil(event.content.length / 90) * 20);
     if (event.type === 'moderator:intervention') return Math.min(260, 74 + Math.ceil(event.content.length / 90) * 20);
+    if (event.type === 'participant:error') return Math.min(260, 52 + Math.floor(event.error.length / 90) * 20 + (event.fleetRun ? 40 : 0));
     return 52;
   }, [collapsedSpeakers, rows]);
 
@@ -366,7 +379,18 @@ export default function MeetingTranscript({ meeting, events }: MeetingTranscript
     });
   }, [measurementWidth]);
 
-  const rowData = useMemo<RowData>(() => ({ rows, meeting, collapsedSpeakers, toggleSpeaker: toggleSpeakerCollapse, measureRow, formatDate }), [collapsedSpeakers, formatDate, measureRow, meeting, rows, toggleSpeakerCollapse]);
+  const repeatedNotices = useMemo(() => {
+    const said = new Set<string>();
+    const repeated = new Set<string>();
+    for (const row of rows) {
+      const run = row.kind === 'event' && (row.event.type === 'participant:spoke' || row.event.type === 'participant:error') ? row.event.fleetRun : undefined;
+      if (row.kind !== 'event' || !run?.notice || !FLEET_NOTICES_SAID_ONCE.has(run.notice)) continue;
+      const notice = `${run.machineId}:${run.notice}`;
+      if (said.has(notice)) repeated.add(row.event.eventId); else said.add(notice);
+    }
+    return repeated;
+  }, [rows]);
+  const rowData = useMemo<RowData>(() => ({ rows, meeting, collapsedSpeakers, toggleSpeaker: toggleSpeakerCollapse, measureRow, repeatedNotices, formatDate }), [collapsedSpeakers, formatDate, measureRow, meeting, repeatedNotices, rows, toggleSpeakerCollapse]);
   const rowProps = useMemo(() => ({ data: rowData }), [rowData]);
   const rowKey = useCallback((index: number, { data }: { data: RowData }) => data.rows[index].id, []);
 
@@ -434,7 +458,7 @@ export default function MeetingTranscript({ meeting, events }: MeetingTranscript
 
       {live && newest && (
         <Box role="status" aria-live="polite" aria-atomic="true" sx={{ position: 'absolute', width: '1px', height: '1px', p: 0, m: -1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}>
-          {eventAnnouncement(newest.event)}
+          {eventAnnouncement(newest.event, t)}
         </Box>
       )}
 

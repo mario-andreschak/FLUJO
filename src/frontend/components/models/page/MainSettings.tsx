@@ -5,6 +5,7 @@ import { MenuItem, Stack } from '@mui/material';
 import { MODEL_LEVEL_LABELS } from '@/frontend/components/models/levelLabels';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { isA2AModel } from '@/shared/a2aModels';
 import { isFleetModel } from '@/shared/fleetModels';
 import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
 import type { Model } from '@/shared/types/model';
@@ -14,6 +15,11 @@ import { validateStandIn } from '@/shared/types/model/standIn';
 import { resolveModelAdapter, type ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { nameOfModel } from './modelOrder';
 import { listedModel, useListedModels } from './useListedModels';
+
+const standInHelp = (model: Model) => {
+  if (isA2AModel(model)) return 'aiModels.standIn.helpAgent';
+  return isFleetModel(model) ? 'aiModels.standIn.helpMachine' : 'aiModels.standIn.help';
+};
 
 function Thinking({ model, capabilities, onChange }: {
   model: Model;
@@ -84,7 +90,7 @@ export default function MainSettings({ model, models, capabilities, nameProblem,
           select
           name="standInId"
           label={t('aiModels.standIn.label')}
-          help={t(isFleetModel(model) ? 'aiModels.standIn.helpMachine' : 'aiModels.standIn.help')}
+          help={t(standInHelp(model))}
           value={standIn?.id ?? NOBODY}
           onChange={event => onChange({ standInId: event.target.value === NOBODY ? null : event.target.value })}
         >

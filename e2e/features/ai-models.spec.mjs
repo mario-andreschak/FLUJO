@@ -55,7 +55,7 @@ test('a person finds, renames, deletes and brings back an AI with the keyboard a
   await page.keyboard.press('Enter');
   await page.getByRole('menuitem', { name: 'Delete' }).focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Claude at home')).toHaveCount(0);
+  await expect(names(page).filter({ hasText: 'Claude at home' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).focus();
   await page.keyboard.press('Enter');
   await expect(names(page).first()).toContainText('Claude at home');

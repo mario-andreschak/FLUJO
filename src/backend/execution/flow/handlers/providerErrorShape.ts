@@ -12,6 +12,7 @@ import {
 } from '@/backend/services/model/adapters/codexInputCompaction';
 import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
 import { isAntigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
+import { A2AModelError } from '@/backend/services/model/adapters/a2aAdapter';
 import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
 import { HostedCustomerRefusal } from '@/backend/services/security/hostedCustomer';
 import {
@@ -199,6 +200,9 @@ export function shapeCompletionError(
   if (error instanceof FleetModelError) {
     return { success: false, error: createModelError(error.code, error.message, modelId,
       undefined, { status: error.status, fleet: error.text }) };
+  }
+  if (error instanceof A2AModelError) {
+    return { success: false, error: createModelError(error.code, error.message, modelId, undefined, { status: error.status }) };
   }
   if (error instanceof HostedCustomerRefusal) {
     return { success: false, error: createModelError(error.code, error.message, modelId,

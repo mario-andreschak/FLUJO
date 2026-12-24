@@ -18,7 +18,7 @@ import MemoryOutlinedIcon from '@mui/icons-material/MemoryOutlined';
 import { Model } from '@/shared/types';
 import { getProviderProfile } from '@/shared/types/model/provider';
 import { modelProviderLabel } from '../providerLabel';
-import { isFleetModel } from '@/shared/fleetModels';
+import { runsElsewhere } from '@/shared/a2aModels';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
@@ -38,7 +38,7 @@ export const ModelCard = ({ model, selected = false, onSelect, selectionMode = '
   const theme = useTheme();
   const providerProfile = getProviderProfile(model.provider, model.adapter);
   const providerLabel = modelProviderLabel(model, t);
-  const shownAddress = isFleetModel(model) ? undefined : model.baseUrl;
+  const shownAddress = runsElsewhere(model) ? undefined : model.baseUrl;
   const providerInitials = providerMark(model.fallbackPolicy ? 'Fallback Policy' : providerLabel);
   const providerColor = model.fallbackPolicy ? theme.palette.primary.main : PROVIDER_GROUP_COLORS[providerGroupOf(providerProfile.id)];
 

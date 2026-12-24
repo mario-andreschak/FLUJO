@@ -1,4 +1,5 @@
 import type { useI18n } from '@/frontend/contexts/I18nContext';
+import { isA2AModel } from '@/shared/a2aModels';
 import { isFleetModel } from '@/shared/fleetModels';
 import { keyDestinationName } from '@/shared/types/model/keyDestination';
 import type { Model } from '@/shared/types/model';
@@ -12,6 +13,7 @@ type Words = Pick<ReturnType<typeof useI18n>, 't'>;
 export type Connection =
   | { kind: 'order'; first?: Model; then?: Model }
   | { kind: 'machine'; name?: string }
+  | { kind: 'agent' }
   | { kind: 'here' }
   | { kind: 'ownServer'; name: string }
   | { kind: 'plan'; plan: 'claude' | 'chatgpt' | 'google' }
@@ -37,6 +39,7 @@ export function connectionOf(model: Model, models: readonly Model[] = []): Conne
     const name = offered && shownAs?.startsWith(`${offered} · `) ? shownAs.slice(offered.length + 3) : undefined;
     return { kind: 'machine', name };
   }
+  if (isA2AModel(model)) return { kind: 'agent' };
   const hasKey = Boolean(model.ApiKey?.trim());
   const adapter = resolveModelAdapter(model.provider, model.adapter);
   if (adapter === 'claude-cli') return { kind: 'plan', plan: 'claude' };
@@ -67,6 +70,7 @@ export function connectionLine(connection: Connection, { t }: Words): string {
         ? t('aiModels.line.order', { first: nameOfModel(connection.first), then: nameOfModel(connection.then) })
         : t('aiModels.line.orderOne', { first: nameOfModel(connection.first) });
     case 'machine': return connection.name ? t('aiModels.line.machine', { name: connection.name }) : t('aiModels.line.otherMachine');
+    case 'agent': return t('models.outside.provider');
     case 'here': return t('aiModels.line.here');
     case 'ownServer': return t('aiModels.line.ownServer', { name: connection.name });
     case 'plan': return t(`aiModels.line.plan.${connection.plan}`);

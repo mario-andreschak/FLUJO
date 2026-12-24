@@ -37,7 +37,7 @@ import { modelService } from '@/backend/services/model';
 import { admissionModelIds, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { loadCallModel, loadCallModelFacts } from './callModel';
-import { leftToStandIn, tellAboutRetry } from './providerRecovery';
+import { leftToStandIn, mayLeaveToStandIn, tellAboutRetry } from './providerRecovery';
 import { resolveEffectiveMaxTurns } from './maxTurns';
 import { internalOutputCap, resolveOutputCap } from './maxTokens';
 import {
@@ -1098,7 +1098,7 @@ export class ModelHandler {
               runResourceMarkers: opts?.runResourceMarkers, toolResults: opts?.toolResults,
               sessionResume: nativeToolPort ? false : opts?.sessionResume,
               systemPromptPolicy: opts?.systemPromptPolicy,
-              onSessionEvent: opts?.onSessionEvent,
+              onSessionEvent: opts?.onSessionEvent, keepTrying: !mayLeaveToStandIn(opts),
               // Derived from the tool-block hash, or from the conversation for a
               // no-tool history-first wire, so requests sharing the reusable
               // prefix route to one prompt-cache shard (see derivePromptCacheKey).
@@ -1393,7 +1393,7 @@ export class ModelHandler {
           if (model.fallbackPolicy) return attemptResult;
           const left = leftToStandIn(model, opts, attemptResult.error);
           if (left) return left;
-          if (['codex-cli', 'antigravity-cli', 'fleet'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
+          if (['codex-cli', 'antigravity-cli', 'fleet', 'a2a'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
           if (!plan) return attemptResult;
 
