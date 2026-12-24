@@ -1,0 +1,102 @@
+import { test, expect } from '@playwright/test';
+import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { cutOff } from './page-checks.mjs';
+
+let environment;
+
+const step = (id, type, label, properties = {}, y = 0) => ({ id, type, position: { x: 0, y }, data: { label, type, properties } });
+const way = (source, sourceHandle, target, targetHandle) => ({ id: `${source}-${target}`, type: 'custom', source, sourceHandle, target, targetHandle });
+const agent = (id, name, prompt, more = {}) => ({
+  id, name,
+  nodes: [step(`${id}-start`, 'start', 'Start'), step(`${id}-ai`, 'process', 'Write it', { promptTemplate: prompt }, 180), step(`${id}-end`, 'finish', 'End', {}, 360)],
+  edges: [way(`${id}-start`, 'start-bottom', `${id}-ai`, 'process-top'), way(`${id}-ai`, 'process-bottom', `${id}-end`, 'finish-top')],
+  ...more,
+});
+const AGENTS = [
+  agent('report', 'Weekly report', 'Write the weekly report.'),
+  agent('invoices', 'Invoices of the accounting department from the shared folder', 'Sort the new invoices.', { folder: 'Office' }),
+];
+const TEMPLATE = { name: 'Reader', prompt: 'You read books aloud.' };
+
+test.beforeAll(async ({ playwright }) => {
+  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
+  const flujo = await playwright.request.newContext({ baseURL: environment.baseURL });
+  for (const data of AGENTS) expect((await flujo.post('/api/flow', { data })).ok()).toBe(true);
+  expect((await flujo.post('/v1/roles', { data: TEMPLATE })).ok()).toBe(true);
+  await flujo.dispose();
+});
+
+test.afterAll(async () => {
+  if (!environment) return;
+  try {
+    await environment.verifyServerSelection();
+  } finally {
+    await environment.close();
+  }
+});
+
+const row = (page, name) => page.getByRole('main').getByRole('listitem').getByRole('link', { name });
+const open = async (page, address = '/flows') => {
+  await page.goto(`${environment.baseURL}${address}`);
+  await expect(page.locator('h1')).toBeAttached();
+};
+
+test('a person opens, deletes and brings back an agent with the keyboard alone', async ({ page }) => {
+  await open(page);
+  await row(page, /^Weekly report/).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/flow=report/);
+  await page.getByRole('button', { name: 'More for Weekly report' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Delete' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(row(page, /^Weekly report/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(row(page, /^Weekly report/)).toHaveCount(1);
+});
+
+test('what a person writes is saved by itself, and another window shows it without a reload', async ({ page, context }) => {
+  const other = await context.newPage();
+  await open(other, '/flows?flow=report&mode=edit&step=report-ai');
+  await open(page, '/flows?flow=report&mode=edit&step=report-ai');
+  const words = `Three lines are enough, ${test.info().project.name}.`;
+  await page.getByRole('textbox', { name: 'What should it do?' }).fill(words);
+  await expect(other.getByRole('textbox', { name: 'What should it do?' })).toHaveText(words);
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'What should it do?' })).toHaveText(words);
+});
+
+test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
+  for (const [address, sheet] of [['/flows?create=assistant', 'New agent'], ['/roles', 'Start from a template'], ['/roles/new', 'Start from a template'], ['/packages', 'Install a ready-made agent']]) {
+    await open(page, address);
+    await expect(page.getByRole('dialog', { name: sheet })).toBeVisible();
+    await expect(page).toHaveURL(/\/flows\?/);
+  }
+  await open(page, '/personas');
+  await expect(page.getByText('No agent with memory yet.')).toBeVisible();
+  await open(page);
+  await row(page, /^Invoices/).click();
+  await expect(page).toHaveURL(/flow=invoices/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/flows$/);
+  await expect(row(page, /^Invoices/)).toBeVisible();
+});
+
+for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {
+  test(`no text is cut at any width and at 200 % (${locale}, ${colorScheme})`, async ({ browser }, { project }) => {
+    const { width, height } = project.use.viewport;
+    for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
+      const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      const ofAgent = '?flow=invoices&mode=edit';
+      for (const search of ['', '?flow=invoices', '?show=memory', '?new=agent', '?new=template', '?new=memory', '?new=package', `${ofAgent}&step=invoices-ai`, `${ofAgent}&tab=improve`, `${ofAgent}&tab=versions`, `${ofAgent}&tab=share`]) {
+        await open(page, `/flows${search}`);
+        const folds = page.getByRole('main').getByRole('button', { expanded: false }).filter({ visible: true });
+        while (!search.includes('new=') && await folds.count()) await folds.first().click();
+        await expect.poll(() => cutOff(page), { message: `${search} at ${viewport.width}` }).toEqual([]);
+      }
+      await context.close();
+    }
+  });
+}
