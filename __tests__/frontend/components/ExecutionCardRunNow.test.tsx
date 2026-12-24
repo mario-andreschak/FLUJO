@@ -42,7 +42,7 @@ const runNowButton = () => screen.getAllByRole('button', { name: translate('en',
 beforeEach(() => {
   window.localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
   mockRunNow.mockReset();
-  mockLoadRuns.mockReset().mockResolvedValue([]);
+  mockLoadRuns.mockReset().mockResolvedValue({ runs: [], older: null });
 });
 afterEach(() => window.localStorage.clear());
 
@@ -83,15 +83,32 @@ describe('Run now on an automation card (#1553)', () => {
 
   it('offers to run an interrupted run again with the same data', async () => {
     mockRunNow.mockResolvedValue({ success: true, runId: 'run-2', queuedAt: '2026-12-23T12:00:00.000Z' });
-    mockLoadRuns.mockResolvedValue([{
+    mockLoadRuns.mockResolvedValue({ older: null, runs: [{
       runId: 'run-1', conversationId: '', firedAt: '2026-12-23T12:00:00.000Z', status: 'error', interrupted: true,
       triggerSummary: 'Webhook', error: 'FLUJO stopped during this run.',
-    }]);
+    }] });
     mount(entry());
     fireEvent.click(screen.getAllByRole('button', { name: translate('en', 'automations.card.showHistory') })[0]);
     expect(await screen.findByText(translate('en', 'automations.card.interrupted'))).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: translate('en', 'automations.card.runAgain') }));
     await waitFor(() => expect(mockRunNow).toHaveBeenCalledWith('morning', 'run-1'));
+  });
+
+  it('reaches every run, also those before the newest ones', async () => {
+    const run = (index: number) => ({
+      runId: `run-${index}`, conversationId: '', firedAt: '2026-12-23T12:00:00.000Z', status: 'completed', triggerSummary: `Start ${index}`,
+    });
+    mockLoadRuns.mockImplementation(async (_id: string, before?: number) => (
+      before === undefined ? { runs: [run(2)], older: 7 } : { runs: [run(0), run(1)], older: null }
+    ));
+    mount(entry());
+    fireEvent.click(screen.getAllByRole('button', { name: translate('en', 'automations.card.showHistory') })[0]);
+    expect(await screen.findByText(/Start 2/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: translate('en', 'automations.card.showOlderRuns') }));
+    expect(await screen.findByText(/Start 0/)).toBeInTheDocument();
+    expect(screen.getByText(/Start 1/)).toBeInTheDocument();
+    expect(mockLoadRuns).toHaveBeenLastCalledWith('morning', 7);
+    expect(screen.queryByRole('button', { name: translate('en', 'automations.card.showOlderRuns') })).not.toBeInTheDocument();
   });
 });
 

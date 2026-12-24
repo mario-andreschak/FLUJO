@@ -138,6 +138,7 @@ describe('the workflow API', () => {
     const view = await run(`export const meta = { name: 'Two helpers', phases: [{ title: 'Ask' }] };
 phase('Ask');
 log('starting', { n: args.n });
+log('x'.repeat(50_000) + ' the end');
 const a = await agent('first', { label: 'One' });
 const b = await agent('second');
 return { a, b, spent: budget.spent(), total: budget.total };`, { n: 2 });
@@ -145,6 +146,7 @@ return { a, b, spent: budget.spent(), total: budget.total };`, { n: 2 });
     expect(view.result).toEqual({ a: 'answer to first', b: 'answer to second', spent: 30, total: null });
     expect(view.helpers.map((helper) => [helper.label, helper.phase, helper.state])).toEqual([['One', 'Ask', 'completed'], [undefined, 'Ask', 'completed']]);
     expect(view.logs.map((line) => line.message)).toContain('starting {"n":2}');
+    expect(view.logs.some((line) => line.message.endsWith(' the end'))).toBe(true);
     const request = startHelper.mock.calls[0][0] as HelperRequest;
     expect(request).toMatchObject({ parentConversationId: 'chat', prompt: 'first', label: 'One', deliverToParent: false });
     expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ runId: view.runId, status: 'completed' }));

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { CLAIM_JOB } from './release-github.mjs';
-import { checkToJudge, claim, earlierRunOfVersion, requireGreenMain } from './release-preflight.mjs';
+import { CLAIM_JOB, PROOF_JOB } from './release-github.mjs';
+import { checkToJudge, claim, earlierRunOfVersion, requireFullCheck, requireGreenMain } from './release-preflight.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 const S = 'a'.repeat(40);
@@ -115,6 +115,30 @@ test('a green main, a red check with real changes after it, or a red check from 
   assert.match(lines[0], /^::warning::Why The release commit's own check .* failed could not be read \(test › Run Jest \(its log could not be read: gh: Not Found \(HTTP 404\)\)\); the main check gate reads it again\.$/);
 });
 
+test('the release run refuses a commit no full check proved: none, a red one, one older than a day before other merges', async () => {
+  const now = () => Date.parse(at(0));
+  const full = (fields) => ({ id: 70, path: '.github/workflows/verify-full.yml', event: 'workflow_dispatch', head_branch: 'main', head_sha: OLD, status: 'completed', conclusion: 'success',
+    created_at: at(-60), updated_at: at(0), run_attempt: 1, html_url: 'https://github.com/run/70', ...fields });
+  const proof = (runs, jobs = [{ id: 7, name: 'verification', conclusion: 'success', steps: [{}] }]) => fakeGitHub({
+    'actions/workflows/verify-full.yml/runs': runs, 'actions/runs/70/attempts/1/jobs': { jobs }, [`compare/${OLD}...${S}`]: { status: 'ahead', total: 1, messages: ['Fix the flow list (#12)'] },
+    'check-runs/7/annotations': [], 'actions/jobs/7/logs': 'not ok 4 - installs the packed packages',
+  });
+  const lines = [];
+  const pages = [];
+  const ask = (github, options = {}) => requireFullCheck({ run: github.run, sha: S, wait: async () => {}, now, log: (line) => lines.push(line), summary: (text) => pages.push(text), ...options });
+  await ask(proof([full()]));
+  assert.match(lines.pop(), /^The release commit aaaaaaaa is proven by the full check at bbbbbbbb \(https:\/\/github\.com\/run\/70\)/);
+  await assert.rejects(ask(proof([])), /No full check in the last day proved the release commit aaaaaaaa.* Nothing was built or published\. The release supervisor goes on once a full check on main has passed/);
+  await assert.rejects(ask(proof([full({ created_at: at(-25 * 60) })])), /No full check in the last day/, 'the commit has merges that check never saw');
+  const broken = proof([full({ conclusion: 'failure' })], [{ id: 7, name: 'MCP artifact smoke (windows-latest, Node 24.22.1)', conclusion: 'failure', runner_name: 'r', steps: [{ name: 'Qualify', conclusion: 'failure' }] }]);
+  await assert.rejects(ask(broken), /The full check at bbbbbbbb failed for a real reason: MCP artifact smoke \(windows-latest, Node 24\.22\.1\) › Qualify: not ok 4/);
+  assert.deepEqual([lines, pages], [[], []]);
+
+  await ask(broken, { unproven: true });
+  assert.match(lines[0], /^::warning title=Released without a full check::A person started this release with --unproven\. The full check at bbbbbbbb failed/);
+  assert.match(pages[0], /^### Released without a full check\n\nA person started/, 'the run\'s page shows it');
+});
+
 test('the release run claims its version and refuses a red main before it builds, and the supervisor ignores a run that stepped aside (#1823)', () => {
   const { jobs } = YAML.parse(readFileSync(new URL('../.github/workflows/publish-npm.yml', import.meta.url), 'utf8'));
   assert.equal(jobs.claim.name, CLAIM_JOB);
@@ -122,8 +146,11 @@ test('the release run claims its version and refuses a red main before it builds
   assert.equal(jobs.claim.permissions.actions, 'write', 'it cancels its own run');
   assert.equal(jobs.preflight.needs, 'claim');
   assert.ok(jobs.preflight.steps.some((step) => step.run === 'node scripts/release-preflight.mjs main-green'));
-  assert.equal(jobs.prepare.needs, 'preflight');
-  assert.equal(jobs['verify-main'].needs, 'preflight');
+  assert.equal(jobs.proof.name, PROOF_JOB, 'the supervisor knows by this name that nothing is wrong with the commit itself');
+  assert.equal(jobs.proof.needs, 'claim');
+  assert.deepEqual(jobs.proof.permissions, { contents: 'read', actions: 'read', checks: 'read' });
+  assert.deepEqual(jobs.prepare.needs, ['preflight', 'proof']);
+  assert.deepEqual(jobs['verify-main'].needs, ['preflight', 'proof']);
   const stop = jobs['verify-main'].steps.at(-1);
   assert.equal(stop.if, 'failure()', 'a red main stops prepare too, instead of hours later');
   assert.match(stop.run, /gh run cancel "\$GITHUB_RUN_ID"/);

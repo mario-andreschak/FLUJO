@@ -1,5 +1,4 @@
 import { flowApiName } from '@/shared/types/flow/apiName';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -140,7 +139,6 @@ async function POST_handler(
       throw new Error('Question answers must be arrays of strings');
     }
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.warn('Invalid request body', { requestId, error: error instanceof Error ? error.message : error });
     return NextResponse.json({ error: 'Invalid request body', details: error instanceof Error ? error.message : 'Unknown error' }, { status: 400 });
   }
@@ -461,7 +459,6 @@ async function POST_handler(
 
     } catch (error) {
 
-      if (error instanceof ConversationLogReadPressureError) throw error;
       log.error('Error processing tool response action', {
         requestId,
         conversationId,

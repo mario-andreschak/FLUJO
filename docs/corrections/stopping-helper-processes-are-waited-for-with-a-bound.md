@@ -14,8 +14,8 @@ process tree, closes this side of the pipes and waits once more. Then it gives
 up with an error. Every step is logged. A child that exited cleanly keeps its
 real exit code, so its reservation is released and the next turn runs. Codex's
 own `stop()` ends in the same step instead of throwing. On Windows an exited
-child's process number may already belong to another program, so only its
-pipes are closed there.
+child's process number may already belong to another program, so this step only
+closes its pipes there.
 
 A child that had to be killed, or that still never closes, keeps its
 reservation held on purpose: its effects are unknown. The turn still ends
