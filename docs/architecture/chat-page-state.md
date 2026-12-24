@@ -121,14 +121,17 @@ is edited comes back with the name.
 
 A file goes to the server as soon as it is in a box, three at a time so that the
 stream and the person's actions keep their connections. It has the same id here
-and there (`PUT /api/chat/attachments/[id]`), so an upload that is made twice
-gives one file. `uploads` in the state says how far each one is.
+and there, so an upload that is made twice gives one file. It goes in parts
+(`PUT /api/uploads/[id]`), so after a cut or a reload it goes on where it was;
+`PUT /api/chat/attachments/[id]?name=&type=` then gives it its name and answers
+what the AI gets of it. `uploads` in the state says how far each one is.
 
 Sending never waits for an upload in front of the person: the message leaves the
 box, stands in the talk as sending, and goes out when its files are on the
 server. An upload without an answer goes on by itself, also after a reload. One
 that the server refuses keeps the message on this device as failed, with "Try
-again" and "Edit".
+again" and "Edit". "Try again" also brings a file the server has thrown away
+because nobody used it for a long time.
 
 ## Why zustand
 

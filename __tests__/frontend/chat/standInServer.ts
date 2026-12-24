@@ -80,6 +80,8 @@ export class StandInServer {
   private readonly gotTexts = new Set<string>();
   /** While set, the agent works on for a while after the server was told to stop it. */
   stopsSlowly = false;
+  /** What the server says the AI gets of a file. */
+  noteOfFiles?: FileReference['note'];
   private lives = 1;
   private clock = 1_000;
   private rows = new Map<string, ConversationListItem>();
@@ -354,9 +356,14 @@ export class StandInServer {
   }
 
   upload({ id, name, type }: FileToUpload, size: number): FileReference {
-    const file = { id, name, size, mimeType: type, href: `/api/chat/attachments/${id}` };
+    const file = { id, name, size, mimeType: type, href: `/api/chat/attachments/${id}`, note: this.noteOfFiles };
     this.files.set(id, file);
     return file;
+  }
+
+  /** Nobody used the file for a long time. */
+  forgetFile(id: string): void {
+    this.files.delete(id);
   }
 
   send(chatId: string, message: SendMessage) {

@@ -96,6 +96,27 @@ test('30 files at once arrive, can be taken back, and leave the box in the windo
   await expect(page.getByRole('list', { name: 'Files' })).toHaveCount(0);
 });
 
+test('a large file goes on where it was after a reload', async ({ page }) => {
+  await openChat(page);
+  const size = 40 * 1024 * 1024;
+  const offsets: number[] = [];
+  let cut = true;
+  await page.route(({ pathname }) => pathname.startsWith('/api/uploads/'), async route => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'));
+    if (cut && offset > 0) return route.abort();
+    offsets.push(offset);
+    return route.fallback();
+  });
+  await page.locator('input[type=file]').first().setInputFiles({ name: 'film.mov', mimeType: 'video/quicktime', buffer: Buffer.alloc(size) });
+  await expect.poll(() => [...chats.arrived.values()]).toEqual([16 * 1024 * 1024]);
+  await expect(page.getByText('Not uploaded yet. FLUJO keeps trying.')).toBeVisible();
+  await page.reload();
+  cut = false;
+  await expect.poll(() => chats.server.uploadedFiles()).toEqual(['film.mov']);
+  expect([...chats.arrived.values()]).toEqual([size]);
+  expect(Math.max(...offsets)).toBe(32 * 1024 * 1024);
+});
+
 test('Enter twice sends once, and Enter belongs to the word being composed and to an open list', async ({ page }) => {
   await openChat(page);
   await field(page).fill('Only once');

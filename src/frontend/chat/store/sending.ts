@@ -183,7 +183,9 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       try {
         await ask(sending);
       } catch (error) {
+        const files = await uploads.anew(sending.message.files ?? []);
         if (!isWanted(sending)) return;
+        if (files.length) sending.message = { ...sending.message, files };
         sending.asked = false;
         holdBack(sending, {
           key: error instanceof FileNotUploaded

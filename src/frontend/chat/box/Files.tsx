@@ -51,7 +51,8 @@ function FileItem({ box, file, isPastedText, onIntoText, onRemoved }: FileItemPr
   const [isBroken, setBroken] = useState(false);
   const { name, size, reference } = file;
   const share = formatNumber(upload?.share ?? 0, { style: 'percent', maximumFractionDigits: 0 });
-  const note = reference?.note ? attachmentStatusText(reference.note, t, tp) : formatBytes(size);
+  const goesWithChat = [{ uploadId: file.id }];
+  const note = attachmentStatusText({ note: reference?.note, stored: goesWithChat }, t, tp, formatNumber) ?? formatBytes(size);
   return (
     <li className={styles.file} data-failed={upload?.failed}>
       {picture && !isBroken

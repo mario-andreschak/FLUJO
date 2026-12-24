@@ -1,3 +1,4 @@
+import omit from 'lodash/omit';
 import type { ChatPageApi } from '@/frontend/chat/api';
 import type { FileReference } from '@/shared/types/chatPage';
 import { detailOf, isRefusal, type Asking } from './asking';
@@ -128,6 +129,11 @@ export function createUploads({ api, asking, core, device, onArrived }: Options)
     take(file: DraftFile, blob: Blob) {
       bytes.set(file.id, blob);
       void bring(file).catch(() => undefined);
+    },
+    /** The server said no, maybe because it does not have a file any more: what is still here is brought again. */
+    async anew(files: readonly DraftFile[]): Promise<DraftFile[]> {
+      const held = await bytesOf(files);
+      return files.map(file => held.has(file) ? omit(file, 'reference') : file);
     },
     /** The device is about to forget these files, but this window may still need them. */
     async hold(files: readonly DraftFile[]) {

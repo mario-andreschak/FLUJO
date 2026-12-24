@@ -215,6 +215,19 @@ describe('a message with files', () => {
     expect(page.own()).toEqual([]);
   });
 
+  it('that the server has thrown away meanwhile are brought again with "Try again"', async () => {
+    const { server, page } = await chatWindow();
+    const [{ id }] = page.store.addDraftFiles('a', [plan()]);
+    await settle();
+    server.forgetFile(id);
+    page.store.send('a', { text: 'Look', files: page.state().drafts.get('a')!.files, when: 'now' });
+    await settle();
+    expect(page.own()).toEqual([['Look', 'failed']]);
+    await page.store.tryAgain('a', page.content()!.outbox[0].clientId);
+    await settle();
+    expect(server.talk('a').messages[0].media).toHaveLength(1);
+  });
+
   it('taken out while its files are on their way is gone everywhere', async () => {
     const { server, page } = await chatWindow();
     page.network.held = [];

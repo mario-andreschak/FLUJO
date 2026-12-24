@@ -1,5 +1,6 @@
 'use client';
 
+import { PART_BYTES } from '@/frontend/utils/uploadInParts';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type {
   AnsweredMatter,
@@ -123,21 +124,40 @@ async function answerOf<Value>(response: Response): Promise<Value> {
 }
 
 /** `fetch` does not say how much of a body has gone out. */
-function uploadFile(file: FileToUpload, bytes: Blob, { signal, onProgress }: UploadHandlers): Promise<FileReference> {
+function put(path: string, body: Blob | null, { signal, onProgress }: UploadHandlers): Promise<Response> {
   return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
     const request = new XMLHttpRequest();
-    const path = `/api/chat/attachments/${encodeURIComponent(file.id)}`;
-    request.open('PUT', withWorkspaceUrl(withQuery(path, { name: file.name, type: file.type })));
-    request.setRequestHeader('Content-Type', 'application/octet-stream');
-    request.upload.onprogress = ({ loaded, total }) => onProgress(total ? loaded / total : 0);
-    request.onload = () => {
-      answerOf<FileReference>(new Response(request.responseText, { status: request.status })).then(resolve, reject);
-    };
+    const abort = () => request.abort();
+    request.open('PUT', withWorkspaceUrl(path));
+    if (body) request.setRequestHeader('Content-Type', 'application/octet-stream');
+    request.upload.onprogress = ({ loaded }) => onProgress(loaded);
+    request.onload = () => resolve(new Response(request.responseText, { status: request.status }));
     request.onerror = () => reject(new TypeError('Failed to upload'));
     request.onabort = () => reject(signal.reason);
-    signal.addEventListener('abort', () => request.abort(), { once: true });
-    request.send(bytes);
+    request.onloadend = () => signal.removeEventListener('abort', abort);
+    signal.addEventListener('abort', abort, { once: true });
+    request.send(body);
   });
+}
+
+/** Sends the parts the server does not have yet, then names the file. After a cut it goes on where it was. */
+async function uploadFile(file: FileToUpload, bytes: Blob, { signal, onProgress }: UploadHandlers): Promise<FileReference> {
+  const id = encodeURIComponent(file.id);
+  const { size } = bytes;
+  let received = 0;
+  while (received < size) {
+    const offset = received;
+    const part = bytes.slice(offset, offset + PART_BYTES);
+    const response = await put(withQuery(`/api/uploads/${id}`, { offset, size }), part, {
+      signal, onProgress: sent => onProgress((offset + sent) / size),
+    });
+    const serverHasLess = response.status === 409;
+    const answer: { received: number } = await (serverHasLess ? response.json() : answerOf(response));
+    received = answer.received;
+  }
+  const named = withQuery(`/api/chat/attachments/${id}`, { name: file.name, type: file.type });
+  return answerOf<FileReference>(await put(named, null, { signal, onProgress: () => undefined }));
 }
 
 export function createChatPageApi(): ChatPageApi {

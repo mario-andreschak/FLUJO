@@ -34,7 +34,7 @@ const others: Record<string, unknown> = {
 };
 const files = ['src/cart.ts', 'src/checkout/payment.ts', 'docs/cart.md'];
 
-const routes = (api: Api): Array<[string, RegExp, (asked: Asked) => Promise<unknown>]> => {
+const routes = (api: Api, arrived: Map<string, number>): Array<[string, RegExp, (asked: Asked) => Promise<unknown>]> => {
   const chat = '/v1/chat/conversations/([^/]+)';
   const message = `${chat}/messages/([^/]+)`;
   const exactly = (path: string) => new RegExp(`^${path}$`);
@@ -49,13 +49,17 @@ const routes = (api: Api): Array<[string, RegExp, (asked: Asked) => Promise<unkn
     ['DELETE', exactly(message), ({ ids: [id, sent] }) => api.deleteMessage(id, sent)],
     ['POST', exactly(`${chat}/stop`), async ({ ids: [id], body }) => api.stopChat(id, await body() as StopChat)],
     ['PATCH', exactly(`${chat}/setup`), async ({ ids: [id], body }) => api.changeSetup(id, await body() as Parameters<Api['changeSetup']>[1])],
-    ['PUT', exactly('/api/chat/attachments/([^/]+)'), async ({ ids: [id], query, request }) => {
-      let size = 0;
-      for await (const piece of request) size += (piece as Buffer).length;
-      return api.uploadFile({ id, name: query.name, type: query.type }, { size } as Blob, {
-        signal: new AbortController().signal, onProgress: () => undefined,
-      });
+    ['PUT', exactly('/api/uploads/([^/]+)'), async ({ ids: [id], query, request }) => {
+      let end = Number(query.offset);
+      for await (const piece of request) end += (piece as Buffer).length;
+      const received = Math.max(end, arrived.get(id) ?? 0);
+      arrived.set(id, received);
+      return { received };
     }],
+    ['PUT', exactly('/api/chat/attachments/([^/]+)'), ({ ids: [id], query }) =>
+      api.uploadFile({ id, name: query.name, type: query.type }, { size: arrived.get(id) ?? 0 } as Blob, {
+        signal: new AbortController().signal, onProgress: () => undefined,
+      })],
     ['GET', exactly('/api/reference-search/files'), async ({ query }) => ({
       items: files.filter(path => path.includes(query.q)).map(path => ({
         path: `C:\\work\\shop\\${path.replaceAll('/', '\\')}`, name: path.split('/').at(-1), isDirectory: false,
@@ -71,7 +75,8 @@ export async function startChatStandIn() {
   const server = new StandInServer();
   const network = new StandInNetwork(server);
   const api = network.api();
-  const known = routes(api);
+  const arrived = new Map<string, number>();
+  const known = routes(api, arrived);
 
   const stream = (request: ChatPageStreamRequest, response: ServerResponse) => {
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
@@ -115,10 +120,12 @@ export async function startChatStandIn() {
   const { port } = http.address() as AddressInfo;
 
   const isOurs = ({ pathname }: URL) => pathname.startsWith('/v1/chat/') || pathname.startsWith('/api/needs-you')
-    || pathname.startsWith('/api/chat/attachments/') || pathname === '/api/reference-search/files' || pathname in others;
+    || pathname.startsWith('/api/uploads/') || pathname.startsWith('/api/chat/attachments/') || pathname === '/api/reference-search/files' || pathname in others;
   return {
     server,
     network,
+    /** How much of each uploaded file is here. */
+    arrived: arrived as ReadonlyMap<string, number>,
     /** Everything the chat page asks for in this window comes from here. */
     async use(page: Page) {
       await page.context().route(isOurs, async route => {

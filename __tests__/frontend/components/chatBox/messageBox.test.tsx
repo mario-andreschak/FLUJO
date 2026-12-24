@@ -278,6 +278,14 @@ describe('files', () => {
     await waitFor(() => expect(server.uploadedFiles()).toHaveLength(1));
   });
 
+  it('says at the file what the AI gets of it', async () => {
+    const server = openChat();
+    server.noteOfFiles = { code: 'text-extracted', shortened: { kept: 1000 } };
+    const { store } = await openBox({ server, chat: 'a' });
+    act(() => { store.addDraftFiles('a', [new File(['1'], 'report.docx')]); });
+    expect(await screen.findByText(/^Text extracted · .*1,000/)).toBeInTheDocument();
+  });
+
   it('a refused upload says so at the file and can be tried again', async () => {
     const device = new StandInDevice();
     const { network, store, server } = await openBox({ server: openChat(), chat: 'a', device });
