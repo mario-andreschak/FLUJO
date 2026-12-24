@@ -52,7 +52,7 @@ export interface DebuggerStateView {
   trackingInfo: { nodeExecutionTracker: NodeExecutionTrackerEntry[] };
   source?: FlowInvocationSource;
   lastResponse?: string | Record<string, unknown>;
-  status?: 'running' | 'waiting' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error' | 'capped';
+  status?: 'running' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error' | 'capped';
   currentNodeId?: string;
   breakpoints?: string[];
   flowSnapshot?: Flow;

@@ -15,6 +15,7 @@ import { assertNativeOriginalProcessHost } from '@/backend/execution/flow/handle
 import { createClaudeOwnedProcessSpawner } from './claudeOwnedProcess';
 import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
 import { mcpService } from '@/backend/services/mcp';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { collectClaudeAllowance, claudeAllowanceSnapshot, claudeRateLimitSignals } from '@/backend/services/model/allowance/claude';
 import { allowanceAccountKey, recordAllowanceSnapshot, recordAllowanceSignal } from '@/backend/services/model/allowance/store';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
@@ -930,7 +931,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             recordToolResult({ id: callId, resultContent: freshness.reason });
             return { content: [{ type: 'text', text: freshness.reason }], isError: true };
           }
-          const result = await mcpService.callTool(
+          const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
             server,
             originalTool,
             effectiveArgs,
@@ -952,7 +953,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             ownerScopeForRun({ runId, conversationId }),
             conversationId ? { conversationId } : undefined,
             ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
-          );
+          ));
           // A cooperative MCP abort can still return after the run lease changed.
           // Reject that late result before statistics, resource writes or a
           // transcript message can observe it.

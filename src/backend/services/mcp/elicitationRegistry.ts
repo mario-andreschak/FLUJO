@@ -101,7 +101,6 @@ function checkedMetadata(metadata: PendingElicitationMetadata): {
 /** Register an elicitation until the person answers, cancels, or stops the run. */
 export function registerPendingElicitation(
   elicitationId: string,
-  _timeoutMs?: number,
   metadata?: PendingElicitationMetadata,
 ): Promise<ElicitResult> {
   const workspace = getCurrentWorkspace();
@@ -161,6 +160,14 @@ export function resolveConversationElicitation(
   const pending = registry.get(key);
   if (!pending || pending.metadata?.conversationId !== conversationId) return false;
   return settle(key, pending, validateElicitationResponse(pending.metadata, result));
+}
+
+/** The chat was parked: the live tool gets no answer, and the card stays because the chat keeps the form. */
+export function withdrawConversationElicitation(conversationId: string, elicitationId: string): void {
+  const key = keyOf(elicitationId, conversationId);
+  const pending = registry.get(key);
+  registry.delete(key);
+  pending?.resolve({ action: 'cancel' });
 }
 
 export function cancelConversationElicitation(conversationId: string, elicitationId: string): boolean {

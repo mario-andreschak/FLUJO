@@ -8,7 +8,6 @@ import { workspaceCacheKey } from '@/utils/workspace';
 
 const ACTIVE_FLOW_STATUSES = new Set([
   'running',
-  'waiting',
   'awaiting_tool_approval',
   'paused_debug',
 ]);
@@ -129,26 +128,15 @@ export function hasRegisteredRun(conversationId: string): boolean {
   return false;
 }
 
-export function cancelConversationExecution(conversationId: string, reason: string): boolean {
-  let cancelled = false;
+/** Ends the runs of one conversation that go on right now, with this reason. */
+export function abortConversationRuns(conversationId: string, reason: Error): boolean {
+  let aborted = false;
   for (const run of currentRuns().values()) {
-    if (run.conversationId !== conversationId) continue;
-    run.controller.abort(new Error(reason));
-    cancelled = true;
+    if (run.conversationId !== conversationId || run.controller.signal.aborted) continue;
+    run.controller.abort(reason);
+    aborted = true;
   }
-  const state = FlowExecutor.conversationStates.get(conversationId);
-  if (state && ACTIVE_FLOW_STATUSES.has(state.status ?? '')) {
-    state.isCancelled = true;
-    cancelled = true;
-  }
-  cancelAllToolCalls(conversationId);
-  if (state?.logicalRunId && state.logicalRunId !== conversationId) {
-    cancelAllToolCalls(state.logicalRunId);
-  }
-  clearPendingApprovals(conversationId);
-  clearPendingQuestions(conversationId);
-  clearPendingElicitations(conversationId);
-  return cancelled;
+  return aborted;
 }
 
 /**

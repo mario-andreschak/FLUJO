@@ -1,7 +1,6 @@
 import type OpenAI from 'openai';
 import { randomUUID } from 'crypto';
 import { workspaceCacheKey } from '@/utils/workspace';
-import { persistPendingInputAnswer } from './pendingInputStore';
 
 /** Live delivery mailboxes for saved approvals owned by self-orchestrating adapters. */
 interface PendingApproval {
@@ -64,20 +63,7 @@ export function resolvePendingApproval(
   return true;
 }
 
-export async function answerPendingApproval(
-  conversationId: string,
-  toolCallId: string,
-  approved: boolean,
-): Promise<boolean> {
-  await persistPendingInputAnswer(conversationId, toolCallId, {
-    action: approved ? 'approve' : 'reject',
-    toolResult: approved ? 'approve' : 'reject',
-    answeredAt: Date.now(),
-  });
-  return resolvePendingApproval(conversationId, toolCallId, approved);
-}
-
-/** Take back a live mailbox after its durable wait is parked or stopped. */
+/** Take back a live wait whose run ended, was parked or stopped. */
 export function withdrawPendingApproval(conversationId: string, toolCallId: string): boolean {
   const key = workspaceCacheKey(conversationId);
   const perConv = registry.get(key);

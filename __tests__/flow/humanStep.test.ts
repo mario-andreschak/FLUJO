@@ -385,7 +385,7 @@ describe('a Human step', () => {
       expect(drafts()).toBe(1);
     });
 
-    it('keeps waiting past its old deadline and accepts the late answer', async () => {
+    it('times out after its deadline, never approves, and refuses a late answer', async () => {
       const conversationId = 'deadline';
       await start(conversationId, draftReviewSend(conversationId, { mode: 'approval', prompt: 'Send?', timeoutMinutes: 5 }, 'Sent.'));
       const { view } = waitingCall(conversationId);
@@ -393,14 +393,15 @@ describe('a Human step', () => {
 
       expect(decideHumanTask(stateOf(conversationId), {
         requestId: view.requestId, accept: true, answer: { digest: view.digest }, channel: 'api', now: late,
-      })).toMatchObject({ kind: 'recorded', receipt: { outcome: 'approved' } });
+      })).toMatchObject({ kind: 'refused', status: 410 });
 
-      const report = await sweepHumanTasks(late, { full: true });
+      const report = await sweepHumanTasks(late);
 
       expect(report.continued).toBe(1);
-      expect(stateOf(conversationId).messages.at(-1)?.content).toBe('Sent.');
-      expect(resultOf(conversationId)).toMatchObject({ outcome: 'approved' });
-      expect(await getHumanTaskEntry(view.requestId)).toMatchObject({ status: 'applied', outcome: 'approved' });
+      expect(stateOf(conversationId).messages.at(-1)?.content).toBe('Nobody answered in time.');
+      expect(resultOf(conversationId)).toMatchObject({ outcome: 'timed_out' });
+      expect(stateOf(conversationId).variableSources?.review?.from).toBe('rule');
+      expect(await getHumanTaskEntry(view.requestId)).toMatchObject({ status: 'applied', outcome: 'timed_out' });
     });
 
     it('leaves a step alone before its deadline', async () => {

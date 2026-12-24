@@ -1,0 +1,49 @@
+// Ends a run that only waits for a person, without losing anything: its chat keeps what it asked and
+// goes on in a new turn with the answer (docs/architecture/human-input-waiting.md).
+import { createLogger } from '@/utils/logger';
+import { RunParkedError } from './cancellation';
+import { abortConversationRuns } from './cancellationCoordinator';
+import { getConversationStates } from './conversationStateRegistry';
+import { ancestorsOf, isWaitingForPerson } from './pendingInputs';
+import { onRunSlotsFull } from './runAdmission';
+import { parkedToolCallIds } from './toolCallIds';
+import type { SharedState } from './types';
+
+const log = createLogger('backend/execution/flow/runParking');
+
+/** Ends the runs of a waiting chat. The AI program let go of the call, or FLUJO needs the place. */
+export function parkRun(conversationId: string | undefined): void {
+  const state = conversationId ? getConversationStates().get(conversationId) : undefined;
+  if (!conversationId || state?.isCancelled || !isWaitingForPerson(state)) return;
+  if (abortConversationRuns(conversationId, new RunParkedError())) log.info('Parked a chat that waits for a person', { conversationId });
+}
+
+function helpersOf(conversationId: string): SharedState[] {
+  return [...getConversationStates().values()].filter((state) => ancestorsOf(state).some((parent) => parent.conversationId === conversationId));
+}
+
+/** The chat was stopped or deleted: its run and its helpers stop waiting for a person. */
+export function stopWaitingRuns(conversationId: string): void {
+  const state = getConversationStates().get(conversationId);
+  for (const chat of [...(state ? [state] : []), ...helpersOf(conversationId)]) {
+    if (chat.conversationId && isWaitingForPerson(chat)) abortConversationRuns(chat.conversationId, new Error('The person stopped this chat.'));
+  }
+}
+
+/** Whether nothing goes on in this run any more: each of its open calls waits for a person, and so does each helper of it. */
+function onlyWaits(state: SharedState): boolean {
+  if (state.status !== 'running' || !state.conversationId || state.ephemeral || state.parentRunId || state.meetingParticipant || !isWaitingForPerson(state)) return false;
+  const waiting = parkedToolCallIds(state);
+  for (const message of state.messages) if (message.role === 'tool') waiting.add(message.tool_call_id);
+  if (state.messages.some((message) => message.role === 'assistant' && message.tool_calls?.some((call) => !waiting.has(call.id)))) return false;
+  return helpersOf(state.conversationId).every((helper) => helper.status !== 'running' || isWaitingForPerson(helper));
+}
+
+function parkLongestWaitingRun(): boolean {
+  const askedAt = (state: SharedState) => Math.max(...state.pendingInputs!.map((input) => input.askedAt));
+  const longest = [...getConversationStates().values()].filter(onlyWaits).sort((a, b) => askedAt(a) - askedAt(b))[0];
+  parkRun(longest?.conversationId);
+  return Boolean(longest);
+}
+
+onRunSlotsFull(parkLongestWaitingRun);

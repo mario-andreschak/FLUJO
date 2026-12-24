@@ -10,6 +10,7 @@ import * as serverConfigUpdate from './serverConfigUpdate';
 import { ensureManagedServerRootDir } from './serverConfigSave';
 import { subscribeModernResource, retireModernSubscriptions } from './modernSubscriptions';
 import { completeRequiredUrlElicitations, requiredUrlElicitationsOf } from './elicitation';
+import { withToolCallInFlight } from './toolCallsInFlight';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import { getHarnessExecution, harnessResourceSnapshot } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
@@ -1937,14 +1938,14 @@ export class MCPService {
           errorType: 'mcp-isolation', statusCode: error instanceof McpIsolationError && error.code !== 'ISOLATION_UNAVAILABLE' ? 403 : 503 };
       }
       await assertBundledFlujoWorkloadEffectCurrent();
-      const dispatch = () => callToolFunction(
+      const dispatch = () => withToolCallInFlight(serverName, { timeout, signal, toolName }, (limit, callSignal) => callToolFunction(
         client,
         serverName,
         toolName,
         effectiveArgs,
-        timeout,
+        limit,
         onProgress,
-        signal,
+        callSignal,
         source,
         callerNodeId,
         ownerScope,
@@ -1952,7 +1953,7 @@ export class MCPService {
         protectedDispatch ? verifyProtectedRecipient : undefined,
         trustedContext?.conversationId,
         folders,
-      );
+      ));
       let result = await dispatch();
       // URLElicitationRequiredError (-32042): the server needs the person to
       // open a link first. Ask in the calling run, then try the call again.

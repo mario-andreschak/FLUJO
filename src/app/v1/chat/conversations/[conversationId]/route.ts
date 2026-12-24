@@ -33,10 +33,6 @@ import { deleteRunResources } from '@/backend/services/runResources';
 import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
 import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
-import {
-  cancelConversationExecution,
-  hasRegisteredRun,
-} from '@/backend/execution/flow/cancellationCoordinator';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
@@ -59,6 +55,12 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { saveApprovalSettingDuringRun } from '@/backend/execution/flow/approvalSetting';
+import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { dropPendingInputs } from '@/backend/execution/flow/pendingInputs';
+import { stopWaitingRuns } from '@/backend/execution/flow/runParking';
+import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
+import { openCardsOf } from '@/backend/services/pendingInputs/openMatters';
+import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -281,37 +283,8 @@ async function GET_handler(
       // A tool deadline can finish the run before its input mailbox expires.
       // Do not restore that orphaned prompt after the terminal stream closes.
       const inputClosed = sharedState.personaArchived || ['completed', 'error', 'capped'].includes(sharedState.status ?? '');
-      const durableInputs = inputClosed ? [] : sharedState.pendingInputs ?? [];
-      const durableQuestions = durableInputs.flatMap(input => input.kind === 'question' ? [{
-        questionId: input.id,
-        questions: input.questions,
-        createdAt: input.askedAt,
-        ...(input.node ? { node: input.node } : {}),
-      }] : []);
-      const durableElicitations = durableInputs.flatMap(input => input.kind === 'form' ? [{
-        elicitationId: input.id,
-        message: input.text,
-        createdAt: input.askedAt,
-        mode: input.mode,
-        ...(input.serverName ? { serverName: input.serverName } : {}),
-        ...(input.node ? { node: input.node } : {}),
-        ...(input.mode === 'url' ? { url: input.url } : { requestedSchema: input.requestedSchema ?? {} }),
-      }] : []);
-      const questionIds = new Set(durableQuestions.map(input => input.questionId));
-      const elicitationIds = new Set(durableElicitations.map(input => input.elicitationId));
-      const liveQuestions = inputClosed ? [] : listPendingQuestions(conversationId)
-        .filter(input => !questionIds.has(input.questionId));
-      const liveElicitations = inputClosed ? [] : listPendingElicitations(conversationId)
-        .filter(input => !elicitationIds.has(input.elicitationId));
-      const durableToolCalls = durableInputs.flatMap(input => input.kind === 'approval' ? [input.toolCall] : []);
-      const toolCallIds = new Set(durableToolCalls.map(input => input.id));
-      const liveToolCalls = inputClosed ? [] : listPendingToolCalls(conversationId)
-        .filter(input => !toolCallIds.has(input.id));
-      const toolCalls = [...durableToolCalls, ...liveToolCalls];
       return NextResponse.json({ ...conversationData, pendingInputs: {
-        questions: [...durableQuestions, ...liveQuestions],
-        elicitations: [...durableElicitations, ...liveElicitations],
-        ...(toolCalls.length > 0 ? { toolCalls } : {}),
+        ...(inputClosed ? { questions: [], elicitations: [] } : openCardsOf(conversationId, sharedState.pendingInputs)),
         nextSeq: executionEventBus.currentSeq(conversationId),
       } }, { headers: { 'Cache-Control': 'private, no-store' } });
     } else {
@@ -697,14 +670,20 @@ async function DELETE_handler(
     return NextResponse.json({ error: 'Invalid conversationId' }, { status: 400 });
   }
 
+  // A running legacy execution already holds the conversation lease. Preserve
+  // tombstone-first cancellation so DELETE does not wait for an unbounded run
+  // before it can request shutdown; ownership is still re-read authoritatively
+  // after the lease is acquired and no destructive write happens before then.
   const preLockLiveState = FlowExecutor.conversationStates.get(conversationId);
-  const hasLiveExecution = hasRegisteredRun(conversationId)
-    || ['running', 'waiting', 'awaiting_tool_approval', 'paused_debug'].includes(preLockLiveState?.status ?? '');
   let tombstonedBeforeLock = false;
-  if (hasLiveExecution && (!preLockLiveState || !isPersonaOwnedConversationState(preLockLiveState))) {
+  if (
+    preLockLiveState?.status === 'running'
+    && !isPersonaOwnedConversationState(preLockLiveState)
+  ) {
     markConversationDeleted(conversationId);
     tombstonedBeforeLock = true;
-    cancelConversationExecution(conversationId, 'Conversation deleted.');
+    preLockLiveState.isCancelled = true;
+    stopWaitingRuns(conversationId);
   }
 
   return withConversationExecutionLock(conversationId, async () => {
@@ -747,6 +726,10 @@ async function DELETE_handler(
     // per-key write chain serializes the unlink behind any in-flight persist of
     // the same conversation. A missing file is treated as already deleted.
     await deleteCollectionItem('conversations', conversationId);
+    if (existingState) {
+      const askingHelpers = dropPendingInputs(existingState, 'The person deleted the chat.');
+      dropWaitingChildSteps([...delegatedHumanTasks(existingState), ...askingHelpers], 'The chat that waited for this step was deleted.');
+    }
     await deleteConversationSummary(conversationId);
     await deleteChatProject(conversationId);
     log.info(`Deleted conversation state from storage`, { requestId, conversationId });

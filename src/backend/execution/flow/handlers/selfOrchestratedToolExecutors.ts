@@ -176,6 +176,8 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
               emit,
               unattended: input.unattended,
               toolCallId: localContext?.toolCallId,
+              signal: input.signal ?? input.executionAuthority?.signal,
+              programSignal: localContext?.signal,
             });
             if (!outcome.success) throw new Error(outcome.error ?? 'question failed');
             return outcome.data;
@@ -198,9 +200,10 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
             return outcome.data;
           },
           // load_mcp_skill: load a skill a bound MCP server offers (Skills over MCP).
-          [LOAD_MCP_SKILL_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
+          [LOAD_MCP_SKILL_TOOL_NAME]: async (args: Record<string, unknown>, localContext): Promise<unknown> => {
             const outcome = await executeMcpSkillTool(args, {
-              conversationId, mcpNodes: mcpNodes ?? [], unattended: input.unattended, emit, node: runResourceNode,
+              conversationId, mcpNodes: mcpNodes ?? [], unattended: input.unattended, emit, node: runResourceNode, runId,
+              signal: input.signal ?? input.executionAuthority?.signal, programSignal: localContext?.signal, toolCallId: localContext?.toolCallId,
             });
             if (!outcome.success) throw new Error(outcome.error ?? 'load_mcp_skill failed');
             return outcome.data;
@@ -286,7 +289,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   if (localToolExecutors && toolLoadingCallNames.length > 0) {
     const identities = liveSessionToolIdentities(toolNameMap, Boolean(input.executionExtensionContext));
     for (const toolName of toolLoadingCallNames) {
-      localToolExecutors[toolName] = async (args: Record<string, unknown>): Promise<unknown> => {
+      localToolExecutors[toolName] = async (args: Record<string, unknown>, localContext): Promise<unknown> => {
         const progressCallId = `${toolName}_${randomUUID()}`;
         const outcome = await executeToolLoadingTool(toolName, args, {
           catalog: input.toolCatalog,
@@ -296,6 +299,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           markToolsLoaded: input.markToolsLoaded,
           registerLearnedTools: input.registerLearnedTools,
           approve: requestToolApproval,
+          toolCallId: localContext?.toolCallId,
           service: mcpService,
           conversationId,
           runId,
@@ -322,9 +326,9 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
 
   if (localToolExecutors && conversationId) {
     for (const toolName of toolSetCallNames) {
-      localToolExecutors[toolName] = async (args: Record<string, unknown>): Promise<unknown> => {
+      localToolExecutors[toolName] = async (args: Record<string, unknown>, localContext): Promise<unknown> => {
         const outcome = await executeToolSetTool(toolName, args, {
-          conversationId, nodeId, emit, signal: input.signal ?? input.executionAuthority?.signal, approve: requestToolApproval,
+          conversationId, nodeId, emit, signal: input.signal ?? input.executionAuthority?.signal, toolCallId: localContext?.toolCallId, approve: requestToolApproval,
           stepTools: { toolNameMap: toolNameMap ?? {}, catalog: input.toolCatalog, offeredToolNames: (tools ?? []).filter((t) => t.type === 'function').map((t) => t.function.name) },
         });
         if (!outcome.success) throw new Error(outcome.error ?? `${toolName} failed`);

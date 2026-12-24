@@ -1392,7 +1392,7 @@ export interface SharedState extends DebuggerStateView {
     // landed gracefully with a forced text-only summary. It is a SUCCESS-like
     // terminal state (distinct from 'error'), so captureVariable/lastOutput
     // chaining still fires on the summary content.
-    status?: 'running' | 'waiting' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error' | 'capped';
+    status?: 'running' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error' | 'capped';
     // Graceful-landing bookkeeping (issue #253).
     // `forceSummaryTurn` is a one-shot directive set by runFlow when the turn cap
     // fires: the next ProcessNode.prep strips all tools so the model can only
@@ -1418,10 +1418,13 @@ export interface SharedState extends DebuggerStateView {
     // written back in ProcessNode.post, keyed by node id. runFlow reads it to
     // drive the per-node turn counter on the request/response tool loop.
     turnBudgets?: Record<string, number>;
-    // Questions, forms, and live approvals waiting for a person.
-    pendingInputs?: import('./pendingInputState').PendingInput[];
-    pendingInputAnswers?: import('./pendingInputState').PendingInputAnswer[];
-    pendingInputParkRequestedAt?: number;
+    // Questions, forms and approvals of a run that waits for a person, and the answers it got.
+    pendingInputs?: import('./pendingInputs').PendingInput[];
+    pendingInputAnswers?: import('./pendingInputs').PendingInputAnswer[];
+    // The helper chat behind an open call of this chat, so that the call goes on with that chat after a restart.
+    helperCalls?: Record<string, string>;
+    // Calls a person allowed that could not run because FLUJO was restarted. Each passes the approval once.
+    allowedCalls?: Array<{ name: string; arguments: string }>;
     // Tool calls awaiting user approval
     pendingToolCalls?: OpenAI.ChatCompletionMessageFunctionToolCall[];
     // Flag to indicate if cancellation was requested

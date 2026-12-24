@@ -13,6 +13,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
 import { mcpService } from '@/backend/services/mcp';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
@@ -653,7 +654,7 @@ export class CodexAdapter implements CompletionAdapter {
             }
             log.debug('Codex tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
-            const result = await mcpService.callTool(
+            const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
               server,
               originalTool,
               effectiveArgs,
@@ -677,7 +678,7 @@ export class CodexAdapter implements CompletionAdapter {
               ownerScopeForRun({ runId, conversationId }),
               conversationId ? { conversationId } : undefined,
               ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
-            );
+            ));
             if (executionExtensionContext) {
               await assertExecutionExtensionCurrent(executionExtensionContext, { conversationId, runId });
             }

@@ -36,7 +36,7 @@ function guardState(request: Request, state: SharedState | undefined): Response 
  * GET /api/human-tasks/{requestId}  (#1095)
  *
  * One Human step: what it shows (question, content, questions), the digest to send
- * back with an accepting answer and, once answered, the receipt.
+ * back with an accepting answer, its deadline and, once answered, the receipt.
  * Reading never changes anything and never continues a run.
  */
 async function GET_handler(request: Request, { params }: Context) {
@@ -69,6 +69,7 @@ async function GET_handler(request: Request, { params }: Context) {
       conversationId,
       digest: task.digest,
       createdAt: task.createdAt,
+      expiresAt: task.expiresAt,
       status: task.decision ? 'decided' : 'waiting',
       ...(task.decision ? { receipt: {
         requestId, decisionId: task.decision.decisionId, outcome: task.decision.outcome, decidedAt: task.decision.decidedAt,
@@ -91,8 +92,8 @@ async function GET_handler(request: Request, { params }: Context) {
  * before this replies (202 with a receipt); the run then continues in the background.
  * The same answer again returns the same receipt; a different one is refused (409).
  * Wrong answers are refused with 422 and per-question errors, and the step keeps
- * waiting. A step a sub-flow asked is answered here too, and its waiting parent goes
- * on. A Persona's step is answered
+ * waiting. After the deadline the answer is refused with 410. A step a sub-flow asked
+ * is answered here too, and its waiting parent goes on. A Persona's step is answered
  * from this computer only and replies once its dispatcher has taken the answer (200).
  */
 async function POST_handler(request: Request, { params }: Context) {

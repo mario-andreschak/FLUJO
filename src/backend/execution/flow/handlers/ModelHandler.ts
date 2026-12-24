@@ -1,6 +1,6 @@
 import { isConversationDurabilityError, isConversationDurabilityCode } from '@/backend/execution/flow/conversationPublicationError';
 import { getConversationStates } from '../conversationStateRegistry';
-import { isCancelledByAncestry } from '../cancellation';
+import { isCancelledByAncestry, isParkAbortSignal } from '../cancellation';
 import { traceSpan } from '../turnTrace';
 import { reserveArchiveSnapshot, estimateArchiveSnapshotBytes,
   ModelTurnArchiveMemoryError, type ArchiveMemoryReservation } from '../modelTurnArchiveWriteBudget';
@@ -316,10 +316,11 @@ export class ModelHandler {
       stepRequiresApproval: stepApprovalTools.length > 0 ? stepRequiresApproval : undefined,
       onApprovalRequired: input.onApprovalRequired,
       signal: input.signal ?? input.executionAuthority?.signal,
+      askedBy: { conversationId, runId },
     });
 
     const live = createLiveModelProjection({
-      emit, conversationId, nodeId, durableContext, executionAuthority: input.executionAuthority,
+      emit, conversationId, nodeId, durableContext, executionAuthority: input.executionAuthority, signal: input.signal,
     });
     const { liveMessageIds, onTranscriptMessage, onModelDelta, onToolProgress } = live;
     const finishLiveProjection = live.finish;
@@ -448,6 +449,9 @@ export class ModelHandler {
       if (response.success) throw error;
       log.warn('Live projection failed while retaining the primary model failure', { error });
     }
+
+    // A parked chat keeps the open call it asked with; whatever the ending program still says is not its answer.
+    if (isParkAbortSignal(input.signal)) throw input.signal!.reason;
 
     // Provider abort is cooperative and SDK callbacks can resolve after a lease
     // or meeting generation was replaced.  No returned media/message/resource

@@ -1,6 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { resolveInvokedToolUiLink, toolCancellationReason } from '@/backend/mcpApps/toolUi';
 import { mcpService } from '@/backend/services/mcp';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { splitToolResultMedia } from '@/backend/services/runResources/toolResultMedia';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
@@ -97,7 +98,7 @@ async function runServerTool(input: CompletionInput, call: CallerToolCall, args:
   signal.throwIfAborted();
   await input.beforeToolDispatch?.();
   await input.authorizePersonaCoreMcp?.(server, callerNodeId);
-  const result = await mcpService.callTool(
+  const result = await withToolCallOfRun({ toolCallId: call.callId, conversationId: input.conversationId, runId: input.runId }, () => mcpService.callTool(
     server, tool, effectiveArgs, timeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS,
     input.onToolProgress
       ? progress => input.onToolProgress!({ toolCallId: call.callId, name: call.name, progress: progress.progress, total: progress.total, message: progress.message })
@@ -105,7 +106,7 @@ async function runServerTool(input: CompletionInput, call: CallerToolCall, args:
     callerNodeId, signal, 'model', ownerScopeForRun({ runId: input.runId, conversationId: input.conversationId }),
     input.conversationId ? { conversationId: input.conversationId } : undefined,
     ...(input.executionExtensionContext ? [input.executionExtensionContext] as const : [] as const),
-  );
+  ));
   if (input.executionExtensionContext) {
     await assertExecutionExtensionCurrent(input.executionExtensionContext, { conversationId: input.conversationId, runId: input.runId });
   }

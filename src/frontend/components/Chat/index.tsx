@@ -223,7 +223,7 @@ export interface Conversation {
   requireApproval?: boolean;
   createdAt: number;
   updatedAt: number;
-  status?: 'running' | 'waiting' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error' | 'capped';
+  status?: 'running' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error' | 'capped';
   /** Additive durable cancellation/interruption/failure metadata (issue #355). */
   recovery?: RecoveryRecord;
   pendingInputs?: PendingInputSnapshot;
@@ -297,7 +297,7 @@ export interface ConversationListItem {
   /** Timestamp of the most recent user-role message; used for sidebar sort.
    *  Optional/null for legacy conversations (falls back to updatedAt). */
   lastUserMessageAt?: number | null;
-  status?: 'running' | 'waiting' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error' | 'capped'; // 'capped' = graceful landing at turn cap (#253)
+  status?: 'running' | 'awaiting_tool_approval' | 'paused_debug' | 'completed' | 'error' | 'capped'; // 'capped' = graceful landing at turn cap (#253)
   recovery?: RecoveryRecord;
   /** Durable invocation origin recorded by runFlow. New UI-created
    *  conversations are seeded as `chat`; optional for legacy records. */
@@ -5154,7 +5154,6 @@ const Chat: React.FC = () => {
   // awaitingApproval variant instead of vanishing entirely. (paused_debug
   // keeps its own Cancel in the debugger panel.)
   const viewedConversationAwaitingApproval =
-    currentConversationSummary?.status === 'waiting' ||
     currentConversationSummary?.status === 'awaiting_tool_approval' ||
     !!pendingToolCalls;
   const viewedConversationParked =

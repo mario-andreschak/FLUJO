@@ -60,7 +60,7 @@ const USAGE_LIMIT_PAUSE_MS = 15 * 60_000;
 const MAX_ARGS_CHARS = 1_000_000;
 const ACTIVE_STATUSES = new Set<WorkflowRunStatus>(['running', 'paused', 'waiting_for_go_ahead']);
 
-type ApproveFn = (call: { id: string; name: string; args: Record<string, unknown> }) => Promise<boolean>;
+type ApproveFn = NonNullable<import('../toolSets').ToolSetCallContext['approve']>;
 
 interface LiveHelper {
   controller: AbortController;
@@ -381,7 +381,7 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
     toolNameMap: run.stepTools.toolNameMap,
     identities: run.toolIdentities,
     allowedNames: allowedStepToolNames(run.stepTools),
-    approve: run.approve,
+    approve: run.approve && ((call) => run.approve!({ ...call, inBackground: true })),
     service: mcpService,
     conversationId: run.record.conversationId,
     nodeId: run.record.nodeId,

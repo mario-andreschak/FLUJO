@@ -12,7 +12,7 @@ import { decodeToolName, assertToolIdentityFresh, isToolOfferedInStep } from './
 import OpenAI from 'openai';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { mcpService } from '@/backend/services/mcp';
-import { withElicitationToolCallContext } from '@/backend/services/mcp/elicitationContext';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { combineAbortSignals } from '../combineAbortSignals';
 import { runWithConcurrency } from '@/backend/services/mcp/utils/boundedConcurrency';
@@ -200,6 +200,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         : undefined,
       onApprovalRequired: input.onApprovalRequired,
       signal,
+      askedBy: { conversationId, runId },
     });
     const limitForGroup = (key: string): number => {
       if (key === LOCAL_GROUP) return Math.max(1, toolCalls.length);
@@ -446,6 +447,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             emit,
             unattended: input.unattended,
             toolCallId: id,
+            signal,
           });
           const resultContent = outcome.success
             ? (typeof outcome.data === 'string' ? outcome.data : JSON.stringify(outcome.data))
@@ -473,7 +475,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         if (isMcpSkillToolName(name)) {
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
           const outcome = await executeMcpSkillTool(args, {
-            conversationId, mcpNodes: mcpNodes ?? [], unattended: input.unattended, emit, node,
+            conversationId, mcpNodes: mcpNodes ?? [], unattended: input.unattended, emit, node, runId, signal, toolCallId: id,
           });
           const resultContent = outcome.success ? String(outcome.data) : `Error: ${outcome.error}`;
           emit?.({
@@ -543,6 +545,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             markToolsLoaded: input.markToolsLoaded,
             registerLearnedTools: input.registerLearnedTools,
             approve: approveStepTool,
+            toolCallId: id,
             service: mcpService,
             conversationId,
             runId,
@@ -869,11 +872,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             total: progress.total,
             message: progress.message,
           });
-          result = await withElicitationToolCallContext({
-            toolCallId: id,
-            ...(runId ? { runId } : {}),
-            ...(node ? { node } : {}),
-          }, () => mcpService.callTool(
+          result = await withToolCallOfRun({ toolCallId: id, conversationId, runId, node }, () => mcpService.callTool(
             serverName,
             toolName,
             args,

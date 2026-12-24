@@ -16,6 +16,7 @@ import type { SharedState } from './types';
 import { appendRawForState, flushConversationLog } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { mayDeferConversationSave } from './lowLatencySaves';
+import { hasAllAnswers, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
 import { parseRetryAfterMs } from './retryAfter';
 import { traceSpan } from './turnTrace';
 import { createLogger } from '@/utils/logger';
@@ -348,18 +349,24 @@ export async function commitRecoveryTransition(
 }
 
 /** A storage-loaded running record owned by another process is a durable crash
- * signal. Legacy records without owner metadata are left untouched. */
+ * signal: a run that waited for a person keeps waiting, any other was interrupted, also one that
+ * had its answers and did not go on yet. Legacy records without owner metadata are left untouched. */
 export async function reconcileInterruptedRecovery(
   storageKey: StorageKey,
   state: SharedState,
 ): Promise<boolean> {
   const recovery = state.recovery;
   if (
-    state.status !== 'running' ||
+    (state.status !== 'running' && !hasAllAnswers(state)) ||
     !recovery?.ownerId ||
     recovery.ownerId === RECOVERY_OWNER_ID
   ) {
     return false;
+  }
+  if (isWaitingForPerson(state)) {
+    parkWaitingChat(state);
+    await commitRecoveryTransition(storageKey, state, 'paused');
+    return true;
   }
   state.status = 'error';
   state.isCancelled = false;

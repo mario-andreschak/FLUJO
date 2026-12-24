@@ -11,7 +11,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { PersonaAttribution, PersonaInstructionContext } from '@/shared/types/enduringAgent';
 
-export type FlowRunStatus = 'completed' | 'error' | 'waiting' | 'awaiting_tool_approval' | 'paused_debug' | 'running' | 'capped';
+export type FlowRunStatus = 'completed' | 'error' | 'awaiting_tool_approval' | 'paused_debug' | 'running' | 'capped';
 
 /**
  * The "flow-as-callable" keystone input. One operation — run a flow with a

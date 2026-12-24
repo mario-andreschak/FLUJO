@@ -13,10 +13,11 @@ import { commitRecoveryTransition } from '@/backend/execution/flow/recoveryCheck
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
+import { dropPendingInputs } from '@/backend/execution/flow/pendingInputs';
+import { stopWaitingRuns } from '@/backend/execution/flow/runParking';
 import { pauseChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { createLogger } from '@/utils/logger';
-import { abandonPendingInputs } from './pendingInputState';
 
 const log = createLogger('backend/execution/flow/stopConversationRun');
 
@@ -52,8 +53,8 @@ export async function stopConversationRun(
   }, executionEventBus.emitterFor(conversationId));
   log.info(`Setting cancellation flag for conversation`, { requestId, conversationId });
   sharedState.isCancelled = true;
-  const wasWaitingForInput = sharedState.status === 'waiting';
-  abandonPendingInputs(sharedState, 'stop');
+  stopWaitingRuns(conversationId);
+  const askingHelpers = dropPendingInputs(sharedState, 'The person stopped the run without an answer.');
   clearPendingQuestions(conversationId);
   clearPendingElicitations(conversationId);
 
@@ -90,7 +91,7 @@ export async function stopConversationRun(
   const runEndedSilently = sharedState.status === 'running' && !isConversationExecutionLocked(conversationId);
   const wasParked =
     !hadLiveApprovals &&
-    (wasWaitingForInput || sharedState.status === 'awaiting_tool_approval' || sharedState.status === 'paused_debug' || runEndedSilently);
+    (sharedState.status === 'awaiting_tool_approval' || sharedState.status === 'paused_debug' || runEndedSilently);
   if (wasParked) {
     log.info(`Finalizing parked conversation on cancel`, { requestId, conversationId, parkedStatus: sharedState.status });
     sharedState.status = 'error';
@@ -106,7 +107,7 @@ export async function stopConversationRun(
       }), 'run cancelled');
     }
     // The same for the Human steps of sub-flows this run waited for.
-    dropWaitingChildSteps(delegatedHumanTasks(sharedState), 'The run that waited for this step was stopped.');
+    dropWaitingChildSteps([...delegatedHumanTasks(sharedState), ...askingHelpers], 'The run that waited for this step was stopped.');
     // Issue #256: clearing pendingToolCalls leaves the paused assistant
     // tool_calls turn unanswered in the transcript, which every provider 400s
     // on when the conversation is later continued. Synthesize a cancellation

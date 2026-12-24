@@ -26,7 +26,6 @@ import {
   type PendingApprovalEntry,
 } from '@/backend/services/scheduler/pendingApprovals';
 import { updateRunRecord } from '@/backend/services/scheduler/runHistory';
-import { resolvePendingQuestion, declinePendingQuestion } from '@/backend/services/questionRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import {
   getPersonaFlowDispatch,
@@ -35,7 +34,8 @@ import {
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
-import { answerPendingApproval, findLiveApproval, type LiveApprovalListing } from '@/backend/execution/flow/toolApprovalRegistry';
+import { answerPendingInput } from '@/backend/services/pendingInputs/answerPendingInput';
+import { findLiveApproval, type LiveApprovalListing } from '@/backend/execution/flow/toolApprovalRegistry';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/approvals/[id]/route');
@@ -104,9 +104,9 @@ async function answerLiveApproval(
   if (isPersonaOwnedConversationState(state) && !state?.personaAttribution) {
     return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced approval.' }, 409);
   }
-  if (!await answerPendingApproval(live.conversationId, live.toolCall.id, action === 'approve')) {
-    return json({ error: 'This approval is no longer awaiting a decision' }, 404);
-  }
+  const answered = await answerPendingInput(live.conversationId, live.toolCall.id, { kind: 'approval', approved: action === 'approve' });
+  if (answered.outcome === 'refused') return json({ error: answered.error }, answered.status);
+  if (answered.outcome === 'not_waiting') return json({ error: 'This approval is no longer awaiting a decision' }, 404);
   log.info('Answered a live approval from the inbox', { approvalId, conversationId: live.conversationId, action });
   return json({ status: 'running', approvalId, conversationId: live.conversationId, live: true });
 }
@@ -197,10 +197,11 @@ async function POST_handler(
     if (isPersonaOwnedConversationState(questionState) && !questionState?.personaAttribution) {
       return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced response.' }, 409);
     }
-    const resolved = body.action === 'question-answer'
-      ? resolvePendingQuestion(id, body.questionId, body.answers ?? [])
-      : declinePendingQuestion(id, body.questionId);
-    if (!resolved) {
+    const answered = await answerPendingInput(id, body.questionId, {
+      kind: 'question', resolution: body.action === 'question-answer' ? { action: 'answer', answers: body.answers ?? [] } : { action: 'decline' },
+    });
+    if (answered.outcome === 'refused') return json({ error: answered.error }, answered.status);
+    if (answered.outcome === 'not_waiting') {
       return json({ error: `No pending question "${body.questionId}" for conversation "${id}"` }, 404);
     }
     log.info('Resolved headless question', { requestId, conversationId: id, questionId: body.questionId, action: body.action });

@@ -5,7 +5,6 @@ import type { ConversationOriginKey } from './conversationOrigin';
 
 export type ConversationCardStatus =
   | 'running'
-  | 'waiting'
   | 'awaiting_tool_approval'
   | 'paused_debug'
   | 'completed'
@@ -40,7 +39,6 @@ export function conversationStatusColor(
 ): string {
   switch (status) {
     case 'running': return theme.palette.primary.main;
-    case 'waiting':
     case 'awaiting_tool_approval': return theme.palette.warning.main;
     case 'paused_debug': return theme.palette.secondary.main;
     case 'completed': return theme.palette.success.main;

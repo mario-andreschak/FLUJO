@@ -67,6 +67,7 @@ async function GET_handler(request: Request) {
         mode: entry.mode,
         status: entry.status,
         createdAt: entry.createdAt,
+        expiresAt: entry.expiresAt,
         ...(entry.outcome ? { outcome: entry.outcome, decisionId: entry.decisionId, decidedAt: entry.decidedAt } : {}),
       });
     }

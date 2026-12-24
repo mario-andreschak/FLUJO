@@ -81,6 +81,8 @@ const HumanTaskCard: React.FC<HumanTaskCardProps> = ({ toolCallId, task, onAnswe
 
   const accepting = task.mode === 'approval' ? t('chat.humanStep.approve') : t('chat.humanStep.send');
   const declining = task.mode === 'approval' ? t('chat.humanStep.reject') : t('chat.humanStep.decline');
+  const deadline = new Date(task.expiresAt);
+  const deadlineText = Number.isFinite(deadline.getTime()) ? deadline.toLocaleString() : task.expiresAt;
   const busy = phase !== 'idle' || !onAnswer;
 
   const value = (): unknown => {
@@ -213,6 +215,10 @@ const HumanTaskCard: React.FC<HumanTaskCardProps> = ({ toolCallId, task, onAnswe
         <Chip size="small" label={t('chat.humanStep.waiting')} color="primary" variant="outlined" />
       </Box>
       <Typography variant="body1" sx={{ mb: 1, whiteSpace: 'pre-wrap' }}>{task.prompt}</Typography>
+      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+        {t('chat.humanStep.deadline', { time: deadlineText })}
+      </Typography>
+
       {task.mode === 'edit' ? (
         <TextField
           label={t('chat.humanStep.editLabel')}

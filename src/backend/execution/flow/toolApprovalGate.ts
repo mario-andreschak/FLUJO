@@ -8,7 +8,8 @@ import {
 import { CALL_TOOL_TOOL_NAME } from '@/backend/execution/flow/toolLoading/deferredTools';
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
-import { persistLiveApproval } from './pendingInputStore';
+import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
+import { approvalResult, savePendingInput, savePendingInputAnswer, useAllowedCall } from './pendingInputs';
 
 /**
  * FLUJO's one tool-approval gate (#1284, docs/architecture/tool-approval-single-gate-proposal.md).
@@ -43,10 +44,16 @@ export interface ToolApprovalCall {
    * ask, the gate fails instead.
    */
   needsPerson?: boolean;
+  /** The model's own call that runs this one, for example a program that calls a tool. */
+  forToolCallId?: string;
+  /** Work that goes on beside the chat asks: none of the chat's own calls waits for the answer. */
+  inBackground?: boolean;
 }
 
 export interface LiveDecisionOptions {
   signal?: AbortSignal;
+  /** The run that asks. A helper asks on the card of the chat the person is viewing, and keeps the wait in its own. */
+  askedBy?: { conversationId?: string; runId?: string };
 }
 
 function announce(conversationId: string): void {
@@ -57,19 +64,20 @@ function announce(conversationId: string): void {
 }
 
 /**
- * Show one call on the conversation's approval card and wait for the answer.
- * Resolves true (approved) or false (rejected). Rejects when the run stops;
- * the card is taken back then and the tool never runs.
+ * Save one call with the chat that asks, show it on the conversation's approval card and wait
+ * for the answer, however long that takes. Resolves true (approved) or false (rejected). Rejects
+ * when the run ends first; the tool never runs then.
  */
 export async function waitForLiveToolDecision(
   conversationId: string,
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall,
-  options: LiveDecisionOptions = {},
+  options: LiveDecisionOptions & Pick<ToolApprovalCall, 'forToolCallId' | 'inBackground'> = {},
 ): Promise<boolean> {
-  const { signal } = options;
+  // Background work outlives the run that started it, so that run's end takes nothing back.
+  const signal = options.inBackground ? undefined : options.signal;
+  const asking = options.inBackground ? undefined : liveRunState(options.askedBy ?? { conversationId });
   if (signal?.aborted) throw signal.reason ?? new Error('The run stopped before approval.');
-  await persistLiveApproval(conversationId, toolCall);
-  return new Promise<boolean>((resolve, reject) => {
+  const decided = new Promise<boolean>((resolve, reject) => {
     const stopWaiting = () => {
       signal?.removeEventListener('abort', onAbort);
     };
@@ -87,8 +95,13 @@ export async function waitForLiveToolDecision(
       resolve(approved);
     });
     signal?.addEventListener('abort', onAbort, { once: true });
-    announce(conversationId);
   });
+  const saved = savePendingInput(asking, {
+    kind: 'approval', id: toolCall.id, toolCallId: options.forToolCallId ?? toolCall.id, text: toolCall.function.name, toolCall,
+  });
+  const [approved] = await Promise.all([decided, saved.then(() => announce(conversationId))]);
+  await savePendingInputAnswer(asking, toolCall.id, approvalResult(approved));
+  return approved;
 }
 
 export interface LiveToolApprovalOptions extends LiveDecisionOptions {
@@ -120,6 +133,8 @@ export function createLiveToolApproval(
   if (!options.requireApproval && !options.stepRequiresApproval && !follows) return undefined;
   const settingNow = () => (follows ? approvalSettingNow(options.conversationId, options.requireApproval) : options.requireApproval);
   return async (call) => {
+    const args = JSON.stringify(call.args ?? {});
+    if (await useAllowedCall(liveRunState(options.askedBy ?? { conversationId: options.conversationId }), call.name, args)) return true;
     // `call_tool` only forwards to a step tool, and that call asks this gate
     // itself with the real tool name and arguments (#1448). Asking twice would
     // show the person the wrapper instead of the tool.
@@ -138,8 +153,10 @@ export function createLiveToolApproval(
     const toolCall: OpenAI.ChatCompletionMessageFunctionToolCall = {
       id: call.id,
       type: 'function',
-      function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) },
+      function: { name: call.name, arguments: args },
     };
-    return waitForLiveToolDecision(options.conversationId, toolCall, options);
+    return waitForLiveToolDecision(options.conversationId, toolCall, {
+      signal: options.signal, askedBy: options.askedBy, forToolCallId: call.forToolCallId, inBackground: call.inBackground,
+    });
   };
 }

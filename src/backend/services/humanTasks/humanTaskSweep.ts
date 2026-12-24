@@ -36,13 +36,14 @@ async function repairEntry(entry: HumanTaskIndexEntry, now: Date): Promise<boole
 /**
  * Look after Human steps without anyone asking (#1095). Runs every minute and once at
  * start-up, for one workspace at a time:
+ * - a step past its deadline gets a time-out and its run goes on, by the step's choice;
  * - a saved answer whose run has not gone on yet (FLUJO was busy, or stopped in
  *   between) is picked up again;
  * - list entries that no longer match a waiting step are put right, and old ones go.
  * Steps are handled one after another, so a sweep never floods FLUJO; anything it
  * leaves is picked up by the next one.
  *
- * The minute sweep only opens steps with saved decisions. The start-up sweep (`full`) opens
+ * The minute sweep only opens steps that are due. The start-up sweep (`full`) opens
  * every waiting step once, because FLUJO may have stopped right after an answer was
  * saved and before the list said so.
  */
@@ -58,10 +59,10 @@ export async function sweepHumanTasks(
   try {
     for (const entry of await listHumanTaskEntries()) {
       if (entry.status !== 'waiting' && entry.status !== 'decided') continue;
-      const due = options.full === true || entry.status === 'decided';
+      const due = options.full === true || entry.status === 'decided' || now.getTime() >= Date.parse(entry.expiresAt);
       if (!due) continue;
       try {
-        const result = await continueHumanTask(entry.conversationId, { requestId: entry.requestId });
+        const result = await continueHumanTask(entry.conversationId, { requestId: entry.requestId, expire: true, now });
         if (result.status === 'continued' || result.status === 'dispatched') report.continued += 1;
         else if (result.status === 'busy') report.busy += 1;
         else if (result.status === 'idle' && await repairEntry(entry, now)) report.repaired += 1;

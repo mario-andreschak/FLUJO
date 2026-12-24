@@ -52,7 +52,7 @@ import { flowService } from '@/backend/services/flow/index';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
 import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
-import { createRunAbortGuard, isConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
@@ -80,7 +80,6 @@ import { publishRunFlowEvent } from './runFlowEvents';
 import { unattendedDriveForward } from './unattendedDriveForward';
 import { findStagedHandoffAssistant, isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
 import { decisionsOfThisRun, describeRunError, runSuccessOutput } from './runFlowResult';
-import { parkRunForPendingInput, runLoopFailureResponse } from './runFlowFailure';
 import { validateFlowRunInput } from './runInputValidation';
 import { assertLoadedStateMayRun, loadRunState } from './runStateLoading';
 import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
@@ -94,7 +93,7 @@ import {
 } from './runDebugPause';
 import { accumulateUsage } from './runUsage';
 import { drainSteering } from './runSteeringDrain';
-import { decideHeldCallsLive, heldForApproval, stepRequiresApproval } from './runToolApproval';
+import { decideHeldCallsLive, heldForApproval, questionsLast, stepRequiresApproval, withoutWaitingCalls } from './runToolApproval';
 import { nodeBreakpoints } from '@/utils/shared/debugBreakpoints';
 import {
   applyToolRepeatGuard,
@@ -500,7 +499,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     else {
       // Own inline subflow output through its actual transcript publication,
       // including the new serialized tool strings in the parent checkpoint.
-      const messages: FlujoChatMessage[] = result.value.toolCallMessages.map(msg => ({
+      const messages: FlujoChatMessage[] = withoutWaitingCalls(result.value.toolCallMessages, sharedState, runtimeAbortSignal).map(msg => ({
         ...msg, id: crypto.randomUUID(), timestamp: Date.now(), processNodeId: sharedState.currentNodeId,
       }));
       sharedState.messages.push(...withToolRoundNotice(messages, sharedState, nodeTurnCounts));
@@ -1165,15 +1164,15 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   ? ordinaryToolCalls.filter((call) => !rejectedLive.has(call.id))
                   : ordinaryToolCalls;
                 log.info(`[flujo=true] Processing ${runnableCalls.length} tools internally for conv ${effectiveConvId}`);
-                const toolProcessingResult = await processToolCallsRecoverably({
-                  toolCalls: runnableCalls, toolNameMap: sharedState.toolNameMap, offeredToolNames: sharedState.offeredToolNames, emit,
+                const toolProcessingResult = await questionsLast(runnableCalls, (toolCalls) => processToolCallsRecoverably({
+                  toolCalls, toolNameMap: sharedState.toolNameMap, offeredToolNames: sharedState.offeredToolNames, emit,
                   conversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,
                   runId: logicalRunId,
                   node: sharedState.currentNodeId ? { nodeId: sharedState.currentNodeId } : undefined,
                   shouldAbort: runAborted,
                   mcpNodes: sharedState.currentMCPNodes, // Issue #239: native resource tools
                   unattended: sharedState.unattended, // Issue #258
-                });
+                }));
 
                 if (!toolProcessingResult.success) {
                   log.error(`Internal tool processing failed for conv ${effectiveConvId}`, { error: toolProcessingResult.error });
@@ -1606,25 +1605,32 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     } // --- End execution block ---
 
   } catch (loopError) {
-    if (parkRunForPendingInput(sharedState, isConversationDurabilityFailure(loopError))) {
-      log.info(`Parked conversation ${effectiveConvId} while it waits for a person.`);
-      currentAction = STAY_ON_NODE_ACTION;
-    } else {
-      sequenceErrorCleanup = true;
-      log.error(`Unhandled error during execution loop for conv ${effectiveConvId}`, { loopError });
-      if (abortGuard.reconcile(currentAction !== ERROR_ACTION)) {
-        currentAction = ERROR_ACTION;
-      }
-      if (currentAction !== ERROR_ACTION) {
-        sharedState.lastResponse = runLoopFailureResponse(loopError);
-        currentAction = ERROR_ACTION;
-        // Issue #383 (gap 1): this loop-level catch previously set lastResponse
-        // but never emitted an `error` event, so a failure caught here (as
-        // opposed to inside FlowExecutor.executeStep) was silent on a live run.
-        emitErrorOnce(sharedState, emit, loopError, {
-          nodeId: sharedState.currentNodeId,
-        });
-      }
+    sequenceErrorCleanup = true;
+    log.error(`Unhandled error during execution loop for conv ${effectiveConvId}`, { loopError });
+    if (abortGuard.reconcile(currentAction !== ERROR_ACTION)) {
+      currentAction = ERROR_ACTION;
+    }
+    if (currentAction !== ERROR_ACTION) {
+      const modelDetails = loopError && typeof loopError === 'object' && 'details' in loopError
+        ? loopError.details
+        : undefined;
+      sharedState.lastResponse = {
+        success: false,
+        error: loopError instanceof Error ? loopError.message : String(loopError),
+        errorDetails: loopError instanceof Error
+          ? {
+              name: loopError.name,
+              message: loopError.message,
+              stack: loopError.stack,
+              ...(modelDetails && typeof modelDetails === 'object' ? modelDetails : {}),
+            }
+          : undefined,
+      };
+      currentAction = ERROR_ACTION;
+      // Issue #383 (gap 1): this loop-level catch previously set lastResponse
+      // but never emitted an `error` event, so a failure caught here (as
+      // opposed to inside FlowExecutor.executeStep) was silent on a live run.
+      if (!endsWithoutError(sharedState)) emitErrorOnce(sharedState, emit, loopError, { nodeId: sharedState.currentNodeId });
     }
   }
   if (currentAction === ERROR_ACTION) sequenceErrorCleanup = true;
@@ -1634,16 +1640,12 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // stop, even when the model's answer won the race.
   // Evaluate cancellation even when the SDK abort became ERROR_ACTION, so its
   // durable recovery record cannot classify an intentional stop as retryable.
-  const parkedForPendingInput = currentAction === STAY_ON_NODE_ACTION && sharedState.status === 'waiting'
-    && !!sharedState.pendingInputs?.length;
-  const endAbort = parkedForPendingInput
-    ? undefined
-    : abortGuard.reconcile(currentAction !== ERROR_ACTION);
+  const endAbort = abortGuard.reconcile(currentAction !== ERROR_ACTION);
   if (endAbort) {
     if (currentAction !== ERROR_ACTION) {
       log.info(`Abort (${endAbort}) set at run end for conv ${effectiveConvId}; reporting terminal outcome instead of '${sharedState.status}'.`);
     }
-    currentAction = ERROR_ACTION;
+    currentAction = endAbort === 'parked' ? STAY_ON_NODE_ACTION : ERROR_ACTION;
   }
 
   // Reconcile status with the terminal action BEFORE the final persist.
@@ -1731,7 +1733,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       await commitRecoveryTransition(storageKey, sharedState, 'completed', { durability: 'untilNextSave' }, terminalRecoveryEmit);
     } else if (finalStatus === 'capped') {
       await commitRecoveryTransition(storageKey, sharedState, 'capped', { durability: 'untilNextSave' }, terminalRecoveryEmit);
-    } else if (finalStatus === 'waiting' || finalStatus === 'awaiting_tool_approval' || finalStatus === 'paused_debug') {
+    } else if (finalStatus === 'awaiting_tool_approval' || finalStatus === 'paused_debug') {
       await commitRecoveryTransition(storageKey, sharedState, 'paused', {}, terminalRecoveryEmit);
     } else if (finalStatus === 'error') {
       const classified = classifyRecoveryFailure(sharedState.lastResponse);

@@ -12,6 +12,7 @@ import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import { flowMayWaitForPerson } from '@/utils/shared/flowApproval';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { delegatedHumanTasks, humanTaskCall, type DelegatedHumanTask } from './humanTask';
+import { dropPendingInputs, isWaitingForPerson } from './pendingInputs';
 import { pinnedSubflowDefinition } from './subflowDependencies';
 import type { SharedState, SubflowHumanWait, SubflowInvocationLane, SubflowNodePrepResult } from './types';
 import type { Flow } from '@/shared/types/flow';
@@ -51,7 +52,7 @@ export async function subflowPlanMayWait(
  * Undefined when the child stopped for anything else.
  */
 export function humanWaitOfChild(
-  child: Pick<SharedState, 'status' | 'humanTask' | 'pendingToolCalls' | 'currentNodeId' | 'activeSubflowInvocationByNode' | 'subflowInvocations'> | undefined,
+  child: Pick<SharedState, 'status' | 'humanTask' | 'pendingInputs' | 'pendingToolCalls' | 'currentNodeId' | 'activeSubflowInvocationByNode' | 'subflowInvocations'> | undefined,
   conversationId: string | undefined,
 ): SubflowHumanWait[] | undefined {
   if (!child || !conversationId || child.status !== 'awaiting_tool_approval') return undefined;
@@ -71,7 +72,7 @@ export function humanWaitOfChild(
 
 /** Whether a waiting lane's child still only waits, so going there again would do nothing. */
 export function childStillWaits(child: Parameters<typeof humanWaitOfChild>[0]): boolean {
-  return Boolean(child?.status === 'awaiting_tool_approval' && child.humanTask && !child.humanTask.decision);
+  return Boolean(child?.status === 'awaiting_tool_approval' && ((child.humanTask && !child.humanTask.decision) || isWaitingForPerson(child)));
 }
 
 /** Mark a lane as waiting for the given steps. */
@@ -100,13 +101,14 @@ export function waitingText(waits: SubflowHumanWait[]): string {
 /**
  * A new message replaces a wait, also one for sub-flow children: the Subflow step's
  * visit is let go (its waiting lanes count as cancelled), so the next visit starts
- * fresh. Returns the child steps the caller must end.
+ * fresh. Returns the children that wait and that the caller must end.
  */
-export function releaseWaitingSubflows(state: SharedState): DelegatedHumanTask[] {
-  const waits = delegatedHumanTasks(state);
-  if (waits.length === 0) return waits;
-  const invocation = state.subflowInvocations?.[waits[0].invocationId];
-  if (invocation) {
+export function releaseWaitingSubflows(state: SharedState): Array<Pick<DelegatedHumanTask, 'conversationId'>> {
+  const asked = isWaitingForPerson(state);
+  const waits = [...delegatedHumanTasks(state), ...dropPendingInputs(state, 'The person did not answer and wrote a new message instead.')];
+  if (waits.length === 0 && !asked) return waits;
+  for (const invocation of Object.values(state.subflowInvocations ?? {})) {
+    if (!invocation.lanes.some((lane) => lane.status === 'waiting')) continue;
     for (const lane of invocation.lanes) {
       if (lane.status !== 'waiting') continue;
       lane.status = 'cancelled';

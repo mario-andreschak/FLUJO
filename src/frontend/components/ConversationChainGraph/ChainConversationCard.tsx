@@ -24,7 +24,6 @@ type StatusTone = 'primary' | 'warning' | 'secondary' | 'success' | 'error' | 'd
 
 const STATUS_LABELS: Record<ConversationChainNodeStatus, TranslationKey> = {
   running: 'chainChat.statusRunning',
-  waiting: 'chainChat.statusAwaitingToolApproval',
   awaiting_tool_approval: 'chainChat.statusAwaitingToolApproval',
   paused_debug: 'chainChat.statusPausedDebug',
   completed: 'chainChat.statusCompleted',
@@ -35,7 +34,6 @@ const STATUS_LABELS: Record<ConversationChainNodeStatus, TranslationKey> = {
 
 const STATUS_TONES: Record<ConversationChainNodeStatus, StatusTone> = {
   running: 'primary',
-  waiting: 'warning',
   awaiting_tool_approval: 'warning',
   paused_debug: 'secondary',
   completed: 'success',

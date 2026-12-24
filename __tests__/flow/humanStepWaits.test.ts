@@ -267,23 +267,20 @@ describe('Human steps where a run used to give up', () => {
       expect(lastText(parent).at(-1)).toBe('Parent done.');
     });
 
-    it('keeps a child waiting past its old deadline and continues after a restart', async () => {
+    it('times the child out after its deadline, and the parent goes on with the child\'s answer', async () => {
       store(draftReviewSend('child-late', { mode: 'approval', prompt: 'Send?', timeoutMinutes: 5 }, 'Sent.'));
       const result = await start('parent-late', store(parentFlow('parent-late', { subflowId: 'child-late' })));
       const view = parseHumanTaskCall(result.pendingToolCalls![0])!;
-      const entry = (await getHumanTaskEntry(view.requestId))!;
       restart();
 
-      expect((await sweepHumanTasks(new Date(Date.parse(view.expiresAt) + 1000))).continued).toBe(0);
-      expect((await answerHumanTask({
-        requestId: view.requestId, accept: true, answer: { digest: view.digest }, channel: 'api', fromThisComputer: true,
-      })).kind).toBe('saved');
-      await continueHumanTask(entry.conversationId, { requestId: view.requestId });
+      const report = await sweepHumanTasks(new Date(Date.parse(view.expiresAt) + 1000));
 
+      expect(report.continued).toBe(1);
       const parent = await saved('parent-late');
       expect(parent.status).toBe('completed');
-      expect(said(parent)).toContain('Sent.');
+      expect(said(parent)).toContain('Nobody answered in time.');
       expect(lastText(parent).at(-1)).toBe('Parent done.');
+      expect(said(parent)).not.toContain('Sent.');
     });
 
     it('lets independent children finish and joins once the waiting one is answered', async () => {

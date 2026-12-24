@@ -56,7 +56,7 @@ export async function saveApprovalSettingDuringRun(
 ): Promise<SharedState | undefined> {
   if (!isConversationExecutionLocked(conversationId)) return undefined;
   const live = getConversationStates().get(conversationId);
-  if (!live || !['running', 'waiting'].includes(live.status ?? '') || live.ephemeral || live.personaAttribution
+  if (!live || live.status !== 'running' || live.ephemeral || live.personaAttribution
     || live.personaInstructionContext || live.personaTargetId || live.personaArchived) return undefined;
   const key = workspaceCacheKey(conversationId);
   const previous = live.requireApproval;

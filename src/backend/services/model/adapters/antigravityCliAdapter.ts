@@ -7,6 +7,7 @@ import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { assertOwnerCredentialAdapterRoute, ExecutionExtensionError } from '@/backend/execution/extensions';
 import { mcpService } from '@/backend/services/mcp';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { getRunResourceSettings } from '@/backend/services/runResources';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
@@ -469,7 +470,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             if (authorizePersonaCoreMcp) await awaitTool(() => authorizePersonaCoreMcp(server, callerNodeId));
             log.debug('Antigravity CLI tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
-            const result = await awaitTool(() => mcpService.callTool(
+            const result = await awaitTool(() => withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
               server,
               originalTool,
               effectiveArgs,
@@ -492,7 +493,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               // never released when the run ended.
               ownerScopeForRun({ runId, conversationId }),
               conversationId ? { conversationId } : undefined,
-            ));
+            )));
             if (toolSignal.aborted) throw antigravityAbortError();
             if (afterToolDispatch) await awaitTool(afterToolDispatch);
             if (runId) {

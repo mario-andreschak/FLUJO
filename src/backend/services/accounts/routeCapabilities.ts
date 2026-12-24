@@ -177,7 +177,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/model/subscriptions': 'workspace', // the computer's own sign-ins are checked with mayUseComputerSignIn
   '/api/model/test': 'workspace',
   '/api/needs-you': 'workspace',
-  '/api/needs-you/[matterId]': 'workspace',
+  '/api/needs-you/[id]': 'workspace',
   '/api/network-exposure': 'admin', // who may reach this installation
   '/api/oauth/callback': 'protocol', // OAuth state
   '/api/oauth/initiate': 'workspace',

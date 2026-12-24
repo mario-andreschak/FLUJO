@@ -51,8 +51,8 @@ describe('HumanNodePropertiesModal', () => {
       mode: 'approval',
       prompt: 'Send this reply?',
       title: 'Human step',
+      timeoutMinutes: 7 * 24 * 60,
     });
-    expect(screen.queryByLabelText('Wait up to')).not.toBeInTheDocument();
   });
 
   it('shows the questions editor for Fill in and saves the questions in order', () => {
@@ -78,14 +78,14 @@ describe('HumanNodePropertiesModal', () => {
     fireEvent.click(within(screen.getByLabelText('Question 2')).getByRole('button', { name: 'Move up' }));
     expect(within(screen.getByLabelText('Question 1')).getByLabelText('Answer name')).toHaveValue('nights');
 
-    expect(screen.queryByLabelText('Wait up to')).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'If nobody answers in time' })).not.toBeInTheDocument();
+    pick(document.body, 'Unit', 'Hours');
+    fireEvent.change(screen.getByLabelText('Wait up to'), { target: { value: '2' } });
 
     expect(saveButton()).toBeEnabled();
     fireEvent.click(saveButton());
     const [, data] = onSave.mock.calls[0];
     expect(data.properties.mode).toBe('input');
-    expect(data.properties.timeoutMinutes).toBeUndefined();
+    expect(data.properties.timeoutMinutes).toBe(120);
     expect(data.properties.fields).toEqual([
       { name: 'nights', type: 'integer', min: 1, max: 14 },
       { name: 'answer1', label: 'Where to?', type: 'text', required: true },

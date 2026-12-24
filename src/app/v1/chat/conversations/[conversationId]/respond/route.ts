@@ -12,11 +12,8 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { answerPendingApproval, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
+import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelToolCall } from '@/backend/execution/flow/toolCancelRegistry';
-import { hasPendingElicitation, resolveConversationElicitation, validateElicitationResponse, InvalidElicitationResponseError } from '@/backend/services/mcp/elicitationRegistry';
-import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
-import { hasPendingQuestion, resolvePendingQuestion, declinePendingQuestion, validateQuestionAnswers, InvalidQuestionAnswerError } from '@/backend/services/questionRegistry';
 import { applyApprovalDecision, refusedHumanStepAnswer } from '@/backend/execution/flow/resumeAfterApproval';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { findDelegatedHumanTask } from '@/backend/execution/flow/humanTask';
@@ -32,9 +29,7 @@ import {
 } from '@/backend/services/enduringAgents/personaDispatcher';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
-import { formatAnswers } from '@/backend/execution/flow/handlers/runQuestionTool';
-import { persistPendingInputAnswer } from '@/backend/execution/flow/pendingInputStore';
-import { settlePendingInput, type PendingFormInput, type PendingInputResolution, type PendingQuestionInput } from '@/backend/execution/flow/pendingInputState';
+import { answerPendingInput, type PersonAnswer } from '@/backend/services/pendingInputs/answerPendingInput';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/respond/route');
 
@@ -87,91 +82,19 @@ type RespondRequestBody =
   | { action: 'question-decline'; questionId: string }
   | { action: 'cancelToolCall'; toolCallId: string };
 
-async function resumeDurablePendingInput(
-  conversationId: string,
-  inputId: string,
-  resolution: PendingInputResolution,
-) {
-  return withConversationExecutionLock(conversationId, async () => {
-    const sharedState = await loadConversationState(conversationId);
-    if (!sharedState) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-    const previous = sharedState.pendingInputAnswers?.find(answer => answer.inputId === inputId);
-    if (previous) {
-      return NextResponse.json({ status: sharedState.status, conversation_id: conversationId, answer: previous });
-    }
-    if (['completed', 'error', 'capped'].includes(sharedState.status ?? '')) {
-      return NextResponse.json({ error: 'This conversation is no longer awaiting this input.' }, { status: 404 });
-    }
-
-    const applyAnswer = async () => {
-      const answer = settlePendingInput(sharedState, inputId, resolution);
-      if (!answer) return false;
-      const alreadyRecorded = sharedState.messages.some(message =>
-        message.role === 'tool' && message.tool_call_id === answer.input.toolCallId);
-      const appended: FlujoChatMessage[] = alreadyRecorded ? [] : [{
-        id: crypto.randomUUID(),
-        role: 'tool',
-        tool_call_id: answer.input.toolCallId,
-        content: answer.toolResult,
-        timestamp: Date.now(),
-      }];
-      sharedState.messages.push(...appended);
-      sharedState.status = sharedState.pendingInputs?.length ? 'waiting' : 'running';
-      FlowExecutor.conversationStates.set(conversationId, sharedState);
-      await persistConversationState(`conversations/${conversationId}` as StorageKey, sharedState);
-      if (appended.length) {
-        await appendRawForState(sharedState, appended.map(message => ({ type: 'message', message })));
-      }
-      return true;
-    };
-
-    if (sharedState.personaAttribution) {
-      const { personaId, activityId, behaviorRevisionId } = sharedState.personaAttribution;
-      if (!activityId || !behaviorRevisionId) {
-        return NextResponse.json({
-          error: 'Persona conversation attribution is incomplete; refusing an unfenced resume.',
-        }, { status: 409 });
-      }
-      const dispatch = await resumePersonaFlowDispatch({
-        personaId,
-        activityId,
-        behaviorRevisionId,
-        conversationId,
-        reason: 'manual',
-        flowInputPatch: {
-          messages: sharedState.messages,
-          requireApproval: requireApprovalOf(sharedState.requireApproval),
-          debug: sharedState.debugMode ?? false,
-          continueDebug: false,
-          userTurn: false,
-        },
-        prepare: async ({ installExecutionAuthority }) => {
-          installExecutionAuthority(sharedState);
-          if (!await applyAnswer()) throw new Error(`Pending input with ID ${inputId} disappeared during resume.`);
-          return sharedState.pendingInputs?.length ? 'yield' : 'resume';
-        },
-      });
-      return personaResumeResponse(dispatch, conversationId);
-    }
-
-    if (!await applyAnswer()) {
-      return NextResponse.json({ error: 'This input is no longer waiting.' }, { status: 404 });
-    }
-    if (sharedState.pendingInputs?.length) {
-      return NextResponse.json({
-        status: 'waiting',
-        conversation_id: conversationId,
-        pendingInputs: sharedState.pendingInputs,
-      });
-    }
-
-    const flow = sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId);
-    if (!flow) return NextResponse.json({ error: `Flow definition not found for ID ${sharedState.flowId}` }, { status: 500 });
-    return processChatCompletion({
-      model: `flow-${flow.name}`,
-      messages: sharedState.messages,
-    }, true, requireApprovalOf(sharedState.requireApproval), false, conversationId);
-  });
+/** What a person answered, in the words of the answer service. Undefined for a call FLUJO itself holds or cancels. */
+function personAnswerOf(body: RespondRequestBody): { inputId: string; answer: PersonAnswer } | undefined {
+  switch (body.action) {
+    case 'question-answer': return { inputId: body.questionId, answer: { kind: 'question', resolution: { action: 'answer', answers: body.answers } } };
+    case 'question-decline': return { inputId: body.questionId, answer: { kind: 'question', resolution: { action: 'decline' } } };
+    case 'elicitation-submit': return { inputId: body.elicitationId, answer: { kind: 'form', result: { action: 'accept', content: body.content } } };
+    case 'elicitation-done': return { inputId: body.elicitationId, answer: { kind: 'form', result: { action: 'accept' } } };
+    case 'elicitation-decline': return { inputId: body.elicitationId, answer: { kind: 'form', result: { action: 'decline' } } };
+    case 'elicitation-cancel': return { inputId: body.elicitationId, answer: { kind: 'form', result: { action: 'cancel' } } };
+    case 'approve':
+    case 'reject': return { inputId: body.toolCallId, answer: { kind: 'approval', approved: body.action === 'approve' } };
+    default: return undefined;
+  }
 }
 
 async function POST_handler(
@@ -265,138 +188,21 @@ async function POST_handler(
     return NextResponse.json({ cancelled, conversation_id: conversationId });
   }
 
-  // A finished run may briefly retain a mailbox until the external request
-  // cancellation/timeout arrives. A late answer must not release its server.
-  const inputId = 'questionId' in requestBody ? requestBody.questionId
-    : 'elicitationId' in requestBody ? requestBody.elicitationId : undefined;
-  const wasAnswered = inputId
-    ? responseState?.pendingInputAnswers?.some(answer => answer.inputId === inputId)
-    : false;
-  if ((['question-answer', 'question-decline'].includes(requestBody.action) || isElicitationAction(requestBody.action))
-    && !wasAnswered
-    && ['completed', 'error', 'capped'].includes(responseState?.status ?? '')) {
-    return NextResponse.json({ error: 'This conversation is no longer awaiting this input.' }, { status: 404 });
+  const given = personAnswerOf(requestBody)!;
+  const answered = await answerPendingInput(conversationId, given.inputId, given.answer);
+  if (answered.outcome === 'refused') return NextResponse.json({ error: answered.error }, { status: answered.status });
+  if (answered.outcome === 'answered') {
+    const remaining = given.answer.kind === 'approval' ? listPendingToolCalls(conversationId) : [];
+    return NextResponse.json({
+      status: remaining.length > 0 ? 'awaiting_tool_approval' : 'running', conversation_id: conversationId, answer: answered.answer,
+      ...(remaining.length > 0 ? { pendingToolCalls: remaining } : {}),
+    });
   }
-
-  if ('elicitationId' in requestBody) {
-    const { action, elicitationId } = requestBody;
-    const previous = responseState?.pendingInputAnswers?.find(answer => answer.inputId === elicitationId);
-    if (previous) return NextResponse.json({ status: responseState?.status, conversation_id: conversationId, answer: previous });
-    const input = responseState?.pendingInputs?.find((item): item is PendingFormInput => item.id === elicitationId && item.kind === 'form');
-    const rawAnswer: ElicitResult = action === 'elicitation-submit' ? { action: 'accept', content: requestBody.content }
-      : action === 'elicitation-done' ? { action: 'accept' }
-        : action === 'elicitation-decline' ? { action: 'decline' } : { action: 'cancel' };
-    let answer = rawAnswer;
-    try {
-      if (input) {
-        answer = input.mode === 'url'
-          ? validateElicitationResponse({ conversationId, message: input.text, mode: 'url', url: input.url ?? '' }, rawAnswer)
-          : validateElicitationResponse({ conversationId, message: input.text, mode: 'form', requestedSchema: input.requestedSchema ?? {} }, rawAnswer);
-      }
-    } catch (error) {
-      if (error instanceof InvalidElicitationResponseError) return NextResponse.json({ error: error.message }, { status: 400 });
-      throw error;
-    }
-    const resolution: PendingInputResolution = {
-      action: answer.action,
-      ...('content' in answer && answer.content !== undefined ? { value: answer.content } : {}),
-      toolResult: JSON.stringify(answer),
-      answeredAt: Date.now(),
-    };
-    if (input && !hasPendingElicitation(conversationId, elicitationId)) {
-      return resumeDurablePendingInput(conversationId, elicitationId, resolution);
-    }
-    const completeLive = async () => {
-      if (input) await persistPendingInputAnswer(conversationId, elicitationId, resolution);
-      return resolveConversationElicitation(conversationId, elicitationId, answer);
-    };
-    try {
-      const result = answer.action === 'accept' && isPersonaOwnedConversationState(responseState)
-        ? await responseState?.executionAuthority?.commitWhileCurrent?.(completeLive)
-        : await completeLive();
-      if (!result) return NextResponse.json({ error: `No pending elicitation with ID ${elicitationId}` }, { status: 404 });
-    } catch (error) {
-      if (error instanceof InvalidElicitationResponseError) return NextResponse.json({ error: error.message }, { status: 400 });
-      if (isPersonaOwnedConversationState(responseState)) {
-        return NextResponse.json({ error: 'Persona execution authority expired before elicitation resolution.' }, { status: 409 });
-      }
-      throw error;
-    }
-    return NextResponse.json({ status: 'running', conversation_id: conversationId });
-  }
-
-  if (requestBody.action === 'question-answer' || requestBody.action === 'question-decline') {
-    const { action, questionId } = requestBody;
-    const previous = responseState?.pendingInputAnswers?.find(answer => answer.inputId === questionId);
-    if (previous) return NextResponse.json({ status: responseState?.status, conversation_id: conversationId, answer: previous });
-    const input = responseState?.pendingInputs?.find((item): item is PendingQuestionInput => item.id === questionId && item.kind === 'question');
-    const answers = action === 'question-answer' ? requestBody.answers : undefined;
-    try {
-      if (input && answers) validateQuestionAnswers(input.questions, answers);
-    } catch (error) {
-      if (error instanceof InvalidQuestionAnswerError) return NextResponse.json({ error: error.message }, { status: 400 });
-      throw error;
-    }
-    const resolution: PendingInputResolution = action === 'question-answer'
-      ? {
-          action: 'answer',
-          value: answers,
-          toolResult: formatAnswers(input?.questions ?? [], answers ?? []),
-          answeredAt: Date.now(),
-        }
-      : {
-          action: 'decline',
-          toolResult: 'The user declined to answer your question. Do not ask again; stop and end your turn.',
-          answeredAt: Date.now(),
-        };
-    if (input && !hasPendingQuestion(conversationId, questionId)) {
-      return resumeDurablePendingInput(conversationId, questionId, resolution);
-    }
-    const completeLive = async () => {
-      if (input) await persistPendingInputAnswer(conversationId, questionId, resolution);
-      return action === 'question-answer'
-        ? resolvePendingQuestion(conversationId, questionId, answers ?? [])
-        : declinePendingQuestion(conversationId, questionId);
-    };
-    try {
-      const resolved = action === 'question-answer' && isPersonaOwnedConversationState(responseState)
-        ? await responseState?.executionAuthority?.commitWhileCurrent?.(completeLive)
-        : await completeLive();
-      if (!resolved) return NextResponse.json({ error: `No pending question with ID ${questionId}` }, { status: 404 });
-    } catch (error) {
-      if (error instanceof InvalidQuestionAnswerError) return NextResponse.json({ error: error.message }, { status: 400 });
-      if (isPersonaOwnedConversationState(responseState)) {
-        return NextResponse.json({ error: 'Persona execution authority expired before question resolution.' }, { status: 409 });
-      }
-      throw error;
-    }
-    return NextResponse.json({ status: 'running', conversation_id: conversationId });
-  }
+  if (given.answer.kind !== 'approval') return NextResponse.json({ error: 'This chat no longer waits for this answer.' }, { status: 404 });
 
   const { action, toolCallId, human } = requestBody as { action: 'approve' | 'reject'; toolCallId: string; human?: HumanAnswer };
   const humanContext = { answer: human, channel: 'chat' as const };
   log.info(`Processing response action`, { requestId, conversationId, action, toolCallId });
-
-  const previousApproval = responseState?.pendingInputAnswers?.find(answer => answer.inputId === toolCallId);
-  if (previousApproval) {
-    return NextResponse.json({ status: responseState?.status, conversation_id: conversationId, answer: previousApproval });
-  }
-
-  const liveApproval = listPendingToolCalls(conversationId).some(call => call.id === toolCallId);
-  if (liveApproval) {
-    if (!await answerPendingApproval(conversationId, toolCallId, action === 'approve')) {
-      const saved = (await loadConversationState(conversationId))?.pendingInputAnswers
-        ?.find(answer => answer.inputId === toolCallId);
-      if (!saved) return NextResponse.json({ error: `Pending tool call with ID ${toolCallId} not found` }, { status: 404 });
-    }
-    const remaining = listPendingToolCalls(conversationId);
-    log.info('Resolved in-request tool approval', { requestId, conversationId, action, toolCallId, remaining: remaining.length });
-    return NextResponse.json(
-      remaining.length > 0
-        ? { status: 'waiting', conversation_id: conversationId, pendingToolCalls: remaining }
-        : { status: 'running', conversation_id: conversationId }
-    );
-  }
 
   return withConversationExecutionLock(conversationId, async () => {
     try {
@@ -411,10 +217,6 @@ async function POST_handler(
     if (!sharedState) {
       log.warn(`Conversation state not found`, { requestId, conversationId });
       return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-    }
-    const savedApproval = sharedState.pendingInputAnswers?.find(answer => answer.inputId === toolCallId);
-    if (savedApproval) {
-      return NextResponse.json({ status: sharedState.status, conversation_id: conversationId, answer: savedApproval });
     }
     if (isPersonaOwnedConversationState(sharedState)) {
       const notLoopback = assertLocalRequest(request, { strictLoopback: true });
@@ -432,7 +234,7 @@ async function POST_handler(
       }, { status: 409 });
     }
 
-    if (!['waiting', 'awaiting_tool_approval'].includes(sharedState.status ?? '') || !sharedState.pendingToolCalls) {
+    if (sharedState.status !== 'awaiting_tool_approval' || !sharedState.pendingToolCalls) {
       log.warn(`Conversation is not awaiting tool approval`, { requestId, conversationId, status: sharedState.status });
       return NextResponse.json({ error: 'Conversation is not awaiting tool approval' }, { status: 400 });
     }
@@ -495,11 +297,6 @@ async function POST_handler(
             throw new Error(`Pending tool call with ID ${toolCallId} disappeared during resume.`);
           }
           if (decision.outcome === 'human_refused') throw new Error(decision.error);
-          settlePendingInput(sharedState, toolCallId, {
-            action: action === 'approve' ? 'approve' : 'reject',
-            toolResult: action,
-            answeredAt: Date.now(),
-          });
           sharedState.lastResponse = undefined;
           sharedState.lastError = undefined;
           sharedState.errorEventEmitted = false;
@@ -527,11 +324,6 @@ async function POST_handler(
     if (decision.outcome === 'human_refused') {
       return NextResponse.json({ error: decision.error, fieldErrors: decision.fieldErrors }, { status: decision.status });
     }
-    settlePendingInput(sharedState, toolCallId, {
-      action: action === 'approve' ? 'approve' : 'reject',
-      toolResult: action,
-      answeredAt: Date.now(),
-    });
     const appendedMessages: FlujoChatMessage[] = decision.appendedMessages;
 
     // 5. Save updated state

@@ -11,7 +11,6 @@
 /** Mirrors `SharedState['status']` plus the projected `'stopped'` state for user/workflow cancellations. */
 export type ConversationChainNodeStatus =
   | 'running'
-  | 'waiting'
   | 'awaiting_tool_approval'
   | 'paused_debug'
   | 'completed'

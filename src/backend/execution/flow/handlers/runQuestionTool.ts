@@ -2,6 +2,7 @@ import { createLogger } from '@/utils/logger';
 import { ToolDefinition } from '../types';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import {
+  hasPendingQuestion,
   registerPendingQuestion,
   QuestionSpec,
   declinePendingQuestion,
@@ -9,7 +10,8 @@ import {
 } from '@/backend/services/questionRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { addProblemReport, liveRunState, maskSecrets, offersReportProblem } from './reportProblemTool';
-import { pendingInputOwnerOf, persistPendingInput } from '../pendingInputStore';
+import { savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '../pendingInputs';
+import { parkRun } from '../runParking';
 
 /**
  * The synthetic `question` tool (issue #258).
@@ -26,8 +28,8 @@ import { pendingInputOwnerOf, persistPendingInput } from '../pendingInputStore';
  * The pause/resume uses the in-request blocking-promise pattern
  * (questionRegistry.ts), mirroring MCP elicitation: emit a
  * `run:awaiting_question` event, register a promise, and await the user's
- * answer from the `/respond` route (or the headless approvals API). The turn is
- * still live, so no state serialization / re-entry is needed.
+ * answer from the `/respond` route or `POST /api/needs-you/{id}`. The question is
+ * saved with the chat first, so the chat can also go on after a restart (pendingInputs.ts).
  *
  * The description carries the opencode `question` tool's guidance verbatim so a
  * model behaves the same: don't add your own "Other" catch-all (a free-text
@@ -127,15 +129,15 @@ export interface QuestionToolContext {
   emit?: EmitFn;
   /** An unattended run with a conversation saves the question and waits. */
   unattended?: boolean;
-  /** Deprecated compatibility input. Pending questions do not expire. */
-  timeoutMs?: number;
-  /** Provider identity of the tool call that asked this question. */
+  /** The run's own signal: the wait ends with the run. */
+  signal?: AbortSignal;
+  /** Ends when the AI program lets go of this call. Its chat then waits without it. */
+  programSignal?: AbortSignal;
+  /** The model's tool call that gets the answer. */
   toolCallId?: string;
   /** The logical run: an unattended run that saves no conversation is found by it. */
   runId?: string;
 }
-
-export class PendingQuestionParkedError extends Error {}
 
 export interface QuestionToolOutcome {
   success: boolean;
@@ -199,8 +201,17 @@ function recordUnattendedQuestion(ctx: QuestionToolContext, questions: QuestionS
   return offersReportProblem(state) ? UNATTENDED_QUESTION_REPLY + UNATTENDED_QUESTION_REPORT_CLAUSE : UNATTENDED_QUESTION_REPLY;
 }
 
+const DECLINED_REPLY = 'The user declined to answer your question. Do not ask again; stop and end your turn.';
+
+/** What a person's answer means for the tool call that asked, live or after a restart. */
+export function questionResult(questions: QuestionSpec[], resolution: QuestionResolution): PendingInputResolution {
+  return resolution.action === 'answer'
+    ? { action: 'answer', value: resolution.answers, toolResult: formatAnswers(questions, resolution.answers) }
+    : { action: 'decline', toolResult: DECLINED_REPLY };
+}
+
 /** Format the user's answers as prose the model can act on directly. */
-export function formatAnswers(questions: QuestionSpec[], answers: string[][]): string {
+function formatAnswers(questions: QuestionSpec[], answers: string[][]): string {
   const parts = questions.map((q, i) => {
     const selected = answers[i] ?? [];
     return `"${q.prompt}" = "${selected.join(', ')}"`;
@@ -214,7 +225,7 @@ export function formatAnswers(questions: QuestionSpec[], answers: string[][]): s
 /**
  * Execute a `question` tool call. Never throws — always resolves to an outcome
  * the caller turns into a tool-result message. Emits `run:awaiting_question`,
- * then blocks on the questionRegistry until the user answers or declines.
+ * then waits until the person answers or declines.
  */
 export async function executeQuestionTool(
   args: Record<string, unknown>,
@@ -249,50 +260,46 @@ async function executeQuestionToolImpl(
 
   const conversationId = ctx.conversationId;
   if (!conversationId) return { success: false, error: 'The question tool is not available in this run.' };
-  const questionId = crypto.randomUUID();
-  log.info('Suspending for question', { conversationId, questionId, count: questions.length });
-
   let result: QuestionResolution;
-  let installed = false;
-  const cancel = bindToCurrentWorkspace(() => installed && declinePendingQuestion(conversationId, questionId));
   try {
-    const state = liveRunState(ctx);
-    await persistPendingInput(conversationId, {
-      id: questionId,
-      kind: 'question',
-      toolCallId: ctx.toolCallId ?? questionId,
-      ...(ctx.runId ? { runId: ctx.runId } : {}),
-      ...(ctx.node ? { node: ctx.node } : {}),
-      askedAt: Date.now(),
-      askedBy: state ? pendingInputOwnerOf(state, ctx.unattended) : { kind: 'model' },
-      text: questions.map(question => question.prompt).join('\n'),
-      questions,
-    });
-    const pending = registerPendingQuestion(conversationId, questionId, questions, ctx.timeoutMs, { node: ctx.node });
-    installed = true;
-    observer?.signal?.addEventListener('abort', cancel, { once: true });
-    if (observer?.signal?.aborted) cancel();
-    else ctx.emit?.({ type: 'run:awaiting_question', node: ctx.node, questionId, questions });
-    result = await pending;
+    result = await askQuestions(questions, { ...ctx, conversationId, programSignal: observer?.signal ?? ctx.programSignal });
   } catch (error) {
-    cancel();
     return { success: false, error: error instanceof Error ? error.message : 'Unable to ask the question.' };
-  } finally {
-    observer?.signal?.removeEventListener('abort', cancel);
   }
-  if (result.action === 'park') throw new PendingQuestionParkedError();
   try { observer?.callback(result); }
   catch (error) { log.warn('Question resolution observer failed', { error }); }
+  return { success: true, ...(result.action === 'decline' ? { declined: true } : {}), data: questionResult(questions, result).toolResult };
+}
 
-  if (result.action === 'answer') {
-    const prose = formatAnswers(questions, result.answers);
-    log.info('question answered', { conversationId: ctx.conversationId, questionId });
-    return { success: true, data: prose };
-  }
-  log.info('question declined', { conversationId: ctx.conversationId, questionId });
-  return {
-    success: true,
-    declined: true,
-    data: 'The user declined to answer your question. Do not ask again; stop and end your turn.',
+/** Saves the questions with the chat, shows them and waits for the person. Rejects when the run ends first. */
+export async function askQuestions(
+  questions: QuestionSpec[],
+  ctx: QuestionToolContext & { conversationId: string },
+): Promise<QuestionResolution> {
+  const { conversationId, node, programSignal } = ctx;
+  const questionId = crypto.randomUUID();
+  const state = liveRunState(ctx);
+  const letGo = bindToCurrentWorkspace(() => {
+    parkRun(conversationId);
+    declinePendingQuestion(conversationId, questionId);
+  });
+  log.info('Waiting for the answer to a question', { conversationId, questionId, count: questions.length });
+  const answered = registerPendingQuestion(conversationId, questionId, questions, { node, signal: ctx.signal });
+  const saved = savePendingInput(state, {
+    kind: 'question', id: questionId, toolCallId: ctx.toolCallId ?? questionId, ...(node ? { node } : {}),
+    text: questions.map((question) => question.prompt).join('\n'), questions,
+  });
+  programSignal?.addEventListener('abort', letGo, { once: true });
+  if (programSignal?.aborted) letGo();
+  const show = () => {
+    if (hasPendingQuestion(conversationId, questionId)) ctx.emit?.({ type: 'run:awaiting_question', node, questionId, questions });
   };
+  try {
+    const [result] = await Promise.all([answered, saved.then(show)]);
+    await savePendingInputAnswer(state, questionId, questionResult(questions, result));
+    log.info(`The question got its answer: ${result.action}`, { conversationId, questionId });
+    return result;
+  } finally {
+    programSignal?.removeEventListener('abort', letGo);
+  }
 }

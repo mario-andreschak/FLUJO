@@ -10,11 +10,14 @@ import {
 import { createLogger } from '@/utils/logger';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { getElicitationContext, getElicitationToolCallContext } from './elicitationContext';
+import { getElicitationContext } from './elicitationContext';
+import { toolCallInFlight } from './toolCallsInFlight';
 import {
   registerPendingElicitation,
   cancelConversationElicitation,
   completeServerUrlElicitation,
+  hasPendingElicitation,
+  withdrawConversationElicitation,
   type PendingElicitationMetadata,
 } from './elicitationRegistry';
 import { captureExternalAuthorizationElicitation } from './externalAuthorization';
@@ -26,7 +29,9 @@ import {
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { mcpElicitationEnabled } from '@/shared/utils/mcpClientFeatures';
 import { vetElicitationUrl } from '@/shared/utils/elicitationUrl';
-import { persistElicitationPendingInput } from '@/backend/execution/flow/pendingInputStore';
+import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
+import { isParkAbortSignal } from '@/backend/execution/flow/cancellation';
+import { savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '@/backend/execution/flow/pendingInputs';
 
 const log = createLogger('backend/services/mcp/elicitation');
 
@@ -111,6 +116,18 @@ function promptOf(params: ElicitParams): ElicitationPrompt {
 }
 
 /**
+ * What a person's answer to a form means for the chat. The live tool gets the answer itself, so the
+ * chat keeps only that there was one. After a restart that tool is gone and its call tells the AI.
+ */
+export function formResult(result: ElicitResult, toolIsGone = false): PendingInputResolution {
+  if (!toolIsGone) return { action: result.action, toolResult: 'The person answered the form of this tool.' };
+  const said = result.action === 'accept'
+    ? `The person answered${result.content ? `: ${JSON.stringify(result.content)}` : ' and finished the link'}.`
+    : 'The person did not want to answer.';
+  return { action: result.action, toolResult: `This tool did not finish: FLUJO ended it while it waited for the person. ${said} Check what it already did before you call it again.` };
+}
+
+/**
  * Show one request to the person in the run that called the tool and wait for
  * the answer. Background runs wait too. The request shows in the conversation
  * and in the needs-you inbox until it is answered or the run is stopped.
@@ -123,7 +140,9 @@ async function askPerson(
 ): Promise<ElicitResult> {
   const ctx = getElicitationContext(serverName);
   if (options.expectedConversationId !== undefined && ctx?.conversationId !== options.expectedConversationId) return { action: 'cancel' };
-  if (!ctx) {
+  const call = toolCallInFlight(serverName);
+  const conversationId = call?.conversationId ?? ctx?.conversationId;
+  if (!conversationId) {
     // Outside a run (for example a test call from the server settings) there
     // is no conversation to show the request in.
     log.warn(`Elicitation request from ${serverName} outside an active run${relatedTaskId ? ` (task ${relatedTaskId})` : ''}; auto-cancelling`);
@@ -131,44 +150,49 @@ async function askPerson(
   }
 
   const elicitationId = crypto.randomUUID();
-  log.info(`Waiting for ${prompt.mode} elicitation ${elicitationId} from ${serverName} in conv ${ctx.conversationId}${ctx.getUnattended() ? ' (background run)' : ''}`);
+  log.info(`Waiting for ${prompt.mode} elicitation ${elicitationId} from ${serverName} in conv ${conversationId}`);
   if (relatedTaskId) {
     noteTaskInputRequested(serverName, relatedTaskId, elicitationId);
   }
 
   await assertTaskInputCurrent(options);
-  if (getElicitationContext(serverName) !== ctx) return { action: 'cancel' };
-  const metadata: PendingElicitationMetadata = { ...prompt, conversationId: ctx.conversationId, serverName };
-  const toolCall = getElicitationToolCallContext();
-  await persistElicitationPendingInput(ctx.conversationId, {
-    id: elicitationId,
-    toolCallId: toolCall?.toolCallId ?? elicitationId,
-    ...(toolCall?.runId ? { runId: toolCall.runId } : {}),
-    ...(toolCall?.node ? { node: toolCall.node } : {}),
-    text: prompt.message,
-    mode: prompt.mode,
-    ...(prompt.mode === 'url' ? { url: prompt.url } : { requestedSchema: prompt.requestedSchema }),
-    serverName,
-    unattended: ctx.getUnattended(),
-  });
-  const pending = registerPendingElicitation(elicitationId, undefined, metadata);
-  const emit = executionEventBus.emitterFor(ctx.conversationId);
+  if (!call && getElicitationContext(serverName) !== ctx) return { action: 'cancel' };
+  const metadata: PendingElicitationMetadata = {
+    ...prompt, conversationId, serverName, ...(call?.node ? { node: call.node } : {}),
+  };
+  const emit = executionEventBus.emitterFor(conversationId);
   const cancel = bindToCurrentWorkspace(() => {
-    if (cancelConversationElicitation(ctx.conversationId, elicitationId)) emit({ type: 'run:elicitation_cancelled', elicitationId });
+    if (cancelConversationElicitation(conversationId, elicitationId)) emit({ type: 'run:elicitation_cancelled', elicitationId });
   });
+  const parked = () => isParkAbortSignal(call?.signal);
+  const endWithCall = () => (parked() ? withdrawConversationElicitation(conversationId, elicitationId) : cancel());
+  const state = call ? liveRunState(call) : undefined;
+  const goOn = call?.waitForPerson();
+  const answered = registerPendingElicitation(elicitationId, metadata);
+  const saved = savePendingInput(state, {
+    kind: 'form', id: elicitationId, toolCallId: call?.toolCallId, ...(call?.node ? { node: call.node } : {}), serverName, text: prompt.message,
+    ...(prompt.mode === 'url' ? { mode: 'url', url: prompt.url } : { mode: 'form', requestedSchema: prompt.requestedSchema }),
+  });
+  call?.signal?.addEventListener('abort', endWithCall, { once: true });
+  if (call?.signal?.aborted) endWithCall();
   options.signal?.addEventListener('abort', cancel, { once: true });
   if (options.signal?.aborted) cancel();
-  else emit({
-    type: 'run:awaiting_elicitation', elicitationId, message: prompt.message, serverName, mode: prompt.mode,
-    ...(prompt.mode === 'url' ? { url: prompt.url } : { requestedSchema: prompt.requestedSchema }),
-  });
+  const show = () => {
+    if (!hasPendingElicitation(conversationId, elicitationId)) return;
+    emit({
+      type: 'run:awaiting_elicitation', elicitationId, message: prompt.message, serverName, mode: prompt.mode,
+      ...(prompt.mode === 'url' ? { url: prompt.url } : { requestedSchema: prompt.requestedSchema }),
+    });
+  };
 
   let result: ElicitResult;
   try {
-    if (options.signal?.aborted) cancel();
-    result = await pending;
+    [result] = await Promise.all([answered, saved.then(show)]);
+    if (!parked()) await savePendingInputAnswer(state, elicitationId, formResult(result));
   } finally {
     options.signal?.removeEventListener('abort', cancel);
+    call?.signal?.removeEventListener('abort', endWithCall);
+    goOn?.();
   }
   log.info(`Elicitation ${elicitationId} resolved with action=${result.action}`);
   if (relatedTaskId) {

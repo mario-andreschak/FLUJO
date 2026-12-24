@@ -290,11 +290,10 @@ const slotFreers = new Set<(full: RunSlotsFull) => boolean>();
 
 /**
  * Code whose runs wait on a person or an external caller can park one when
- * run slots or memory are needed. The returned function removes the listener.
+ * run slots or memory are needed.
  */
-export function onRunSlotsFull(free: (full: RunSlotsFull) => boolean): () => void {
+export function onRunSlotsFull(free: (full: RunSlotsFull) => boolean): void {
   slotFreers.add(free);
-  return () => slotFreers.delete(free);
 }
 
 function freeWaitingSlot(reason: RunSlotsFull['reason']): boolean {

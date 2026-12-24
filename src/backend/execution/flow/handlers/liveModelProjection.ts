@@ -2,6 +2,7 @@
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { CompletionInput, ModelStreamDelta, ModelToolProgress } from '@/backend/services/model/adapters/types';
 import { commitFlowDurableMutation, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
+import { isParkAbortSignal } from '../cancellation';
 import { createReplyToolCallIds } from '../toolCallIds';
 import { persistStreamedMessage } from './streamedAssistantMessages';
 import type { EmitFn } from '@/shared/types/execution/events';
@@ -14,6 +15,7 @@ export type LiveModelProjectionContext = {
   nodeId?: string;
   durableContext: FlowDurableMutationContext;
   executionAuthority?: FlowExecutionAuthority;
+  signal?: AbortSignal;
 };
 
 /**
@@ -24,7 +26,7 @@ export type LiveModelProjectionContext = {
  * callback cannot add to a newer run.
  */
 export function createLiveModelProjection(context: LiveModelProjectionContext) {
-  const { emit, conversationId, nodeId, durableContext, executionAuthority } = context;
+  const { emit, conversationId, nodeId, durableContext, executionAuthority, signal } = context;
   // Live sink for self-orchestrating adapters (Claude subscription): surface
   // each assistant/tool message on the conversation's event stream AS it is
   // produced inside the adapter's agentic loop, rather than only when the whole
@@ -59,7 +61,7 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
   };
   const onTranscriptMessage = emit
     ? (message: FlujoChatMessage) => {
-        if (!acceptLiveProjection || executionAuthority?.signal.aborted) return;
+        if (!acceptLiveProjection || executionAuthority?.signal.aborted || isParkAbortSignal(signal)) return;
         const withNode: FlujoChatMessage = nodeId ? { ...message, processNodeId: nodeId } : message;
         enqueueLiveProjection(() => commitFlowDurableMutation(durableContext, async () => {
           // A native partial draft with this id is now durable and must survive

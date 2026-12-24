@@ -9,6 +9,7 @@ import { bindExecutionModelStepOrdinals } from '@/backend/execution/flow/modelSt
 import { syncHumanTaskEntry, updateHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { dropWaitingChildSteps } from '@/backend/services/humanTasks/dropHumanTask';
 import { releaseWaitingSubflows } from './subflowHumanWait';
+import { continueAnsweredChat } from './pendingInputs';
 import { SharedState, isUnattendedFlowInvocation } from '@/backend/execution/flow/types';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { initializeRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
@@ -49,6 +50,7 @@ export function openRunState(opening: RunStateOpening): { sharedState: SharedSta
       log.warn(`Loaded state's internal conversationId (${sharedState.conversationId}) differs from effectiveConvId (${effectiveConvId}). Using effectiveConvId.`);
       sharedState.conversationId = effectiveConvId;
     }
+    continueAnsweredChat(sharedState);
 
     // --- Reset status if resuming a completed/errored conversation ---
     // Also covers status === undefined: a conversation created via the create
@@ -185,7 +187,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
     }
   }
   if (userTurn) {
-    // It also replaces the waits of sub-flow children this run showed.
+    // It also replaces the waits of sub-flow children this run showed, and everything the run asked itself.
     const replacedChildren = releaseWaitingSubflows(sharedState);
     if (!sharedState.ephemeral) dropWaitingChildSteps(replacedChildren, 'A new message replaced the run that waited for this step.');
   }

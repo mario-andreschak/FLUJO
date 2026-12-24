@@ -2,7 +2,10 @@ import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
 
-/** Live delivery mailboxes for saved model questions. Conversation state owns the wait. */
+/**
+ * The runs that wait for an answer to a question right now. The question itself is
+ * saved with its chat (pendingInputs.ts); this only brings the answer to the live call.
+ */
 
 const MAX_PROMPT_BYTES = 32 * 1024;
 
@@ -21,8 +24,7 @@ export interface QuestionSpec {
 /** How a pending question was resolved. */
 export type QuestionResolution =
   | { action: 'answer'; answers: string[][] }
-  | { action: 'decline' }
-  | { action: 'park' };
+  | { action: 'decline' };
 
 interface PendingQuestion {
   workspace: string;
@@ -39,13 +41,11 @@ export class InvalidQuestionAnswerError extends Error {
   constructor() { super('Answers must match the pending questions and their selection rules.'); }
 }
 
-/** Only the captured live mailbox may settle. */
+/** Only the call that still waits may be answered. */
 function settle(key: string, pending: PendingQuestion, result: QuestionResolution): boolean {
   if (registry.get(key) !== pending) return false;
   registry.delete(key);
-  if (result.action !== 'park') {
-    pending.emit?.({ type: 'run:question_resolved', questionId: pending.questionId, action: result.action });
-  }
+  pending.emit?.({ type: 'run:question_resolved', questionId: pending.questionId, action: result.action });
   pending.resolve(result);
   return true;
 }
@@ -70,17 +70,16 @@ export function hasPendingQuestion(conversationId: string, questionId: string): 
   return registry.has(keyOf(conversationId, questionId));
 }
 
-/** Register a pending question until the person answers, declines, or stops the run. */
+/** Wait until the person answers or declines, however long that takes. Rejects when the run ends first. */
 export function registerPendingQuestion(
   conversationId: string,
   questionId: string,
   questions: QuestionSpec[],
-  _timeoutMs?: number,
-  metadata: { node?: NodeRef } = {},
+  metadata: { node?: NodeRef; signal?: AbortSignal } = {},
 ): Promise<QuestionResolution> {
   const key = keyOf(conversationId, questionId);
   if (registry.has(key)) {
-    throw new Error('duplicate question ID.');
+    throw new Error('Duplicate question ID.');
   }
   if (!Array.isArray(questions) || questions.length < 1 || questions.length > 16
     || questions.some(question => typeof question.prompt !== 'string' || !question.prompt.trim()
@@ -91,7 +90,14 @@ export function registerPendingQuestion(
   }
   const workspace = getCurrentWorkspace();
   const emit = executionEventBus.emitterFor(conversationId);
-  return new Promise<QuestionResolution>((resolve) => {
+  const { signal } = metadata;
+  signal?.throwIfAborted();
+  return new Promise<QuestionResolution>((resolve, reject) => {
+    const onAbort = () => {
+      if (registry.get(key) !== pending) return;
+      registry.delete(key);
+      reject(signal!.reason);
+    };
     const pending: PendingQuestion = {
       workspace,
       conversationId,
@@ -100,17 +106,16 @@ export function registerPendingQuestion(
       createdAt: Date.now(),
       ...(metadata.node ? { node: { ...metadata.node } } : {}),
       emit,
-      resolve,
+      resolve: (result) => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve(result);
+      },
     };
     registry.set(key, pending);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
-/**
- * Answer a pending question. `answers` is one array of selected labels per
- * question, aligned to the questions' order (free-text answers arrive as their
- * own labels). Returns true when a matching pending question existed.
- */
 export function validateQuestionAnswers(questions: QuestionSpec[], answers: string[][]): void {
   if (!Array.isArray(answers) || answers.length !== questions.length
     || answers.some((selected, index) => !Array.isArray(selected) || selected.length < 1
@@ -123,6 +128,11 @@ export function validateQuestionAnswers(questions: QuestionSpec[], answers: stri
   }
 }
 
+/**
+ * Answer a pending question. `answers` is one array of selected labels per
+ * question, aligned to the questions' order (free-text answers arrive as their
+ * own labels). Returns true when a matching pending question existed.
+ */
 export function resolvePendingQuestion(
   conversationId: string,
   questionId: string,
@@ -174,19 +184,6 @@ export function listAllPendingQuestions(): Array<{
     questions: cloneQuestions(p.questions),
     createdAt: p.createdAt,
   }));
-}
-
-/** Release live promises while leaving the saved questions unanswered for restart. */
-export function parkPendingQuestions(conversationId: string): number {
-  const workspace = getCurrentWorkspace();
-  let parked = 0;
-  for (const [key, pending] of registry.entries()) {
-    if (pending.workspace === workspace && pending.conversationId === conversationId
-      && settle(key, pending, { action: 'park' })) {
-      parked++;
-    }
-  }
-  return parked;
 }
 
 /** Decline + clear every pending question for a conversation (e.g. on cancel). */

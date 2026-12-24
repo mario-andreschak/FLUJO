@@ -7,6 +7,9 @@ import { waitForLiveToolDecision } from './toolApprovalGate';
 import { decodeToolName, isToolOfferedInStep } from '@/backend/execution/flow/handlers/toolNamespace';
 import { approvalForBatch } from './approvalSetting';
 import { isCallerToolOffered } from './callerToolOffers';
+import { isParkAbortSignal } from './cancellation';
+import { isQuestionToolName } from './handlers/runQuestionTool';
+import { parkedToolCallIds } from './toolCallIds';
 
 /** The current step requires a person for this call, whatever the run's setting.
  *  A call the step did not offer is left out: dispatch refuses it, so asking a
@@ -21,6 +24,26 @@ export const heldForApproval = (sharedState: SharedState, calls: OpenAI.ChatComp
   (approvalForBatch(sharedState) ? calls : calls.filter((call) => stepRequiresApproval(sharedState, call)))
     .filter((call) => !isCallerToolOffered(call.function.name, sharedState.conversationId));
 
+/** Runs a batch so that the other calls have their results before one of its questions waits for a person. */
+export async function questionsLast<Outcome extends { success: boolean }>(
+  calls: OpenAI.ChatCompletionMessageFunctionToolCall[],
+  run: (batch: OpenAI.ChatCompletionMessageFunctionToolCall[]) => Promise<Outcome>,
+): Promise<Outcome> {
+  const questions = calls.filter((call) => isQuestionToolName(call.function.name));
+  if (questions.length === 0 || questions.length === calls.length) return run(calls);
+  const others = await run(calls.filter((call) => !questions.includes(call)));
+  return others.success ? run(questions) : others;
+}
+
+/** The results a batch leaves: in a parked chat the calls that wait for a person stay open. */
+export function withoutWaitingCalls(
+  results: FlujoChatMessage[], sharedState: SharedState, signal: AbortSignal | undefined,
+): FlujoChatMessage[] {
+  if (!isParkAbortSignal(signal)) return results;
+  const waiting = parkedToolCallIds(sharedState);
+  return results.filter((message) => message.role !== 'tool' || !waiting.has(message.tool_call_id));
+}
+
 /**
  * A sub-flow cannot pause on its own, so it asks the person live, in the
  * conversation they are viewing (#1284), on the same approval card as any
@@ -34,7 +57,9 @@ export const decideHeldCallsLive = async (sharedState: SharedState, runtimeAbort
   const approvalConversationId = sharedState.approvalConversationId;
   if (!approvalConversationId || sharedState.onApprovalRequired === 'fail') return undefined;
   const decisions = await Promise.allSettled(heldCalls.map((call) =>
-    waitForLiveToolDecision(approvalConversationId, call, { signal: runtimeAbortSignal })));
+    waitForLiveToolDecision(approvalConversationId, call, {
+      signal: runtimeAbortSignal, askedBy: { conversationId: sharedState.conversationId },
+    })));
   const failed = decisions.find((decision): decision is PromiseRejectedResult => decision.status === 'rejected');
   if (failed) throw failed.reason;
   const rejected = new Set(heldCalls

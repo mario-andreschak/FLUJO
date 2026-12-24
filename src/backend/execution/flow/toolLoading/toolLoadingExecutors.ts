@@ -40,6 +40,8 @@ export interface StepToolCatalog {
 }
 
 export interface ToolLoadingContext {
+  /** The model's call that runs one of these tools. */
+  toolCallId?: string;
   /** Missing after a restart or resume: rebuilt from the step's tools then. */
   catalog?: StepToolCatalog;
   toolNameMap: Readonly<Record<string, DecodedTool>>;
