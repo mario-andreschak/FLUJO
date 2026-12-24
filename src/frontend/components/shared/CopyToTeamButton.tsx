@@ -21,7 +21,6 @@ import GroupAddOutlinedIcon from '@mui/icons-material/GroupAddOutlined';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isMultiUserMode, type SharedItemKind } from '@/frontend/services/sharedItems';
 import { copyToWorkspace, listCopyTargets, type CopyDependency, type CopyResult, type CopyTarget } from '@/frontend/services/teamCopy';
-import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 
 /**
