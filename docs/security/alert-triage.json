@@ -301,28 +301,6 @@
     },
     {
       "source": "code-scanning",
-      "number": 476,
-      "rule": "js/insufficient-password-hash",
-      "location": "src/backend/services/enduringAgents/ids.ts",
-      "flagged": "canonicalJson(value)",
-      "decision": "false-positive",
-      "reason": "The flagged expression canonicalJson(value) is hashed to build a stable identifier from ordinary structured values. It does not contain or verify a password, so SHA-256 is the intended deterministic fingerprint.",
-      "reviewed": "2026-12-23",
-      "revisitBy": "2027-06-21"
-    },
-    {
-      "source": "code-scanning",
-      "number": 477,
-      "rule": "js/insufficient-password-hash",
-      "location": "src/backend/services/enduringAgents/personaRecoveryOrigins.ts",
-      "flagged": "`${workspace}\\0${personaId}`",
-      "decision": "false-positive",
-      "reason": "The flagged expression `${workspace}\\0${personaId}` combines two identifiers before SHA-256 makes a stable recovery-origin key. Neither value is a password or password-equivalent secret, and no authentication decision uses this digest.",
-      "reviewed": "2026-12-23",
-      "revisitBy": "2027-06-21"
-    },
-    {
-      "source": "code-scanning",
       "number": 484,
       "rule": "js/incomplete-url-substring-sanitization",
       "location": "scripts/nightly-full-check/report.test.mjs",
@@ -463,6 +441,28 @@
       "reason": "The flagged expression `${JSON.stringify(event)}\\n` keeps the fleet events of the throwaway FLUJO this check started on 127.0.0.1 as proof. The file name comes from the script and lies in the folder given with --out; each event is written as one line of JSON and never run. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
       "reviewed": "2026-12-24",
       "revisitBy": "2027-06-21"
+    },
+    {
+      "source": "code-scanning",
+      "number": 546,
+      "rule": "js/user-controlled-bypass",
+      "location": "src/backend/services/model/index.ts",
+      "flagged": "resolvedApiKey",
+      "decision": "false-positive",
+      "reason": "The flagged resolvedApiKey asks whether a key could be read for the connection test. Only a command-line AI saved with an empty key may go on without one, because it signs in with the login already on this computer; a key that was given but could not be read always stops the test. No value a caller sends reaches a login or a key it could not use before.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 547,
+      "rule": "js/user-controlled-bypass",
+      "location": "src/backend/services/mcp/tools.ts",
+      "flagged": "executionExtensionContext",
+      "decision": "false-positive",
+      "reason": "The flagged executionExtensionContext is read after a tool call has already failed and, together with the server name, only picks which error is returned: a protected server gets a fixed one, so details of the request stay out of logs and answers. Both branches return a failure. The action named as sensitive forgets a remembered sign-in state, which makes FLUJO check it again and never grants access.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
     }
   ]
 }
