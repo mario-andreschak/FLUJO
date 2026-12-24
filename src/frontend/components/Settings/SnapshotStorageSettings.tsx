@@ -236,7 +236,7 @@ export default function SnapshotStorageSettings() {
               type="number"
               value={shown(draft.maxAgeMs, DAY)}
               placeholder={t('settings.snapshots.noLimit')}
-              slotProps={{ htmlInput: { min: 0, step: 1 } }}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: 0, step: 1 } }}
               onChange={(event) => setPolicyNumber('maxAgeMs', event.target.value, DAY)}
               fullWidth
             />
@@ -245,7 +245,7 @@ export default function SnapshotStorageSettings() {
               type="number"
               value={shown(draft.maxCapturesPerRoot)}
               placeholder={t('settings.snapshots.noLimit')}
-              slotProps={{ htmlInput: { min: 0, step: 1 } }}
+              slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: 0, step: 1 } }}
               onChange={(event) => setPolicyNumber('maxCapturesPerRoot', event.target.value)}
               fullWidth
             />
@@ -258,7 +258,7 @@ export default function SnapshotStorageSettings() {
             control={<Switch checked={draft.automaticCleanup} onChange={(event) => setDraft({ ...draft, automaticCleanup: event.target.checked })} />}
             label={t('settings.snapshots.autoClean')}
           />
-          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+          <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: "wrap" }}>
             <Button variant="outlined" onClick={() => { void savePolicy(); }} disabled={busy}>{t('settings.snapshots.saveRetention')}</Button>
             <Button color="warning" variant="outlined" onClick={() => { void cleanup('clean-old'); }} disabled={busy || storageBusy}>
               {t('settings.snapshots.cleanOld')}

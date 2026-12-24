@@ -38,3 +38,11 @@ it('says when the rest is not in the chat any more, and can be asked again', asy
   expect(await screen.findByRole('alert')).toHaveTextContent('The rest of this message could not be read.');
   expect(screen.getByRole('button', { name: 'Show the whole message' })).toBeInTheDocument();
 });
+
+it('does not look in the chat for the system message, which is shown whole above', () => {
+  const system: FlujoChatMessage = { id: 'system', role: 'system', content: long, timestamp: 0 };
+  const { provenance } = deriveModelInputView({ threaded: [system], foldedView: [system], scopedView: [system], systemContent: long });
+  render(<AnnotatedHistory provenance={provenance} conversationId="chat-1" />);
+  expect(screen.getByText(/^word word.*…$/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Show the whole message' })).not.toBeInTheDocument();
+});

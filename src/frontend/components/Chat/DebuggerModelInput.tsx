@@ -167,13 +167,14 @@ const MessageRow: React.FC<{
   );
 };
 
-/** A row of the annotated history. It starts with the beginning of its message and gets the rest from the chat on request. */
+/** A row of the annotated history. It starts with the beginning of its message and gets the rest from the chat on request. The system message is not in the chat: it is shown whole above the history. */
 function HistoryRow({ entry, conversationId }: { entry: ModelInputProvenanceEntry; conversationId?: string }) {
   const { t } = useI18n();
   const [whole, setWhole] = useState<string | null>(null);
   const [hasFailed, setHasFailed] = useState(false);
   const preview = entry.preview ?? '';
-  const id = whole === null && preview.length >= PROVENANCE_PREVIEW_LENGTH ? entry.id : undefined;
+  const isCut = whole === null && preview.length >= PROVENANCE_PREVIEW_LENGTH;
+  const id = isCut && entry.status !== 'system' ? entry.id : undefined;
   const showWhole = async (chatId: string, messageId: string) => {
     setHasFailed(false);
     try {
@@ -185,7 +186,7 @@ function HistoryRow({ entry, conversationId }: { entry: ModelInputProvenanceEntr
   return (
     <MessageRow
       role={entry.role}
-      content={whole ?? (id ? `${preview}…` : preview)}
+      content={whole ?? (isCut ? `${preview}…` : preview)}
       toolCallNames={entry.toolCallNames}
       status={entry.status}
       faded={!['sent', 'system', 'content-truncated'].includes(entry.status)}
