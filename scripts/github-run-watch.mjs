@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { TEST_STAGES_IN_PARTS } from './verification-contract.mjs';
 
 const LOGIN = /HTTP 401|Bad credentials|Requires authentication|gh auth login|GH_TOKEN environment variable/i;
 // gh is a Go program, so besides HTTP statuses it reports Go network errors, not Node error codes.
@@ -114,7 +115,10 @@ const FAILED_JOB = ['failure', 'timed_out', 'cancelled'];
 export const NO_MACHINE = /not acquired by Runner/i;
 // A job that only reports on the others, and the step in which it fails when one of them did not run.
 const VERIFICATION_SUMMARY = Object.freeze({ name: 'verification', step: 'Refuse missing, skipped, cancelled or failed prerequisites' });
-const SUMMARY_JOBS = Object.freeze({ 'verify.yml': VERIFICATION_SUMMARY, 'verify-full.yml': VERIFICATION_SUMMARY });
+// The jobs that join the parts of a test stage: in this step they only say that a part did not pass.
+const JOINING_JOBS = Object.keys(TEST_STAGES_IN_PARTS).map((name) => ({ name, step: 'Refuse test parts that did not pass' }));
+const CHECK_SUMMARIES = Object.freeze([VERIFICATION_SUMMARY, ...JOINING_JOBS]);
+const SUMMARY_JOBS = Object.freeze({ 'verify.yml': CHECK_SUMMARIES, 'verify-full.yml': CHECK_SUMMARIES });
 // GitHub looks for a machine for 15 minutes or longer; a job it cancelled in the moment it made it never waited for one.
 export const neverStarted = (job) => job.conclusion === 'cancelled' && !job.runner_name && !(job.steps?.length)
   && (job.started_at === undefined || job.started_at !== job.completed_at);
@@ -124,7 +128,7 @@ const failedOnlyIn = (job, step) => {
 };
 
 /** Whether a job only says that another job of its run did not pass. */
-export const onlyReports = (job) => Object.values(SUMMARY_JOBS).some(({ name, step }) => job.name === name && failedOnlyIn(job, step));
+export const onlyReports = (job) => CHECK_SUMMARIES.some(({ name, step }) => job.name === name && failedOnlyIn(job, step));
 
 /** The names of the jobs that failed, ran out of time or were cancelled. */
 export const failedJobNames = (jobs) => jobs.filter((job) => FAILED_JOB.includes(job.conclusion)).map((job) => job.name);
@@ -138,7 +142,7 @@ export const attemptJobs = async ({ run, repository, runId, attempt, wait, now }
  * What failed in one attempt: the jobs that ran and failed, and apart from them the jobs that never got a machine
  * because GitHub had none free. Only a job that never started is asked about, so that costs one call per such job.
  * When GitHub gives another reason, or none can be read, the job counts as failed, and `neverStarted` says so with
- * GitHub's words. The workflow's summary job does not count when it failed only because a job without a machine never ran.
+ * GitHub's words. The workflow's summary jobs do not count when they failed only because a job without a machine never ran.
  * `jobs` saves reading them again.
  */
 export async function attemptFailures({ run, repository, runId, attempt, workflow, wait, jobs: known }) {
@@ -157,8 +161,7 @@ export async function attemptFailures({ run, repository, runId, attempt, workflo
       unexplained.push({ name: job.name, why: 'GitHub\'s reason could not be read' });
     }
   }
-  const summary = SUMMARY_JOBS[workflow];
-  const onlyReported = (job) => noMachine.length > 0 && job.name === summary?.name && failedOnlyIn(job, summary.step);
+  const onlyReported = (job) => noMachine.length > 0 && (SUMMARY_JOBS[workflow] ?? []).some(({ name, step }) => job.name === name && failedOnlyIn(job, step));
   return { failed: failedJobNames(jobs.filter((job) => !noMachine.includes(job.name) && !onlyReported(job))), noMachine,
     ...(unexplained.length > 0 ? { neverStarted: unexplained } : {}) };
 }

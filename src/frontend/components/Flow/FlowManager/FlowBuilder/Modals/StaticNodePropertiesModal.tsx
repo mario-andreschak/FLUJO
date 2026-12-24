@@ -68,6 +68,7 @@ import {
   type PromptReferenceSuggestion,
 } from '@/utils/shared/promptRefs';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 
 function RejectChoice({ value, onChange }: { value?: 'stop' | 'continue'; onChange: (value: 'stop' | 'continue') => void }) {
   const { t } = useI18n();
@@ -555,11 +556,13 @@ interface ToolCallEditorProps {
   entry: Extract<StaticEntry, { kind: 'toolCall' }>;
   onChange: (patch: Partial<Extract<StaticEntry, { kind: 'toolCall' }>>) => void;
   onChooseServer: () => void;
+  servers: ServerState[];
 }
 
-const ToolCallEditor = ({ entry, onChange, onChooseServer }: ToolCallEditorProps) => {
+const ToolCallEditor = ({ entry, onChange, onChooseServer, servers }: ToolCallEditorProps) => {
   const { t } = useI18n();
   const serverName = entry.serverName ?? '';
+  const visibleServerName = shownServerName(servers, serverName);
   const executionMode = entry.executionMode === 'real' ? 'real' : 'mock';
   const { tools, isLoading, error } = useServerTools(serverName || null);
   const [running, setRunning] = useState(false);
@@ -665,7 +668,7 @@ const ToolCallEditor = ({ entry, onChange, onChooseServer }: ToolCallEditorProps
               startIcon={<DnsRoundedIcon />}
               sx={{ mt: 0.5, justifyContent: 'flex-start', py: 1.25, borderRadius: 2, textTransform: 'none' }}
             >
-              {serverName || t('flows.static.chooseServer')}
+              {visibleServerName || t('flows.static.chooseServer')}
             </Button>
           </Box>
 
@@ -774,7 +777,7 @@ const ToolCallEditor = ({ entry, onChange, onChooseServer }: ToolCallEditorProps
         </Paper>
       ) : (
         <Alert severity="info" icon={<CheckCircleRoundedIcon />}>
-          {t('flows.static.realCallHelpBefore')} <strong>{serverName || t('flows.static.selectedServer')}</strong> {t('flows.static.realCallHelpAfter')}
+          {t('flows.static.realCallHelpBefore')} <strong>{visibleServerName || t('flows.static.selectedServer')}</strong> {t('flows.static.realCallHelpAfter')}
         </Alert>
       )}
     </Stack>
@@ -905,6 +908,7 @@ export const StaticNodePropertiesModal = ({ open, node, onClose, onSave }: Stati
   const renderServerCard = (server: ServerState) => (
     <ServerCard
       name={server.name}
+      shownName={server.shownName}
       status={server.status === 'starting' ? 'connecting' : server.status}
       path={server.path || server.rootPath || ''}
       enabled={!server.disabled}
@@ -918,7 +922,11 @@ export const StaticNodePropertiesModal = ({ open, node, onClose, onSave }: Stati
       }}
     />
   );
-  const toServerItem = (server: ServerState): CardPickerItem => ({ key: server.name, content: renderServerCard(server), searchText: server.name });
+  const toServerItem = (server: ServerState): CardPickerItem => ({
+    key: server.name,
+    content: renderServerCard(server),
+    searchText: `${server.shownName || ''} ${server.name}`,
+  });
   const serverItems = serverPicker.items.map(toServerItem);
   const serverGroups: CardGroup<CardPickerItem>[] | null = serverPicker.groups
     ? serverPicker.groups.map((group) => ({ ...group, items: group.items.map(toServerItem) }))
@@ -1104,7 +1112,7 @@ export const StaticNodePropertiesModal = ({ open, node, onClose, onSave }: Stati
                               </Avatar>
                               <Chip size="small" label={index + 1} />
                               <Typography noWrap sx={{ fontWeight: 700,  flex: 1 }}>{title}</Typography>
-                              {entry.kind === 'toolCall' && entry.serverName && <Chip size="small" variant="outlined" label={entry.serverName} />}
+                              {entry.kind === 'toolCall' && entry.serverName && <Chip size="small" variant="outlined" label={shownServerName(servers, entry.serverName)} />}
                             </Stack>
                           </AccordionSummary>
                           <Stack direction="row" sx={{ pr: 1 }}>
@@ -1147,7 +1155,7 @@ export const StaticNodePropertiesModal = ({ open, node, onClose, onSave }: Stati
                               onChange={(patch) => updateEntry(index, patch)}
                             />
                           ) : (
-                            <ToolCallEditor entry={entry} onChange={(patch) => updateEntry(index, patch)} onChooseServer={() => setServerPickerEntry(index)} />
+                            <ToolCallEditor entry={entry} onChange={(patch) => updateEntry(index, patch)} onChooseServer={() => setServerPickerEntry(index)} servers={servers} />
                           )}
                         </AccordionDetails>
                       </Accordion>

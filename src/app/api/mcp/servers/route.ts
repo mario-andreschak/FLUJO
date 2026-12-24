@@ -3,6 +3,8 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
+import { listLinks } from '@/backend/services/fleet/links';
+import { shownServerNames } from '@/backend/services/fleet/fleetServerNames';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
@@ -23,11 +25,21 @@ async function GET_handler(_request: Request) {
 
   log.debug('Entering GET method');
   try {
-    const configs = await mcpService.loadServerConfigs();
+    const [configs, links] = await Promise.all([
+      mcpService.loadServerConfigs(),
+      listLinks().catch(error => {
+        log.warn('Could not read Fleet names for the app list', error);
+        return [];
+      }),
+    ]);
     if (!Array.isArray(configs)) {
       return json({ error: configs.error || 'Failed to load server configs' }, 500);
     }
-    return json(configs.map(redactServerConfig), 200);
+    const shownNames = shownServerNames(configs, links);
+    return json(configs.map(config => {
+      const shownName = shownNames.get(config.name);
+      return { ...redactServerConfig(config), shownName: shownName === config.name ? undefined : shownName };
+    }), 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json(formatErrorResponse(error), 500);

@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { acceptanceParent, makeAcceptanceFolder } from './acceptance-folder.mjs';
 import { loadJSZip, parseOptions } from './packaged-acceptance.mjs';
 import { CHECKS, isTransient, planChecks, runAcceptance, untilRecovered } from './packaged-acceptance/checks.mjs';
 import { AnswerError, assertChangeOutcome, assertSameData, assertScheduleRuns, changeValues, semanticView } from './packaged-acceptance/flujo-probe.mjs';
@@ -18,7 +19,7 @@ import { MCP_CHECKS, STDIO_SERVER_SOURCE, followConsent, startReferenceServers }
 import { STAND_IN_MODEL_KEY, startStandIns } from './packaged-acceptance/stand-ins.mjs';
 import {
   assertContainerIdentity, assertHostIdentity, createDockerTarget, createHostTarget, hostEnvironment, hostLaunch,
-  installNpmPackages, isImageReference, npmCliCandidates, portOpen, readCandidateTarballs, unusedPort, waitFor,
+  installNpmPackages, isImageReference, npmCliCandidates, portOpen, readCandidateTarballs, unusedPort, versionBefore, waitFor,
 } from './packaged-acceptance/targets.mjs';
 import { syntheticState } from './maintainer-synthetic-state.mjs';
 
@@ -143,6 +144,7 @@ test('options name exactly one artifact for each shipped form', () => {
     { form: 'npm', keep: false, report: undefined, node: undefined, pack: true, tarballs: undefined, from: { kind: 'npm', value: 'latest' } });
   assert.equal(parseOptions(['--form', 'npm', '--tarballs', abs('release')]).tarballs, abs('release'));
   // The Windows installer leaves an installed package behind (#1777).
+  assert.deepEqual(parseOptions(['--form', 'npm', '--pack', '--from', 'npm:previous']).from, { kind: 'npm', value: 'previous' });
   const installed = parseOptions(['--form', 'npm', '--app-root', abs('FLUJO fresh install/app/node_modules/flujo-ai'), '--from', 'npm:latest']);
   assert.equal(installed.appRoot, abs('FLUJO fresh install/app/node_modules/flujo-ai'));
   assert.equal(installed.pack, false);
@@ -306,6 +308,31 @@ test('a failed registry download is tried once more before the install fails', a
   assert.deepEqual(calls[0], ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false', 'flujo-ai@latest']);
   assert.equal(await readFile(path.join(consumer, 'package.json'), 'utf8'), '{"private":true}\n');
   await assert.rejects(installNpmPackages({ consumer, specs: ['x'], npmCli: '/n', attempts: 2, run: async () => { throw new Error('offline'); }, pause: async () => {} }), /offline/);
+});
+
+test('the release before the one under test is the newest older one npm knows, never the one under test (#2004)', async () => {
+  const asked = [];
+  const npm = { versions: ['3.9.0', '3.50.5', '3.51.3', '3.51.4', '3.52.0-beta.1'], 'dist-tags': { latest: '3.51.4' } };
+  const run = async (_file, args) => { asked.push(args); if (asked.length === 1) throw new Error('ECONNRESET'); return JSON.stringify(npm); };
+  const before = version => versionBefore(version, { npmCli: '/npm-cli.js', run, pause: async () => {} });
+  assert.equal(await before('3.51.4'), '3.51.3', 'npm has the release under test already, as in the installer check');
+  assert.deepEqual(asked[1], ['/npm-cli.js', 'view', 'flujo-ai', 'versions', 'dist-tags', '--json']);
+  assert.equal(await before('3.52.0'), '3.51.4');
+  assert.equal(await before('3.51.0'), '3.50.5');
+  await assert.rejects(before('3.9.0'), /No published flujo-ai is older/);
+});
+
+test('on GitHub\'s Windows machines the checks install on the fast disk, everywhere else in the normal temporary folder', async t => {
+  const parent = (platform, env) => acceptanceParent({ platform, env, temporary: 'normal' });
+  const github = { GITHUB_ACTIONS: 'true', RUNNER_TEMP: 'D:\\a\\_temp' };
+  assert.equal(parent('win32', github), 'D:\\a\\_temp');
+  assert.equal(parent('linux', github), 'normal');
+  assert.equal(parent('win32', { RUNNER_TEMP: 'D:\\a\\_temp' }), 'normal', 'a user\'s computer');
+  assert.equal(parent('win32', { GITHUB_ACTIONS: 'true' }), 'normal');
+  const directory = await sandbox(t);
+  const made = await makeAcceptanceFolder('flujo-check-', directory);
+  assert.equal(path.dirname(made), directory);
+  assert.ok(path.basename(made).startsWith('flujo-check-'));
 });
 
 test('containers restart in place on the small volume, reach the stand-ins and report a stop that needed SIGKILL', async () => {

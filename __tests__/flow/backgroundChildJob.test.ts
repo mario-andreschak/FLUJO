@@ -25,6 +25,7 @@ import { runBackgroundChildJob, WAITING_FOR_A_PLACE, type BackgroundAttempt } fr
 import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacityNow';
 import { acquireBackgroundPlace, backgroundPlaceDiagnostics } from '@/backend/execution/flow/backgroundPlaces';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
+import { waitUntil } from '../helpers/waitFor';
 
 function task(id: string): SubflowTaskRecord {
   const record = {
@@ -154,6 +155,40 @@ it('a child that waits for a busy model until the time it named is not stopped m
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('gives its place back while its starter holds it back, then runs', async () => {
+  setAgentCapacitySettings({ maxHelpers: 1 });
+  const holder = await acquireBackgroundPlace({ owner: 'other' });
+  let pause: Promise<void> | undefined;
+  let goOn!: () => void;
+  const run = jest.fn(async () => ({ status: 'completed' as const, outputText: 'after the pause' }));
+  const job = runBackgroundChildJob({
+    task: task('t9'), owner: 'parent', controller: new AbortController(), stallMs: 60_000, deliverToParent: false,
+    heldBack: () => pause, run,
+  });
+  await waitUntil(() => backgroundPlaceDiagnostics().waiting === 1);
+  pause = new Promise(resolve => { goOn = resolve; });
+  holder.release();
+  (await acquireBackgroundPlace({ owner: 'other' })).release();
+  await waitUntil(() => backgroundPlaceDiagnostics().running === 0);
+  expect(run).not.toHaveBeenCalled();
+  pause = undefined;
+  goOn();
+  expect(await job).toMatchObject({ status: 'completed', outputText: 'after the pause' });
+  expect(tasks.get('t9')!.statusMessage).toBeUndefined();
+});
+
+it('Stop while its starter holds it back ends the task as cancelled', async () => {
+  const controller = new AbortController();
+  const run = jest.fn(async () => ({ status: 'completed' as const }));
+  const job = runBackgroundChildJob({
+    task: task('t10'), owner: 'parent', controller, stallMs: 60_000, deliverToParent: false, run,
+    heldBack: (signal) => signal.aborted ? undefined : new Promise(resolve => signal.addEventListener('abort', () => resolve())),
+  });
+  controller.abort();
+  expect(await job).toMatchObject({ status: 'cancelled' });
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('Stop while waiting for a place ends the task as cancelled', async () => {

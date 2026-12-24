@@ -47,7 +47,7 @@ describe('Guided step connections', () => {
         availableAgents={[flow('helper', 'Research Agent')]}
         mcpConnectionsByNode={new Map([[
           processNode.id,
-          [{ nodeId: 'mcp-1', serverName: 'github' }],
+          [{ nodeId: 'mcp-1', serverName: 'github-studio-pc', shownName: 'github · Studio PC' }],
         ]])}
         agentConnectionsByNode={new Map([[
           processNode.id,
@@ -63,11 +63,11 @@ describe('Guided step connections', () => {
 
     expect(screen.getByText('Uses Apps')).toBeInTheDocument();
     expect(screen.getByText('Agents this step can use')).toBeInTheDocument();
-    expect(screen.getByText('github')).toBeInTheDocument();
+    expect(screen.getByText('github · Studio PC')).toBeInTheDocument();
     expect(screen.getByText('Research Agent')).toBeInTheDocument();
     expect(screen.getByText('Isolated input · Condensed output')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove github' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove github · Studio PC' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Research Agent' }));
     expect(removeMcp).toHaveBeenCalledWith('process-1', 'mcp-1');
     expect(removeAgent).toHaveBeenCalledWith('process-1', 'subflow-1');

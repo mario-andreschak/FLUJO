@@ -50,6 +50,7 @@ export interface ToolTesterPrefill {
 
 interface ToolTesterProps {
   serverName: string;
+  shownName?: string;
   tools: Array<{
     name: string;
     description: string;
@@ -63,6 +64,7 @@ interface ToolTesterProps {
 
 const ToolTester: React.FC<ToolTesterProps> = ({
   serverName,
+  shownName,
   tools = [], // Provide default empty array
   onTestTool,
   onClose,
@@ -269,7 +271,7 @@ const ToolTester: React.FC<ToolTesterProps> = ({
     >
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
         <Typography variant="h6" sx={{ fontWeight: 'semibold' }}>
-          {t('mcp.tester.title', { server: serverName })}
+          {t('mcp.tester.title', { server: shownName || serverName })}
         </Typography>
         {onClose && (
           <Tooltip title={t('mcp.tester.close')}>
