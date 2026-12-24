@@ -40,8 +40,17 @@ function currentNews(): MatterNews {
       turn: Promise.resolve(), loaded: false, changed: new Set(),
     };
     everyWorkspace.set(workspace, news);
+    lookWhenChatsChange(news);
   }
   return news;
+}
+
+function lookWhenChatsChange(news: MatterNews): void {
+  watchConversationIndex(bindToCurrentWorkspace((chat: string) => {
+    news.changed.add(chat);
+    void inTurn(news, () => lookAtChanged(news))
+      .catch(error => log.warn('Could not look at what waits for a person. The next change looks again.', error));
+  }));
 }
 
 function inTurn<Value>(news: MatterNews, work: () => Promise<Value>): Promise<Value> {
@@ -93,13 +102,7 @@ async function openNews(): Promise<MatterNews> {
     return news;
   }
   await inTurn(news, async () => {
-    if (news.loaded) return;
-    watchConversationIndex(bindToCurrentWorkspace((chat: string) => {
-      news.changed.add(chat);
-      void inTurn(news, () => lookAtChanged(news))
-        .catch(error => log.warn('Could not look at what waits for a person. The next change looks again.', error));
-    }));
-    await readAll(news);
+    if (!news.loaded) await readAll(news);
   });
   return news;
 }

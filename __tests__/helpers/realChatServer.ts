@@ -277,12 +277,13 @@ export class RealChatServer {
   part<Module>(name: string): Module { return require(`@/${name}`) as Module; }
 
   /** FLUJO is killed and started again: it knows what is on disk, and nothing else. */
-  async restart(): Promise<void> {
+  async restart(meanwhile: () => Promise<void> = async () => undefined): Promise<void> {
     this.way.breakAll();
     await waitUntil(() => this.busy === 0, { waitingFor: 'the requests under way to end' });
     for (let turn = 0; turn < 20; turn += 1) await nextTurn();
     this.killed.push(this.server);
     this.ai.forgetOpen();
+    await meanwhile();
     await this.boot();
   }
 

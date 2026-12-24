@@ -14,11 +14,10 @@ import { getConversationStates } from './conversationStateRegistry';
 import { moveConversationToTrash } from './conversationTrash';
 import { clearFlowCache } from './flowEngineRegistry';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
-import { stopConversationRun } from './stopConversationRun';
+import { isUnderWay, stopConversationRun } from './stopConversationRun';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/deleteConversations');
-const UNDER_WAY = new Set<SharedState['status']>(['running', 'awaiting_tool_approval', 'paused_debug']);
 const FINISHED = new Set(['completed', 'cancelled', 'error']);
 
 export interface ConversationDeletion {
@@ -55,7 +54,7 @@ async function personaWorkEnder(): Promise<(id: string) => Promise<void>> {
 /** Stops the work in a chat and keeps it from saving the chat again. */
 async function stopForDeletion(id: string): Promise<void> {
   const live = getConversationStates().get(id);
-  if (live && UNDER_WAY.has(live.status) && !live.executionAuthority?.signal?.aborted) {
+  if (live && isUnderWay(live) && !live.executionAuthority?.signal?.aborted) {
     await stopConversationRun(id, live, `delete-${id}`)
       .catch(error => log.warn(`Could not note that chat ${id} was stopped before it is deleted.`, error));
   }
