@@ -81,7 +81,7 @@ function Ways({ at, found, models, onAdded }: {
         if (page === 'other') return <OtherWay models={models} onAdded={onAdded} />;
         if (page !== 'menu') return <ConnectPage connection={page} onConnected={({ id }) => onAdded(id)} />;
         return (
-          <Stack spacing={2.5}>
+          <Stack data-tour="ai-setup-wizard" spacing={2.5}>
             {newHere?.length || !found.value ? (
               <section aria-label={t('aiModels.add.foundHere')}>
                 <Typography component="h3" variant="body2" color="textSecondary" sx={{ mb: 1 }}>{t('aiModels.add.foundHere')}</Typography>

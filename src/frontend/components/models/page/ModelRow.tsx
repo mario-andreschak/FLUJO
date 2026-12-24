@@ -93,13 +93,13 @@ export default function ModelRow({ model, connection, state, href, isOpen, isCho
           <Checkbox checked={isChosen} tabIndex={-1} slotProps={{ input: { 'aria-label': nameOfModel(model) } }} sx={{ p: 0.75 }} />
         ) : (
           <Box aria-hidden="true" sx={{ width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: 1, bgcolor: isOpen ? 'background.paper' : 'action.hover', color: 'text.secondary' }}>
-            <Icon sx={{ fontSize: 18 }} />
+            <Icon fontSize="small" />
           </Box>
         )}
         primary={(
           <Stack component="span" direction="row" spacing={0.75} sx={{ alignItems: 'center', fontWeight: 600 }}>
             <Typography component="span" sx={{ fontWeight: 'inherit', overflowWrap: 'anywhere', minWidth: 0 }}>{nameOfModel(model)}</Typography>
-            {model.favorite && <StarRounded role="img" aria-label={t('aiModels.starred')} sx={{ fontSize: 16, color: 'text.secondary' }} />}
+            {model.favorite && <StarRounded role="img" aria-label={t('aiModels.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
           </Stack>
         )}
         secondary={connectionLine(connection, { t })}

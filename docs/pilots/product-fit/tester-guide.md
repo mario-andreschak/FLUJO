@@ -35,7 +35,7 @@ nothing but needs a reasonably fast computer.
    already have Node.js.
 2. Open [localhost:4200](http://localhost:4200) in your browser. Keep FLUJO
    running while you use it.
-3. Choose **AI Setup → Connect AI** and follow the questions.
+3. Choose **AI models → Add an AI** and follow the questions.
 4. On the new card, choose **Test model**.
 
 **It worked when** the test shows an answer from the model. A saved card alone

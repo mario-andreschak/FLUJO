@@ -162,7 +162,7 @@ The broad CI run (`verify-full`) runs it on Linux and Windows.
 The order below doubles as the sweep order for a broad "did we break the app" pass.
 
 - [Home](home.md): the three first steps (connect an AI, create an agent, talk to it).
-- [AI Setup](ai-setup.md): connect and manage the AI models every agent uses.
+- [AI models](ai-setup.md): connect and manage the AI models every agent uses.
 - [Connected Apps](connected-apps.md): connect apps (MCP tool servers) that give agents extra abilities.
 - [Agents](agents.md): the agent (flow) list and the visual builder.
 - [Chats](talk.md): chat with a saved agent, or Quick Chat straight with a model.

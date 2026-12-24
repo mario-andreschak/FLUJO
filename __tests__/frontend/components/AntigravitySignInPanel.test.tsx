@@ -31,7 +31,7 @@ function refused(code: string, message: string, status = 403): Error {
 
 const NOT_SIGNED_IN: AntigravityAccountStatus = {
   kind: 'failed',
-  error: refused('sign_in_required', 'Antigravity is not signed in to Google on this computer. Sign in under AI Setup.', 401),
+  error: refused('sign_in_required', 'Antigravity is not signed in to Google on this computer. Sign in under AI models.', 401),
 };
 
 function show(status: AntigravityAccountStatus, wrap: (panel: React.ReactElement) => React.ReactElement = panel => panel) {

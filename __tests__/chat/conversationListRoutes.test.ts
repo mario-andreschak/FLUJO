@@ -5,7 +5,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { NextRequest } from 'next/server';
-import type { ChatPageWord, ConversationListItem } from '@/shared/types/chatPage';
+import { createChatPageApi } from '@/frontend/chat/api';
+import type { ChangeAnswer, ChatPageWord, ConversationListItem } from '@/shared/types/chatPage';
 import { chatState, inDb, newChatFolder, putChatFile, removeChatFolder, saveChat, startServer, type ChatServer } from '../helpers/chatServer';
 import { waitUntil } from '../helpers/waitFor';
 import { installOwnerFixture } from '../utils/ownerFixture';
@@ -196,6 +197,38 @@ it('puts a chat of a backup into the list, also when it was deleted here', async
   expect((await call('conversations/list', 'GET')).json.rows).toMatchObject([{ id: 'chat-a', title: 'From the backup' }]);
 });
 
+it('understands the requests of the chat page, also when one is made again because its answer was lost', async () => {
+  for (let at = 0; at < 5; at += 1) await saveChat(server, `chat-${at}`, { updatedAt: 1_000 + at });
+  await saveChat(server, 'chat-helper', { parentConversationId: 'chat-1' });
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'http://localhost');
+    const { status, json } = await call(url.pathname.replace('/v1/chat/', ''), init!.method!,
+      typeof init!.body === 'string' ? JSON.parse(init!.body) : undefined, url.search);
+    return Response.json(json, { status });
+  });
+  const api = createChatPageApi();
+  const ids = async (query: Parameters<typeof api.list>[0]) => (await api.list(query)).rows.map(row => row.id);
+  const twice = async <Answer extends ChangeAnswer>(ask: () => Promise<Answer>) => {
+    await ask();
+    const answer = await ask();
+    expect((await api.list({})).version).toBeGreaterThanOrEqual(answer.at.list!);
+    return answer;
+  };
+
+  const { nextCursor } = await api.list({ limit: 3 });
+  expect([...await ids({ limit: 3 }), ...await ids({ limit: 3, cursor: nextCursor })])
+    .toEqual(['chat-4', 'chat-3', 'chat-2', 'chat-1', 'chat-0']);
+  expect((await api.helpers('chat-1')).map(helper => helper.id)).toEqual(['chat-helper']);
+  await twice(() => api.markChats(['chat-0'], { pinned: true }));
+  expect((await ids({}))[0]).toBe('chat-0');
+  await twice(() => api.markChats(['chat-0'], { pinned: null }));
+  expect((await ids({}))[0]).toBe('chat-4');
+  expect((await twice(() => api.deleteChats(['chat-3', 'chat-4']))).kept).toEqual([]);
+  expect((await ids({ view: 'deleted' })).sort()).toEqual(['chat-3', 'chat-4']);
+  await twice(() => api.restoreChats(['chat-3', 'chat-4']));
+  expect(await ids({})).toEqual(['chat-4', 'chat-3', 'chat-2', 'chat-1', 'chat-0']);
+});
+
 describe('the stream of a window', () => {
   function open(search = '') {
     const abort = new AbortController();
@@ -258,6 +291,28 @@ describe('the stream of a window', () => {
     await saveChat(server, 'chat-b', { updatedAt: 5_000 });
     await said(window, 3);
     expect(lists(window)[1].from).toBe(lists(window)[0].version);
+  });
+
+  it('says with every ping how far it told the window, not how far the list is', async () => {
+    jest.useFakeTimers({ doNotFake: [
+      'Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout',
+    ] });
+    try {
+      await saveChat(server, 'chat-a');
+      const window = open();
+      await said(window);
+      const begun = (window.words[0].data as { from: { list: number } }).from.list;
+      await saveChat(server, 'chat-a', { updatedAt: 9_000 });
+      jest.advanceTimersByTime(15_000);
+      await said(window, 3);
+      expect(window.words[1]).toEqual({ type: 'ping', data: { from: { list: begun } } });
+      jest.advanceTimersByTime(15_000);
+      await said(window, 4);
+      expect(window.words[3]).toEqual({ type: 'ping', data: { from: { list: lists(window)[0].version } } });
+      expect(lists(window)[0].version).toBeGreaterThan(begun);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('begins anew for the copy of another server', async () => {

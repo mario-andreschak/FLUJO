@@ -68,7 +68,7 @@ test('works through a FLUJO goal turn by turn: one tool call per round, then the
   assert.ok(planCompletion({ messages: [turn(STUB_GOAL_ROUNDS)] }).content.endsWith(STUB_GOAL_DONE));
 });
 
-test('passes the AI Setup tool round-trip check by calling its diagnostic tool and returning the receipt', () => {
+test('passes the AI models tool round-trip check by calling its diagnostic tool and returning the receipt', () => {
   const tools = [tool('flujo-model-test__verify_tool_round_trip')];
   const prompt = 'Run the provided FLUJO diagnostic tool exactly once with requestId "abc-123" and payload {"values":[2,3]}.';
   const first = planCompletion({ tools, messages: [{ role: 'user', content: prompt }] });

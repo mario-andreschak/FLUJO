@@ -45,7 +45,7 @@ test('reads the note by its name when the app cannot list folders, and says so w
   assert.ok(none.content.startsWith(COULD_NOT_READ));
 });
 
-test('leaves every other request to the first-use stub, so AI Setup\'s test still passes', () => {
+test('leaves every other request to the first-use stub, so AI models\'s test still passes', () => {
   assert.equal(planPilotCompletion({ messages: [{ role: 'user', content: 'Say hello' }] }).content, STUB_TEST_REPLY);
 });
 

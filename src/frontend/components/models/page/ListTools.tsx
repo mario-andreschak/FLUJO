@@ -30,7 +30,7 @@ export function ListTools({ search, onSearch, view, onView, onChooseSeveral, onR
         onChange={event => onSearch(event.target.value)}
         slotProps={{
           htmlInput: { 'aria-label': t('aiModels.search') },
-          input: { startAdornment: <InputAdornment position="start"><SearchRounded sx={{ fontSize: 18 }} /></InputAdornment> },
+          input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
         }}
         sx={{ flex: '1 1 180px', minWidth: 0 }}
       />

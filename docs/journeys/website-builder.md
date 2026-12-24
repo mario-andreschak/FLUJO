@@ -6,9 +6,9 @@ Select any screenshot to inspect the whole application at full size.
 
 ## 1. Connect and test your AI
 
-[Install and open FLUJO](../start-here/install.md), then choose **AI Setup** in the top navigation. Keeping the model connection here lets you use it in more than one agent.
+[Install and open FLUJO](../start-here/install.md), then choose **AI models** in the top navigation. Keeping the model connection here lets you use it in more than one agent.
 
-[![FLUJO's existing workspace dashboard, with AI Setup visible in the top navigation](../../githubpages/film/media/walkthrough/act1-dashboard.png)](../../githubpages/film/media/walkthrough/act1-dashboard.png)
+[![FLUJO's existing workspace dashboard, with AI models visible in the top navigation](../../githubpages/film/media/walkthrough/act1-dashboard.png)](../../githubpages/film/media/walkthrough/act1-dashboard.png)
 
 Choose **Connect AI → I'm an expert** to open the full connection form used in this recording. Fill in:
 

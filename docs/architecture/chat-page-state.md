@@ -93,6 +93,31 @@ compared by time inside the transaction, so of two windows the newest wins. The
 bytes of a file are stored once and leave with the file. Names contain the
 workspace.
 
+## Setup
+
+`src/frontend/chat/setup` holds everything a chat is set to and every way to
+connect an AI. Its parts never save by themselves: they get a `SetupInHand`,
+which is the setup, `change` and what the person must know. `useSetupOfChat`
+makes one from a chat of the store, `useSetupOfNewChat` one from the draft of
+the new chat. That is the only difference between the two.
+
+A change of a chat goes to the server whole and at once (`changeSetup`), waits
+in the same lane as the messages of this chat, and counts from the next message.
+A setup without `answerer.version` is answered by the newest version of the
+agent, so "Use it" takes the version away.
+
+A new chat starts with who answered last, the last folder and the last level. An
+answerer that is gone is replaced by the best connected AI.
+
+`StartPage` does not know the message box, only what it hands over
+(`BoxOfNewChat`): the setup, what to call when a chat was started, when nobody
+can answer, and when the person wants to see the setup. The box gives back how
+to focus it and how to send. So "Use and send" is the box sending, with the
+words that stand in it then.
+
+`SetupServices` is all the setup asks the installation for. Tests and the test
+pages `/chat/new?demo=start|first|setup|agent` put a made-up one in its place.
+
 ## Why zustand
 
 The first version had its own store and hook and declined zustand because it

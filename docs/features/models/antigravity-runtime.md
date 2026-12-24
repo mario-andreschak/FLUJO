@@ -28,7 +28,7 @@ An Antigravity model works in one of two ways:
   same operating-system user could read it there, as with any key in an
   environment variable.
 - **With your Google account.** Leave the key empty and sign in to Google in
-  AI Setup (see [Signing in](#signing-in-to-google)). agy keeps the sign-in
+  AI models (see [Signing in](#signing-in-to-google)). agy keeps the sign-in
   itself.
 
 ## How FLUJO runs agy
@@ -301,7 +301,7 @@ details). Google's suspension sentence and appeal link are the one exception.
 
 | What happened | What FLUJO says |
 |---|---|
-| Not signed in | "Antigravity is not signed in to Google on this computer. Sign in under AI Setup → the model → Sign in with Google, or add a Gemini API key." |
+| Not signed in | "Antigravity is not signed in to Google on this computer. Sign in under AI models → the model → Sign in with Google, or add a Gemini API key." |
 | agy too old or too new, or missing a required option | Which version is needed, `agy update`, or "update FLUJO" |
 | Google wants a plan, a verification or rejected the sign-in | What to do with Google |
 | Key rejected, model or effort not available, quota used up, too many requests | The matching short text; FLUJO adds no retry of its own |

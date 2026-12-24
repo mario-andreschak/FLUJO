@@ -1,4 +1,4 @@
-# AI Setup
+# AI models
 
 Routes: `/models`, `/models?add=1`, `/models?add=manual`, `/models?edit=<id>`
 
@@ -21,7 +21,7 @@ Here the user connects the AI that every agent and conversation uses, and manage
 
 ## How to get to it (user POV)
 
-- Choose "AI Setup" in the top navigation (`data-tour="nav-models"`).
+- Choose "AI models" in the top navigation (`data-tour="nav-models"`).
 - Choose "Connect AI", "Test model" or "Open AI setup" on step 1 of the home page.
 - Open `http://127.0.0.1:<port>/models` directly. Add `?add=1` to open the wizard, or `?edit=<id>` to open one connection's form.
 
@@ -29,7 +29,7 @@ Here the user connects the AI that every agent and conversation uses, and manage
 
 Preconditions: a throwaway instance from the verify-flujo skill; a fresh instance has no models configured. A real test needs a working provider key, which a throwaway run usually does not have.
 
-- **Open the page**: `node scripts/flujo-drive.mjs open /models` → heading "AI Setup" and, on a fresh instance, "Your AI is not connected yet".
+- **Open the page**: `node scripts/flujo-drive.mjs open /models` → heading "AI models" and, on a fresh instance, "Your AI is not connected yet".
 - **Open the wizard**: `node scripts/flujo-drive.mjs click /models --role button --name "Connect AI" --then-shot ai-setup-wizard.png` → "Let’s connect your AI!" with three experience choices.
 - **Open the manual form**: use `steps /models --file <steps.json>`: click button "More AI connection options", click menu item "Manual creation", fill "Display name", then `aria` → the "Connect your AI" form with the name filled in.
 - **Ask for the key again at another address**: `node scripts/flujo-drive.mjs steps /models --file docs/feature-map/steps/ai-setup-key-stays-home.json` saves a model at `http://127.0.0.1:9/v1`, opens it and changes the port → "The saved key belongs to http://127.0.0.1:9. Enter the key to use here."; another path at the old address brings the key back, and Save works without a key. It deletes the model at the end.

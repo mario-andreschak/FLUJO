@@ -25,7 +25,7 @@ Use **Workspaces → Create workspace** for separate projects. Workspace separat
 
 ## Connect and test one AI
 
-1. Open **AI Setup → Connect AI**. This opens guided setup; the adjacent dropdown also offers **Manual creation**.
+1. Open **AI models → Add an AI**. This opens guided setup; the adjacent dropdown also offers **Manual creation**.
 2. Choose a provider or local Ollama. Supply the credentials, endpoint, or subscription login requested by that path. For Ollama, start the local server and download a model first.
 3. Save the connection. A saved configuration is not proof that its credentials or quota work.
 4. Use **Test model** (the flask icon) on the model card. Read the error if it fails. A cloud-model test may use quota or incur the provider's normal charge.

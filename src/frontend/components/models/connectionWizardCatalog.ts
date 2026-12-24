@@ -193,7 +193,7 @@ const TEMPLATES: Record<Exclude<GuidedConnectionKind, 'ollama' | 'azure'>, Model
   'antigravity-cli': ANTIGRAVITY_CLI_GUIDED_MODELS.map((name) => ({
     name,
     displayName: name === 'default' ? getAntigravityCliModelLabel(name) : `Antigravity ${getAntigravityCliModelLabel(name)}`,
-    description: 'Uses Google\'s official Antigravity CLI on this host, with the Google sign-in made in FLUJO\'s AI Setup or a Gemini API key. Model availability depends on the account or key.',
+    description: 'Uses Google\'s official Antigravity CLI on this host, with the Google sign-in made in FLUJO\'s AI models or a Gemini API key. Model availability depends on the account or key.',
     provider: 'antigravity-cli' as const,
     adapter: 'antigravity-cli' as const,
     supportsTools: true,

@@ -15,7 +15,7 @@ Choose either an already-provisioned local model or a provider the participant i
 **Your task:** get an assistant to read the practice note through a connected app and tell you its receipt phrase.
 
 1. Install/open the identified FLUJO candidate on localhost. Follow the [first conversation guide](../../getting-started/README.md) for the chosen installation path. Use the provided disposable workspace.
-2. Open **AI Setup → Connect AI**. Save and test one connection. Continue after its model test succeeds; a saved card alone is not success.
+2. Open **AI models → Add an AI**. Save and test one connection. Continue after its model test succeeds; a saved card alone is not success.
 3. Open **Connected Apps → Connect App** and use the filesystem option specified in your task card. Limit its root to the practice folder, connect it, and inspect the discovered tools. Follow the [MCP guide](../../features/mcp/overview.md) if needed.
 4. In the tool tester, choose the card's read-only tool. Provide the practice file path, press **Test**, and check that a result appears. Opening a parameter form is not a tool invocation.
 5. Open **Agents → Start simple**. Create an AI step with the goal: `Use the connected read-only tool to read the practice note and report its receipt phrase. Do not answer from memory.` Bind the tested AI and the connected app/tool to the step. Save the agent and choose **Try it**. The [run/debug guide](../../features/flows/running-flows.md) describes the editor and Talk page.

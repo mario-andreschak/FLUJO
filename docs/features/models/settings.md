@@ -1,6 +1,6 @@
 # Model settings
 
-Open **AI Setup** and choose **Edit model** (the pencil icon) on a model card. Its display name is the label shown in FLUJO; its technical name must match the provider's model or deployment identifier. An agent's AI step binds to a saved configuration, not merely its display name.
+Open **AI models** and choose **Edit model** (the pencil icon) on a model card. Its display name is the label shown in FLUJO; its technical name must match the provider's model or deployment identifier. An agent's AI step binds to a saved configuration, not merely its display name.
 
 Choose the provider profile that implements your endpoint; it determines the adapter. Verify the base URL, Azure deployment/API version where applicable, credentials, and advertised text/image/tool capabilities. Provider support varies; selecting a capability does not add it to the remote model.
 

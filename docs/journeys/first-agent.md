@@ -18,7 +18,7 @@ The remaining walkthrough follows the original demo at **localhost:4200**:
 
 [![The installed FLUJO home page with Connect AI and the top navigation visible](../../githubpages/assets/journeys/01-installed-home.png)](../../githubpages/assets/journeys/01-installed-home.png)
 
-Open **AI Setup → Connect AI**. Choose a provider you have access to, or a local Ollama model. Save it, then use **Test model** on the model card. Continue when the test succeeds. A saved connection or a loaded model list does not prove that the account has allowance for a request. If a test reports a quota or credit error, resolve it with the provider or test another connection before continuing.
+Open **AI models → Add an AI**. Choose a provider you have access to, or a local Ollama model. Save it, then use **Test model** on the model card. Continue when the test succeeds. A saved connection or a loaded model list does not prove that the account has allowance for a request. If a test reports a quota or credit error, resolve it with the provider or test another connection before continuing.
 
 Cloud-model tests and conversations may use quota or incur provider charges. Keep credentials in the connection fields. [Model setup help](../features/models/connecting.md).
 
@@ -100,7 +100,7 @@ Look for both a successful tool result and the assistant's checklist. The answer
 
 **One more detail needs review:** the pictured answer combines the target water temperature with a one-minute rest. The source gives **93 ± 3°C as the target**; its rest instruction applies **after bringing water to a full boil**. Do not cool water for an extra minute after already reaching the target. This is an actual model answer with a remaining error, not a guarantee that every item is correct. [Read the source's kettle guidance](https://www.aboutcoffee.org/brewing/pour-over-coffee/).
 
-If the agent skips the tool, return to its AI step and check the binding. If the page read fails, test the app directly before changing the agent. Model, login and quota errors belong in **AI Setup**. [Recovery guide](../start-here/using-flujo.md#when-something-goes-wrong).
+If the agent skips the tool, return to its AI step and check the binding. If the page read fails, test the app directly before changing the agent. Model, login and quota errors belong in **AI models**. [Recovery guide](../start-here/using-flujo.md#when-something-goes-wrong).
 
 ## Keep the useful part
 

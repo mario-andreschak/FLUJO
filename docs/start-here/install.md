@@ -49,7 +49,7 @@ Declining shows manual installation instructions. Starts without an interactive 
 
 ## Get your first result
 
-1. Open **AI Setup → Connect AI** and connect a cloud provider, supported subscription login, or local Ollama model.
+1. Open **AI models → Add an AI** and connect a cloud provider, supported subscription login, or local Ollama model.
 2. Use **Test model** on the saved model card. Saving alone does not check access or quota; the test may consume provider allowance.
 3. Follow [the Website Builder guide](../journeys/website-builder.md), or start with [one AI-only conversation](../getting-started/README.md).
 
