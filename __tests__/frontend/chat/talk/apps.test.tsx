@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, screen } from '@testing-library/react';
 import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
 import { openTalk, wait } from './openTalk';

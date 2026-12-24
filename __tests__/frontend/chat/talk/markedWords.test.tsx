@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { useRef } from 'react';
 import { act, render } from '@testing-library/react';
 import { useMarkedWords } from '@/frontend/chat/talk/places/useMarkedWords';
