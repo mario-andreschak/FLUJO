@@ -134,11 +134,13 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
                 </QuietButton>
               </div>
             )}
-            <OpenRow
-              label={t('chat.setup.apps')}
-              value={appsText ?? t(isAgent ? 'chat.setup.appsOfAgent' : 'chat.setup.appsWhenNeeded')}
-              onOpen={() => pages.open({ name: 'apps' })}
-            />
+            {answerer.kind !== 'memory' && (
+              <OpenRow
+                label={t('chat.setup.apps')}
+                value={appsText ?? t(isAgent ? 'chat.setup.appsOfAgent' : 'chat.setup.appsWhenNeeded')}
+                onOpen={() => pages.open({ name: 'apps' })}
+              />
+            )}
             <OpenRow
               label={t('chat.setup.folderAndBranch')}
               value={folder ? [folder.name, folder.branch].filter(Boolean).join(' · ') : t('chat.setup.noFolder')}

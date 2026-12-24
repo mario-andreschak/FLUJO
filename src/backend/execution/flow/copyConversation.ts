@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
+import { copyFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
+import { setupForCopy } from './chatSetup/setupOfChat';
 import { appendAsOne, deleteConversationLog } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { eventsOfShownMessages, isInModelContext, shownMessages } from './shownMessages';
@@ -18,9 +19,7 @@ export async function copyConversation(source: Readonly<SharedState>, part: read
   const copy: SharedState = {
     conversationId,
     title: title ?? source.title ?? DEFAULT_CONVERSATION_TITLE,
-    flowId: source.flowId,
-    ...await copyQuickChatSetup(source.flowId, conversationId),
-    requireApproval: source.requireApproval,
+    ...setupForCopy(source, conversationId),
     trackingInfo: { executionId: `exec-${conversationId}-${now}`, startTime: now, nodeExecutionTracker: [] },
     messages: [],
     status: 'completed',
@@ -36,6 +35,7 @@ export async function copyConversation(source: Readonly<SharedState>, part: read
       await appendAsOne(copy, eventsOfShownMessages(part.slice(at, at + MESSAGES_AT_ONCE)));
     }
     copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
+    await copyFolderOfChat(source.conversationId!, conversationId, source.nextSetup?.folder);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);
   } catch (error) {
     await deleteConversationLog(conversationId);

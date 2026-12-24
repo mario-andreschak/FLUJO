@@ -7,12 +7,12 @@ import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { StorageKey } from '@/shared/types/storage';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { normalizeChatError } from '@/backend/execution/flow/normalizeError';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
@@ -59,7 +59,7 @@ async function POST_handler(
         { status: 409 },
       );
     }
-    if (isPersonaOwnedConversationState(sharedState) && !sharedState.personaAttribution) {
+    if (isAnsweredByPersona(sharedState) && !sharedState.personaAttribution) {
       return NextResponse.json({
         error: 'Persona conversation attribution is incomplete; refusing an unfenced resume.',
       }, { status: 409 });
@@ -112,7 +112,7 @@ async function POST_handler(
 
     // 3. Reconstruct the model name from the flow (SharedState doesn't store it).
     // A Quick Chat or a helper runs a snapshot that is not in the saved agents (#1706).
-    const flow = sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId);
+    const flow = await agentOfChat(sharedState);
     if (!flow) {
       log.error(`Flow definition not found for flowId ${sharedState.flowId}`, { requestId, conversationId });
       return NextResponse.json({ error: `Flow definition not found for ID ${sharedState.flowId}` }, { status: 500 });
@@ -149,7 +149,7 @@ async function POST_handler(
     });
     if (
       FlowExecutor.conversationStates.has(conversationId)
-      && !isPersonaOwnedConversationState(FlowExecutor.conversationStates.get(conversationId))
+      && !isAnsweredByPersona(FlowExecutor.conversationStates.get(conversationId))
     ) {
       const state = FlowExecutor.conversationStates.get(conversationId)!;
       const errorMessage = error instanceof Error ? error.message : 'Unknown error during debug step processing';

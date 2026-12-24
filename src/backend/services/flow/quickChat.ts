@@ -45,7 +45,13 @@ export type BuildQuickChatResult = BuildQuickChatSuccess | BuildQuickChatFailure
  * what their server exposes.
  */
 export async function buildQuickChatFlow(
-  selection: QuickChatSelection
+  selection: QuickChatSelection,
+  { tools, isDiscoveryOptional = false }: {
+    /** The names of the tools of apps that need not be asked again. */
+    tools?: Readonly<Record<string, string[]>>;
+    /** Without FLUJO's own connection the AI answers without looking for apps itself. */
+    isDiscoveryOptional?: boolean;
+  } = {},
 ): Promise<BuildQuickChatResult> {
   // Read identities first. Starting a chat does not inventory every app or flow;
   // the model discovers those capabilities through the small bootstrap catalog.
@@ -61,8 +67,11 @@ export async function buildQuickChatFlow(
     && shippedDescriptorForConfig(config)?.packageId === '@mario.andreschak/mcp-flujo');
   // A Fleet model works with the tools of the machine it runs on (#1954): its Quick Chat needs no connection here.
   const chosenId = typeof selection.modelId === 'string' && selection.modelId ? resolveModelId(selection.modelId, models) : null;
-  const elsewhere = runsElsewhere(models.find((model) => model.id === chosenId));
-  if (!discovery && !elsewhere) {
+  const chosen = models.find((model) => model.id === chosenId);
+  const elsewhere = runsElsewhere(chosen);
+  const cannotDiscover = isDiscoveryOptional
+    && Boolean(chosen) && materializeFallbackPolicy(chosen!, models).supportsTools === false;
+  if (!discovery && !elsewhere && !isDiscoveryOptional) {
     return {
       success: false,
       error: 'Quick Chat needs the FLUJO connection. Enable or restore it on the Connected apps page and try again.',
@@ -70,12 +79,17 @@ export async function buildQuickChatFlow(
       needsFlujoConnection: true,
     };
   }
-  const serverTools: Record<string, string[]> = discovery && !elsewhere ? { [discovery.name]: [...QUICK_CHAT_DISCOVERY_TOOLS] } : {};
+  const discovers = discovery && !elsewhere && !cannotDiscover;
+  const serverTools: Record<string, string[]> = discovers ? { [discovery.name]: [...QUICK_CHAT_DISCOVERY_TOOLS] } : {};
   // Preserve explicit integrations used by specialized callers and older API
   // clients, without loading unrelated catalogs during ordinary Quick Chat setup.
   for (const selected of selection.servers ?? []) {
     if (!enabled.some((config) => config.name === selected.name)) {
       return { success: false, error: `Unknown or disabled MCP server "${selected.name}".`, statusCode: 400 };
+    }
+    if (tools?.[selected.name]) {
+      serverTools[selected.name] = tools[selected.name];
+      continue;
     }
     const listed = await mcpService.listServerTools(selected.name);
     if (listed.error) return { success: false, error: listed.error, statusCode: 503 };
@@ -85,7 +99,7 @@ export async function buildQuickChatFlow(
     models: models.map(model => materializeFallbackPolicy(model, models)),
     servers: enabled.map((config) => ({ name: config.name })),
     serverTools,
-    ...(discovery && !elsewhere ? { discoveryServer: discovery.name } : {}),
+    ...(discovers ? { discoveryServer: discovery.name } : {}),
   });
 
   if (!result.flow) {

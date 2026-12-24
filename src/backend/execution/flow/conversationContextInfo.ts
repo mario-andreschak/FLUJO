@@ -1,7 +1,7 @@
 import type { SharedState } from './types';
 import { tellsContextUsage } from './shownMessages';
 import type { ConversationContextInfo } from '@/shared/types/model/contextUsage';
-import { flowService } from '@/backend/services/flow';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { modelService } from '@/backend/services/model';
 import { contextUsageFromCompletion } from '@/backend/services/model/adapters/contextUsage';
 import { resolveOpenRouterMediaRoute } from '@/backend/services/model/adapters/openrouterMediaRouting';
@@ -17,7 +17,7 @@ export async function buildContextInfo(
   let model;
   try {
     if (message.processNodeId && state.flowId) {
-      const flow = state.flowSnapshot ?? await flowService.getFlow(state.flowId);
+      const flow = await agentOfChat(state);
       const modelId = flow?.nodes.find(node => node.id === message.processNodeId)?.data?.properties?.boundModel;
       if (typeof modelId === 'string') model = await modelService.getModel(modelId);
     }

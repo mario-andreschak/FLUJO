@@ -1,6 +1,6 @@
 // The tool result size limit of the AI step whose tools run, and where its moved results are kept (#1226).
 import type { Flow } from '@/shared/types/flow/flow';
-import { flowService } from '@/backend/services/flow';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { modelService } from '@/backend/services/model';
 import { deleteRunResources, getRunResourceSettings, listRunResourceStoreIds } from '@/backend/services/runResources';
 import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
@@ -77,7 +77,7 @@ export async function resolveNodeToolResultLimit(
 ): Promise<{ contextWindow?: number; limit?: StepToolResultLimit }> {
   if (!nodeId) return {};
   try {
-    const flow: Flow | null | undefined = state.flowSnapshot ?? (state.flowId ? await flowService.getFlow(state.flowId) : null);
+    const flow: Flow | null | undefined = await agentOfChat(state);
     const properties = flow?.nodes.find(node => node.id === nodeId)?.data?.properties;
     const limit = normalizeStepToolResultLimit(properties?.toolResultLimit);
     const modelId = properties?.boundModel;
