@@ -289,7 +289,7 @@ it('lists what the chat is offered and still reads a file picked for the step fr
   mockReadResource.mockResolvedValue({ success: true, data: { contents: [{ text: 'small' }] } });
   const ctx = { mcpNodes: [mcpRef('filesystem', [picked], [])], conversationId: 'conv-1' };
 
-  await expect(executeMCPResourceTool('list_mcp_resources', {}, ctx)).resolves.toMatchObject({ data: { servers: [] } });
+  await expect(executeMCPResourceTool('list_mcp_resources', { server_filter: 'filesystem' }, ctx)).resolves.toMatchObject({ data: { servers: [] } });
   await expect(executeNativeReadResource(picked, ctx)).resolves.toMatchObject({ success: true, data: { content: 'small' } });
 });
 
