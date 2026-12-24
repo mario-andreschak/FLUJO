@@ -1,21 +1,15 @@
 import { promises as fs } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { freemem, tmpdir } from 'node:os';
 import path from 'node:path';
 import { captureWorkspaceSnapshot, copyWorkspaceAhead, writeWorkspaceSnapshotArchive } from '@/backend/services/workspace/snapshotArchive';
 import { restoreConfiguredWorkerSnapshot } from '@/backend/services/workspace/snapshotRestore';
 import { sweepSnapshotFolders } from '@/backend/services/workspace/snapshotInput';
 import { getWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
+import { placeForLargeFiles } from '../helpers/placeForLargeFiles';
 
 const MB = 1024 ** 2;
 const NAMES = ['FLUJO_DATA_DIR', 'FLUJO_PARENT_DATA_DIR', 'FLUJO_WORKER_MODE', 'FLUJO_WORKER_SNAPSHOT', 'FLUJO_WORKER_SNAPSHOT_SHA256',
   'FLUJO_WORKER_SNAPSHOT_KEY', 'FLUJO_SNAPSHOT_MAX_BYTES', 'FLUJO_SNAPSHOT_MAX_FILE_BYTES', 'CODEX_HOME'] as const;
-
-/** Memory where it has room, because writing gigabytes to a busy disk takes a minute that proves nothing. */
-async function placeForLargeFiles(): Promise<string> {
-  const room = await fs.statfs('/dev/shm').then(({ bavail, bsize }) => bavail * bsize, () => 0);
-  return Math.min(room, freemem() / 2) > 3 * 1024 * MB ? '/dev/shm' : tmpdir();
-}
 
 describe('a snapshot of a workspace of any size', () => {
   let root: string;
@@ -26,7 +20,7 @@ describe('a snapshot of a workspace of any size', () => {
   beforeEach(async () => {
     before = NAMES.map(name => process.env[name]);
     for (const name of NAMES) delete process.env[name];
-    root = await fs.mkdtemp(path.join(await placeForLargeFiles(), 'flujo-any-size-'));
+    root = await fs.mkdtemp(path.join(await placeForLargeFiles(3000 * MB), 'flujo-any-size-'));
     process.env.FLUJO_DATA_DIR = path.join(root, 'source');
     process.env.CODEX_HOME = path.join(root, 'codex');
     userdata = path.join(root, 'source', 'workspaces', 'research', 'userdata');
