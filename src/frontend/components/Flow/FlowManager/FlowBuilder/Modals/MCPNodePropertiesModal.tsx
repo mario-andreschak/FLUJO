@@ -543,7 +543,7 @@ export const MCPNodePropertiesModal = ({
         } }}
       >
         <DialogHeaderActions
-          title={t('flows.modal.properties', { name: nodeData.label || t('flows.mcpNode.title') })}
+          title={t('flows.modal.properties', { name: (nodeData.label === boundServer ? boundServerName : nodeData.label) || t('flows.mcpNode.title') })}
           onClose={onClose}
           titleProps={{ sx: { minWidth: 0, overflowWrap: 'anywhere' } }}
         />
