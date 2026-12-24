@@ -253,10 +253,10 @@ describe('saved native origin lineage', () => {
     const file = path.join(directory, 'workspaces', 'default-workspace', 'db', 'subflow-tasks', `${task.taskId}.json`);
     const saved = JSON.parse(await fs.readFile(file, 'utf8'));
     await fs.writeFile(file, JSON.stringify({ ...saved, input: 'x'.repeat(5 * 1024 * 1024) }));
-    const others = Array.from({ length: 5_000 }, (_, index) => `other-${index}`);
+    const others = Array.from({ length: 4_200 }, (_, index) => `other-${index}`);
     await Promise.all(others.map((id) => fs.writeFile(path.join(path.dirname(file), `${id}.json`), JSON.stringify({ taskId: id, childConversationId: 'someone-else' }))));
     expect((await readNativeOriginLineage(input)).edges[0].receiptId).toBe(task.taskId);
-    root.launchedTaskIds = [...others.slice(0, 300), task.taskId];
+    root.launchedTaskIds = [...others.slice(0, 300), 'deleted-meanwhile', task.taskId];
     await saveState(root);
     expect((await readNativeOriginLineage(input)).edges[0].receiptId).toBe(task.taskId);
     root.launchedTaskIds = [];

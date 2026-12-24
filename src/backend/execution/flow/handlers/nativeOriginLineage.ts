@@ -10,6 +10,8 @@ import { loadConversationFile } from '../conversationFiles';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import type { NativeInvocationReceipt } from './nativeToolJournal';
 import { nativeInvocationStatus } from './nativeToolJournal';
+import { isNotThere } from '@/utils/transientFileRetry';
+import { waitingLine } from '@/utils/waitingLine';
 import { readNativeHeldFile } from './nativeHeldFile';
 import { assertNativeHeldLineageRead, type NativeHeldLineageRead } from './nativeHeldLineageRead';
 import { assertNativeBrokerAuthority, nativeDigest, type NativeBrokerAuthority } from './nativeToolBroker';
@@ -142,42 +144,41 @@ async function readStateWithinScope(id: string, heldRead?: NativeHeldLineageRead
 }
 
 const taskDir = () => path.join(getWorkspaceDataDir(), 'db', 'subflow-tasks');
+const taskFile = (id: string) => path.join(taskDir(), `${requireId(id)}.json`);
 
 async function readTask(id: string): Promise<SubflowTaskRecord> {
-  const buffer = await readNativeHeldFile(path.join(taskDir(), `${requireId(id)}.json`));
+  const buffer = await readNativeHeldFile(taskFile(id));
   const task = JSON.parse(buffer.toString('utf8')) as SubflowTaskRecord;
   if (!task || typeof task !== 'object' || Array.isArray(task) || task.taskId !== id) return held();
   return task;
 }
 
+function noneWhenGone(error: unknown): never[] {
+  if (isNotThere(error)) return [];
+  throw error;
+}
+
+/** Many records are looked through, several at once; only those that name the helper are read for good. */
+async function tasksNaming(childId: string, ids: readonly string[]): Promise<SubflowTaskRecord[]> {
+  const line = waitingLine('helpers: finding the saved task');
+  const read = async (id: string) => (await fs.readFile(taskFile(id))).includes(JSON.stringify(childId)) ? [await readTask(id)] : [];
+  const named = await Promise.all(ids.map(id => line.run(() => read(id).catch(noneWhenGone))));
+  return named.flat().filter(task => task.childConversationId === childId);
+}
+
+async function savedTaskIds(): Promise<string[]> {
+  const names = await fs.readdir(taskDir()).catch(noneWhenGone);
+  return names.filter(name => name.endsWith('.json') && !name.includes('.tmp.') && !name.includes('.corrupted.'))
+    .map(name => name.slice(0, -'.json'.length));
+}
+
 async function detachedTaskCandidates(parent: StateSnapshot, childId: string): Promise<SubflowTaskRecord[]> {
-  const linked = parent.launchedTaskIds;
-  if (linked?.length) {
-    if (new Set(linked).size !== linked.length) return held();
-    const matches: SubflowTaskRecord[] = [];
-    for (const id of linked) {
-      const task = await readTask(id);
-      if (task.childConversationId === childId) matches.push(task);
-    }
-    if (matches.length) return matches;
-    // A task is saved before its parent launchedTaskIds update. A child can
-    // already be running during that short window, so scan the saved records.
-  }
-  const matches: SubflowTaskRecord[] = [];
-  let directory: Awaited<ReturnType<typeof fs.opendir>>;
-  try { directory = await fs.opendir(taskDir()); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return matches;
-    throw error;
-  }
-  for await (const entry of directory) {
-    if (!entry.name.endsWith('.json') || entry.name.includes('.tmp.')
-      || entry.name.includes('.corrupted.') || entry.name.endsWith('.bak')) continue;
-    if (!(await fs.readFile(path.join(taskDir(), entry.name))).includes(JSON.stringify(childId))) continue;
-    const task = await readTask(entry.name.slice(0, -'.json'.length));
-    if (task.childConversationId === childId) matches.push(task);
-  }
-  return matches;
+  const linked = parent.launchedTaskIds ?? [];
+  if (new Set(linked).size !== linked.length) return held();
+  const matches = await tasksNaming(childId, linked);
+  // A task is saved before its parent launchedTaskIds update. A child can
+  // already be running during that short window, so scan the saved records.
+  return matches.length ? matches : tasksNaming(childId, await savedTaskIds());
 }
 
 async function detachedEdge(child: StateSnapshot, parent: StateSnapshot, installationId: string,
