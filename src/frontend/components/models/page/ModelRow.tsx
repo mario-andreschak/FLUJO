@@ -15,7 +15,7 @@ import { nameOfModel } from './modelOrder';
 import ModelStateText from './ModelStateText';
 import type { ModelState } from './modelState';
 
-const ICONS = { order: AltRouteRounded, machine: ComputerRounded, here: ComputerRounded, ownServer: ComputerRounded, plan: AutoAwesomeOutlined, key: AutoAwesomeOutlined };
+const ICONS = { order: AltRouteRounded, agent: ComputerRounded, machine: ComputerRounded, here: ComputerRounded, ownServer: ComputerRounded, plan: AutoAwesomeOutlined, key: AutoAwesomeOutlined };
 
 export type Side = 'above' | 'below';
 
