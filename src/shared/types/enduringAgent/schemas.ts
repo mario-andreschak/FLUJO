@@ -266,7 +266,6 @@ export const RoleDefinitionSchema = z.object({
   description: z.string().trim().max(10_000).optional(),
   currentVersionId: EnduringAgentIdSchema.optional(),
   archivedAt: TimestampSchema.optional(),
-  deletedAt: TimestampSchema.optional(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 }).strict().refine(

@@ -34,7 +34,6 @@ import {
   reconcilePersonaFlowDispatches,
   reprioritizePersonaWorkItemDispatches,
   submitPersonaFlowDispatch,
-  waitForPersonaFlowDispatch,
   type PersonaFlowDispatchRecord,
 } from './personaDispatcher';
 import {
@@ -705,9 +704,8 @@ export async function controlPersonaWorkItem(
   }
   const again = action === 'retry' || action === 'restart' ? action : undefined;
   if (again && !fence && (inspected.goal ? inspected.goal.state !== 'active' : !['open', 'in_progress'].includes(inspected.status))) {
-    // What was paused or stopped a moment ago ends first; the new start waits for it.
-    await Promise.all((await listActiveWorkItemDispatches(personaId, workItemId, inspected.goal !== undefined))
-      .map(({ id }) => waitForPersonaFlowDispatch(id)));
+    await endTaskWork(await listActiveWorkItemDispatches(personaId, workItemId, inspected.goal !== undefined),
+      'This Task starts again.');
     inspected = requireOwnedWorkItem(await getPersonaWorkItem(personaId, workItemId), personaId);
   }
   if (inspected.goal && action !== 'move_earlier' && action !== 'move_later') {

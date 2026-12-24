@@ -1,5 +1,5 @@
 import { loadServerConfigs } from '@/backend/services/mcp/config';
-import { putInTrash, type TrashEntry } from '@/backend/services/trash';
+import { listTrash, putInTrash, readTrashItems, type TrashEntry } from '@/backend/services/trash';
 import {
   CreatePublicRoleInputSchema,
   DuplicatePublicRoleInputSchema,
@@ -36,10 +36,14 @@ import {
   deleteRoleDefinitionRecord,
   deleteRoleVersionRecord,
   getRoleDefinition,
+  isRoleDeleted,
+  listDeletedRoleIds,
   listRoleVersionReferences,
   listRoleDefinitionsStrict,
   listRoleVersionsStrict,
+  markRoleDeleted,
   saveRoleDefinition,
+  unmarkRoleDeleted,
 } from './store';
 
 export class RoleAdminNotFoundError extends Error {
@@ -111,7 +115,7 @@ async function readRoleState(roleId: string): Promise<RoleState | null> {
 
 async function requireRoleState(roleId: string): Promise<RoleState> {
   const state = await readRoleState(roleId);
-  if (!state || state.definition.deletedAt !== undefined) throw new RoleAdminNotFoundError(roleId);
+  if (!state || await isRoleDeleted(roleId)) throw new RoleAdminNotFoundError(roleId);
   return state;
 }
 
@@ -164,10 +168,11 @@ function projectRole(
 export async function listPublicRoles(options: {
   includeArchived?: boolean;
 } = {}): Promise<PublicRole[]> {
-  const definitions = await listRoleDefinitionsStrict();
-  const statuses = await installedAppStatuses();
+  const [definitions, deleted, statuses] = await Promise.all([
+    listRoleDefinitionsStrict(), listDeletedRoleIds(), installedAppStatuses(),
+  ]);
   const roles = await Promise.all(definitions.map(async (definition) => {
-    if (definition.deletedAt !== undefined || (!options.includeArchived && definition.archivedAt !== undefined)) return null;
+    if (deleted.has(definition.id) || (!options.includeArchived && definition.archivedAt !== undefined)) return null;
     const versions = await listRoleVersionsStrict(definition.id);
     return projectRole({
       definition,
@@ -193,10 +198,7 @@ export async function createPublicRole(value: unknown): Promise<PublicRole> {
 
   return roleLock(roleId, async () => {
     const existing = await readRoleState(roleId);
-    if (existing) {
-      const { deletedAt: _deletedAt, ...definition } = existing.definition;
-      return saveNewVersion({ ...existing, definition }, input);
-    }
+    if (existing) return saveNewVersion(await broughtBack(existing), input);
 
     const now = Date.now();
     const versionId = randomEnduringAgentId('rolever');
@@ -236,6 +238,14 @@ export async function createPublicRole(value: unknown): Promise<PublicRole> {
 
 type RoleContent = Pick<UpdatePublicRoleInput, 'name' | 'prompt' | 'suggestedApps'>;
 
+/** Whoever still writes a Role that another window has deleted wants to keep it. */
+async function broughtBack(state: RoleState): Promise<RoleState> {
+  const { id } = state.definition;
+  if (!await isRoleDeleted(id)) return state;
+  await unmarkRoleDeleted(id);
+  return { ...state, definition: { ...state.definition, archivedAt: undefined } };
+}
+
 async function saveNewVersion(
   { definition, versions, current }: RoleState,
   { name = definition.name, prompt = current.mission, suggestedApps = current.suggestedApps }: RoleContent,
@@ -273,7 +283,9 @@ export async function updatePublicRole(
 ): Promise<PublicRole> {
   const { expectedCurrentVersionId, ...changes } = UpdatePublicRoleInputSchema.parse(value) as UpdatePublicRoleInput;
   return roleLock(roleId, async () => {
-    const state = await requireRoleState(roleId);
+    const stored = await readRoleState(roleId);
+    if (!stored) throw new RoleAdminNotFoundError(roleId);
+    const state = await broughtBack(stored);
     const base = contentOf(state.versions.find(({ id }) => id === expectedCurrentVersionId) ?? state.current);
     return saveNewVersion(state, mergeChanges(base, { ...base, ...changes }, contentOf(state.current)));
   });
@@ -421,31 +433,47 @@ export async function archivePublicRole(roleId: string): Promise<PublicRole> {
 
 /** Works at once, also when agents were made from it: they live on with the versions they use. */
 export async function deletePublicRole(roleId: string): Promise<TrashEntry> {
+  if (await isRoleDeleted(roleId)) {
+    const deletedBefore = (await listTrash({ kind: 'persona-role' })).find(({ itemId }) => itemId === roleId);
+    if (deletedBefore) return deletedBefore;
+  }
   return roleLock(roleId, async () => {
     const { definition } = await requireRoleState(roleId);
     const entry = await putInTrash({ kind: 'persona-role', itemId: roleId, label: definition.name, payload: definition });
-    await saveRoleDefinition({ ...definition, deletedAt: Date.now() });
+    await markRoleDeleted(roleId);
+    await saveRoleDefinition({ ...definition, archivedAt: definition.archivedAt ?? Date.now() });
     return entry;
   });
 }
 
-export async function restoreRoleFromTrash({ id }: RoleDefinition): Promise<void> {
+export async function restoreRoleFromTrash({ id, archivedAt }: RoleDefinition): Promise<void> {
   await roleLock(id, async () => {
     const definition = await getRoleDefinition(id);
     if (!definition) throw new RoleAdminNotFoundError(id);
-    const { deletedAt: _deletedAt, ...restored } = definition;
-    await saveRoleDefinition(restored);
+    if (!await isRoleDeleted(id)) return;
+    await saveRoleDefinition({ ...definition, archivedAt });
+    await unmarkRoleDeleted(id);
   });
 }
 
 /** Its time in the trash is over: everything goes that no agent uses. */
 export async function forgetDeletedRole(roleId: string): Promise<void> {
+  if (!await isRoleDeleted(roleId)) return;
   const state = await readRoleState(roleId);
-  if (state?.definition.deletedAt === undefined) return;
+  if (!state) return unmarkRoleDeleted(roleId);
   const { pinnedRoleVersionIds } = await listRoleVersionReferences(new Set(state.versions.map(({ id }) => id)));
   if (pinnedRoleVersionIds.length > 0) return;
   for (const { id } of state.versions) await deleteRoleVersionRecord(id);
   await deleteRoleDefinitionRecord(roleId);
+  await unmarkRoleDeleted(roleId);
+}
+
+/** The last agent that used a deleted Role may be gone now. */
+export async function forgetUnusedDeletedRoles(): Promise<void> {
+  const inTrash = new Set((await readTrashItems({ kind: 'persona-role' })).map(({ itemId }) => itemId));
+  for (const roleId of await listDeletedRoleIds()) {
+    if (!inTrash.has(roleId)) await forgetDeletedRole(roleId);
+  }
 }
 
 export async function applyRoleLifecycle(roleId: string, value: unknown): Promise<PublicRole | TrashEntry> {
