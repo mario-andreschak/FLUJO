@@ -30,8 +30,6 @@ export type LandmarkKind =
 
 export interface RiverScene {
   id: RiverSceneId;
-  label: string;
-  eyebrow: string;
   x: number;
   y: number;
   zoom: number;
@@ -42,8 +40,6 @@ export interface RiverScene {
 export const RIVER_SCENES = {
   home: {
     id: 'home',
-    label: 'River Overlook',
-    eyebrow: 'Welcome to FLUJO',
     x: 50,
     y: 46,
     zoom: 1,
@@ -52,8 +48,6 @@ export const RIVER_SCENES = {
   },
   models: {
     id: 'models',
-    label: 'Headwater Springs',
-    eyebrow: 'AI setup',
     x: 14,
     y: 23,
     zoom: 1.14,
@@ -62,8 +56,6 @@ export const RIVER_SCENES = {
   },
   mcp: {
     id: 'mcp',
-    label: 'Connector Harbor',
-    eyebrow: 'Connected apps',
     x: 29,
     y: 47,
     zoom: 1.1,
@@ -72,8 +64,6 @@ export const RIVER_SCENES = {
   },
   flows: {
     id: 'flows',
-    label: 'Flowwright Workshop',
-    eyebrow: 'Flow builder',
     x: 43,
     y: 29,
     zoom: 1.16,
@@ -82,8 +72,6 @@ export const RIVER_SCENES = {
   },
   chat: {
     id: 'chat',
-    label: 'Conversation Cove',
-    eyebrow: 'Talk',
     x: 57,
     y: 53,
     zoom: 1.12,
@@ -92,8 +80,6 @@ export const RIVER_SCENES = {
   },
   automations: {
     id: 'automations',
-    label: 'The Lockworks',
-    eyebrow: 'Automations',
     x: 70,
     y: 31,
     zoom: 1.13,
@@ -102,8 +88,6 @@ export const RIVER_SCENES = {
   },
   waves: {
     id: 'waves',
-    label: 'Wave Observatory',
-    eyebrow: 'Automation timeline',
     x: 85,
     y: 52,
     zoom: 1.17,
@@ -112,8 +96,6 @@ export const RIVER_SCENES = {
   },
   packages: {
     id: 'packages',
-    label: 'Riverside Market',
-    eyebrow: 'Extensions',
     x: 88,
     y: 21,
     zoom: 1.11,
@@ -122,8 +104,6 @@ export const RIVER_SCENES = {
   },
   statistics: {
     id: 'statistics',
-    label: 'Current Gauge',
-    eyebrow: 'Activity',
     x: 72,
     y: 74,
     zoom: 1.15,
@@ -132,8 +112,6 @@ export const RIVER_SCENES = {
   },
   docs: {
     id: 'docs',
-    label: 'River Archive',
-    eyebrow: 'Help & docs',
     x: 48,
     y: 78,
     zoom: 1.13,
@@ -142,8 +120,6 @@ export const RIVER_SCENES = {
   },
   settings: {
     id: 'settings',
-    label: 'Control House',
-    eyebrow: 'Preferences',
     x: 24,
     y: 70,
     zoom: 1.15,
