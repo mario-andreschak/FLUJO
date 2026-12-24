@@ -71,6 +71,7 @@ import { createLogger } from '@/utils/logger'; // Import the logger
 import type { LazyToolPayloadRef, McpAppModelContext } from '@/shared/types/chat';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { summarizeTokenMeter } from '@/shared/utils/tokenUsage';
+import { isFailedToolResult } from '@/shared/utils/toolResult';
 import {
   MARKDOWN_LINK_COMPONENTS,
   markdownLinkVars,
@@ -707,19 +708,9 @@ const PagedRemoteToolResult: React.FC<{ payload: LazyToolPayloadRef }> = ({ payl
 
 type ToolCallStatus = 'pending' | 'done' | 'error';
 
-/** Classify a tool result: pending (none yet), error (MCP `isError` / an `error` field), else done. */
 function toolCallStatus(result?: ChatMessage): ToolCallStatus {
   if (!result) return 'pending';
-  if (result.ui?.isError) return 'error';
-  if (typeof result.content === 'string' && result.content.length <= LARGE_TOOL_RESULT_CHARS) {
-    try {
-      const parsed = JSON.parse(result.content);
-      if (parsed && (parsed.isError === true || parsed.error != null)) return 'error';
-    } catch {
-      /* a non-JSON string result is a normal (done) result */
-    }
-  }
-  return 'done';
+  return isFailedToolResult(result) ? 'error' : 'done';
 }
 
 function toolCallStatusIcon(status: ToolCallStatus): React.ReactElement {
