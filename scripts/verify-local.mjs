@@ -11,7 +11,7 @@ const inBrowser = (suite) => suite.startsWith('__tests__/frontend/');
 export function localVerificationCommands({ full = false, install = false, testsOnly = false, isolated = false } = {}, env = process.env) {
   if (isolated && !full) throw new Error('--isolated requires --full and a prepared Docker/process environment.');
   if (isolated && agyTestMode(env) === 'skip') {
-    throw new Error('--isolated runs the real Antigravity CLI suite: set FLUJO_TEST_AGY to a checked agy first (see "Running it on your computer" in docs/features/models/antigravity-runtime.md).');
+    throw new Error('--isolated runs the real Antigravity CLI suite: set FLUJO_TEST_AGY=checked first (see "Running it on your computer" in docs/features/models/antigravity-runtime.md).');
   }
   const commands = [];
   const npm = (...args) => commands.push({ tool: 'npm', args });

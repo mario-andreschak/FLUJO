@@ -1,0 +1,27 @@
+.page {
+  position: relative;
+  display: flex;
+  height: calc(100dvh - var(--app-bar-height) - var(--active-subnav-height, 0px));
+  flex-direction: column;
+}
+
+.goOn {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  cursor: pointer;
+}
+
+.done {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  color: var(--text-3);
+  font-size: var(--font-small);
+}
