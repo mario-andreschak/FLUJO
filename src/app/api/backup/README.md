@@ -26,7 +26,7 @@ Flows are read from authoritative legacy storage and strict modern collection sn
 
 ## Restore outcomes
 
-`POST /api/restore` keeps the existing ZIP/multipart layout, legacy selections and workspace/owner/unlock/local/Persona/link checks. Its JSON response adds `status` and `selectionResults` with per-selection `restored` and `failed` counts. Restored counts include only confirmed record/file writes; failed counts include skipped or failed entries and markers for data omitted by a partial export. Missing optional legacy keys are empty, not failures.
+`POST /api/restore` keeps the existing ZIP/multipart layout, legacy selections and workspace/owner/unlock/local/Persona/link checks. Its JSON response adds `status` and `selectionResults` with per-selection `restored` and `failed` counts. Restored counts include only confirmed record/file writes; failed counts include skipped or failed entries and markers for data omitted by a partial export. Missing optional legacy keys are empty, not failures. A chat with an agent with memory that is still there stays as it is; one that is gone comes back to read, without the identity or authority of its agent.
 
 Complete restores return HTTP 200 with `success: true`. Partial restores return HTTP 200 with `success: false` and `status: "partial"`; successfully restored data remains saved. If all entries fail, the endpoint returns HTTP 500 with `status: "failed"`. A selection with no restorable data returns HTTP 400 with `status: "empty"`. Invalid ZIPs/metadata/selections return HTTP 400 before writing. Destination-inspection failures abort the safety preflight before any write. Response outcomes omit exception text, private paths and record identifiers.
 

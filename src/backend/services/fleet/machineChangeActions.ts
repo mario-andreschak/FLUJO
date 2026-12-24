@@ -6,7 +6,6 @@ import type { MachineChangeDetail, MachineChangeValue } from '@/shared/types/fle
 import type { DeletePlan } from '@/shared/types/deletePlan';
 import { personaSettings, type PersonaSettings } from '@/backend/services/enduringAgents/personaChangeNotes';
 import { restorePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
-import { PersonaDomainBusyError } from '@/backend/services/enduringAgents/domainMutation';
 import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
 import { getPersona } from '@/backend/services/enduringAgents/store';
 import { flowService } from '@/backend/services/flow';
@@ -221,8 +220,7 @@ async function undoPersona(change: MachineChange): Promise<void> {
   try {
     await restorePersonaSettings(change.itemId, change.before as PersonaSettings);
   } catch (error) {
-    if (!(error instanceof PersonaDomainBusyError)) throw refused(`"${change.name}"`, error instanceof Error ? error.message : undefined);
-    throw FleetError.of('MACHINE_BUSY', `"${change.name}" is working right now, so its settings cannot change yet.`, { action: 'Try again when it is done, or stop its work first.' });
+    throw refused(`"${change.name}"`, error instanceof Error ? error.message : undefined);
   }
 }
 

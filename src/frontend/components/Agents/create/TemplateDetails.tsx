@@ -68,7 +68,7 @@ export default function TemplateDetails({ template, appName, onUse, onUseWithMem
                   secondary={<CutText lines={3} variant="body2">{prompt}</CutText>}
                   trailing={current ? <Typography variant="body2" color="textSecondary">{t('agents.templates.now')}</Typography> : (
                     <QuietButton size="small" onClick={() => void doing.run(
-                      () => rolesService.rollback(template.id, { expectedCurrentVersionId: template.currentVersionId, sourceVersionId: id }),
+                      () => rolesService.rollback(template.id, { sourceVersionId: id }),
                       () => { onChanged(); versions.readAgain(); },
                     )}>{t('agentEdit.versions.use')}</QuietButton>
                   )}

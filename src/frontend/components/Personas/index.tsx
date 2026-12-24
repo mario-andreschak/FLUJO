@@ -58,7 +58,7 @@ export default function PersonasDesk() {
     setBusy(true);
     setActionError(null);
     try {
-      await personasService.deleteDraft(draft.id, { expectedRevision: draft.revision });
+      await personasService.deleteDraft(draft.id);
       setDrafts((current) => current.filter((candidate) => candidate.id !== draft.id));
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : t('personas.create.draftDiscardFailed'));

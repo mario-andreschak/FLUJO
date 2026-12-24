@@ -28,7 +28,7 @@ export async function getPersonaSettingsOptions(): Promise<PersonaSettingsOption
   ]);
   const versionById = new Map(versions.map((version) => [version.id, version]));
   const roles = definitions.flatMap((definition) => {
-    if (definition.archivedAt !== undefined || !definition.currentVersionId) return [];
+    if (definition.archivedAt !== undefined || definition.deletedAt !== undefined || !definition.currentVersionId) return [];
     const version = versionById.get(definition.currentVersionId);
     if (!version || !version.behaviorSlots.some((slot) => slot.key === 'primary')) return [];
     return [{

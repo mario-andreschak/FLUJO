@@ -296,6 +296,14 @@ export const SETUPS = {
     provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
     before: withMia,
   },
+  'personas-version-bring-back.json': {
+    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    before: withMia,
+    async after({ baseUrl, prepared }) {
+      const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
+      expect(persona.mission === 'Read every new book.', `Mia should be for "Read every new book." again, but is for "${persona.mission}"`);
+    },
+  },
   'personas-delete-bring-back.json': {
     provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
     before: withMia,

@@ -1,16 +1,14 @@
 import { useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { useDebouncedCallback, useInterval } from '@/frontend/hooks/timing';
-import { PersonasApiError, personasService } from '@/frontend/services/personas';
+import { personasService } from '@/frontend/services/personas';
+import { trashService } from '@/frontend/services/trash';
 import type { PersonaCreationDraft, PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
 
 const SAVE_MS = 800;
 const AGAIN_MS = 5_000;
 
-interface Unfinished {
-  id: string;
-  payload: PersonaCreationDraftPayload;
-}
+type Unfinished = Pick<PersonaCreationDraft, 'id' | 'payload'>;
 
 const blank = (roleVersionId = ''): Unfinished => {
   const idempotencyKey = uuidv4();
@@ -30,25 +28,10 @@ const blank = (roleVersionId = ''): Unfinished => {
 export function useUnfinished() {
   const [now, setNow] = useState<Unfinished>();
   const [isSaved, setSaved] = useState(true);
-  const revisions = useRef(new Map<string, number>());
-  const queue = useRef<Promise<void>>(Promise.resolve());
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  const write = ({ id, payload }: Unfinished, revision: number | undefined) => (
-    revision === undefined ? personasService.createDraft({ id, payload }) : personasService.updateDraft(id, { expectedRevision: revision, payload })
-  );
-  const save = (unfinished: Unfinished) => {
-    queue.current = queue.current.then(async () => {
-      try {
-        const saved = await write(unfinished, revisions.current.get(unfinished.id)).catch(async (error: unknown) => {
-          if (!(error instanceof PersonasApiError) || error.status !== 409) throw error;
-          return write(unfinished, (await personasService.getDraft(unfinished.id)).revision);
-        });
-        revisions.current.set(unfinished.id, saved.revision);
-        setSaved(true);
-      } catch {
-        setSaved(false);
-      }
-    });
+  const save = ({ id, payload }: Unfinished) => {
+    queue.current = queue.current.then(() => personasService.updateDraft(id, { payload })).then(() => setSaved(true), () => setSaved(false));
   };
   const saveSoon = useDebouncedCallback(save, SAVE_MS);
   useInterval(() => { if (now) save(now); }, isSaved ? null : AGAIN_MS);
@@ -57,10 +40,7 @@ export function useUnfinished() {
     now,
     isSaved,
     begin: (roleVersionId?: string) => setNow(blank(roleVersionId)),
-    goOn: ({ id, payload, revision }: PersonaCreationDraft) => {
-      revisions.current.set(id, revision);
-      setNow({ id, payload });
-    },
+    goOn: ({ id, payload }: Unfinished) => setNow({ id, payload }),
     change: (changes: Partial<PersonaCreationDraftPayload>) => {
       if (!now) return;
       const next = { ...now, payload: { ...now.payload, ...changes } };
@@ -79,10 +59,9 @@ export function useUnfinished() {
       const { id } = now;
       saveSoon.cancel();
       setNow(undefined);
-      queue.current = queue.current.then(async () => {
-        const revision = revisions.current.get(id);
-        if (revision !== undefined) await personasService.deleteDraft(id, { expectedRevision: revision }).catch(() => undefined);
-      });
+      queue.current = queue.current.then(() => personasService.deleteDraft(id))
+        .then(entry => entry && trashService.deleteForGood(entry.id))
+        .catch(() => undefined);
     },
   };
 }

@@ -17,7 +17,7 @@ import { rolesService } from '@/frontend/services/roles';
 import type { PersonaCreationDraft, PublicRole } from '@/shared/types/enduringAgent';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
-import type { DeletedSummary } from '@/shared/types/trash';
+import type { DeletedSummary, TrashEntry } from '@/shared/types/trash';
 import { appLabel } from '../steps/editor';
 import type { AgentsNavigation, NewPage } from '../useAgentsAddress';
 import DescribeAgent from './DescribeAgent';
@@ -47,8 +47,9 @@ export interface NewAgentSheetProps {
   /** An agent was built while the sheet was closed. */
   onReady: (id: string, name: string) => void;
   onPackageRemoved: (name: string, deleted: DeletedSummary) => void;
-  onTemplateDeleted: (template: PublicRole, bringBack: () => Promise<unknown>) => void;
-  onDeletedPackages: () => void;
+  onTemplateDeleted: (deleted: TrashEntry, onRestored: () => void) => void;
+  /** Shows what of this kind was deleted, in the place of this sheet. */
+  onRecentlyDeleted: (trash: { kind: string; onRestored: () => void }) => void;
 }
 
 /** All ways to a new agent, one page at a time: describe it, start empty, from a template, or install one. */
@@ -126,7 +127,7 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
         />
       );
     }
-    if (!template) return <TemplateList all={list} onOpen={id => open('template', id)} onNew={() => open('template', NEW_TEMPLATE)} onChanged={all.readAgain} />;
+    if (!template) return <TemplateList all={list} onOpen={id => open('template', id)} onNew={() => open('template', NEW_TEMPLATE)} onChanged={all.readAgain} onRecentlyDeleted={() => props.onRecentlyDeleted({ kind: 'persona-role', onRestored: all.readAgain })} />;
     return (
       <TemplateDetails
         key={template.id}
@@ -141,8 +142,7 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
         onCopied={id => navigation.change({ template: id })}
         onChanged={all.readAgain}
         onDelete={async () => {
-          const deleted = await rolesService.archive(template.id, template.currentVersionId);
-          props.onTemplateDeleted(template, () => rolesService.restore(template.id, { expectedCurrentVersionId: deleted.currentVersionId }).then(all.readAgain));
+          props.onTemplateDeleted(await rolesService.remove(template.id), all.readAgain);
           all.readAgain();
           navigation.close({ creating: 'template' });
         }}
@@ -155,7 +155,7 @@ export default function NewAgentSheet(props: NewAgentSheetProps) {
     template: () => <Loaded from={all} failed={t('agents.templates.notRead')}>{templatePage}</Loaded>,
     package: () => (
       <Box sx={{ display: 'grid', gap: 4 }}>
-        <InstalledPackages onInstall={setToInstall} onRemoved={props.onPackageRemoved} onRecentlyDeleted={props.onDeletedPackages} />
+        <InstalledPackages onInstall={setToInstall} onRemoved={props.onPackageRemoved} onRecentlyDeleted={() => props.onRecentlyDeleted({ kind: 'package', onRestored: onChanged })} />
         <FindPackages search={search} onSearch={setSearch} onInstall={setToInstall} />
         <Fold title={t('agents.package.account')} open={showsAccount} onToggle={setShowsAccount}><RegistryAccountSettings /></Fold>
       </Box>

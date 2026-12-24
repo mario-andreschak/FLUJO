@@ -35,6 +35,10 @@ interface Undo {
 
 const deleteOne = async ({ id, kind }: AgentItem) => {
   if (kind === 'memory') return { trashId: (await personasService.delete(id)).id };
+  if (kind === 'unfinished') {
+    const entry = await personasService.deleteDraft(id);
+    return entry && { trashId: entry.id };
+  }
   const answer = await flowService.deleteFlow(id);
   if (!answer.success) throw new Error(answer.error);
   return answer.deleted;
@@ -55,7 +59,7 @@ export default function AgentsPage() {
   const [isConnecting, setConnecting] = useState(false);
   const [changing, setChanging] = useState<string[]>();
   const [sharing, setSharing] = useState<string[]>();
-  const [showsDeletedPackages, setShowsDeletedPackages] = useState(false);
+  const [trash, setTrash] = useState<{ kind: string; onRestored: () => void }>();
   const [undos, setUndos] = useState<Undo[]>([]);
   const [failed, setFailed] = useState<string>();
   const [ready, setReady] = useState<{ id: string; name: string }>();
@@ -74,18 +78,9 @@ export default function AgentsPage() {
     await readAgain();
   };
 
-  const removeUnfinished = async (items: readonly AgentItem[]) => {
-    const drafts = memory.found?.unfinished.filter(({ id }) => items.some(item => item.id === id)) ?? [];
-    if (!drafts.length) return;
-    await attempt(async () => { for (const { id, revision } of drafts) await personasService.deleteDraft(id, { expectedRevision: revision }); }, t('trash.deleteFailed'));
-    const text = drafts.length === 1 ? <DeletedMessage name={drafts[0].payload.name || t('agents.noName')} message={t('trash.deleted')} /> : tp('agents.deletedSeveral', drafts.length);
-    offerUndo(text, async () => { for (const { id, payload } of drafts) await personasService.createDraft({ id, payload }); });
-  };
   const remove = (items: readonly AgentItem[]) => {
     if (navigation.agent && items.some(({ id }) => id === navigation.agent)) navigation.close();
-    void removeUnfinished(items.filter(({ kind }) => kind === 'unfinished'));
-    const others = items.filter(({ kind }) => kind !== 'unfinished');
-    if (others.length) void deletion.remove(others);
+    void deletion.remove(items);
   };
   const removeAgent = (id: string) => {
     const row = list.agents?.find(agent => agent.id === id);
@@ -157,7 +152,7 @@ export default function AgentsPage() {
         models={ais.models}
         apps={apps.apps ?? []}
         unfinished={memory.found?.unfinished}
-        isAway={isConnecting || showsDeletedPackages}
+        isAway={isConnecting || trash !== undefined}
         onConnectAi={() => setConnecting(true)}
         onChanged={() => { void readAgain(); void ais.readAgain(); void apps.readAgain(); }}
         onReady={(id, name) => setReady({ id, name })}
@@ -165,8 +160,8 @@ export default function AgentsPage() {
           offerUndo(<DeletedMessage name={name} message={messageOf(deleted)} />, () => trashService.restore(deleted.trashId));
           void readAgain();
         }}
-        onTemplateDeleted={({ name }, bringBack) => offerUndo(<DeletedMessage name={name} message={t('trash.deleted')} />, bringBack)}
-        onDeletedPackages={() => setShowsDeletedPackages(true)}
+        onTemplateDeleted={({ label, id }, readTemplates) => offerUndo(<DeletedMessage name={label} message={t('trash.deleted')} />, () => trashService.restore(id).then(readTemplates))}
+        onRecentlyDeleted={setTrash}
       />
       <AddModelSheet
         at={isConnecting ? 'menu' : undefined}
@@ -177,7 +172,7 @@ export default function AgentsPage() {
       />
       {changing && rows.length > 0 && <ChangeAiSheet agents={rows} models={ais.models ?? []} onClose={() => setChanging(undefined)} onChanged={aiChanged} />}
       {sharing && <PackageWizard open flowIds={sharing} onClose={() => setSharing(undefined)} />}
-      <RecentlyDeletedDialog kind="package" open={showsDeletedPackages} onClose={() => setShowsDeletedPackages(false)} onRestored={readAgain} />
+      {trash && <RecentlyDeletedDialog open kind={trash.kind} onClose={() => setTrash(undefined)} onRestored={async () => { trash.onRestored(); await readAgain(); }} />}
       <UndoToast
         items={[...deletion.toasts, ...undos.map(({ id, message, run }) => ({ id, message, onUndo: () => { dismiss(id); void attempt(run, t('trash.restoreFailed')); } }))]}
         onDismiss={dismiss}

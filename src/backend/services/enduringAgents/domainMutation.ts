@@ -2,16 +2,19 @@ import type {
   FlowExecutionAuthority,
   PersonaActivityMutationContext,
 } from '@/backend/execution/flow/types';
+import type { Persona } from '@/shared/types/enduringAgent';
+import { createLogger } from '@/utils/logger';
 
 import {
   getPersona,
   getPersonaDeletionTombstone,
-  getPersonaLease,
   updatePersonaRoleVersionWithinRuntimeLock,
   updatePersonaWithinRuntimeLock,
 } from './store';
 import { notePersonaSave } from './personaChangeNotes';
-import { withPersonaRuntimeLock } from './runtimeLock';
+import { withPersonaRuntimeLock, type PersonaRuntimeLock } from './runtimeLock';
+
+const log = createLogger('backend/services/enduringAgents/domainMutation');
 
 export class PersonaDomainNotFoundError extends Error {
   readonly code = 'PERSONA_DOMAIN_NOT_FOUND';
@@ -33,13 +36,20 @@ export class PersonaDomainConflictError extends Error {
   }
 }
 
-export class PersonaDomainBusyError extends Error {
-  readonly code = 'PERSONA_DOMAIN_BUSY';
-
-  constructor(readonly personaId: string) {
-    super(`Persona ${JSON.stringify(personaId)} has an active Activity lease.`);
-    this.name = 'PersonaDomainBusyError';
+/** A Persona whose making was cut short is finished first. When that does not work now, a change of it still counts. */
+async function finishedIfPossible(persona: Persona, lock: PersonaRuntimeLock): Promise<Persona> {
+  if (persona.provisioningState !== 'pending') return persona;
+  const { finishPersonaProvisioningWithinRuntimeLock } = await import('./factory');
+  try {
+    return await finishPersonaProvisioningWithinRuntimeLock(persona, lock);
+  } catch (error) {
+    log.warn(`Agent ${persona.id} could not be finished yet; the change is saved anyway.`, error);
+    return await getPersona(persona.id) ?? persona;
   }
+}
+
+export async function finishPersonaProvisioning(personaId: string): Promise<Persona> {
+  return withPersonaDomainMutation(personaId, {}, async ({ persona }) => persona);
 }
 
 export interface PersonaDomainMutationOptions {
@@ -47,13 +57,12 @@ export interface PersonaDomainMutationOptions {
   executionAuthority?: FlowExecutionAuthority;
   /** Administrative capability for one exact future-Activity Role selection. */
   nextRoleVersionId?: string;
-  /** The person's own change to one record: the Persona lock keeps it apart from a live Activity, so it need not wait for it. */
-  whileWorking?: boolean;
 }
 
 /**
- * Serialize a Persona-owned memory/WorkItem mutation with either the exact live
- * Activity generation or an idle, strict-local administrative operation.
+ * Serialize a Persona-owned change with everything else that writes this Persona. What a person changes is saved
+ * at once, also while the Persona works: an Activity runs on the copies it froze when it started, so only the next
+ * one uses the change. A Flow changes something only with the authority of its live Activity.
  */
 export async function withPersonaDomainMutation<T>(
   personaId: string,
@@ -63,7 +72,7 @@ export async function withPersonaDomainMutation<T>(
   if (options.executionAuthority) {
     if (options.nextRoleVersionId !== undefined) {
       throw new PersonaDomainConflictError(
-        'A Persona Role can only change from idle settings.',
+        'Only a person can give a Persona another Role.',
       );
     }
     const commit = options.executionAuthority.commitPersonaMutation;
@@ -81,14 +90,11 @@ export async function withPersonaDomainMutation<T>(
   }
 
   return withPersonaRuntimeLock(personaId, async (lock) => {
-    const persona = await getPersona(personaId);
-    if (!persona || await getPersonaDeletionTombstone(personaId)) {
+    const stored = await getPersona(personaId);
+    if (!stored || await getPersonaDeletionTombstone(personaId)) {
       throw new PersonaDomainNotFoundError('Persona', personaId);
     }
-    const lease = options.whileWorking ? null : await getPersonaLease(personaId);
-    if (lease?.status === 'active' && lease.expiresAt > Date.now()) {
-      throw new PersonaDomainBusyError(personaId);
-    }
+    const persona = await finishedIfPossible(stored, lock);
     return task({
       persona,
       updatePersona: async (next) => {

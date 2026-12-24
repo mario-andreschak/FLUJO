@@ -118,6 +118,7 @@ const templateMessageRows = {
   'agents.templates.useWithMemory': ['Create one with memory', 'Crear uno con memoria', 'Einen mit Gedächtnis anlegen', 'En créer un avec mémoire', 'Creane uno con memoria', 'Criar um com memória', '创建有记忆的智能体'],
   'agents.templates.usedBy.one': ['{count} agent with memory uses it.', '{count} agente con memoria la usa.', '{count} Agent mit Gedächtnis benutzt sie.', '{count} agent avec mémoire l’utilise.', '{count} agente con memoria lo usa.', '{count} agente com memória o usa.', '{count} 个有记忆的智能体正在使用它。'],
   'agents.templates.usedBy.other': ['{count} agents with memory use it.', '{count} agentes con memoria la usan.', '{count} Agenten mit Gedächtnis benutzen sie.', '{count} agents avec mémoire l’utilisent.', '{count} agenti con memoria lo usano.', '{count} agentes com memória o usam.', '{count} 个有记忆的智能体正在使用它。'],
+  'agents.templates.archived': ['Archived', 'Archivadas', 'Archiviert', 'Archivés', 'Archiviati', 'Arquivados', '已归档'],
   'agents.templates.abilities': ['Abilities', 'Habilidades', 'Fähigkeiten', 'Capacités', 'Capacità', 'Habilidades', '能力'],
   'agents.templates.version': ['Version {version}', 'Versión {version}', 'Version {version}', 'Version {version}', 'Versione {version}', 'Versão {version}', '版本 {version}'],
   'agents.templates.now': ['In use now', 'En uso ahora', 'Gilt jetzt', 'Utilisée en ce moment', 'In uso ora', 'Em uso agora', '当前使用'],

@@ -36,7 +36,6 @@ import CardPickerGrid from '@/frontend/components/shared/CardPickerGrid';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { flowService } from '@/frontend/services/flow';
 import {
-  PersonasApiError,
   personasService,
   type PersonaBundle,
   type RolesResponse,
@@ -495,10 +494,7 @@ export default function PersonaCreationWizard({
     try {
       const payload = draftPayload();
       const saved = draftRecord
-        ? await personasService.updateDraft(draftRecord.id, {
-            expectedRevision: draftRecord.revision,
-            payload,
-          })
+        ? await personasService.updateDraft(draftRecord.id, { payload })
         : await personasService.createDraft({
             // The final-create key is stable for this wizard session, so a
             // transient POST retry addresses the same draft record.
@@ -510,12 +506,7 @@ export default function PersonaCreationWizard({
       reset();
       onDraftSaved(saved);
     } catch (cause) {
-      const message = cause instanceof PersonasApiError && cause.status === 409
-        ? t('personas.create.draftConflict')
-        : cause instanceof Error
-          ? cause.message
-          : t('personas.create.draftSaveFailed');
-      setError(message);
+      setError(cause instanceof Error ? cause.message : t('personas.create.draftSaveFailed'));
       setStatus(null);
     } finally {
       setSavingDraft(false);
@@ -527,9 +518,7 @@ export default function PersonaCreationWizard({
     setError(null);
     try {
       if (draftRecord) {
-        await personasService.deleteDraft(draftRecord.id, {
-          expectedRevision: draftRecord.revision,
-        });
+        await personasService.deleteDraft(draftRecord.id);
         onDraftDiscarded(draftRecord.id);
       }
       setConfirmCancel(false);
@@ -537,11 +526,7 @@ export default function PersonaCreationWizard({
       onClose();
     } catch (cause) {
       setConfirmCancel(false);
-      setError(cause instanceof PersonasApiError && cause.status === 409
-        ? t('personas.create.draftConflict')
-        : cause instanceof Error
-          ? cause.message
-          : t('personas.create.draftDiscardFailed'));
+      setError(cause instanceof Error ? cause.message : t('personas.create.draftDiscardFailed'));
     } finally {
       setSavingDraft(false);
     }
@@ -576,9 +561,7 @@ export default function PersonaCreationWizard({
       });
       if (draftRecord) {
         try {
-          await personasService.deleteDraft(draftRecord.id, {
-            expectedRevision: draftRecord.revision,
-          });
+          await personasService.deleteDraft(draftRecord.id);
           onDraftDiscarded(draftRecord.id);
         } catch {
           // Persona creation succeeded; draft cleanup must never trigger a duplicate publish retry.

@@ -18,10 +18,7 @@ import {
   PersonaCoreResolutionError,
   resolvePersonaCoreRevision,
 } from '@/backend/services/enduringAgents/personaCoreResolver';
-import {
-  PersonaCorePreparationConflictError,
-  reconcileDisabledPersonaCore,
-} from '@/backend/services/enduringAgents/personaCorePreparation';
+import { reconcilePersonaCore } from '@/backend/services/enduringAgents/personaCorePreparation';
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
 import {
   activateBehaviorBindingRevision,
@@ -215,58 +212,37 @@ async function installOverride(
 }
 
 describe('Persona Core provenance resolution', () => {
-  it('reconciles a reviewed Core only while the Persona is disabled', async () => {
+  it('makes the steps ready again at any time', async () => {
     await inFreshWorkspace(async () => {
       const setup = await setupPersona();
-      const { flowRef } = await requireAuthoredFlow(setup.bundle.persona);
-      const input = { personaId: setup.bundle.persona.id, expectedCoreFlowRef: flowRef,
-        expectedActiveRevisionId: setup.binding.activeRevisionId };
-      await expect(reconcileDisabledPersonaCore(input))
-        .rejects.toBeInstanceOf(PersonaCorePreparationConflictError);
-      const current = await getPersona(setup.bundle.persona.id);
-      if (!current) throw new Error('Expected Persona.');
-      await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.personas, current.id,
-        PersonaSchema.parse({ ...current, lifecycleState: 'disabled', updatedAt: Math.max(Date.now(), current.updatedAt + 1) }));
-      const prepared = await reconcileDisabledPersonaCore(input);
-      expect(prepared.personaId).toBe(current.id);
+      const personaId = setup.bundle.persona.id;
+      const prepared = await reconcilePersonaCore({ personaId });
+      expect(prepared.personaId).toBe(personaId);
       expect(prepared.revisionId).toBe((await getBehaviorBinding(setup.binding.id))?.activeRevisionId);
-      await expect(reconcileDisabledPersonaCore({ ...input, expectedActiveRevisionId: 'stale-revision' }))
-        .rejects.toBeInstanceOf(PersonaCorePreparationConflictError);
+      await expect(reconcilePersonaCore({ personaId })).resolves.toEqual(prepared);
     });
   });
 
-  it('binds only the two opt-in Goal abilities with a stale-Flow CAS guard', async () => {
+  it('adds only the two opt-in goal abilities and keeps an edit saved at the same moment', async () => {
     await inFreshWorkspace(async () => {
       const setup = await setupPersona();
       const { flowRef, flow } = await requireAuthoredFlow(setup.bundle.persona);
-      const current = await getPersona(setup.bundle.persona.id);
-      if (!current || flow.updatedAt === undefined) throw new Error('Expected saved Persona and Core.');
-      await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.personas, current.id,
-        PersonaSchema.parse({ ...current, lifecycleState: 'disabled',
-          updatedAt: Math.max(Date.now(), current.updatedAt + 1) }));
-      const input = {
-        personaId: current.id,
-        expectedCoreFlowRef: flowRef,
-        expectedActiveRevisionId: setup.binding.activeRevisionId,
-        enableGoalAbilities: {
-          expectedFlowUpdatedAt: flow.updatedAt,
-          processNodeId: processNode(flow).id,
-        },
-      };
-      await expect(reconcileDisabledPersonaCore({
-        ...input,
-        enableGoalAbilities: { ...input.enableGoalAbilities, expectedFlowUpdatedAt: flow.updatedAt - 1 },
-      })).rejects.toBeInstanceOf(PersonaCorePreparationConflictError);
-      const prepared = await reconcileDisabledPersonaCore(input);
+      const save = flowService.saveFlow.bind(flowService);
+      const saving = jest.spyOn(flowService, 'saveFlow').mockImplementationOnce(async (next, options) => {
+        await save({ ...clone(flow), name: 'Renamed elsewhere', updatedAt: flow.updatedAt! + 1 });
+        return save(next, options);
+      });
+      const input = { personaId: setup.bundle.persona.id, enableGoalAbilities: { processNodeId: processNode(flow).id } };
+      const prepared = await reconcilePersonaCore(input);
+      saving.mockRestore();
+
       const revision = await getBehaviorRevision(prepared.revisionId);
-      expect(revision).not.toBeNull();
-      const abilities = processNode(revision!.flowSnapshot).data.properties?.personaTools;
-      expect(abilities).toEqual(expect.arrayContaining([
+      expect(processNode(revision!.flowSnapshot).data.properties?.personaTools).toEqual(expect.arrayContaining([
         'work_item_goal_create', 'work_item_runtime_read',
       ]));
-      expect(prepared.authoredFlowUpdatedAt).toBeGreaterThan(flow.updatedAt);
-      await expect(reconcileDisabledPersonaCore(input))
-        .rejects.toBeInstanceOf(PersonaCorePreparationConflictError);
+      expect(prepared.authoredFlowUpdatedAt).toBeGreaterThan(flow.updatedAt!);
+      expect((await flowService.getFlow(flowRef))?.name).toBe('Renamed elsewhere');
+      await expect(reconcilePersonaCore(input)).resolves.toMatchObject({ personaId: input.personaId });
     });
   });
 

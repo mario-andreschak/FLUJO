@@ -15,7 +15,6 @@ import { useAgentActions } from './useAgentActions';
 
 const SAVE_TEXT = {
   saving: 'agentPage.saving',
-  waiting: 'agentPage.savesWhenDone',
   saved: 'agentPage.saved',
 } as const;
 

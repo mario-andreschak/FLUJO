@@ -37,7 +37,7 @@ export interface ListPageProps {
   actions: ForSeveral & { chat: (id: string) => void; duplicate: (id: string) => void };
 }
 
-const KINDS_IN_TRASH = ['flow', 'persona'];
+const KINDS_IN_TRASH = ['flow', 'persona', 'persona-draft'];
 
 function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; folders: string[]; actions: ForSeveral; onDone: () => void }) {
   const { t } = useI18n();

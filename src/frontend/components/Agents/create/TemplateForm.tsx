@@ -27,11 +27,10 @@ export default function TemplateForm({ template, apps, onSaved, onCancel }: {
   const doing = useDoing();
   const choices = [...apps.map(app => ({ key: app.name, label: appLabel(app) })), ...chosen.filter(key => !apps.some(app => app.name === key)).map(key => ({ key, label: key }))];
 
-  const save = async () => {
+  const save = () => {
     const values = { name: name.trim(), prompt: prompt.trim(), suggestedApps: chosen.map(mcpServerName => ({ mcpServerName })) };
     if (!template) return rolesService.create(values);
-    const { currentVersionId } = await rolesService.get(template.id);
-    return rolesService.update(template.id, { ...values, expectedCurrentVersionId: currentVersionId });
+    return rolesService.update(template.id, { ...values, expectedCurrentVersionId: template.currentVersionId });
   };
 
   return (

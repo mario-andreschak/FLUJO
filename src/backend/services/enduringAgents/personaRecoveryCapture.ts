@@ -1,5 +1,6 @@
-import { PersonaRecoveryError } from './personaRecoveryError';
+import { PersonaRecoveryError, PersonaRecoverySourceChangedError } from './personaRecoveryError';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import applicationPackage from '../../../../package.json';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import {
@@ -14,7 +15,7 @@ import { withWorkspaceRecoveryCapture } from '@/backend/services/workspace/works
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { ENDURING_AGENT_COLLECTIONS as c } from './collections';
 import { PERSONA_RECOVERY_RECORD_SPECS } from './personaRecoveryRecords';
-import { validatePersonaRecoveryGraph } from './personaRecoveryGraph';
+import { validatePersonaRecoveryGraph, type PersonaRecoveryRecordInput } from './personaRecoveryGraph';
 import { PersonaRecoveryFileReader } from './personaRecoveryFiles';
 import {
   createPersonaRecoveryManifest, parsePersonaRecoveryJson, PERSONA_RECOVERY_MANIFEST,
@@ -26,23 +27,53 @@ import { PERSONA_RECOVERY_ORIGIN_PATH } from './personaRecoveryOrigins';
 const sharded = new Set<string>(PERSONA_SHARDED_COLLECTIONS);
 const id = (value: unknown) => EnduringAgentIdSchema.parse(value);
 
+const CAPTURE_AGAIN_MS = 1_000;
+const STILL_WRITING = new Set(['WorkspaceSnapshotBusyError', 'WorkspaceSnapshotTimeoutError']);
+
+/**
+ * Capture one selected workspace while its Personas go on working. A moment in
+ * which something is half done or still being written is waited out; only what
+ * stays wrong in an unchanged way is reported.
+ */
+export async function capturePersonaRecovery({ signal }: { signal?: AbortSignal } = {}) {
+  if (isWorkerMode()) throw new PersonaRecoveryError('Persona recovery is unavailable on execution workers.');
+  const { manifest, files } = await captureWhole(signal);
+  return { manifest, bytes: await encodePersonaRecoveryZip(files) };
+}
+
+async function captureWhole(signal: AbortSignal | undefined) {
+  for (let refused: string | undefined;;) {
+    try {
+      return await captureOnce(signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      const { name, message } = error as Error;
+      if (!STILL_WRITING.has(name) && !(error instanceof PersonaRecoverySourceChangedError)) {
+        if (message === refused || !(error instanceof PersonaRecoveryError)) throw error;
+        refused = message;
+      }
+      await delay(CAPTURE_AGAIN_MS, undefined, { signal });
+    }
+  }
+}
+
 /**
  * Capture one selected workspace without invoking stores that migrate on read.
  * The HTTP boundary must separately enforce local, unlocked, non-worker access.
  * Compression happens after releasing registered workspace writers.
  */
-export async function capturePersonaRecovery(options: { signal?: AbortSignal; timeoutMs?: number } = {}) {
-  if (isWorkerMode()) throw new PersonaRecoveryError('Persona recovery is unavailable on execution workers.');
+function captureOnce(signal: AbortSignal | undefined) {
   const sourceWorkspace = getCurrentWorkspace();
-  const captured = await withWorkspaceRecoveryCapture(async (generation) => {
-    const reader = new PersonaRecoveryFileReader(getWorkspaceDataDir(), options);
+  return withWorkspaceRecoveryCapture(async (generation) => {
+    const reader = new PersonaRecoveryFileReader(getWorkspaceDataDir(), { signal });
+    const homes = new PersonaRecoveryFileReader(getWorkspaceDataDir(), { signal, othersWrite: true });
     const files = new Map<string, Buffer>();
     const add = (name: string, bytes: Buffer) => {
       const previous = files.get(name);
       if (previous && !previous.equals(bytes)) throw new PersonaRecoveryError(`Conflicting legacy and current Persona recovery records: ${name}`);
       files.set(name, bytes);
     };
-    const records = [];
+    const stored: Array<PersonaRecoveryRecordInput & { name: string; bytes: Buffer; value: Record<string, unknown> }> = [];
     const origins = await reader.read('db/persona-recovery/origin.json');
     if (origins) add(PERSONA_RECOVERY_ORIGIN_PATH, origins);
     const priorRecovery = await reader.read('db/persona-recovery/source.zip');
@@ -60,14 +91,20 @@ export async function capturePersonaRecovery(options: { signal?: AbortSignal; ti
         const name = sharded.has(collection)
           ? `records/${collection}/${id(value.personaId)}/${storageId}.json`
           : `records/${collection}/${storageId}.json`;
-        if (!files.has(name)) records.push({ collection, storageId, value });
-        // The storage migration deliberately permits identical flat/shard
-        // duplicates. Preserve their exact common bytes once; conflicts fail.
-        add(name, bytes);
+        stored.push({ collection, storageId, value, name, bytes });
       }
     }
+    const personaIds = new Set(stored.filter(({ collection }) => collection === c.personas).map(({ storageId }) => storageId));
+    const records: PersonaRecoveryRecordInput[] = [];
+    for (const { name, bytes, ...record } of stored) {
+      // What belongs to a Persona in the trash stays in the trash.
+      if (typeof record.value.personaId === 'string' && !personaIds.has(record.value.personaId)) continue;
+      if (!files.has(name)) records.push(record);
+      // The storage migration deliberately permits identical flat/shard
+      // duplicates. Preserve their exact common bytes once; conflicts fail.
+      add(name, bytes);
+    }
     const graph = validatePersonaRecoveryGraph(records, sourceWorkspace);
-    const personaIds = graph.records.filter((record) => record.collection === c.personas).map((record) => record.id);
 
     // All ordinary Flows in this workspace are included: dynamic callable Flow
     // selection cannot be represented by a static dependency-only traversal.
@@ -139,8 +176,9 @@ export async function capturePersonaRecovery(options: { signal?: AbortSignal; ti
       for (const relative of await reader.scan(`db/model-turns/${conversationId}`)) add(relative.slice(3), (await reader.read(relative, true))!);
     }
     for (const personaId of personaIds) {
-      for (const relative of await reader.scan(`userdata/personas/${personaId}`)) {
-        add(relative.replace('userdata/personas/', 'home/'), (await reader.read(relative, true))!);
+      for (const relative of await homes.scan(`userdata/personas/${personaId}`)) {
+        const bytes = await homes.read(relative);
+        if (bytes) add(relative.replace('userdata/personas/', 'home/'), bytes);
       }
       for (const relative of await reader.scan(`db/persona-runtime-events/${personaId}`)) {
         add(relative.replace('db/persona-runtime-events/', 'evidence/runtime-events/'), (await reader.read(relative, true))!);
@@ -156,6 +194,5 @@ export async function capturePersonaRecovery(options: { signal?: AbortSignal; ti
     });
     await reader.verifyUnchanged();
     return { manifest, files: [...payload, { path: PERSONA_RECOVERY_MANIFEST, bytes: Buffer.from(JSON.stringify(manifest)) }] };
-  }, options);
-  return { manifest: captured.manifest, bytes: await encodePersonaRecoveryZip(captured.files) };
+  }, { signal });
 }
