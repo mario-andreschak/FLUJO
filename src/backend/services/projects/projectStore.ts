@@ -169,23 +169,26 @@ export async function bindChatProject(conversationId: string, project: unknown, 
  * their own conversation ids, but their agents work in the folder of the chat
  * that started them (the chain's root), not in whatever the sidebar selects.
  */
-function ownerConversationOf(conversationId: string): string {
-  const root = getConversationStates().get(conversationId)?.rootConversationId;
+function ownerConversationOf(
+  conversationId: string,
+  root = getConversationStates().get(conversationId)?.rootConversationId,
+): string {
   return root && root !== conversationId && isValidConversationId(root) ? root : conversationId;
 }
 
 /**
  * The binding a conversation uses: its own when it has one (also a gone
  * project's, which means "no folder"), else its root chat's. `owner` is the
- * conversation that holds (or will hold) the binding.
+ * conversation that holds (or will hold) the binding. A run that is still
+ * starting names its root chat itself.
  */
-export async function readEffectiveChatBinding(conversationId: string): Promise<{
+export async function readEffectiveChatBinding(conversationId: string, rootConversationId?: string): Promise<{
   owner: string;
   stored: StoredChatProject | undefined;
   binding: ChatProjectBinding | undefined;
 }> {
   const own = await readChatBinding(conversationId);
-  const owner = own.stored ? conversationId : ownerConversationOf(conversationId);
+  const owner = own.stored ? conversationId : ownerConversationOf(conversationId, rootConversationId);
   if (owner === conversationId) return { owner, ...own };
   return { owner, ...await readChatBinding(owner) };
 }
@@ -202,12 +205,13 @@ async function pinChatProject(conversationId: string, project: string): Promise<
   });
 }
 
-async function chatFolderNow(conversationId: string): Promise<{
+/** The folder a chat works in now, without pinning it. */
+export async function readChatFolder(conversationId: string, rootConversationId?: string): Promise<{
   owner: string;
   stored: StoredChatProject | undefined;
   folder: string | undefined;
 }> {
-  const { owner, stored, binding } = await readEffectiveChatBinding(conversationId);
+  const { owner, stored, binding } = await readEffectiveChatBinding(conversationId, rootConversationId);
   return { owner, stored, folder: stored ? binding?.path : (await loadProjectState()).activeProject };
 }
 
@@ -220,7 +224,7 @@ async function chatFolderNow(conversationId: string): Promise<{
  * chat's folder unless they were bound themselves.
  */
 export async function resolveConversationProjectDir(conversationId: string): Promise<string | undefined> {
-  const { owner, stored, folder } = await chatFolderNow(conversationId);
+  const { owner, stored, folder } = await readChatFolder(conversationId);
   if (stored || !folder || !isValidConversationId(owner)) return folder;
   try {
     await pinChatProject(owner, folder);
@@ -233,7 +237,7 @@ export async function resolveConversationProjectDir(conversationId: string): Pro
 
 /** The folder `resolveConversationProjectDir` answers, without pinning a chat that is only looked at. */
 export async function peekConversationProjectDir(conversationId: string): Promise<string | undefined> {
-  return (await chatFolderNow(conversationId)).folder;
+  return (await readChatFolder(conversationId)).folder;
 }
 
 /**

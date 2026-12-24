@@ -38,9 +38,10 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import {
   DEFAULT_WORKSPACE,
-  isValidWorkspaceName,
+  type WorkspaceInfo,
   workspaceColor,
 } from '@/frontend/utils/workspaceSelection';
+import { distinctWorkspaceNames } from '@/utils/shared/distinctNames';
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
@@ -53,7 +54,7 @@ interface WorkspaceTabsProps {
 
 type EditorState =
   | { mode: 'create' }
-  | { mode: 'edit'; workspace: string; isDefault: boolean }
+  | { mode: 'edit'; workspace: string }
   | null;
 
 /** Workspace selector and lifecycle controls for the shared app navigation. */
@@ -73,6 +74,8 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
   const [saving, setSaving] = useState(false);
 
   const active = workspaces.find(workspace => workspace.name === selected);
+  const names = distinctWorkspaceNames(workspaces);
+  const shownName = (workspace: string) => names.get(workspace) ?? workspace;
   const activeColor = active?.color || workspaceColor(selected);
   const menuOpen = Boolean(anchorEl);
   const isDrawer = variant === 'drawer';
@@ -91,11 +94,11 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
     setOperationError(null);
   };
 
-  const openEdit = (workspace: string, isDefault: boolean, workspaceRoots: string[], workspaceActiveProject?: string) => {
+  const openEdit = ({ name: workspace, title, roots: workspaceRoots, activeProject: workspaceActiveProject }: WorkspaceInfo) => {
     setAnchorEl(null);
-    setEditor({ mode: 'edit', workspace, isDefault });
-    setName(workspace);
-    setRoots(workspaceRoots);
+    setEditor({ mode: 'edit', workspace });
+    setName(title ?? workspace);
+    setRoots(workspaceRoots ?? []);
     setActiveProject(workspaceActiveProject);
     setNameTouched(false);
     setOperationError(null);
@@ -108,21 +111,13 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
   };
 
   const normalizedName = name.trim();
-  const invalidName = nameTouched && !isValidWorkspaceName(normalizedName);
-  const duplicateName = nameTouched && workspaces.some(workspace =>
-    workspace.name.toLowerCase() === normalizedName.toLowerCase()
-    && (editor?.mode !== 'edit' || workspace.name !== editor.workspace),
-  );
+  const nameMissing = nameTouched && !normalizedName;
 
   const handleEditorSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setNameTouched(true);
     setOperationError(null);
-    if (!editor || !isValidWorkspaceName(normalizedName)) return;
-    if (workspaces.some(workspace =>
-      workspace.name.toLowerCase() === normalizedName.toLowerCase()
-      && (editor.mode !== 'edit' || workspace.name !== editor.workspace)
-    )) return;
+    if (!editor || !normalizedName) return;
 
     setSaving(true);
     try {
@@ -173,7 +168,7 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
         <Button
           variant="outlined"
           size="small"
-          aria-label={t('nav.workspaceSelected', { workspace: selected })}
+          aria-label={t('nav.workspaceSelected', { workspace: shownName(selected) })}
           aria-controls={menuOpen ? 'workspace-menu' : undefined}
           aria-haspopup="menu"
           aria-expanded={menuOpen ? 'true' : undefined}
@@ -272,7 +267,7 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
                 />
               </ListItemIcon>
               <ListItemText
-                primary={workspace.name}
+                primary={shownName(workspace.name)}
                 secondary={isActive
                   ? t('nav.workspaces.current')
                   : isDefault
@@ -282,23 +277,23 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
               />
               {isActive && <CheckRounded color="primary" fontSize="small" aria-hidden="true" />}
               <Stack direction="row" spacing={0.1}>
-                  <Tooltip title={t('nav.workspaces.edit', { workspace: workspace.name })}>
+                  <Tooltip title={t('nav.workspaces.edit', { workspace: shownName(workspace.name) })}>
                     <IconButton
                       size="small"
-                      aria-label={t('nav.workspaces.edit', { workspace: workspace.name })}
+                      aria-label={t('nav.workspaces.edit', { workspace: shownName(workspace.name) })}
                       onClick={event => {
                         event.stopPropagation();
-                        openEdit(workspace.name, isDefault, workspace.roots ?? [], workspace.activeProject);
+                        openEdit(workspace);
                       }}
                     >
                       <DriveFileRenameOutlineRounded fontSize="small" />
                     </IconButton>
                   </Tooltip>
-                  {!isDefault && <Tooltip title={t('nav.workspaces.delete', { workspace: workspace.name })}>
+                  {!isDefault && <Tooltip title={t('nav.workspaces.delete', { workspace: shownName(workspace.name) })}>
                     <IconButton
                       size="small"
                       color="error"
-                      aria-label={t('nav.workspaces.delete', { workspace: workspace.name })}
+                      aria-label={t('nav.workspaces.delete', { workspace: shownName(workspace.name) })}
                       onClick={event => {
                         event.stopPropagation();
                         setAnchorEl(null);
@@ -336,12 +331,9 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
               fullWidth
               value={name}
               label={t('nav.workspaces.name')}
-              error={invalidName || duplicateName}
-              helperText={duplicateName
-                ? t('nav.workspaces.nameExists')
-                : t('nav.workspaces.nameHelp')}
+              error={nameMissing}
+              helperText={t('nav.workspaces.nameHelp')}
               disabled={saving}
-              slotProps={{ htmlInput: { maxLength: 64 },  input: { readOnly: editor?.mode === 'edit' && editor.isDefault } }}
               onBlur={() => setNameTouched(true)}
               onChange={event => {
                 setName(event.target.value);
@@ -411,7 +403,7 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
         <DialogTitle>{t('nav.workspaces.deleteTitle')}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            {t('nav.workspaces.deleteBody', { workspace: deleteTarget ?? '' })}
+            {t('nav.workspaces.deleteBody', { workspace: deleteTarget ? shownName(deleteTarget) : '' })}
           </DialogContentText>
           {operationError && <Alert severity="error" sx={{ mt: 2 }}>{operationError}</Alert>}
         </DialogContent>

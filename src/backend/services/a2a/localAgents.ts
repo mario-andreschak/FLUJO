@@ -2,7 +2,9 @@ import packageJson from '../../../../package.json';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { A2A_PROTOCOL_VERSION, type A2AAgentCard, type A2AAgentSkill } from '@/shared/types/a2a';
 import type { Flow } from '@/shared/types/flow';
+import { flowApiName } from '@/shared/types/flow/apiName';
 import type { Model } from '@/shared/types/model';
+import { modelApiName } from '@/shared/types/model/apiName';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -29,7 +31,7 @@ async function synthesizeFlowForModel(
   const matched = findByExactIdThenName(
     models,
     modelRef,
-    (model) => [model.displayName, model.name],
+    (model) => [modelApiName(model), model.name],
   );
   if (!matched) return { error: `Model "${modelRef}" is not available to outside apps.` };
   const modelName = labelOf(matched);
@@ -88,7 +90,7 @@ export async function buildLocalAgentCard(
     const wanted = options.agentRef.trim();
     const forcedModelRef = wanted.startsWith('model:') ? wanted.slice('model:'.length) : null;
     const matchedFlow = forcedModelRef === null
-      ? findByExactIdThenName(flows, wanted, (flow) => [flow.name, `flow-${flow.name}`])
+      ? findByExactIdThenName(flows, wanted, (flow) => [flowApiName(flow), `flow-${flowApiName(flow)}`])
       : undefined;
     if (matchedFlow) {
       return card({
@@ -103,7 +105,7 @@ export async function buildLocalAgentCard(
         }],
       });
     }
-    const matchedModel = findByExactIdThenName(models, forcedModelRef ?? wanted.replace(/^model-/, ''), (model) => [model.displayName, model.name]);
+    const matchedModel = findByExactIdThenName(models, forcedModelRef ?? wanted.replace(/^model-/, ''), (model) => [modelApiName(model), model.name]);
     if (matchedModel) {
       const label = labelOf(matchedModel);
       return card({
@@ -174,7 +176,7 @@ export async function resolveTargetForTurn(
     }
 
     const strippedFlow = wanted.startsWith('flow-') ? wanted.slice('flow-'.length) : wanted;
-    const matched = findByExactIdThenName(flows, strippedFlow, (flow) => [flow.name]);
+    const matched = findByExactIdThenName(flows, strippedFlow, (flow) => [flowApiName(flow)]);
     if (matched) {
       return {
         targetKey: `flow:${matched.id}`,
