@@ -14,6 +14,7 @@ export interface ToolCallOfRun {
 }
 
 interface ToolCallInFlight extends ToolCallOfRun {
+  toolName: string;
   signal?: AbortSignal;
   /** The tool's time limit stands still until the returned function is called. */
   pauseLimit(): () => void;
@@ -43,6 +44,12 @@ export function ownToolCallInFlight(): ToolCallInFlight | undefined {
 export function toolCallInFlight(serverName: string): ToolCallInFlight | undefined {
   const calls = [...inFlight.get(workspaceCacheKey(serverName)) ?? []];
   return calls.find((call) => call === ownToolCallInFlight()) ?? calls.at(-1);
+}
+
+/** The open call of one tool in a run. A tool of FLUJO reaches FLUJO again as a request of its own, which names only the run. */
+export function toolCallInFlightOf(run: Pick<ToolCallOfRun, 'conversationId' | 'runId'>, toolName: string): ToolCallInFlight | undefined {
+  return [...inFlight.values()].flatMap((calls) => [...calls])
+    .findLast((call) => call.toolName === toolName && (call.runId ? call.runId === run.runId : call.conversationId === run.conversationId));
 }
 
 interface PausableLimit { pause: () => () => void; restart: () => void; stop: () => void }
@@ -96,7 +103,7 @@ export async function withToolCallInFlight(
   const ended = new AbortController();
   const limit = timeout !== undefined && timeout > 0 ? pausableLimit(timeout, () => ended.abort()) : undefined;
   const entry: ToolCallInFlight = {
-    ...call, signal, pauseLimit: limit?.pause ?? (() => () => undefined), restartLimit: limit?.restart ?? (() => undefined),
+    ...call, toolName, signal, pauseLimit: limit?.pause ?? (() => () => undefined), restartLimit: limit?.restart ?? (() => undefined),
   };
   const key = workspaceCacheKey(serverName);
   const calls = inFlight.get(key) ?? new Set();

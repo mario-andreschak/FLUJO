@@ -64,6 +64,12 @@ reports its question to the owner.
 - **When the tool had gone on.** After a restart the AI reads that the tool did
   not finish, and what the person answered to it. It never reads the answer as
   the result of a tool whose end nobody knows.
+- **Long calls.** A tool call that runs for a while answers the AI "still running",
+  and ends with the run. That does not happen while the person is asked something, also
+  not by another call of the same step (`handedBackToolCalls.ts`).
+- **FLUJO's own tools.** `fleet_copy` asks before keys leave this computer. The tool
+  reaches FLUJO as a request that names only its run, so the open call is looked up
+  there (`toolCallInFlightOf`) and the question is saved with it.
 - **Time limits.** The time limit of a tool stands still while its app waits for
   a person, and starts again each time the tool reports progress. A link an app
   needs before its tool can run belongs to that call, so it is saved with it.

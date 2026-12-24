@@ -12,7 +12,9 @@ import { decodeToolName, assertToolIdentityFresh, isToolOfferedInStep } from './
 import OpenAI from 'openai';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
 import { mcpService } from '@/backend/services/mcp';
+import { listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
+import { listPendingQuestions } from '@/backend/services/questionRegistry';
 import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { combineAbortSignals } from '../combineAbortSignals';
 import { runWithConcurrency } from '@/backend/services/mcp/utils/boundedConcurrency';
@@ -1275,7 +1277,8 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
               name: call.function.name,
               run: () => executeOneToolCall(index),
               contentOf: () => String(results[index]?.content ?? ''),
-              waitsForPerson: () => listPendingToolCalls(input.approvalConversationId ?? handBackConversation).length > 0,
+              waitsForPerson: () => [handBackConversation, input.approvalConversationId ?? handBackConversation].some((chat) =>
+                [listPendingToolCalls, listPendingQuestions, listPendingElicitations].some((openIn) => openIn(chat).length > 0)),
             })).handedBack) handedBack.push(index);
           }
           catch (error) {
