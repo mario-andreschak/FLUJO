@@ -1,4 +1,5 @@
 import { createLogger } from '@/utils/logger';
+import { waitWhileProgressing } from '@/utils/progressWait';
 
 const log = createLogger('backend/execution/meeting/reservationHeartbeat');
 
@@ -11,12 +12,13 @@ export interface ReservationHeartbeat {
  * Keeps renewing something a meeting holds for `ttlMs`. A renewal that fails for
  * another reason than the hold being gone (a disk or lock problem) is tried again
  * at the next beat; the hold only ends when it is taken away or has run out.
+ * A renewal without an answer is waited for no longer than one `ttlMs`, also by `stop`.
  */
 export function startReservationHeartbeat(options: {
   holds: string;
   intervalMs: number;
   ttlMs: number;
-  renew: () => Promise<unknown>;
+  renew: () => Promise<{ expiresAt: number }>;
   isLost: (error: unknown) => boolean;
   onLost: (error: unknown) => void;
 }): ReservationHeartbeat {
@@ -27,10 +29,12 @@ export function startReservationHeartbeat(options: {
   let inFlight: Promise<void> | undefined;
 
   const beat = async () => {
-    const startedAt = Date.now();
     try {
-      await options.renew();
-      heldUntil = startedAt + options.ttlMs;
+      const renewal = await waitWhileProgressing(options.renew(), {
+        allowedQuietMs: options.ttlMs, excludeFrozenTime: false,
+      });
+      if (!renewal.settled) throw new Error(`Renewing ${options.holds} did not answer before it ran out.`);
+      heldUntil = renewal.value.expiresAt;
     } catch (error) {
       if (!options.isLost(error) && Date.now() < heldUntil) {
         log.warn(`Could not renew ${options.holds}; trying again`, error);

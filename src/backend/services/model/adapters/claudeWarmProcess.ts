@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -23,8 +24,9 @@ import { createLogger } from '@/utils/logger';
  * Isolation: a spare serves exactly one request and then exits, so no history
  * or session state carries over. Its callbacks (tool handlers, PreToolUse and
  * PostToolBatch hooks, canUseTool) are bound at claim time to the claiming
- * request's own handlers; before a claim and after the request they deny
- * everything (the batch hook stops Claude Code). A spare is only ever claimed
+ * request's own handlers and run in its async context, not in that of the
+ * request that parked the process; before a claim and after the request they
+ * deny everything (the batch hook stops Claude Code). A spare is only ever claimed
  * by a request whose key matches, so the account, workspace home and tool set
  * are the ones it was started with.
  *
@@ -141,6 +143,17 @@ export function takeClaudeSpare(shape: Record<string, unknown>): Spare | undefin
   return spare;
 }
 
+/** The parked process calls back in the context of the request that parked it; these run in this one's. */
+function inThisRequest(binding: ClaudeSpareBinding): ClaudeSpareBinding {
+  return {
+    canUseTool: AsyncLocalStorage.bind(binding.canUseTool),
+    preToolUse: AsyncLocalStorage.bind(binding.preToolUse),
+    postToolBatch: AsyncLocalStorage.bind(binding.postToolBatch),
+    sessionStart: AsyncLocalStorage.bind(binding.sessionStart),
+    tools: new Map([...binding.tools].map(([name, handler]) => [name, AsyncLocalStorage.bind(handler)])),
+  };
+}
+
 /**
  * Bind a spare to this request and send its prompt once the process accepted
  * the claim. Returns undefined when the spare cannot serve the request; the
@@ -176,7 +189,7 @@ export async function claimClaudeSpare(spare: Spare, params: {
     closeSpare(spare);
     return undefined;
   }
-  spare.binding.current = params.binding;
+  spare.binding.current = inThisRequest(params.binding);
   const onAbort = () => spare.abortController.abort();
   params.signal.addEventListener('abort', onAbort, { once: true });
   let openGate!: (accepted: boolean) => void;

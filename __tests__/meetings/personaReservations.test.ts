@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 const routeMock = jest.fn();
 const claimMock = jest.fn();
 const releaseMock = jest.fn();
@@ -216,11 +217,13 @@ function reservation(personaId = 'persona_a'): MeetingPersonaReservation {
   };
 }
 
+const renewed = () => ({ expiresAt: Date.now() + MEETING_PERSONA_LEASE_TTL_MS });
+
 beforeEach(() => {
   routeMock.mockReset();
   claimMock.mockReset();
   releaseMock.mockReset().mockResolvedValue(undefined);
-  renewMock.mockReset().mockResolvedValue(undefined);
+  renewMock.mockReset().mockImplementation(async () => renewed());
   assertLeaseMock.mockReset().mockResolvedValue(undefined);
   commitLeaseMock.mockReset().mockImplementation(
     async (_fence: unknown, task: () => Promise<unknown>) => task(),
@@ -547,6 +550,47 @@ describe('meeting Persona reservation coordinator', () => {
     }
   });
 
+  it('counts a reservation from the moment the renewal saved it, however long that took', async () => {
+    jest.useFakeTimers();
+    try {
+      const abortController = new AbortController();
+      const heartbeat = startMeetingPersonaHeartbeat([reservation()], abortController);
+      renewMock.mockImplementationOnce(async () => {
+        await new Promise(resolve => setTimeout(resolve, 20_000));
+        return renewed();
+      }).mockRejectedValue(Object.assign(new Error('file is busy'), { code: 'EBUSY' }));
+
+      await jest.advanceTimersByTimeAsync(5_000 + 20_000 + MEETING_PERSONA_LEASE_TTL_MS - 1);
+      expect(heartbeat.lost()).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(heartbeat.lost()).toBe(true);
+      await heartbeat.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('neither goes on nor waits without end when a renewal never answers', async () => {
+    jest.useFakeTimers();
+    const elapsed = jest.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    try {
+      const abortController = new AbortController();
+      const heartbeat = startMeetingPersonaHeartbeat([reservation()], abortController);
+      renewMock.mockReturnValue(new Promise(() => undefined));
+
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(heartbeat.lost()).toBe(false);
+      const stopped = heartbeat.stop();
+      await jest.advanceTimersByTimeAsync(MEETING_PERSONA_LEASE_TTL_MS);
+      await stopped;
+      expect(heartbeat.lost()).toBe(true);
+      expect(abortController.signal.aborted).toBe(true);
+    } finally {
+      elapsed.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('ends the meeting once a reservation that cannot be renewed has run out', async () => {
     jest.useFakeTimers();
     try {
@@ -574,6 +618,7 @@ describe('meeting Persona reservation coordinator', () => {
       const failure = new PersonaLeaseLostError('persona_z', 'taken over');
       renewMock.mockImplementation(async ({ personaId }: { personaId: string }) => {
         if (personaId === 'persona_z') throw failure;
+        return renewed();
       });
 
       await jest.advanceTimersByTimeAsync(5_000);

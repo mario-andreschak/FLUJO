@@ -258,24 +258,6 @@ describe('workspace cancellation coordinator', () => {
     release();
   });
 
-  it('spares what the initiating run started', async () => {
-    const release = acquireWorkspaceRunBarrier('initiator');
-    const child = await withWorkspaceRunAdmission({ runId: 'initiator' }, () =>
-      registerCancellableRun({ conversationId: 'child-conversation' }));
-    const childState = { status: 'running', logicalRunId: 'child-run', conversationId: 'child-conversation', isCancelled: false };
-    mockConversationStates.set('child-conversation', childState);
-
-    const report = await cancelAllRunningConversations({
-      exceptRunId: 'initiator', reason: 'Emergency test', timeoutMs: 0,
-    });
-
-    expect(child.signal.aborted).toBe(false);
-    expect(childState.isCancelled).toBe(false);
-    expect(report.conversationIds).toEqual([]);
-    child.release();
-    release();
-  });
-
   it('cancels multiple direct runs and active Persona dispatches', async () => {
     const first = await registerCancellableRun({ runId: 'run-a' });
     const second = await registerCancellableRun({ runId: 'run-b' });

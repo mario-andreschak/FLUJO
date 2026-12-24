@@ -84,8 +84,14 @@ export async function loadConversationStateReadOnly(
  * cache may evict a completed conversation, several control routes can miss at
  * the same instant; without coalescing each would independently replay the log
  * and re-persist the same dangling-tool repair.
+ *
+ * With `throwOnReadError` a failed read is thrown instead of looking like an
+ * unknown conversation, for callers that would otherwise repeat its work.
  */
-export async function loadConversationState(conversationId: string): Promise<SharedState | undefined> {
+export async function loadConversationState(
+  conversationId: string,
+  options: { throwOnReadError?: boolean } = {},
+): Promise<SharedState | undefined> {
   await assertExecutionConversationAccess(conversationId);
   // Path-traversal guard (issue #126): the conversationId becomes a filesystem
   // path via getFilePath(). Reject unsafe ids as "not found" to preserve the
@@ -103,7 +109,12 @@ export async function loadConversationState(conversationId: string): Promise<Sha
     return FlowExecutor.conversationStates.get(conversationId);
   }
   noteRead(conversationId, false);
-  return coalesceLoad(conversationId, () => loadFromDurableStorage(conversationId));
+  try {
+    return await coalesceLoad(conversationId, () => loadFromDurableStorage(conversationId));
+  } catch (error) {
+    if (options.throwOnReadError || error instanceof ConversationLogReadPressureError) throw error;
+    return undefined;
+  }
 }
 
 /**
@@ -171,8 +182,9 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
       return undefined;
     });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
-    log.warn('Error loading conversation state from storage', { conversationId, error });
+    if (!(error instanceof ConversationLogReadPressureError)) {
+      log.warn('Error loading conversation state from storage', { conversationId, error });
+    }
+    throw error;
   }
-  return undefined;
 }

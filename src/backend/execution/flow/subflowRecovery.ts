@@ -15,6 +15,7 @@ import type {
   SubflowInvocationLaneStatus,
 } from './types';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { latestSubflowAssistantText, SubflowOutputBudget } from './subflowOutputBudget';
 import { publishConversation } from './conversationPublication';
@@ -176,7 +177,7 @@ export function completedOutputFromState(state: SharedState, outputBudget?: Subf
 }
 
 export async function syncLaneFromPersistedChild(lane: SubflowInvocationLane, outputBudget?: SubflowOutputBudget): Promise<boolean> {
-  const child = await loadConversationState(lane.conversationId);
+  const child = await loadConversationState(lane.conversationId, { throwOnReadError: true });
   if (!child || (child.status !== 'completed' && child.status !== 'capped')) return false;
   const output = completedOutputFromState(child, outputBudget);
   lane.status = 'completed';
@@ -300,7 +301,8 @@ export async function reportSubflowRunOutcome(result: SubflowRunOutcome, runFlow
   const parentId = child.parentRunId ?? child.parentConversationId;
   if (!parentId || !laneRef?.invocationId || !laneRef.laneId) return;
 
-  const parent = await loadConversationState(parentId);
+  const parent = await retryTransientFileOperation(
+    () => loadConversationState(parentId, { throwOnReadError: true }), { label: 'subflow-parent-read' });
   if (!parent) return;
   const invocation = findInvocation(parent, laneRef.invocationId);
   if (!invocation || invocation.status === 'folded') return;

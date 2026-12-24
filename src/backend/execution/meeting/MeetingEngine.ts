@@ -339,6 +339,7 @@ function startMeetingIntentHeartbeat(
         expiresAt: now + MEETING_START_INTENT_TTL_MS,
       };
       await saveMeeting(meeting);
+      return meeting.personaReservationIntent;
     }),
     isLost: (error) => error instanceof MeetingStartIntentLostError,
     onLost: (error) => handle.abortController.abort(error),

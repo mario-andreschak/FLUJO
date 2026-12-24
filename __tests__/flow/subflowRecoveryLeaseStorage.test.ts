@@ -4,7 +4,7 @@ import { promises as fs, type BigIntStats } from 'node:fs';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { initializeRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
-import { getSubflowRecoveryOptions, reportSubflowRunOutcome, type SubflowRunner, type SubflowRunOutcome } from '@/backend/execution/flow/subflowRecovery';
+import { getSubflowRecoveryOptions, reportSubflowRunOutcome, syncLaneFromPersistedChild, type SubflowRunner, type SubflowRunOutcome } from '@/backend/execution/flow/subflowRecovery';
 import { getCurrentWorkspace, getWorkspaceDbDir, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import type { SharedState, SubflowInvocation } from '@/backend/execution/flow/types';
 import type { StorageKey } from '@/shared/types/storage';
@@ -388,6 +388,40 @@ describe('parent resume lease with real storage', () => {
       expect(parent.subflowInvocations?.['lease-invocation'].resumeRequestedAt).toEqual(expect.any(Number));
       const saved = JSON.parse(await fs.readFile(target, 'utf8')) as SharedState;
       expect(saved.subflowInvocations?.['lease-invocation'].lanes[0].outputText).toBe(outcome.outputText);
+    });
+  });
+
+  it('hands an answer over once a parent that could not be read for a moment can be read again', async () => {
+    await runWithWorkspace(workspaces[0], async () => {
+      const { parent, outcome } = family();
+      await persist('conversations/lease-parent' as StorageKey, parent);
+      FlowExecutor.conversationStates.clear();
+      const lstat = fs.lstat.bind(fs);
+      let failures = 0;
+      jest.spyOn(fs, 'lstat').mockImplementation((async (file: string, options?: { bigint: true }) => {
+        if (String(file).endsWith('lease-parent.json') && failures++ === 0) {
+          throw Object.assign(new Error('file is busy'), { code: 'EBUSY' });
+        }
+        return lstat(file, options);
+      }) as typeof fs.lstat);
+
+      await reportOutcome(outcome);
+
+      expect(failures).toBeGreaterThan(1);
+      expect(runFlowMock).toHaveBeenCalledTimes(1);
+      expect(FlowExecutor.conversationStates.get('lease-parent')!.subflowInvocations!['lease-invocation'].lanes[0])
+        .toMatchObject({ status: 'completed', outputText: 'durable child output' });
+    });
+  });
+
+  it('does not take a child whose answer cannot be read for one that never answered', async () => {
+    await runWithWorkspace(workspaces[0], async () => {
+      const { parent } = family();
+      const lane = parent.subflowInvocations!['lease-invocation'].lanes[0];
+      await expect(syncLaneFromPersistedChild(lane)).resolves.toBe(false);
+      await fs.mkdir(path.join(getWorkspaceDbDir(), 'conversations', 'lease-child.json'), { recursive: true });
+      await expect(syncLaneFromPersistedChild(lane)).rejects.toThrow();
+      expect(lane.status).toBe('error');
     });
   });
 

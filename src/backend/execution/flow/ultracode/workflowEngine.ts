@@ -129,6 +129,7 @@ function notify(run: LiveRun): void {
 }
 
 function waitForChange(run: LiveRun, signal: AbortSignal, until?: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
     const finish = () => {
       run.waiters.delete(finish);

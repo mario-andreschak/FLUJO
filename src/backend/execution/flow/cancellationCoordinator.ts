@@ -14,7 +14,6 @@ interface CancellableRun {
   identity: string;
   runId?: string;
   conversationId?: string;
-  admittedUnder?: string;
   controller: AbortController;
 }
 
@@ -104,7 +103,6 @@ export async function registerCancellableRun(input: {
         identity,
         runId: input.runId,
         conversationId: input.conversationId,
-        admittedUnder: admittedUnder.getStore(),
         controller,
       });
       return {
@@ -273,15 +271,10 @@ export async function cancelAllRunningConversations(input: {
     failures: [],
   };
   const timeoutMs = input.timeoutMs ?? 10_000;
-  const keepsGoing = (run: CancellableRun) => input.exceptRunId !== undefined
-    && (run.runId === input.exceptRunId || run.admittedUnder === input.exceptRunId);
-  const sparedConversations = new Set<string>();
+  const runs = Array.from(currentRuns().values());
 
-  for (const run of Array.from(currentRuns().values())) {
-    if (keepsGoing(run)) {
-      if (run.conversationId) sparedConversations.add(run.conversationId);
-      continue;
-    }
+  for (const run of runs) {
+    if (run.runId && run.runId === input.exceptRunId) continue;
     try {
       run.controller.abort(new Error(input.reason));
       if (run.runId) report.directRunIds.push(run.runId);
@@ -298,9 +291,8 @@ export async function cancelAllRunningConversations(input: {
   for (const [conversationId, state] of FlowExecutor.conversationStates) {
     if (!state || !ACTIVE_FLOW_STATUSES.has(state.status ?? '')) continue;
     if (state.logicalRunId && state.logicalRunId === input.exceptRunId) continue;
-    const scope = state.conversationId ?? conversationId;
-    if (sparedConversations.has(scope)) continue;
     state.isCancelled = true;
+    const scope = state.conversationId ?? conversationId;
     cancelAllToolCalls(scope);
     if (state.logicalRunId && state.logicalRunId !== scope) {
       cancelAllToolCalls(state.logicalRunId);
@@ -352,7 +344,7 @@ export async function cancelAllRunningConversations(input: {
 
   const deadline = Date.now() + timeoutMs;
   while (
-    Array.from(currentRuns().values()).some((run) => !keepsGoing(run))
+    Array.from(currentRuns().values()).some((run) => run.runId !== input.exceptRunId)
     && Date.now() < deadline
   ) {
     await new Promise<void>((resolve) => setTimeout(resolve, 25));

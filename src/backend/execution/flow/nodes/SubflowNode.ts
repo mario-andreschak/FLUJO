@@ -2099,7 +2099,7 @@ async function runSubflowLanesAdmitted(
         if (durableLane.status === 'waiting') {
           // The child stopped at a Human step. Ask again while it only waits; once its
           // step has an answer (or its own children's do), carry on from where it stopped.
-          const child = await loadConversationState(durableLane.conversationId);
+          const child = await loadConversationState(durableLane.conversationId, { throwOnReadError: true });
           const waits = childStillWaits(child) ? humanWaitOfChild(child, durableLane.conversationId) : undefined;
           if (waits) {
             markLaneWaiting(durableLane, waits);
