@@ -113,16 +113,22 @@ export class PieceWriter {
   }
 }
 
-export async function* readText(store: ModelTurnStore, { depth, pieces }: PieceTree): AsyncGenerator<string> {
-  let names = pieceNames(pieces);
-  for (let level = 0; level < depth; level++) {
-    const below: string[] = [];
-    for (const name of names) for (const next of pieceNames(await store.piece(name))) below.push(next);
-    names = below;
-  }
+/** Names and what they name were written together, so a group is read to its end before the next one is opened. */
+export async function* readText(store: ModelTurnStore, tree: PieceTree): AsyncGenerator<string> {
+  const open = [{ names: pieceNames(tree.pieces), at: 0 }];
   let text = '';
-  for (const name of names) {
-    text += await store.piece(name);
+  while (open.length) {
+    const group = open.at(-1)!;
+    if (group.at === group.names.length) {
+      open.pop();
+      continue;
+    }
+    const piece = await store.piece(group.names[group.at++]);
+    if (open.length <= tree.depth) {
+      open.push({ names: pieceNames(piece), at: 0 });
+      continue;
+    }
+    text += piece;
     if (text.length < READ_CHARACTERS) continue;
     yield text;
     text = '';
