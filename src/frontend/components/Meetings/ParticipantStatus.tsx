@@ -20,6 +20,7 @@ import {
 import type { MeetingParticipant, MeetingParticipantStatus } from '@/shared/types/meeting';
 import type { TranslationKey } from '@/frontend/i18n';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { meetingErrorText } from './meetingWords';
 
 const statusKeys: Record<MeetingParticipantStatus, TranslationKey> = {
   idle: 'meetings.participant.idle',
@@ -57,6 +58,8 @@ export default function ParticipantStatus({ participant, compact = false, onClic
     .map((part) => part[0])
     .join('')
     .toUpperCase();
+
+  const errorText = participant.error && meetingErrorText({ error: participant.error, errorCode: participant.errorCode }, t);
 
   return (
     <Paper
@@ -118,9 +121,9 @@ export default function ParticipantStatus({ participant, compact = false, onClic
               </Tooltip>
             )}
           </Stack>
-          {participant.error ? (
-            <Tooltip title={participant.error}>
-              <Typography variant="caption" color="error" noWrap>{participant.error}</Typography>
+          {errorText ? (
+            <Tooltip title={errorText}>
+              <Typography variant="caption" color="error" noWrap>{errorText}</Typography>
             </Tooltip>
           ) : (
             <Typography variant="caption" color="text.secondary" noWrap>

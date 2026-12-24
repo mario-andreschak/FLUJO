@@ -11,7 +11,7 @@ const SOURCE_ROOT = path.join(process.cwd(), 'src');
 const TRASH = path.join(SOURCE_ROOT, 'backend', 'execution', 'flow', 'conversationTrash.ts');
 const KEPT_BY_CHAT_ID = [
   ...Object.keys(CONVERSATION_FILE_FOLDERS).map(folder => `CONVERSATION_FILE_FOLDERS.${folder}`),
-  ...['chat-projects', 'model-turns', 'run-resources'].map(folder => `'${folder}'`),
+  ...['chat-projects', 'a2a_chats', 'model-turns', 'run-resources'].map(folder => `'${folder}'`),
 ];
 
 function sourceFiles(dir: string): string[] {
