@@ -1,5 +1,7 @@
 // Tests that create a workspace copy the bundled MCP packages, so a fresh
 // checkout builds them once here instead of failing far from the cause.
+const fs = require('node:fs');
+const path = require('node:path');
 const { ensureBundledMcpBuilt } = require('./scripts/bundled-mcp-build.cjs');
 const { createPrivateTestTemp, removePrivateTestTempNow } = require('./scripts/private-test-temp.cjs');
 
@@ -20,6 +22,9 @@ module.exports = async function globalSetup(globalConfig) {
       .windowsPrivateAuthorityStampAsync(file),
   });
   globalThis[STATE] = state;
+  // What the processes that tests start compile once (__tests__/helpers/runSources.cjs).
+  process.env.FLUJO_TEST_COMPILED_SOURCES = path.join(state.root, 'compiled-sources');
+  fs.mkdirSync(process.env.FLUJO_TEST_COMPILED_SOURCES, { mode: 0o700 });
   process.removeListener('exit', removeOnExit);
   process.once('exit', removeOnExit);
   if (!state.private) {

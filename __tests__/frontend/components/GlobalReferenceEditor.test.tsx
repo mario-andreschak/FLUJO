@@ -11,6 +11,7 @@ import GlobalReferenceEditor, {
   parseHitlistQuery,
 } from '@/frontend/components/shared/GlobalReferenceEditor';
 import { createPromptReferenceSuggestion } from '@/utils/shared/promptRefs';
+import { chatService } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
 import { encodeNdjsonLine } from '@/shared/utils/ndjson';
 import type { ReferenceFileMatches } from '@/shared/types/referenceSearch';
@@ -20,7 +21,9 @@ jest.mock('@/frontend/services/flow', () => ({ flowService: { loadFlows: jest.fn
   { id: 'flow-real-id', name: 'Monthly report' },
 ]) } }));
 jest.mock('@/frontend/services/model', () => ({ modelService: { loadModels: jest.fn(async () => []) } }));
-jest.mock('@/frontend/services/chat', () => ({ chatService: { listConversationPage: jest.fn(async () => ({ items: [] })) } }));
+jest.mock('@/frontend/services/chat', () => ({ chatService: {
+  listConversationPage: jest.fn(async () => ({ items: [] })), searchChats: jest.fn(async () => ({ hits: [] })),
+} }));
 jest.mock('@/frontend/services/mcp', () => ({ mcpService: { loadServerConfigs: jest.fn(async () => []) } }));
 
 /** The file search as it arrives: one JSON line per answer, waiting at every promise. */
@@ -174,6 +177,22 @@ describe('GlobalReferenceEditor (#318)', () => {
     fireEvent.keyDown(textbox, { key: 'Enter' });
     await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('@flows[flow-real-id].updated'));
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('offers the chats in which somebody said the words, and stops asking when the words change', async () => {
+    const searchChats = jest.mocked(chatService.searchChats);
+    const chat = { id: 'chat-7', title: 'Holidays', flowId: null, createdAt: 1, updatedAt: 1, needsYou: false };
+    searchChats.mockResolvedValueOnce({ hits: [{ chat, hit: { chat: 'chat-7', messageId: 'm', role: 'user', at: 1, text: 'We saw a walrus.' } }] });
+    const editor = createRef<GlobalReferenceEditorRef>();
+    render(<GlobalReferenceEditor ref={editor} value="" onChange={jest.fn()} enhancedHitlist ariaLabel="Test editor" />);
+    fireEvent.mouseDown(document.querySelector('.global-reference-editor') as HTMLElement);
+    act(() => { for (const character of '@conversation:walrus') editor.current?.insertText(character); });
+    expect(await screen.findByText('Holidays')).toBeInTheDocument();
+    expect(searchChats).toHaveBeenCalledWith({ q: 'walrus', limit: 50, signal: expect.any(AbortSignal) });
+    const { signal } = searchChats.mock.calls[0][0];
+    expect(signal!.aborted).toBe(false);
+    act(() => { editor.current?.insertText('es'); });
+    await waitFor(() => expect(signal!.aborted).toBe(true));
   });
 
   it('includes MCP servers alongside UI apps in the app picker', async () => {

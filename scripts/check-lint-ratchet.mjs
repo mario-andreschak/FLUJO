@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // eslint-suppressions.json lists lint problems that existed before a rule was
 // switched on. ESLint already fails when an entry is no longer needed, so the
-// list shrinks as code is fixed. This check stops it from growing.
+// list shrinks as code is fixed. This check stops it from growing. The share of
+// all test time one test may take (test-baseline.json) shrinks the same way.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 export const SUPPRESSIONS_FILE = 'eslint-suppressions.json';
 const CONFIG_FILE = 'eslint.config.mjs';
+const TEST_BASELINE_FILE = 'test-baseline.json';
 
 /** Reads `git diff --name-status -M` output: renamed files (new path -> old path) and added files. */
 export function parseNameStatus(nameStatus) {
@@ -59,6 +61,13 @@ export function describeGrowth(growth) {
   ].join('\n');
 }
 
+/** Lists every `maxTimePercent` of the test baseline that is higher than on the base, or gone. */
+export function findRaisedTimeLimits(base, current) {
+  return Object.entries(base.stages).flatMap(([stage, { maxTimePercent = {} }]) => Object.entries(maxTimePercent)
+    .filter(([kind, before]) => !(current.stages[stage]?.maxTimePercent?.[kind] <= before))
+    .map(([kind, before]) => `  ${stage}  maxTimePercent.${kind}  ${before} -> ${current.stages[stage]?.maxTimePercent?.[kind] ?? 'none'}`));
+}
+
 function git(args, cwd) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 }
@@ -81,6 +90,11 @@ export function run({ cwd = process.cwd(), env = process.env, log = console.log,
     }
     log(`Skipped: no base commit to compare ${SUPPRESSIONS_FILE} with (fetch origin/main to enable this check).`);
     return 0;
+  }
+  const raised = findRaisedTimeLimits(JSON.parse(git(['show', `${base}:${TEST_BASELINE_FILE}`], cwd)), JSON.parse(readFileSync(path.join(cwd, TEST_BASELINE_FILE), 'utf8')));
+  if (raised.length) {
+    error([`${TEST_BASELINE_FILE}: the share of the time one test may take only goes down. Make the test quicker instead:`, ...raised].join('\n'));
+    return 1;
   }
   const current = JSON.parse(readFileSync(path.join(cwd, SUPPRESSIONS_FILE), 'utf8'));
   const { renames, added } = parseNameStatus(git(['diff', '-M', '--name-status', base], cwd));

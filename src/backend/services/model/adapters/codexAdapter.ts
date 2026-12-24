@@ -214,13 +214,6 @@ export class CodexAdapter implements CompletionAdapter {
   async createCompletion(input: CompletionInput): Promise<CompletionResult> {
     const harnessExecution = getHarnessExecution();
     assertOwnerCredentialAdapterRoute(input.model, 'codex-cli');
-    if (input.harnessTextOnly && (input.apiKey || input.model.ApiKey?.trim() || input.model.baseUrl?.trim()
-      || !input.signal || input.tools?.length || input.localToolExecutors || input.nativeToolPort
-      || input.nativeOriginalProcessHost || input.executionExtensionContext || input.conversationId
-      || input.nodeId || input.codexSession || input.sessionResume || input.steering
-      || testSetting('FLUJO_CODEX_APP_SERVER') === '0')) {
-      throw new Error('Harness text inference requires a fresh, tool-free Codex subscription request.');
-    }
     const invocationStartedAt = Date.now();
     const {
       model,
@@ -1048,7 +1041,7 @@ export class CodexAdapter implements CompletionAdapter {
             code_mode_host: true,
             default_mode_request_user_input: Boolean(ordinaryQuestion) } : {}),
         },
-        ...(executionExtensionContext || nativeToolPort || input.harnessTextOnly || getHarnessExecution() ? RESTRICTED_CODEX_CONFIG : {}),
+        ...(executionExtensionContext || nativeToolPort || getHarnessExecution() ? RESTRICTED_CODEX_CONFIG : {}),
         // CodeModeOnly models need the computational bridge to access recorded FLUJO tools.
         ...(harnessExecution && ordinaryThreadPath ? { features: { ...RESTRICTED_CODEX_CONFIG.features, code_mode_host: true } } : {}),
         ...(modelCatalogPath ? { model_catalog_json: modelCatalogPath } : {}),
@@ -1087,7 +1080,7 @@ export class CodexAdapter implements CompletionAdapter {
         workingDirectory: runtime.workingDirectory,
         skipGitRepoCheck: true,
         approvalPolicy: 'never',
-        ...(executionExtensionContext || nativeToolPort || input.harnessTextOnly || getHarnessExecution() ? RESTRICTED_CODEX_THREAD_OPTIONS : {}),
+        ...(executionExtensionContext || nativeToolPort || getHarnessExecution() ? RESTRICTED_CODEX_THREAD_OPTIONS : {}),
       } as const;
       const ownedThread = nativeOriginalProcessHost ? createOwnedCodexThread({
         host: nativeOriginalProcessHost, env: nativeCodexEnvironment(runtime.env, apiKey),
@@ -1479,7 +1472,7 @@ export class CodexAdapter implements CompletionAdapter {
           continue;
         }
         if (endedByCaller || !attemptFailure || handoffCalls.length > 0) break;
-        if (!input.harnessTextOnly && !getHarnessExecution() && !ordinaryThread && !nativeToolPort && !executionExtensionContext && !connectionRetryUsed && !abortController.signal.aborted && isRetryableCodexConnectionClose(attemptFailure)) {
+        if (!getHarnessExecution() && !ordinaryThread && !nativeToolPort && !executionExtensionContext && !connectionRetryUsed && !abortController.signal.aborted && isRetryableCodexConnectionClose(attemptFailure)) {
           connectionRetryUsed = true;
           nextTurnInput = continuationInput;
           nextTurnWireMessages = [{ role: 'user', content: continuationInput }];
@@ -1504,7 +1497,7 @@ export class CodexAdapter implements CompletionAdapter {
       // Retry exactly once from the full flattened history on a new thread, as
       // long as Codex cannot have received this request yet.
       // Cancellation is terminal and must not start a replacement run.
-      if (!input.harnessTextOnly && !getHarnessExecution() && !ordinaryThread?.inputSent() && !nativeToolPort && (resumeThreadId || forkCandidate)
+      if (!getHarnessExecution() && !ordinaryThread?.inputSent() && !nativeToolPort && (resumeThreadId || forkCandidate)
         && !signal?.aborted && handoffCalls.length === 0 && !endedByCaller && transcript.length === 0) {
         log.warn('Codex could not go on with its own conversation; starting a new one from the saved chat', {
           conversationId,

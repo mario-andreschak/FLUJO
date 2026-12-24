@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { createRef } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { ReadingColumn } from '@/frontend/chat/talk/ReadingColumn';

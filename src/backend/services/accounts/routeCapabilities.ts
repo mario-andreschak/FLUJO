@@ -129,6 +129,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/harness/[id]': 'workspace',
   '/api/harness/comparisons': 'workspace',
   '/api/harness/comparisons/[id]': 'workspace',
+  '/api/harness/examples': 'workspace',
   '/api/harness/profiles': 'workspace',
   '/api/history': 'workspace', // who changed a shared item, and restoring an older version (#575)
   '/api/human-tasks': 'workspace',
@@ -275,6 +276,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/list': 'workspace',
   '/v1/chat/conversations/marks': 'workspace',
   '/v1/chat/conversations/restore': 'workspace',
+  '/v1/chat/conversations/search': 'workspace', // searches only the chats of the selected workspace
   '/v1/chat/conversations/[conversationId]': 'workspace',
   '/v1/chat/conversations/[conversationId]/breakpoints': 'workspace',
   '/v1/chat/conversations/[conversationId]/cancel': 'workspace',
@@ -303,6 +305,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/resources/[resourceId]/content': 'workspace',
   '/v1/chat/conversations/[conversationId]/respond': 'workspace',
   '/v1/chat/conversations/[conversationId]/revert': 'workspace',
+  '/v1/chat/conversations/[conversationId]/search': 'workspace',
   '/v1/chat/conversations/[conversationId]/truncate': 'workspace',
   '/v1/chat/conversations/[conversationId]/wire-preview': 'workspace',
   '/v1/chat/events': 'workspace',

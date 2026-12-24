@@ -335,11 +335,10 @@ describe('ProcessNode unsupported-tool fallback', () => {
       takeOrdinal = input.takeModelStepOrdinal;
       return successfulCompletion as any;
     });
-    await nodeWithFinish().execCore(prep([]), params());
-    expect(takeOrdinal).toBeDefined();
-    for (let ordinal = 0; ordinal < MAX_EXECUTION_MODEL_STEP_ORDINAL; ordinal++) {
-      takeOrdinal!();
-    }
+    const runState = ordinalState();
+    runState.executionModelStepOrdinals!.nextByNode.proc = MAX_EXECUTION_MODEL_STEP_ORDINAL - 1;
+    await nodeWithFinish().execCore(prep([], runState), params());
+    expect(takeOrdinal!()).toBe(MAX_EXECUTION_MODEL_STEP_ORDINAL - 1);
     expect(takeOrdinal!()).toBe(MAX_EXECUTION_MODEL_STEP_ORDINAL);
     expect(takeOrdinal!).toThrow(expect.objectContaining({ code: 'execution_model_step_slot_exhausted' }));
   });

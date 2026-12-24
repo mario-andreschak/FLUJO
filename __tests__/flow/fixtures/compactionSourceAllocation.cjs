@@ -8,12 +8,12 @@ const evidence = process.argv[2];
 const bulkControl = process.argv.includes('--bulk-control');
 process.env.FLUJO_DATA_DIR = evidence + '/probe-data';
 const installed = createRequire(path.join(source, 'package.json'));
-const ts = installed('typescript');
+const { compileSource } = require('../../helpers/runSources.cjs');
 const modules = new Map();
 function load(file) {
   if (modules.has(file)) return modules.get(file).exports;
   const mod = {exports:{}}; modules.set(file,mod);
-  const emitted = ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
+  const emitted = compileSource(file);
   new Function('require','module','exports','__dirname','__filename',emitted)(name=>{
     if(name==='@/utils/logger') return {createLogger:()=>({debug(){},info(){},warn(){},error(){},verbose(){}})};
     if(name.startsWith('.')||name.startsWith('@/')) {

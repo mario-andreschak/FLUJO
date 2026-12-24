@@ -11,6 +11,7 @@ all reached through `src/backend/execution/flow/conversationFiles.ts`:
 | `conversation-summaries/<id>.json` | What the sidebar needs. |
 
 A deleted chat moves to the trash with all of them (`docs/architecture/conversation-list-index.md`).
+The search has its own copy of all messages, which can be made again at any time (`docs/architecture/conversation-search.md`).
 
 ## Shown and given
 
