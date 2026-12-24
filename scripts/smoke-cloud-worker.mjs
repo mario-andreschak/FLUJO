@@ -186,7 +186,7 @@ try {
     // Next's route discovery does not walk a junctioned src directory on Windows.
     // Copy only repository source code; runtime workspaces and .env files are absent.
     await fs.cp(path.join(application, 'src'), path.join(runtimeApplication, 'src'), { recursive: true });
-    for (const name of ['package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'next-env.d.ts',
+    for (const name of ['package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'tsconfig.build.json', 'next-env.d.ts',
       'postcss.config.mjs', 'postcss.config.js', 'tailwind.config.ts', 'tailwind.config.js']) {
       try { await fs.copyFile(path.join(application, name), path.join(runtimeApplication, name)); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -597,7 +597,7 @@ async function performSmoke() {
     // Next's route discovery does not walk a junctioned src directory on Windows.
     // Copy only repository source code; runtime workspaces and .env files are absent.
     await fs.cp(path.join(application, 'src'), path.join(runtimeApplication, 'src'), { recursive: true });
-    for (const name of ['package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'next-env.d.ts',
+    for (const name of ['package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'tsconfig.build.json', 'next-env.d.ts',
       'postcss.config.mjs', 'postcss.config.js', 'tailwind.config.ts', 'tailwind.config.js']) {
       try { await fs.copyFile(path.join(application, name), path.join(runtimeApplication, name)); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
