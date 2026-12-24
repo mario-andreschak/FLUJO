@@ -1,5 +1,5 @@
 import { STATISTICS_DIMENSIONS, type StatisticsDimension, type StatisticsFilters } from '@/shared/types/statistics';
-import type { DayColumns } from './columns';
+import { mayHold, type DayColumns } from './columns';
 import { ColumnScan } from './columnScan';
 import {
   isWhole,
@@ -152,13 +152,13 @@ export class RangeTotals {
 
   /** The same as {@link addRuns} for a finished day in columns. */
   addColumns(day: string, { head, body }: DayColumns): void {
-    const found = body && new ColumnScan(head, body, this.filters, {
+    const found = mayHold(head, this.filters) && new ColumnScan(head, body, this.filters, {
       total: this.total,
       bucket: (slot) => {
         const bucket = this.bucketOf(slot);
         return bucket === undefined ? undefined : this.bucket(bucket);
       },
-      dimensions: [...this.dimensions.keys()],
+      wants: dimension => this.wants(dimension),
       row: (dimension, id) => this.row(dimension, id),
     }).add();
     if (found) this.activeDays.add(day);

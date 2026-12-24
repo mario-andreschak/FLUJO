@@ -1,10 +1,11 @@
 import type { StatisticsDimension, StatisticsFilters } from '@/shared/types/statistics';
 import type { Cell, RunPart } from './dayRecords';
-import type { Tally } from './numbers';
 
 type FilterKey = keyof StatisticsFilters;
 export type CallKind = Cell['kind'];
-export type CallField = Exclude<keyof Cell, 'kind' | 'slot' | keyof Tally>;
+export type CallField = Exclude<keyof Cell, 'kind' | 'slot' | 'n' | 's'>;
+/** What a call was to, without when and how often. */
+export type Call = Pick<Cell, 'kind' | CallField>;
 export type Place = [StatisticsDimension, string];
 
 /** What a run itself is filtered by. */
@@ -45,6 +46,9 @@ export const CALL_FILTERS: Record<CallKind, Partial<Record<FilterKey, readonly C
   },
 };
 export const CALL_KINDS = Object.keys(CALL_FILTERS) as CallKind[];
+/** What each kind of call names, beside the step that called. */
+export const CALL_FIELDS = Object.fromEntries(CALL_KINDS.map(kind =>
+  [kind, Object.values(CALL_FILTERS[kind]).flat().filter(field => field !== 'node')])) as Record<CallKind, CallField[]>;
 
 /** A run belongs to the selection when it made a matching call of these kinds for each group of filters in use. */
 const NEEDED_CALLS: ReadonlyArray<{ filters: readonly FilterKey[]; kinds: readonly CallKind[] }> = [
@@ -56,7 +60,7 @@ const NEEDED_CALLS: ReadonlyArray<{ filters: readonly FilterKey[]; kinds: readon
 ];
 
 /** The rows a run and everything it did count for. */
-export const RUN_DIMENSIONS = {
+const RUN_DIMENSIONS = {
   flows: 'flowIds',
   plannedExecutions: 'plannedExecutionIds',
   revisions: 'revisionIds',
@@ -66,7 +70,7 @@ export const RUN_DIMENSIONS = {
 } satisfies Partial<Record<StatisticsDimension, RunFilter>>;
 
 /** The rows a call counts for, beside those of its run. */
-export const CALL_DIMENSIONS = {
+const CALL_DIMENSIONS = {
   models: 'model',
   providers: 'provider',
   credentials: 'credential',
@@ -77,8 +81,8 @@ export const CALL_DIMENSIONS = {
   subflows: 'helper',
 } satisfies Partial<Record<StatisticsDimension, CallField>>;
 
-const RUN_PLACES = Object.entries(RUN_DIMENSIONS) as Array<[StatisticsDimension, RunFilter]>;
-const CALL_PLACES = Object.entries(CALL_DIMENSIONS) as Array<[StatisticsDimension, CallField]>;
+export const RUN_PLACES = Object.entries(RUN_DIMENSIONS) as Array<[StatisticsDimension, RunFilter]>;
+export const CALL_PLACES = Object.entries(CALL_DIMENSIONS) as Array<[StatisticsDimension, CallField]>;
 
 export function runDimensions(run: RunPart): Place[] {
   return RUN_PLACES.flatMap(([dimension, filter]): Place[] => {
@@ -87,9 +91,9 @@ export function runDimensions(run: RunPart): Place[] {
   });
 }
 
-export function callDimensions(cell: Cell): Place[] {
+export function callDimensions(call: Call): Place[] {
   return CALL_PLACES.flatMap(([dimension, field]): Place[] => {
-    const id = cell[field];
+    const id = call[field];
     return id === undefined ? [] : [[dimension, id]];
   });
 }
@@ -108,18 +112,20 @@ export const neededCalls = (filters: StatisticsFilters): Array<readonly CallKind
 const lists = (values: readonly string[], value: string | undefined): boolean =>
   value !== undefined && values.includes(value);
 
-function callMatches(cell: Cell, filters: StatisticsFilters): boolean {
-  return filtersInUse(filters).every(([key, values]) =>
-    CALL_FILTERS[cell.kind][key]?.some(field => lists(values, cell[field])) ?? true);
+export function callMatcher(filters: StatisticsFilters): (call: Call) => boolean {
+  const inUse = filtersInUse(filters);
+  return call => inUse.every(([key, values]) =>
+    CALL_FILTERS[call.kind][key]?.some(field => lists(values, call[field])) ?? true);
 }
 
 export function matchingCells(run: RunPart, filters: StatisticsFilters): Cell[] {
-  return isFiltered(filters) ? run.cells.filter(cell => callMatches(cell, filters)) : run.cells;
+  return isFiltered(filters) ? run.cells.filter(callMatcher(filters)) : run.cells;
 }
 
 export function runMatches(run: RunPart, filters: StatisticsFilters): boolean {
+  const matches = callMatcher(filters);
   return filtersInUse(filters).every(([key, values]) => !isRunFilter(key) || lists(values, RUN_FILTERS[key](run)))
-    && neededCalls(filters).every(kinds => run.cells.some(cell => kinds.includes(cell.kind) && callMatches(cell, filters)));
+    && neededCalls(filters).every(kinds => run.cells.some(cell => kinds.includes(cell.kind) && matches(cell)));
 }
 
 /** Skipped starts of automations count unless something is asked that only a run can have. */

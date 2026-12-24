@@ -10,7 +10,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 /**
  * db/statistics holds one file of records per UTC day while it is written, a
  * packed one afterwards, and three small files made from it that stay for good:
- * runs/<day>.json.gz (every run, added up), columns/<day>.gz (the same, laid
+ * runs/<day>.json.gz (every run, added up), columns/<day> (the same, laid
  * out for filters) and totals/<day>.jsonl.
  */
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.(jsonl|jsonl\.gz|json\.gz)$/;
@@ -36,7 +36,7 @@ export function overrideStatisticsDir(directory: string | undefined): string {
 export const recordsFile = (directory: string, day: string) => path.join(directory, `${day}.jsonl`);
 export const packedFile = (directory: string, day: string) => path.join(directory, `${day}.jsonl.gz`);
 export const runsFile = (directory: string, day: string) => path.join(directory, 'runs', `${day}.json.gz`);
-export const columnsFile = (directory: string, day: string) => path.join(directory, 'columns', `${day}.gz`);
+export const columnsFile = (directory: string, day: string) => path.join(directory, 'columns', day);
 export const totalsFile = (directory: string, day: string) => path.join(directory, 'totals', `${day}.jsonl`);
 
 export const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00.000Z`) / DAY_MS;
@@ -173,7 +173,7 @@ export async function replaceStatisticsFile(
     await fs.mkdir(path.dirname(file)).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'EEXIST') throw error;
     });
-    if (typeof write !== 'function') await fs.writeFile(temporary, write, { mode: 0o600 });
+    if (typeof write !== 'function') await fs.writeFile(temporary, write, { mode: 0o600, flush: true });
     else if (!(await write(temporary)).keep) return;
     await replaceFileWithRetry(temporary, file, { label: 'statistics-replace' });
   } finally {

@@ -5,7 +5,7 @@ import { gunzip, gzip } from 'node:zlib';
 import { missingDiskSpace } from '@/backend/services/storageCare/diskSpace';
 import { sanitizeStatisticsEvent, type StatisticsEvent, type StatisticsFilters } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
-import { columnsOf, mayHold, type ColumnsHead, type DayColumns } from './columns';
+import { columnsOf, type ColumnsHead, type DayColumns } from './columns';
 import { DayFolder, isWhole, type DayRecords, type RunPart } from './dayRecords';
 import {
   absentAs,
@@ -236,38 +236,34 @@ async function saveDay(
   );
 }
 
-/** The first line of a file of columns; the packed head and the packed body follow. */
-interface ColumnsStart extends MadeFrom { headBytes: number; unpackedBody: number }
+/** The first line of a file of columns, filled up to a fixed length; the body and the head follow. */
+interface ColumnsStart extends MadeFrom { headAt: number }
+/** A multiple of eight, so every list in the body stands where any type of number can be read. */
+const START_BYTES = 512;
 
+/** Not packed: unpacking would take longer than everything else a question does with the file. */
 async function saveColumns(directory: string, day: string, made: MadeFrom, records: DayRecords): Promise<void> {
   const { head, body } = columnsOf(records);
-  const [packedHead, packedBody] = await Promise.all([pack(JSON.stringify(head)), pack(body)]);
-  const start: ColumnsStart = { ...made, headBytes: packedHead.length, unpackedBody: body.length };
-  await replaceStatisticsFile(
-    columnsFile(directory, day), Buffer.concat([Buffer.from(`${JSON.stringify(start)}\n`), packedHead, packedBody]),
-  );
+  const start: ColumnsStart = { ...made, headAt: START_BYTES + body.length };
+  await replaceStatisticsFile(columnsFile(directory, day), Buffer.concat([
+    Buffer.from(`${JSON.stringify(start).padEnd(START_BYTES - 1)}\n`), body, Buffer.from(JSON.stringify(head)),
+  ]));
 }
 
 const isUsable = (made: MadeFrom | undefined, files: DayFiles): made is MadeFrom =>
   made?.format === FORMAT && isCurrent(made, files);
 
 /** The columns of a finished day, or undefined until the hourly clean-up has made them. */
-async function readColumns(
-  directory: string, files: DayFiles, filters: StatisticsFilters,
-): Promise<DayColumns | undefined> {
+async function readColumns(directory: string, files: DayFiles): Promise<DayColumns | undefined> {
   const file = columnsFile(directory, files.day);
   const content = await fs.readFile(file).catch(absentAs(undefined));
   if (!content) return undefined;
   try {
-    const headAt = content.indexOf(10) + 1;
-    const start = JSON.parse(content.toString('utf8', 0, headAt)) as ColumnsStart;
+    const start = JSON.parse(content.toString('utf8', 0, START_BYTES)) as ColumnsStart;
     if (!isUsable(start, files)) return undefined;
-    const bodyAt = headAt + start.headBytes;
-    const head = JSON.parse((await unpack(content.subarray(headAt, bodyAt))).toString('utf8')) as ColumnsHead;
+    const head = JSON.parse(content.toString('utf8', start.headAt)) as ColumnsHead;
     readTallies(head.metrics, { runs: head.open, skips: head.skips });
-    if (!mayHold(head, filters)) return { head };
-    const body = await unpack(content.subarray(bodyAt), { chunkSize: Math.max(start.unpackedBody, 64) });
-    return { head, body: new Uint8Array(body).buffer };
+    return { head, body: content.subarray(START_BYTES, start.headAt) };
   } catch (error) {
     log.warn('The columns of a day of statistics are made again', { day: files.day, error });
     await fs.rm(file, { force: true });
@@ -280,8 +276,8 @@ async function isBuilt(directory: string, files: DayFiles): Promise<boolean> {
   const file = await fs.open(columnsFile(directory, files.day)).catch(absentAs(undefined));
   if (!file) return false;
   try {
-    const { buffer, bytesRead } = await file.read(Buffer.alloc(1024), 0, 1024, 0);
-    return isUsable(parseLine<ColumnsStart>(buffer.toString('utf8', 0, bytesRead).split('\n')[0]), files);
+    const { buffer } = await file.read(Buffer.alloc(START_BYTES), 0, START_BYTES, 0);
+    return isUsable(parseLine<ColumnsStart>(buffer.toString('utf8')), files);
   } finally {
     await file.close();
   }
@@ -301,7 +297,7 @@ const addUp = (directory: string, day: string): Promise<DayRecords> =>
 export async function readWholeDay(
   directory: string, files: DayFiles, filters: StatisticsFilters,
 ): Promise<(totals: RangeTotals) => void> {
-  const columns = !isLive(files) && isFiltered(filters) && await readColumns(directory, files, filters);
+  const columns = !isLive(files) && isFiltered(filters) && await readColumns(directory, files);
   if (columns) return totals => totals.addColumns(files.day, columns);
   if (isLive(files) || isFiltered(filters)) {
     const records = await dayRecords(directory, files, { filters });

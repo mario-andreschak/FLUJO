@@ -1,38 +1,45 @@
 import type { StatisticsFilters } from '@/shared/types/statistics';
 import { isWhole, runMoment, runTally, slotOf, type DayRecords, type RunPart } from './dayRecords';
-import { METRICS, type Tally } from './numbers';
+import { isPeak, METRICS, type Tally } from './numbers';
 import {
-  CALL_FILTERS,
+  CALL_FIELDS,
   CALL_KINDS,
+  callMatcher,
   filtersInUse,
   isRunFilter,
+  neededCalls,
   RUN_FILTERS,
-  type CallField,
+  type Call,
   type CallKind,
   type RunFilter,
 } from './selection';
 
 /**
- * A finished day in columns: for the runs and for each kind of call one list
- * per thing they are filtered by, belong to or add up. A filtered question
- * reads short lists of numbers and never looks at a single run.
+ * A finished day in columns: one list of numbers for everything the runs and
+ * their calls are filtered by, belong to or add up. A filtered question runs
+ * through a few short lists and never looks at a single run.
  */
 const LISTS = { Uint8Array, Uint16Array, Uint32Array, Float64Array };
 export type List = InstanceType<typeof LISTS[keyof typeof LISTS]>;
 /** Where a list stands in the body: its type, first byte and length. */
 export type Stored = [type: keyof typeof LISTS, at: number, length: number];
 
-export type Text = RunFilter | CallField;
 export interface Table {
   length: number;
-  /** For each row the place of its text in `texts`, counted from one; zero for none. */
-  texts: Partial<Record<Text, Stored>>;
   slots: Stored;
-  /** The row of the run it belongs to. */
-  runs: Stored;
-  numbers: Array<[metric: number, values: Stored]>;
+  /** Metrics that are the same in every row share a list. */
+  numbers: Array<{ metrics: number[]; values: Stored }>;
   /** How single values are spread: in which row, which of the `values`, how often. */
-  spread: Array<{ metric: number; values: number[]; rows: Stored; places: Stored; times: Stored }>;
+  spread: Array<{ metrics: number[]; values: number[]; rows: Stored; places: Stored; times: Stored }>;
+}
+
+/** The calls of one kind, in the order of their runs. */
+export interface CallTable extends Table {
+  runs: Stored;
+  /** What was called, apart from the step that called; many calls are for the same. */
+  targets: Call[];
+  targetOf: Stored;
+  nodes: Stored;
 }
 
 export interface ColumnsHead extends Omit<DayRecords, 'runs'> {
@@ -40,15 +47,18 @@ export interface ColumnsHead extends Omit<DayRecords, 'runs'> {
   /** Runs that also have a part on another day; they stay out of the columns. */
   open: RunPart[];
   firstSlot: number;
-  texts: Partial<Record<Text, string[]>>;
   runs: Table;
-  calls: Record<CallKind, Table>;
+  /** For each run the place of its text, counted from one; zero for none. */
+  texts: Record<RunFilter, { values: string[]; places: Stored }>;
+  calls: Record<CallKind, CallTable>;
+  /** The steps, counted from one in the lists of calls; zero for none. */
+  nodes: string[];
 }
 
-/** A day of columns; without a body when nothing in it can match. */
-export interface DayColumns { head: ColumnsHead; body?: ArrayBuffer }
+export interface DayColumns { head: ColumnsHead; body: Buffer }
 
-export const readList = (body: ArrayBuffer, [type, at, length]: Stored): List => new LISTS[type](body, at, length);
+export const readList = ({ buffer, byteOffset }: Buffer, [type, at, length]: Stored): List =>
+  new LISTS[type](buffer as ArrayBuffer, byteOffset + at, length);
 
 function smallest(values: readonly number[]): keyof typeof LISTS {
   let highest = 0;
@@ -61,42 +71,55 @@ function smallest(values: readonly number[]): keyof typeof LISTS {
   return highest < 2 ** 32 ? 'Uint32Array' : 'Float64Array';
 }
 
-/** Numbers the different values of a list. */
-class Numbered<Value> {
+/** Gives every different value a place in a list. */
+export class Places<Value> {
   readonly values: Value[] = [];
-  private readonly places = new Map<Value, number>();
+  private readonly known = new Map<Value | string, number>();
 
-  placeOf(value: Value): number {
-    let place = this.places.get(value);
-    if (place === undefined) this.places.set(value, place = this.values.push(value) - 1);
+  of(value: Value, key: Value | string = value): number {
+    let place = this.known.get(key);
+    if (place === undefined) this.known.set(key, place = this.values.push(value) - 1);
     return place;
+  }
+
+  fromOne(value: Value | undefined): number {
+    return value === undefined ? 0 : this.of(value) + 1;
   }
 }
 
-interface Row { run: number; tally: Tally; slot: number; textOf: (text: Text) => string | undefined }
+interface Row { tally: Tally; slot: number }
 
 class Writer {
   private readonly lists: Uint8Array[] = [];
+  private readonly stored = new Map<string, Stored>();
   private size = 0;
-  private readonly texts: Partial<Record<Text, Numbered<string>>> = {};
 
   constructor(private readonly firstSlot: number) {}
 
-  private store(values: readonly number[]): Stored {
-    const type = smallest(values);
-    const list = LISTS[type].from(values);
-    const at = this.size;
-    // Every list starts at a multiple of eight bytes, where any type of number can be read.
-    const filled = new Uint8Array(Math.ceil(list.byteLength / 8) * 8);
-    filled.set(new Uint8Array(list.buffer));
-    this.lists.push(filled);
-    this.size += filled.length;
-    return [type, at, values.length];
+  get body(): Buffer {
+    return Buffer.concat(this.lists);
   }
 
-  table(rows: readonly Row[], texts: readonly Text[]): Table {
+  /** Equal lists are kept once. */
+  store(values: readonly number[]): Stored {
+    const type = smallest(values);
+    const list = LISTS[type].from(values);
+    const key = `${type} ${Buffer.from(list.buffer).toString('latin1')}`;
+    let stored = this.stored.get(key);
+    if (!stored) {
+      this.stored.set(key, stored = [type, this.size, values.length]);
+      // Every list starts at a multiple of eight bytes, where any type of number can be read.
+      const filled = new Uint8Array(Math.ceil(list.byteLength / 8) * 8);
+      filled.set(new Uint8Array(list.buffer));
+      this.lists.push(filled);
+      this.size += filled.length;
+    }
+    return stored;
+  }
+
+  table(rows: readonly Row[]): Table {
     const numbers = new Map<number, number[]>();
-    const spread = new Map<number, { values: Numbered<number>; rows: number[]; places: number[]; times: number[] }>();
+    const spread = new Map<number, { values: Places<number>; rows: number[]; places: number[]; times: number[] }>();
     for (const [index, { tally: { n, s = [] } }] of rows.entries()) {
       for (let position = 0; position < n.length; position += 2) {
         let values = numbers.get(n[position]);
@@ -105,75 +128,87 @@ class Writer {
       }
       for (let position = 0; position < s.length; position += 3) {
         let seen = spread.get(s[position]);
-        if (!seen) spread.set(s[position], seen = { values: new Numbered(), rows: [], places: [], times: [] });
+        if (!seen) spread.set(s[position], seen = { values: new Places(), rows: [], places: [], times: [] });
         seen.rows.push(index);
-        seen.places.push(seen.values.placeOf(s[position + 1]));
+        seen.places.push(seen.values.of(s[position + 1]));
         seen.times.push(s[position + 2]);
       }
     }
     return {
       length: rows.length,
-      texts: Object.fromEntries(texts.map((text) => {
-        const known = this.texts[text] ??= new Numbered();
-        return [text, this.store(rows.map(row => {
-          const value = row.textOf(text);
-          return value === undefined ? 0 : known.placeOf(value) + 1;
-        }))];
-      })),
       slots: this.store(rows.map(row => row.slot - this.firstSlot)),
-      runs: this.store(rows.map(row => row.run)),
-      numbers: [...numbers].map(([metric, values]) => [metric, this.store(values)]),
-      spread: [...spread].map(([metric, seen]) => ({
-        metric,
+      numbers: shared([...numbers].map(([metric, values]) => [metric, { values: this.store(values) }])),
+      spread: shared([...spread].map(([metric, seen]) => [metric, {
         values: seen.values.values,
         rows: this.store(seen.rows),
         places: this.store(seen.places),
         times: this.store(seen.times),
-      })),
-    };
-  }
-
-  finish(): { texts: ColumnsHead['texts']; body: Buffer } {
-    return {
-      texts: Object.fromEntries(Object.entries(this.texts).map(([text, { values }]) => [text, values])),
-      body: Buffer.concat(this.lists),
+      }])),
     };
   }
 }
 
-const RUN_TEXTS = Object.keys(RUN_FILTERS) as RunFilter[];
-const CALL_TEXTS = Object.fromEntries(CALL_KINDS.map(kind =>
-  [kind, [...new Set(Object.values(CALL_FILTERS[kind]).flat())]])) as unknown as Record<CallKind, CallField[]>;
+/** Puts metrics with the same lists together; the one that is no sum stays by itself. */
+function shared<Lists>(entries: ReadonlyArray<[metric: number, lists: Lists]>): Array<Lists & { metrics: number[] }> {
+  return [...Map.groupBy(entries, ([metric, lists]) => JSON.stringify([isPeak(metric), lists])).values()]
+    .map(same => ({ ...same[0][1], metrics: same.map(([metric]) => metric) }));
+}
 
-export function columnsOf({ runs, skips, names }: DayRecords): { head: ColumnsHead; body: Buffer } {
+export function columnsOf({ runs, skips, names }: DayRecords): DayColumns {
   const whole = runs.filter(isWhole);
-  const calls = Object.fromEntries(CALL_KINDS.map(kind => [kind, [] as Row[]])) as Record<CallKind, Row[]>;
-  whole.forEach((run, index) => {
-    for (const cell of run.cells) {
-      calls[cell.kind].push({ run: index, tally: cell, slot: cell.slot, textOf: text => cell[text as CallField] });
-    }
-  });
-  const rows = whole.map((run, index): Row => ({
-    run: index, tally: runTally(run), slot: slotOf(runMoment(run)!), textOf: text => RUN_FILTERS[text as RunFilter](run),
-  }));
-  const firstSlot = [rows, ...Object.values(calls)].flat().reduce((first, { slot }) => Math.min(first, slot), Infinity);
+  const rows = whole.map(run => ({ tally: runTally(run), slot: slotOf(runMoment(run)!) }));
+  const calls = Map.groupBy(
+    whole.flatMap((run, index) => run.cells.map(cell => ({ run: index, tally: cell, slot: cell.slot, cell }))),
+    ({ cell }) => cell.kind,
+  );
+  const firstSlot = [rows, ...calls.values()].flat().reduce((first, { slot }) => Math.min(first, slot), Infinity);
   const writer = new Writer(firstSlot);
-  const tables = {
-    runs: writer.table(rows, RUN_TEXTS),
-    calls: Object.fromEntries(CALL_KINDS.map(kind =>
-      [kind, writer.table(calls[kind], CALL_TEXTS[kind])])) as ColumnsHead['calls'],
+  const nodes = new Places<string>();
+
+  const callTable = (kind: CallKind): CallTable => {
+    const ofKind = calls.get(kind) ?? [];
+    const targets = new Places<Call>();
+    const targetOf = ofKind.map(({ cell }) => {
+      const target: Call = { kind, ...Object.fromEntries(CALL_FIELDS[kind].map(field => [field, cell[field]])) };
+      return targets.of(target, JSON.stringify(target));
+    });
+    return {
+      ...writer.table(ofKind),
+      runs: writer.store(ofKind.map(({ run }) => run)),
+      targets: targets.values,
+      targetOf: writer.store(targetOf),
+      nodes: writer.store(ofKind.map(({ cell }) => nodes.fromOne(cell.node))),
+    };
   };
-  const { texts, body } = writer.finish();
-  return {
-    head: { metrics: METRICS, names, skips, open: runs.filter(run => !isWhole(run)), firstSlot, texts, ...tables },
-    body,
+  const textsOf = (filter: RunFilter) => {
+    const texts = new Places<string>();
+    const places = writer.store(whole.map(run => texts.fromOne(RUN_FILTERS[filter](run))));
+    return { values: texts.values, places };
   };
+  const head: ColumnsHead = {
+    metrics: METRICS,
+    names,
+    skips,
+    open: runs.filter(run => !isWhole(run)),
+    firstSlot,
+    runs: writer.table(rows),
+    texts: fromKeys(Object.keys(RUN_FILTERS) as RunFilter[], textsOf),
+    calls: fromKeys(CALL_KINDS, callTable),
+    nodes: nodes.values,
+  };
+  return { head, body: writer.body };
 }
 
-/** Whether the columns can hold anything of a selection, before their body is unpacked. */
-export function mayHold({ texts }: ColumnsHead, filters: StatisticsFilters): boolean {
-  return filtersInUse(filters).every(([key, values]) => {
-    const fields: readonly Text[] = isRunFilter(key) ? [key] : CALL_KINDS.flatMap(kind => CALL_FILTERS[kind][key] ?? []);
-    return fields.some(field => texts[field]?.some(text => values.includes(text)));
-  });
+const fromKeys = <Key extends string, Value>(keys: readonly Key[], valueOf: (key: Key) => Value) =>
+  Object.fromEntries(keys.map(key => [key, valueOf(key)])) as Record<Key, Value>;
+
+/** Whether the columns can hold anything of a selection. */
+export function mayHold({ texts, calls, nodes }: ColumnsHead, filters: StatisticsFilters): boolean {
+  const { nodeIds, ...ofTargets } = filters;
+  const matches = callMatcher(ofTargets);
+  return (!nodeIds || nodes.some(node => nodeIds.includes(node)))
+    && filtersInUse(filters).every(([key, values]) =>
+      !isRunFilter(key) || texts[key].values.some(text => values.includes(text)))
+    && neededCalls(filters).every(kinds =>
+      kinds.some(kind => calls[kind].targets.some(matches)));
 }
