@@ -5,7 +5,6 @@ import {
   conversationMessageFiles,
   conversationStateFile,
   conversationStateFiles,
-  listConversationFileEntries,
   loadConversationFile,
   loadConversationFileMetadata,
   portableConversation,
@@ -13,7 +12,7 @@ import {
   restoreConversationFile,
   savedConversationMessages,
 } from '@/backend/execution/flow/conversationFiles';
-import { appendRawForState, readConversationLog } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState, listWholeConversations, readConversationLog } from '@/backend/execution/flow/conversationLog';
 import { readConversationPage } from '@/backend/execution/flow/conversationPage';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
@@ -142,6 +141,52 @@ describe('the files a chat is saved in', () => {
     await saveChat(healed);
     expect(await messageFiles('gap')).toHaveLength(3);
   });
+
+  it('leaves no file behind when the disk is full, however often it is tried', async () => {
+    const state = newChat('full-disk');
+    await addAndSave(state, manySay(0, 250));
+    const before = await messageFiles('full-disk');
+    const rename = fs.rename.bind(fs);
+    const full = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(to) === conversationStateFile('full-disk')) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+      return rename(from, to);
+    });
+    try {
+      for (const id of ['m-250', 'm-251', 'm-252']) {
+        await expect(addAndSave(state, [says(id)])).rejects.toMatchObject({ cause: { code: 'ENOSPC' } });
+        expect((await messageFiles('full-disk')).sort()).toEqual([...before].sort());
+      }
+    } finally { full.mockRestore(); }
+    expect(ids((await opened('full-disk')).messages)).toEqual(range(0, 253));
+    await saveChat(state);
+    expect(ids((await opened('full-disk')).messages)).toEqual(range(0, 253));
+  }, 60_000);
+
+  it('makes no copy of a damaged message file, however often it is read', async () => {
+    await addAndSave(newChat('damaged'), manySay(0, 250));
+    const { messageSegments } = await savedFile('damaged');
+    await fs.writeFile(path.join(conversationMessageFiles('damaged'), messageSegments![0].file), '[{"id":');
+    expect(ids((await opened('damaged')).messages)).toEqual(range(0, 250));
+    expect(ids((await opened('damaged')).messages)).toEqual(range(0, 250));
+    expect(await messageFiles('damaged')).toHaveLength(2);
+  });
+
+  it('keeps what a chat is known to hold while its log cannot be read', async () => {
+    const state = newChat('log-in-use');
+    await addAndSave(state, manySay(0, 3));
+    await appendRawForState(state, [{ type: 'message', message: says('logged-only') }]);
+    const open = fs.open.bind(fs);
+    const inUse = jest.spyOn(fs, 'open').mockImplementation(async (file, ...rest) => {
+      if (String(file) === conversationLogFile('log-in-use')) throw Object.assign(new Error('access denied'), { code: 'EACCES' });
+      return open(file, ...rest);
+    });
+    const seen = await opened('log-in-use');
+    inUse.mockRestore();
+    expect(ids(seen.messages)).toEqual(range(0, 3));
+    await saveChat(seen);
+    expect((await savedFile('log-in-use')).messageSegments).toHaveLength(1);
+    expect(ids((await opened('log-in-use')).messages)).toEqual([...range(0, 3), 'logged-only']);
+  }, 60_000);
 
   it('keeps the text that is still being written out of the file', async () => {
     const state = newChat('writing');
@@ -313,8 +358,9 @@ describe('chats that move', () => {
 
   it('lists every chat with its messages, and reads them in either direction', async () => {
     await addAndSave(newChat('listed'), manySay(0, 250));
-    const entries = await listConversationFileEntries<SharedState>();
-    expect(entries.find(entry => entry.id === 'listed')!.item.messages).toHaveLength(250);
+    const entry = (await listWholeConversations()).find(({ id }) => id === 'listed')!;
+    expect(entry).toMatchObject({ complete: true, item: { conversationId: 'listed' } });
+    expect(entry.item.messages).toHaveLength(250);
 
     const saved = (await loadConversationFileMetadata<SharedState>('listed'))!;
     const read = async (order: 'forwards' | 'backwards') => {

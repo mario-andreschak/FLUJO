@@ -2,7 +2,7 @@ import { assertBundledFlujoWorkloadEffectCurrent } from '@/backend/services/secu
 import { constants, promises as fs, type BigIntStats } from 'fs';
 import path from 'path';
 import { randomUUID, createHash } from 'node:crypto';
-import { withConversationLogReadAdmission, type ConversationReadReservation } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
@@ -434,9 +434,7 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
  * The descriptor is closed before parsing/consumer work so recovery writes can rename on Windows.
  */
 export async function withConversationSnapshot<T, R>(conversationId: string,
-  consume: (state: T | undefined, reservation: ConversationReadReservation) => Promise<R>,
-  options: { signal?: AbortSignal } = {}): Promise<R> {
-  options.signal?.throwIfAborted();
+  consume: (state: T | undefined) => Promise<R>): Promise<R> {
   assertSafeCollectionId(conversationId);
   const key = `conversations/${conversationId}` as StorageKey;
   const filePath = getFilePath(key);
@@ -446,15 +444,14 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
   try { expected = await fs.lstat(filePath, { bigint: true }); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return withConversationLogReadAdmission(0, reservation => consume(undefined, reservation));
+      return withConversationLogReadAdmission(0, () => consume(undefined));
     }
     throw error;
   }
   const size = Number(expected.size);
-  return withConversationLogReadAdmission(size, async reservation => {
-    const content = (await readPlainFile(filePath, { expected, signal: options.signal })).toString('utf8');
-    options.signal?.throwIfAborted();
-    if (!content.trim()) return consume(undefined, reservation);
+  return withConversationLogReadAdmission(size, async () => {
+    const content = (await readPlainFile(filePath, { expected })).toString('utf8');
+    if (!content.trim()) return consume(undefined);
     let state: T;
     try { state = JSON.parse(content) as T; }
     catch (error) {
@@ -464,7 +461,7 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
       catch (backupError) { log.error('Failed to back up corrupted conversation snapshot:', backupError); }
       throw new Error(`Failed to parse JSON from ${filePath}. A backup has been created at ${backupPath}. Original error: ${error.message}`);
     }
-    return consume(state, reservation);
+    return consume(state);
   });
 }
 

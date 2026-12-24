@@ -111,7 +111,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
 // with `ephemeral: true`) rather than through a mock of it.
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: (...args: unknown[]) => mockLoadItem(...args),
-  withConversationSnapshot: async (id: string, consume: (state: SharedState | undefined, token: unknown) => Promise<unknown>) => jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission').withConversationLogReadAdmission(100, async (token: unknown) => consume(await mockLoadItem(`conversations/${id}`, undefined), token)),
+  withConversationSnapshot: async (id: string, consume: (state: SharedState | undefined) => Promise<unknown>) => jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission').withConversationLogReadAdmission(100, async () => consume(await mockLoadItem(`conversations/${id}`, undefined))),
   saveItem: jest.fn(async (key: string, value: any) => {
     const saved = JSON.parse(JSON.stringify(value));
     if (key.startsWith('conversation-messages/')) { mockMessageFiles.set(key, saved); return; }
@@ -407,7 +407,7 @@ describe('Conversation sequence safety before execution', () => {
   });
 
   it('refuses dispatch after publication pressure and preserves the canonical owner through cleanup', async () => {
-    const failure = new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'fixture pressure');
+    const failure = new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'fixture pressure');
     const physicalDispatch = jest.fn();
     (FlowExecutor.executeStep as jest.Mock).mockImplementationOnce(async (sharedState: SharedState, forward: (event: unknown) => void) => {
       sharedState.messages.push({ id: 'publication-owner', role: 'assistant', content: 'Keep the canonical owner', timestamp: 1 });

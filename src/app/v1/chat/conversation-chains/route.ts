@@ -214,23 +214,24 @@ async function resolvePreview(
       maxBytes: MAX_SNAPSHOT_SCAN_BYTES,
     })).toString('utf8')) as ConversationMetadata<SharedState>;
     const messages: FlujoChatMessage[] = [];
-    if ((state.messageSegments ?? []).reduce((bytes, segment) => bytes + segment.bytes, 0) > MAX_SNAPSHOT_SCAN_BYTES) {
-      return {
-        lastMessage: null,
-        ...(conversation.flowName ? { flowName: conversation.flowName } : {}),
-        previewUnavailable: true,
-      };
+    const segments = state.messageSegments ?? [];
+    let room = MAX_SNAPSHOT_SCAN_BYTES;
+    const newest = new Set(segments.toReversed().filter(segment => (room -= segment.bytes) >= 0));
+    for await (const part of savedConversationMessages(id, state, 'forwards', segment => newest.has(segment))) {
+      messages.push(...part.filter(isInModelContext));
     }
-    for await (const part of savedConversationMessages(id, state)) messages.push(...part.filter(isInModelContext));
+    const lastMessage = extractLatestDisplayableMessage(messages, CHAIN_MESSAGE_PREVIEW_MAX_CHARS);
+    const readWhole = newest.size === segments.length;
     const flowName = projectedFlowName(
       state?.flowId ?? conversation.flowId,
       state?.flowSnapshot?.name,
       state?.statisticsFlowName,
     ) ?? conversation.flowName;
     return {
-      lastMessage: extractLatestDisplayableMessage(messages, CHAIN_MESSAGE_PREVIEW_MAX_CHARS),
-      messageCount: countDisplayableConversationSteps(messages),
+      lastMessage,
+      ...(readWhole ? { messageCount: countDisplayableConversationSteps(messages) } : {}),
       ...(flowName ? { flowName } : {}),
+      ...(readWhole || lastMessage ? {} : { previewUnavailable: true }),
     };
   } catch (error) {
     // Never log message text or payloads — just the id and the failure.

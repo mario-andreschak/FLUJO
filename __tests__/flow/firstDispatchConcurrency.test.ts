@@ -308,7 +308,7 @@ it('does not replay an opaque emitter that throws a publication refusal after fo
     await ensureWorkspaceDirs();
     const id = 'opaque-terminal', flow: Flow = { id: 'opaque-invalid-flow', name: 'opaque emitter', nodes: [], edges: [] };
     await saveCollectionItem('flows', flow.id, flow);
-    const refusal = new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'publication allocation capacity is occupied');
+    const refusal = new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'publication allocation capacity is occupied');
     const emit = executionEventBus.emitterFor(id);
     let terminalCalls = 0;
     const result = await runFlow({ conversationId: id, flowId: flow.id, prompt: 'opaque input', source: 'api', mode: 'conversation',

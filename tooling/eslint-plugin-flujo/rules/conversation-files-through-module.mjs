@@ -7,6 +7,7 @@ const RAW_COLLECTION_CALLS = new Set([
   'saveCollectionItem',
 ]);
 const RAW_ITEM_CALLS = new Set(['clearItem', 'loadItem', 'loadItemForBackup', 'saveItem']);
+const RAW_STATE_FILE_READ = 'withConversationSnapshot';
 const CHAT_CODE = /\/src\/(?:backend\/execution|app\/v1\/chat|backend\/services\/subflowTasks)\//;
 const CHAT_FOLDERS = new Set([
   'conversation-logs',
@@ -78,6 +79,7 @@ export default {
       Literal: visitString,
       TemplateLiteral: visitString,
       ImportSpecifier(node) {
+        if (node.imported.name === RAW_STATE_FILE_READ) report(node);
         if (RAW_ITEM_CALLS.has(node.imported.name)) rawItemCalls.add(node.local.name);
       },
       CallExpression(node) {

@@ -1,9 +1,10 @@
 import { makeLocalRequest } from '../utils/localRequest';
 import { POST as TRUNCATE } from '@/app/v1/chat/conversations/[conversationId]/truncate/route';
 import { POST as FORK } from '@/app/v1/chat/conversations/[conversationId]/fork/route';
-import { appendRawForState, readConversationLog } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState, readConversationLog, replaceConversationTranscript } from '@/backend/execution/flow/conversationLog';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { readConversationPage } from '@/backend/execution/flow/conversationPage';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { addAndSave, newChat, restartFlujo, saveChat, says, keepLogsNextToChats } from '../helpers/chatOnDisk';
@@ -74,6 +75,22 @@ describe('forking a chat', () => {
     expect(ids(copy.messages)).toEqual(given);
     expect((await readConversationLog(conversationId))!.filter(event => event.type === 'message')).toHaveLength(copied.length);
     expect(await shown(`fork-${half}`)).toHaveLength(5);
+  });
+
+  it('answers at once while a run is going on, and leaves the chat of the run as it is', async () => {
+    const state = await savedChat('fork-while-running');
+    getConversationStates().set('fork-while-running', state);
+    await replaceConversationTranscript(state, state.messages.filter(message => message.id !== 'question-1'));
+    state.messages.push(says('writing', 'just said', 'assistant'));
+    await appendRawForState(state, [{ type: 'message', message: state.messages.at(-1)! }]);
+    const given = [...state.messages];
+
+    const response = await withConversationExecutionLock('fork-while-running', () => call(FORK, 'fork-while-running', { messageId: 'writing' }));
+    expect(response.status).toBe(201);
+    expect(state.messages).toEqual(given);
+    const { conversationId } = await response.json() as { conversationId: string };
+    expect(await shown(conversationId)).toEqual(['question-1', 'step', 'answer-1', 'question-2', 'answer-2', 'writing']);
+    expect(ids((await loadConversationState(conversationId))!.messages)).toEqual(['rules', 'answer-1', 'question-2', 'answer-2', 'writing']);
   });
 });
 

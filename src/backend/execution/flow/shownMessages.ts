@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { ConversationMessageSegment, FlujoChatMessage } from '@/shared/types/chat';
 import type { ExecutionEvent, RawExecutionEvent } from '@/shared/types/execution/events';
 
 /**
@@ -116,6 +116,8 @@ export interface ChatHistory {
   covered?: LogPosition;
   /** The log was seen to hold every message of the chat, so the chat can be rebuilt from it. */
   holdsChat?: boolean;
+  /** Message files that could not be read. Only the log can still hold their messages. */
+  missing?: readonly ConversationMessageSegment[];
 }
 
 /** A symbol travels with copies of the state (`{ ...state }`) but never into JSON, a trace or an answer. */
