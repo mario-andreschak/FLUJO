@@ -47,6 +47,7 @@ import {
 } from '@mui/material';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
+import KeyRoundedIcon from '@mui/icons-material/KeyRounded';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import PauseCircleOutlineIcon from '@mui/icons-material/PauseCircleOutlined';
 import RemoveCircleOutlineIcon from '@mui/icons-material/RemoveCircleOutlined';
@@ -84,6 +85,8 @@ export interface PackageInstallWizardProps {
   packageId: string;
   packageName: string;
   version?: string;
+  /** The package is installed already, and this brings it to another version. */
+  update?: boolean;
   onClose: () => void;
   onInstalled?: () => void;
 }
@@ -95,6 +98,7 @@ const STATUS_ICON: Record<InstallStepStatus, ReactNode> = {
   adopted: <CheckCircleRoundedIcon color="info" fontSize="small" />,
   skipped: <RemoveCircleOutlineIcon color="disabled" fontSize="small" />,
   disabled: <PauseCircleOutlineIcon color="warning" fontSize="small" />,
+  'needs-key': <KeyRoundedIcon color="warning" fontSize="small" />,
   failed: <ErrorOutlineRoundedIcon color="error" fontSize="small" />,
 };
 
@@ -106,7 +110,13 @@ const STATUS_LABEL_KEY = {
   adopted: 'packages.install.status.adopted',
   skipped: 'packages.install.status.skipped',
   disabled: 'packages.install.status.disabled',
+  'needs-key': 'packages.install.status.needsKey',
   failed: 'packages.install.status.failed',
+} as const;
+
+const STEP_NOTE_KEY = {
+  'old-app-stays': 'packages.install.oldAppStays',
+  'automation-off': 'packages.install.automationOff',
 } as const;
 
 export default function PackageInstallWizard({
@@ -114,6 +124,7 @@ export default function PackageInstallWizard({
   packageId,
   packageName,
   version,
+  update = false,
   onClose,
   onInstalled,
 }: PackageInstallWizardProps) {
@@ -233,7 +244,11 @@ export default function PackageInstallWizard({
           return;
         }
         setPreview(summary);
-        setActiveModelId(summary.preview?.models?.[0]?.id ?? null);
+        const suggested = summary.preview?.modelMappings ?? {};
+        const firstModel = summary.preview?.models?.[0]?.id ?? null;
+        setModelMappings(suggested);
+        setActiveModelId(firstModel);
+        setShowInstalledModels(Boolean(firstModel && suggested[firstModel]));
       })
       .catch((err) => {
         if (cancelled) return;
@@ -770,7 +785,9 @@ export default function PackageInstallWizard({
                 type={visibleSecrets[secret.key] ? 'text' : 'password'}
                 value={secretValues[secret.key] ?? ''}
                 onChange={(e) => setSecretValues((current) => ({ ...current, [secret.key]: e.target.value }))}
-                helperText={secret.required ? t('packages.install.requiredSecret') : t('packages.install.optional')}
+                helperText={t(secret.provided
+                  ? 'packages.install.alreadySaved'
+                  : secret.required ? 'packages.install.requiredSecret' : 'packages.install.optional')}
                 slotProps={{ input: {
                   endAdornment: (
                     <InputAdornment position="end">
@@ -885,9 +902,9 @@ export default function PackageInstallWizard({
     if (!activeModel) return null;
     return (
       <Box>
-        <Typography variant="h6" gutterBottom>{t('packages.install.modelsMissing')}</Typography>
+        <Typography variant="h6" gutterBottom>{t('packages.install.chooseModels')}</Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          {t('packages.install.replaceModels')}
+          {t('packages.install.chooseModelsHelp')}
         </Typography>
 
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ alignItems: "flex-start" }}>
@@ -994,7 +1011,7 @@ export default function PackageInstallWizard({
     const renamedFlows = Object.keys(renameMaps.flows).length;
     const renamedTriggers = Object.keys(renameMaps.plannedExecutions).length;
     const missingRequiredSecrets = secrets.filter(
-      (s) => s.required && !(secretValues[s.key] ?? '').trim(),
+      (s) => s.required && !s.provided && !(secretValues[s.key] ?? '').trim(),
     );
     return (
       <Box>
@@ -1058,7 +1075,8 @@ export default function PackageInstallWizard({
             {t('packages.install.missingGlobals', { names: formatList(manifest?.missingGlobals ?? []) })}
           </Alert>
         )}
-        {triggers.length > 0 && (
+        {update && <Alert severity="info" sx={{ mb: 2 }}>{t('packages.install.updateReplaces')}</Alert>}
+        {triggers.length > 0 && !update && (
           <Alert severity="info">{t('packages.install.triggersDisabledNote')}</Alert>
         )}
       </Box>
@@ -1067,7 +1085,7 @@ export default function PackageInstallWizard({
 
   const renderResult = (summary: InstallSummary) => {
     const installSteps: InstallStep[] = summary.steps ?? [];
-    const problems = installSteps.filter((s) => s.status === 'failed' || s.status === 'skipped');
+    const problems = installSteps.filter((s) => ['failed', 'skipped', 'needs-key'].includes(s.status));
     const partial = summary.ok && (problems.length > 0 || summary.disabled.length > 0);
     return (
       <Box>
@@ -1114,9 +1132,11 @@ export default function PackageInstallWizard({
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>{step.name}</Typography>
                       <Chip size="small" variant="outlined" label={t(STATUS_LABEL_KEY[step.status])} />
                     </Stack>
-                    {step.detail && (
+                    {(step.needs || step.note || step.detail) && (
                       <Typography variant="caption" color="text.secondary" sx={{ wordBreak: 'break-word' }}>
-                        {step.detail}
+                        {step.note
+                          ? t(STEP_NOTE_KEY[step.note], { reason: step.detail ?? '' })
+                          : step.needs ? t('packages.install.needsKeyHelp', { names: formatList(step.needs) }) : step.detail}
                       </Typography>
                     )}
                   </Box>
@@ -1174,7 +1194,7 @@ export default function PackageInstallWizard({
         title={(
           <Box sx={{ minWidth: 0 }}>
             <Typography component="span" variant="h5" sx={{ fontWeight: 700,  display: 'block' }}>
-              {t('packages.install.title', { name: preview?.package?.name ?? packageName })}
+              {t(update ? 'packages.install.updateTitle' : 'packages.install.title', { name: preview?.package?.name ?? packageName })}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
               {manifest?.info?.description || t('packages.install.subtitle')}
@@ -1204,6 +1224,7 @@ export default function PackageInstallWizard({
             >
               <Stack direction="row" spacing={1} sx={{ alignItems: "center",  flexWrap: 'wrap' }}>
                 <Chip size="small" variant="outlined" label={`v${preview?.package?.version ?? version ?? ''}`} />
+                {update && <Chip size="small" variant="outlined" label={packageId} />}
                 {(manifest.info?.publisher || preview?.package?.publisher) && (
                   <Chip
                     size="small"
@@ -1263,7 +1284,7 @@ export default function PackageInstallWizard({
                 disabled={busy || !manifest}
                 startIcon={installing ? <CircularProgress size={16} color="inherit" /> : undefined}
               >
-                {t('packages.install.action')}
+                {t(update ? 'packages.install.updateAction' : 'packages.install.action')}
               </Button>
             ) : (
               <Button
