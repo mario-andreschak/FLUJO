@@ -6,7 +6,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import { ItemRow, QuietButton, Sheet, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
-import useLatest from '@/frontend/hooks/useLatest';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import type { FlowValidationIssue } from '@/utils/shared/flowValidation';
 import { useAgentEditor } from '../steps/editor';
 import { stepName } from '../steps/stepWords';

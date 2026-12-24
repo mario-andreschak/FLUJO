@@ -77,9 +77,10 @@ const answersInTheChat = async () => (await loadConversationState(CHAT))!.messag
 /** The power goes, and the agents know nothing of a Stop that comes after it. */
 async function powerLoss(id: string): Promise<MeetingEngine> {
   copies.push(`${dataDir}-later-${copies.length}`);
-  auditor.forgetsTasks = true;
-  second.forgetsTasks = true;
-  const restarted = await afterPowerLoss(id, copies[copies.length - 1]);
+  const restarted = await afterPowerLoss(id, copies[copies.length - 1], () => {
+    auditor.forgetsTasks = true;
+    second.forgetsTasks = true;
+  });
   auditor.forgetsTasks = false;
   second.forgetsTasks = false;
   return restarted;

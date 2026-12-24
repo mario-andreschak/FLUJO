@@ -163,7 +163,8 @@ async function askPerson(capability: AgentCapability, conversationId: string | u
 }
 
 async function agentOf(conversationId: string | undefined): Promise<string | undefined> {
-  return conversationId ? getConversationStates().get(conversationId)?.flowId : undefined;
+  if (!conversationId) return undefined;
+  return getConversationStates().get(conversationId)?.flowId;
 }
 
 const REFUSALS: Record<Exclude<Verdict, 'allowed'>, string> = {
