@@ -2,12 +2,15 @@
 
 import React, { useCallback, useEffect, useId, useState } from 'react';
 import {
-  Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Stack, TextField, Typography,
+  Alert, Box, Button, CircularProgress, Stack, TextField, Typography,
 } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import type { A2APeerView } from '@/shared/types/a2a';
 import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import MainButton from '@/frontend/components/ui/MainButton';
+import QuietButton from '@/frontend/components/ui/QuietButton';
+import Sheet from '@/frontend/components/ui/Sheet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { a2aService, OutsideAgentError } from '@/frontend/services/a2a';
 
@@ -75,34 +78,29 @@ function ConnectForm({ busy, setBusy, onClose, onConnected }: {
   };
 
   return (
-    <Box component="form" onSubmit={(event: React.FormEvent) => { event.preventDefault(); void connect(); }}>
-      <DialogTitle>{t('fleet.outside.connect')}</DialogTitle>
-      <DialogContent>
-        <Stack spacing={2}>
-          <DialogContentText>{t('fleet.outside.connectHelp')}</DialogContentText>
-          <TextField autoFocus required fullWidth inputMode="url" label={t('fleet.outside.address')} placeholder="https://" value={url} onChange={(event) => { setUrl(event.target.value); setFailure(null); }} disabled={busy} />
-          <TextField fullWidth label={t('fleet.outside.name')} value={name} onChange={(event) => setName(event.target.value)} disabled={busy} />
-          <TextField
-            fullWidth
-            type="password"
-            autoComplete="new-password"
-            label={t('fleet.outside.accessKey')}
-            helperText={accessKey && !encrypted ? t('fleet.outside.notEncrypted') : t('fleet.outside.accessKeyHelp')}
-            value={accessKey}
-            onChange={(event) => setAccessKey(event.target.value)}
-            disabled={busy}
-          />
-          <Typography variant="caption" color="text.secondary">{t('fleet.outside.forDevelopers')}</Typography>
-          {failure && <AgentFailure failure={failure} busy={busy} onAgree={(address) => { void connect(address); }} />}
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
-        <Button type="submit" variant="contained" disabled={busy || !url.trim()} startIcon={busy ? <CircularProgress size={14} color="inherit" /> : undefined}>
+    <Stack component="form" spacing={2} onSubmit={(event: React.FormEvent) => { event.preventDefault(); void connect(); }}>
+      <Typography color="text.secondary">{t('fleet.outside.connectHelp')}</Typography>
+      <TextField autoFocus required fullWidth inputMode="url" label={t('fleet.outside.address')} placeholder="https://" value={url} onChange={(event) => { setUrl(event.target.value); setFailure(null); }} disabled={busy} />
+      <TextField fullWidth label={t('fleet.outside.name')} value={name} onChange={(event) => setName(event.target.value)} disabled={busy} />
+      <TextField
+        fullWidth
+        type="password"
+        autoComplete="new-password"
+        label={t('fleet.outside.accessKey')}
+        helperText={accessKey && !encrypted ? t('fleet.outside.notEncrypted') : t('fleet.outside.accessKeyHelp')}
+        value={accessKey}
+        onChange={(event) => setAccessKey(event.target.value)}
+        disabled={busy}
+      />
+      <Typography variant="caption" color="text.secondary">{t('fleet.outside.forDevelopers')}</Typography>
+      {failure && <AgentFailure failure={failure} busy={busy} onAgree={(address) => { void connect(address); }} />}
+      <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+        <QuietButton onClick={onClose} disabled={busy}>{t('common.cancel')}</QuietButton>
+        <MainButton type="submit" disabled={busy || !url.trim()} startIcon={busy ? <CircularProgress size={14} color="inherit" /> : undefined}>
           {t('fleet.outside.connectButton')}
-        </Button>
-      </DialogActions>
-    </Box>
+        </MainButton>
+      </Stack>
+    </Stack>
   );
 }
 
@@ -192,7 +190,7 @@ export default function OutsideAgents({ onNotice }: OutsideAgentsProps) {
       )}
       {agents?.length === 0 && <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>{t('fleet.outside.empty')}</Typography>}
       <Button size="small" startIcon={<AddRounded />} onClick={() => setConnectOpen(true)} sx={{ ml: -0.625 }}>{t('fleet.outside.connect')}</Button>
-      <Dialog open={connectOpen} onClose={() => { if (!connecting) setConnectOpen(false); }} maxWidth="xs" fullWidth>
+      <Sheet open={connectOpen} title={t('fleet.outside.connect')} onClose={() => { if (!connecting) setConnectOpen(false); }}>
         {connectOpen && (
           <ConnectForm
             busy={connecting}
@@ -201,7 +199,7 @@ export default function OutsideAgents({ onNotice }: OutsideAgentsProps) {
             onConnected={(agent) => { keep(agent); onNotice(t('fleet.outside.connected', { name: agent.name })); }}
           />
         )}
-      </Dialog>
+      </Sheet>
       <ConfirmDeleteDialog name={removing?.name ?? null} confirmLabel={t('fleet.outside.remove')} onCancel={() => setRemoving(null)} onConfirm={() => { void remove(); }} />
     </Box>
   );

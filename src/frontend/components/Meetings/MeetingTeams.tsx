@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import {
-  Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField,
-} from '@mui/material';
+import { Alert, Box, CircularProgress, Stack, TextField } from '@mui/material';
 import { TeamHeader } from '@/frontend/components/Chat/UltrateamCard';
 import { ChatMarkdownContent } from '@/frontend/components/Chat/ChatMarkdown';
+import MainButton from '@/frontend/components/ui/MainButton';
+import QuietButton from '@/frontend/components/ui/QuietButton';
+import Sheet from '@/frontend/components/ui/Sheet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useFreshRead } from '@/frontend/hooks/useFreshRead';
@@ -90,11 +91,12 @@ interface CommissionTeamDialogProps {
 }
 
 export function CommissionTeamDialog({ open, onClose, ...form }: CommissionTeamDialogProps) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   return (
-    <Dialog open={open} onClose={() => { if (!busy) onClose(); }} maxWidth="sm" fullWidth>
+    <Sheet open={open} title={t('meetings.team.commission')} onClose={() => { if (!busy) onClose(); }}>
       {open && <CommissionTeamForm {...form} busy={busy} setBusy={setBusy} onClose={onClose} />}
-    </Dialog>
+    </Sheet>
   );
 }
 
@@ -127,18 +129,13 @@ function CommissionTeamForm({ meeting, suggestedGoal, busy, setBusy, onClose, on
   };
 
   return (
-    <Box component="form" onSubmit={start}>
-      <DialogTitle>{t('meetings.team.commission')}</DialogTitle>
-      <DialogContent>
-        <Stack spacing={1.5} sx={{ pt: 1 }}>
-          <TextField autoFocus fullWidth multiline minRows={2} maxRows={10} label={t('meetings.team.goalLabel')} value={goal} onChange={(event) => setGoal(event.target.value)} disabled={busy} />
-          {failure && <Alert severity="error">{t('chat.remote.failed', { error: failure })}</Alert>}
-        </Stack>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
-        <Button type="submit" variant="contained" disabled={busy || !goal.trim()} startIcon={busy ? <CircularProgress size={14} color="inherit" /> : undefined}>{t('meetings.team.commission')}</Button>
-      </DialogActions>
-    </Box>
+    <Stack component="form" spacing={2} onSubmit={start}>
+      <TextField autoFocus fullWidth multiline minRows={2} label={t('meetings.team.goalLabel')} value={goal} onChange={(event) => setGoal(event.target.value)} disabled={busy} />
+      {failure && <Alert severity="error">{t('chat.remote.failed', { error: failure })}</Alert>}
+      <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+        <QuietButton onClick={onClose} disabled={busy}>{t('common.cancel')}</QuietButton>
+        <MainButton type="submit" disabled={busy || !goal.trim()} startIcon={busy ? <CircularProgress size={14} color="inherit" /> : undefined}>{t('meetings.team.commission')}</MainButton>
+      </Stack>
+    </Stack>
   );
 }
