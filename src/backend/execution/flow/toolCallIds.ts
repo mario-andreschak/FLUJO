@@ -3,6 +3,7 @@
 import type { ModelStreamDelta } from '@/backend/services/model/adapters/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
+import type { SharedState } from './types';
 
 /**
  * Hands out ids that are not taken yet. A free id stays as it is; a taken one counts on from its own
@@ -97,4 +98,44 @@ export function withOwnToolCallIds(messages: FlujoChatMessage[]): FlujoChatMessa
     };
   });
   return changed ? owned : messages;
+}
+
+/**
+ * An approval/debug pause intentionally persists an unanswered assistant
+ * tool-call turn. It is not crash damage: the parked state carries the exact
+ * calls/action that resume must process. Repairing it would insert fake
+ * "interrupted" results before Step/Continue and either duplicate execution
+ * or erase the approval boundary.
+ */
+export function answersOpenToolCallsItself(state: SharedState): boolean {
+  return (state.status === 'paused_debug'
+      && (!!state.debugPendingAction || !!state.debugPendingToolCalls?.length))
+    || (state.status === 'awaiting_tool_approval' && !!state.pendingToolCalls?.length)
+    // A mixed tool batch keeps its handoff unanswered until all ordinary calls
+    // finish. runFlow resumes this persisted staged operation deterministically.
+    || !!state.handoffRequested
+    // A person decided on a Static node's wait. The node answers the call when it
+    // resumes, and a crash before that leaves this decision to be picked up.
+    || !!state.staticHold?.decision
+    // The same for a Human step: the node applies the saved answer when it resumes.
+    || !!state.humanTask?.decision;
+}
+
+/**
+ * Continue leaves the debugger before the run picks up its parked calls, so
+ * the run is already `running` then. Those calls are still waiting, not lost
+ * (#1649). A stopped run never runs them, so it answers them like any other.
+ */
+export function parkedToolCallIds(state: SharedState): Set<string> {
+  return new Set(state.status === 'running' ? (state.debugPendingToolCalls ?? []).map((call) => call.id) : []);
+}
+
+/**
+ * Turn start: a saved chat or a history another app sent may repeat a tool-call
+ * id. Later calls get their own, so a call that lost its answer is found again.
+ * Open calls a paused run answers itself keep the ids it saved.
+ */
+export function giveToolCallsOwnIds(state: SharedState): void {
+  if (answersOpenToolCallsItself(state) || parkedToolCallIds(state).size > 0) return;
+  state.messages = withOwnToolCallIds(state.messages ?? []);
 }

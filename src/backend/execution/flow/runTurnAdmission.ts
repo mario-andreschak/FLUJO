@@ -12,7 +12,7 @@ import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shar
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
 import { stampTurnClock } from './messageClock';
-import { giveToolCallsOwnIds } from './conversationLog';
+import { giveToolCallsOwnIds } from './toolCallIds';
 
 const log = createLogger('backend/execution/flow/runTurnAdmission');
 

@@ -24,7 +24,6 @@ import {
   projectModelContextMessages,
   recoverConversationTranscript,
   recoverMessagesFromLog,
-  giveToolCallsOwnIds,
   repairDanglingToolCalls,
   INTERRUPTED_TOOL_RESULT_CONTENT,
   repairTruncatedConversationLog,
@@ -33,6 +32,7 @@ import {
   _setConversationLogDirForTests,
   prepareConversationSequence,
 } from '@/backend/execution/flow/conversationLog';
+import { giveToolCallsOwnIds } from '@/backend/execution/flow/toolCallIds';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { SharedState } from '@/backend/execution/flow/types';

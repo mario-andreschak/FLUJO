@@ -11,4 +11,4 @@ Enforced by:
 - `__tests__/flow/toolCallIds.test.ts`
 - `__tests__/flow/selfHostedToolScriptRuns.test.ts`
 - `createReplyToolCallIds` in `src/backend/execution/flow/toolCallIds.ts`
-- `giveToolCallsOwnIds` in `src/backend/execution/flow/conversationLog.ts`
+- `giveToolCallsOwnIds` in `src/backend/execution/flow/toolCallIds.ts`
