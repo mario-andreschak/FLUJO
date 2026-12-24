@@ -5,7 +5,6 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { traceSpan } from './turnTrace';
 import { SharedState } from '@/backend/execution/flow/types';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
-import { isAiGone } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { answererIsMissing } from '@/backend/execution/flow/chatSetup/types';
 import { validateFlowForRun, validateFlowObjectForRun } from '@/backend/execution/flow/validateFlowForRun';
 import { entryConditionStartNodeId } from '@/utils/shared/edgeConditions';
@@ -72,7 +71,8 @@ export async function runPreflightChecks(preflight: RunPreflight): Promise<boole
         : await validateFlowForRun(sharedState.flowId));
       if (!validation.isRunnable) {
         const errs = validation.issues.filter(i => i.severity === 'error');
-        const missing = sharedState.source === 'chat' && await isAiGone(sharedState) ? answererIsMissing('ai') : undefined;
+        const missing = sharedState.source === 'chat' && errs.some(({ code }) => code === 'process-model-missing')
+          ? answererIsMissing('ai') : undefined;
         const message = missing?.message ??
           `This flow can't run yet — please fix the following before running:\n` +
           errs.map(e => `• ${e.message}`).join('\n');

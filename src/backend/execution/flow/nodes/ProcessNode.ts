@@ -88,6 +88,7 @@ import {
   learnedToolEncodedNames,
   resolveLearnedToolsForStep,
 } from '../toolLoading/learnedTools';
+import { workStartedAt } from '../conversationStateRegistry';
 import { stepToolResultsFor } from '../stepToolResults';
 import { refusedHandoffCalls } from '../handoffArgumentCheck';
 import OpenAI from 'openai';
@@ -95,6 +96,10 @@ import { v4 as uuidv4 } from 'uuid'; // Import uuid
 
 // Create a logger instance for this file
 const log = createLogger('backend/flow/execution/nodes/ProcessNode');
+
+/** What the step sets for its own AI. An AI that stands in for a deleted one works with its own settings. */
+const ownOptions = (properties: ProcessNodeParams['properties'] | undefined, answeringModelId: string) =>
+  properties?.boundModel === answeringModelId ? properties : undefined;
 
 /** Keep checked graph bindings stable across awaits and shared-state aliases. */
 function freezePreparedBindings<T>(value: T): T {
@@ -414,7 +419,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     }
     const boundModel = node_params?.properties?.boundModel;
     if (!boundModel) throw new Error('Process node requires a bound model');
-    return this.prepAdmitted(sharedState, node_params, await admitCatalogModel(boundModel));
+    const admission = await admitCatalogModel(boundModel, sharedState.executionExtensionContext ? undefined
+      : { startedAt: workStartedAt(sharedState), allowedModels: sharedState.allowedModels });
+    return this.prepAdmitted(sharedState, node_params, admission);
   }
 
   private async prepAdmitted(
@@ -444,9 +451,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     };
     // A policy is recorded by the members it actually tries, which are not known yet.
     if (!admission.model.fallbackPolicy) recordModelUsed(boundModel);
-    const nodeReasoningEffort = typeof node_params?.properties?.reasoningEffort === 'string'
-      ? node_params.properties.reasoningEffort.trim()
-      : '';
+    const nodeReasoningEffort = withOverridesOfStep(ownOptions(node_params?.properties, boundModel), undefined)?.reasoningEffort;
     if (nodeReasoningEffort && !admission.model.fallbackPolicy) {
       const caps = getModelConfigurationCapabilities(
         admission.model.provider,
@@ -1540,7 +1545,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             // lets the adapter apply its own default when both are unset.
             maxTokens: node_params?.properties?.maxTokens,
             temperatureOverride: prepResult.temperatureOverride,
-            modelOverrides: withOverridesOfStep(node_params?.properties, prepResult.modelOverrides),
+            modelOverrides: withOverridesOfStep(ownOptions(node_params?.properties, prepResult.boundModel), prepResult.modelOverrides),
             // Thread the existing Process-node summarizing-compaction settings;
             // ModelHandler previously resolved them with `undefined` (#356).
             compactionMode: node_params?.properties?.compactionMode,

@@ -1,7 +1,7 @@
 # Memory ranking golden set
 
-`golden-v1.json` and `golden-semantic-v1.json` are synthetic, privacy-safe
-fixtures for the memory ranking A/B evaluator. They must never contain copied
+`golden-v1.json`, `golden-semantic-v1.json` and `note-pairs-v1.json` are synthetic,
+privacy-safe fixtures for the memory ranking A/B evaluator. They must never contain copied
 workspace or production memory text.
 
 All timestamps are fixed Unix milliseconds. Cases use explicit IDs as their
@@ -33,6 +33,15 @@ Neither fixture may call a model, embedding service, network, or workspace
 storage. Variants are explicit experiment inputs and are not persisted workspace
 settings.
 
+`note-pairs-v1.json` holds pairs of a confirmed note and a new one, by language and
+by how the two relate. Pairs under `same` must be joined, pairs under `reworded`
+may be, all others must stay apart. Add a pair here before you change what counts
+as the same note (`memoryStatementKey`):
+
+```sh
+npm run test:memory-experiment -- --fixture=__tests__/fixtures/memory-ranking/note-pairs-v1.json
+```
+
 Run the baseline:
 
 ```sh
@@ -56,7 +65,7 @@ A strict partial variant file has this shape:
 {
   "id": "shorter-recency",
   "ranking": { "recencyHalfLifeDays": 45 },
-  "dedup": { "nearDuplicateThreshold": 0.85 }
+  "dedup": { "enabled": false }
 }
 ```
 

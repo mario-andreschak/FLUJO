@@ -7,6 +7,7 @@ import { hasOAuthIssuer } from "./oauth";
 import { readOAuthTokens } from './oauthCredentialStorage';
 import { getExternalAuthorizationStatus, serverSupportsExternalAuthorization } from "./externalAuthorization";
 import { peekRuntime } from "./lifecycleCoordinator";
+import { missingRequiredValues } from '@/utils/mcp/values';
 
 const log = createLogger('backend/services/mcp/serverStatus');
 
@@ -211,6 +212,14 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
     // error. HTTP transports fail inside connect() and produce no live stderr, so the
     // persisted error is what makes the real reason visible here.
     const effectiveError = stderrOutput || persistedError;
+    const missing = missingRequiredValues(config);
+    if (missing.length > 0) {
+      return {
+        status: "requires_authentication",
+        message: `It did not start. It asks for ${missing.join(", ")}. Enter it on the Apps page.`,
+        stderrOutput: effectiveError || undefined,
+      };
+    }
     if (effectiveError) {
       log.info(
         `getServerStatus: Using ${stderrOutput ? "stderr output" : "persisted connection error"} as error message for ${serverName}`,

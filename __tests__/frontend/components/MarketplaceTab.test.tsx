@@ -115,6 +115,29 @@ describe('MarketplaceTab search controls', () => {
     expect(screen.queryByText(partialLabel)).not.toBeInTheDocument();
   });
 
+  it('goes on after the search expired, without showing an app twice', async () => {
+    const page = (names: string[], nextCursor?: string) => ({ ok: true, status: 200, json: async () => ({
+      ...registryResponse, metadata: { nextCursor },
+      servers: names.map((name) => ({ ...registryResponse.servers[0], server: { ...registryResponse.servers[0].server, name: `io.test/${name}`, title: `App ${name}` } })),
+    }) });
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(page(['a', 'b'], 'old'))
+      .mockResolvedValueOnce({ ok: false, status: 410, json: async () => ({ success: false, error: 'expired' }) })
+      .mockResolvedValueOnce(page(['new', 'a'], 'fresh'))
+      .mockResolvedValueOnce(page(['b', 'c']));
+    render(<MarketplaceTab onAdd={jest.fn()} onClose={jest.fn()} />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search MCP servers' }), { target: { value: 'weather' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await screen.findByText('App b');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('App new');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('App c');
+    for (const name of ['a', 'b', 'new', 'c']) expect(screen.getAllByText(`App ${name}`)).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+    expect(document.querySelector(`.${alertClasses.colorError}`)).toBeNull();
+  });
+
   it('keeps an ordinary pagination failure visible alongside the bounded coverage notice', async () => {
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => ({ ...registryResponse, metadata: {

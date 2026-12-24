@@ -15,6 +15,8 @@ jest.mock('@/backend/services/mcp/config', () => ({
 }));
 
 import { MCPOAuthClientProvider } from '@/backend/services/mcp/oauth';
+import { forgetRetiringServer, keepRetiringServer, retiringServerConfig } from '@/backend/services/mcp/retiringServers';
+import { loadTrashItem, putInTrash } from '@/backend/services/trash';
 import { createLogger } from '@/utils/logger';
 const mockLog = createLogger('test') as unknown as Record<'info' | 'verbose' | 'debug' | 'warn' | 'error', jest.Mock>;
 
@@ -62,6 +64,24 @@ describe('OAuth credential logging and persistence acknowledgements', () => {
     await expect(provider.tokens()).resolves.toMatchObject(tokens);
     await expect(provider.codeVerifier()).resolves.toBe('synthetic-new-verifier');
     expect(config.oauthClientInformation).toMatchObject({ format: 'flujo-oauth-v1', ciphertext: expect.stringMatching(/^v2:/) });
+  });
+  it('keeps renewed tokens of a deleted app for the work that still uses it and for when it comes back', async () => {
+    const saved = { ...config };
+    keepRetiringServer(saved);
+    const { id } = await putInTrash({ kind: 'mcp-server', itemId: config.name, label: config.name, payload: { ...config } });
+    mockLoadConfigs.mockResolvedValue([]);
+    try {
+      await provider.saveTokens(tokens);
+      const renewed = expect.objectContaining({ format: 'flujo-oauth-v1' });
+      expect(retiringServerConfig(config.name)).toBe(saved);
+      expect(saved.oauthTokens).toEqual(renewed);
+      expect(await loadTrashItem(id)).toMatchObject({ payload: { name: config.name, oauthTokens: renewed } });
+      expect(mockSaveConfigs).not.toHaveBeenCalled();
+      await expect(provider.tokens()).resolves.toMatchObject(tokens);
+    } finally {
+      forgetRetiringServer(config.name);
+    }
+    await expect(provider.saveTokens(tokens)).rejects.toThrow('OAuth credential persistence failed');
   });
   it('retains the browser authorization URL without logging its state or private parameters', async () => {
     const url = new URL('https://oauth.invalid/authorize?state=synthetic-private-state&extra=synthetic-private-parameter');

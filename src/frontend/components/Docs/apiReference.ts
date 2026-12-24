@@ -564,7 +564,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         path: '/api/planned-executions',
         summary:
           'GET lists all planned executions with live trigger status and last run; POST creates one; PATCH toggles the global pause switch ({ paused: boolean }).',
-        response: 'GET: { paused, executions: [{ execution, status, lastRun, needsStarter? }] }. needsStarter: a team’s automation nobody is recorded for; saving it takes it over.',
+        response: 'GET: { paused, executions: [{ execution, status, lastRun, needsStarter?, missing? }] }. needsStarter: a team’s automation nobody is recorded for; saving it takes it over. missing (agent or app): it names one that was deleted.',
       },
       {
         method: 'GET',

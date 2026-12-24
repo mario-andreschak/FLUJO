@@ -16,8 +16,11 @@ const assertLocalRequestMock = jest.fn();
 const assertUnlockedMock = jest.fn();
 
 const deleteForGoodMock = jest.fn();
+const deletedWithMock = jest.fn(async (): Promise<unknown[]> => []);
+jest.mock('@/backend/services/scheduler/missingTargets', () => ({ missingTargets: async () => new Map() }));
 jest.mock('@/backend/services/trash', () => ({
   loadTrashItem: (...args: unknown[]) => loadTrashItemMock(...args),
+  withTrashMembers: async (item: unknown) => [item, ...await deletedWithMock()],
   deleteTrashItemForGood: (...args: unknown[]) => deleteForGoodMock(...args),
   restoreTrashItem: async (id: string, restore: (payload: unknown, entry: unknown) => Promise<void>) => {
     const item = await loadTrashItemMock(id);
@@ -272,6 +275,25 @@ describe('planned execution Persona trust boundary', () => {
 
     loadTrashItemMock.mockResolvedValue(null);
     expect((await deleteTrash(request('/api/trash/undo-1'), trash)).status).toBe(404);
+  });
+
+  it('keeps the rules of what was deleted for a package and an app in the trash', async () => {
+    const trash = { params: Promise.resolve({ id: 'undo-1' }) };
+    const refused = async () => {
+      assertLocalRequestMock.mockReset().mockReturnValue(new Response('forbidden', { status: 403 }));
+      return (await deleteTrash(request('/api/trash/undo-1'), trash)).status === 403;
+    };
+    loadTrashItemMock.mockResolvedValue({ kind: 'flow', payload: {} });
+    deleteForGoodMock.mockResolvedValue(true);
+    expect(await refused()).toBe(false);
+    for (const kind of ['mcp-server', 'package']) {
+      loadTrashItemMock.mockResolvedValue({ kind, payload: {} });
+      expect(await refused()).toBe(true);
+      expect(assertLocalRequestMock).toHaveBeenCalledWith(expect.anything());
+    }
+    deletedWithMock.mockResolvedValueOnce([{ kind: 'automation', payload: { id: 'execution_1', personaId: 'persona_1' } }]);
+    expect(await refused()).toBe(true);
+    expect(assertLocalRequestMock).toHaveBeenCalledWith(expect.anything(), { strictLoopback: true });
   });
 
   it('filters Persona targets from remote lists without initializing or arming them', async () => {

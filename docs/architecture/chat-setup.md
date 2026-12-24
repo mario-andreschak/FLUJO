@@ -74,9 +74,11 @@ the apps on its own page and with no others: which ones it may use is agreed
 there and fixed for each task. The instructions of the chat do reach it.
 
 Nobody is refused because somebody left. A chat whose AI or agent is gone still
-opens, says who is missing, and goes on as soon as somebody else is chosen. When
-the chat's own version of an agent needs an AI that is gone and the saved agent
-does not, the next answer takes the saved one.
+opens and says who is missing. For an AI that is gone another one answers, as
+everywhere (see [Workspace trash](./workspace-trash.md)), and the record names the
+one that did; that goes on until the person chooses somebody. For an agent nobody
+answers until then. When the chat's own version of an agent needs an AI that is
+gone and the saved agent does not, the next answer takes the saved one.
 
 Saving a setup as an agent keeps all of it: the options go into its steps, the
 added apps become its own, and Start leads to the chosen first step.

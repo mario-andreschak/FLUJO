@@ -299,7 +299,7 @@ describe('an agent that was changed or deleted', () => {
     expect(c.version).not.toBe(a.version);
   });
 
-  it('works with its newest version when the version of the chat needs an AI that is gone, and else says who is missing', async () => {
+  it('works with its newest version when the version of the chat needs an AI that is gone, and else another AI stands in and the chat says so', async () => {
     await chats.connectAi('retiring');
     for (const id of ['moved-on', 'left-behind']) {
       await chats.saveAgent(id, 'retiring', 'I had another AI.');
@@ -316,8 +316,9 @@ describe('an agent that was changed or deleted', () => {
 
     const { setup } = await chats.read('left-behind');
     expect(setup.missing).toMatchObject({ kind: 'ai', name: 'AI retiring', instead: { kind: 'ai', id: 'one' } });
-    expect(JSON.stringify(await (await chats.send('left-behind', 'Still there?')).json())).toContain('Choose who answers');
-    await chats.settle();
+    await chats.ask('left-behind', 'Still there?');
+    expect((await answersOf('left-behind')).at(-1)).toMatchObject({ kind: 'agent', id: 'left-behind', ais: [{ id: 'one' }] });
+    expect((await chats.read('left-behind')).setup).toEqual(setup);
     await chats.setup('left-behind', { answerer: setup.missing!.instead });
     await chats.ask('left-behind', 'Hello again');
     expect((await answersOf('left-behind')).at(-1)).toMatchObject({ kind: 'ai', id: 'one' });
@@ -338,14 +339,30 @@ describe('an agent that was changed or deleted', () => {
       const { setup, messages } = await chats.read(chat);
       expect(messages).toHaveLength(2);
       expect(setup.missing).toMatchObject({ kind, name, instead: { kind: 'ai', id: 'one' } });
-      const refused = await chats.send(chat, 'Hello?');
-      expect(JSON.stringify(await refused.json())).toContain('Choose who answers');
+      const answer = await chats.send(chat, 'Hello?');
+      if (kind === 'agent') expect(JSON.stringify(await answer.json())).toContain('Choose who answers');
       await chats.settle();
       expect((await chats.setup(chat, { level: 'ask' })).missing).toMatchObject({ kind, name });
       expect((await chats.setup(chat, { answerer: setup.missing!.instead }))).not.toHaveProperty('missing');
       await chats.ask(chat, 'Hello again');
-      expect((await answersOf(chat)).map(({ name: who }) => who)).toEqual([name, 'AI one']);
+      expect((await answersOf(chat)).map(({ name: who }) => who)).toEqual([name, ...(kind === 'ai' ? ['AI one'] : []), 'AI one']);
     }
+  });
+
+  it('asks for somebody else when no AI is left', async () => {
+    await chats.connectAi('last');
+    await chats.newChat('nobody-left');
+    await chats.setup('nobody-left', { answerer: ai('last') });
+    const others = jest.spyOn(modelService, 'loadModels').mockResolvedValue([]);
+    try {
+      const refused = await chats.send('nobody-left', 'Hello?');
+      expect(JSON.stringify(await refused.json())).toContain('Choose who answers');
+      await chats.settle();
+    } finally {
+      others.mockRestore();
+    }
+    await chats.ask('nobody-left', 'And now?');
+    expect((await answersOf('nobody-left')).at(-1)).toMatchObject({ kind: 'ai', id: 'last' });
   });
 });
 

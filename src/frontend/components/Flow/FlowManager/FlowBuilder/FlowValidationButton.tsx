@@ -43,6 +43,8 @@ const log = createLogger('components/flow/FlowBuilder/FlowValidationButton');
 interface FlowValidationButtonProps {
   nodes: FlowNode[];
   edges: Edge[];
+  allowedModels?: string[];
+  flows?: Array<{ id: string }>;
 }
 
 function fileAccessSnapshot(
@@ -70,7 +72,7 @@ function fileAccessSnapshot(
  * lists what it finds. Clicking an issue opens the offending node's properties modal via the
  * `editNode` event the Canvas already listens for, so the user can jump straight to the fix.
  */
-export const FlowValidationButton: React.FC<FlowValidationButtonProps> = ({ nodes, edges }) => {
+export const FlowValidationButton: React.FC<FlowValidationButtonProps> = ({ nodes, edges, allowedModels, flows }) => {
   const { t, tp } = useI18n();
   const [open, setOpen] = useState(false);
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
@@ -165,8 +167,8 @@ export const FlowValidationButton: React.FC<FlowValidationButtonProps> = ({ node
         : undefined;
 
       const result = validateFlow(
-        { nodes, edges },
-        { models, servers, serverTools, fileAccessMcp }
+        { nodes, edges, allowedModels },
+        { models, standInForDeletedModels: true, flows, servers, serverTools, fileAccessMcp }
       );
       setIssues(result.issues);
     } catch (error) {
@@ -176,7 +178,7 @@ export const FlowValidationButton: React.FC<FlowValidationButtonProps> = ({ node
     } finally {
       setLoading(false);
     }
-  }, [nodes, edges, t]);
+  }, [nodes, edges, allowedModels, flows, t]);
 
   const handleOpen = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     setAnchorEl(event.currentTarget);

@@ -1,7 +1,7 @@
 import { SPOTLIGHT_SERVERS, normalizeSpotlightSource } from '@/shared/config/spotlightServers';
 import type { McpRecommendationCost, McpRecommendationSupportEvidence, McpRecommendationTier } from '@/shared/types/mcp/assistant';
 import type { InstallOption, RegistryServer } from '@/utils/mcp/registry';
-import { getInstallOptions, isAutoInstallable } from '@/utils/mcp/registry';
+import { getInstallOptions } from '@/utils/mcp/registry';
 import { discoveryRelevance } from '@/shared/mcpDiscoverySearch';
 
 // Capabilities describe shipped integrations, not a safety or price judgment of
@@ -115,7 +115,7 @@ export function compareMcpRecommendationPreferences(left: McpRecommendationPrefe
 
 /** Rank fetched metadata before any popularity-only result limit is applied. */
 export function bestMcpRecommendationPreference(server: RegistryServer, score = 0): McpRecommendationPreference {
-  const options = getInstallOptions(server).filter(isAutoInstallable);
+  const options = getInstallOptions(server);
   const preferences = options.map(option => ({ tier: recommendationTier(server, option), cost: recommendationCost(server, option).kind, score, identity: server.name }));
   return preferences.sort(compareMcpRecommendationPreferences)[0]
     ?? { tier: 'local-unreviewed', cost: 'unknown', score, identity: server.name };

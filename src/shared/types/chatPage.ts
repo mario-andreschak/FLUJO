@@ -222,7 +222,7 @@ export interface ChatSetup {
     startAt?: string;
   };
   newerVersion?: boolean;
-  /** Who should answer next is gone. The chat goes on as soon as somebody else is chosen. */
+  /** Who should answer next is gone. Until somebody else is chosen, another AI stands in for an AI, and nobody for an agent. */
   missing?: {
     kind: 'ai' | 'agent' | 'memory';
     name: string;

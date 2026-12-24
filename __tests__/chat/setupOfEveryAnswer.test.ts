@@ -53,7 +53,6 @@ it('holds in every order', async () => {
     if (!(await modelService.loadModels()).some(({ id }) => id === 'three')) await chats.connectAi('three');
     await chats.newChat(chat);
     let isThreeGone = false;
-    let refused = 0;
     let counts = await chats.setup(chat, { answerer: { kind: 'ai', id: 'one' } });
     const answered: Array<{ setup: ReturnType<typeof expected>; told: string }> = [];
     const apply = async (wanted: typeof counts | Record<string, unknown>) => {
@@ -86,13 +85,10 @@ it('holds in every order', async () => {
       else if (next.do === 'disconnectAi') {
         if (!isThreeGone) await modelService.deleteModel('three');
         isThreeGone = true;
-      } else if (isThreeGone && counts.answerer.id === 'three') {
-        expect((await chats.read(chat)).setup.missing).toMatchObject({ kind: 'ai', name: 'AI three' });
-        expect((await chats.send(chat, 'Is somebody there?')).ok).toBe(false);
-        await chats.settle();
-        refused++;
       } else {
-        const started = expected(counts);
+        const isStandIn = isThreeGone && counts.answerer.id === 'three';
+        if (isStandIn) expect((await chats.read(chat)).setup.missing).toMatchObject({ kind: 'ai', name: 'AI three' });
+        const started = { ...expected(counts), ...(isStandIn ? { id: 'one' } : {}) };
         const asked = chats.asked.length;
         chats.holdAnswers();
         const answer = chats.send(chat, `Question ${answered.length + 1}`);
@@ -106,7 +102,7 @@ it('holds in every order', async () => {
       const { messages } = await chats.read(chat);
       const records = messages.flatMap(({ answeredBy }) => answeredBy ? [answeredBy] : []);
       expect(records.map(record => essence(record))).toEqual(answered.map(({ setup }) => expect.objectContaining(setup)));
-      expect(messages).toHaveLength(answered.length * 2 + refused);
+      expect(messages).toHaveLength(answered.length * 2);
     }
   }), { numRuns: 15 });
 });
