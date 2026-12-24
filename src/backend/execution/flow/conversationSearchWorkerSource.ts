@@ -232,7 +232,7 @@ function filesOf(id) {
       if (text === undefined) return undefined;
       let saved;
       try { saved = JSON.parse(text); } catch { /* the log has the messages of a damaged file too */ }
-      const messages = listOf(saved?.messages);
+      const messages = listOf(saved?.messages).map((message, index) => message?.id ? message : { ...message, id: 'message-' + (index + 1) });
       if (!Array.isArray(saved?.messageSegments) || messages.length > 0) {
         return [{ name: mark.text, start: 0, read: async () => inOneTalk(await messagesInLog(id, 0), messages) }];
       }

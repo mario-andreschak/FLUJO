@@ -52,6 +52,15 @@ describe('project Git integration', () => {
     await expect(readProjectGit(plain)).resolves.toBeNull();
   });
 
+  it('does not take a repository Git cannot read for a folder without one', async () => {
+    const inside = path.join(repo, 'inside');
+    await fs.mkdir(inside);
+    await fs.writeFile(path.join(repo, '.git', 'HEAD'), 'broken');
+    await expect(readProjectGit(repo)).rejects.toMatchObject({ code: 'GIT_FAILED' });
+    await expect(readProjectGit(inside)).rejects.toMatchObject({ code: 'GIT_FAILED' });
+    await expect(readProjectGit(path.join(parent, 'deleted'))).resolves.toBeNull();
+  });
+
   it('creates and switches branches, refusing a dirty tree', async () => {
     await createProjectBranch(repo, 'feature/login');
     expect((await readProjectGit(repo))?.branch).toBe('feature/login');

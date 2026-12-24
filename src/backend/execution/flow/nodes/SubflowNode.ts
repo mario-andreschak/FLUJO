@@ -56,6 +56,7 @@ import {
   writeRunResource,
 } from '@/backend/services/runResources';
 import { isCancelledByAncestry } from '../cancellation';
+import { withoutDisabledMessages } from '../disabledMessages';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { loadConversationState } from '../loadConversationState';
@@ -1038,7 +1039,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
     } else {
       // Check retained/recovered context before sanitizing/copying its graph.
       reserveSubflowSpawn(budget, { messages: sharedState.messages }, spawnTasks?.length ?? 0, Boolean(spawnTasks));
-      const sanitized = sanitizeForSubflow(sharedState.messages);
+      const sanitized = sanitizeForSubflow(withoutDisabledMessages(sharedState.messages));
       prepResult.messages = inputMode === 'latest-message' ? latestUserMessage(sanitized) : sanitized;
     }
 

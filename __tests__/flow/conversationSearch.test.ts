@@ -5,7 +5,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Worker as NodeWorker, WorkerOptions } from 'node:worker_threads';
-import { conversationSearchFiles, conversationStateFile } from '@/backend/execution/flow/conversationFiles';
+import { conversationSearchFiles, conversationStateFile, loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { appendRawForState, replaceConversationTranscript } from '@/backend/execution/flow/conversationLog';
 import { chatSearchOfUrl, searchChats, searchInChat } from '@/backend/execution/flow/conversationSearch';
 import { askForChats, closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
@@ -246,6 +246,15 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     expect(await found('penguin')).toEqual([]);
     expect(await found('albatross')).toEqual(['crashed']);
     expect(await placesIn('old-shape')).toEqual(['kept', 'compacted']);
+  });
+
+  it('names a message that an older FLUJO saved without an id as the chat does', async () => {
+    const old = chat('without-ids');
+    old.messages = [says('', 'Hello'), says('', 'Where is the walrus?')].map(message => ({ ...message, id: undefined })) as never;
+    await fs.mkdir(path.dirname(conversationStateFile('x')), { recursive: true });
+    await fs.writeFile(conversationStateFile('without-ids'), JSON.stringify(old));
+    const { messages } = (await loadConversationFile('without-ids'))!;
+    expect(await placesIn('without-ids', 'walrus')).toEqual([messages![1].id]);
   });
 
   it('finds the messages of a lost or damaged message file in the log', async () => {

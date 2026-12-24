@@ -1,0 +1,249 @@
+import { HANDOFF_TOOL_PREFIX, SUBFLOW_TOOL_PREFIX } from './handoffNaming';
+
+/** What `stepLineOf` needs to know about one step. */
+export interface StepFacts {
+  toolName: string;
+  /** JSON as the AI wrote it. It may be cut off. */
+  arguments?: string;
+  /** The app the tool belongs to, when the name of the tool does not say it. */
+  app?: string;
+  helperName?: string;
+}
+
+/** A sentence of the catalogs: its key and what goes into it. */
+export interface StepSentence {
+  key: `chat.step.${
+    | 'read' | 'readFiles' | 'wrote' | 'changed' | 'changedFiles' | 'deleted' | 'deletedFiles'
+    | 'ran' | 'ranCommand' | 'waited' | 'stopped' | 'ranScript'
+    | 'searched' | 'searchedFiles' | 'searchedWeb' | 'searchedWebFor' | 'looked' | 'lookedAround'
+    | 'opened' | 'openedPage' | 'usedBrowser' | 'todo' | 'askedYou' | 'askedHelper' | 'askedNamedHelper'
+    | 'wentOn' | 'ranWorkflow' | 'lookedForTools' | 'used' | 'usedInApp'}`;
+  values?: Record<string, string>;
+}
+
+type Kind =
+  | 'read' | 'write' | 'change' | 'delete' | 'run' | 'wait' | 'stop' | 'script' | 'search' | 'look' | 'web' | 'page'
+  | 'todo' | 'ask' | 'helper' | 'workflow' | 'tools';
+
+const toolsOfKind: Record<Kind, string> = {
+  read: 'read read_file read_text_file read_media_file read_multiple_files read_many_files read_resource '
+    + 'read_mcp_resource view view_file view_image view_file_outline view_code_item notebook_read open_file',
+  write: 'write write_file write_to_file create_file write_resource',
+  change: 'edit edit_file multi_edit notebook_edit replace replace_in_file replace_file_content '
+    + 'multi_replace_file_content str_replace str_replace_editor apply_patch patch file_change move_file rename_file',
+  delete: 'delete delete_file remove_file',
+  run: 'bash shell powershell terminal exec exec_command run run_command run_shell_command command_execution '
+    + 'local_shell local_shell_call unified_exec start',
+  wait: 'wait sleep status bash_output command_status write_stdin wait_tool_call',
+  stop: 'kill kill_shell kill_bash cancel_tool_call',
+  script: 'run_tool_script',
+  search: 'grep grep_search glob search search_files search_file_content find find_by_name file_search '
+    + 'codebase_search',
+  look: 'ls list list_dir list_directory dir_tree directory_tree',
+  web: 'web_search search_web google_web_search',
+  page: 'web_fetch fetch read_url_content open_url browser_open browser_navigate',
+  todo: 'todo todo_write todo_read update_plan',
+  ask: 'question ask_user ask_question ask_user_question request_user_input',
+  helper: 'subflow task agent spawn_agent',
+  workflow: 'run_workflow workflow',
+  tools: 'search_tools tool_search register_tools list_mcp_servers list_mcp_server_tools list_mcp_resources '
+    + 'discover_capabilities',
+};
+
+const kinds = new Map(Object.entries(toolsOfKind).flatMap(([kind, names]) =>
+  names.split(' ').map(name => [name, kind as Kind] as const)));
+
+/** Words other apps also use for something else: they count only with the app they are known from. */
+const homes: Partial<Record<Kind, RegExp>> = {
+  run: /bash|shell|terminal|command/,
+  wait: /bash|shell|terminal|command/,
+  stop: /bash|shell|terminal|command/,
+  read: /file|git|bash|flujo/,
+  write: /file|git|bash|flujo/,
+  change: /file|git|bash|flujo/,
+  delete: /file|git|bash|flujo/,
+  look: /file|git|bash|flujo/,
+  helper: /flujo/,
+};
+
+function snake(name: string): string {
+  return name.replace(/([a-z\d])([A-Z])/g, '$1_$2').replaceAll('-', '_').toLowerCase();
+}
+
+/** `mcp__files__read_file` and `files__read_file` are the tool `read_file` of the app `files`. */
+function nameOf({ toolName, app }: StepFacts): { tool: string; app?: string } {
+  const parts = toolName.replace(/^mcp__/, '').split('__');
+  if (parts.length === 1) return { tool: toolName, app };
+  return { tool: parts.at(-1)!, app: app ?? parts.at(-2) };
+}
+
+type Arguments = ReadonlyMap<string, string>;
+
+function wordsOf(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() || undefined;
+  if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) return undefined;
+  return /^-(l?c|Command)$/.test(value[1] ?? '') ? value[2] : value.join(' ');
+}
+
+/** The texts among the arguments, also when the end of the JSON is missing. */
+function argumentsOf(json: string | undefined): Arguments {
+  const found = new Map<string, string>();
+  if (!json) return found;
+  if (!json.trimStart().startsWith('{')) return found.set('input', json);
+  const add = (name: string, value: unknown) => {
+    const words = wordsOf(value);
+    if (words !== undefined && !found.has(snake(name))) found.set(snake(name), words);
+    if (name === 'paths' && Array.isArray(value) && value.length === 1) add('path', value[0]);
+  };
+  try {
+    Object.entries(JSON.parse(json) as object).forEach(([name, value]) => add(name, value));
+  } catch {
+    for (const [, name, value] of json.matchAll(/"(\w+)"\s*:\s*"((?:[^"\\]|\\.)*)/g)) {
+      add(name, value.replace(/\\(.)/g, (_, sign: string) => ('nrt'.includes(sign) ? ' ' : sign)));
+    }
+  }
+  return found;
+}
+
+function first(given: Arguments, ...names: string[]): string | undefined {
+  return names.map(name => given.get(name)).find(value => value !== undefined);
+}
+
+/** As the person knows the file: inside the folder of the chat by its path, elsewhere by its name. */
+function shortPath(path: string, folder: string | undefined): string {
+  const plain = path.replaceAll('\\', '/').replace(/^file:\/+(?=[A-Za-z]:|\/)/, '');
+  const base = folder?.replaceAll('\\', '/').replace(/\/+$/, '');
+  if (base && plain.toLowerCase().startsWith(`${base.toLowerCase()}/`)) return plain.slice(base.length + 1);
+  if (base && plain.toLowerCase() === base.toLowerCase()) return base.split('/').at(-1)!;
+  const absolute = /^([A-Za-z]:|\/|[a-z][a-z\d+.-]*:\/\/)/.test(plain);
+  return absolute ? plain.split('/').filter(Boolean).at(-1) ?? plain : plain.replace(/^\.\//, '');
+}
+
+function shortCommand(command: string): string | undefined {
+  const line = command.split('\n').map(part => part.trim()).find(part => part && !part.startsWith('#'));
+  const said = line?.replace(/^(?:(?:cd|export|set|source)\s+[^;&]*(?:&&|;)\s*)+/, '').trim();
+  return said || line;
+}
+
+function shortAddress(address: string): string {
+  try {
+    const { host, pathname } = new URL(address);
+    return host ? `${host}${pathname.replace(/\/$/, '')}` : address;
+  } catch {
+    return address;
+  }
+}
+
+function plain(name: string): string {
+  return snake(name).replaceAll('_', ' ').trim();
+}
+
+const forwarders = new Set(['call_mcp_tool', 'call_tool']);
+
+function forwarded(facts: StepFacts, given: Arguments): StepFacts | undefined {
+  const toolName = first(given, 'tool', 'tool_name', 'name');
+  if (!toolName) return undefined;
+  let inner: string | undefined;
+  try {
+    const { args, arguments: named, input } = JSON.parse(facts.arguments!) as Record<string, unknown>;
+    const handed = args ?? named ?? input;
+    inner = typeof handed === 'string' ? handed : JSON.stringify(handed);
+  } catch {
+    inner = facts.arguments;
+  }
+  return { ...facts, toolName, arguments: inner, app: first(given, 'server', 'server_name') };
+}
+
+function withTarget(
+  target: string | undefined,
+  named: StepSentence['key'],
+  unnamed: StepSentence['key'],
+  value = 'target',
+): StepSentence {
+  return target ? { key: named, values: { [value]: target } } : { key: unnamed };
+}
+
+/**
+ * The plain sentence of one step of the work, whoever did it: Claude, Codex, Antigravity and FLUJO's own tools name
+ * their tools differently. The talk, the list and the details all say it with this sentence.
+ */
+export function stepLineOf(facts: StepFacts, folder?: string): StepSentence {
+  const { tool, app } = nameOf(facts);
+  const name = snake(tool);
+  const given = argumentsOf(facts.arguments);
+
+  if (forwarders.has(name)) {
+    const inner = forwarded(facts, given);
+    if (inner && !forwarders.has(snake(inner.toolName))) return stepLineOf(inner, folder);
+  }
+  if (name.startsWith(HANDOFF_TOOL_PREFIX)) {
+    return { key: 'chat.step.wentOn', values: { step: plain(name.slice(HANDOFF_TOOL_PREFIX.length)) } };
+  }
+  if (name.startsWith(SUBFLOW_TOOL_PREFIX) || name.startsWith('start_subflow_')) {
+    const helper = facts.helperName ?? plain(name.replace(/^(call|start)_subflow_/, ''));
+    return { key: 'chat.step.askedNamedHelper', values: { helper } };
+  }
+
+  const known = kinds.get(name);
+  const kind = known && app && homes[known] && !homes[known].test(app.toLowerCase()) ? undefined : known;
+  const pathGiven = first(
+    given, 'path', 'file_path', 'absolute_path', 'target_file', 'notebook_path', 'file', 'uri', 'source',
+    'directory_path', 'directory', 'dir_path',
+  );
+  const path = pathGiven && shortPath(pathGiven, folder);
+  const query = first(given, 'query', 'pattern', 'content', 'name_pattern', 'search_text', 'q');
+
+  switch (kind) {
+    case 'read':
+      return withTarget(path, 'chat.step.read', 'chat.step.readFiles');
+    case 'write':
+      return withTarget(path, 'chat.step.wrote', 'chat.step.changedFiles');
+    case 'change': {
+      const patch = first(given, 'patch', 'input');
+      const patched = [...(patch?.matchAll(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/gm) ?? [])];
+      return patched.length === 1
+        ? { key: 'chat.step.changed', values: { target: shortPath(patched[0][1].trim(), folder) } }
+        : withTarget(path, 'chat.step.changed', 'chat.step.changedFiles');
+    }
+    case 'delete':
+      return withTarget(path, 'chat.step.deleted', 'chat.step.deletedFiles');
+    case 'run': {
+      const command = first(given, 'command', 'cmd', 'command_line', 'script', 'input');
+      return withTarget(command && shortCommand(command), 'chat.step.ran', 'chat.step.ranCommand', 'command');
+    }
+    case 'wait':
+      return { key: 'chat.step.waited' };
+    case 'stop':
+      return { key: 'chat.step.stopped' };
+    case 'script':
+      return { key: 'chat.step.ranScript' };
+    case 'search':
+      return withTarget(query, 'chat.step.searched', 'chat.step.searchedFiles', 'query');
+    case 'look':
+      return withTarget(path, 'chat.step.looked', 'chat.step.lookedAround');
+    case 'web':
+      return withTarget(query, 'chat.step.searchedWebFor', 'chat.step.searchedWeb', 'query');
+    case 'page': {
+      const address = first(given, 'url', 'uri', 'address');
+      return withTarget(address && shortAddress(address), 'chat.step.opened', 'chat.step.openedPage');
+    }
+    case 'todo':
+      return { key: 'chat.step.todo' };
+    case 'ask':
+      return { key: 'chat.step.askedYou' };
+    case 'helper':
+      return withTarget(
+        facts.helperName ?? first(given, 'description', 'agent_name', 'subagent_type', 'name'),
+        'chat.step.askedNamedHelper', 'chat.step.askedHelper', 'helper',
+      );
+    case 'workflow':
+      return { key: 'chat.step.ranWorkflow' };
+    case 'tools':
+      return { key: 'chat.step.lookedForTools' };
+    default:
+      if (/browser|playwright|chrome/.test(`${app ?? ''} ${name}`.toLowerCase())) return { key: 'chat.step.usedBrowser' };
+      return app
+        ? { key: 'chat.step.usedInApp', values: { tool: plain(tool), app } }
+        : { key: 'chat.step.used', values: { tool: plain(tool) } };
+  }
+}

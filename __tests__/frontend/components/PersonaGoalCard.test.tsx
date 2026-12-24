@@ -48,6 +48,27 @@ it('offers Pause and Stop while the durable goal is waiting between sessions', a
   await waitFor(() => expect(controlWorkItemMock).toHaveBeenCalledWith('persona_frederik', 'work_marketing', 'stop'));
 });
 
+it('says that work was interrupted and lets the person go on or start again', async () => {
+  const held = { ...item, goal: { ...item.goal!, state: 'needs_input' as const, nextRunAt: undefined } };
+  const task = { state: 'ready' as const, priority: 'normal' as const, blockerTitles: [], interrupted: true as const, expectedUpdatedAt: 42 };
+  render(<PersonaGoalCard item={held} interrupted={[{ ...task, id: item.id, title: item.title }]} busy={false} mutate={mutate} />);
+  expect(screen.getByText('This work was interrupted. What it had already done is not certain.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Continue goal' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Go on' }));
+  await waitFor(() => expect(controlWorkItemMock).toHaveBeenCalledWith('persona_frederik', 'work_marketing', 'retry'));
+  fireEvent.click(screen.getByRole('button', { name: 'Start again' }));
+  await waitFor(() => expect(controlWorkItemMock).toHaveBeenCalledWith('persona_frederik', 'work_marketing', 'restart'));
+});
+
+it('names the interrupted task of a goal that itself goes on', async () => {
+  render(<PersonaGoalCard item={item} interrupted={[{ id: 'work_article', title: 'Write the article', state: 'blocked', priority: 'normal',
+    blockerTitles: [], interrupted: true, expectedUpdatedAt: 1 }]} busy={false} mutate={mutate} />);
+  expect(screen.getByText('Write the article')).toBeInTheDocument();
+  expect(screen.getByText(/Next work session:/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Go on' }));
+  await waitFor(() => expect(controlWorkItemMock).toHaveBeenCalledWith('persona_frederik', 'work_article', 'retry'));
+});
+
 it('shows a due pending session as current but preserves a future retry time', () => {
   const pending = { ...item, goal: { ...item.goal!, pendingTaskId: item.id, nextRunAt: Date.now() - 120_000 } };
   const view = render(<PersonaGoalCard item={pending} busy={false} mutate={mutate} />);
