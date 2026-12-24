@@ -10,8 +10,8 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import { answererOfAi, type Answerer } from './answerers';
 import { useSetupServices } from './services';
 import { ChatGptSignIn, ClaudeSignIn, ConnectFailed, GoogleSignIn } from './SignInPages';
+import { useDoing } from './useDoing';
 import { Loaded, useLoaded } from './useLoaded';
-import { useDoing } from './useSetup';
 import styles from './Setup.module.css';
 
 interface KeyConnection {
@@ -115,10 +115,11 @@ function KeyForm({ service, onConnected }: { service: KeyService; onConnected: (
         event.preventDefault();
         setIsAsked(true);
         if (Object.values(missing).some(Boolean)) return;
-        void connecting.run(async () => {
-          const values = { apiKey: apiKey.trim(), ...(isAzure ? { azureEndpoint, azureDeployment } : {}) };
-          onConnected(answererOfAi(await connectWithKey(onlyFree && free ? free : kind, values)));
-        });
+        const values = { apiKey: apiKey.trim(), ...(isAzure ? { azureEndpoint, azureDeployment } : {}) };
+        void connecting.run(
+          () => connectWithKey(onlyFree && free ? free : kind, values),
+          ai => onConnected(answererOfAi(ai)),
+        );
       }}
     >
       <Link href={keys} target="_blank" rel="noreferrer">{t('chat.connect.getKey', { name: new URL(keys).hostname })}</Link>
@@ -179,13 +180,15 @@ function LocalAis({ onConnected }: { onConnected: (answerer: Answerer) => void }
                 key={name}
                 primary={name}
                 secondary={t('chat.connect.use')}
-                onSelect={() => void connecting.run(async () => onConnected(answererOfAi(await connectLocal(name))))}
+                onSelect={() => void connecting.run(() => connectLocal(name), ai => onConnected(answererOfAi(ai)))}
               />
             ))}
             {!names.length && (
               <Typography>{t(isRunning ? 'chat.connect.noLocalFits' : 'chat.connect.localNotRunning')}</Typography>
             )}
-            <QuietButton onClick={loaded.readAgain}>{t('chat.connect.lookAgain')}</QuietButton>
+            <QuietButton onClick={loaded.readAgain}>
+              {t(loaded.isReadingAgain ? 'common.loading' : 'chat.connect.lookAgain')}
+            </QuietButton>
           </>
         )}
       </Loaded>

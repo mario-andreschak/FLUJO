@@ -1,7 +1,7 @@
 import type { ProjectInfo } from '@/frontend/hooks/useProjects';
 import type { Model } from '@/shared/types/model';
+import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
-import { NotSignedInError } from '../connecting';
 import type { SetupServices } from '../services';
 
 const model = (id: string, displayName: string, more: Partial<Model> = {}): Model =>
@@ -44,6 +44,8 @@ const project: ProjectInfo = {
 
 const tools = ['search_files', 'read_file', 'write_file', 'send_message'];
 
+const options: ModelConfigurationCapabilities = { maxOutputTokens: true, effortLevels: ['low', 'medium', 'high'] };
+
 /** An installation that is made up. `isNew` has no AI yet, only sign-ins on the computer. */
 export function createDemoServices({ isNew }: { isNew: boolean }): SetupServices {
   const ais: Model[] = isNew ? [] : [claude, chatgpt, local];
@@ -61,10 +63,8 @@ export function createDemoServices({ isNew }: { isNew: boolean }): SetupServices
     startsOf: async ({ kind }) => kind === 'memory'
       ? [{ id: 'letters', name: 'Write letters' }]
       : [{ id: 'step-1', name: 'Read the mail' }, { id: 'step-2', name: 'Draft the answers' }],
-    optionsOf: async () => ({
-      maxOutputTokens: true,
-      effortLevels: ['low', 'medium', 'high'],
-    }),
+    optionsOf: async () => options,
+    listedOptionsOf: async () => options,
     apps: async () => [
       { server: 'files', name: 'Files', needsAttention: false },
       { server: 'mail', name: 'Mail', needsAttention: true },
@@ -79,14 +79,13 @@ export function createDemoServices({ isNew }: { isNew: boolean }): SetupServices
       drives: [],
       folders: ['documents', 'pictures', 'projects'].map(name => ({ name, path: `/home/person/${name}` })),
     }),
-    saveAsAgent: async name => ({ id: 'agent-new', name }),
-    isOpenToOthers: async () => false,
+    saveAsAgent: async (_creationId, name) => ({ id: 'agent-new', name }),
+    hasNoPassword: async () => false,
     updateIsReady: async () => false,
     update: async () => false,
     subscriptions: async () => found,
     async connectSubscription(provider) {
-      if (provider === 'codex') throw new NotSignedInError();
-      return connected(bySubscription[provider]);
+      return provider === 'codex' ? undefined : connected(bySubscription[provider]);
     },
     connectWithKey: async kind => connected(model(kind, kind)),
     computer: async () => ({ canInstall: true }),

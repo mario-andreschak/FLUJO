@@ -4,9 +4,11 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { SetupSheetOfChat } from '@/frontend/chat/setup/SetupSheet';
 import { useChatActions } from '@/frontend/chat/store/react';
 import type { SetupServices } from '@/frontend/chat/setup/services';
+import type { ProjectInfo } from '@/frontend/hooks/useProjects';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { StandInServer } from '../standInServer';
-import { letTheBrowserMeasure, showPart } from './setupPage';
+import { heldAnswer, letTheBrowserMeasure, showPart, tryAgainNow } from './setupPage';
 
 beforeAll(letTheBrowserMeasure);
 beforeEach(() => window.localStorage.clear());
@@ -31,6 +33,27 @@ async function openSetup(setup: Partial<ChatSetup> = {}, services: Partial<Setup
   const sheet = within(await screen.findByRole('dialog', { name: 'Setup of this chat' }));
   return { ...part, sheet, saved: () => server.openChat('trip', {}).setup };
 }
+
+const agent = { kind: 'agent', id: 'agent-mail', name: 'Mail helper', version: '3' } as const;
+
+const choose = async (combobox: HTMLElement, option: string) => {
+  fireEvent.mouseDown(combobox);
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+};
+
+const websiteOn = (branch: string, copies: string[] = [], changes = 0): ProjectInfo => ({
+  path: '/projects/website',
+  name: 'website',
+  git: {
+    repoRoot: '/projects/website', branch, head: 'a', changes, upstream: null, ahead: 0, behind: 0,
+    branches: ['main', 'new-look'], remoteBranches: [],
+    worktrees: [
+      { path: '/projects/website', branch, head: 'a', main: true, managed: false },
+      ...copies.map(name => ({ path: `/copies/${name}`, branch: name, head: 'a', main: false, managed: true })),
+    ],
+  },
+});
+const inWebsite = { folder: { path: '/projects/website', name: 'website', branch: 'main' } };
 
 test('every change is saved at once, without a button for all of them', async () => {
   const { sheet, saved } = await openSetup();
@@ -90,7 +113,6 @@ test('AIs in an order become who answers', async () => {
 });
 
 test('an agent says that there is a newer version, and one button takes it', async () => {
-  const agent = { kind: 'agent', id: 'agent-mail', name: 'Mail helper', version: '3' } as const;
   const { sheet, saved } = await openSetup({ answerer: agent, newerVersion: true });
   expect(sheet.queryByRole('button', { name: /^Save as agent/ })).toBeNull();
   fireEvent.click(sheet.getByRole('button', { name: 'Use it' }));
@@ -99,15 +121,35 @@ test('an agent says that there is a newer version, and one button takes it', asy
 });
 
 test('the setup becomes an agent, and the chat stays as it is', async () => {
-  const saveAsAgent = jest.fn(async (name: string) => ({ id: 'new', name }));
+  const saveAsAgent = jest.fn(async (_creationId: string, name: string) => ({ id: 'new', name }));
   const { sheet, saved } = await openSetup({ instructions: 'Plan trips.' }, { saveAsAgent });
   const before = saved();
   fireEvent.click(sheet.getByRole('button', { name: /^Save as agent/ }));
   fireEvent.change(sheet.getByLabelText('Name of the agent'), { target: { value: 'Travel' } });
   fireEvent.click(sheet.getByRole('button', { name: 'Save as agent' }));
   expect(await sheet.findByText('Travel is saved.')).toBeTruthy();
-  expect(saveAsAgent).toHaveBeenCalledWith('Travel', expect.objectContaining({ instructions: 'Plan trips.' }));
+  expect(saveAsAgent).toHaveBeenCalledWith(expect.any(String), 'Travel', expect.objectContaining({ instructions: 'Plan trips.' }));
   expect(saved()).toEqual(before);
+});
+
+test('an agent that is saved again after a lost answer is the same agent, and the next one is another', async () => {
+  const saveAsAgent = jest.fn(async (_creationId: string, name: string) => ({ id: 'new', name }))
+    .mockRejectedValueOnce(new Error('No connection'));
+  const { sheet } = await openSetup({}, { saveAsAgent });
+  const save = (name: string) => {
+    fireEvent.change(sheet.getByLabelText('Name of the agent'), { target: { value: name } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Save as agent' }));
+  };
+  fireEvent.click(sheet.getByRole('button', { name: /^Save as agent/ }));
+  save('Travel');
+  expect(await sheet.findByText('No connection')).toBeTruthy();
+  save('Travel');
+  await sheet.findByText('Travel is saved.');
+  save('Mail');
+  await sheet.findByText('Mail is saved.');
+  const [first, again, next] = saveAsAgent.mock.calls.map(([creationId]) => creationId);
+  expect(again).toBe(first);
+  expect(next).not.toBe(first);
 });
 
 test('while the agent works, the sheet says from when a change counts', async () => {
@@ -115,6 +157,148 @@ test('while the agent works, the sheet says from when a change counts', async ()
   expect(sheet.queryByText(/Changes count from the next message/)).toBeNull();
   await act(async () => server.startRun('trip'));
   expect(await sheet.findByText('The agent is working. Changes count from the next message.')).toBeTruthy();
+});
+
+test('a change the server does not take is said on the page the person is on', async () => {
+  const { sheet, network, saved } = await openSetup();
+  fireEvent.click(sheet.getByRole('button', { name: /^Apps and tools/ }));
+  const files = await sheet.findByRole('checkbox', { name: /^Files/ });
+  network.refuseNext('changeSetup', 400);
+  fireEvent.click(files);
+  expect((await sheet.findByRole('alert')).textContent).toBe('The new settings of this chat were not saved. The old ones are back.');
+  await waitFor(() => expect(files).toHaveProperty('checked', false));
+
+  fireEvent.click(files);
+  await waitFor(() => expect(saved().apps).toEqual([{ server: 'files' }]));
+  await waitFor(() => expect(sheet.queryByRole('alert')).toBeNull());
+});
+
+test('a change on a page of the sheet survives a lost connection', async () => {
+  const { sheet, network, saved } = await openSetup();
+  fireEvent.click(sheet.getByRole('button', { name: /^Apps and tools/ }));
+  const files = await sheet.findByRole('checkbox', { name: /^Files/ });
+  network.offline = true;
+  fireEvent.click(files);
+  await waitFor(() => expect(files).toHaveProperty('checked', true));
+  expect(saved().apps).toEqual([]);
+  network.offline = false;
+  await tryAgainNow();
+  await waitFor(() => expect(saved().apps).toEqual([{ server: 'files' }]));
+  expect(files).toHaveProperty('checked', true);
+});
+
+test('numbers are saved in every spelling, and also when Escape closes the sheet', async () => {
+  const offered: ModelConfigurationCapabilities = { maxOutputTokens: true, creativity: { min: 0, max: 1, step: 0.1 } };
+  const { sheet, saved } = await openSetup({}, { optionsOf: async () => offered, listedOptionsOf: async () => offered });
+  const creativity = await sheet.findByLabelText('Creativity');
+  fireEvent.change(creativity, { target: { value: '7' } });
+  fireEvent.blur(creativity);
+  expect(sheet.getByText('Enter a number from 0 to 1.')).toBeTruthy();
+  expect(saved().options).toBeUndefined();
+  fireEvent.change(creativity, { target: { value: '0,7' } });
+  fireEvent.blur(creativity);
+  await waitFor(() => expect(saved().options).toEqual({ temperature: 0.7 }));
+
+  const longest = sheet.getByLabelText('Longest answer (tokens)');
+  fireEvent.change(longest, { target: { value: '5.000' } });
+  fireEvent.keyDown(longest, { key: 'Escape' });
+  await waitFor(() => expect(saved().options).toEqual({ temperature: 0.7, maxTokens: 5000 }));
+});
+
+test('what is saved with an AI can be set at once, and what its program lists comes later', async () => {
+  const listed = heldAnswer<ModelConfigurationCapabilities>();
+  const listedOptionsOf = jest.fn(() => listed.answer).mockRejectedValueOnce(new Error('It does not start'));
+  const { sheet, saved } = await openSetup({}, {
+    optionsOf: async () => ({ maxOutputTokens: false, effortLevels: ['low', 'high'] }), listedOptionsOf,
+  });
+  await choose(await sheet.findByRole('combobox', { name: 'How hard it thinks' }), 'High');
+  await waitFor(() => expect(saved().options).toEqual({ effort: 'high' }));
+  expect(sheet.getByText('More settings could not be loaded.')).toBeTruthy();
+
+  fireEvent.click(sheet.getByRole('button', { name: 'Try again' }));
+  await listed.give({ maxOutputTokens: false, effortLevels: ['low', 'high'], priority: true });
+  await choose(await sheet.findByRole('combobox', { name: 'Speed' }), 'Fast');
+  await waitFor(() => expect(saved().options).toEqual({ effort: 'high', speed: 'priority' }));
+  expect(sheet.queryByText('More settings could not be loaded.')).toBeNull();
+});
+
+test('an agent starts at the chosen step and keeps its own apps', async () => {
+  const { sheet, saved } = await openSetup({ answerer: agent });
+  await choose(await sheet.findByRole('combobox', { name: 'Start at step' }), 'Draft the answers');
+  await waitFor(() => expect(saved().options).toEqual({ startAt: 'step-2' }));
+  const apps = sheet.getByRole('button', { name: /^Apps and tools/ });
+  expect(apps.textContent).toContain('The agent’s own apps');
+  fireEvent.click(apps);
+  expect(sheet.getByText(/The agent keeps its own apps/)).toBeTruthy();
+});
+
+test('an agent with memory uses the chosen ability', async () => {
+  const { sheet, saved } = await openSetup({ answerer: { kind: 'memory', id: 'memory-ida', name: 'Ida' } });
+  await choose(await sheet.findByRole('combobox', { name: 'Uses the ability' }), 'Write letters');
+  await waitFor(() => expect(saved().options).toEqual({ startAt: 'letters' }));
+});
+
+test('tools an app no longer has do not count and go away with the next choice', async () => {
+  const { sheet, saved } = await openSetup({ apps: [{ server: 'files', tools: ['read_file', 'renamed', 'removed'] }] });
+  fireEvent.click(sheet.getByRole('button', { name: /^Apps and tools/ }));
+  const chooseTools = await sheet.findByRole('button', { name: 'Choose tools of Files' });
+  await waitFor(() => expect(chooseTools.textContent).toBe('1 tool'));
+  fireEvent.click(chooseTools);
+  fireEvent.click(await sheet.findByRole('checkbox', { name: /^write_file/ }));
+  await waitFor(() => expect(saved().apps).toEqual([{ server: 'files', tools: ['read_file', 'write_file'] }]));
+  fireEvent.click(sheet.getByRole('checkbox', { name: /^search_files/ }));
+  fireEvent.click(sheet.getByRole('checkbox', { name: /^send_message/ }));
+  await waitFor(() => expect(saved().apps).toEqual([{ server: 'files' }]));
+});
+
+test('an app that is not connected any more can be taken out', async () => {
+  const { sheet, saved } = await openSetup({ apps: [{ server: 'files', tools: ['read_file'] }, { server: 'calendar' }] });
+  const row = sheet.getByRole('button', { name: /^Apps and tools/ });
+  await waitFor(() => expect(row.textContent).toContain('Files (some tools) and calendar'));
+  fireEvent.click(row);
+  const gone = await sheet.findByRole('checkbox', { name: /^calendar.*Not connected any more/ });
+  fireEvent.click(gone);
+  await waitFor(() => expect(saved().apps).toEqual([{ server: 'files', tools: ['read_file'] }]));
+  fireEvent.click(sheet.getByRole('checkbox', { name: /^calendar/ }));
+  await waitFor(() => expect(saved().apps).toContainEqual({ server: 'calendar' }));
+});
+
+test('a branch is changed and a separate copy is made without leaving the page', async () => {
+  let projects = [websiteOn('main')];
+  const changeProjects = jest.fn(async (action: string, { branch }: { branch: string }) => {
+    projects = [action === 'addWorktree' ? websiteOn('new-look', [branch]) : websiteOn(branch)];
+    return projects;
+  });
+  const { sheet, saved } = await openSetup(inWebsite, {
+    projects: async () => projects,
+    changeProjects: changeProjects as unknown as SetupServices['changeProjects'],
+  });
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  await choose(await sheet.findByRole('combobox', { name: 'Branch' }), 'new-look');
+  await waitFor(() => expect(saved().folder).toMatchObject({ path: '/projects/website', branch: 'new-look' }));
+
+  const newBranch = sheet.getByLabelText('New branch');
+  fireEvent.change(newBranch, { target: { value: 'my idea' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Make a separate copy' }));
+  await waitFor(() => expect(saved().folder).toEqual({ path: '/copies/my-idea', name: 'website', branch: 'my-idea' }));
+  expect(changeProjects).toHaveBeenLastCalledWith('addWorktree', expect.objectContaining({ branch: 'my-idea', createBranch: true }));
+  expect(sheet.getByRole('combobox', { name: 'Works in' }).textContent).toBe('Separate copy: my-idea');
+  expect(sheet.getByLabelText('New branch')).toBe(newBranch);
+  expect(newBranch).toHaveProperty('value', '');
+  expect(document.activeElement).toBe(newBranch);
+});
+
+test('a branch that comes too late does not bring back a folder the person has left', async () => {
+  const switching = heldAnswer<ProjectInfo[]>();
+  const { sheet, saved } = await openSetup(inWebsite, {
+    projects: async () => [websiteOn('main')], changeProjects: () => switching.answer,
+  });
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  await choose(await sheet.findByRole('combobox', { name: 'Branch' }), 'new-look');
+  fireEvent.click(sheet.getByRole('button', { name: /^No folder/ }));
+  await waitFor(() => expect(saved().folder).toBeUndefined());
+  await switching.give([websiteOn('new-look')]);
+  expect(saved().folder).toBeUndefined();
 });
 
 test('what could not be read says so and can be read again', async () => {

@@ -52,6 +52,20 @@ test('from the first visit to the first answer it takes two clicks', async ({ pa
   await expect(page.getByText('Claude Sonnet: What is in this folder?')).toBeVisible();
 });
 
+test('the message box stays where it is, whatever comes and goes around it', async ({ page }) => {
+  await open(page, 'first');
+  const top = () => box(page).evaluate(field => field.getBoundingClientRect().top);
+  const first = await top();
+  await expect(page.getByRole('group', { name: 'Examples' })).toBeVisible();
+  expect(await top()).toBe(first);
+  await box(page).fill('Hello');
+  await expect(page.getByRole('group', { name: 'Examples' })).toHaveCount(0);
+  expect(await top()).toBe(first);
+  await page.getByRole('button', { name: 'Who answers: Choose an AI' }).click();
+  await expect(page.getByRole('button', { name: 'Claude: Use', exact: true })).toBeVisible();
+  expect(await top()).toBe(first);
+});
+
 test('the whole way to a connected AI works with the keyboard, and the words are still there', async ({ page }) => {
   await open(page, 'first');
   await box(page).fill('Hello');

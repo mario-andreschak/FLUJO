@@ -38,13 +38,14 @@ function OpenedChat({ chatId }: { chatId: string }) {
 }
 
 /** Sends as the message box of the page does: the first message makes the chat. */
-export function DemoBoxOfNewChat({ setup, onStarted, onNoAnswerer, ref, onOpenSetup }: BoxOfNewChat) {
+export function DemoBoxOfNewChat({ setup, isLooking, onStarted, onNoAnswerer, ref, onOpenSetup }: BoxOfNewChat) {
   const { startChat } = useChatActions();
   return (
     <DemoBox
       ref={ref}
       draft={NEW_CHAT}
       setup={setup}
+      isLooking={isLooking}
       onOpenSetup={onOpenSetup}
       onSend={text => isSomebody(setup.answerer) ? onStarted(startChat({ text, setup })) : onNoAnswerer()}
     />

@@ -10,10 +10,11 @@ import { levelWords } from '../LevelChooser';
 import styles from './Demo.module.css';
 
 /** The least a message box can be: words that are kept, what the chat is set to, and a button that sends. */
-export function DemoBox({ ref, draft, setup, onSend, onOpenSetup }: {
+export function DemoBox({ ref, draft, setup, isLooking, onSend, onOpenSetup }: {
   ref?: Ref<{ focus(): void; send(): void }>;
   draft: string;
   setup?: ChatSetup;
+  isLooking?: boolean;
   onSend: (text: string) => void;
   onOpenSetup: () => void;
 }) {
@@ -26,7 +27,9 @@ export function DemoBox({ ref, draft, setup, onSend, onOpenSetup }: {
     if (written.trim()) onSend(written);
   };
   useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), send }));
-  const answerer = setup && isSomebody(setup.answerer) ? setup.answerer.name : t('chat.setup.chooseAi');
+  const answerer = setup && isSomebody(setup.answerer)
+    ? setup.answerer.name
+    : t(isLooking ? 'chat.start.looking' : 'chat.setup.chooseAi');
   return (
     <form
       className={styles.box}

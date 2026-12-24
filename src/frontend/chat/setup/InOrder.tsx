@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, IconButton, Typography } from '@mui/material';
+import { IconButton, Typography } from '@mui/material';
 import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import { ItemRow, MainButton } from '@/frontend/components/ui';
@@ -10,9 +10,10 @@ import type { Model } from '@/shared/types/model';
 import { MAX_FALLBACK_MODELS } from '@/shared/types/model/fallbackPolicy';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
 import { answererOfAi, isFirstThisThenThat, nameOfAi, type Answerer } from './answerers';
+import { Failed } from './Failed';
 import { useSetupServices } from './services';
+import { useDoing } from './useDoing';
 import { Loaded, useLoaded } from './useLoaded';
-import { useDoing } from './useSetup';
 import styles from './Setup.module.css';
 
 /** First this AI, then that one: the next one steps in when the one before cannot answer. */
@@ -58,12 +59,12 @@ export function InOrder({ onMade }: { onMade: (answerer: Answerer) => void }) {
       {order.length > 1 && (
         <MainButton
           loading={making.isBusy}
-          onClick={() => void making.run(async () => onMade(answererOfAi(await connectInOrder(order))))}
+          onClick={() => void making.run(() => connectInOrder(order), ai => onMade(answererOfAi(ai)))}
         >
           {t('chat.setup.useOrder')}
         </MainButton>
       )}
-      {making.failed !== undefined && <Alert severity="error">{t('chat.setup.orderNotSaved')}</Alert>}
+      <Failed reason={making.failed}>{t('chat.setup.orderNotSaved')}</Failed>
       {order.length < MAX_FALLBACK_MODELS && (
         <Loaded from={loaded} failed={t('chat.setup.aisNotLoaded')}>
           {models => (

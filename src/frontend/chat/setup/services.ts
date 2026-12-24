@@ -1,12 +1,12 @@
 'use client';
 
 import { createContext, useContext } from 'react';
-import { v4 as uuid } from 'uuid';
 import { flowService } from '@/frontend/services/flow';
 import { mcpService } from '@/frontend/services/mcp';
 import { modelService } from '@/frontend/services/model';
 import { personasService } from '@/frontend/services/personas';
 import type { ProjectAction, ProjectInfo } from '@/frontend/hooks/useProjects';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
@@ -15,7 +15,7 @@ import { withListedCapabilities } from '@/shared/types/model/listedCapabilities'
 import { getConversationModelCapabilities } from '@/shared/types/model/overrides';
 import { resolveModelAdapter, type ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import type { Answerer } from './answerers';
-import { createConnecting, type Connecting } from './connecting';
+import { allModels, createConnecting, type Connecting } from './connecting';
 import { jsonOf, post } from './http';
 
 export interface AgentChoice {
@@ -57,16 +57,18 @@ export interface SetupServices extends Connecting {
   agents(): Promise<AgentChoice[]>;
   agentsWithMemory(): Promise<AgentChoice[]>;
   startsOf(answerer: Answerer): Promise<StartChoice[]>;
-  /** What one can set for this AI. */
+  /** What one can set for this AI, as far as its saved entry says it. */
   optionsOf(aiId: string): Promise<ModelConfigurationCapabilities>;
+  /** The same with what the program of its sign-in lists, which can take a while. */
+  listedOptionsOf(aiId: string): Promise<ModelConfigurationCapabilities>;
   apps(): Promise<AppChoice[]>;
   toolsOf(server: string): Promise<ToolChoice[]>;
   projects(): Promise<ProjectInfo[]>;
   changeProjects(action: ProjectAction, values: Record<string, unknown>): Promise<ProjectInfo[]>;
   folder(path: string): Promise<FolderContent>;
-  saveAsAgent(name: string, setup: ChatSetup): Promise<AgentChoice>;
-  /** Whether others can use this installation without a password. */
-  isOpenToOthers(): Promise<boolean>;
+  /** The same `creationId` makes no second agent, for trying again after an answer that got lost. */
+  saveAsAgent(creationId: string, name: string, setup: ChatSetup): Promise<AgentChoice>;
+  hasNoPassword(): Promise<boolean>;
   updateIsReady(): Promise<boolean>;
   /** Resolves with whether this server now goes away for a moment and comes back. */
   update(): Promise<boolean>;
@@ -74,18 +76,22 @@ export interface SetupServices extends Connecting {
 
 const RUNNABLE_STEPS = new Set(['start', 'process', 'subflow']);
 
-async function allModels(): Promise<Model[]> {
-  const models = await modelService.tryLoadModels();
-  if (!models) throw new Error('The AI models could not be read.');
-  return models;
-}
-
 export function createSetupServices(): SetupServices {
   const listedByProvider = async (model: Model) => {
     const adapter = resolveModelAdapter(model.provider, model.adapter);
     if (model.fallbackPolicy || (adapter !== 'codex-cli' && adapter !== 'antigravity-cli')) return undefined;
-    const listed = await modelService.fetchProviderModels(model.baseUrl ?? '', model.id, undefined, undefined, adapter);
+    const listed = await modelService.fetchProviderModels(model.baseUrl ?? '', model.id, undefined, undefined, adapter, true);
     return listed.find(candidate => candidate.id === model.name);
+  };
+  const optionsOf = async (aiId: string, listed: (model: Model) => ReturnType<typeof listedByProvider>) => {
+    const models = await allModels();
+    const model = models.find(({ id }) => id === aiId);
+    if (!model) return { maxOutputTokens: false };
+    return withListedCapabilities(
+      getConversationModelCapabilities(model, models),
+      resolveModelAdapter(model.provider, model.adapter),
+      await listed(model),
+    );
   };
 
   return {
@@ -99,7 +105,7 @@ export function createSetupServices(): SetupServices {
     },
 
     async agents() {
-      return (await flowService.loadFlows()).map(({ id, name, description }) => ({ id, name, description }));
+      return (await flowService.readFlows()).map(({ id, name, description }) => ({ id, name, description }));
     },
 
     async agentsWithMemory() {
@@ -114,30 +120,22 @@ export function createSetupServices(): SetupServices {
         return (await personasService.getComposition(id)).behaviorCards.map(({ slotKey, name }) => ({ id: slotKey, name }));
       }
       if (kind !== 'agent') return [];
-      return ((await flowService.getFlow(id))?.nodes ?? [])
+      return ((await flowService.readFlows()).find(flow => flow.id === id)?.nodes ?? [])
         .filter(({ type, data }) => RUNNABLE_STEPS.has(type ?? data.type))
         .map(node => ({ id: node.id, name: node.data.label }));
     },
 
-    async optionsOf(aiId) {
-      const models = await allModels();
-      const model = models.find(({ id }) => id === aiId);
-      if (!model) return { maxOutputTokens: false };
-      return withListedCapabilities(
-        getConversationModelCapabilities(model, models),
-        resolveModelAdapter(model.provider, model.adapter),
-        await listedByProvider(model).catch(() => undefined),
-      );
-    },
+    optionsOf: aiId => optionsOf(aiId, async () => undefined),
+    listedOptionsOf: aiId => optionsOf(aiId, listedByProvider),
 
     async apps() {
       const configs = await mcpService.loadServerConfigs();
       if (!Array.isArray(configs)) throw new Error(configs.error);
       const connected = (configs as Array<{ name: string; shownName?: string; disabled?: boolean }>)
         .filter(({ disabled }) => disabled !== true);
-      return Promise.all(connected.map(async ({ name, shownName }) => ({
+      return Promise.all(connected.map(async ({ name }) => ({
         server: name,
-        name: shownName || name,
+        name: shownServerName(connected, name),
         needsAttention: !serverIsUsable(await mcpService.getServerStatus(name)),
       })));
     },
@@ -164,9 +162,9 @@ export function createSetupServices(): SetupServices {
       return { ...content, folders: entries.filter(({ isDirectory }) => isDirectory) };
     },
 
-    async saveAsAgent(name, setup) {
+    async saveAsAgent(creationId, name, setup) {
       const { flowId, name: savedAs } = await flowService.createModelAgent({
-        creationId: uuid(),
+        creationId,
         modelId: setup.answerer.id,
         name,
         servers: setup.apps.map(({ server, tools }) => ({ name: server, ...(tools ? { enabledTools: tools } : {}) })),
@@ -175,7 +173,7 @@ export function createSetupServices(): SetupServices {
       return { id: flowId, name: savedAs };
     },
 
-    async isOpenToOthers() {
+    async hasNoPassword() {
       const { initialized, protection, systemKey } = await jsonOf<{
         initialized: boolean;
         protection: string;

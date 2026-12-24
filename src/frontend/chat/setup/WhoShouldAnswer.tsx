@@ -7,21 +7,20 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
 import { answererOfAi, type Answerer } from './answerers';
-import type { Connection } from './ConnectPages';
-import { NotSignedInError } from './connecting';
+import { useConnectionTitle, type Connection } from './ConnectPages';
 import { useSetupServices } from './services';
 import { ConnectFailed } from './SignInPages';
+import { useDoing } from './useDoing';
 import type { Loadable } from './useLoaded';
-import { useDoing } from './useSetup';
 import styles from './Setup.module.css';
 
-const programs: Record<SubscriptionProvider, { name: string; connection: Connection }> = {
-  'claude-subscription': { name: 'Claude', connection: 'claude' },
-  codex: { name: 'ChatGPT', connection: 'chatgpt' },
-  'antigravity-cli': { name: 'Google Antigravity', connection: 'antigravity' },
+const connectionOf: Record<SubscriptionProvider, Connection> = {
+  'claude-subscription': 'claude',
+  codex: 'chatgpt',
+  'antigravity-cli': 'antigravity',
 };
 
-const order = Object.keys(programs) as SubscriptionProvider[];
+const order = Object.keys(connectionOf) as SubscriptionProvider[];
 
 function aboutKey({ ready, next }: DetectedSubscription): TranslationKey {
   if (ready) return 'chat.connect.signedInHere';
@@ -42,6 +41,7 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
 }) {
   const { t } = useI18n();
   const { connectSubscription } = useSetupServices();
+  const titleOf = useConnectionTitle();
   const [chosen, setChosen] = useState<SubscriptionProvider>();
   const connecting = useDoing();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -49,13 +49,9 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
 
   const use = (provider: SubscriptionProvider) => {
     setChosen(provider);
-    void connecting.run(async () => {
-      try {
-        onUse(answererOfAi(await connectSubscription(provider)));
-      } catch (error) {
-        if (!(error instanceof NotSignedInError)) throw error;
-        onConnect(programs[provider].connection);
-      }
+    void connecting.run(() => connectSubscription(provider), ai => {
+      if (ai) onUse(answererOfAi(ai));
+      else onConnect(connectionOf[provider]);
     });
   };
   const here = [...found.value ?? []].sort((left, right) =>
@@ -69,7 +65,7 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
       <ul className={styles.ways}>
         {here.map((subscription, index) => {
           const { provider, ready, next } = subscription;
-          const { name, connection } = programs[provider];
+          const name = titleOf(connectionOf[provider]);
           const canUse = ready || next === 'check-sign-in';
           const Button = index === 0 && canUse ? MainButton : QuietButton;
           return (
@@ -84,7 +80,7 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
                   loading={connecting.isBusy && chosen === provider}
                   disabled={connecting.isBusy && chosen !== provider}
                   aria-label={`${name}: ${t(canUse ? (isSending ? 'chat.connect.useAndSend' : 'chat.connect.use') : 'chat.connect.signIn')}`}
-                  onClick={() => canUse ? use(provider) : onConnect(connection)}
+                  onClick={() => canUse ? use(provider) : onConnect(connectionOf[provider])}
                 >
                   {t(canUse ? (isSending ? 'chat.connect.useAndSend' : 'chat.connect.use') : 'chat.connect.signIn')}
                 </Button>
@@ -92,15 +88,16 @@ export function WhoShouldAnswer({ found, isSending, onUse, onConnect }: {
             </li>
           );
         })}
-        {!found.value && !found.failed && (
-          <li role="status"><span className={styles.value}>{t('chat.connect.looking')}</span></li>
-        )}
         <li>
-          <span>
-            <strong>{t('chat.connect.another')}</strong>
-            <span className={styles.value}>{t('chat.connect.anotherAbout')}</span>
-          </span>
-          <QuietButton className={styles.wayButton} onClick={() => onConnect('menu')}>{t('chat.connect.connect')}</QuietButton>
+          {found.value || found.failed ? (
+            <>
+              <span>
+                <strong>{t('chat.connect.another')}</strong>
+                <span className={styles.value}>{t('chat.connect.anotherAbout')}</span>
+              </span>
+              <QuietButton className={styles.wayButton} onClick={() => onConnect('menu')}>{t('chat.connect.connect')}</QuietButton>
+            </>
+          ) : <span role="status" className={styles.value}>{t('chat.connect.looking')}</span>}
         </li>
       </ul>
       <ConnectFailed reason={connecting.failed} />
