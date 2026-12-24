@@ -31,6 +31,7 @@ import { validateCandidate } from './npm-release.mjs';
 import { cleanupSmokeSandbox, observeSmokeChild, stopSmokeChild, withSmokeCleanup, withTimeout } from './mcp-smoke-cleanup.mjs';
 import { approveSmokeServer, createSmokeOperator } from './smoke-bundled-operator.mjs';
 import { assertNoRefusal, findServerConfig, qualifyUnderLocks } from './smoke-file-locks.mjs';
+import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -71,7 +72,7 @@ function run(command, args, options = {}) {
 export async function createPrivateSmokeEnv(sandbox, dataDir, extra = {}) {
   const secretFile = path.join(sandbox, 'operator-secret');
   await fs.writeFile(secretFile, randomBytes(48).toString('base64url'), { flag: 'wx', mode: 0o600 });
-  const env = cleanEnv({ ...extra, FLUJO_DATA_DIR: dataDir,
+  const env = cleanEnv({ ...UNCOUNTED_INSTANCE, ...extra, FLUJO_DATA_DIR: dataDir,
     FLUJO_ENCRYPTION_SECRET_FILE: secretFile, FLUJO_EXPOSURE_MODE: 'localhost' });
   delete env.FLUJO_OWNER_AUTH_FILE;
   delete env.FLUJO_PARENT_DATA_DIR;

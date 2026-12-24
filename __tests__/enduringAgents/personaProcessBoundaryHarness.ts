@@ -181,18 +181,25 @@ function exitWaiter(child: ChildProcess): Promise<ExitResult> {
   return new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
 }
 
+let compiledSources: Promise<string> | undefined;
+
+/** One private folder for the compiled sources of every child of a test file, so only the first child compiles them. */
+function sharedTranspileCache(): Promise<string> {
+  compiledSources ??= fs.mkdtemp(path.join(os.tmpdir(), 'flujo-persona-transpile-'));
+  return compiledSources;
+}
+
 export async function createPersonaProcessEnvironment(
   label = 'continuity',
 ): Promise<PersonaProcessEnvironment> {
   const sandboxRoot = await fs.mkdtemp(path.join(os.tmpdir(), `flujo-persona-${label}-`));
   const dataDir = path.join(sandboxRoot, 'data');
   const rootsDir = path.join(sandboxRoot, 'roots');
-  const transpileCacheDir = path.join(sandboxRoot, 'transpile-cache');
+  const transpileCacheDir = await sharedTranspileCache();
   await fs.chmod(sandboxRoot, 0o700);
   await Promise.all([
     fs.mkdir(dataDir, { recursive: true }),
     fs.mkdir(rootsDir, { recursive: true }),
-    fs.mkdir(transpileCacheDir, { mode: 0o700 }),
   ]);
   return {
     sandboxRoot,

@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -76,8 +76,12 @@ process.on('exit', () => writeFileSync(process.env.PROBE_CONTROL_MARKER, JSON.st
   unexpectedPresent: unexpected ? existsSync(unexpected) : false })));
 `;
 
+const fixtures = [];
+after(() => Promise.all(fixtures.map((folder) => fs.rm(folder, { recursive: true, force: true }))));
+
 async function runProbe({ mode = 'none', namedCount = 0, index = 0 } = {}) {
   const fixture = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-fs-probe-test-'));
+  fixtures.push(fixture);
   const markerPath = path.join(fixture, 'marker.json');
   const hookPath = path.join(fixture, 'hook.mjs');
   await fs.writeFile(hookPath, namespaceHook);
@@ -97,8 +101,6 @@ async function runProbe({ mode = 'none', namedCount = 0, index = 0 } = {}) {
   assert.equal(report.installedStartupQualified, false);
   assert.equal(control.unlinkCalls, 0);
   assert.equal(control.rmdirCalls, 0);
-  // Retain fixtures under the same policy. The probe never grants a later
-  // pathname deletion authority over a sampled inode.
   return { result, report, control };
 }
 
