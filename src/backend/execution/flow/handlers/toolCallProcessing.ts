@@ -664,7 +664,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // Inline subflow tools are available on every connected Subflow.
         if (isSubflowToolName(name)) {
           emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
-          const outcome = await executeSubflowToolCall(name, args, { conversationId, emit });
+          const outcome = await executeSubflowToolCall(name, args, { conversationId, emit, toolCallId: id });
           const resultContent = outcome.success
             ? JSON.stringify(outcome.data)
             : outcome.errorDetails ? JSON.stringify({ success: false, error: outcome.error, errorDetails: outcome.errorDetails }) : `Error: ${outcome.error}`;

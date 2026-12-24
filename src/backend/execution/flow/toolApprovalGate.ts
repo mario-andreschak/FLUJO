@@ -9,7 +9,9 @@ import { CALL_TOOL_TOOL_NAME } from '@/backend/execution/flow/toolLoading/deferr
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
 import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
+import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { approvalResult, savePendingInput, savePendingInputAnswer, useAllowedCall } from './pendingInputs';
+import { parkRun } from './runParking';
 
 /**
  * FLUJO's one tool-approval gate (#1284, docs/architecture/tool-approval-single-gate-proposal.md).
@@ -46,6 +48,8 @@ export interface ToolApprovalCall {
   needsPerson?: boolean;
   /** The model's own call that runs this one, for example a program that calls a tool. */
   forToolCallId?: string;
+  /** Aborts when the AI program lets go of this call: the chat is then parked with what it asked. */
+  programSignal?: AbortSignal;
   /** Work beside the chat asks: none of the chat's own calls waits for the answer, and only this signal takes it back. */
   background?: { signal: AbortSignal };
 }
@@ -71,14 +75,17 @@ function announce(conversationId: string): void {
 export async function waitForLiveToolDecision(
   conversationId: string,
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall,
-  options: LiveDecisionOptions & Pick<ToolApprovalCall, 'forToolCallId' | 'background'> = {},
+  options: LiveDecisionOptions & Pick<ToolApprovalCall, 'forToolCallId' | 'programSignal' | 'background'> = {},
 ): Promise<boolean> {
+  const { programSignal } = options;
   const signal = options.background ? options.background.signal : options.signal;
   const asking = options.background ? undefined : liveRunState(options.askedBy ?? { conversationId });
   if (signal?.aborted) throw signal.reason ?? new Error('The run stopped before approval.');
+  programSignal?.throwIfAborted();
   const decided = new Promise<boolean>((resolve, reject) => {
     const stopWaiting = () => {
       signal?.removeEventListener('abort', onAbort);
+      programSignal?.removeEventListener('abort', onLetGo);
     };
     const withdraw = (error: unknown) => {
       if (!withdrawPendingApproval(conversationId, toolCall.id)) return;
@@ -87,6 +94,10 @@ export async function waitForLiveToolDecision(
       reject(error);
     };
     const onAbort = () => withdraw(signal?.reason ?? new Error('The run stopped before approval.'));
+    const onLetGo = bindToCurrentWorkspace(() => {
+      parkRun(asking?.conversationId);
+      withdraw(new Error('The AI program ended this call before a person decided.'));
+    });
     // The answer always arrives later, from the /respond route, the approval
     // inbox (which lists this wait under its own receipt) or a cancel.
     registerPendingApproval(conversationId, toolCall, (approved) => {
@@ -94,6 +105,7 @@ export async function waitForLiveToolDecision(
       resolve(approved);
     });
     signal?.addEventListener('abort', onAbort, { once: true });
+    programSignal?.addEventListener('abort', onLetGo, { once: true });
   });
   const saved = savePendingInput(asking, {
     kind: 'approval', id: toolCall.id, toolCallId: options.forToolCallId ?? toolCall.id, text: toolCall.function.name, toolCall,
@@ -155,7 +167,7 @@ export function createLiveToolApproval(
       function: { name: call.name, arguments: args },
     };
     return waitForLiveToolDecision(options.conversationId, toolCall, {
-      signal: options.signal, askedBy: options.askedBy, forToolCallId: call.forToolCallId, background: call.background,
+      signal: options.signal, askedBy: options.askedBy, forToolCallId: call.forToolCallId, programSignal: call.programSignal, background: call.background,
     });
   };
 }

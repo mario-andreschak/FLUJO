@@ -98,10 +98,10 @@ interface WaitingParent {
 }
 
 /** The chat that waits for this helper right now, if one does. A helper working in the background has none. */
-function waitingParentOf(helper: SharedState): WaitingParent | undefined {
+export function waitingParentOf(helper: SharedState): WaitingParent | undefined {
   const lane = helper.subflowLane;
   const parent = parentOf(helper);
-  if (!lane || !parent || parent.ephemeral || parent.status !== 'running' || !helper.conversationId) return undefined;
+  if (!lane || !parent || parent.status !== 'running' || !helper.conversationId) return undefined;
   const { toolCallId, invocationId } = lane;
   if (toolCallId) {
     const open = !parent.messages.some((message) => message.role === 'tool' && message.tool_call_id === toolCallId);
@@ -140,7 +140,11 @@ function add(state: SharedState, input: PendingInput): void {
  * person sees it. A run without a saved chat only waits as long as it runs.
  */
 export async function savePendingInput(state: SharedState | undefined, asked: AskedInput): Promise<void> {
-  if (!state?.conversationId || state.ephemeral) return;
+  if (!state?.conversationId) return;
+  const chats = [state, ...ancestorsOf(state)];
+  if (chats.at(-1)!.ephemeral) return;
+  // A helper without a chat of its own gets one now: its question waits as long as the chat it works for.
+  for (const chat of chats) chat.ephemeral = undefined;
   const input = structuredClone({
     ...asked, askedAt: Date.now(), askedBy: askerOf(state), ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
   }) as PendingInput;

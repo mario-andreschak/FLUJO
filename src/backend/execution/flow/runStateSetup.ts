@@ -333,7 +333,7 @@ export async function installRunInputs(installation: RunInputInstallation): Prom
   // The persistence policy travels ON the state: persistConversationState (the
   // single chokepoint) refuses ephemeral states, so no path — including
   // incremental persists deep in adapters — can leak this run to the
-  // conversations store. Never unset: an ephemeral run stays ephemeral.
+  // conversations store. Only savePendingInput takes it back: a helper that asks a person is saved.
   if (ephemeral) {
     sharedState.ephemeral = true;
   }

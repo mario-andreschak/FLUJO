@@ -1704,7 +1704,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       if (accepted.type === 'message' && accepted.message.id) emittedMessageIds.add(accepted.message.id);
     });
     if (!sequenceFailure) terminalEmit(event);
-    if (!ephemeral) await flushConversationLog(effectiveConvId);
+    if (!sharedState.ephemeral) await flushConversationLog(effectiveConvId);
   };
   const terminalRecoveryEmit = input.emit ? undefined : publishTerminalEvent;
   if (finalStatus === 'error' && sharedState.lastError && !errorEventAdmitted && !sharedState.isCancelled) {
@@ -1858,7 +1858,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     sharedState.status === 'error' ||
     sharedState.status === 'capped';
   if (terminalStatus) {
-    if (finalSnapshotPersisted && !ephemeral && (sharedState.runDepth ?? 0) === 0) {
+    if (finalSnapshotPersisted && !sharedState.ephemeral && (sharedState.runDepth ?? 0) === 0) {
       try {
         await (await import('@/backend/services/harness/worker')).observeHarnessConversation(sharedState, { variables: harnessInitialVariables, source: input.source });
       } catch { log.warn('Harness evidence admission deferred after terminal persistence.'); }
@@ -1868,7 +1868,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       conversationId: sharedState.conversationId || effectiveConvId,
     });
     releaseRunOwnedWork(runOwnerScope, effectiveConvId, { bash: !getHarnessExecution() });
-    if (!isConversationDeleted(effectiveConvId) && !ephemeral) {
+    if (!isConversationDeleted(effectiveConvId) && !sharedState.ephemeral) {
       await traceSpan('terminal.markTerminal', () => markConversationTerminal(effectiveConvId, sharedState, async () => {
         // The snapshot above already succeeded in the normal case; only retry it
         // when that write failed, so persist-before-evict still holds.
@@ -1886,7 +1886,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // reaches a terminal state so isolated/subflow runs don't accumulate.
   const cleanupEphemeral = () => {
     if (
-      ephemeral &&
+      sharedState.ephemeral &&
       (sharedState.status === 'completed' ||
         sharedState.status === 'error' ||
         sharedState.status === 'capped')

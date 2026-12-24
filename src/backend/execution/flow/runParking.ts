@@ -4,18 +4,29 @@ import { createLogger } from '@/utils/logger';
 import { RunParkedError } from './cancellation';
 import { abortConversationRuns } from './cancellationCoordinator';
 import { getConversationStates } from './conversationStateRegistry';
-import { ancestorsOf, isWaitingForPerson } from './pendingInputs';
+import { ancestorsOf, isWaitingForPerson, waitingParentOf } from './pendingInputs';
 import { onRunSlotsFull } from './runAdmission';
 import { parkedToolCallIds } from './toolCallIds';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/runParking');
 
-/** Ends the runs of a waiting chat. The AI program let go of the call, or FLUJO needs the place. */
+/**
+ * Ends the runs of a waiting chat, because the AI program let go of the call or FLUJO needs the place.
+ * A helper is parked with the chats that wait for it.
+ */
 export function parkRun(conversationId: string | undefined): void {
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
-  if (!conversationId || state?.isCancelled || !isWaitingForPerson(state)) return;
-  if (abortConversationRuns(conversationId, new RunParkedError())) log.info('Parked a chat that waits for a person', { conversationId });
+  if (!state || state.isCancelled || !isWaitingForPerson(state)) return;
+  const topOf = (chat: SharedState): SharedState => {
+    const parent = waitingParentOf(chat);
+    return parent ? topOf(parent.state) : chat;
+  };
+  const top = topOf(state);
+  const chats = [...getConversationStates().values()].filter((chat) => chat.status === 'running' && topOf(chat) === top);
+  const reason = new RunParkedError();
+  for (const chat of chats) if (chat.conversationId) abortConversationRuns(chat.conversationId, reason);
+  log.info('Parked a chat that waits for a person', { conversationId: top.conversationId });
 }
 
 function helpersOf(conversationId: string): SharedState[] {

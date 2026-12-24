@@ -8,7 +8,6 @@ import { promises as fs } from 'fs';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
-import { resolvePendingApproval, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
@@ -415,24 +414,15 @@ export class CodexAdapter implements CompletionAdapter {
     ): Promise<CallToolResult | null> => {
       requestSignal?.throwIfAborted();
       if (!requestToolApproval) return null;
-      const cancelApproval = bindToCurrentWorkspace(() => {
-        if (conversationId && resolvePendingApproval(conversationId, callId, false)) {
-          executionEventBus.emitterFor(conversationId)({ type: 'run:awaiting_approval',
-            pendingToolCalls: listPendingToolCalls(conversationId) });
-        }
-      });
-      requestSignal?.addEventListener('abort', cancelApproval, { once: true });
       let approved: boolean;
       try {
-        const approval = requestToolApproval({ id: callId, name, args });
-        if (requestSignal?.aborted) cancelApproval();
-        approved = await approval;
+        approved = await requestToolApproval({ id: callId, name, args, programSignal: requestSignal });
         requestSignal?.throwIfAborted();
       } catch (error) {
         if (requestSignal?.aborted) recordToolResult({ id: callId,
           resultContent: 'The user input request ended before approval; no answer was submitted.' });
         throw error;
-      } finally { requestSignal?.removeEventListener('abort', cancelApproval); }
+      }
       if (approved) return null;
       const rejectionText = 'tool denied';
       const ui = await resolveRejectedUi?.(rejectionText);

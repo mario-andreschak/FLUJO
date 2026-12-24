@@ -565,6 +565,8 @@ export interface SubflowLanePlan {
     laneId?: string;
     /** Stable child conversation id reused by every recovery attempt. */
     conversationId?: string;
+    /** The child waited for a person when its caller ended: it goes on from there and gets no new input. */
+    goesOn?: boolean;
     /** Optional handoff value, kept separate so it can override an authored
      *  per-key template after lane-specific resolution. */
     callerSessionKey?: string;
@@ -1888,6 +1890,8 @@ export interface SubflowNodePrepResult extends BasePrepResult {
     nodeType: 'subflow';
     /** Runtime-only cancellation for an independently running child task. */
     abortSignal?: AbortSignal;
+    /** The caller's own tool call that waits for this sub-flow. */
+    toolCallId?: string;
     subflowId?: string;
     /** Explicit prompt passed into the subflow (set only when the node has a
      *  promptTemplate override). Mutually exclusive with `messages`. */

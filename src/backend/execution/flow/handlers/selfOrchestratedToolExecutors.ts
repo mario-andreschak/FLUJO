@@ -217,8 +217,8 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   // dispatched via processHandoffToolCalls — that only matches `handoff_to_*`.
   if (localToolExecutors && hasSubflowTool) {
     for (const toolName of subflowToolCallNames) {
-      localToolExecutors[toolName] = async (args: Record<string, unknown>): Promise<unknown> => {
-        const outcome = await executeSubflowToolCall(toolName, args, { conversationId, emit });
+      localToolExecutors[toolName] = async (args: Record<string, unknown>, localContext): Promise<unknown> => {
+        const outcome = await executeSubflowToolCall(toolName, args, { conversationId, emit, toolCallId: localContext?.toolCallId });
         if (!outcome.success) throw Object.assign(new Error(outcome.error ?? 'call_subflow failed'), { details: outcome.errorDetails });
         return outcome.data;
       };

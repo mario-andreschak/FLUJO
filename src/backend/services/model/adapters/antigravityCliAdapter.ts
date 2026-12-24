@@ -279,9 +279,10 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       name: string,
       args: Record<string, unknown>,
       resolveRejectedUi?: (reason: string) => Promise<ToolUi | undefined>,
+      programSignal?: AbortSignal,
     ): Promise<CallToolResult | null> => {
       if (!requestToolApproval) return null;
-      const approved = await awaitTool(() => requestToolApproval({ id: callId, name, args }));
+      const approved = await awaitTool(() => requestToolApproval({ id: callId, name, args, programSignal }));
       if (approved && !abortController.signal.aborted && !shouldEndAgenticTurn?.()) return null;
       const rejectionText = 'tool denied';
       const ui = await resolveRejectedUi?.(rejectionText);
@@ -378,7 +379,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             name: fnName,
             description,
             inputSchema,
-            handler: async (args) => {
+            handler: async (args, _requestIdentity, requestSignal) => {
               if (abortController.signal.aborted || shouldEndAgenticTurn?.()) return endedToolResult();
               const callId = `call_${uuidv4()}`;
               const argsJson = JSON.stringify(args ?? {});
@@ -387,7 +388,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               // so the existing UI renders a live pending tool card whose
               // arguments stream in (#337) instead of appearing all at once.
               await streamToolCall({ id: callId, name: fnName, argsJson });
-              const denied = await gate(callId, fnName, args ?? {});
+              const denied = await gate(callId, fnName, args ?? {}, undefined, requestSignal);
               if (denied) return denied;
               await checkToolFence();
               log.debug('Antigravity CLI local tool call', { tool: fnName });
@@ -395,7 +396,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               let resultContent: string;
               let isError = false;
               try {
-                resultContent = JSON.stringify(await awaitTool(() => localExec(args ?? {}, { signal: toolSignal, toolCallId: callId }))) ?? 'null';
+                resultContent = JSON.stringify(await awaitTool(() => localExec(args ?? {}, { signal: requestSignal ? AbortSignal.any([toolSignal, requestSignal]) : toolSignal, toolCallId: callId }))) ?? 'null';
                 if (toolSignal.aborted) throw antigravityAbortError();
                 if (afterToolDispatch) await awaitTool(afterToolDispatch);
               } catch (err) {
@@ -438,7 +439,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
           description,
           inputSchema,
           ...(annotations ? { annotations } : {}),
-          handler: async (args) => {
+          handler: async (args, _requestIdentity, requestSignal) => {
             if (abortController.signal.aborted || shouldEndAgenticTurn?.()) return endedToolResult();
             const callId = `call_${uuidv4()}`;
             const argsJson = JSON.stringify(args ?? {});
@@ -464,6 +465,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
                   ? { ...link, cancelledReason: reason, isError: true }
                   : undefined;
               },
+              requestSignal,
             );
             if (denied) return denied;
             await checkToolFence();
