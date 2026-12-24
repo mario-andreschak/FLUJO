@@ -5,8 +5,6 @@ import type { Model } from '@/shared/types/model';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { collectFlowReferences } from '@/shared/types/package/package.serialize';
 import { stepModelIds } from '@/utils/shared/flowModelBoundary';
-import { settingsToSave } from '@/shared/config/savedSettings';
-import { StorageKey } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -16,7 +14,7 @@ import { FleetError, fleetProblem, problemFrom } from './errors';
 import { noteDescriptionChanged } from './describeFreshness';
 import { recordFleetEvent } from './events';
 import { getLink } from './links';
-import { shapeFlow, shapeModel, shapeServer } from './copyShape';
+import { shapeFlow, shapeModel, shapeServer, shapeSetting } from './copyShape';
 import { envelopeOf, readCodexLogin } from './codexLogin';
 import { noteLoginCopied, readRoamingState } from './loginRoaming';
 import { receivePath } from './routes';
@@ -189,7 +187,7 @@ async function gatherSetting(item: FleetCopyItem): Promise<FleetTransferItem> {
   }
   const value = await loadItem<unknown>(key, null);
   if (value === null || value === undefined) throw FleetError.of('INVALID_REQUEST', 'This setting has no value here yet.', { detail: key });
-  return { item, name: key, data: key === StorageKey.SPEECH_SETTINGS ? settingsToSave(value) : value, carriesSecrets: false };
+  return { item, name: key, data: shapeSetting(key, value), carriesSecrets: false };
 }
 
 /**

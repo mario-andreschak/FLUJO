@@ -87,6 +87,7 @@ export type FleetErrorCode =
   | 'INTERNAL'
   | 'ROUTE_MISMATCH'
   | 'PROGRAM_MISSING'
+  | 'APP_PROGRAM_MISSING'
   | 'IMAGE_NOT_PUBLISHED'
   | 'KEY_STORE_LOCKED'
   | 'KEY_SECRET_MISSING';
@@ -760,6 +761,8 @@ export interface FleetReceiveRequest {
 /** What a machine can be kept in step with. Logins follow on their own once copied. */
 export const FLEET_KEPT_KINDS = ['model', 'mcp-server', 'flow', 'setting'] as const satisfies readonly FleetCopyItemKind[];
 export type FleetKeptKind = (typeof FLEET_KEPT_KINDS)[number];
+/** What the things kept in step are in the list of changes. */
+export const KEPT_AS = { model: 'model', 'mcp-server': 'app', flow: 'agent', setting: 'setting' } as const satisfies Record<FleetKeptKind, MachineChangeKind>;
 
 /** Tells two states of one item apart. Only the machine that made it can compare it with what it holds now. */
 export interface FleetItemFingerprint {
@@ -787,6 +790,8 @@ export interface FleetInStepItem extends FleetTransferItem {
 }
 
 export interface FleetInStepRequest {
+  /** The sender's workspace: each one keeps the receiver in step on its own. */
+  workspace: string;
   withSecrets: boolean;
   items: FleetInStepItem[];
 }

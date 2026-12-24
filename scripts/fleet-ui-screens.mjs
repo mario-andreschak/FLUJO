@@ -107,12 +107,19 @@ async function copyWithSecrets(page) {
 }
 
 const IN_STEP = {
-  kinds: ['model', 'flow', 'setting'], withKeys: false,
+  kinds: ['model', 'mcp-server', 'flow', 'setting'], withKeys: false,
   leftAlone: [
     { item: { kind: 'flow', id: 'flow-research' }, name: 'Research assistant', why: 'changed' },
     { item: { kind: 'setting', id: 'speech_settings' }, name: 'speech_settings', why: 'different' },
     { item: { kind: 'model', id: 'mdl-qwen' }, name: 'Qwen 3.5 Coder', why: 'deleted' },
   ],
+  failed: [{
+    item: { kind: 'mcp-server', id: 'search' }, name: 'search',
+    problem: {
+      code: 'APP_PROGRAM_MISSING', message: 'Kept the tool server "search" that is already here: this machine does not have the program "uvx".',
+      action: 'Install the program "uvx" on this machine, then copy again from Studio.', at: new Date().toISOString(),
+    },
+  }],
 };
 
 async function keepInStep(page) {

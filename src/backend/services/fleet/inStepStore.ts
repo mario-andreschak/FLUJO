@@ -1,21 +1,22 @@
 import { randomBytes } from 'node:crypto';
 import { FLEET_KEPT_KINDS, type FleetItemFingerprint, type FleetKeptKind, type FleetLeftAloneReason, type FleetProblem } from '@/shared/types/fleet';
-import { createLogger } from '@/utils/logger';
-import { DamagedFleetFileError, inFleetQueue, readFleetFileCached, writeFleetFile } from './store';
-
-const log = createLogger('backend/services/fleet/inStepStore');
+import { recordFleetEvent } from './events';
+import { DamagedFleetFileError, inFleetQueue, readFleetFile, readFleetFileCached, setFleetFileAside, writeFleetFile } from './store';
 
 /**
  * `<data>/fleet/keep-in-step.json` (docs/features/fleet.md, "Keeping a machine in step"): which machines this FLUJO
- * keeps in step with which workspace, and for every item the two states last known to belong together. It holds
- * fingerprints only, never an item or a key.
+ * keeps in step with which workspace, for every item the two states last known to belong together, and what other
+ * machines brought here. It holds fingerprints only, never an item or a key.
  */
 
 const FILE = 'keep-in-step.json';
 
 /** One item and what is known of it there. An empty record: it was offered for an agent, and that machine had its own. */
 export interface ItemRecord {
-  /** The two states that belong together since the item last went over: this FLUJO's and the other machine's. */
+  /**
+   * The two states that belong together since the item last went over: this FLUJO's and the other machine's. There is
+   * no `here` while an answer is out, so an answer that never comes leaves the item to be sent again.
+   */
   here?: FleetItemFingerprint;
   there?: FleetItemFingerprint;
   /** Why the item did not go over, for the state `mine` of it here; asked again when it changes, and later. */
@@ -34,24 +35,54 @@ export interface KeptMachine {
   problem?: FleetProblem;
 }
 
+/** An item another machine brought here. */
+export interface Receipt {
+  /** The item here right after it came. */
+  left?: FleetItemFingerprint;
+  /** What is being stored right now. */
+  arriving?: FleetItemFingerprint;
+}
+
 export interface InStepFile {
   version: 1;
   /** Makes the fingerprints of keys useless to everybody else. */
   salt: string;
   kept: KeptMachine[];
+  received: Array<{ machineId: string; workspace: string; items: Record<string, Receipt> }>;
 }
 
 function isKept(value: unknown): value is KeptMachine {
   const kept = value as Partial<KeptMachine> | null;
   return typeof kept?.workspace === 'string' && typeof kept.machineId === 'string' && typeof kept.withKeys === 'boolean'
-    && Array.isArray(kept.kinds) && kept.kinds.every(kind => FLEET_KEPT_KINDS.includes(kind))
+    && Array.isArray(kept.kinds)
     && Boolean(kept.items) && typeof kept.items === 'object';
 }
 
+const isKnownKind = (kind: FleetKeptKind) => FLEET_KEPT_KINDS.includes(kind);
+
+/** Entries and kinds only a later FLUJO knows are left out; the rest goes on. */
 function parse(value: unknown): InStepFile | null {
   const file = value as Partial<InStepFile> | null;
-  if (file?.version !== 1 || typeof file.salt !== 'string' || !Array.isArray(file.kept) || !file.kept.every(isKept)) return null;
-  return file as InStepFile;
+  if (file?.version !== 1 || typeof file.salt !== 'string' || !Array.isArray(file.kept)) return null;
+  return {
+    version: 1, salt: file.salt, received: file.received ?? [],
+    kept: file.kept.filter(isKept).map(kept => ({ ...kept, kinds: kept.kinds.filter(isKnownKind) })),
+  };
+}
+
+/** Reads the file in its queue. A damaged one is kept beside it, and the activity says why everything is switched off. */
+async function readOrStartAnew(): Promise<InStepFile | null> {
+  try {
+    return await readFleetFile(FILE, parse);
+  } catch (error) {
+    if (!(error instanceof DamagedFleetFileError)) throw error;
+    await setFleetFileAside(FILE);
+    recordFleetEvent({
+      kind: 'problem', problem: error.problem,
+      text: `The file that says which machines are kept up to date is damaged and was moved aside (${FILE}.damaged). Switch it on again for each machine.`,
+    });
+    return null;
+  }
 }
 
 async function readStored(): Promise<InStepFile | null> {
@@ -59,18 +90,19 @@ async function readStored(): Promise<InStepFile | null> {
     return await readFleetFileCached(FILE, parse);
   } catch (error) {
     if (!(error instanceof DamagedFleetFileError)) throw error;
-    log.warn('What is kept in step with other machines cannot be read; it has to be switched on again', error);
-    return null;
+    return inFleetQueue(FILE, readOrStartAnew);
   }
 }
 
+const emptyFile = (): InStepFile => ({ version: 1, salt: randomBytes(32).toString('hex'), kept: [], received: [] });
+
 export async function readInStep(): Promise<InStepFile> {
-  return await readStored() ?? { version: 1, salt: randomBytes(32).toString('hex'), kept: [] };
+  return await readStored() ?? emptyFile();
 }
 
 export function changeInStep<T>(change: (file: InStepFile) => T): Promise<T> {
   return inFleetQueue(FILE, async () => {
-    const file = structuredClone(await readInStep());
+    const file = structuredClone(await readOrStartAnew() ?? emptyFile());
     const result = change(file);
     await writeFleetFile(FILE, file);
     return result;
@@ -84,6 +116,15 @@ export async function fingerprintSalt(): Promise<string> {
 
 export function findKept(file: InStepFile, workspace: string, machineId: string): KeptMachine | undefined {
   return file.kept.find(kept => kept.workspace === workspace && kept.machineId === machineId);
+}
+
+/** What the workspace of another machine brought here. In `changeInStep` a new entry becomes part of the file. */
+export function receivedFrom(file: InStepFile, machineId: string, workspace: string): Record<string, Receipt> {
+  const known = file.received.find(entry => entry.machineId === machineId && entry.workspace === workspace);
+  if (known) return known.items;
+  const items: Record<string, Receipt> = {};
+  file.received = [...file.received, { machineId, workspace, items }];
+  return items;
 }
 
 /** The entry of one machine changed, unless it is gone (the machine was removed meanwhile). */

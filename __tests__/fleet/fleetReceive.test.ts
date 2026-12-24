@@ -148,7 +148,7 @@ describe('receiveItems', () => {
     });
     expect(result.results[0]).toMatchObject({
       ok: false,
-      problem: expect.objectContaining({ code: 'COPY_PARTIAL', message: expect.stringContaining('switched off'), action: expect.stringContaining('uvx') }),
+      problem: expect.objectContaining({ code: 'APP_PROGRAM_MISSING', message: expect.stringContaining('switched off'), action: expect.stringContaining('uvx') }),
     });
     expect(store.servers).toEqual([expect.objectContaining({ name: 'fetch', disabled: true })]);
   });

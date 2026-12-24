@@ -1,7 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { fleetReadDenied, fleetWriteDenied } from '@/app/api/fleet/_access';
 import { checkMachineId, fleetAnswer, fleetRoute, readFleetBody } from '@/backend/services/fleet/answers';
-import { changeKeepInStep, keepInStepView } from '@/backend/services/fleet/keepInStep';
+import { changeKeepInStep, keepInStepView } from '@/backend/services/fleet/inStepChoices';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 
 export const dynamic = 'force-dynamic';

@@ -994,19 +994,30 @@ repeated in one direction, not a merge:
   deleted there is left alone and named under "Not replaced on …" with
   "Replace there" or "Add again there". What is the same is recognised and
   not saved again. An app stays switched on or off as it is there.
+- The receiver writes down what it stored for each sending workspace, before
+  and after storing it, and the sender forgets its own fingerprint until the
+  answer is here. So an answer that gets lost, or a FLUJO that stops in the
+  middle, is not mistaken for a change the person made there.
 - What was replaced is listed there under "Changed by other machines", where
   "Undo" brings the old one back, settings included.
 - Deleting something here deletes nothing there.
 - Two machines may keep each other in step. The receiver writes down the
   sender's fingerprint, so nothing goes back and forth.
-- Keys and passwords go along only after the person said yes for this machine.
+- Keys and passwords go along only after the person said yes for this machine;
+  once no AI models, apps or agents are kept in step any more, the next time
+  asks again. A key that is empty there is filled in. One the person entered
+  there stays, and the item is listed as different, until "Replace there".
+  Removing a key here removes it there only when it came from here.
   Logins are not part of it: the Codex login already follows by itself once it
   was copied, and Antigravity sign-ins are never copied.
 - An AI model or app that an agent needs, of a kind that is not kept in step,
   is added once when it is missing there and never replaced.
-- Apps that come with FLUJO, its FLUJO agent as long as nobody edited it, and
-  models and apps made by "Use here" belong to their machine and are left out. Agents with memory are not copied yet
+- Apps that come with FLUJO, its FLUJO agent as long as nobody edited it,
+  outside agents connected here, and models and apps made by "Use here" belong
+  to their machine and are left out. Agents with memory are not copied yet
   (#1916).
+- When `keep-in-step.json` is damaged and its copy too, both are moved aside
+  (`.damaged`), everything is off, and the activity list says so.
 - It never wakes a machine. A machine made by Fleet that sleeps is not called;
   one that cannot be reached is tried again after a minute, then less often,
   at most every ten minutes, and at once when it is heard of again. What
@@ -1096,7 +1107,8 @@ peer's own words; `action` says what to do next. Nothing is swallowed: the
 UI shows each problem where it happened (on the machine, the account or the
 step). `ROUTE_MISMATCH` (502) means another machine answered at an address;
 `PROGRAM_MISSING` (424) means a program FLUJO needs (tailscale, cloudflared) is
-not on this computer, with how to install it.
+not on this computer, with how to install it. `APP_PROGRAM_MISSING` (424)
+means the machine a copied app went to has no program the app starts with.
 
 ## Provider rules followed
 
@@ -1135,7 +1147,7 @@ not on this computer, with how to install it.
 | `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
 | `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
 | `challenge.ts`, `addressKinds.ts`, `routes.ts`, `machineCertificate.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
-| `keepInStep.ts`, `inStepItems.ts`, `inStepStore.ts`, `receiveInStep.ts` | keeping a machine in step: when a pass runs and what it sends, the items and their fingerprints, what is stored about them, and the receiving side | #1892 |
+| `keepInStep.ts`, `inStepPass.ts`, `inStepItems.ts`, `inStepStore.ts`, `inStepChoices.ts`, `receiveInStep.ts` | keeping a machine in step: when a pass runs, what it sends, the items and their fingerprints, what is stored about them, what the page shows and changes, and the receiving side | #1892 |
 | `machineChanges.ts`, `machineChangeActions.ts` | what another machine's work changed here, comparing it and taking it back | #1926 |
 | `introductions.ts`, `introductionStore.ts` | introducing linked machines to each other, telling them to forget a removed one, giving machines their names | #1945, #1946 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |

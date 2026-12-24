@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Box, Stack, Switch, Typography } from '@mui/material';
 import {
-  FLEET_KEPT_KINDS, type FleetCopyItem, type FleetKeepInStepChange, type FleetKeepInStepView, type FleetKeptKind, type FleetMachineView, type FleetProblem,
+  FLEET_KEPT_KINDS, KEPT_AS, type FleetCopyItem, type FleetKeepInStepChange, type FleetKeepInStepView, type FleetKeptKind, type FleetMachineView, type FleetProblem,
 } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
@@ -12,8 +12,7 @@ import { Question, QuietButton, SettingRow, StatusLabel } from '@/frontend/compo
 import { DEFAULT_WORKSPACE, getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { FLEET_API, fleetRequest, type FleetResult } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
-import { problemWords } from './problemWords';
-import { changedItem, KEPT_AS } from './settingNames';
+import { changedItem } from './settingNames';
 
 const LOOK_AGAIN_MS = 2_000;
 
@@ -27,13 +26,14 @@ function Status({ view, name }: { view: FleetKeepInStepView; name: string }) {
 
 /** "Keep up to date there" (#1892): what is changed here goes to this machine by itself, and never over what was changed there. */
 export default function KeepInStep({ machine }: { machine: FleetMachineView }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const translate = useLatest(t);
   const [view, setView] = useState<FleetKeepInStepView | null>(null);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [saving, setSaving] = useState(false);
   const [askingKeys, setAskingKeys] = useState(false);
   const newest = useRef(0);
+  const savingNow = useRef(false);
   const titleId = useId();
   const { machineId, name } = machine;
   const workspace = getSelectedWorkspace();
@@ -41,23 +41,26 @@ export default function KeepInStep({ machine }: { machine: FleetMachineView }) {
   const mayTakeKeys = machine.scopesHeld.includes('logins');
   const itemName = ({ item, name: own }: { item: FleetCopyItem; name: string }) => changedItem({ kind: KEPT_AS[item.kind as FleetKeptKind], name: own }, t);
 
-  const ask = useCallback(async (change?: FleetKeepInStepChange) => {
-    const round = ++newest.current;
-    const result = await fleetRequest<FleetKeepInStepView>(FLEET_API.machineInStep(machineId), change ? { method: 'PATCH', body: change } : {}, translate.current);
-    return round === newest.current ? result : null;
-  }, [machineId, translate]);
-  const show = useCallback((result: FleetResult<FleetKeepInStepView> | null) => {
-    if (!result) return;
+  const show = useCallback((result: FleetResult<FleetKeepInStepView>) => {
     if (result.ok) setView(result.data);
     setProblem(result.ok ? null : result.problem);
   }, []);
+  const look = useCallback(async () => {
+    if (savingNow.current) return;
+    const round = ++newest.current;
+    const result = await fleetRequest<FleetKeepInStepView>(FLEET_API.machineInStep(machineId), {}, translate.current);
+    if (round === newest.current) show(result);
+  }, [machineId, show, translate]);
 
-  useEffect(() => { void ask().then(show); }, [ask, show, machine]);
-  useTimeout(() => { void ask().then(show); }, view?.working && !saving ? LOOK_AGAIN_MS : null, view);
+  useEffect(() => { void look(); }, [look, machine]);
+  useTimeout(() => { void look(); }, view?.working && !saving ? LOOK_AGAIN_MS : null, view);
 
   const save = async (change: FleetKeepInStepChange) => {
+    savingNow.current = true;
+    newest.current += 1;
     setSaving(true);
-    show(await ask(change));
+    show(await fleetRequest<FleetKeepInStepView>(FLEET_API.machineInStep(machineId), { method: 'PATCH', body: change }, translate.current));
+    savingNow.current = false;
     setSaving(false);
   };
   const choose = (kind: FleetKeptKind, on: boolean) => {
@@ -107,7 +110,7 @@ export default function KeepInStep({ machine }: { machine: FleetMachineView }) {
           )}
         </Box>
       )}
-      {problem && <Box sx={{ mt: 1 }}><FleetProblemAlert problem={problem} dense onRetry={() => { void ask().then(show); }} /></Box>}
+      {problem && <Box sx={{ mt: 1 }}><FleetProblemAlert problem={problem} dense onRetry={() => { void look(); }} /></Box>}
       {view && active && (
         <Stack spacing={1.5} sx={{ mt: 1 }}>
           <Box role="status"><Status view={view} name={name} /></Box>
@@ -150,15 +153,11 @@ export default function KeepInStep({ machine }: { machine: FleetMachineView }) {
             <Box>
               <Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.inStep.failed')}</Typography>
               <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-                {view.failed.map(entry => {
-                  const words = problemWords(entry.problem, t, locale);
-                  return (
-                    <Box component="li" key={`${entry.item.kind}:${entry.item.id}`} sx={{ py: 0.5, overflowWrap: 'anywhere' }}>
-                      <Typography variant="body2">{itemName(entry)}</Typography>
-                      <Typography variant="body2" color="textSecondary">{[words.title, words.action].filter(Boolean).join(' ')}</Typography>
-                    </Box>
-                  );
-                })}
+                {view.failed.map(entry => (
+                  <Box component="li" key={`${entry.item.kind}:${entry.item.id}`} sx={{ py: 0.5, overflowWrap: 'anywhere' }}>
+                    <FleetProblemAlert problem={entry.problem} heading={itemName(entry)} dense />
+                  </Box>
+                ))}
               </Box>
               <Typography variant="body2" color="textSecondary">{t('fleet.inStep.failedHelp')}</Typography>
             </Box>

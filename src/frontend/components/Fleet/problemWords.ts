@@ -1,8 +1,8 @@
-import type { FleetErrorCode, FleetEvent, FleetProblem } from '@/shared/types/fleet';
+import { KEPT_AS, type FleetErrorCode, type FleetEvent, type FleetProblem } from '@/shared/types/fleet';
 import type { Translator } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { isMadeHere } from './api';
-import { changedItem, KEPT_AS } from './settingNames';
+import { changedItem } from './settingNames';
 
 /** Every problem code in plain words for the person, with the next step to take. */
 export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; action: TranslationKey }> = {
@@ -40,6 +40,7 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   SWARM_NOT_FOUND: { message: 'fleet.problemCode.SWARM_NOT_FOUND', action: 'fleet.problemCode.SWARM_NOT_FOUND.action' },
   ROUTE_MISMATCH: { message: 'fleet.problemCode.ROUTE_MISMATCH', action: 'fleet.problemCode.ROUTE_MISMATCH.action' },
   PROGRAM_MISSING: { message: 'fleet.problemCode.PROGRAM_MISSING', action: 'fleet.problemCode.PROGRAM_MISSING.action' },
+  APP_PROGRAM_MISSING: { message: 'fleet.problemCode.APP_PROGRAM_MISSING', action: 'fleet.problemCode.APP_PROGRAM_MISSING.action' },
   IMAGE_NOT_PUBLISHED: { message: 'fleet.problemCode.IMAGE_NOT_PUBLISHED', action: 'fleet.problemCode.IMAGE_NOT_PUBLISHED.action' },
   KEY_STORE_LOCKED: { message: 'fleet.problemCode.KEY_STORE_LOCKED', action: 'fleet.problemCode.KEY_STORE_LOCKED.action' },
   KEY_SECRET_MISSING: { message: 'fleet.problemCode.KEY_SECRET_MISSING', action: 'fleet.problemCode.KEY_SECRET_MISSING.action' },

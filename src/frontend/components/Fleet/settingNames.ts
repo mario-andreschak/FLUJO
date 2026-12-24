@@ -1,4 +1,4 @@
-import type { FleetKeptKind, MachineChangeKind, MachineChangeView } from '@/shared/types/fleet';
+import type { MachineChangeView } from '@/shared/types/fleet';
 import type { Translator } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 
@@ -17,9 +17,6 @@ export const SETTING_LABELS: Record<string, TranslationKey> = {
   mcp_remote_task_settings: 'fleet.copy.setting.mcp_remote_task_settings',
   kv_store_settings: 'fleet.copy.setting.kv_store_settings',
 };
-
-/** What the things kept in step are called in the list of changes. */
-export const KEPT_AS: Record<FleetKeptKind, MachineChangeKind> = { model: 'model', 'mcp-server': 'app', flow: 'agent', setting: 'setting' };
 
 export function settingName(key: string, t: Translator): string {
   return Object.hasOwn(SETTING_LABELS, key) ? t(SETTING_LABELS[key]) : key;

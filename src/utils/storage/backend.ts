@@ -484,6 +484,7 @@ export async function clearItem(key: StorageKey): Promise<void> {
       }
     }
   });
+  noteSaved(key);
 }
 
 // --- Per-item collections --------------------------------------------------

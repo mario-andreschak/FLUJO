@@ -80,6 +80,42 @@ it('says what waits for a machine that is away, and what could not be brought th
   expect(screen.getByText(/does not have Python/)).toBeInTheDocument();
 });
 
+it('gives the reason in the language of the person, with the exact words behind a button', async () => {
+  window.localStorage.setItem('flujo.locale', 'de');
+  try {
+    await show({ inStep: {
+      kinds: ['mcp-server'],
+      failed: [{ item: { kind: 'mcp-server', id: 'search' }, name: 'search', problem: { code: 'APP_PROGRAM_MISSING', message: 'This machine does not have Python.', at: '2026-12-24T00:00:00.000Z' } }],
+    } });
+    expect(await screen.findByText('App „search“')).toBeInTheDocument();
+    expect(screen.getByText('Dem anderen Rechner fehlt ein Programm, das diese App braucht.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Details zeigen' }));
+    expect(screen.getByText(/does not have Python/)).toBeVisible();
+  } finally {
+    window.localStorage.removeItem('flujo.locale');
+  }
+});
+
+it('shows what a save came to although the page is refreshed meanwhile', async () => {
+  installFetch({ inStep: { kinds: ['model'] } });
+  const laptop = fixture.overview.machines.find((machine) => machine.machineId === IDS.laptop) as FleetMachineView;
+  const panel = (machine: FleetMachineView) => <I18nProvider><KeepInStep machine={machine} /></I18nProvider>;
+  const { rerender } = render(panel(laptop));
+  await screen.findByRole('switch', { name: 'Agents' });
+  const answers = global.fetch;
+  let finish = () => {};
+  const saved = new Promise<void>((resolve) => { finish = resolve; });
+  global.fetch = jest.fn(async (...args: Parameters<typeof fetch>) => {
+    if (args[1]?.method !== 'PATCH') return answers(...args);
+    await saved;
+    return { ok: false, status: 403, text: async () => JSON.stringify({ problem: { code: 'SCOPE_DENIED', message: 'Not allowed there.', at: '2026-12-24T00:00:00.000Z' } }) } as Response;
+  }) as typeof fetch;
+  fireEvent.click(toggle('Agents'));
+  rerender(panel({ ...laptop }));
+  finish();
+  expect(await screen.findByText('Not allowed there.')).toBeInTheDocument();
+});
+
 it('says what to allow there instead of showing switches that cannot work', async () => {
   await show({}, ['read', 'chat']);
   expect(await screen.findByText(t('fleet.inStep.needManage', { name }))).toBeInTheDocument();

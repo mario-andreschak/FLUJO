@@ -4,7 +4,8 @@ import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import type { StorageKey } from '@/shared/types/storage';
-import { FLEET_MODEL_PROVIDER } from '@/shared/fleetModels';
+import { runsElsewhere } from '@/shared/a2aModels';
+import { isRecord, propertyOf } from '@/shared/utils/records';
 import { identityDigest } from '@/backend/utils/identityDigest';
 import { flowService } from '@/backend/services/flow';
 import { isShippedAgentUnedited } from '@/backend/services/flow/defaultAgent';
@@ -13,7 +14,7 @@ import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServer
 import { modelService } from '@/backend/services/model';
 import { loadItem } from '@/utils/storage/backend';
 import { COPYABLE_SETTINGS } from './copyRules';
-import { shapeFlow, shapeModel, shapeServer } from './copyShape';
+import { shapeFlow, shapeModel, shapeServer, shapeSetting } from './copyShape';
 import { FleetError } from './errors';
 import { canonical } from './machineChanges';
 import { serverRelayOf } from './relayHolders';
@@ -42,7 +43,7 @@ const flowItem = (data: Flow): KeptItem => ({ kind: 'flow', item: { kind: 'flow'
 
 async function settingItem(key: StorageKey): Promise<KeptItem | null> {
   const data = await loadItem<unknown>(key, null);
-  return data === null || data === undefined ? null : { kind: 'setting', item: { kind: 'setting', id: key }, name: key, data };
+  return data === null || data === undefined ? null : { kind: 'setting', item: { kind: 'setting', id: key }, name: key, data: shapeSetting(key, data) };
 }
 
 async function servers(): Promise<MCPServerConfig[]> {
@@ -53,11 +54,11 @@ async function servers(): Promise<MCPServerConfig[]> {
 
 /**
  * Whether every machine has its own of this: an app that comes with FLUJO, an agent that belongs to an agent with
- * memory, and what "Use here" made to reach a third machine.
+ * memory, an outside agent connected here, and what "Use here" made to reach a third machine.
  */
 export function belongsToItsMachine({ kind, data }: ItemContent): boolean {
   switch (kind) {
-    case 'model': return (data as Model).provider === FLEET_MODEL_PROVIDER;
+    case 'model': return runsElsewhere(data as Model);
     case 'mcp-server': {
       const config = data as MCPServerConfig;
       return (config.transport === 'stdio' && shippedDescriptorForConfig(config) !== undefined)
@@ -126,4 +127,17 @@ export async function fingerprintOf(item: ItemContent, withKeys: boolean, salt: 
 /** Whether the item is as it was. Keys count only when both states were read with them. */
 export function unchangedSince(now: FleetItemFingerprint, then: FleetItemFingerprint): boolean {
   return now.content === then.content && (!now.keys || !then.keys || now.keys === then.keys);
+}
+
+function losesSecret(open: unknown, closed: unknown, arriving: unknown): boolean {
+  if (isRecord(open)) {
+    return Object.entries(open).some(([key, value]) => losesSecret(value, propertyOf(closed, key), propertyOf(arriving, key)));
+  }
+  return open !== closed && open !== arriving;
+}
+
+/** Whether `current` holds a key or password that `arriving` would replace or empty. One that is empty here is only filled in. */
+export async function losesKeys(current: ItemContent, arriving: ItemContent): Promise<boolean> {
+  const [open, closed, next] = await Promise.all([sharedPart(current, true), sharedPart(current, false), sharedPart(arriving, true)]);
+  return losesSecret(open, closed, next);
 }

@@ -2,6 +2,8 @@
  * "Keep up to date there" (#1892) between two FLUJOs in one process: real stores, settings and change notes on both;
  * only the link and the call between them stand in.
  */
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { FleetInStepRequest, FleetInStepResult, FleetKeepInStepView, FleetLinkRecord, FleetScope } from '@/shared/types/fleet';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -45,33 +47,34 @@ import { decryptApiKey } from '@/backend/services/model/encryption';
 import { noteIncomingCall } from '@/backend/services/fleet/activity';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { recentFleetEvents, recordFleetEvent } from '@/backend/services/fleet/events';
-import { changeKeepInStep, keepInStepNow, keepInStepView, startKeepingInStep, stopKeepingInStep } from '@/backend/services/fleet/keepInStep';
+import { changeKeepInStep, keepInStepView } from '@/backend/services/fleet/inStepChoices';
+import { keepInStepNow, startKeepingInStep, stopKeepingInStep } from '@/backend/services/fleet/keepInStep';
 import { describeMachineChange, undoMachineChange } from '@/backend/services/fleet/machineChangeActions';
+import { readInStep } from '@/backend/services/fleet/inStepStore';
 import { listMachineChanges } from '@/backend/services/fleet/machineChanges';
 import { receiveInStep } from '@/backend/services/fleet/receiveInStep';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
+import { A2A_MODEL_PROVIDER } from '@/shared/a2aModels';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem, saveItem } from '@/utils/storage/backend';
-import { DEFAULT_WORKSPACE } from '@/utils/workspace';
-import { makeMachine, removeMachines } from './fleetMachines';
+import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
+import { currentDataDir, makeMachine, removeMachines } from './fleetMachines';
+
+jest.mock('@/backend/services/fleet/programCheck', () => ({
+  missingPrograms: jest.fn(async (config: { command?: string }) => config.command === 'uvx' ? ['the program "uvx"'] : []),
+}));
 
 const EVERYTHING: FleetScope[] = ['read', 'chat', 'models', 'tools', 'operate', 'manage', 'logins', 'impersonate'];
 let desk: TestMachine;
 let laptop: TestMachine;
-let current: TestMachine | undefined;
 
-/** Work on one machine. Agents are cached once per process, so the cache is dropped on every change of machine. */
-function on<T>(machine: TestMachine, work: () => Promise<T>): Promise<T> {
-  const before = current;
-  const enter = (next: TestMachine | undefined) => {
-    if (current !== next) global.__flujo_flowsCache = undefined;
-    current = next;
-  };
-  return machine.run(async () => {
-    enter(machine);
-    try { return await work(); } finally { enter(before); }
-  });
-}
+/** Agents are cached once per process, so each machine gets a cache of its own. */
+const agentCaches = new Map<string, Flow[] | null>();
+Object.defineProperty(flowService, 'flowsCache', {
+  get: () => agentCaches.get(currentDataDir()) ?? null, set: value => { agentCaches.set(currentDataDir(), value); },
+});
+
+const on = <T>(machine: TestMachine, work: () => Promise<T>): Promise<T> => machine.run(work);
 
 const machineOf = (id: string) => id === mockDesk ? desk : laptop;
 const other = (id: string) => id === mockDesk ? mockLaptop : mockDesk;
@@ -108,6 +111,11 @@ const choose = (change: Record<string, unknown>, from = desk, to = mockLaptop) =
 });
 const view = (from = desk, to = mockLaptop): Promise<FleetKeepInStepView> => on(from, () => keepInStepView(to));
 const sentIds = () => mockCalls.flatMap(call => call.request.items.map(item => `${item.item.kind}:${item.item.id}`));
+const problems = () => recentFleetEvents(500).filter(event => event.kind === 'problem').map(event => event.text);
+const keyThere = () => on(laptop, async () => {
+  const stored = await modelHere();
+  return stored?.ApiKey ? decryptApiKey(stored.ApiKey) : '';
+});
 const activity = () => recentFleetEvents(500).filter(event => event.kind === 'in-step').map(event => event.text);
 
 beforeEach(async () => {
@@ -117,8 +125,7 @@ beforeEach(async () => {
   mockLinks.clear();
   mockLinks.set(mockDesk, link(mockDesk, 'Desk'));
   mockLinks.set(mockLaptop, link(mockLaptop, 'Laptop'));
-  current = undefined;
-  global.__flujo_flowsCache = undefined;
+  agentCaches.clear();
   desk = await makeMachine('desk');
   laptop = await makeMachine('laptop');
 });
@@ -131,6 +138,8 @@ afterEach(async () => {
   await removeMachines();
 });
 
+/** The call gets there and is done; only the answer is lost. */
+const answerLost = async (...args: Parameters<typeof deliver>): Promise<never> => { await deliver(...args); return away(); };
 const away = async (): Promise<never> => { throw FleetError.of('PEER_UNREACHABLE', 'Laptop cannot be reached right now.'); };
 
 describe('what is changed here', () => {
@@ -394,11 +403,6 @@ describe('two machines that keep each other up to date', () => {
 });
 
 describe('keys', () => {
-  const keyThere = async () => on(laptop, async () => {
-    const stored = await modelHere();
-    return stored?.ApiKey ? decryptApiKey(stored.ApiKey) : '';
-  });
-
   it('stay here until the person sends them along, and never replace a key that was changed there', async () => {
     await on(desk, () => modelService.addModel(model()));
     await choose({ kinds: ['model'] });
@@ -418,6 +422,53 @@ describe('keys', () => {
     await pass();
     expect(await keyThere()).toBe('sk-laptop');
     expect((await view()).leftAlone).toMatchObject([{ why: 'changed' }]);
+  });
+
+  it('that the person typed in there after a copy without keys stay, until they are replaced', async () => {
+    await on(desk, () => modelService.addModel(model()));
+    await choose({ kinds: ['model'] });
+    await on(laptop, () => modelService.updateModel(model({ ApiKey: 'sk-laptop' })));
+    await choose({ withKeys: true });
+    expect(await keyThere()).toBe('sk-laptop');
+    expect((await view()).leftAlone).toMatchObject([{ item: { id: 'gpt' }, why: 'changed' }]);
+
+    await choose({ replace: [{ kind: 'model', id: 'gpt' }] });
+    expect(await keyThere()).toBe('sk-desk');
+    expect(await view()).toMatchObject({ waiting: 0, leftAlone: [] });
+  });
+
+  it('of something that was there before stay, whether this machine has another key or none', async () => {
+    await on(laptop, async () => {
+      await modelService.addModel(model({ ApiKey: 'sk-laptop' }));
+      await mcpService.updateServerConfig('search', app({ env: { SEARCH_TOKEN: { value: 'mine', metadata: { isSecret: true } } } }));
+    });
+    await on(desk, async () => {
+      await modelService.addModel(model());
+      await mcpService.updateServerConfig('search', app({ env: { SEARCH_TOKEN: { value: '', metadata: { isSecret: true } } } }));
+    });
+    await choose({ kinds: ['model', 'mcp-server'], withKeys: true });
+    expect(await keyThere()).toBe('sk-laptop');
+    const token = await on(laptop, async () => (await loadItem<Record<string, MCPServerConfig>>(StorageKey.MCP_SERVERS, {})).search.env.SEARCH_TOKEN as { value: string });
+    expect(await on(laptop, () => decryptApiKey(token.value))).toBe('mine');
+    expect((await view()).leftAlone).toMatchObject([{ item: { id: 'gpt' }, why: 'different' }, { item: { id: 'search' }, why: 'different' }]);
+  });
+
+  it('fill in what is empty there, and a key removed here is removed there too', async () => {
+    await on(laptop, () => modelService.addModel(model({ ApiKey: '' })));
+    await on(desk, () => modelService.addModel(model()));
+    await choose({ kinds: ['model'], withKeys: true });
+    expect(await keyThere()).toBe('sk-desk');
+
+    await on(desk, () => modelService.updateModel(model({ ApiKey: '' })));
+    await pass();
+    expect(await keyThere()).toBe('');
+    expect(await view()).toMatchObject({ waiting: 0, leftAlone: [] });
+  });
+
+  it('go along again only after another yes once nothing with keys is kept in step any more', async () => {
+    await choose({ kinds: ['model', 'setting'], withKeys: true });
+    await choose({ kinds: ['setting'] });
+    expect(await choose({ kinds: ['model'] }).then(() => view())).toMatchObject({ withKeys: false });
   });
 
   it('are refused without the right to send them', async () => {
@@ -443,6 +494,175 @@ describe('settings', () => {
       await undoMachineChange(change.id);
       expect(await loadItem(StorageKey.THEME, null)).toBe('light');
       expect(await listMachineChanges()).toEqual([]);
+    });
+  });
+
+  const general = (enabled: boolean) => ({ speech: { enabled }, context: { compactionKeepTokens: 9000 } });
+  const save = (machine: TestMachine, enabled: boolean) => on(machine, () => saveItem(StorageKey.SPEECH_SETTINGS, general(enabled)));
+
+  it('like the general ones go over once, and are recognised when they are the same', async () => {
+    await save(desk, true);
+    await choose({ kinds: ['setting'] });
+    await pass();
+    expect(mockCalls).toHaveLength(1);
+    expect(await view()).toMatchObject({ waiting: 0, leftAlone: [] });
+
+    await save(laptop, false);
+    await save(desk, false);
+    const before = activity().length;
+    await pass();
+    expect(activity()).toHaveLength(before);
+    expect(await view()).toMatchObject({ waiting: 0, leftAlone: [] });
+  });
+
+  it('like the general ones are listed when they are different there, and can be replaced', async () => {
+    await save(desk, true);
+    await save(laptop, false);
+    await choose({ kinds: ['setting'] });
+    await pass();
+    expect(mockCalls).toHaveLength(1);
+    expect(await view()).toMatchObject({ waiting: 0, leftAlone: [{ item: { id: StorageKey.SPEECH_SETTINGS }, why: 'different' }] });
+
+    await choose({ replace: [{ kind: 'setting', id: StorageKey.SPEECH_SETTINGS }] });
+    expect(await on(laptop, () => loadItem(StorageKey.SPEECH_SETTINGS, null))).toMatchObject({ speech: { enabled: true } });
+    expect(await view()).toMatchObject({ waiting: 0, leftAlone: [] });
+  });
+
+  it('stay listed as changed there when FLUJO saves them again as they are', async () => {
+    await on(desk, () => saveItem(StorageKey.THEME, 'dark'));
+    await choose({ kinds: ['setting'] });
+    await on(laptop, async () => {
+      startKeepingInStep();
+      const settled = async (count: number) => {
+        while ((await listMachineChanges()).length !== count) await new Promise(resolve => setImmediate(resolve));
+      };
+      await saveItem(StorageKey.THEME, 'dark');
+      for (let turn = 0; turn < 50; turn += 1) await new Promise(resolve => setImmediate(resolve));
+      await settled(1);
+      await saveItem(StorageKey.THEME, 'light');
+      await settled(0);
+    });
+  });
+});
+
+describe('an answer that gets lost', () => {
+  it('does not make what was stored there look changed by the person', async () => {
+    await on(desk, () => saveAgent(agent('one')));
+    mockDeliver = answerLost;
+    await choose({ kinds: ['flow'] });
+    await on(desk, () => saveAgent(agent('two')));
+    await pass();
+    await on(desk, () => saveAgent(agent('three')));
+    mockDeliver = deliver;
+    await pass();
+    expect(await on(laptop, () => promptOf())).toBe('three');
+    expect(await view()).toMatchObject({ waiting: 0, leftAlone: [] });
+  });
+
+  it('does not hide that the old state has to go back there', async () => {
+    await on(desk, () => saveAgent(agent('one')));
+    await choose({ kinds: ['flow'] });
+    await on(desk, () => saveAgent(agent('two')));
+    mockDeliver = answerLost;
+    await pass();
+    await on(desk, () => saveAgent(agent('one')));
+    mockDeliver = deliver;
+    await pass();
+    expect(await on(laptop, () => promptOf())).toBe('one');
+  });
+
+  it('still leaves alone what the person changed there afterwards', async () => {
+    await on(desk, () => saveAgent(agent('one')));
+    mockDeliver = answerLost;
+    await choose({ kinds: ['flow'] });
+    await on(laptop, () => saveAgent(agent('mine')));
+    mockDeliver = deliver;
+    await on(desk, () => saveAgent(agent('two')));
+    await pass();
+    expect(await on(laptop, () => promptOf())).toBe('mine');
+    expect((await view()).leftAlone).toMatchObject([{ why: 'changed' }]);
+  });
+});
+
+describe('what cannot be stored there', () => {
+  const localApp = { name: 'search', transport: 'stdio', command: 'uvx', args: ['search'], disabled: true, rootPath: '', env: {} } as unknown as MCPServerConfig;
+
+  it('is told once, also when an agent needs it, and the choice to replace it stays', async () => {
+    await on(laptop, () => mcpService.updateServerConfig('search', { ...localApp, command: 'node' } as Partial<MCPServerConfig>));
+    await on(desk, () => mcpService.updateServerConfig('search', localApp));
+    await choose({ kinds: ['mcp-server'] });
+    expect((await view()).leftAlone).toMatchObject([{ why: 'different' }]);
+
+    const before = problems().length;
+    await choose({ replace: [{ kind: 'mcp-server', id: 'search' }] });
+    expect(await view()).toMatchObject({ waiting: 0, leftAlone: [], failed: [{ item: { id: 'search' }, problem: { code: 'APP_PROGRAM_MISSING' } }] });
+    const now = jest.spyOn(Date, 'now');
+    const start = Date.now();
+    for (let hour = 1; hour <= 3; hour += 1) {
+      now.mockReturnValue(start + hour * 61 * 60_000);
+      await pass();
+    }
+    now.mockRestore();
+    expect(mockCalls.at(-1)!.request.items[0].replace).toBe(true);
+    expect(problems().slice(before)).toHaveLength(1);
+  });
+
+  it('writes one line, not one an hour, for an AI model an agent needs', async () => {
+    const needing = agent('one');
+    needing.nodes[1].data.properties!.boundModel = 'gpt';
+    await on(desk, async () => {
+      await modelService.addModel(model());
+      await saveAgent(needing);
+    });
+    const failing = jest.spyOn(modelService, 'addModel').mockResolvedValue({ success: false, error: 'No room.' });
+    const before = problems().length;
+    await choose({ kinds: ['flow'] });
+    const now = jest.spyOn(Date, 'now');
+    const start = Date.now();
+    for (let hour = 1; hour <= 3; hour += 1) {
+      now.mockReturnValue(start + hour * 61 * 60_000);
+      await pass();
+    }
+    now.mockRestore();
+    failing.mockRestore();
+    expect(sentIds().filter(id => id === 'model:gpt')).toHaveLength(4);
+    expect(problems().slice(before)).toHaveLength(1);
+  });
+});
+
+it('leaves out an outside agent connected here, which no other machine can reach', async () => {
+  await on(desk, () => modelService.addModel(model({ id: 'helper', displayName: 'Helper', provider: A2A_MODEL_PROVIDER as Model['provider'], a2a: { peerId: 'peer' } } as Partial<Model>)));
+  await choose({ kinds: ['model'] });
+  expect(mockCalls).toHaveLength(0);
+});
+
+describe('the file that says what is kept in step', () => {
+  const file = (machine: TestMachine) => path.join(machine.dir, 'fleet', 'keep-in-step.json');
+
+  it('goes on without a kind that only a later FLUJO knows', async () => {
+    await choose({ kinds: ['flow'] });
+    const saved = JSON.parse(await fs.readFile(file(desk), 'utf8'));
+    saved.kept[0].kinds.push('persona');
+    await fs.writeFile(file(desk), JSON.stringify(saved));
+    expect((await view()).kinds).toEqual(['flow']);
+  });
+
+  it('is kept beside the new one when it is damaged, and the activity says so', async () => {
+    await choose({ kinds: ['flow'] });
+    for (const name of [file(desk), `${file(desk)}.bak`]) await fs.writeFile(name, '{ broken');
+    const before = problems().length;
+    expect((await view()).kinds).toEqual([]);
+    await choose({ kinds: ['model'] });
+    expect(await fs.readFile(`${file(desk)}.damaged`, 'utf8')).toBe('{ broken');
+    expect(problems().slice(before)).toEqual([expect.stringContaining('Switch it on again')]);
+  });
+
+  it('forgets a workspace that was deleted while FLUJO stopped', async () => {
+    await desk.run(() => runWithWorkspace('gone', () => changeKeepInStep(mockLaptop, { kinds: ['flow'] })));
+    await on(desk, async () => {
+      stopKeepingInStep();
+      startKeepingInStep();
+      while ((await readInStep()).kept.length > 0) await new Promise(resolve => setImmediate(resolve));
     });
   });
 });

@@ -15,7 +15,7 @@ import { linkedMachineAtWork } from './fleetCaller';
 const log = createLogger('backend/services/fleet/machineChanges');
 const COLLECTION = 'machine-changes';
 const NOT_CONTENT: ReadonlySet<string> = new Set(['createdAt', 'updatedAt', ...MCP_SIGN_IN_FIELDS]);
-const ENGLISH_KIND: Record<MachineChangeKind, string> = {
+export const ENGLISH_KIND: Record<MachineChangeKind, string> = {
   agent: 'the agent', model: 'the AI model', app: 'the app', persona: 'the agent with memory', files: 'files in', setting: 'the setting',
 };
 

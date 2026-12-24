@@ -185,7 +185,7 @@ async function storeServer(transfer: FleetTransferItem, from: string): Promise<O
   const missing = await missingPrograms(config);
   if (missing.length > 0 && existing) {
     return {
-      problem: fleetProblem('COPY_PARTIAL', `Kept the tool server "${config.name}" that is already here: this machine does not have ${missing.join(' or ')}.`, {
+      problem: fleetProblem('APP_PROGRAM_MISSING', `Kept the tool server "${config.name}" that is already here: this machine does not have ${missing.join(' or ')}.`, {
         action: `Install ${missing.join(' and ')} on this machine, then copy again from ${from}.`,
       }),
     };
@@ -202,7 +202,7 @@ async function storeServer(transfer: FleetTransferItem, from: string): Promise<O
   }
   if (missing.length > 0) {
     return {
-      problem: fleetProblem('COPY_PARTIAL', `Saved "${config.name}" switched off: this machine does not have ${missing.join(' or ')}.`, {
+      problem: fleetProblem('APP_PROGRAM_MISSING', `Saved "${config.name}" switched off: this machine does not have ${missing.join(' or ')}.`, {
         action: `Install ${missing.join(' and ')} on this machine, then switch the tool server on.`,
       }),
     };
@@ -234,7 +234,7 @@ async function storeSetting(transfer: FleetTransferItem): Promise<Outcome> {
   if (!key) throw FleetError.of('INVALID_REQUEST', 'This setting cannot be copied here.', { detail: transfer.item.id });
   const before = await loadItem<unknown>(key, null);
   await saveItem(key, transfer.data);
-  await noteItemSave('setting', { itemId: key, name: key, before: settingContent(before), after: settingContent(transfer.data) });
+  await noteItemSave('setting', { itemId: key, name: key, before: settingContent(before), after: settingContent(await loadItem<unknown>(key, null)) });
   return {};
 }
 
