@@ -228,7 +228,6 @@ for (const job of ['installer-attest', 'installer-publish']) {
 for (const [name, change] of [
   ['build publication authority', (jobs) => { jobs['installer-build'].permissions = { contents: 'write' }; }],
   ['signing without installed acceptance', (jobs) => { jobs['installer-attest'].needs.pop(); }],
-  ['signing without Windows MCP artifact validation', (jobs) => { jobs['installer-attest'].needs = jobs['installer-attest'].needs.filter((need) => need !== 'artifact-smoke'); }],
   ['optional installed acceptance', (jobs) => { jobs['installer-acceptance']['continue-on-error'] = true; }],
   ['reduced fresh Windows coverage', (jobs) => { jobs['installer-acceptance'].strategy.matrix.os = ['windows-2025']; }],
   ['skipped installed acceptance', (jobs) => { jobs['installer-acceptance'].if = 'false'; }],
@@ -251,6 +250,27 @@ for (const [name, change] of [
     assert.throws(() => assertWorkflowContract(files));
   });
 }
+
+test('the installer relies on the full check for the packed MCP packages on Windows, so that check has them and nothing is published or tagged before it', () => {
+  const files = workflows();
+  const smoke = files['verify-full.yml'].jobs['mcp-artifact-smoke'];
+  assert.ok(smoke.strategy.matrix.os.includes('windows-latest'));
+  assert.ok(files['verify-full.yml'].jobs.verification.needs.includes('mcp-artifact-smoke'), 'a full check passes only with them');
+  const refuses = (change, why) => { const broken = workflows(); change(broken['verify-full.yml'].jobs); assert.throws(() => assertWorkflowContract(broken), why); };
+  refuses((jobs) => { jobs['mcp-artifact-smoke'].strategy.matrix.os = ['ubuntu-latest']; }, /mcp-artifact-smoke must run after production-build on the same systems/);
+  for (const command of ['npm run smoke:mcp-artifacts', 'install-browser.test.mjs', 'npm run test:mcp-process-boundary']) {
+    refuses((jobs) => { jobs['mcp-artifact-smoke'].steps = jobs['mcp-artifact-smoke'].steps.filter((step) => !step.run?.includes(command)); }, /mcp-artifact-smoke must/);
+  }
+  // The installer is built only on the tag the npm run makes, and that run asks for the full check of the commit it releases.
+  const unproven = (change) => { const broken = workflows(); change(broken['publish-npm.yml'].jobs, broken['publish-npm.yml']); assert.throws(() => assertWorkflowContract(broken), /publish-npm\.yml\/\w[\w-]* must (?:run|wait for)/); };
+  unproven((jobs) => { delete jobs.proof; });
+  unproven((jobs) => { jobs.proof['continue-on-error'] = true; });
+  unproven((jobs) => { jobs.proof.steps.at(-1).if = 'false'; });
+  unproven((jobs) => { jobs.proof.steps.at(-1).env.RELEASE_UNPROVEN = 'true'; });
+  unproven((jobs, workflow) => { workflow.on.workflow_dispatch.inputs.unproven.default = true; });
+  unproven((jobs) => { jobs.prepare.needs = 'preflight'; jobs['verify-main'].needs = 'preflight'; });
+  unproven((jobs) => { jobs.finalize.if = '${{ always() && !inputs.diagnose_oidc }}'; });
+});
 
 test('a second build of a tag never replaces the installer its release already carries (#1683)', () => {
   const digest = 'c'.repeat(64);

@@ -81,7 +81,7 @@ Do not use real secrets or production data. Treat every workspace backup as sens
 
 Complete this section before any migration or acceptance mutation.
 
-1. Open the active workspace and navigate to **Settings → Backup & Restore**.
+1. Open the active workspace and navigate to **Settings → Storage and backup**.
 2. Under **Persona recovery**, choose **Prepare Persona backup**. Review the source workspace, record counts, any historical-log notice and the private-data warning. Active execution, unfinished provisioning/deletion or unsupported records must stop capture instead of producing a partial backup.
 3. Choose **Download recovery backup** and save `flujo-persona-recovery-<capture-id>.zip` outside the workspace. Record its path, size, creation time and SHA-256. The ZIP is unencrypted; model/App connections, login state and external files are excluded. Ordinary configuration backup is separate and cannot replace this Persona recovery point.
 4. Choose **Choose Persona recovery file**, select that exact ZIP and enter a distinct **New workspace name**. Existing workspaces must never be overwritten.
@@ -299,7 +299,7 @@ Rollback record:
 1. Stop mutations and preserve logs/evidence.
 2. Record the failing commit, workspace, time, and trigger.
 3. Do not delete or rewrite the original workspace, backup, snapshot, or recovery refs.
-4. Restore only into a fresh disposable workspace through **Settings → Backup & Restore** first.
+4. Restore only into a fresh disposable workspace through **Settings → Storage and backup** first.
 5. Verify counts, relationships, attribution, and workspace placement.
 6. With release-owner approval, redeploy the exact approved recovery commit.
 7. Re-run isolation and smoke checks before allowing further use.

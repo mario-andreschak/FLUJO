@@ -39,7 +39,7 @@ A failed write leaves that record old or cleaned up: it is left aside and tried 
 
 Lease history is not part of soft cleanup: its small records gain nothing from it. `prunePersonaLeaseHistory` is the #478 deletion path. It has no switch of its own: it runs only while the workspace's measured cleanup is "active", as described below. It may delete count-excess `released` or `expired` acquisitions only after the current authority head, ownership, fencing-token history, and referenced terminal Activities are proven under the runtime lock. It retains the newest 1,000 terminal acquisitions by default and limits each sweep to 100 deletions.
 
-Old runtime event segments are removed after 90 days, keeping the newest 30. This also happens only while the workspace's measured cleanup is "active".
+Runtime event segments stay as long as their Persona. Reading skips closed segments by their sequence numbers, so an old log costs disk space, not time.
 
 This separation keeps soft cleanup from ever authorizing irreversible audit deletion.
 
