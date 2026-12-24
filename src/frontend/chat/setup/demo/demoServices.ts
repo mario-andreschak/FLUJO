@@ -1,4 +1,5 @@
-import type { ProjectInfo } from '@/frontend/hooks/useProjects';
+import type { ProjectGitInfo, ProjectInfo } from '@/frontend/hooks/useProjects';
+import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
@@ -25,22 +26,19 @@ const found: DetectedSubscription[] = [
 
 const website = '/home/person/projects/website';
 
-const project: ProjectInfo = {
+type Copy = ProjectGitInfo['worktrees'][number];
+
+const copyOn = (branch: string, more: Partial<Copy> = {}): Copy =>
+  ({ path: website, branch, head: '3f1c2ab', main: true, managed: false, ...more });
+
+const projectOn = (branch: string, branches: string[], copies: Copy[]): ProjectInfo => ({
   path: website,
   name: 'website',
   git: {
-    repoRoot: website,
-    branch: 'main',
-    head: '3f1c2ab',
-    changes: 0,
-    upstream: null,
-    ahead: 0,
-    behind: 0,
-    branches: ['main', 'new-look'],
-    remoteBranches: [],
-    worktrees: [{ path: website, branch: 'main', head: '3f1c2ab', main: true, managed: false }],
+    repoRoot: website, branch, head: '3f1c2ab', changes: 0, upstream: null, ahead: 0, behind: 0,
+    branches, remoteBranches: [], worktrees: [copyOn(branch), ...copies],
   },
-};
+});
 
 const tools = ['search_files', 'read_file', 'write_file', 'send_message'];
 
@@ -51,8 +49,13 @@ export function createDemoServices({ isNew }: { isNew: boolean }): SetupServices
   const ais: Model[] = isNew ? [] : [claude, chatgpt, local];
   const connected = (ai: Model) => {
     if (!ais.includes(ai)) ais.push(ai);
+    window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
     return ai;
   };
+  let branch = 'main';
+  const branches = ['main', 'new-look'];
+  const copies: Copy[] = [];
+  const projects = async () => [projectOn(branch, [...branches], [...copies])];
   return {
     ais: async () => [...ais],
     agents: async () => [
@@ -70,8 +73,18 @@ export function createDemoServices({ isNew }: { isNew: boolean }): SetupServices
       { server: 'mail', name: 'Mail', needsAttention: true },
     ],
     toolsOf: async () => tools.map(name => ({ name, description: `What ${name.replace('_', ' ')} does` })),
-    projects: async () => [project],
-    changeProjects: async () => [project],
+    projects,
+    async changeProjects(action, { branch: wanted }) {
+      if (typeof wanted !== 'string') return { projects: await projects() };
+      if (!branches.includes(wanted)) branches.push(wanted);
+      if (action !== 'addWorktree') {
+        branch = wanted;
+        return { projects: await projects() };
+      }
+      const worktree = `/home/person/projects/website.worktrees/${wanted}`;
+      copies.push(copyOn(wanted, { path: worktree, main: false, managed: true }));
+      return { projects: await projects(), worktree };
+    },
     folder: async path => ({
       path: path || '/home/person',
       parent: '/home',
@@ -91,7 +104,7 @@ export function createDemoServices({ isNew }: { isNew: boolean }): SetupServices
     computer: async () => ({ canInstall: true }),
     installClaude: async () => undefined,
     checkGoogleSignIn: async () => undefined,
-    localAis: async () => ({ isRunning: true, names: [] }),
+    localAis: async () => ({ isRunning: true, names: ['qwen3-coder:30b', 'a-model-with-a-rather-long-name-that-runs-here:120b-instruct'] }),
     connectLocal: async name => connected(model(name, name)),
     connectInOrder: async models => connected(model('order', models.map(({ displayName }) => displayName).join(' → '), {
       fallbackPolicy: { modelIds: models.map(({ id }) => id), triggers: [] },

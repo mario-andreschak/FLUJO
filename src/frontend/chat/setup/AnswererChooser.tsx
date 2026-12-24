@@ -11,6 +11,7 @@ import type { Model } from '@/shared/types/model';
 import { answererOfAi, isFirstThisThenThat, nameOfAi, type Answerer } from './answerers';
 import { useSetupServices } from './services';
 import { Loaded, useLoaded } from './useLoaded';
+import { useWhenAisChange } from './useWhenAisChange';
 import styles from './Setup.module.css';
 
 interface Row {
@@ -56,6 +57,7 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
   const { t } = useI18n();
   const services = useSetupServices();
   const ais = useLoaded(services.ais, 'ais');
+  useWhenAisChange(ais.readAgain);
   const agents = useLoaded(services.agents, 'agents');
   const agentsWithMemory = useLoaded(services.agentsWithMemory, 'agents with memory');
   const [search, setSearch] = useState('');

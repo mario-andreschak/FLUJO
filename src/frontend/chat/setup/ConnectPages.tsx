@@ -168,24 +168,36 @@ function LocalAis({ onConnected }: { onConnected: (answerer: Answerer) => void }
   const { t } = useI18n();
   const { localAis, connectLocal } = useSetupServices();
   const loaded = useLoaded(localAis, 'local');
+  const [chosen, setChosen] = useState<string>();
   const connecting = useDoing();
+  const use = (name: string) => {
+    setChosen(name);
+    void connecting.run(() => connectLocal(name), ai => onConnected(answererOfAi(ai)));
+  };
   return (
     <div className={styles.chooser}>
       <Typography color="textSecondary">{t('chat.connect.localHelp')}</Typography>
       <Loaded from={loaded} failed={t('chat.connect.localNotLoaded')}>
         {({ isRunning, names }) => (
           <>
-            {names.map(name => (
-              <ItemRow
-                key={name}
-                primary={name}
-                secondary={t('chat.connect.use')}
-                onSelect={() => void connecting.run(() => connectLocal(name), ai => onConnected(answererOfAi(ai)))}
-              />
-            ))}
-            {!names.length && (
-              <Typography>{t(isRunning ? 'chat.connect.noLocalFits' : 'chat.connect.localNotRunning')}</Typography>
-            )}
+            {names.length ? (
+              <ul className={styles.ways}>
+                {names.map(name => (
+                  <li key={name}>
+                    <span><strong>{name}</strong></span>
+                    <QuietButton
+                      className={styles.wayButton}
+                      loading={connecting.isBusy && name === chosen}
+                      disabled={connecting.isBusy && name !== chosen}
+                      aria-label={`${name}: ${t('chat.connect.use')}`}
+                      onClick={() => use(name)}
+                    >
+                      {t('chat.connect.use')}
+                    </QuietButton>
+                  </li>
+                ))}
+              </ul>
+            ) : <Typography>{t(isRunning ? 'chat.connect.noLocalFits' : 'chat.connect.localNotRunning')}</Typography>}
             <QuietButton onClick={loaded.readAgain}>
               {t(loaded.isReadingAgain ? 'common.loading' : 'chat.connect.lookAgain')}
             </QuietButton>

@@ -12,7 +12,7 @@ import {
   type ProjectInfo,
 } from '@/frontend/hooks/useProjects';
 import { Failed } from './Failed';
-import { folderAt, isSamePath, projectOf, type Folder } from './folders';
+import { folderAt, isSamePath, type Folder } from './folders';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
 import styles from './Setup.module.css';
@@ -35,20 +35,18 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
   const copies = git.worktrees.filter(({ main, managed, path }) => main || managed || isSamePath(path, folder.path));
   const here = git.worktrees.find(({ path }) => isSamePath(path, folder.path));
   const isMain = !here || here.main;
-  const act = async (action: ProjectAction, branch: string, more: Record<string, unknown> = {}): Promise<Folder> => {
-    const projects = await services.changeProjects(action, { path: folder.path, branch, ...more });
-    onChanged(projects);
-    const made = action === 'addWorktree'
-      ? projectOf(projects, project.path)?.git?.worktrees.find(copy => copy.branch === branch)
-      : undefined;
-    return made ? folderAt(project, made) : { ...folder, branch };
-  };
-  const start = (action: 'addWorktree' | 'createBranch', more?: Record<string, unknown>) =>
-    void doing.run(() => act(action, newBranch, more), made => {
-      onChange(made);
-      setNewBranch('');
-      newBranchField.current?.focus();
+  const act = (action: ProjectAction, change: { branch: string; createBranch?: true }, onDone?: () => void) => {
+    const acting = services.changeProjects(action, { path: folder.path, ...change });
+    void doing.run(() => acting, ({ worktree }) => {
+      onChange({ path: worktree ?? folder.path, name: project.name, branch: change.branch });
+      onDone?.();
     });
+    acting.then(({ projects }) => onChanged(projects), () => undefined);
+  };
+  const start = (action: 'addWorktree' | 'createBranch') => act(action, { branch: newBranch, createBranch: true }, () => {
+    setNewBranch('');
+    newBranchField.current?.focus();
+  });
 
   return (
     <section aria-label={t('chat.setup.branch')} className={styles.branch}>
@@ -78,7 +76,7 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
           value={git.branch ?? ''}
           disabled={git.changes > 0}
           help={git.changes > 0 ? t('chat.setup.branchHasChanges') : t('chat.setup.branchShared')}
-          onChange={event => { if (!doing.isBusy) void doing.run(() => act('switchBranch', event.target.value), onChange); }}
+          onChange={event => { if (!doing.isBusy) act('switchBranch', { branch: event.target.value }); }}
         >
           {switchableBranches(git).map(branch => <MenuItem key={branch} value={branch}>{branch}</MenuItem>)}
         </Field>
@@ -94,7 +92,7 @@ export function BranchChooser({ folder, git, project, onChange, onChanged }: {
       />
       {newBranch && (
         <div className={styles.actions}>
-          <QuietButton loading={doing.isBusy} onClick={() => start('addWorktree', { createBranch: true })}>
+          <QuietButton loading={doing.isBusy} onClick={() => start('addWorktree')}>
             {t('chat.setup.makeCopy')}
           </QuietButton>
           <QuietButton loading={doing.isBusy} onClick={() => start('createBranch')}>{t('chat.setup.makeBranch')}</QuietButton>

@@ -47,6 +47,21 @@ test('an AI with a name that is taken gets a free one', async () => {
   expect(second.displayName).toBe(`${first.displayName} (2)`);
 });
 
+test('the AIs are read when a connection that brings several is saved as a whole', async () => {
+  const { ais, connectWithKey } = createConnecting();
+  const counts: number[] = [];
+  service.addModel.mockImplementation(async model => {
+    saved.push(model);
+    void ais().then(found => counts.push(found.length));
+    await new Promise(resolve => { setTimeout(resolve, 0); });
+    return { success: true, model };
+  });
+  await connectWithKey('claude-subscription', { apiKey: 'made-up' });
+  expect(saved.length).toBeGreaterThan(1);
+  await ais();
+  expect(new Set(counts)).toEqual(new Set([saved.length]));
+});
+
 test('a sign-in that is missing is told apart from a failure', async () => {
   const { connectSubscription } = createConnecting();
   answerWith(409, { error: 'Sign in first' });

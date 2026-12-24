@@ -1,11 +1,14 @@
 /** @jest-environment jsdom */
 import { useEffect, useState } from 'react';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { createDemoServices } from '@/frontend/chat/setup/demo/demoServices';
 import { SetupSheetOfChat } from '@/frontend/chat/setup/SetupSheet';
 import { useChatActions } from '@/frontend/chat/store/react';
 import type { SetupServices } from '@/frontend/chat/setup/services';
+import { useTyping } from '@/frontend/chat/setup/useTyping';
 import type { ProjectInfo } from '@/frontend/hooks/useProjects';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { StandInServer } from '../standInServer';
 import { heldAnswer, letTheBrowserMeasure, showPart, tryAgainNow } from './setupPage';
@@ -267,8 +270,9 @@ test('an app that is not connected any more can be taken out', async () => {
 test('a branch is changed and a separate copy is made without leaving the page', async () => {
   let projects = [websiteOn('main')];
   const changeProjects = jest.fn(async (action: string, { branch }: { branch: string }) => {
-    projects = [action === 'addWorktree' ? websiteOn('new-look', [branch]) : websiteOn(branch)];
-    return projects;
+    const isCopy = action === 'addWorktree';
+    projects = [isCopy ? websiteOn('new-look', [branch]) : websiteOn(branch)];
+    return { projects, ...(isCopy ? { worktree: `/copies/${branch}` } : {}) };
   });
   const { sheet, saved } = await openSetup(inWebsite, {
     projects: async () => projects,
@@ -290,7 +294,7 @@ test('a branch is changed and a separate copy is made without leaving the page',
 });
 
 test('a branch that comes too late does not bring back a folder the person has left', async () => {
-  const switching = heldAnswer<ProjectInfo[]>();
+  const switching = heldAnswer<{ projects: ProjectInfo[] }>();
   const { sheet, saved } = await openSetup(inWebsite, {
     projects: async () => [websiteOn('main')], changeProjects: () => switching.answer,
   });
@@ -298,8 +302,92 @@ test('a branch that comes too late does not bring back a folder the person has l
   await choose(await sheet.findByRole('combobox', { name: 'Branch' }), 'new-look');
   fireEvent.click(sheet.getByRole('button', { name: /^No folder/ }));
   await waitFor(() => expect(saved().folder).toBeUndefined());
-  await switching.give([websiteOn('new-look')]);
+  await switching.give({ projects: [websiteOn('new-look')] });
   expect(saved().folder).toBeUndefined();
+  fireEvent.click(sheet.getByRole('button', { name: /^website/ }));
+  await waitFor(() => expect(saved().folder).toMatchObject({ branch: 'new-look' }));
+});
+
+test('branches that could not be read say so and can be read again', async () => {
+  const unreadable: ProjectInfo = { path: '/projects/website', name: 'website', git: null, gitFailed: true };
+  const projects = jest.fn(async () => [websiteOn('main')]).mockResolvedValueOnce([unreadable]);
+  const { sheet } = await openSetup(inWebsite, { projects });
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  expect(await sheet.findByText('The branches of this folder could not be read.')).toBeTruthy();
+  fireEvent.click(sheet.getByRole('button', { name: 'Try again' }));
+  expect(await sheet.findByRole('combobox', { name: 'Branch' })).toBeTruthy();
+  expect(sheet.queryByText('The branches of this folder could not be read.')).toBeNull();
+});
+
+test('who may not choose folders is told so and is not asked to try again', async () => {
+  const projects = jest.fn(async () => { throw Object.assign(new Error('No'), { status: 403 }); });
+  const { sheet } = await openSetup({}, { projects });
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  expect(await sheet.findByText('You may not choose folders here. Ask an admin.')).toBeTruthy();
+  expect(sheet.queryByRole('button', { name: 'Try again' })).toBeNull();
+  await tryAgainNow();
+  expect(projects).toHaveBeenCalledTimes(1);
+});
+
+test('one AI of this computer is connected at a time, and one sees which', async () => {
+  const connecting = heldAnswer<Model>();
+  const connectLocal = jest.fn(() => connecting.answer);
+  const { sheet, saved } = await openSetup({}, {
+    connectLocal, localAis: async () => ({ isRunning: true, names: ['small', 'big'] }),
+  });
+  fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
+  fireEvent.click(sheet.getByRole('button', { name: /^An AI that runs here/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'small: Use' }));
+  expect(within(sheet.getByRole('button', { name: 'small: Use' })).getByRole('progressbar')).toBeTruthy();
+  const other = sheet.getByRole('button', { name: 'big: Use' });
+  expect(other).toHaveProperty('disabled', true);
+  fireEvent.click(other);
+  expect(connectLocal).toHaveBeenCalledTimes(1);
+  await connecting.give({ id: 'small', name: 'small', ApiKey: '' });
+  await waitFor(() => expect(saved().answerer).toMatchObject({ id: 'small' }));
+});
+
+test('an AI that is ready after its page was left is in the list', async () => {
+  const connecting = heldAnswer<Model>();
+  const { sheet, saved } = await openSetup({}, {
+    connectWithKey: async kind => {
+      await connecting.answer;
+      return createDemoServices({ isNew: true }).connectWithKey(kind, { apiKey: '' });
+    },
+    ais: jest.fn(async () => [{ id: 'late', name: 'late', displayName: 'Late one', ApiKey: '' }]).mockResolvedValueOnce([]),
+  });
+  fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
+  fireEvent.click(sheet.getByRole('button', { name: /^OpenRouter/ }));
+  fireEvent.change(sheet.getByLabelText(/OpenRouter/, { selector: 'input' }), { target: { value: 'made-up' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Connect' }));
+  fireEvent.click(sheet.getByRole('button', { name: 'Back' }));
+  fireEvent.click(sheet.getByRole('button', { name: 'Back' }));
+  expect(sheet.queryByRole('button', { name: /^Late one/ })).toBeNull();
+  await connecting.give({ id: 'late', name: 'late', ApiKey: '' });
+  expect(await sheet.findByRole('button', { name: /^Late one/ })).toBeTruthy();
+  expect(saved().answerer).toMatchObject({ id: 'claude' });
+});
+
+test('leaving a field does not write its old words over newer ones from another window', async () => {
+  jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
+  try {
+    let value = '';
+    const onSave = jest.fn(async (text: string) => { value = text; return true; });
+    const { result, rerender } = renderHook(() => useTyping({ value, onSave }));
+    act(() => result.current.type('From here'));
+    await act(() => jest.advanceTimersByTimeAsync(5_000));
+    expect(onSave.mock.calls).toEqual([['From here']]);
+    value = 'From another window';
+    rerender();
+    expect(result.current.text).toBe('From here');
+    act(() => result.current.leave());
+    expect(result.current.text).toBe('From another window');
+    expect(onSave).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('what could not be read says so and can be read again', async () => {

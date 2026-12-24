@@ -62,21 +62,24 @@ export function StartPage({ renderBox, renderMatter, onOpenChat }: {
   const [connectAt, setConnectAt] = useState<Connection | 'menu'>();
   const [setupAt, setSetupAt] = useState<SetupPlace>();
   const box = useRef<BoxHandle>(null);
-  /** What the box does as soon as somebody can answer. A message that waits for it goes out as it was sent. */
+  /** What the person asked for as soon as somebody can answer. A message that waits for it goes out as it was sent. */
   const next = useRef<{ act: keyof BoxHandle; words?: string }>(undefined);
   const typedSince = useRef('');
 
   useEffect(() => {
-    if (!hasAnswerer || !next.current) return;
-    const { act, words } = next.current;
+    if (isLooking) return;
+    const asked = next.current;
     next.current = undefined;
+    if (!hasAnswerer) return;
     const typed = getState().drafts.get(NEW_CHAT)?.text;
-    if (words && typed) {
-      typedSince.current = behind(words, typed);
-      changeDraft(NEW_CHAT, { text: words });
+    if (asked?.words && typed) {
+      typedSince.current = behind(asked.words, typed);
+      changeDraft(NEW_CHAT, { text: asked.words });
     }
-    box.current?.[act]();
-  }, [hasAnswerer, getState, changeDraft]);
+    const isQuestionSettled = question !== undefined && connectAt === undefined;
+    if (asked) box.current?.[asked.act]();
+    else if (isQuestionSettled) box.current?.focus();
+  }, [hasAnswerer, isLooking, question, connectAt, getState, changeDraft]);
 
   const use = (who: Answerer, act: keyof BoxHandle) => {
     next.current = { act };
@@ -102,7 +105,7 @@ export function StartPage({ renderBox, renderMatter, onOpenChat }: {
               onOpenChat(chatId);
             },
             onNoAnswerer: () => {
-              next.current = { act: 'send', words: isLooking ? getState().drafts.get(NEW_CHAT)?.text : undefined };
+              if (isLooking) next.current = { act: 'send', words: getState().drafts.get(NEW_CHAT)?.text };
               setQuestion('before sending');
             },
             onOpenSetup: (place = 'setup') => nobodyYet ? setQuestion('before writing') : setSetupAt(place),

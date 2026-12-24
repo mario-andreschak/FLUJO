@@ -295,6 +295,7 @@
 
 .ways strong {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .wayButton:global(.MuiButton-text) {
