@@ -467,11 +467,11 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     const savedName = savedFromDialog.current;
     if (savedName) {
       const updated = await updateServer(config, savedName);
-      if (updated.ok) savedFromDialog.current = config.name;
+      if (updated.ok) savedFromDialog.current = updated.savedAs;
       return updated;
     }
     const added = await addServer(config);
-    if (added.ok) savedFromDialog.current = config.name;
+    if (added.ok) savedFromDialog.current = added.savedAs;
     return added;
   };
 
@@ -511,17 +511,20 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     try {
       popup = reserveOAuthPopup(`oauth_${config.name}`);
       // editingServer is the server as opened, so its name is the current storage key.
+      let savedAs: string;
       if (editingServer) {
-        await updateServer(config, editingServer.name);
+        const updated = await updateServer(config, editingServer.name);
+        savedAs = updated.ok ? updated.savedAs : editingServer.name;
       } else {
         const added = await saveNewServer(config);
         if (!added.ok) return { status: 'error', error: addServerMessage(added, config.name, t) };
+        savedAs = added.savedAs;
       }
 
       const response = await fetch('/api/oauth/initiate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ serverName: config.name }),
+        body: JSON.stringify({ serverName: savedAs }),
       });
       const data = await response.json();
 
@@ -536,7 +539,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       if (data.alreadyAuthorized || !data.authorizationUrl) {
         // A stored (or refreshed) token was still valid — no popup needed.
         closeServerModal();
-        await retryServer(config.name);
+        await retryServer(savedAs);
         return { status: 'authorized' };
       }
 
@@ -548,7 +551,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       // Resolved only when the callback returned oauth_success. Reconnect so the server
       // picks up the freshly stored tokens (mirrors the card banner's post-auth restart).
       closeServerModal();
-      await retryServer(config.name);
+      await retryServer(savedAs);
       return { status: 'authorized' };
     } catch (error) {
       log.warn(`Save & Authenticate failed for ${config.name}:`, error);

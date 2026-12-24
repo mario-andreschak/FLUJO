@@ -264,15 +264,37 @@ describe('MCPService.listServerResources', () => {
     listResourcesMock.mockResolvedValue({ resources: [], error: 'fetch failed' });
     jest.useFakeTimers();
     try {
-      // The reconnect waits for the App, then gives up rather than closing it.
+      // The list is asked again over the connection the App lives in.
       const discovery = svc.listServerResources('srv');
       await jest.advanceTimersByTimeAsync(IN_USE_WAIT_MS + 1_000);
-      await expect(discovery).resolves.toMatchObject({ error: expect.stringMatching(/in use/) });
+      await expect(discovery).resolves.toMatchObject({ error: 'fetch failed' });
+      expect(listResourcesMock).toHaveBeenCalledTimes(2);
       expect(safelyCloseClientMock).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
       svc.unpinServer('srv', 'active-app');
     }
+  });
+
+  it('replaces a failing connection beside a call that does not finish; that call keeps its own until it ends', async () => {
+    createNewClientMock.mockImplementation(() => makeClient());
+    const svc = new MCPService();
+    const { lease: longCall } = await svc.acquireServerLease('srv');
+    listResourcesMock.mockImplementation(async (client: unknown) => client === longCall!.client
+      ? { resources: [], error: 'fetch failed' }
+      : { resources: [{ uri: 'file://recovered', name: 'Recovered' }] });
+    jest.useFakeTimers();
+    try {
+      const discovery = svc.listServerResources('srv');
+      await jest.advanceTimersByTimeAsync(IN_USE_WAIT_MS + 1_000);
+      await expect(discovery).resolves.toMatchObject({ resources: [{ name: 'Recovered' }] });
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(svc.getClient('srv')).not.toBe(longCall!.client);
+    expect(safelyCloseClientMock).not.toHaveBeenCalled();
+    longCall!.release();
+    expect(safelyCloseClientMock.mock.calls.map(([client]) => client)).toEqual([longCall!.client]);
   });
 
   it('returns resources directly when the connection is healthy', async () => {

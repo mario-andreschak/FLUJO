@@ -7,6 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
+import { freeName } from '@/shared/apiNames';
 import { saveConfig } from "./config";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { pinServer, unpinServer } from "./mcpLeasePool";
@@ -33,7 +34,7 @@ export type ServerConfigUpdateHost = {
   loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse>;
   getClient(serverName: string): Client | undefined;
   connectServer(configOrName: MCPServerConfig | string): Promise<MCPServiceResponse>;
-  disconnectServer(serverName: string): Promise<MCPServiceResponse>;
+  disconnectServer(serverName: string, options?: { afterRunningCalls?: boolean }): Promise<MCPServiceResponse>;
   clearRetryTimer(serverName: string): void;
   notifyRootsChanged(serverName: string): void;
   /** Service methods so a test can replace them, as before the move. */
@@ -41,8 +42,18 @@ export type ServerConfigUpdateHost = {
   handleConnectionStateChange(serverName: string, config: MCPServerConfig): Promise<void>;
 };
 
-/** `createOnly`: refuse a name already in use (409) instead of changing that server. */
-export type UpdateServerConfigOptions = { readonly createOnly?: boolean };
+/**
+ * `createOnly`: refuse a name already in use (409) instead of changing that server.
+ * `addBeside`: always add a server; when its name is in use, it gets a free `name-2` and keeps the person's name as `givenName`.
+ */
+export type UpdateServerConfigOptions = { readonly createOnly?: boolean; readonly addBeside?: boolean };
+
+/** Agents and other programs address a server by `name`, so that one stays unique while people name servers as they like. */
+function freeNames(asked: string, others: readonly MCPServerConfig[]): Pick<MCPServerConfig, 'name' | 'givenName'> {
+  const taken = new Set(others.map(config => config.name.toLowerCase()));
+  const name = freeName(asked, candidate => taken.has(candidate.toLowerCase()));
+  return { name, givenName: name === asked ? undefined : asked };
+}
 
 /**
  * Update an MCP server configuration
@@ -109,7 +120,7 @@ export async function updateServerConfig(
     // under the NEW name.
     const wasRunning = host.clients().has(serverName);
     if (wasRunning) {
-      const disconnected = await host.disconnectServer(serverName);
+      const disconnected = await host.disconnectServer(serverName, { afterRunningCalls: true });
       if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
         throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
       }
@@ -127,7 +138,7 @@ export async function updateServerConfig(
     const startedByFlujo = wasRunning && updatedConfig.transport === 'stdio' && !(await mayStartHostProgram());
     await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
   } else {
-    await host.handleConnectionStateChange(serverName, updatedConfig);
+    await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
   }
 
   if ((config.alwaysOn === true) !== (updatedConfig.alwaysOn === true)) {
@@ -161,6 +172,7 @@ async function saveUpdate(
 ): Promise<SavedUpdate | MCPServiceResponse> {
   updates = { ...updates };
   delete updates.shownName;
+  delete updates.givenName;
 
   // Load all configs from storage
   const configsResult = await host.loadServerConfigs();
@@ -173,6 +185,10 @@ async function saveUpdate(
   }
 
   const configs = configsResult;
+  if (options.addBeside && updates.name) {
+    Object.assign(updates, freeNames(updates.name, configs));
+    serverName = updates.name;
+  }
   let config = configs.find((c) => c.name === serverName);
   if (options.createOnly && config) {
     return { success: false, error: `Server "${serverName}" already exists`, statusCode: 409 };
@@ -183,22 +199,13 @@ async function saveUpdate(
   // re-keys the entry, but the live connection and per-name state are still keyed by
   // the old name and must be migrated explicitly (see the connection handling at the
   // end of this method).
+  if (config?.givenName && updates.name === config.givenName) updates.name = serverName;
   const isRename =
     !!config &&
     typeof updates.name === "string" &&
     updates.name !== serverName;
 
-  // Refuse to rename onto a name another server already uses: the configs are keyed by
-  // name, so saving would silently drop one of the two. Surface it as an error instead.
-  if (isRename && configs.some((c) => c.name === updates.name)) {
-    log.warn(
-      `updateServerConfig: Refusing to rename ${serverName} -> ${updates.name}: name already in use`,
-    );
-    return {
-      success: false,
-      error: `A server named "${updates.name}" already exists`,
-    };
-  }
+  if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)));
 
   if (!config && updates.name) {
     // New HTTP servers must not inherit the stdio launch surface.

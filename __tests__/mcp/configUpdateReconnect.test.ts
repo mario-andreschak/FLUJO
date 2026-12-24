@@ -81,6 +81,38 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     expect(createNewClientMock).toHaveBeenCalledTimes(2);
   });
 
+  it('starts the changed app for new calls and leaves a running call its connection until it ends', async () => {
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    const { lease: running } = await svc.acquireServerLease('srv');
+    shouldRecreateClientMock.mockReturnValue({ needsNewClient: true, reason: 'Command changed' });
+
+    await svc.updateServerConfig('srv', { command: 'y' } as any);
+
+    expect(safelyCloseClientMock).not.toHaveBeenCalled();
+    shouldRecreateClientMock.mockReturnValue({ needsNewClient: false });
+    const { lease: next } = await svc.acquireServerLease('srv');
+    expect(next!.client).not.toBe(running!.client);
+    next!.release();
+    expect(safelyCloseClientMock).not.toHaveBeenCalled();
+    running!.release();
+    expect(safelyCloseClientMock.mock.calls.map(([client]) => client)).toEqual([running!.client]);
+  });
+
+  it('closes a replaced connection at shutdown although a call still runs on it', async () => {
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    const { lease: running } = await svc.acquireServerLease('srv');
+    shouldRecreateClientMock.mockReturnValue({ needsNewClient: true, reason: 'Command changed' });
+    await svc.updateServerConfig('srv', { command: 'y' } as any);
+
+    await svc.disconnectAll('test');
+    expect(safelyCloseClientMock.mock.calls.map(([client]) => client)).toContain(running!.client);
+    safelyCloseClientMock.mockClear();
+    running!.release();
+    expect(safelyCloseClientMock).not.toHaveBeenCalled();
+  });
+
   it('does NOT rebuild when nothing meaningful changed (cheap no-op)', async () => {
     const svc = new MCPService();
     await svc.connectServer('srv'); // createNewClient x1

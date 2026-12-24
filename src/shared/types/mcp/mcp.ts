@@ -109,6 +109,8 @@ export type MCPManagerConfig = {
   name: string;
   /** Worked out for the app list, never saved: the name a person sees when it is not `name`. */
   shownName?: string;
+  /** The person's name for this server when another one already had it as `name`; set by FLUJO. */
+  givenName?: string;
   /** The key "Use here" gave an app of another machine; an app that still has it is shown with the machine's current name. */
   fleet?: { savedAs: string };
   disabled: boolean;
