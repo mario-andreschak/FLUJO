@@ -12,6 +12,7 @@ import { TestConnectionEvent } from '@/shared/types/streaming';
 import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import { createLogger } from '@/utils/logger';
 import type { DeletedSummary } from '@/shared/types/trash';
+import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 
 export type McpServerDeleteResult =
   | { status: 'deleted'; deleted?: DeletedSummary }
@@ -725,6 +726,16 @@ class MCPService {
     } catch (error) {
       log.warn(`Failed to probe OAuth capability for ${serverUrl}:`, error);
       return { oauthCapable: false };
+    }
+  }
+
+  /** How every app is doing, by name. */
+  async loadStatuses(): Promise<AppStatuses | undefined> {
+    try {
+      const response = await fetch('/api/mcp/status');
+      return response.ok ? await response.json() as AppStatuses : undefined;
+    } catch {
+      return undefined;
     }
   }
 

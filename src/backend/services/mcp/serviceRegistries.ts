@@ -5,8 +5,23 @@ import { DEFAULT_WORKSPACE, getCurrentWorkspace } from "@/utils/workspace";
 import { MCPServiceResponse } from "@/shared/types/mcp";
 import { isClientConnectionClosed } from "@/utils/mcp/utils";
 import { createLogger } from "@/utils/logger";
+import { ToldMap, ToldSet } from "@/utils/workspaceChanges";
 
 const log = createLogger("backend/services/mcp/serviceRegistries");
+
+/** What the Apps page shows of each app: a change of it is told to the pages. */
+export class AppStates<Value> extends ToldMap<Value> {
+  constructor() {
+    super("servers");
+  }
+}
+
+/** The names of the apps that are in one state. */
+class AppNames extends ToldSet {
+  constructor() {
+    super("servers");
+  }
+}
 
 // MCP connection state must be PROCESS-global, never per module instance: Next.js
 // evaluates this module once per module graph (route bundles, the instrumentation/
@@ -58,13 +73,13 @@ declare global {
 
 // Initialize the global client map if it doesn't exist
 if (typeof global.__mcp_clients === "undefined") {
-  global.__mcp_clients = new Map<string, Client>();
+  global.__mcp_clients = new AppStates<Client>();
 }
 if (typeof global.__mcp_connecting === "undefined") {
-  global.__mcp_connecting = new Set<string>();
+  global.__mcp_connecting = new AppNames();
 }
 if (typeof global.__mcp_approval_failures === "undefined") {
-  global.__mcp_approval_failures = new Map<string, MCPServiceResponse>();
+  global.__mcp_approval_failures = new AppStates<MCPServiceResponse>();
 }
 if (typeof global.__mcp_starting_up === "undefined") {
   global.__mcp_starting_up = true;
@@ -93,8 +108,8 @@ declare global {
  * Return the registry `name` for the currently selected workspace.
  *
  * `base` is the pre-workspace object and is returned as-is for the default
- * workspace. For any other workspace an empty registry of the same kind (Map or
- * Set) is created on first use and then reused for the life of the process,
+ * workspace. For any other workspace an empty registry of the same kind is
+ * created on first use and then reused for the life of the process,
  * shared across MCPService instances exactly like the globals are.
  */
 export function scopedRegistry<T extends Map<unknown, unknown> | Set<unknown>>(
@@ -114,7 +129,7 @@ export function scopedRegistry<T extends Map<unknown, unknown> | Set<unknown>>(
   }
   let registry = perWorkspace.get(name);
   if (!registry) {
-    registry = base instanceof Set ? new Set() : new Map();
+    registry = new (base.constructor as new () => T)();
     perWorkspace.set(name, registry);
   }
   return registry as T;

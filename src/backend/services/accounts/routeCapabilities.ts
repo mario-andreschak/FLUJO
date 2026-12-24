@@ -174,6 +174,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/servers/[name]/tools': 'workspace',
   '/api/mcp/servers/[name]/tools/[toolName]': 'workspace',
   '/api/mcp/servers/[name]/tools/[toolName]/stream': 'workspace',
+  '/api/mcp/status': 'workspace',
   '/api/mcp/test-connection': 'workspace',
   '/api/mcp/test-connection/stream': 'workspace',
   '/api/model': 'workspace',

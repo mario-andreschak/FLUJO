@@ -1,8 +1,10 @@
 import { nameWithDetail } from '@/shared/apiNames';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { mcpService, type McpServerDeleteResult } from '@/frontend/services/mcp';
 import { MCPServerConfig, MCPStdioConfig, MCPWebSocketConfig, EnvVarValue, MCPStdioOAuthStatus } from '@/shared/types';
 import { createLogger } from '@/utils/logger';
+import type { AppStatus } from '@/shared/types/mcp/appStatus';
+import { useUpToDate } from './useUpToDate';
 
 const log = createLogger('frontend/hooks/useServerStatus');
 
@@ -53,6 +55,9 @@ export type SaveServerResult =
 const namesOf = ({ name, givenName }: MCPServerConfig) =>
   ({ name, givenName, shownName: givenName && nameWithDetail(givenName, name) });
 
+const shownStatus = ({ status, message, stderrOutput, stdioOAuth }: AppStatus) =>
+  ({ status: status as ServerState['status'], error: message, stderrOutput, stdioOAuth });
+
 /**
  * Custom hook for managing server status
  * 
@@ -64,6 +69,14 @@ export function useServerStatus() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [connectingServers, setConnectingServers] = useState<Set<string>>(new Set());
+
+  /** Asks how all servers are doing. Without an answer the last one stays. */
+  const look = useCallback(async () => {
+    const statuses = await mcpService.loadStatuses();
+    if (!statuses) return false;
+    setServers((prev) => prev.map((server) => (Object.hasOwn(statuses, server.name) ? { ...server, ...shownStatus(statuses[server.name]) } : server)));
+    return true;
+  }, []);
 
   /**
    * Load server configurations from the service
@@ -84,39 +97,22 @@ export function useServerStatus() {
         return;
       }
 
-      // Step 2: Get the current status of all servers
-      const serverStates = await Promise.all(
-        configs.map(async (config: MCPServerConfig) => {
-          log.debug(`Getting status for server: ${config.name}`);
-          const statusData = await mcpService.getServerStatus(config.name);
-          const status = typeof statusData === 'string' ? statusData : statusData.status;
-          const errorMessage = typeof statusData === 'object' && statusData.message ? statusData.message : undefined;
-          const stderrOutput = typeof statusData === 'object' && statusData.stderrOutput ? statusData.stderrOutput : undefined;
-          const stdioOAuth = typeof statusData === 'object' ? statusData.stdioOAuth : undefined;
-
-          // Get the path based on the server type
-          const path = getServerPath(config);
-            
-          return {
-            ...config,
-            path,
-            status: status as 'connected' | 'disconnected' | 'error' | 'connecting' | 'starting',
-            error: errorMessage,
-            stderrOutput,
-            stdioOAuth,
-          };
-        })
-      );
-
-      log.debug('Final server states:', serverStates);
-      setServers(serverStates);
+      // Step 2: Show them; how each one is doing follows in one answer for all.
+      setServers((prev) => {
+        const known = new Map(prev.map((server) => [server.name, server]));
+        return configs.map((config: MCPServerConfig) => {
+          const { status = config.disabled ? 'disconnected' : 'connecting', error, stderrOutput, stdioOAuth } = known.get(config.name) ?? {};
+          return { ...config, path: getServerPath(config), status, error, stderrOutput, stdioOAuth };
+        });
+      });
       setIsLoading(false);
+      await look();
     } catch (error) {
       log.warn('Failed to load servers:', error);
       setLoadError('Failed to load servers');
       setIsLoading(false);
     }
-  }, []);
+  }, [look]);
 
   /**
    * Toggle server enabled/disabled state
@@ -461,10 +457,7 @@ export function useServerStatus() {
     }
   }, [servers]);
 
-  // Load servers when the hook is first used
-  useEffect(() => {
-    void Promise.resolve().then(loadServers);
-  }, [loadServers]);
+  useUpToDate(['servers'], () => (servers.length > 0 ? look() : loadServers()));
 
   /**
    * Retry getting server status
