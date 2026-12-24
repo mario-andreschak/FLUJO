@@ -49,7 +49,7 @@ import {
 import { ChildProcess } from "child_process";
 import { createOAuthClientProvider } from "./oauth";
 import { isClientConnectionClosed } from "@/utils/mcp/utils";
-import { killProcessTreeAndWait } from "@/utils/process/killProcessTree";
+import { attachWholeServerEnd, endStdioServer } from "./stdioProcess";
 import { getDataDir } from "@/utils/paths";
 import { resolveServerCwd } from "@/utils/mcp/resolveServerCwd";
 import { resolveNodeCommand } from "@/utils/mcp/resolveNodeCommand";
@@ -1179,6 +1179,7 @@ export async function createStdioTransport(
     }
 
     transport = new StdioClientTransport(transportoptions);
+    attachWholeServerEnd(transport);
     if (!isolation) attachHostAccessCheck(transport);
     if (isolation) attachMcpIsolation(transport, config, isolation, retireRuntimeAuthority);
     else if (config.trustedHost) await attachTrustedHost(transport, config, retireRuntimeAuthority, workload);
@@ -1409,28 +1410,6 @@ export function shouldRecreateClient(
   return { needsNewClient: false };
 }
 
-/**
- * Wait for a child process to exit, up to timeoutMs.
- * Resolves true if the process exited (or had already exited), false on timeout.
- */
-function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
-  if (child.exitCode !== null || child.signalCode !== null) {
-    return Promise.resolve(true);
-  }
-  return new Promise<boolean>((resolve) => {
-    const onExit = () => {
-      clearTimeout(timer);
-      resolve(true);
-    };
-    const timer = setTimeout(() => {
-      child.removeListener("exit", onExit);
-      resolve(false);
-    }, timeoutMs);
-    timer.unref?.();
-    child.once("exit", onExit);
-  });
-}
-
 export interface SafeCloseOptions {
   /** How long to wait for the child to exit after stdin is closed (graceful window). */
   gracePeriodMs?: number;
@@ -1489,51 +1468,12 @@ export async function safelyCloseClient(
     // (present on both the v1 and v2-beta StdioClientTransport) instead of a v1
     // instanceof, so beta-built connections get the same graceful shutdown.
     if (child && typeof child.kill === "function") {
-      exited = child.exitCode !== null || child.signalCode !== null;
-      if (child.exitCode === null && child.signalCode === null) {
-        // First close stdin to signal graceful shutdown (the MCP stdio convention)
-        try {
-          if (child.stdin && !child.stdin.destroyed) {
-            child.stdin.end();
-            log.debug(`Closed stdin for graceful shutdown for ${serverName}`);
-          }
-        } catch (stdinError) {
-          log.warn(`Error closing stdin for ${serverName}:`, stdinError);
-        }
-
-        exited = await waitForExit(child, gracePeriodMs);
-
-        if (!exited) {
-          // Issue #413: escalate against the whole process TREE, not just the
-          // immediate child. Most stdio servers are launched through a shell /
-          // `npx` wrapper, so `child.kill()` only ever reached the wrapper and
-          // left the real server (and anything it spawned — a browser, a
-          // language server, a python venv) running as an orphan for the
-          // lifetime of the machine. The awaiting variant also VERIFIES exit, so
-          // a replacement connection can never be built on top of a predecessor
-          // that is still holding its port/profile/lock.
-          log.warn(
-            `Process did not exit within ${gracePeriodMs}ms after stdin close; escalating to a tree kill for ${serverName}`,
-          );
-          const killed = await killProcessTreeAndWait(child, {
-            graceMs: killEscalationMs,
-            finalWaitMs: killEscalationMs,
-          });
-          exited = killed.exited;
-          forced = killed.forced;
-          if (!exited) {
-            log.error(
-              `Process tree for ${serverName} (pid ${killed.pid ?? "unknown"}) did not exit after forced escalation`,
-            );
-          } else {
-            log.warn(
-              `Process tree for ${serverName} force-terminated after ${killed.durationMs}ms`,
-            );
-          }
-        } else {
-          log.info(`Process exited gracefully for ${serverName}`);
-        }
-      }
+      const ended = await endStdioServer(child, { gracePeriodMs, killEscalationMs });
+      exited = ended.exited;
+      forced = ended.forced;
+      if (!exited) log.error(`Tool server ${serverName} (pid ${ended.pid ?? "unknown"}) still runs after it was ended by force`);
+      else if (forced) log.warn(`Tool server ${serverName} was ended by force after ${ended.durationMs}ms`);
+      else log.info(`Process exited gracefully for ${serverName}`);
     }
 
     // Close the client. For stdio the child has already exited (or been killed) at this
