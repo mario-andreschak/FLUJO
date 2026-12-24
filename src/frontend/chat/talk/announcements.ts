@@ -3,7 +3,8 @@ export const ANNOUNCE_EVERY = 4000;
 
 const END_OF_SENTENCE = /[.!?…:;]["'”’»)\]*_]*(?=\s)|[。！？；：]|\n/g;
 
-function spoken(markdown: string): string {
+/** What a voice says of a markdown text. */
+export function spoken(markdown: string): string {
   return markdown
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s*(?:[-:| ]+$|[-+*>#|]+|```.*)/gm, ' ')

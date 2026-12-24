@@ -43,6 +43,7 @@ export async function copyText(text: string): Promise<boolean> {
   if (typeof document === 'undefined') return false;
 
   try {
+    const focused = document.activeElement;
     const textarea = document.createElement('textarea');
     textarea.value = text;
     textarea.setAttribute('readonly', '');
@@ -54,6 +55,7 @@ export async function copyText(text: string): Promise<boolean> {
     textarea.setSelectionRange(0, textarea.value.length);
     const succeeded = document.execCommand('copy');
     document.body.removeChild(textarea);
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
     return succeeded;
   } catch (error) {
     log.error('Clipboard fallback failed', { error });
