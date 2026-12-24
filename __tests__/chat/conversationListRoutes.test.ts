@@ -160,6 +160,14 @@ describe('the chats of Personas', () => {
   });
 });
 
+it('opens a chat with the to-do list of its agent', async () => {
+  const todos = [{ id: 'one', content: 'Look at the numbers', status: 'in_progress' as const, createdAt: 1, updatedAt: 2 }];
+  await saveChat(server, 'chat-a', { todos });
+  await saveChat(server, 'chat-b', { todos: [] });
+  expect((await call('conversations/chat-a/open', 'GET')).json.todos).toEqual(todos);
+  expect((await call('conversations/chat-b/open', 'GET')).json).not.toHaveProperty('todos');
+});
+
 it('changes marks, and says no to marks it does not know', async () => {
   await saveChat(server, 'chat-a');
   const mark = (body: unknown) => call('conversations/marks', 'PATCH', body);
@@ -234,7 +242,8 @@ describe('the stream of a window', () => {
     const abort = new AbortController();
     closing.push(() => abort.abort());
     const words: ChatPageWord[] = [];
-    const pings: ChatPageWord[] = [];
+    const pings: Array<{ word: ChatPageWord; listTold: number }> = [];
+    let listTold = 0;
     const window = { words, pings, controls: 0, close: () => abort.abort(), response: undefined as Response | undefined };
     void (async () => {
       const response = await route('stream').GET(request('stream', 'GET', undefined, search, abort.signal), { params: Promise.resolve({}) });
@@ -253,7 +262,12 @@ describe('the stream of a window', () => {
           const type = /^event: (.*)$/m.exec(frame)?.[1];
           const data = /^data: (.*)$/m.exec(frame)?.[1];
           if (type === 'flujo-stream-control') window.controls += 1;
-          else if (type && data) (type === 'ping' ? pings : words).push({ type, data: JSON.parse(data) } as ChatPageWord);
+          if (type === 'flujo-stream-control' || !type || !data) continue;
+          const word = { type, data: JSON.parse(data) } as ChatPageWord;
+          if (word.type === 'hello') listTold = word.data.from.list!;
+          if (word.type === 'list') listTold = word.data.version;
+          if (word.type === 'ping') pings.push({ word, listTold });
+          else words.push(word);
         }
       }
     })().catch(() => {});
@@ -307,10 +321,10 @@ describe('the stream of a window', () => {
       jest.advanceTimersByTime(15_000);
       await said(window, 2);
       const from = (list: number) => ({ type: 'ping', data: { from: { list, matters: expect.any(Number) } } });
-      expect(window.pings).toEqual([from(begun), from(begun)]);
       jest.advanceTimersByTime(15_000);
       await waitUntil(() => window.pings.length === 3, { waitingFor: 'the next ping' });
-      expect(window.pings[2]).toEqual(from(lists(window)[0].version));
+      expect(window.pings.map(({ word }) => word)).toEqual(window.pings.map(({ listTold }) => from(listTold)));
+      expect(window.pings.map(({ listTold }) => listTold)).toEqual([begun, expect.any(Number), lists(window)[0].version]);
       expect(lists(window)[0].version).toBeGreaterThan(begun);
     } finally {
       jest.useRealTimers();
