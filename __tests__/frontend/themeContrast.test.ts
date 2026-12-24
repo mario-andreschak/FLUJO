@@ -138,6 +138,15 @@ describe('calm palette', () => {
     }
   });
 
+  it('gives a small switch 44 px on a touch screen without squeezing its track', () => {
+    const touch = '@media (pointer: coarse)';
+    const small = (createAppTheme('light').components!.MuiSwitch!.styleOverrides as Record<string, Record<string, unknown>>).sizeSmall;
+    const onTouch = small[touch] as { width: number; padding: string };
+    const [, side] = onTouch.padding.split(' ').map(parseFloat);
+    expect(onTouch.width).toBeGreaterThanOrEqual(44);
+    expect(onTouch.width - 2 * side).toBe((small.width as number) - 2 * (small.padding as number));
+  });
+
   it.each(['light', 'dark'] as const)('keeps the knob of a switch visible on its track in %s mode', (mode) => {
     const palette = themeColors[mode];
     const root = createAppTheme(mode).components!.MuiSwitch!.styleOverrides as Record<string, Record<string, unknown>>;

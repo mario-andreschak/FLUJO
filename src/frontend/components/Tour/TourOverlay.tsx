@@ -10,7 +10,7 @@ import { useTour } from '@/frontend/contexts/TourContext';
 import { TOUR_STEPS, TourStep } from '@/frontend/components/Tour/tourSteps';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
-import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, type Rect } from './cardPlacement';
+import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
 
 const CARD_WIDTH = 360;
 
@@ -66,21 +66,10 @@ export default function TourOverlay() {
 
     const measure = () => {
       if (step.target) {
-        const el = Array.from(document.querySelectorAll<HTMLElement>(step.target)).find((candidate) => {
-          const candidateRect = candidate.getBoundingClientRect();
-          const style = window.getComputedStyle(candidate);
-          return candidateRect.width > 0
-            && candidateRect.height > 0
-            && candidateRect.right > 0
-            && candidateRect.bottom > 0
-            && candidateRect.left < window.innerWidth
-            && candidateRect.top < window.innerHeight
-            && style.display !== 'none'
-            && style.visibility !== 'hidden';
-        }) ?? null;
+        const el = visibleTargets(step.target)[0];
         if (el) {
           if (!scrolledIntoView) {
-            el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            el.scrollIntoView({ block: 'center' });
             scrolledIntoView = true;
           }
           const r = el.getBoundingClientRect();

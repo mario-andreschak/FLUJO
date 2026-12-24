@@ -366,7 +366,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
               px: 1.35,
               border: '1px solid',
               borderColor: active ? 'primary.main' : 'transparent',
-              borderRadius: 2.5,
+              borderRadius: 1,
               color: active ? 'text.primary' : 'text.secondary',
               bgcolor: active ? 'action.selected' : 'transparent',
               textDecoration: 'none',

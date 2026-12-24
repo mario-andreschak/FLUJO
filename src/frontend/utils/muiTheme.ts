@@ -395,6 +395,7 @@ export function createAppTheme(mode: PaletteMode) {
             color: colors.strong,
             '&.Mui-checked': { color: colors.accent },
             '&.Mui-focusVisible': { outline: focusRing, outlineOffset: -4 },
+            [TOUCH]: { minWidth: 44, minHeight: 44 },
           },
         },
       },
@@ -404,6 +405,7 @@ export function createAppTheme(mode: PaletteMode) {
             color: colors.strong,
             '&.Mui-checked': { color: colors.accent },
             '&.Mui-focusVisible': { outline: focusRing, outlineOffset: -4 },
+            [TOUCH]: { minWidth: 44, minHeight: 44 },
           },
         },
       },
@@ -438,7 +440,9 @@ export function createAppTheme(mode: PaletteMode) {
             '& .MuiSwitch-switchBase': {
               padding: 7,
               '&.Mui-checked': { transform: 'translateX(12px)' },
+              [TOUCH]: { padding: '15px 9px' },
             },
+            [TOUCH]: { width: 44, padding: '12px 6px' },
           },
         },
       },
@@ -560,6 +564,7 @@ export function createAppTheme(mode: PaletteMode) {
         styleOverrides: {
           root: {
             minHeight: 36,
+            [TOUCH]: { minHeight: 44 },
             color: colors.text2,
             fontSize: 14,
             fontWeight: 550,

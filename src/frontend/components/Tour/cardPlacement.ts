@@ -33,6 +33,17 @@ const SIDES: Record<Side, Side[]> = {
 const within = (value: number, size: number, screen: number) =>
   Math.max(SCREEN_MARGIN, Math.min(value, screen - size - SCREEN_MARGIN));
 
+/** What a selector points at on the page. Something below or above the screen counts, so the tour can scroll to it; a menu pushed out to the side does not. */
+export function visibleTargets(selector: string): HTMLElement[] {
+  const shown = Array.from(document.querySelectorAll<HTMLElement>(selector))
+    .map((element) => ({ element, rect: element.getBoundingClientRect(), style: window.getComputedStyle(element) }))
+    .filter(({ rect, style }) => rect.width > 0 && rect.height > 0
+      && rect.right > 0 && rect.left < window.innerWidth
+      && style.display !== 'none' && style.visibility !== 'hidden');
+  const onScreen = shown.filter(({ rect }) => rect.bottom > 0 && rect.top < window.innerHeight);
+  return (onScreen.length ? onScreen : shown.slice(0, 1)).map(({ element }) => element);
+}
+
 /** Puts the card beside the framed target: on the wanted side when it fits there, else on the first side with room. */
 export function placeCard(target: Rect, card: Size, screen: Size, placement: Side): { top: number; left: number } {
   const frame = {

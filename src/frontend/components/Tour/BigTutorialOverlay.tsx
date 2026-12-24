@@ -31,20 +31,9 @@ import {
 import { emitBigTutorialEvent } from './bigTutorialEvents';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useInterval, useLater, useTimeout } from '@/frontend/hooks/timing';
-import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, type Rect } from './cardPlacement';
+import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
 
 const CARD_WIDTH = 390;
-
-function visibleTargets(selector: string): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(candidate => {
-    const rect = candidate.getBoundingClientRect();
-    const style = window.getComputedStyle(candidate);
-    return rect.width > 0 && rect.height > 0
-      && rect.right > 0 && rect.bottom > 0
-      && rect.left < window.innerWidth && rect.top < window.innerHeight
-      && style.display !== 'none' && style.visibility !== 'hidden';
-  });
-}
 
 function unionRect(elements: HTMLElement[]): Rect | null {
   if (elements.length === 0) return null;
@@ -127,7 +116,7 @@ export default function BigTutorialOverlay() {
     const measure = () => {
       const elements = visibleTargets(target);
       if (elements[0] && !scrolled) {
-        elements[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+        elements[0].scrollIntoView({ block: 'center' });
         scrolled = true;
       }
       setRect(unionRect(elements));

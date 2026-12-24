@@ -399,7 +399,6 @@ const PlannedExecutionsManager = () => {
                 disabled={!loaded || changingPause || deletePending}
                 onChange={(e) => handleTogglePaused(!e.target.checked)}
                 slotProps={{ input: { 'aria-label': t('automations.list.runSchedules') } }}
-                sx={{ height: 44, '& .MuiSwitch-switchBase': { top: 3 }, '& .MuiSwitch-track': { height: 14, mt: '3px' } }}
               />
             }
             label={!loaded

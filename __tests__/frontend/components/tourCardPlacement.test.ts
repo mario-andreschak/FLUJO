@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 
-import { placeCard, SPOTLIGHT_PADDING } from '@/frontend/components/Tour/cardPlacement';
+import { placeCard, SPOTLIGHT_PADDING, visibleTargets } from '@/frontend/components/Tour/cardPlacement';
 
 const PHONE = { width: 390, height: 844 };
 const CARD = { width: 360, height: 300 };
@@ -40,5 +40,34 @@ describe('tour card placement', () => {
     const position = placeCard({ top: 0, left: 0, width: 390, height: 844 }, CARD, PHONE, 'bottom');
     expect(position.top).toBeGreaterThanOrEqual(8);
     expect(position.top + CARD.height).toBeLessThanOrEqual(PHONE.height - 8);
+  });
+});
+
+describe('what the tour points at', () => {
+  const show = (id: string, top: number, left = 20) => {
+    const button = document.createElement('button');
+    button.id = id;
+    button.className = 'target';
+    button.getBoundingClientRect = () => new DOMRect(left, top, 200, 44);
+    document.body.append(button);
+  };
+  const found = () => visibleTargets('.target').map((element) => element.id);
+
+  beforeEach(() => { document.body.replaceChildren(); });
+
+  it('finds a button further down the page, so the tour can scroll to it', () => {
+    show('further-down', window.innerHeight + 400);
+    expect(found()).toEqual(['further-down']);
+  });
+
+  it('prefers what is on the screen', () => {
+    show('further-down', window.innerHeight + 400);
+    show('here', 100);
+    expect(found()).toEqual(['here']);
+  });
+
+  it('leaves out a menu that is pushed to the side', () => {
+    show('closed-menu', 100, -300);
+    expect(found()).toEqual([]);
   });
 });
