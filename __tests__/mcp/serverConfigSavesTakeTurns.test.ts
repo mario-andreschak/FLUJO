@@ -3,8 +3,8 @@
  * reads the list, changes it and saves it; the storage stand-in below yields between those
  * steps the way a real disk does, so without turns the second save overwrites the first.
  */
-jest.mock('@/backend/services/mcp/betaClient', () => ({
-  ...jest.requireActual('@/backend/services/mcp/betaClient'),
+jest.mock('@/backend/services/mcp/negotiatingClient', () => ({
+  ...jest.requireActual('@/backend/services/mcp/negotiatingClient'),
   usesNegotiatingClient: jest.fn(() => false),
 }));
 jest.mock('@/backend/utils/resolveGlobalVars', () => ({

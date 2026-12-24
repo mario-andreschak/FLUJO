@@ -49,7 +49,7 @@ const targets = [
     pattern: /(version:\s*["'])\d+\.\d+\.\d+(["'])/g,
   },
   {
-    file: 'src/backend/services/mcp/betaClient.ts',
+    file: 'src/backend/services/mcp/negotiatingClient.ts',
     pattern: /(version:\s*["'])\d+\.\d+\.\d+(["'])/,
   },
   {

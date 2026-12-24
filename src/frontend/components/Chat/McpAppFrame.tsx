@@ -905,7 +905,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
   // lightweight hosts that predate settingsHydrated omit it and are considered
   // ready; the real provider explicitly reports false while locked/loading.
   const consentPolicyReady = settingsHydrated !== false;
-  const consentRequired = settings?.experimental?.requireMcpAppLaunchClick === true;
+  const consentRequired = settings?.mcp?.requireAppLaunchClick === true;
   const theme = useTheme();
   const frameInstanceId = useId();
   // A model-created resource belongs to its originating run. The transcript's
