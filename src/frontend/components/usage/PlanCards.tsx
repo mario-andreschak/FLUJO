@@ -64,7 +64,7 @@ export default function PlanCards({ plans, rows, now }: Omit<ReturnType<typeof u
                 {percent !== null && resetAt ? <div>{fullAgain(resetAt)}</div> : null}
                 <QuietButton
                   size="small"
-                  sx={{ ml: -1.25 }}
+                  sx={{ ml: -1.25, minWidth: 0 }}
                   aria-label={`${name}: ${t(percent === null ? 'usage.plan.why' : 'usage.plan.limits')}`}
                   onClick={() => {
                     setTitle(name);

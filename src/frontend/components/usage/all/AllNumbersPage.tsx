@@ -93,14 +93,14 @@ export default function AllNumbersPage() {
     </Section>
   );
   const content = () => {
-    if (!shown) return hasFailed ? null : <ReadingBar isReading />;
+    if (!shown) return null;
     const { answer, question } = shown;
     if (isEmpty(answer)) {
       return <EmptyState title={t('usage.nothing.title')} action={<QuietButton href={hrefWith({ ...withoutFilters, ...addressOfPeriod(periodNamed('all', today)) })}>{t('usage.nothing.action')}</QuietButton>} />;
     }
     return (
       <TabbedContent label={t('usage.view')} tabs={VIEW_NAMES.map(key => ({ key, label: t(`usage.view.${key}`) }))} selected={view} onSelect={key => change({ show: key === 'overview' ? null : key })}>
-        <Stack spacing={3} aria-busy={isWaiting} sx={{ pt: 2 }}>
+        <Stack spacing={3} aria-busy={isWaiting}>
           {view === 'overview' && (
             <Overview answer={answer} period={question.period} today={today} onList={setList} hrefOf={bar => hrefOfPeriod({ name: 'days', from: bar.from, to: bar.to })} />
           )}
@@ -131,7 +131,10 @@ export default function AllNumbersPage() {
       <ActiveFilters filters={filters} answer={shown?.answer} onChange={setFilter} onClear={() => change(withoutFilters)} />
       {hasFailed && <ReadingFailed onRetry={again} />}
       <TimeZoneNote used={shown?.answer.timeZone} />
-      {content()}
+      <div>
+        <ReadingBar isReading={isWaiting} />
+        {content()}
+      </div>
       <FilterSheet open={isFiltering} filters={filters} onChange={setFilter} onSort={setSort} onClose={() => setIsFiltering(false)} />
       <SingleCalls kind={list} filters={request} onClose={() => setList(undefined)} />
     </Stack>

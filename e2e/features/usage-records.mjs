@@ -32,7 +32,7 @@ function run(index, at, ai) {
 
 /** Writes what a FLUJO records about `days` days of work, up to now, with `ais` different AI models. */
 export async function writeUsage(dataDir, { days = 40, ais = AIS.length } = {}) {
-  const folder = path.join(dataDir, 'db', 'statistics');
+  const folder = path.join(dataDir, 'workspaces', 'default-workspace', 'db', 'statistics');
   await mkdir(folder, { recursive: true });
   const used = Array.from({ length: ais }, (_, index) => AIS[index] ?? { ...AIS[2], id: `ai-${index}`, name: `AI ${index}`, tokens: ais - index });
   const now = Date.now();

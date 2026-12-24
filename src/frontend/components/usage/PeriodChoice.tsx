@@ -43,6 +43,8 @@ export default function PeriodChoice({ period, today, onChoose }: PeriodChoicePr
         anchorEl={anchor}
         open={anchor !== null}
         onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ list: { 'aria-labelledby': `${id}-button` } }}
       >
         {PERIODS.map(name => (

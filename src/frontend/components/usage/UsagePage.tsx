@@ -53,7 +53,7 @@ export default function UsagePage() {
   const describe = (bar: UsageBar) => t('usage.chart.tokens', { count: words.long(tokensOf(bar)) });
 
   const content = () => {
-    if (!shown || !isKnown) return hasFailed ? <ReadingFailed onRetry={again} /> : <ReadingBar isReading />;
+    if (!shown || !isKnown) return hasFailed && <ReadingFailed onRetry={again} />;
     const { answer, question } = shown;
     const { usage, runs, providerAttempts, toolCalls } = answer.total;
     const table = TABLES[question.by];
@@ -62,7 +62,6 @@ export default function UsagePage() {
     const allNumbers = (changes = {}) => hrefWith({ ...addressOfPeriod(question.period), by: null, ...changes }, ALL_NUMBERS_PAGE);
     return (
       <Stack spacing={3} aria-busy={isWaiting}>
-        <ReadingBar isReading={isWaiting} />
         {hasFailed && <ReadingFailed onRetry={again} />}
         <TimeZoneNote used={answer.timeZone} />
         {(plans.plans.length > 0 || answer.costs.length > 0) && (
@@ -127,7 +126,10 @@ export default function UsagePage() {
   return (
     <Stack spacing={2.5} sx={{ width: '100%', maxWidth: 960, mx: 'auto' }}>
       <PageHead title={t('usage.title')} action={<PeriodChoice period={period} today={today} onChoose={choosePeriod} />} />
-      {content()}
+      <div>
+        <ReadingBar isReading={isWaiting || !isKnown} />
+        {content()}
+      </div>
     </Stack>
   );
 }

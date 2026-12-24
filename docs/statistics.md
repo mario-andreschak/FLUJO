@@ -1,6 +1,6 @@
 # Execution statistics
 
-FLUJO records local, metadata-only execution statistics for the experimental statistics feature. The event contract is versioned in `src/shared/types/statistics.ts`, and every event is rebuilt from an explicit allowlist before it can be persisted. Readers ignore malformed records and unknown schema versions.
+FLUJO records local, metadata-only execution statistics; the page Usage shows them. The event contract is versioned in `src/shared/types/statistics.ts`, and every event is rebuilt from an explicit allowlist before it can be persisted. Readers ignore malformed records and unknown schema versions.
 
 ## Storage and lifecycle
 
@@ -119,5 +119,7 @@ Ranking order is user-selectable (`sort` and `direction`) and always determinist
 - `view=ranking`: further rows of one `dimension`, from `cursor` on.
 - `view=detail`: single runs, tool calls or subflow calls (`kind=runs|tools|subflows`), newest first, 50 per page unless `limit` says otherwise (200 at most per page), with `nextCursor` until the last one. Rows contain only allowlisted metadata — identifiers, outcomes, error classes, durations, byte counts, categories, and cache outcomes.
 - `view=compare`: exactly two cohorts, each selected by revision id and/or its own date range, evaluated under the same dimension filters. The response returns each cohort's sample size and summary plus absolute and relative deltas for run count, run failure rate, run duration P95, tokens, tool calls, tool failure rate, provider failure rate, cache hit rate, and subflow failure rate.
+
+In `usage`, `aggregate` and `ranking`, rows of AI models say how they are paid (`billing`) and rows of machines carry the name the machine has now.
 
 Comparisons are OBSERVATIONAL: cohorts can differ in traffic, provider, retry, and source mix. Sample sizes are always returned, a cohort below `STATISTICS_MIN_COMPARISON_SAMPLES` runs is flagged, differing cohort ranges are flagged, and a percentage delta is `null` when the baseline value is zero.

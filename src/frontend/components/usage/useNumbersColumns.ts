@@ -24,7 +24,7 @@ export function useNumbersColumns() {
     requests: { label: t('usage.column.requests'), sort: 'providerAttempts', text: row => count(row.providerAttempts) },
     requestsFailed: { label: t('usage.column.requestsFailed'), sort: 'providerErrors', text: row => count(row.providerErrors) },
     requestTime: { label: t('usage.column.requestTime'), text: row => duration(row.providerDuration.totalMs) },
-    fullest: { label: t('usage.column.fullest'), text: row => share(row.peakContextUtilization) },
+    fullest: { label: t('usage.column.fullest'), text: row => share(row.peakContextUtilization || undefined) },
     visits: { label: t('usage.column.visits'), sort: 'nodeVisits', text: row => count(row.nodeVisits) },
     uses: { label: t('usage.column.uses'), sort: 'toolCalls', text: row => count(row.toolCalls) },
     usesWorked: { label: t('usage.column.worked'), text: row => share(workedCallsShare(row)) },

@@ -40,7 +40,7 @@ export default function Overview({ answer, period, today, hrefOf, onList }: Over
   const phases = Object.entries(summary.phases) as Array<[keyof typeof summary.phases, NonNullable<(typeof summary.phases)['queue']>]>;
 
   return (
-    <Stack spacing={3}>
+    <Stack spacing={3} sx={{ pt: 2 }}>
       <NumberCards label={t('usage.cards.all')}>
         <NumberCard title={t('usage.column.runs')} value={words.count(summary.runs)} note={t('usage.card.skipped', { count: words.count(summary.schedulerSkips) })} />
         <NumberCard title={t('usage.column.worked')} value={words.share(workedShare(summary))} note={t('usage.card.failed', { count: words.count(summary.errors) })} />

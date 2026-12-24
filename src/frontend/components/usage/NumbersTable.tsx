@@ -58,7 +58,7 @@ export default function NumbersTable({
     const isSorted = sort?.field === field;
     const direction = isSorted ? sort.direction : 'desc';
     return (
-      <TableSortLabel active={isSorted} direction={direction} onClick={() => onSort({ field, direction: isSorted && direction === 'desc' ? 'asc' : 'desc' })}>
+      <TableSortLabel sx={{ verticalAlign: 'top' }} active={isSorted} direction={direction} onClick={() => onSort({ field, direction: isSorted && direction === 'desc' ? 'asc' : 'desc' })}>
         {text}
       </TableSortLabel>
     );
