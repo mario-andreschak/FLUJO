@@ -37,7 +37,7 @@ jest.mock('@/backend/services/mcp/remoteTaskStore', () => ({
 }));
 
 import { MCPService } from '@/backend/services/mcp';
-import { negotiatedProtocolVersion } from '@/backend/services/mcp/betaClient';
+import { negotiatedProtocolVersion } from '@/backend/services/mcp/negotiatingClient';
 import { forgetStdioNegotiationForTests } from '@/backend/services/mcp/stdioNegotiation';
 import { createRemoteTaskRecord } from '@/backend/services/mcp/remoteTaskStore';
 import * as configModule from '@/backend/services/mcp/config';

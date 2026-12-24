@@ -3,10 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport, DEFAULT_INHERITED_ENV_VARS } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StdioClientTransport as BetaStdioClientTransport, DEFAULT_INHERITED_ENV_VARS as BETA_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
+import { StdioClientTransport as V2StdioClientTransport, DEFAULT_INHERITED_ENV_VARS as V2_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
 import { clientProtectedConfigFingerprint, createStdioTransport, createTransport, protectedConfigFingerprint,
   resolveConfigHeaders, stdioConfigKey, safelyCloseClient } from '@/backend/services/mcp/connection';
-import { createBetaTransport, createNewBetaClient } from '@/backend/services/mcp/betaClient';
+import { createNegotiatingTransport, createNegotiatingClient } from '@/backend/services/mcp/negotiatingClient';
 import { createRootsListHandler, unrestrictedHostRoots } from '@/backend/services/mcp/roots';
 import { registerExecutionExtension, type ExecutionExtensionAdapter } from '@/backend/execution/extensions';
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
@@ -87,13 +87,13 @@ afterEach(() => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-test.each(['v1', 'beta'])('%s factory selects only the isolated attach command and clears SDK account defaults', async era => {
-  const transport = era === 'v1' ? await createStdioTransport(config) : await createBetaTransport(config);
+test.each(['v1', 'v2'])('%s factory selects only the isolated attach command and clears SDK account defaults', async era => {
+  const transport = era === 'v1' ? await createStdioTransport(config) : await createNegotiatingTransport(config);
   const parameters = (transport as unknown as { _serverParams: { command: string; args: string[]; env: Record<string, string> } })._serverParams;
   expect(parameters.command).toBe(launch.command);
   expect(parameters.args).toEqual(launch.args);
   expect(create.mock.calls[0][4]).toEqual({ key: expect.stringMatching(/^[a-f0-9]{64}$/) });
-  for (const name of new Set([...DEFAULT_INHERITED_ENV_VARS, ...BETA_INHERITED_ENV_VARS])) {
+  for (const name of new Set([...DEFAULT_INHERITED_ENV_VARS, ...V2_INHERITED_ENV_VARS])) {
     expect(parameters.env[name]).toBe(name === 'SYSTEMROOT' ? 'C:\\Windows' : '');
   }
   expect(parameters.env).not.toHaveProperty('UNRELATED_SECRET');
@@ -103,15 +103,15 @@ test.each(['v1', 'beta'])('%s factory selects only the isolated attach command a
   expect(close).toHaveBeenCalled();
 });
 
-test('beta client probes server/discover inside the same container instead of cloning a sibling for the CID', async () => {
-  const client = createNewBetaClient(config);
+test('v2 client probes server/discover inside the same container instead of cloning a sibling for the CID', async () => {
+  const client = createNegotiatingClient(config);
   expect((client as unknown as { _versionNegotiation: unknown })._versionNegotiation).toEqual({ mode: 'auto', probe: { timeoutMs: 20_000 } });
-  const transport = await createBetaTransport(config);
+  const transport = await createNegotiatingTransport(config);
   expect(Object.prototype.hasOwnProperty.call(Object.getPrototypeOf(transport), '_dispose')).toBe(false);
 });
 
-test.each(['v1', 'beta'])('%s valid isolated factory ignores the broker option without requiring host approval', async era => {
-  const transport = era === 'v1' ? await createStdioTransport(config, { enableRuntimeBroker: true }) : await createBetaTransport(config, { enableRuntimeBroker: true });
+test.each(['v1', 'v2'])('%s valid isolated factory ignores the broker option without requiring host approval', async era => {
+  const transport = era === 'v1' ? await createStdioTransport(config, { enableRuntimeBroker: true }) : await createNegotiatingTransport(config, { enableRuntimeBroker: true });
   expect(getMcpAppRuntimeBrokerSnapshot().capabilities.filter(item => item.serverName === config.name)).toHaveLength(0);
   const parameters = (transport as unknown as { _serverParams: { env: Record<string, string> } })._serverParams;
   expect(parameters.env.FLUJO_MCP_APP_RUNTIME_REGISTER_TOKEN).toBeUndefined();
@@ -120,16 +120,16 @@ test.each(['v1', 'beta'])('%s valid isolated factory ignores the broker option w
   revokeMcpAppRuntimeBrokerForServer(config.name);
 });
 
-test.each(['v1', 'beta'])('%s isolated Apps remain unsupported and cannot issue a broker lease', async era => {
+test.each(['v1', 'v2'])('%s isolated Apps remain unsupported and cannot issue a broker lease', async era => {
   const apps = { ...config, enableMcpApps: true };
-  await expect(era === 'v1' ? createStdioTransport(apps, { enableRuntimeBroker: true }) : createBetaTransport(apps, { enableRuntimeBroker: true })).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_POLICY_INVALID' }));
+  await expect(era === 'v1' ? createStdioTransport(apps, { enableRuntimeBroker: true }) : createNegotiatingTransport(apps, { enableRuntimeBroker: true })).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_POLICY_INVALID' }));
   expect(create).not.toHaveBeenCalled();
   expect(getMcpAppRuntimeBrokerSnapshot().capabilities.filter(item => item.serverName === config.name)).toHaveLength(0);
 });
 
-test.each(['v1', 'beta'])('%s start rechecks revocation before SDK spawn', async era => {
-  const baseStart = jest.spyOn(era === 'v1' ? StdioClientTransport.prototype : BetaStdioClientTransport.prototype, 'start').mockResolvedValue();
-  const transport = era === 'v1' ? await createStdioTransport(config) : await createBetaTransport(config);
+test.each(['v1', 'v2'])('%s start rechecks revocation before SDK spawn', async era => {
+  const baseStart = jest.spyOn(era === 'v1' ? StdioClientTransport.prototype : V2StdioClientTransport.prototype, 'start').mockResolvedValue();
+  const transport = era === 'v1' ? await createStdioTransport(config) : await createNegotiatingTransport(config);
   approvals.approvals = []; persist();
   await expect(transport.start()).rejects.toMatchObject({ code: 'ISOLATION_RECONSENT_REQUIRED' });
   expect(baseStart).not.toHaveBeenCalled();
@@ -214,14 +214,14 @@ test('malformed approval/policy and absent configuration fail closed without hos
   fs.writeFileSync(process.env.FLUJO_MCP_ISOLATION_FILE!, 'private malformed approval');
   await expect(createStdioTransport(config)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_UNAVAILABLE' }));
   delete process.env.FLUJO_MCP_ISOLATION_FILE;
-  await expect(createBetaTransport(config)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_UNAVAILABLE' }));
+  await expect(createNegotiatingTransport(config)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_UNAVAILABLE' }));
   expect(create).not.toHaveBeenCalled();
 });
 
 test.each(['FLUJO_MCP_ISOLATION_FILE', 'FLUJO_OWNER_AUTH_FILE'])('refuses multiply linked %s before either SDK launch', async name => {
   fs.linkSync(process.env[name]!, path.join(directory, `${name}-alias`));
   await expect(createStdioTransport(config)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_UNAVAILABLE' }));
-  await expect(createBetaTransport(config)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_UNAVAILABLE' }));
+  await expect(createNegotiatingTransport(config)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_UNAVAILABLE' }));
   expect(create).not.toHaveBeenCalled();
 });
 
@@ -269,7 +269,7 @@ test('refuses an approval file that changes during every descriptor read', async
 test('remote transports cannot carry an ignored isolation declaration', async () => {
   const remote = { ...config, transport: 'streamable', serverUrl: 'https://example.invalid' } as unknown as Parameters<typeof createTransport>[0];
   await expect(createTransport(remote)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_POLICY_INVALID' }));
-  await expect(createBetaTransport(remote)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_POLICY_INVALID' }));
+  await expect(createNegotiatingTransport(remote)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_POLICY_INVALID' }));
 });
 
 test('adding or changing isolation participates in the reconnect identity', () => {
@@ -434,7 +434,7 @@ test.each(['host', 'isolated'])('%s dispatch denies a config service error witho
 test('an imported config cannot omit the profile and bypass its private isolation grant', async () => {
   const omitted = { ...config, isolation: undefined };
   await expect(createStdioTransport(omitted)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_RECONSENT_REQUIRED' }));
-  await expect(createBetaTransport(omitted)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_RECONSENT_REQUIRED' }));
+  await expect(createNegotiatingTransport(omitted)).rejects.toThrow(expect.objectContaining({ code: 'ISOLATION_RECONSENT_REQUIRED' }));
   await expect(assertMcpIsolationDispatch({ transport: {} } as unknown as Client, config.name, omitted))
     .rejects.toMatchObject({ code: 'ISOLATION_RECONSENT_REQUIRED' });
   expect(create).not.toHaveBeenCalled();

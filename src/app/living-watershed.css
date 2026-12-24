@@ -2,7 +2,7 @@
  * Living Watershed — optional Modern-theme visual layer.
  *
  * RiverWorld adds `living-world-active` only when the Modern theme and the
- * experimental setting are both active. Keeping every rule behind that gate
+ * living-world preference are both active. Keeping every rule behind that gate
  * guarantees the default and Legacy presentations remain unchanged.
  */
 

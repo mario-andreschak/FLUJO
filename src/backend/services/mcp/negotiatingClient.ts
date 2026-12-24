@@ -9,14 +9,14 @@ import { getElicitationContext } from './elicitationContext';
 import { prepareBundledFlujoWorkload, getPendingWorkloadEnvironment, revokePendingWorkload, type PendingBundledFlujoWorkload } from '../security/bundledFlujoWorkload';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import {
-  Client as BetaClient,
-  StreamableHTTPClientTransport as BetaStreamableHTTPClientTransport,
-  SSEClientTransport as BetaSSEClientTransport,
-  type StreamableHTTPClientTransportOptions as BetaStreamableOptions,
-  type SSEClientTransportOptions as BetaSseOptions,
-  type OAuthClientProvider as BetaOAuthClientProvider,
+  Client as V2Client,
+  StreamableHTTPClientTransport as V2StreamableHTTPClientTransport,
+  SSEClientTransport as V2SSEClientTransport,
+  type StreamableHTTPClientTransportOptions as V2StreamableOptions,
+  type SSEClientTransportOptions as V2SseOptions,
+  type OAuthClientProvider as V2OAuthClientProvider,
 } from "@modelcontextprotocol/client";
-import { StdioClientTransport as BetaStdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { StdioClientTransport as V2StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { z } from "zod";
 import { createLogger } from "@/utils/logger";
 import { InPlaceProbeStdioClientTransport, stdioVersionNegotiation } from "./stdioNegotiation";
@@ -36,7 +36,7 @@ import {
   attachHostAccessCheck,
   type TransportCreationOptions,
 } from "./connection";
-import { isBetaClient, markClient, markTransport, rememberConnectedTransport } from "./sdkMarks";
+import { isNegotiatingClient, markClient, markTransport, rememberConnectedTransport } from "./sdkMarks";
 import { createOAuthClientProvider } from "./oauth";
 import { rejectRepeatedToolCursors } from "./toolDiscovery";
 import { McpIsolationError } from '../security/isolatedMcp';
@@ -76,12 +76,12 @@ import {
 // the instance lives in the shared connection map as a v1 Client and the rest
 // of the MCP service stays untouched. The ONE deliberate signature difference
 // is callTool (v1: (params, resultSchema?, options?); v2: (params, options?)):
-// call sites branch on isBetaClient() for it (see tools.ts). The marks recorded
+// call sites branch on isNegotiatingClient() for it (see tools.ts). The marks recorded
 // below (sdkMarks.ts) let shouldRecreateClient() and the call sites tell the
 // generations apart.
 // ---------------------------------------------------------------------------
 
-const log = createLogger("backend/services/mcp/betaClient");
+const log = createLogger("backend/services/mcp/negotiatingClient");
 
 /**
  * Whether a connection is built by the negotiating SDK. Every server is,
@@ -93,7 +93,7 @@ export function usesNegotiatingClient(config: Pick<MCPServerConfig, 'transport'>
   return !protectedServer && config.transport !== "websocket";
 }
 
-export { isBetaClient };
+export { isNegotiatingClient };
 
 /** Every call FLUJO makes on a client stored in the connection map. */
 const STORED_CLIENT_CALLS = [
@@ -108,7 +108,7 @@ function servesStoredClientCalls(client: object): client is Client {
 }
 
 /**
- * Create a v2-beta MCP client for a server config, mirroring
+ * Create a v2 MCP client for a server config, mirroring
  * connection.ts#createNewClient: same client identity, same capability policy
  * (roots always declared, sampling/elicitation under their trust policies, MCP
  * Apps only under the server's explicit opt-in), and
@@ -119,7 +119,7 @@ function servesStoredClientCalls(client: object): client is Client {
  * Returned as the v1 Client so it can live in the shared connection map, after
  * servesStoredClientCalls() has checked it answers every call made there.
  */
-export function createNewBetaClient(
+export function createNegotiatingClient(
   config: MCPServerConfig,
   onResourcesChanged?: () => void,
   onToolsChanged?: () => void,
@@ -153,7 +153,7 @@ export function createNewBetaClient(
         },
   };
   // A tools page that points back to itself must fail discovery, not shorten the list.
-  const client = rejectRepeatedToolCursors(new BetaClient(clientInfo, {
+  const client = rejectRepeatedToolCursors(new V2Client(clientInfo, {
       capabilities: clientCapabilities,
       // The SDK opens modern listen streams, validates acknowledgment/correlation,
       // invalidates catalog caches, and closes streams with this generation.
@@ -219,9 +219,9 @@ export function createNewBetaClient(
   });
 
   // Same capability key the v1 factory records (see connection.ts capabilityKey):
-  // shouldRecreateClient compares it before its beta branch, so a beta client
+  // shouldRecreateClient compares it before its v2 branch, so a v2 client
   // without it would be needlessly rebuilt on every connect once sampling is on.
-  markClient(client, { __flujoBeta: true, __flujoCapKey: capabilityKey(config) });
+  markClient(client, { __flujoNegotiating: true, __flujoCapKey: capabilityKey(config) });
   rememberConnectedTransport(client);
   log.info(
     `Created split-SDK MCP client for ${config.name} (version negotiation: ${config.transport === "stdio" ? stdioVersionNegotiation(config).mode : "auto"})`,
@@ -239,7 +239,7 @@ const ExtensionNotificationParams = z.object({}).passthrough();
  * with a schema; without one it throws while the connection is being built.
  */
 export function registerExtensionNotifications(
-  client: Pick<BetaClient, 'setNotificationHandler'>,
+  client: Pick<V2Client, 'setNotificationHandler'>,
   serverName: string,
   handlers: ExtensionNotificationHandlers,
 ): void {
@@ -253,7 +253,7 @@ export function registerExtensionNotifications(
 }
 
 /** Merge resolved custom headers into a RequestInit, like connection.ts does for v1. */
-function betaRequestInit(config: {
+function v2RequestInit(config: {
   requestInit?: unknown;
   headers?: Record<string, MCPHeaderValue>;
 }): RequestInit | undefined {
@@ -277,35 +277,35 @@ function betaRequestInit(config: {
 }
 
 /**
- * Create a v2-beta transport for a server config, mirroring
+ * Create a v2 transport for a server config, mirroring
  * connection.ts#createTransport: same resolved spawn parameters for stdio
  * (via resolveStdioLaunch), same header/OAuth/session material for HTTP, and
  * the same raw config keys stashed for shouldRecreateClient — plus the
- * __flujoKind marker its beta branch compares against.
+ * __flujoKind marker its v2 branch compares against.
  *
  * Websocket is NOT supported by the v2 SDK; callers must route websocket
  * configs to the v1 path (see connectServer).
  */
-export async function createBetaTransport(
+export async function createNegotiatingTransport(
   config: MCPServerConfig,
   options?: TransportCreationOptions,
 ): Promise<
-  | BetaStdioClientTransport
-  | BetaStreamableHTTPClientTransport
-  | BetaSSEClientTransport
+  | V2StdioClientTransport
+  | V2StreamableHTTPClientTransport
+  | V2SSEClientTransport
 > {
   assertMcpTransport(config);
   if ((config.isolation !== undefined || config.trustedHost !== undefined) && config.transport !== 'stdio') throw new McpIsolationError('ISOLATION_POLICY_INVALID');
   if (config.transport === "websocket") {
     throw new Error(
-      "The v2-beta MCP SDK has no websocket transport; use the v1 path",
+      "The v2 MCP SDK has no websocket transport; use the v1 path",
     );
   }
 
   if (config.transport === "streamable") {
     const streamableConfig = config as MCPStreamableConfig;
-    const options: BetaStreamableOptions = {};
-    const requestInit = betaRequestInit(streamableConfig);
+    const options: V2StreamableOptions = {};
+    const requestInit = v2RequestInit(streamableConfig);
     if (requestInit) options.requestInit = requestInit;
     if (
       streamableConfig.reconnectionOptions &&
@@ -327,21 +327,21 @@ export async function createBetaTransport(
       // one credential set and deliberately ignores v2's optional issuer context.
       const provider = createOAuthClientProvider(streamableConfig);
       options.fetch = provider.oauthFetch;
-      options.authProvider = provider as BetaOAuthClientProvider;
+      options.authProvider = provider as V2OAuthClientProvider;
     }
-    const transport = new BetaStreamableHTTPClientTransport(
+    const transport = new V2StreamableHTTPClientTransport(
       new URL(streamableConfig.serverUrl),
       options,
     );
     markTransport(transport, { __flujoHttpKey: httpConfigKey(config), __flujoKind: "streamable" });
-    log.info(`Created v2-beta streamable transport for ${config.name}`);
+    log.info(`Created v2 streamable transport for ${config.name}`);
     return transport;
   }
 
   if (config.transport === "sse") {
     const sseConfig = config as MCPSSEConfig;
-    const options: BetaSseOptions = {};
-    const requestInit = betaRequestInit(sseConfig);
+    const options: V2SseOptions = {};
+    const requestInit = v2RequestInit(sseConfig);
     if (requestInit) options.requestInit = requestInit;
     if (
       sseConfig.eventSourceInit &&
@@ -349,12 +349,12 @@ export async function createBetaTransport(
     ) {
       options.eventSourceInit = sseConfig.eventSourceInit;
     }
-    const transport = new BetaSSEClientTransport(
+    const transport = new V2SSEClientTransport(
       new URL(sseConfig.serverUrl),
       options,
     );
     markTransport(transport, { __flujoHttpKey: httpConfigKey(config), __flujoKind: "sse" });
-    log.info(`Created v2-beta SSE transport for ${config.name}`);
+    log.info(`Created v2 SSE transport for ${config.name}`);
     return transport;
   }
 
@@ -364,7 +364,7 @@ export async function createBetaTransport(
   let workload: PendingBundledFlujoWorkload | undefined;
   const workloadWorkspace = getCurrentWorkspace();
   const retireRuntimeAuthority = () => retireMcpRuntimeAuthority(config.name, workloadWorkspace, workload, runtimeBroker);
-  let transport: BetaStdioClientTransport;
+  let transport: V2StdioClientTransport;
   try {
     await settleMcpRuntimeAuthorityRetirement(config.name);
     workload = prepareBundledFlujoWorkload(config);
@@ -408,20 +408,20 @@ export async function createBetaTransport(
     __flujoKind: "stdio",
   });
   stdioOAuthControllers.set(transport, new StdioOAuthDeferredMrtrController());
-  log.info(`Created v2-beta stdio transport for ${config.name}`);
+  log.info(`Created v2 stdio transport for ${config.name}`);
   return transport;
 }
 
 const stdioOAuthControllers = new WeakMap<
-  BetaStdioClientTransport,
+  V2StdioClientTransport,
   StdioOAuthDeferredMrtrController
 >();
 
-/** Return the deferred MRTR controller for a beta stdio transport. */
+/** Return the deferred MRTR controller for a v2 stdio transport. */
 export function getStdioOAuthMrtrController(
   transport: unknown,
 ): StdioOAuthMrtrController | undefined {
-  return stdioOAuthControllers.get(transport as BetaStdioClientTransport);
+  return stdioOAuthControllers.get(transport as V2StdioClientTransport);
 }
 
 /**
@@ -430,17 +430,17 @@ export function getStdioOAuthMrtrController(
  * classic fallback reach the plain transport.
  */
 export function activateStdioOAuthMrtrController(transport: unknown): void {
-  const stdioTransport = transport as BetaStdioClientTransport;
+  const stdioTransport = transport as V2StdioClientTransport;
   stdioOAuthControllers.get(stdioTransport)?.attach(stdioTransport);
 }
 
 /**
- * The protocol version a beta client actually negotiated (e.g. "2026-07-28"
+ * The protocol version a v2 client actually negotiated (e.g. "2026-07-28"
  * for a modern server, "2025-11-25"/older for the legacy fallback), for
  * post-connect logging. Undefined for v1 clients or before connect.
  */
 export function negotiatedProtocolVersion(client: Client): string | undefined {
-  if (!isBetaClient(client)) return undefined;
+  if (!isNegotiatingClient(client)) return undefined;
   const read: unknown = Reflect.get(client, 'getNegotiatedProtocolVersion');
   if (typeof read !== 'function') return undefined;
   try {

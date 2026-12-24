@@ -118,12 +118,12 @@ import { newerClientNotifications, registerServerNotifications, type ServerNotif
 import { cachedMcpList, invalidateMcpLists } from "./listCache";
 import {
   usesNegotiatingClient,
-  createNewBetaClient,
-  createBetaTransport,
+  createNegotiatingClient,
+  createNegotiatingTransport,
   activateStdioOAuthMrtrController,
   getStdioOAuthMrtrController,
   negotiatedProtocolVersion,
-} from "./betaClient";
+} from "./negotiatingClient";
 import { foldersForResourceList, foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
@@ -736,7 +736,7 @@ export class MCPService {
       if (executionExtensionContext) await this.assertProtectedConnectionIntent(executionExtensionContext, config);
 
       // Resolved once per attempt so shouldRecreateClient and the factories below agree.
-      const useBeta = usesNegotiatingClient(config, protectedServer);
+      const negotiating = usesNegotiatingClient(config, protectedServer);
       const isolateRuntimeHome = await resolveRuntimeHomeIsolation(config);
       if (executionExtensionContext) await this.assertProtectedConnectionIntent(executionExtensionContext, config);
       const transportOptions = {
@@ -762,7 +762,7 @@ export class MCPService {
         const { needsNewClient, reason } = shouldRecreateClient(
           client,
           config,
-          useBeta,
+          negotiating,
           transportOptions,
         );
         const protectedIdentityChanged = protectedServer
@@ -805,13 +805,13 @@ export class MCPService {
       // handshake per server, so existing servers keep working.
       await assertBundledFlujoWorkloadEffectCurrent();
       assertMcpRuntimeAuthorityRetired(config.name);
-      const notifications = useBeta ? newerClientNotifications(config.name, () => client, this.notificationHost()) : undefined;
+      const notifications = negotiating ? newerClientNotifications(config.name, () => client, this.notificationHost()) : undefined;
       client = notifications
-        ? createNewBetaClient(config, notifications.onResourcesChanged, notifications.onToolsChanged, notifications.extensionNotifications)
+        ? createNegotiatingClient(config, notifications.onResourcesChanged, notifications.onToolsChanged, notifications.extensionNotifications)
         : createNewClient(config);
       if (executionExtensionContext) pendingProtectedClient = client;
-      const transport = useBeta
-        ? await createBetaTransport(config, transportOptions)
+      const transport = negotiating
+        ? await createNegotiatingTransport(config, transportOptions)
         : await createTransport(config, transportOptions);
       attemptClient = client;
       attemptTransport = transport;
@@ -819,15 +819,15 @@ export class MCPService {
         registerExternalAuthorizationClient(
           client,
           config.name,
-          useBeta ? getStdioOAuthMrtrController(transport) : undefined,
+          negotiating ? getStdioOAuthMrtrController(transport) : undefined,
         );
       }
 
-      if (!useBeta) registerServerNotifications(client, config.name, this.notificationHost());
+      if (!negotiating) registerServerNotifications(client, config.name, this.notificationHost());
 
       // Add stderr capture. Duck-typed on the stderr stream (present on both the v1
-      // and v2-beta stdio transports when spawned with stderr: 'pipe') instead of a
-      // v1 instanceof, so beta stdio servers get the same capture.
+      // and v2 stdio transports when spawned with stderr: 'pipe') instead of a
+      // v1 instanceof, so v2 stdio servers get the same capture.
       const stdioStderr = (
         transportForHostInspection(transport) as {
           stderr?: NodeJS.ReadableStream | null;
@@ -1035,7 +1035,7 @@ export class MCPService {
       observeHostRequests(transport, () => touchRuntime(config.name, workspace));
       await client.connect(transport);
       if (executionExtensionContext) await this.assertProtectedConnectionIntent(executionExtensionContext, config);
-      if (config.transport === "stdio" && useBeta) {
+      if (config.transport === "stdio" && negotiating) {
         activateStdioOAuthMrtrController(transport);
       }
 
@@ -1087,7 +1087,7 @@ export class MCPService {
       log.info(
         `connectServer: Successfully connected to ${config.name}` +
           (negotiated
-            ? ` (beta SDK, negotiated MCP protocol ${negotiated})`
+            ? ` (SDK v2, negotiated MCP protocol ${negotiated})`
             : ""),
       );
       return { success: true };

@@ -72,7 +72,7 @@ export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   // the redesigned UI.
   const [visualStyle, setVisualStyleState] = useState<VisualThemeStyle>('modern');
   // The animated landscape belongs to the Modern theme and starts enabled.
-  // Its own preference keeps it independent from the experimental feature set.
+  // A preference of its own, saved apart from the settings.
   const [livingWorldEnabled, setLivingWorldEnabledState] = useState(true);
   const [themeHydrated, setThemeHydrated] = useState(false);
 

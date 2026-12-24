@@ -79,8 +79,8 @@ describe('programs started on the server check host access', () => {
     }
     const claude = fs.readFileSync(path.join(ROOT, 'src/backend/services/model/adapters/claudeSubscriptionAdapter.ts'), 'utf8');
     expect(claude).toMatch(/await assertHostAccess\('command-line-model'\);\s*try \{\s*if \(nativeOriginalProcessHost\)/);
-    const beta = fs.readFileSync(path.join(ROOT, 'src/backend/services/mcp/betaClient.ts'), 'utf8');
-    expect(beta).toMatch(/if \(!isolation\) attachHostAccessCheck\(transport\)/);
+    const v2 = fs.readFileSync(path.join(ROOT, 'src/backend/services/mcp/negotiatingClient.ts'), 'utf8');
+    expect(v2).toMatch(/if \(!isolation\) attachHostAccessCheck\(transport\)/);
   });
 
   it('starts only the system\'s own key tools, at fixed paths and without a shell, from the key store', () => {

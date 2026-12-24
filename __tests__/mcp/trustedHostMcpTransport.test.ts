@@ -3,11 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport, DEFAULT_INHERITED_ENV_VARS } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StdioClientTransport as BetaStdioClientTransport, DEFAULT_INHERITED_ENV_VARS as BETA_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
+import { StdioClientTransport as V2StdioClientTransport, DEFAULT_INHERITED_ENV_VARS as V2_INHERITED_ENV_VARS } from '@modelcontextprotocol/client/stdio';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { createStdioTransport } from '@/backend/services/mcp/connection';
-import { createBetaTransport, createNewBetaClient } from '@/backend/services/mcp/betaClient';
+import { createNegotiatingTransport, createNegotiatingClient } from '@/backend/services/mcp/negotiatingClient';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { assertMcpIsolationDispatch } from '@/backend/services/mcp/isolation';
 import { getManagedTrustedHost } from '@/backend/services/mcp/trustedHost';
@@ -76,13 +76,13 @@ afterEach(() => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-test.each(['v1', 'beta'])('%s factory binds fixed parameters and suppresses both SDK inherited defaults', async era => {
-  const transport = era === 'v1' ? await createStdioTransport(config) : await createBetaTransport(config);
+test.each(['v1', 'v2'])('%s factory binds fixed parameters and suppresses both SDK inherited defaults', async era => {
+  const transport = era === 'v1' ? await createStdioTransport(config) : await createNegotiatingTransport(config);
   const parameters = (transport as unknown as { _serverParams: { command: string; args: string[]; env: Record<string, string>; cwd: string } })._serverParams;
   expect(parameters.command).toBe(config.command);
   expect(parameters.cwd).toBe(config.cwd);
   expect(parameters.env.APPROVED_TOKEN).toBe('synthetic-scoped-value');
-  for (const name of new Set([...DEFAULT_INHERITED_ENV_VARS, ...BETA_INHERITED_ENV_VARS])) {
+  for (const name of new Set([...DEFAULT_INHERITED_ENV_VARS, ...V2_INHERITED_ENV_VARS])) {
     if (process.platform === 'win32' && name.toUpperCase() === 'SYSTEMROOT') continue;
     expect(parameters.env[name]).toBe('');
   }
@@ -109,18 +109,18 @@ test('another server module graph retains the launched identity and still checks
   await transport.close();
 });
 
-test.each(['v1', 'beta'])('%s refuses revoked consent before SDK start and retires the generation', async era => {
-  const start = jest.spyOn(era === 'v1' ? StdioClientTransport.prototype : BetaStdioClientTransport.prototype, 'start').mockResolvedValue();
-  const transport = era === 'v1' ? await createStdioTransport(config) : await createBetaTransport(config);
+test.each(['v1', 'v2'])('%s refuses revoked consent before SDK start and retires the generation', async era => {
+  const start = jest.spyOn(era === 'v1' ? StdioClientTransport.prototype : V2StdioClientTransport.prototype, 'start').mockResolvedValue();
+  const transport = era === 'v1' ? await createStdioTransport(config) : await createNegotiatingTransport(config);
   grant.approvals = []; persist();
   await expect(transport.start()).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
   expect(start).not.toHaveBeenCalled();
   await expect(getManagedTrustedHost(transport)!.assertCurrent(config)).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
 });
 
-test.each(['v1', 'beta'])('%s refuses an imported profile without private owner approval', async era => {
+test.each(['v1', 'v2'])('%s refuses an imported profile without private owner approval', async era => {
   delete process.env.FLUJO_MCP_TRUSTED_HOST_FILE;
-  await expect(era === 'v1' ? createStdioTransport(config) : createBetaTransport(config)).rejects.toThrow('explicit owner consent');
+  await expect(era === 'v1' ? createStdioTransport(config) : createNegotiatingTransport(config)).rejects.toThrow('explicit owner consent');
 });
 
 test('actual tool preflight refuses revocation before discovery or shared-secret reads', async () => {
@@ -145,10 +145,10 @@ test.each(['removed', 'disabled'])('untracked dispatch refuses a %s current serv
   expect(close).toHaveBeenCalledTimes(1);
 });
 
-test.each(['v1', 'beta'])('%s closes a modeled startup if consent is revoked while SDK start awaits', async era => {
-  jest.spyOn(era === 'v1' ? StdioClientTransport.prototype : BetaStdioClientTransport.prototype, 'start').mockImplementation(async () => { grant.approvals = []; persist(); });
-  const close = jest.spyOn(era === 'v1' ? StdioClientTransport.prototype : BetaStdioClientTransport.prototype, 'close').mockResolvedValue();
-  const transport = era === 'v1' ? await createStdioTransport(config) : await createBetaTransport(config);
+test.each(['v1', 'v2'])('%s closes a modeled startup if consent is revoked while SDK start awaits', async era => {
+  jest.spyOn(era === 'v1' ? StdioClientTransport.prototype : V2StdioClientTransport.prototype, 'start').mockImplementation(async () => { grant.approvals = []; persist(); });
+  const close = jest.spyOn(era === 'v1' ? StdioClientTransport.prototype : V2StdioClientTransport.prototype, 'close').mockResolvedValue();
+  const transport = era === 'v1' ? await createStdioTransport(config) : await createNegotiatingTransport(config);
   await expect(transport.start()).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
   expect(close).toHaveBeenCalledTimes(1);
 });
@@ -227,10 +227,10 @@ test('roots disclose only approved literal entries and reject newly approved sta
   expect(resolveGlobalVars).not.toHaveBeenCalled();
 });
 
-test('beta local client negotiates on its own process, never on an untracked sibling', async () => {
-  const client = createNewBetaClient(config);
+test('v2 local client negotiates on its own process, never on an untracked sibling', async () => {
+  const client = createNegotiatingClient(config);
   expect((client as unknown as { _versionNegotiation: unknown })._versionNegotiation).toEqual({ mode: 'auto', probe: { timeoutMs: 20_000 } });
-  const transport = await createBetaTransport(config);
+  const transport = await createNegotiatingTransport(config);
   expect(Object.prototype.hasOwnProperty.call(Object.getPrototypeOf(transport), '_dispose')).toBe(false);
 });
 
@@ -254,11 +254,11 @@ test('roots removal retires its actual managed generation', async () => {
   await expect(getManagedTrustedHost(transport)!.assertCurrent(config)).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' });
 });
 
-test.each(['v1', 'beta'])('%s revokes the actual issued broker lease after host environment refusal', async era => {
+test.each(['v1', 'v2'])('%s revokes the actual issued broker lease after host environment refusal', async era => {
   config = { ...config, enableMcpApps: true };
   approve();
   expect(getMcpAppRuntimeBrokerSnapshot().capabilities.filter(item => item.serverName === config.name)).toHaveLength(0);
-  await expect(era === 'v1' ? createStdioTransport(config, { enableRuntimeBroker: true }) : createBetaTransport(config, { enableRuntimeBroker: true })).rejects.toThrow(expect.objectContaining({ code: 'HOST_POLICY_INVALID' }));
+  await expect(era === 'v1' ? createStdioTransport(config, { enableRuntimeBroker: true }) : createNegotiatingTransport(config, { enableRuntimeBroker: true })).rejects.toThrow(expect.objectContaining({ code: 'HOST_POLICY_INVALID' }));
   expect(getMcpAppRuntimeBrokerSnapshot().capabilities.filter(item => item.serverName === config.name)).toHaveLength(0);
 });
 

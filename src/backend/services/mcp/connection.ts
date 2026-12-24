@@ -28,7 +28,7 @@ import {
 } from "@modelcontextprotocol/sdk/client/sse.js";
 import { MCPSSEConfig } from "@/shared/types/mcp/mcp";
 import {
-  markClient, rememberConnectedTransport, clientTransport, markTransport, isBetaClient, clientCapabilityKey, transportKind, transportStdioKey, transportHttpKey,
+  markClient, rememberConnectedTransport, clientTransport, markTransport, isNegotiatingClient, clientCapabilityKey, transportKind, transportStdioKey, transportHttpKey,
   type TransportWithConfigKey,
 } from './sdkMarks';
 import fs from "fs/promises";
@@ -719,7 +719,7 @@ export async function createTransport(
  * The fully resolved spawn parameters for a stdio server: the configured
  * command/args after the Windows .bat rewrite and Node-toolchain resolution,
  * the flattened env, and the absolute working directory. Shared by the v1
- * transport factory below and the v2-beta factory (betaClient.ts) so both
+ * transport factory below and the v2 factory (negotiatingClient.ts) so both
  * spawn a byte-identical process.
  */
 export interface StdioLaunch {
@@ -1215,13 +1215,13 @@ export async function createStdioTransport(
 /**
  * Check if an existing client needs to be recreated.
  *
- * `useBetaProtocol` says which SDK generation the next connection uses (see
- * betaClient.ts). A client built by the other generation is never reused.
+ * `negotiating` says which SDK generation the next connection uses (see
+ * negotiatingClient.ts). A client built by the other generation is never reused.
  */
 export function shouldRecreateClient(
   client: Client,
   config: MCPServerConfig,
-  useBetaProtocol = false,
+  negotiating = false,
   options?: Pick<TransportCreationOptions, 'isolateRuntimeHome'>,
 ): { needsNewClient: boolean; reason?: string } {
   log.debug("Entering shouldRecreateClient method");
@@ -1240,25 +1240,25 @@ export function shouldRecreateClient(
   // A client of the other SDK generation or of another transport type is a new
   // connection whatever else changed, so those are named first.
   //
-  // Experimental v2-beta protocol toggle (betaClient.ts). Websocket configs always
+  // Negotiating or classic client (negotiatingClient.ts). Websocket configs always
   // stay on the v1 SDK (the v2 SDK has no websocket transport), so for them the
-  // toggle is not a config change.
-  const clientIsBeta = isBetaClient(client);
-  const wantBeta = useBetaProtocol && config.transport !== "websocket";
-  if (clientIsBeta !== wantBeta) {
+  // choice changes nothing.
+  const clientNegotiates = isNegotiatingClient(client);
+  const wantNegotiating = negotiating && config.transport !== "websocket";
+  if (clientNegotiates !== wantNegotiating) {
     return {
       needsNewClient: true,
-      reason: wantBeta
-        ? "Beta MCP protocol enabled"
-        : "Beta MCP protocol disabled",
+      reason: wantNegotiating
+        ? "This server is now reached with the negotiating MCP client"
+        : "This server is now reached with the classic MCP client",
     };
   }
 
-  // A v2-beta client's transports are different classes, so the v1 instanceof checks
+  // A v2 client's transports are different classes, so the v1 instanceof checks
   // below cannot see them. Its transports carry the same raw config keys plus an
-  // explicit kind marker (stashed in betaClient.ts), so compare those instead.
-  const betaTransport = clientIsBeta ? client.transport : undefined;
-  if (clientIsBeta && transportKind(betaTransport) !== config.transport) {
+  // explicit kind marker (stashed in negotiatingClient.ts), so compare those instead.
+  const v2Transport = clientNegotiates ? client.transport : undefined;
+  if (clientNegotiates && transportKind(v2Transport) !== config.transport) {
     return {
       needsNewClient: true,
       reason: `Transport type changed to ${config.transport}`,
@@ -1278,10 +1278,10 @@ export function shouldRecreateClient(
     };
   }
 
-  if (betaTransport) {
+  if (v2Transport) {
     if (config.transport === "stdio") {
       if (
-        transportStdioKey(betaTransport) !==
+        transportStdioKey(v2Transport) !==
         stdioConfigKey(config, options?.isolateRuntimeHome === true)
       ) {
         return {
@@ -1289,7 +1289,7 @@ export function shouldRecreateClient(
           reason: "Connection parameters changed",
         };
       }
-    } else if (transportHttpKey(betaTransport) !== httpConfigKey(config)) {
+    } else if (transportHttpKey(v2Transport) !== httpConfigKey(config)) {
       return {
         needsNewClient: true,
         reason: `${config.transport} auth/connection parameters changed`,
@@ -1486,8 +1486,8 @@ export async function safelyCloseClient(
   const retirementErrors: unknown[] = [];
   try {
     // Check if the transport is stdio. Duck-typed on the private _process field
-    // (present on both the v1 and v2-beta StdioClientTransport) instead of a v1
-    // instanceof, so beta-built connections get the same graceful shutdown.
+    // (present on both the v1 and v2 StdioClientTransport) instead of a v1
+    // instanceof, so v2-built connections get the same graceful shutdown.
     if (child && typeof child.kill === "function") {
       exited = child.exitCode !== null || child.signalCode !== null;
       if (child.exitCode === null && child.signalCode === null) {
