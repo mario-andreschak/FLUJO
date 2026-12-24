@@ -123,6 +123,10 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
           <AddFailed reason={adding.failed}>{t('apps.add.notUnderstood')}</AddFailed>
         </div>
       )}
+      <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', columnGap: 1 }}>
+        <QuietButton onClick={() => onAi(words)}>{t('apps.add.ai')}</QuietButton>
+        <QuietButton onClick={onMyself}>{t('apps.add.myself')}</QuietButton>
+      </Stack>
       {pasted.kind === 'search' && readyMatches.length > 0 && (
         <Section title={t('apps.add.ready')}>
           <GrowingList items={readyMatches}>{offer => <OfferRow key={offer.id} offer={offer} onOpen={() => onOffer(offer)} />}</GrowingList>
@@ -145,10 +149,6 @@ export default function AddMenu({ onOffer, onGithub, onApps, onAi, onMyself }: {
           )}
         </Section>
       )}
-      <div>
-        <ItemRow primary={t('apps.add.ai')} secondary={t('apps.add.aiAbout')} trailing={<ChevronRightRounded fontSize="small" />} onSelect={() => onAi(words)} />
-        <ItemRow primary={t('apps.add.myself')} secondary={t('apps.add.myselfAbout')} trailing={<ChevronRightRounded fontSize="small" />} onSelect={onMyself} />
-      </div>
     </Stack>
   );
 }

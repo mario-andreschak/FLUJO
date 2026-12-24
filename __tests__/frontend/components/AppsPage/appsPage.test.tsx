@@ -93,6 +93,7 @@ it('says in one line what an app has and whether it works, with the reason when 
   expect(rows()[0]).toHaveTextContent('2 tools · no agent uses it');
   expect(rows()[0]).toHaveTextContent('Works');
   expect(rows()[1]).toHaveTextContent('Does not start');
+  expect(rows()[1]).toHaveTextContent('No agent uses it');
   expect(rows()[2]).toHaveTextContent('Starts when used');
   expect(rows()[2]).toHaveTextContent('1 tool ');
 });
