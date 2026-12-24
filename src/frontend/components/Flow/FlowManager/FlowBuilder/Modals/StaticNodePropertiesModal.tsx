@@ -905,6 +905,7 @@ export const StaticNodePropertiesModal = ({ open, node, onClose, onSave }: Stati
   const renderServerCard = (server: ServerState) => (
     <ServerCard
       name={server.name}
+      shownName={server.shownName}
       status={server.status === 'starting' ? 'connecting' : server.status}
       path={server.path || server.rootPath || ''}
       enabled={!server.disabled}
@@ -918,7 +919,11 @@ export const StaticNodePropertiesModal = ({ open, node, onClose, onSave }: Stati
       }}
     />
   );
-  const toServerItem = (server: ServerState): CardPickerItem => ({ key: server.name, content: renderServerCard(server), searchText: server.name });
+  const toServerItem = (server: ServerState): CardPickerItem => ({
+    key: server.name,
+    content: renderServerCard(server),
+    searchText: `${server.shownName || ''} ${server.name}`,
+  });
   const serverItems = serverPicker.items.map(toServerItem);
   const serverGroups: CardGroup<CardPickerItem>[] | null = serverPicker.groups
     ? serverPicker.groups.map((group) => ({ ...group, items: group.items.map(toServerItem) }))

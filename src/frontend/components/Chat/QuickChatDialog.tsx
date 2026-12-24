@@ -51,6 +51,7 @@ const log = createLogger('frontend/components/Chat/QuickChatDialog');
 
 interface QuickChatServerOption {
   name: string;
+  shownName?: string;
   status?: string;
   transport?: string;
   rootPath?: string;
@@ -132,6 +133,7 @@ async function fetchAvailableServers(connectedServersOnly: boolean): Promise<Qui
     if (record.disabled === true || typeof record.name !== 'string') return [];
     return [{
       name: record.name,
+      shownName: typeof record.shownName === 'string' ? record.shownName : undefined,
       transport: typeof record.transport === 'string' ? record.transport : 'stdio',
       rootPath: typeof record.rootPath === 'string' ? record.rootPath : undefined,
       serverUrl: typeof record.serverUrl === 'string' ? record.serverUrl : undefined,
@@ -423,6 +425,7 @@ const QuickChatDialog: React.FC<QuickChatDialogProps> = ({
     content: (
       <ServerCard
         name={server.name}
+        shownName={server.shownName}
         status={toCardStatus(server.status)}
         path={server.rootPath || server.serverUrl || server.websocketUrl || ''}
         enabled={!server.disabled}
@@ -647,6 +650,7 @@ const QuickChatDialog: React.FC<QuickChatDialogProps> = ({
                     const pick = picks[name];
                     const available = pick?.available;
                     const activeTools = pick?.tools;
+                    const visibleName = servers.find(server => server.name === name)?.shownName || name;
                     return (
                       <Box
                         key={name}
@@ -659,8 +663,11 @@ const QuickChatDialog: React.FC<QuickChatDialogProps> = ({
                       >
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                           <HubRoundedIcon color="primary" fontSize="small" />
-                          <Typography variant="body2" sx={{ fontWeight: 500, flexGrow: 1, minWidth: 0 }} noWrap>
-                            {name}
+                          <Typography
+                            variant="body2"
+                            sx={{ fontWeight: 500, flexGrow: 1, minWidth: 0, overflowWrap: 'anywhere' }}
+                          >
+                            {visibleName}
                           </Typography>
                           <Chip
                             size="small"
@@ -671,21 +678,21 @@ const QuickChatDialog: React.FC<QuickChatDialogProps> = ({
                                 : tp('chat.quick.tool', activeTools.size)
                             }
                           />
-                          <Tooltip title={t('chat.quick.customize', { server: name })}>
+                          <Tooltip title={t('chat.quick.customize', { server: visibleName })}>
                             <IconButton
                               size="small"
                               onClick={() => toggleExpand(name)}
-                              aria-label={t('chat.quick.customize', { server: name })}
+                              aria-label={t('chat.quick.customize', { server: visibleName })}
                             >
                               {pick?.expanded ? <ExpandLessIcon fontSize="small" /> : <ExpandMoreIcon fontSize="small" />}
                             </IconButton>
                           </Tooltip>
-                          <Tooltip title={t('chat.quick.removeApp', { server: name })}>
+                          <Tooltip title={t('chat.quick.removeApp', { server: visibleName })}>
                             <IconButton
                               size="small"
                               color="error"
                               onClick={() => removeServer(name)}
-                              aria-label={t('chat.quick.removeApp', { server: name })}
+                              aria-label={t('chat.quick.removeApp', { server: visibleName })}
                             >
                               <ActionIcon.Delete fontSize="small" />
                             </IconButton>

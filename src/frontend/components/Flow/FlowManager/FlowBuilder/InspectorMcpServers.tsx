@@ -32,6 +32,7 @@ export interface InspectorMcpConnection {
 
 export interface InspectorMcpServerOption {
   name: string;
+  shownName?: string;
   status?: string;
   transport?: string;
   rootPath?: string;
@@ -154,8 +155,13 @@ const InspectorMcpServers: React.FC<InspectorMcpServersProps> = ({
       >
         <HubRoundedIcon color="primary" sx={{ mr: 1.25 }} />
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="body2" sx={{ fontWeight: 800 }} noWrap>
-            {server.name}
+          <Typography
+            variant="body2"
+            sx={{ fontWeight: 800 }}
+            noWrap
+            title={server.shownName || server.name}
+          >
+            {server.shownName || server.name}
           </Typography>
           <Typography variant="caption" color="text.secondary">
             {t('flows.inspector.allAppToolsIncluded')}
@@ -165,6 +171,7 @@ const InspectorMcpServers: React.FC<InspectorMcpServersProps> = ({
     ) : (
       <ServerCard
         name={server.name}
+        shownName={server.shownName}
         status={cardStatus(server.status)}
         path={server.rootPath || server.serverUrl || server.websocketUrl || ''}
         enabled={!server.disabled}

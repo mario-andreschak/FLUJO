@@ -272,6 +272,7 @@ export const MCPNodePropertiesModal = ({
   const renderServerCard = (server: ServerState) => (
     <ServerCard
       name={server.name}
+      shownName={server.shownName}
       status={toServerCardStatus(server.status)}
       path={server.path || server.rootPath || ''}
       enabled={!server.disabled}

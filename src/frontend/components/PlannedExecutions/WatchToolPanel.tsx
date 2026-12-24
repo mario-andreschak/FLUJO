@@ -47,6 +47,7 @@ interface ToolEntry {
 // transport and path, and reuse the MCP page's saved sort/folder settings (#92).
 interface ServerConfigLike {
   name: string;
+  shownName?: string;
   status?: string;
   transport?: string;
   rootPath?: string;
@@ -161,6 +162,7 @@ const WatchToolPanel = ({ config, onChange }: WatchToolPanelProps) => {
   const renderServerCard = (server: ServerConfigLike) => (
     <ServerCard
       name={server.name}
+      shownName={server.shownName}
       status={server.status === 'connected' || server.status === 'error'
         || server.status === 'connecting' || server.status === 'initialization'
         || server.status === 'requires_authentication'

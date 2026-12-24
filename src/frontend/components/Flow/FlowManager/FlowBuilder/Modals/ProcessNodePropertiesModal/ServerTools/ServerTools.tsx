@@ -52,6 +52,7 @@ interface ConnectedMcpNode {
 
 interface AvailableServer {
   name: string;
+  shownName?: string;
   status?: string;
   transport?: string;
   rootPath?: string;
@@ -188,6 +189,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
   const renderServerCard = (server: AvailableServer) => (
     <ServerCard
       name={server.name}
+      shownName={server.shownName}
       status={toServerCardStatus(server.status)}
       path={server.rootPath || ''}
       enabled={!server.disabled}
