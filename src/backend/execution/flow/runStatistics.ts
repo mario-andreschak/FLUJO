@@ -8,6 +8,9 @@ import {
 import { queueSubflowRunOutcome, type SubflowRunner } from '@/backend/execution/flow/subflowRecovery';
 import type { FlowRunInput, FlowRunResult } from './runFlowContract';
 import { traceSpan } from './turnTrace';
+import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
+import { describeStatisticsRun, forgetStatisticsRun } from '@/backend/services/statistics/runContext';
+import { STATISTICS_WORKSPACE_OWNER } from '@/shared/types/statistics';
 import { flowService } from '@/backend/services/flow/index';
 import { statisticsRevisionId } from '@/backend/services/statistics/metadata';
 import { fileProblemReportTicket } from './problemReportTickets';
@@ -53,10 +56,27 @@ export function createRunStatistics(context: RunStatisticsContext): {
   const runRevisions = () => (state().statisticsFlowRevisionId
     ? { flowRevisionId: state().statisticsFlowRevisionId }
     : undefined);
+  // Every record names the run's agent, chat and person, so work past midnight or after a restart counts for them.
+  const startedAt = () => state().statisticsRunStartedAt ?? startTime;
+  const describeRun = () => describeStatisticsRun(logicalRunId, {
+    context: {
+      source: input.source,
+      flow: flowSnapshot(),
+      plannedExecution,
+      conversationId: effectiveConvId,
+      personId: currentAccountPrincipal()?.userId ?? currentAutomationStarter() ?? STATISTICS_WORKSPACE_OWNER,
+      parentRunId: state().parentRunId,
+      flowRevisionId: state().statisticsFlowRevisionId,
+      startedAt: new Date(startedAt()).toISOString(),
+    },
+    ...(runPersonaAttribution ? { personaAttribution: runPersonaAttribution } : {}),
+  });
   const ensureRunStarted = () => {
+    describeRun();
     if (state().statisticsRunStarted) return;
     recordStatisticsEvent(createStatisticsEvent({
       type: 'run.started',
+      timestamp: new Date(startedAt()).toISOString(),
       runId: logicalRunId,
       source: input.source,
       flow: flowSnapshot(),
@@ -71,7 +91,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
 
   const finalizeRun = (result: Omit<FlowRunResult, 'runId'>): FlowRunResult => {
     ensureRunStarted();
-    const durationMs = Math.max(0, Date.now() - (state().statisticsRunStartedAt ?? startTime));
+    const durationMs = Math.max(0, Date.now() - startedAt());
     if (result.status === 'awaiting_tool_approval' || result.status === 'paused_debug') {
       recordStatisticsEvent(createStatisticsEvent({
         type: 'run.paused',
@@ -119,6 +139,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
     }
     const reports = state().problemReports;
     const finalized = { ...result, runId: logicalRunId, ...(reports?.length ? { problemReports: reports } : {}) };
+    forgetStatisticsRun(logicalRunId);
     queueSubflowRunOutcome(finalized, runFlow);
     return finalized;
   };
