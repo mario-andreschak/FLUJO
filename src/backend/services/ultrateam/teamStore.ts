@@ -95,7 +95,7 @@ export interface UltrateamRecord {
 
 export const hasUltrateamEnded = (record: Pick<UltrateamRecord, 'status'>): boolean => !['working', 'paused'].includes(record.status);
 
-export const ULTRATEAM_GOAL_TASK = 'goal';
+export { ULTRATEAM_GOAL_TASK } from '@/shared/types/ultrateam';
 
 const teams = new HeldCollection<UltrateamRecord>('ultrateams', 'team', (record) => record.teamId);
 

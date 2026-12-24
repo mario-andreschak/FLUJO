@@ -62,6 +62,11 @@ Tests of different tasks run beside each other, so none waits for another one.
 The **Board** tab shows where a task's tests stand: *Tests are waiting*, *running*,
 *passed* or *failed*.
 
+On the Board you can also give the team more to do: **Add task** asks what should be
+done and which builder does it, until the lead hands in the whole job. If a task should
+be different, open it and use **Tell the lead about this**: the lead sees which task you
+mean. Both also work for a team on another machine.
+
 Tests are commands an AI chose, and they run with FLUJO's rights on your computer.
 So FLUJO asks you in the team's chat first (*Tests need your OK in the chat*) when
 
@@ -115,6 +120,12 @@ The agent then names the program and the folder for that member.
 - `GET /api/ultrateam?conversationId=<id>` returns a chat's teams as the card shows
   them; `PATCH /api/ultrateam/<teamId>` with `{"action": "pause" | "resume" | "stop"}`
   or `{"action": "stop-member", "member": "<name>"}` changes one.
+- **Add task** on the Board is `{"action": "add-task", "name": "<builder>", "text": "<what to do>"}`:
+  a part of the team's job, given out by the board's supervisor, checked by the
+  reviewer, and told to the lead. It works until the lead hands in the whole job.
+  A paused team takes it and starts it when it resumes. **Tell the lead about this**
+  on a task is `{"action": "message", "text": "<message>", "taskId": "<task>"}`. FACTORY keeps
+  a task as it was given out, so its text and its owner cannot change.
 - Tests are FACTORY gates. `teamGates.ts` runs them as the board's supervisor, one at a
   time per task, for every task in `verification`. The lead must write a `timeoutMs` and
   a program that starts without a shell; otherwise the task is refused with what to write

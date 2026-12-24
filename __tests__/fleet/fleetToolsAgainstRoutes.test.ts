@@ -107,6 +107,8 @@ describe('the fleet tools reach the guarded routes as the owner', () => {
     for (const [args, body] of [
       [{ action: 'pause' }, { action: 'pause' }],
       [{ action: 'message', text: 'Focus on tests' }, { action: 'message', text: 'Focus on tests' }],
+      [{ action: 'message', text: 'Too long', taskId: 'part-1' }, { action: 'message', text: 'Too long', taskId: 'part-1' }],
+      [{ action: 'add-task', name: 'ana', text: 'Fix the login page' }, { action: 'add-task', name: 'ana', text: 'Fix the login page' }],
       [{ action: 'add-member', name: 'cy', model: 'Qwen', instructions: 'Docs' }, { action: 'add-member', member: { name: 'cy', role: 'builder', model: 'Qwen', instructions: 'Docs' } }],
       [{ action: 'set-member', name: 'ana', effort: 'high', memberMachineId: '' }, { action: 'set-member', name: 'ana', effort: 'high', machineId: '' }],
       [{ action: 'replace-member', name: 'ana', model: 'Qwen', instructions: 'ignored' }, { action: 'replace-member', name: 'ana', model: 'Qwen' }],

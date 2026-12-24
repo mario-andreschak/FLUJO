@@ -886,17 +886,19 @@ export type FleetTeamAction = 'status' | 'message' | 'pause' | 'resume' | 'stop'
   | 'add-member' | 'set-member' | 'replace-member' | 'retire-member' | 'stop-member';
 
 /** The changes `PATCH /api/fleet/machines/[machineId]/teams/[teamId]` passes on, with the same bodies as `PATCH /api/ultrateam/[teamId]`. */
-export const FLEET_TEAM_CHANGES = ['message', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member'] as const;
+export const FLEET_TEAM_CHANGES = ['message', 'add-task', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member'] as const;
 export type FleetTeamChange = (typeof FLEET_TEAM_CHANGES)[number];
 
 /**
- * A change to a team on a linked machine. `message` needs `text`; `stop-member` names the member in `member`;
+ * A change to a team on a linked machine. `message` needs `text` and can name a task (`taskId`); `add-task` names the
+ * builder in `name` and says what to do in `text`; `stop-member` names the member in `member`;
  * `add-member` sends the new builder as `member`; `set-member`, `replace-member` and `retire-member` name it in `name`.
  * `model`, `effort`, `machineId` and `instructions` are as `PATCH /api/ultrateam/[teamId]` takes them (null clears).
  */
 export interface FleetTeamChangeRequest {
   action: FleetTeamChange;
   text?: string;
+  taskId?: string;
   member?: string | Partial<FleetTeamMemberRequest>;
   name?: string;
   model?: string | null;

@@ -1025,7 +1025,8 @@ The built-in FLUJO tool server gains: `fleet_machines` (list machines and
 what they offer), `fleet_ask` (run an agent or model on a machine and return
 its answer), `fleet_start_team` (start a team on a machine: exactly one
 `lead`, exactly one `reviewer` and at least one `builder`, each with optional
-`instructions`), `fleet_team` (status, message, pause, resume, stop, and the
+`instructions`), `fleet_team` (status, message, also about one task
+(`taskId`), `add-task` (`name`, `text`), pause, resume, stop, and the
 member changes `add-member`, `set-member`, `replace-member`, `retire-member`,
 `stop-member` with `name`, `model`, `effort`, `memberMachineId`,
 `instructions`), `fleet_copy` and `fleet_remove` (below), `fleet_power`
@@ -1171,7 +1172,8 @@ home network, then loopback. The kind comes from `FLUJO_FLEET_KIND` (`docker`,
   starts a team without a chat command and answers `{teamId, conversationId}`
   (a new chat is created when no `conversationId` is given).
 - `PATCH /api/ultrateam/[teamId]` actions: `pause`, `resume`, `stop`,
-  `message {text}` (to the lead), `add-member {member}`, `set-member {name,
+  `message {text, taskId?}` (to the lead), `add-task {name, text}` (a further
+  part of the job for a builder), `add-member {member}`, `set-member {name,
   model?, effort?, machineId?, instructions?}`, `replace-member {name, model?,
   effort?, machineId?}`, `retire-member {name}`.
 - `GET /api/ultrateam/[teamId]/events?after=<cursor>&limit=<n>` pages the

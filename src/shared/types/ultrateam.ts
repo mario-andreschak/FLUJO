@@ -42,6 +42,9 @@ export interface UltrateamViewMember {
   unread: number;
 }
 
+/** The board's task for the whole job; every other task is a part of it. */
+export const ULTRATEAM_GOAL_TASK = 'goal';
+
 export interface UltrateamViewTask {
   taskId: string;
   title: string;
@@ -147,7 +150,8 @@ export type UltrateamAction =
   | { action: 'resume' }
   | { action: 'stop' }
   | { action: 'stop-member'; member: string }
-  | { action: 'message'; text: string }
+  | { action: 'message'; text: string; taskId?: string }
+  | { action: 'add-task'; name: string; text: string }
   | { action: 'add-member'; member: UltrateamMemberInput }
   | { action: 'set-member'; name: string; model?: string | null; effort?: string | null; machineId?: string | null; instructions?: string | null }
   | { action: 'replace-member'; name: string; model?: string | null; effort?: string | null; machineId?: string | null }

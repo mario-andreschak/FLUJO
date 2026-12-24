@@ -19,7 +19,7 @@ export function isFleetTool(name: string): name is FleetToolName {
 
 const TEAM_ROLES = ['lead', 'builder', 'reviewer'] as const;
 const TEAM_ACTIONS = [
-  'status', 'message', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member',
+  'status', 'message', 'add-task', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member',
 ] as const;
 type TeamAction = (typeof TEAM_ACTIONS)[number];
 
@@ -102,7 +102,8 @@ export function fleetToolDefinitions(): Tool[] {
     {
       name: 'fleet_team',
       description: 'Look after a team started with fleet_start_team: "status" shows its members, board and recent '
-        + 'messages; "message" tells the team lead something (needs text); "pause", "resume" and "stop" control it. '
+        + 'messages; "message" tells the team lead something (needs text), also about one task (taskId); "add-task" gives a builder (name) a further part of the job '
+        + '(text); "pause", "resume" and "stop" control it. '
         + 'Members: "add-member" adds a builder (name, optionally model, effort, memberMachineId, instructions); '
         + '"set-member" gives a member another model, effort, machine or instructions from its next turn; '
         + '"replace-member" gives its seat a fresh agent that goes on with its work (use it for a member that failed); '
@@ -113,8 +114,9 @@ export function fleetToolDefinitions(): Tool[] {
           machine: MACHINE,
           teamId: { type: 'string', description: 'The teamId fleet_start_team gave back.' },
           action: { type: 'string', enum: [...TEAM_ACTIONS] },
-          text: { type: 'string', description: 'The message for action "message".' },
-          name: { type: 'string', description: 'The member to add, change, replace, retire or stop.' },
+          text: { type: 'string', description: 'The message for action "message"; what should be done for "add-task".' },
+          taskId: { type: 'string', description: 'message: the task of the board it is about (optional).' },
+          name: { type: 'string', description: 'The member to add, change, replace, retire or stop, or who gets the task.' },
           model: { type: 'string', description: 'add-member, set-member, replace-member: the member\'s model ("" for the default).' },
           effort: { type: 'string', description: 'add-member, set-member, replace-member: low, medium, high or max ("" for the model\'s own).' },
           memberMachineId: { type: 'string', description: 'add-member, set-member, replace-member: the id (m_…) of a machine linked to the team\'s machine to run this member on ("" for the team\'s own machine).' },
@@ -356,10 +358,11 @@ function optionalText(value: unknown, name: string): string | undefined {
 
 /** The body of a team change, as `PATCH /api/fleet/machines/[machineId]/teams/[teamId]` takes it. */
 function teamChange(action: Exclude<TeamAction, 'status'>, args: Record<string, unknown>): Record<string, unknown> {
-  if (action === 'message') return { action, text: optionalText(args.text, 'text') };
+  if (action === 'message') return { action, text: optionalText(args.text, 'text'), taskId: optionalText(args.taskId, 'taskId') };
   if (action === 'pause' || action === 'resume' || action === 'stop') return { action };
   const name = optionalText(args.name, 'name')?.trim();
   if (!name) throw new FleetToolError(`Say which member (name) for ${action}.`);
+  if (action === 'add-task') return { action, name, text: optionalText(args.text, 'text') };
   if (action === 'stop-member') return { action, member: name };
   if (action === 'retire-member') return { action, name };
   const seat: Record<string, string> = {};

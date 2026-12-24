@@ -132,6 +132,42 @@ describe('the team view', () => {
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   });
 
+  describe('on the board (#1918)', () => {
+    const sent = () => calls.filter((call) => call.init?.method === 'PATCH').map((call) => JSON.parse(String(call.init!.body)));
+    const job = (column: 'doing' | 'review') => ({ taskId: 'goal', title: 'Write a short guide', assignee: 'boss', reviewer: 'rita', status: 'running', column });
+    const openBoard = async (view: UltrateamView) => {
+      routes[`/api/ultrateam/${TEAM}`] = () => ({ body: { team: view } });
+      render(<UltrateamTeamView teamId={TEAM} initialTab="board" />);
+      await screen.findByText('Write part one');
+    };
+
+    it('adds a task for a builder', async () => {
+      await openBoard(teamView({ tasks: [job('doing'), ...teamView().tasks] as UltrateamView['tasks'] }));
+      fireEvent.click(screen.getByRole('button', { name: '+ Add task' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Add a task to the team’s work' });
+      fireEvent.change(within(dialog).getByLabelText('What should be done?'), { target: { value: ' Check the spelling. ' } });
+      fireEvent.mouseDown(within(dialog).getByRole('combobox'));
+      expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['ana', 'bea']);
+      fireEvent.click(screen.getByRole('option', { name: 'bea' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
+      await waitFor(() => expect(sent()).toEqual([{ action: 'add-task', name: 'bea', text: 'Check the spelling.' }]));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('offers no new task once the lead handed in the whole job', async () => {
+      await openBoard(teamView({ tasks: [job('review'), ...teamView().tasks] as UltrateamView['tasks'] }));
+      expect(screen.queryByRole('button', { name: '+ Add task' })).toBeNull();
+    });
+
+    it('tells the lead about one task', async () => {
+      await openBoard(teamView());
+      fireEvent.click(screen.getByText('Write part one'));
+      fireEvent.change(await screen.findByLabelText('Tell the lead about this'), { target: { value: 'Shorter, please.' } });
+      fireEvent.click(screen.getAllByRole('button', { name: 'Send' })[1]);
+      await waitFor(() => expect(sent()).toEqual([{ action: 'message', text: 'Shorter, please.', taskId: 'part-1' }]));
+    });
+  });
+
   it('says when the team or its history cannot be read', async () => {
     routes[`/api/ultrateam/${TEAM}`] = () => ({ status: 500, body: { error: 'The board is locked.' } });
     routes[`/api/ultrateam/${TEAM}/events`] = () => ({ status: 400, body: { error: 'after is a cursor this team gave.' } });
