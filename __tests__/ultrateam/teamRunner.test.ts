@@ -588,6 +588,16 @@ describe('the Ultrateam runner (#1706)', () => {
     const saved = new Map(writeRunResource.mock.calls.map(([input]) => [input.name, Buffer.from(input.data.base64, 'base64')]));
     expect(saved.get('run.log')!.toString('utf8')).toBe(log);
     expect(saved.get('logo.png')).toEqual(picture);
+    expect(writeRunResource.mock.calls.map(([input]) => input.idempotencyKey)).toContain('ultrateam-result:team-accents:goal-v1:run.log');
+  });
+
+  it('says so when the files of the answer cannot be listed', async () => {
+    board.candidateFiles = { map: () => { throw new Error('The board is busy.'); } } as never;
+    records.set('team-unlisted', record('team-unlisted'));
+    await ensureUltrateamRunning(records.get('team-unlisted')!);
+    for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
+    await until(() => records.get('team-unlisted')!.status === 'finished');
+    expect(records.get('team-unlisted')!.result).toMatch(/The guide\.[\s\S]*could not be listed/);
   });
 
   describe('the tests the lead declared for a task (#1965)', () => {

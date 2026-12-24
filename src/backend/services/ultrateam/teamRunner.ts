@@ -487,7 +487,9 @@ async function readResult(team: FactoryTeam, teamId: string): Promise<string> {
   if (!candidate) return '';
   const parts = [String(candidate.summary ?? '').trim()];
   let shown = parts[0].length;
-  for (const filePath of await boardFiles(root, candidate.id).catch(() => [])) {
+  const files = await boardFiles(root, candidate.id).catch((error) => { log.warn('The files of a team could not be listed', { teamId, error }); return null; });
+  if (!files) parts.push('(The files of this result could not be listed; they are on the team\'s board.)');
+  for (const filePath of files ?? []) {
     const bytes = await readBoardFile(root, candidate.id, filePath).catch(() => null);
     if (!bytes) { parts.push(`(${filePath} could not be read; it is on the team's board.)`); continue; }
     const isText = looksLikeText(bytes);
@@ -495,6 +497,7 @@ async function readResult(team: FactoryTeam, teamId: string): Promise<string> {
     if (!fitsHere && conversationId) {
       const saved = await writeRunResource({
         conversationId, name: path.posix.basename(filePath), kind: isText ? 'text' : 'blob', mimeType: classifyAttachment(filePath).mimeType,
+        idempotencyKey: `ultrateam-result:${teamId}:${candidate.id}:${filePath}`,
         data: { base64: bytes.toString('base64') }, producedBy: { source: 'capture' },
       }).catch((error) => { log.warn('A file of a team could not be saved for its chat', { teamId, error }); return null; });
       if (saved && !('skipped' in saved)) { parts.push(`--- ${filePath} ---\n${saved.uri}`); continue; }

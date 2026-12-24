@@ -613,10 +613,16 @@ reply.
   posts `FleetRpcReplyChunk`s to `POST /api/fleet/protocol/reply`. A call to
   a machine with no open inbox fails at once with `PEER_UNREACHABLE` and the
   time it was last seen; it is never queued for later (no replayed changes
-  after a reconnect).
+  after a reconnect). An open line does not prove that a call is still worked
+  on (FLUJO may have restarted there), so the machine that keeps the line
+  posts every 15 seconds which calls it is working on (`working` in the same
+  POST, announced by `working=1` in the signed inbox path). A call it no
+  longer names fails after two minutes; one nobody waits for any more is
+  stopped there. An older FLUJO names none and gets 61 minutes to start its
+  answer, as on a direct call.
 - **Encrypted open lines**: the keeper says in the signed inbox path whether
   it reached the other machine over an encrypted route
-  (`/api/fleet/protocol/inbox?encrypted=1` for https and this computer
+  (`/api/fleet/protocol/inbox?encrypted=1&working=1` for https and this computer
   itself; nobody can add it without the keeper's key). Calls that can carry
   keys or logins (`carriesSecrets`) only go down such a line; a line kept
   over plain http on the home network (one of the two FLUJOs is older, see

@@ -11,7 +11,7 @@ the memory in hand instead:
   (`src/utils/waitingLine.ts`); the others wait.
 - Helpers work as many at once as the author or the AI chose (4 without a
   choice). Each one waits for a run place of its own and, when none becomes free,
-  shares the place of the parent that waits for it
+  shares the place of the parent that waits for it, one helper at a time
   ([run places](flow-run-admission.md)).
 
 A failed preparation keeps the pending handoff with all its tasks and starts no

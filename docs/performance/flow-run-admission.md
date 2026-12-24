@@ -8,8 +8,10 @@ worker pool limited aggregate submissions across conversations or workspaces.
 Admission now occurs synchronously before the first asynchronous setup operation.
 It reserves capacity while setup, lock waiting, execution and final persistence
 remain pending. A helper's run waits for a place of its own; when none becomes
-free within 30 seconds it shares the place of the parent that waits for it, so
-parents that hold every place can never block their own helpers. A private authority-delegation hop shares its existing reservation.
+free within 30 seconds it shares the place of its parent, so parents that hold
+every place can never block their own helpers. A place is shared with one helper
+at a time; the parent's other helpers stay in the line, within the limits of runs
+and memory. A private authority-delegation hop shares its existing reservation.
 
 ## Operational limits
 
@@ -43,7 +45,7 @@ Reservations deliberately overlap materialized input and can conservatively
 refuse work before physical memory is exhausted. They do not reserve OS memory.
 
 `FLOW_RUN_BUSY` returns HTTP 429; `FLOW_RUN_MEMORY` returns HTTP 503. Both give a
-five-second `Retry-After` hint. `FLOW_RUN_INPUT_TOO_LARGE` returns HTTP 413 for an
+five-second `Retry-After` hint. `FLOW_RUN_INPUT_INVALID` returns HTTP 400 for an
 input that is not plain data (class instances, getters, proxies).
 Initial refusal performs no execution, conversation mutation, provider
 dispatch or cancellation registration. The `/v1/chat/completions` endpoint does
@@ -72,7 +74,7 @@ It includes no conversation IDs, workspace names, prompts or credentials. These
 are diagnostic samples rather than an atomic view or an execution receipt.
 
 Existing accepted calls keep their execution and persistence behavior. Clients
-must handle the added 413/429/503 responses; a retry hint does not authorize
+must handle the added 400/429/503 responses; a retry hint does not authorize
 replaying earlier provider or tool effects. No stored-state migration is needed.
 Rolling back this code restores the prior unbounded submission behavior and
 removes the additive operations metrics; it does not modify persisted history.

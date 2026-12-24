@@ -71,7 +71,7 @@ describe('MCP Skill model context', () => {
     });
     mockWriteRunResource.mockImplementation(async ({ idempotencyKey }: { idempotencyKey: string }) => ({ uri: `flujo://run/${idempotencyKey}` }));
 
-    const formatted = formatMcpSkillModelContext(await loadApprovedMcpSkillSelections('chat', selections, 200_000))!;
+    const formatted = formatMcpSkillModelContext(await loadApprovedMcpSkillSelections('chat', selections, { contextWindow: 200_000 }))!;
 
     for (const { skillUri } of selections) {
       expect(formatted).toContain(`Manual of ${skillUri}`);
@@ -84,6 +84,12 @@ describe('MCP Skill model context', () => {
     }
     expect(formatted.match(/x{100000}/g)!.length + mockWriteRunResource.mock.calls.length).toBe(30);
     expect(mockWriteRunResource.mock.calls.length).toBeGreaterThan(0);
+
+    mockWriteRunResource.mockClear();
+    const forStepWithoutTools = formatMcpSkillModelContext(
+      await loadApprovedMcpSkillSelections('chat', selections, { contextWindow: 200_000, wholeAsText: true }))!;
+    expect(forStepWithoutTools.match(/x{100000}/g)).toHaveLength(30);
+    expect(mockWriteRunResource).not.toHaveBeenCalled();
   });
 
 

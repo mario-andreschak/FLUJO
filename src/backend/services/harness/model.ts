@@ -1,5 +1,6 @@
 import { modelService } from '@/backend/services/model';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
+import type { CompletionResult } from '@/backend/services/model/adapters/types';
 import { resolveCompletionAdapterRoute } from '@/backend/services/model/adapters/completionRoute';
 import { harnessModelUsable } from '@/shared/harnessModelPolicy';
 import { resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
@@ -8,9 +9,12 @@ import type { HarnessRuntimeSnapshot } from '@/shared/types/harnessIntegration';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { internalOutputCap } from '@/backend/execution/flow/handlers/maxTokens';
 import { ANTHROPIC_LARGEST_DEFAULT_MAX_TOKENS } from '@/backend/services/model/adapters/anthropicOutputCap';
+import { createLogger } from '@/utils/logger';
 import type { HarnessOperation } from './engine';
 import { HarnessError } from './errors';
 import { harnessDigest, withHarnessExecution, type HarnessExecutionScope } from './executionScope';
+
+const log = createLogger('backend/services/harness/model');
 
 /** Room for a judgement or a lesson at first; new instructions get room for their own length on top. An answer that needs more gets more. */
 const ANSWER_TOKENS = 4096;
@@ -27,6 +31,11 @@ export async function getHarnessModel(modelId: string): Promise<Model> {
     throw new HarnessError(model ? `${model.displayName || model.name} cannot be used in a test.` : 'This AI is no longer set up in FLUJO.', 409, 'ai-unusable');
   }
   return structuredClone(model);
+}
+
+function tokensOf({ completion }: CompletionResult): number | null {
+  const tokens = completion.usage?.total_tokens;
+  return typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? tokens : null;
 }
 
 /** One text answer without tools. `scope` counts the request and keeps the wait for the answer alive. */
@@ -47,14 +56,21 @@ export async function completeHarnessOperation(model: Model, operation: HarnessO
   const mostTokens = model.contextWindow ? Math.floor(model.contextWindow / 4) : ANTHROPIC_LARGEST_DEFAULT_MAX_TOKENS;
   let room = internalOutputCap(model, ANSWER_TOKENS + ('answerTokens' in operation ? operation.answerTokens : 0));
   let result = await answerIn(room);
+  let tokens = tokensOf(result);
   while (result.completion.choices[0]?.finish_reason === 'length' && room < mostTokens) {
     room = Math.min(room * 2, mostTokens);
-    result = await answerIn(room);
+    const larger = await answerIn(room).catch((error: unknown) => {
+      scope.signal.throwIfAborted();
+      log.warn('The AI gave no answer with more room; the shorter one is kept', { model: model.name, room, error });
+      return undefined;
+    });
+    if (!larger) break;
+    result = larger;
+    const more = tokensOf(larger);
+    tokens = tokens === null || more === null ? null : tokens + more;
   }
   const content = result.completion.choices[0]?.message?.content;
-  const tokens = result.completion.usage?.total_tokens;
-  return { output: typeof content === 'string' ? content : '', durationMs: Date.now() - started,
-    tokens: typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? tokens : null };
+  return { output: typeof content === 'string' ? content : '', durationMs: Date.now() - started, tokens };
 }
 
 export async function harnessModelOptions() {

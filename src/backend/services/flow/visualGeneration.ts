@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import { createLogger } from '@/utils/logger';
@@ -43,10 +44,8 @@ import { loadAutoInstallSettings, appendInstallAudit } from '@/backend/services/
 import { decideInstallConsent, planToAuditEntry } from '@/utils/mcp/autoInstallConsent';
 
 const log = createLogger('backend/services/flow/visualGeneration');
-/** Answers in a row that change nothing in the draft; then the AI is going in circles and the draft is handed over. */
+/** Turns in a row that bring the draft to no state it did not have before; then the AI is going in circles and the draft is handed over. */
 const TURNS_WITHOUT_PROGRESS = 20;
-/** Actions that move the draft on. */
-const AUTHORING_ACTIONS = new Set(['create_agent', 'add_step', 'decide_suggestions', 'update_step', 'set_routes', 'finish_agent', 'finish_session', 'install_mcp_server']);
 
 type Emit = (event: VisualGenerationEvent) => void;
 
@@ -90,6 +89,12 @@ interface ControllerState {
   context: GenerationContext;
   storedFlows: Flow[];
   previewRevision: number;
+}
+
+/** Tells one state of the draft from another. */
+function draftMark(state: ControllerState): string {
+  const agents = [...state.agents.values()].map((agent) => ({ ...agent, pending: [...agent.pending.keys()] }));
+  return createHash('sha256').update(JSON.stringify([agents, state.installedServers])).digest('base64');
 }
 
 function publicStep(step: DraftStep): VisualGenerationStep {
@@ -864,7 +869,7 @@ async function executeAction(
         ...(result.plan?.args ? { args: result.plan.args } : {}),
         ...(result.plan?.verificationStatus ? { verificationStatus: result.plan.verificationStatus } : {}),
       };
-      state.installedServers.push(installed);
+      if (!state.installedServers.some((server) => server.name === installed.name)) state.installedServers.push(installed);
       emit({ type: 'connector-installed', name: installed.name, tools: installed.tools, alreadyExisted: installed.alreadyExisted });
       // A newly connected server changes both the compiler catalog and the
       // expert preview's MCP-node resolution for subsequent mutations.
@@ -886,29 +891,38 @@ async function runController(
   emit: Emit,
   signal: AbortSignal,
 ): Promise<void> {
+  const circling = new AbortController();
+  const running = AbortSignal.any([signal, circling.signal]);
+  const seenDrafts = new Set([draftMark(state)]);
   let idleTurns = 0;
-  const localToolExecutors: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {};
-  for (const tool of tools) {
-    if (tool.type !== 'function') continue;
-    const name = tool.function.name;
-    localToolExecutors[name] = async (args) => {
-      try {
-        const result = await executeAction(name, args, state, emit, signal);
-        if (AUTHORING_ACTIONS.has(name)) idleTurns = 0;
-        return result;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        emit({ type: 'activity', message: `${name}: ${message}` });
-        return { ok: false, error: message };
+  const perform = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
+    try {
+      return await executeAction(name, args, state, emit, running);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      emit({ type: 'activity', message: `${name}: ${message}` });
+      return { ok: false, error: message };
+    } finally {
+      const draft = draftMark(state);
+      if (!seenDrafts.has(draft)) {
+        seenDrafts.add(draft);
+        idleTurns = 0;
       }
-    };
-  }
+    }
+  };
+  // Adapters that run the tool loop themselves take all their turns within one request.
+  const localToolExecutors = Object.fromEntries(tools.map(({ function: { name } }) => [name, async (args: Record<string, unknown>) => {
+    idleTurns += 1;
+    const result = await perform(name, args);
+    if (idleTurns >= TURNS_WITHOUT_PROGRESS) circling.abort();
+    return result;
+  }]));
 
   while (idleTurns < TURNS_WITHOUT_PROGRESS && !state.result) {
     idleTurns += 1;
     if (signal.aborted) throw new Error('Visual generation was cancelled.');
     state.attempts += 1;
-    const { completion } = await adapter.createCompletion({
+    const answer = await adapter.createCompletion({
       model,
       apiKey,
       messages,
@@ -916,7 +930,13 @@ async function runController(
       maxTokens: normalizeMaxTokens(model.maxTokens),
       tools,
       localToolExecutors,
+      signal: running,
+    }).catch((error: unknown) => {
+      if (circling.signal.aborted && !signal.aborted) return undefined;
+      throw error;
     });
+    if (!answer) break;
+    const { completion } = answer;
     const reply = completion.choices?.[0]?.message;
     const toolCalls = reply?.tool_calls ?? [];
     if (toolCalls.length === 0) {
@@ -945,8 +965,7 @@ async function runController(
       } catch {
         // The action executor returns a useful missing-field error.
       }
-      const result = await localToolExecutors[call.function.name]?.(args)
-        ?? { ok: false, error: `Unknown action: ${call.function.name}` };
+      const result = await perform(call.function.name, args);
       messages.push({
         role: 'tool',
         tool_call_id: call.id,

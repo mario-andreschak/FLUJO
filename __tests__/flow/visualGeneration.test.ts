@@ -223,4 +223,60 @@ describe('visual flow generation controller', () => {
       (event) => events.push(event), new AbortController().signal);
     expect(events.some((event) => event.type === 'complete')).toBe(true);
   });
+
+  const inCircles: Array<[string, (turn: number, agentId: string) => [string, Record<string, unknown>]]> = [
+    ['sets the same routes', (_turn, agentId) => ['set_routes', { agentId, routes: [] }]],
+    ['finishes the same agent', (_turn, agentId) => ['finish_agent', { agentId }]],
+    ['changes a step back and forth', (turn, agentId) => ['update_step', { agentId, stepId: 'one', task: turn % 2 ? 'Do this.' : 'Do that.' }]],
+    ['tries an app that cannot be installed', () => ['install_mcp_server', { name: 'no-such-app' }]],
+  ];
+  const building = { description: 'Something', modelId: 'model-1', maxDepth: 1, allowInstall: true };
+
+  it.each(inCircles)('hands the draft over when the AI again and again %s', async (_what, action) => {
+    let turn = 0;
+    let agentId = '';
+    completionMock.mockReset().mockImplementation(async (input: { messages: Array<{ content?: string }> }) => {
+      turn += 1;
+      if (turn > 500) throw new Error('It never ended.');
+      if (turn === 1) return toolReply('create_agent', { name: 'Stuck', goal: 'Something' }, 'create');
+      if (turn === 2) {
+        agentId = JSON.parse(String(input.messages.at(-1)?.content)).agentId;
+        return toolReply('add_step', { agentId, stepId: 'one', label: 'One', task: 'Do it.' }, 'add');
+      }
+      if (turn === 3) return toolReply('decide_suggestions', { agentId, stepId: 'one', toolDecisions: [], agentDecisions: [] }, 'decide');
+      return toolReply(...action(turn, agentId), `again-${turn}`);
+    });
+    const events: VisualGenerationEvent[] = [];
+    await generateFlowVisually(building, (event) => events.push(event), new AbortController().signal);
+    expect(events.some((event) => event.type === 'complete')).toBe(true);
+    expect(turn).toBeLessThan(40);
+  });
+
+  it.each(inCircles)('ends an AI that runs its own tool loop when it again and again %s', async (_what, action) => {
+    completionMock.mockReset().mockImplementation(async ({ localToolExecutors: tools, signal }: {
+      localToolExecutors: Record<string, (args: Record<string, unknown>) => Promise<{ agentId: string }>>; signal: AbortSignal;
+    }) => {
+      const { agentId } = await tools.create_agent({ name: 'Stuck', goal: 'Something' });
+      await tools.add_step({ agentId, stepId: 'one', label: 'One', task: 'Do it.' });
+      await tools.decide_suggestions({ agentId, stepId: 'one', toolDecisions: [], agentDecisions: [] });
+      for (let turn = 1; turn <= 500; turn += 1) {
+        signal.throwIfAborted();
+        const [name, args] = action(turn, agentId);
+        await tools[name](args);
+      }
+      throw new Error('It never ended.');
+    });
+    const events: VisualGenerationEvent[] = [];
+    await generateFlowVisually(building, (event) => events.push(event), new AbortController().signal);
+    expect(events.some((event) => event.type === 'complete')).toBe(true);
+  });
+
+  it('stops the request to the AI when the person closes the window', async () => {
+    const closed = new AbortController();
+    completionMock.mockReset().mockImplementation(async ({ signal }: { signal: AbortSignal }) => {
+      closed.abort();
+      signal.throwIfAborted();
+    });
+    await expect(generateFlowVisually(building, () => undefined, closed.signal)).rejects.toThrow('aborted');
+  });
 });

@@ -12,7 +12,7 @@ import { agentCapacityNow } from './agentCapacityNow';
 const MiB = 1024 * 1024;
 const MIN_RESERVATION_BYTES = MiB;
 const INPUT_EXPANSION = 4;
-/** A helper's run waits this long for a place, then shares the one its waiting parent keeps. */
+/** A helper's run waits this long for a place, then may share the one its parent keeps, one helper at a time. */
 const HELPER_WAIT_MS = 30_000;
 const CAPABILITY_FIELDS = new Set(['emit', 'abortSignal', 'executionAuthority', 'executionExtensionContext', 'behaviorToolRegistry']);
 
@@ -25,25 +25,25 @@ export interface FlowRunAdmissionInput {
   variables?: unknown;
 }
 
-export type FlowRunPressureCode = 'FLOW_RUN_BUSY' | 'FLOW_RUN_MEMORY' | 'FLOW_RUN_INPUT_TOO_LARGE';
+export type FlowRunPressureCode = 'FLOW_RUN_BUSY' | 'FLOW_RUN_MEMORY' | 'FLOW_RUN_INPUT_INVALID';
 
 export class FlowRunPressureError extends Error {
   readonly retryAfterSeconds = 5;
-  readonly status: 413 | 429 | 503;
+  readonly status: 400 | 429 | 503;
   constructor(readonly code: FlowRunPressureCode) {
     super(code === 'FLOW_RUN_BUSY'
       ? 'Flow execution capacity is busy. Retry after active work finishes.'
-      : code === 'FLOW_RUN_INPUT_TOO_LARGE'
+      : code === 'FLOW_RUN_INPUT_INVALID'
         ? 'A run starts with plain data only.'
         : 'Insufficient memory to admit another Flow execution. Retry after active work finishes.');
     this.name = 'FlowRunPressureError';
-    this.status = code === 'FLOW_RUN_BUSY' ? 429 : code === 'FLOW_RUN_INPUT_TOO_LARGE' ? 413 : 503;
+    this.status = code === 'FLOW_RUN_BUSY' ? 429 : code === 'FLOW_RUN_INPUT_INVALID' ? 400 : 503;
   }
 }
 
 export function isFlowRunPressureError(error: unknown): error is FlowRunPressureError {
   return error instanceof Error && error.name === 'FlowRunPressureError'
-    && ['FLOW_RUN_BUSY', 'FLOW_RUN_MEMORY', 'FLOW_RUN_INPUT_TOO_LARGE'].includes((error as FlowRunPressureError).code);
+    && ['FLOW_RUN_BUSY', 'FLOW_RUN_MEMORY', 'FLOW_RUN_INPUT_INVALID'].includes((error as FlowRunPressureError).code);
 }
 
 /** Opaque runtime identity. Fabricated objects cannot be scoped or claimed. */
@@ -59,6 +59,8 @@ interface Reservation {
   open: boolean;
   scoped: boolean;
   claimed: boolean;
+  /** A helper runs in this place besides its owner. */
+  shared: boolean;
 }
 interface AdmissionRuntime {
   active: number;
@@ -177,7 +179,7 @@ function estimateInputBytes(input: FlowRunAdmissionInput): number {
     const value = waiting.pop();
     if (typeof value === 'string') { bytes += 24 + value.length * 2; continue; }
     if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') { bytes += 8; continue; }
-    if (typeof value !== 'object' || types.isProxy(value)) refuse('FLOW_RUN_INPUT_TOO_LARGE');
+    if (typeof value !== 'object' || types.isProxy(value)) refuse('FLOW_RUN_INPUT_INVALID');
     if (seen.has(value)) continue;
     seen.add(value);
     bytes += 64;
@@ -188,14 +190,14 @@ function estimateInputBytes(input: FlowRunAdmissionInput): number {
       continue;
     }
     const array = Array.isArray(value);
-    if (!hasDataPrototype(value, array)) refuse('FLOW_RUN_INPUT_TOO_LARGE');
+    if (!hasDataPrototype(value, array)) refuse('FLOW_RUN_INPUT_INVALID');
     if (array) bytes += value.length * 8; // Sparse arrays retain their slot capacity too.
     for (const key in value) {
       if (!Object.hasOwn(value, key)) continue;
       if (value === input && CAPABILITY_FIELDS.has(key)) continue;
       bytes += 16 + key.length * 2;
       const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
-      if (!('value' in descriptor)) refuse('FLOW_RUN_INPUT_TOO_LARGE');
+      if (!('value' in descriptor)) refuse('FLOW_RUN_INPUT_INVALID');
       waiting.push(descriptor.value);
     }
   }
@@ -203,10 +205,10 @@ function estimateInputBytes(input: FlowRunAdmissionInput): number {
 }
 
 function conversationIdentity(input: FlowRunAdmissionInput): string | undefined {
-  if (!input || typeof input !== 'object' || types.isProxy(input)) refuse('FLOW_RUN_INPUT_TOO_LARGE');
+  if (!input || typeof input !== 'object' || types.isProxy(input)) refuse('FLOW_RUN_INPUT_INVALID');
   const descriptor = Object.getOwnPropertyDescriptor(input, 'conversationId');
   if (descriptor && (!('value' in descriptor) || (descriptor.value !== undefined && typeof descriptor.value !== 'string'))) {
-    refuse('FLOW_RUN_INPUT_TOO_LARGE');
+    refuse('FLOW_RUN_INPUT_INVALID');
   }
   return descriptor?.value;
 }
@@ -233,29 +235,31 @@ function checkMemory(bytes: number, workspace: WorkspaceUsage | undefined, confi
 
 /** Immediate admission; reservations include time spent waiting for conversation locks. */
 export function acquireFlowRunAdmission<T extends FlowRunAdmissionInput>(input: T): FlowRunAdmissionPermit {
-  return takePlace(input, false);
+  return takePlace(input);
 }
 
-function takePlace(input: FlowRunAdmissionInput, sharesPlace: boolean): FlowRunAdmissionPermit {
+function takePlace(input: FlowRunAdmissionInput, parent?: Reservation): FlowRunAdmissionPermit {
   const workspace = getCurrentWorkspace();
   const conversationId = conversationIdentity(input);
   const config = limits();
   let usage = runtime.workspaces.get(workspace);
-  if (!sharesPlace && (runtime.active >= config.maxProcessRuns || (usage?.active ?? 0) >= config.maxWorkspaceRuns
+  if (!parent && (runtime.active >= config.maxProcessRuns || (usage?.active ?? 0) >= config.maxWorkspaceRuns
     || (conversationId !== undefined && (usage?.conversations.get(conversationId) ?? 0) >= config.maxConversationRuns))) {
     refuse('FLOW_RUN_BUSY');
   }
   const bytes = reservationBytes(input);
-  if (!sharesPlace) checkMemory(bytes, usage, config);
+  if (!parent) checkMemory(bytes, usage, config);
   if (!usage) {
     usage = { active: 0, bytes: 0, conversations: new Map() };
     runtime.workspaces.set(workspace, usage);
   }
   const owner = usage;
-  const reservation: Reservation = { workspace, conversationId, bytes, open: true, scoped: false, claimed: false };
+  const reservation: Reservation = { workspace, conversationId, bytes, open: true, scoped: false, claimed: false, shared: false };
+  if (parent) parent.shared = true;
   const permit = Object.freeze({ release: () => {
     if (!reservation.open) return;
     reservation.open = false;
+    if (parent) parent.shared = false;
     runtime.active--; runtime.bytes -= reservation.bytes;
     setAllocationReservation('run', runtime.bytes);
     owner.active--; owner.bytes -= reservation.bytes;
@@ -304,7 +308,7 @@ function freeWaitingSlot(reason: RunSlotsFull['reason']): boolean {
 }
 
 const runWaitRules = {
-  waitable: (error: unknown) => isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_TOO_LARGE',
+  waitable: (error: unknown) => isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID',
   // Every run is full: no later waiter, of any workspace, fits until one finishes.
   blocksAll: () => runtime.active >= limits().maxProcessRuns,
   group: getCurrentWorkspace,
@@ -319,17 +323,21 @@ const runWaitRules = {
  * full, it waits in arrival order and is admitted as soon as a run finishes.
  * At the deadline it gets the same retryable refusal as an immediate caller.
  */
-export async function acquireFlowRunAdmissionWhenAvailable<T extends FlowRunAdmissionInput>(
+export function acquireFlowRunAdmissionWhenAvailable<T extends FlowRunAdmissionInput>(
   input: T,
   options: CapacityWaitOptions,
 ): Promise<FlowRunAdmissionPermit> {
+  return waitForPlace(input, options);
+}
+
+async function waitForPlace(input: FlowRunAdmissionInput, options: CapacityWaitOptions, spare?: () => FlowRunAdmissionPermit | undefined): Promise<FlowRunAdmissionPermit> {
   let freed = false;
   try {
     return await waiting.acquire(
       () => quietRefusals.run(true, () => {
         try { return acquireFlowRunAdmission(input); }
         catch (error) {
-          if (!freed && isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_TOO_LARGE') {
+          if (!freed && isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID') {
             freed = freeWaitingSlot(error.code === 'FLOW_RUN_MEMORY' ? 'memory' : 'slots');
           }
           throw error;
@@ -337,6 +345,7 @@ export async function acquireFlowRunAdmissionWhenAvailable<T extends FlowRunAdmi
       }),
       runWaitRules,
       options,
+      spare,
     );
   } catch (error) {
     if (isFlowRunPressureError(error)) countRefusal(error.code);
@@ -346,18 +355,19 @@ export async function acquireFlowRunAdmissionWhenAvailable<T extends FlowRunAdmi
 
 /**
  * A preflight authorizes exactly one run. Every other run waits for a place of its own. A helper's
- * parent keeps its place meanwhile, so when none becomes free the helper shares that one.
+ * parent keeps its place meanwhile, so when none becomes free one helper at a time shares that one:
+ * enough for the work to go on, and the others stay in the line, within the limits.
  */
 export async function claimFlowRunAdmission<T extends FlowRunAdmissionInput>(input: T, signal?: AbortSignal): Promise<FlowRunAdmissionPermit> {
   const inherited = runtime.scope.getStore();
   const reservation = inherited && runtime.reservations.get(inherited);
   if (!inherited || reservation?.claimed) {
-    const permit = await acquireFlowRunAdmissionWhenAvailable(input, { signal, ...(reservation?.open ? { deadline: Date.now() + HELPER_WAIT_MS } : {}) })
-      .catch((error: unknown) => {
-        signal?.throwIfAborted();
-        if (!reservation || !runWaitRules.waitable(error)) throw error;
-        return reservation.open ? takePlace(input, true) : acquireFlowRunAdmissionWhenAvailable(input, { signal });
-      });
+    const sharesFrom = Date.now() + HELPER_WAIT_MS;
+    const shareParentsPlace = () => (reservation?.open && !reservation.shared && Date.now() >= sharesFrom ? takePlace(input, reservation) : undefined);
+    const permit = await waitForPlace(input, { signal }, shareParentsPlace).catch((error: unknown) => {
+      signal?.throwIfAborted();
+      throw error;
+    });
     runtime.reservations.get(permit)!.claimed = true;
     return permit;
   }

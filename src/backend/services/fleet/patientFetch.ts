@@ -14,6 +14,9 @@ import { machineIssuer } from './machineCertificate';
  */
 export const LONGEST_CALL_MS = 2_147_000_000;
 
+/** An older FLUJO says nothing until its answer is ready; it never took longer than this. */
+export const FIRST_SIGN_MS = 61 * 60_000;
+
 export const PATIENT_TIMEOUTS = { headersTimeout: 0, bodyTimeout: 0 } as const;
 
 type UndiciInput = Parameters<typeof undiciFetch>[0];

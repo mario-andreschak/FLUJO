@@ -17,6 +17,14 @@ it('gives an answer that did not fit more room until it is whole', async () => {
   const whole = 'x'.repeat(80_000);
   mockCreate.mockImplementation(async ({ maxTokens }: { maxTokens: number }) =>
     maxTokens * 4 >= whole.length ? answer(whole, 'stop') : answer(whole.slice(0, maxTokens * 4), 'length'));
-  expect((await completeHarnessOperation(model, operation, scope)).output).toBe(whole);
+  expect(await completeHarnessOperation(model, operation, scope)).toMatchObject({ output: whole, tokens: 4 });
   expect(mockCreate.mock.calls.map(([input]) => input.maxTokens)).toEqual([4096, 8192, 16384, 32768]);
+});
+
+it('keeps the longest answer when the AI refuses more room', async () => {
+  mockCreate.mockImplementation(async ({ maxTokens }: { maxTokens: number }) => {
+    if (maxTokens > 8192) throw new Error('max_tokens is too large');
+    return answer('x'.repeat(maxTokens), 'length');
+  });
+  expect(await completeHarnessOperation(model, operation, scope)).toMatchObject({ output: 'x'.repeat(8192), tokens: 2 });
 });

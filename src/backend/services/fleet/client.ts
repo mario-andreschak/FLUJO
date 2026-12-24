@@ -15,7 +15,7 @@ import { linkName } from './links';
 import { mutateLinks, readAllLinks } from './linkStore';
 import { answeredWithOtherKey } from './machineCertificate';
 import { ensureAwake, noteActivity } from './machines';
-import { LONGEST_CALL_MS, patientFetch, type FleetFetch, type FleetRequestInit } from './patientFetch';
+import { FIRST_SIGN_MS, LONGEST_CALL_MS, patientFetch, type FleetFetch, type FleetRequestInit } from './patientFetch';
 import { pullingFetch } from './pull';
 import { reportLinkProblem, reportLinkReached } from './reachReports';
 import { forgetRelayPauses, pauseRelay, relayPaused, startRelayCall } from './relayPauses';
@@ -46,8 +46,6 @@ export interface FleetFetchInit {
 
 export const DEFAULT_FIRST_BYTE_MS = 60_000;
 const GET_RETRY_DELAYS_MS = [300, 1000];
-/** An older FLUJO says nothing until its answer is ready; it never took longer than this. */
-const FIRST_SIGN_MS = 61 * 60_000;
 const PERSIST_SEEN_MS = 60_000;
 const RPC_EVENT_MS = 2_000;
 /** A relayed call from an older FLUJO, which does not say how long it waits, waits this long for its answer to start. */

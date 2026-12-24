@@ -76,7 +76,7 @@ export function parseMcpSkillSelections(
 export async function loadApprovedMcpSkillSelections(
   conversationId: string | undefined,
   selections: readonly McpSkillSelection[] | undefined,
-  contextWindow?: number,
+  { contextWindow, wholeAsText = false }: { contextWindow?: number; wholeAsText?: boolean } = {},
 ): Promise<McpLoadedSkill[] | undefined> {
   if (!selections?.length) return undefined;
   if (!conversationId) {
@@ -117,7 +117,7 @@ export async function loadApprovedMcpSkillSelections(
       () => worker(),
     ),
   );
-  return storeWhatDoesNotFit(conversationId, loaded, contextWindow);
+  return wholeAsText ? loaded : storeWhatDoesNotFit(conversationId, loaded, contextWindow);
 }
 
 async function storeWhatDoesNotFit(

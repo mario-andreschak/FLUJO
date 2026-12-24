@@ -327,6 +327,28 @@ it('lets a helper wait for a place of its own and share its parent\'s when none 
   });
 });
 
+it('lets the helpers of one parent share its place one after the other, however many there are', async () => {
+  process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '2';
+  jest.useFakeTimers();
+  const input = { conversationId: 'parent' };
+  await withFlowRunAdmission(acquire(input), async () => {
+    await claim(input);
+    const running: FlowRunAdmissionPermit[] = [];
+    const helpers = Array.from({ length: 40 }, (_, index) => claim({ conversationId: `helper-${index}` }).then(place => { running.push(place); }));
+    heap(4000 * MiB);
+    await jest.advanceTimersByTimeAsync(5 * 60_000);
+    expect(getFlowRunAdmissionDiagnostics().activeRuns).toBe(3);
+    heap();
+    for (let finished = 0; finished < helpers.length; finished += 1) {
+      await jest.advanceTimersByTimeAsync(0);
+      expect(getFlowRunAdmissionDiagnostics().activeRuns).toBeLessThanOrEqual(3);
+      running.shift()!.release();
+    }
+    await Promise.all(helpers);
+    expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 1, waitingRuns: 0 });
+  });
+});
+
 it('gives a waiting helper the next free place', async () => {
   process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = '2';
   const input = { conversationId: 'parent' };
