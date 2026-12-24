@@ -20,7 +20,7 @@ import { STUB_MODEL_ID, STUB_TEST_REPLY, startStubModel } from '../first-journey
 import {
   ANSWERS, CLASSIFY_INSTRUCTION, ORDER_TOOL, TOOL_MARKER, startClaudeStandIn, startMcpStandIn,
 } from './stand-ins.mjs';
-import { finishedLines } from '../turn-trace-lines.mjs';
+import { readTraceLines } from '../turn-trace-lines.mjs';
 
 /** Fixed ports inside the container; the Claude one is ANTHROPIC_BASE_URL of the container. */
 export const STAND_IN_PORTS = Object.freeze({ openai: 4310, anthropic: 4311, mcp: 4312 });
@@ -159,7 +159,7 @@ let traceLines = 0;
 async function newTraceLines() {
   const until = Date.now() + 3_000;
   for (;;) {
-    const lines = finishedLines(await readFile(TRACE_FILE, 'utf8').catch(() => ''));
+    const lines = await readTraceLines(TRACE_FILE);
     if (lines.length > traceLines || Date.now() >= until) {
       const fresh = lines.slice(traceLines).map((line) => JSON.parse(line));
       traceLines = lines.length;

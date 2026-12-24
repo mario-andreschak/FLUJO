@@ -19,6 +19,7 @@ afterEach(async () => {
 import { SchedulerService } from '@/backend/services/scheduler';
 import { restoreTrashItem } from '@/backend/services/trash';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
+import { waitingSaves } from '@/utils/durableSave';
 import { waitUntil } from '../helpers/waitFor';
 import type {
   PlannedExecutionsFile,
@@ -29,6 +30,7 @@ import type {
 // --- in-memory storage --------------------------------------------------
 
 const store = new Map<string, unknown>();
+let diskFull = false;
 
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
@@ -36,6 +38,7 @@ jest.mock('@/utils/storage/backend', () => ({
     store.has(key) ? JSON.parse(JSON.stringify(store.get(key))) : defaultValue
   ),
   saveItem: jest.fn(async (key: string, value: unknown) => {
+    if (diskFull && key.startsWith('planned-execution-runs/')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
     store.set(key, JSON.parse(JSON.stringify(value)));
   }),
   clearItem: jest.fn(async (key: string) => {
@@ -84,6 +87,7 @@ describe('SchedulerService', () => {
 
   beforeEach(async () => {
     store.clear();
+    diskFull = false;
     runFlowMock.mockReset();
     runFlowMock.mockResolvedValue(completedResult);
     checkConditionMock.mockReset().mockResolvedValue({ fire: true, reason: 'condition met' });
@@ -128,6 +132,34 @@ describe('SchedulerService', () => {
       expect(readRuns(execution!.id)).toHaveLength(1);
     },
   );
+
+  it('says a run finished only when its row is stored, once, and lets automations change meanwhile', async () => {
+    const { execution } = await scheduler.create(scheduleInput());
+    diskFull = true;
+    let finished = false;
+    const run = scheduler.runNow(execution!.id).then(result => { finished = true; return result; });
+    await waitUntil(() => waitingSaves().some(save => save.kind === 'automation' && save.problem === 'full'));
+    const { execution: other } = await scheduler.create(scheduleInput({ name: 'Another' }));
+    expect(other).toBeTruthy();
+    expect(finished).toBe(false);
+
+    diskFull = false;
+    const { record } = await run;
+    expect(record?.status).toBe('completed');
+    expect(readRuns(execution!.id).map(row => row.runId)).toEqual([record!.runId]);
+    expect(waitingSaves()).toEqual([]);
+  });
+
+  it('answers a fire that starts nothing at once, and stores its row when there is space again', async () => {
+    const { execution } = await scheduler.create(scheduleInput({ aiGate: { mode: 'llm-gate', modelId: 'checker', condition: 'ready' } }));
+    checkConditionMock.mockResolvedValue({ fire: false, reason: 'not ready' });
+    diskFull = true;
+    const record = await scheduler.fire(execution!, { kind: 'schedule', summary: 'Schedule' });
+    expect(record.status).toBe('skipped');
+    expect(readRuns(execution!.id)).toEqual([]);
+    diskFull = false;
+    await waitUntil(() => readRuns(execution!.id).length === 1);
+  });
 
   it('starts work only after a yes, and preserves Run now as an explicit override', async () => {
     const { execution } = await scheduler.create(scheduleInput({

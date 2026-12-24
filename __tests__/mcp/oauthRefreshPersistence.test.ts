@@ -48,9 +48,6 @@ jest.mock('@/backend/services/mcp/connection', () => ({
   safelyCloseClient: jest.fn(async () => undefined),
 }));
 
-jest.mock('@/utils/mcp/directExecution', () => ({
-  executeCommand: jest.fn(async () => ({ commandOutput: '' })),
-}));
 
 import { MCPService } from '@/backend/services/mcp';
 import { MCPOAuthClientProvider } from '@/backend/services/mcp/oauth';

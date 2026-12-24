@@ -645,6 +645,34 @@ jobs:
           skip-queries: 'false'
           wait-for-processing: 'true'
 
+  # Fails while an open package or code scanning alert has no current reason in docs/security/alert-triage.json, so alerts
+  # cannot pile up unseen: the nightly report names this job in its issue. It looks after the scan above, so a fixed alert
+  # is closed by then. A new alert says nothing about a release or a branch, so it runs only on main and the gate below
+  # does not need it.
+  security-alerts:
+    name: Open security alerts (npm run check:security-response)
+    needs: codeql
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: read
+      vulnerability-alerts: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - name: Check that every open security alert is fixed or has a current written reason
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npm run check:security-response
+
   lint:
     name: lint
     runs-on: ubuntu-24.04
@@ -1274,7 +1302,7 @@ jobs:
     # A push to main starts the night's full check when GitHub skipped its schedule (#1704). GitHub starts no workflow_run
     # follow-up for a run started with the built-in token, so this job starts the nightly report, on every rerun too. The
     # report waits until this run has finished. It never fails the run.
-    needs: verification
+    needs: [verification, security-alerts]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'github-actions[bot]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
