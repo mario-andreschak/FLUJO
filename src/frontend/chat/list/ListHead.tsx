@@ -1,9 +1,11 @@
 import { useRef, useState } from 'react';
+import Link from 'next/link';
 import { Divider, ListItemText, Menu, MenuItem } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import SearchRounded from '@mui/icons-material/SearchRounded';
+import { useGoing } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
 import { useChatStore } from '../store/react';
@@ -38,6 +40,7 @@ export function ListHead({ view, actions, onChoose, newChat, withChats }: ListHe
   const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
   const search = useRef<HTMLButtonElement>(null);
   const afterPaint = useAnimationFrame();
+  const going = useGoing();
   const isEmpty = useChatStore(state => state.list.total === 0);
   const isTrash = view.filter.view === 'deleted';
 
@@ -47,6 +50,7 @@ export function ListHead({ view, actions, onChoose, newChat, withChats }: ListHe
   };
   const item = (name: string, act: () => void, disabled = false) => (
     <MenuItem
+      key={name}
       disabled={disabled}
       onClick={() => {
         setMenuAt(null);
@@ -57,22 +61,36 @@ export function ListHead({ view, actions, onChoose, newChat, withChats }: ListHe
     </MenuItem>
   );
 
-  if (!withChats) return <div className={styles.head}><NewChat newChat={newChat} /></div>;
+  const page = (name: string, path: string) => (
+    <MenuItem
+      component={Link}
+      href={path}
+      onClick={(event: React.MouseEvent) => {
+        setMenuAt(null);
+        going(event, path);
+      }}
+    >
+      <ListItemText>{name}</ListItemText>
+    </MenuItem>
+  );
+
   return (
     <div className={styles.head}>
-      {view.text === undefined ? (
+      {view.text === undefined || !withChats ? (
         <>
           <NewChat newChat={newChat} />
-          <button
-            ref={search}
-            type="button"
-            className={styles.icon}
-            aria-label={t('chat.list.search')}
-            title={t('chat.list.search')}
-            onClick={() => view.setText('')}
-          >
-            <SearchRounded aria-hidden />
-          </button>
+          {withChats && (
+            <button
+              ref={search}
+              type="button"
+              className={styles.icon}
+              aria-label={t('chat.list.search')}
+              title={t('chat.list.search')}
+              onClick={() => view.setText('')}
+            >
+              <SearchRounded aria-hidden />
+            </button>
+          )}
         </>
       ) : (
         <div className={styles.search} role="search">
@@ -108,15 +126,21 @@ export function ListHead({ view, actions, onChoose, newChat, withChats }: ListHe
         <MoreHorizRounded aria-hidden />
       </button>
       <Menu open={Boolean(menuAt)} anchorEl={menuAt} onClose={() => setMenuAt(null)}>
-        {item(t('chat.list.menu.filter'), () => setFilterAt(menuAt))}
-        {item(t('chat.list.menu.choose'), onChoose)}
-        <Divider />
-        {item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' }))}
-        {item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' }))}
-        <Divider />
-        {isTrash
-          ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)
-          : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete), isEmpty)}
+        {withChats && [
+          item(t('chat.list.menu.filter'), () => setFilterAt(menuAt)),
+          item(t('chat.list.menu.choose'), onChoose),
+          <Divider key="views" />,
+          item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' })),
+          item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' })),
+        ]}
+        {page(t('chat.list.menu.meetings'), '/meetings')}
+        {page(t('chat.list.menu.connected'), '/chain-chat')}
+        {withChats && [
+          <Divider key="delete" />,
+          isTrash
+            ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)
+            : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete), isEmpty),
+        ]}
       </Menu>
       <FilterPanel anchor={filterAt} view={view} onClose={() => setFilterAt(null)} />
     </div>

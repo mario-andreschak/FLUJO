@@ -9,19 +9,42 @@ import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
 import type { TranslationKey } from '@/frontend/i18n';
 
-export interface Place {
+interface Page {
   name: TranslationKey;
   path: string;
-  /** Addresses whose content belongs to this place. */
+  /** Other addresses that lead to it, or to something in it. */
   others?: string[];
+}
+
+export interface Place extends Page {
+  /** Pages of this place that its own page has no way to yet. They stand under it while one is there. */
+  within?: Page[];
   icon: ElementType;
   /** What the tour points at. */
   tour: string;
 }
 
 export const places: Place[] = [
-  { name: 'frame.agents', path: '/flows', others: ['/personas', '/roles', '/harness', '/packages'], icon: PersonOutlineRounded, tour: 'nav-flows' },
-  { name: 'frame.automations', path: '/automation/triggers', others: ['/automation', '/executions', '/waves'], icon: AccessTimeRounded, tour: 'nav-executions' },
+  {
+    name: 'frame.agents',
+    path: '/flows',
+    within: [
+      { name: 'frame.withMemory', path: '/personas' },
+      { name: 'roles.title', path: '/roles' },
+      { name: 'harness.title', path: '/harness' },
+      { name: 'packages.page.title', path: '/packages' },
+    ],
+    icon: PersonOutlineRounded,
+    tour: 'nav-flows',
+  },
+  {
+    name: 'frame.automations',
+    path: '/automation/triggers',
+    others: ['/executions'],
+    within: [{ name: 'waves.title', path: '/automation/waves', others: ['/waves'] }],
+    icon: AccessTimeRounded,
+    tour: 'nav-executions',
+  },
   { name: 'frame.apps', path: '/mcp', icon: DashboardCustomizeOutlined, tour: 'nav-mcp' },
   { name: 'frame.models', path: '/models', icon: AutoAwesomeOutlined, tour: 'nav-models' },
   { name: 'frame.machines', path: '/fleet', icon: MonitorRounded, tour: 'nav-fleet' },
@@ -33,16 +56,18 @@ export const morePlaces: Place[] = [
   { name: 'frame.help', path: '/docs', icon: HelpOutlineRounded, tour: 'nav-docs' },
 ];
 
-const otherPages: Array<Pick<Place, 'name' | 'path'>> = [
+const otherPages: Page[] = [
   { name: 'chat.list.new', path: '/chat' },
   { name: 'meetings.title', path: '/meetings' },
-  { name: 'chainChat.title', path: '/chain-chat' },
+  { name: 'chat.list.menu.connected', path: '/chain-chat' },
   { name: 'settings.world', path: '/world' },
 ];
 
-export const isAt = ({ path, others = [] }: Pick<Place, 'path' | 'others'>, pathname: string): boolean =>
+export const isAt = ({ path, others = [] }: Page, pathname: string): boolean =>
   [path, ...others].some(address => pathname === address || pathname.startsWith(`${address}/`));
 
 /** Start has no name of its own. */
 export const nameOfPage = (pathname: string): TranslationKey | undefined =>
-  [...places, ...morePlaces, ...otherPages].find(place => isAt(place, pathname))?.name;
+  [...places, ...morePlaces, ...otherPages]
+    .flatMap((page: Place | Page) => [page, ...('within' in page ? page.within ?? [] : [])])
+    .find(page => isAt(page, pathname))?.name;

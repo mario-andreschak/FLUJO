@@ -52,13 +52,35 @@ describe('one frame for all pages', () => {
     const changes: MutationRecord[] = [];
     const watcher = new MutationObserver(records => changes.push(...records));
     watcher.observe(column(), { subtree: true, childList: true, attributes: true, characterData: true });
-    await go('/flows');
+    await go('/personas/one');
     changes.length = 0;
     const drawnBefore = drawn;
-    await go('/personas/one');
+    await go('/personas/two');
     expect(drawn).toBe(drawnBefore + 1);
-    expect(changes).toEqual([]);
+    expect(changes.map(({ type }) => type)).toEqual([]);
     watcher.disconnect();
+  });
+
+  it('leads to every page that has no way from another one yet, also while the chats are not in the column', async () => {
+    await openPage(threeChats());
+    const found = new Set<string>();
+    const look = () => screen.getAllByRole('link').forEach(link => found.add(link.getAttribute('href')!));
+    for (const address of ['/flows', '/automation/triggers']) {
+      await go(address);
+      look();
+    }
+    for (const address of ['/models', '/chat']) {
+      await go(address);
+      fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
+      const pages = within(screen.getByRole('menu')).getAllByRole('menuitem').filter(item => item.matches('a'));
+      expect(pages.map(link => link.getAttribute('href'))).toEqual(['/meetings', '/chain-chat']);
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      await pass(1_000);
+    }
+    expect([...found]).toEqual(expect.arrayContaining([
+      '/', '/flows', '/personas', '/roles', '/harness', '/packages', '/automation/triggers', '/automation/waves',
+      '/mcp', '/models', '/fleet', '/statistics', '/settings', '/docs',
+    ]));
   });
 
   it('says where one is, also at an address whose page has another name', async () => {
@@ -67,11 +89,12 @@ describe('one frame for all pages', () => {
       await go(address);
       return screen.getAllByRole('link').filter(link => link.hasAttribute('aria-current')).map(link => link.textContent);
     };
-    expect(await open('/personas/anna')).toEqual(['Agents']);
-    expect(await open('/roles')).toEqual(['Agents']);
-    expect(await open('/packages')).toEqual(['Agents']);
+    expect(await open('/personas/anna')).toEqual(['Agents', 'With memory']);
+    expect(document.title).toBe('With memory · FLUJO');
+    expect(await open('/roles')).toEqual(['Agents', 'Roles']);
+    expect(await open('/packages')).toEqual(['Agents', 'Packages']);
     expect(await open('/executions')).toEqual(['Automations']);
-    expect(await open('/automation/waves/day')).toEqual(['Automations']);
+    expect(await open('/waves')).toEqual(['Automations', 'Waves']);
     expect(await open('/mcp?tab=installed')).toEqual(['Apps']);
     expect(await open('/statistics')).toEqual(['Usage']);
     expect(await open('/docs')).toEqual(['Help']);

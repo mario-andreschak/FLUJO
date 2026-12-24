@@ -13,6 +13,7 @@ export const frameMessageRows = {
   'frame.needsYou.one': ['{count} chat needs you', '{count} chat te necesita', '{count} Chat braucht dich', '{count} chat a besoin de vous', '{count} chat ha bisogno di te', '{count} chat precisa de você', '{count} 个聊天需要你'],
   'frame.needsYou.other': ['{count} chats need you', '{count} chats te necesitan', '{count} Chats brauchen dich', '{count} chats ont besoin de vous', '{count} chat hanno bisogno di te', '{count} chats precisam de você', '{count} 个聊天需要你'],
   'frame.agents': ['Agents', 'Agentes', 'Agenten', 'Agents', 'Agenti', 'Agentes', '智能体'],
+  'frame.withMemory': ['With memory', 'Con memoria', 'Mit Gedächtnis', 'Avec mémoire', 'Con memoria', 'Com memória', '有记忆的智能体'],
   'frame.automations': ['Automations', 'Automatizaciones', 'Automationen', 'Automatisations', 'Automazioni', 'Automações', '自动化'],
   'frame.apps': ['Apps', 'Apps', 'Apps', 'Apps', 'App', 'Apps', '应用'],
   'frame.models': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],

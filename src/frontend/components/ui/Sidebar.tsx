@@ -31,7 +31,7 @@ function keepScrollPlace(scroller: HTMLElement, scrolled: React.RefObject<number
 }
 
 /** For the click on a link in the column: a page with unsaved work is asked first, and a column over the page goes away. */
-function useGoing() {
+export function useGoing() {
   const frame = useFrame();
   const router = useRouter();
   return (event: React.MouseEvent, path: string) => {
@@ -53,23 +53,44 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
   const pathname = usePathname();
   return (
     <ul className={className}>
-      {of.map(({ name, path, others, icon: Icon, tour }) => (
-        <li key={path}>
-          <Tooltip title={iconsOnly ? t(name) : ''} placement="right">
-            <Link
-              href={path}
-              className={styles.place}
-              data-tour={tour}
-              aria-current={isAt({ path, others }, pathname) ? 'page' : undefined}
-              aria-label={iconsOnly ? t(name) : undefined}
-              onClick={event => going(event, path)}
-            >
-              {onIcons && <Icon aria-hidden />}
-              {!iconsOnly && <span>{t(name)}</span>}
-            </Link>
-          </Tooltip>
-        </li>
-      ))}
+      {of.map(({ within = [], icon: Icon, tour, ...place }) => {
+        const name = t(place.name);
+        const open = within.find(page => isAt(page, pathname));
+        const isHere = open !== undefined || isAt(place, pathname);
+        return (
+          <li key={place.path}>
+            <Tooltip title={iconsOnly ? name : ''} placement="right">
+              <Link
+                href={place.path}
+                className={styles.place}
+                data-tour={tour}
+                aria-current={isHere ? (open && !iconsOnly ? 'true' : 'page') : undefined}
+                aria-label={iconsOnly ? name : undefined}
+                onClick={event => going(event, place.path)}
+              >
+                {onIcons && <Icon aria-hidden />}
+                {!iconsOnly && <span>{name}</span>}
+              </Link>
+            </Tooltip>
+            {isHere && !iconsOnly && within.length > 0 && (
+              <ul className={styles.within}>
+                {within.map(page => (
+                  <li key={page.path}>
+                    <Link
+                      href={page.path}
+                      className={styles.place}
+                      aria-current={page === open ? 'page' : undefined}
+                      onClick={event => going(event, page.path)}
+                    >
+                      <span>{t(page.name)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
