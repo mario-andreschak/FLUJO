@@ -7,9 +7,11 @@ The browser MCP provides interactive Patchright sessions, deterministic PNG capt
 `browser_screenshot` creates an immutable PNG by default under
 `screenshots/browser/<sessionId>/<artifactId>-viewport.png` (or
 `-full-page.png`). An optional `outputPath` is accepted only inside the
-FLUJO data directory or configured screenshot root. Existing destinations,
-root escapes, drive-relative/device/UNC paths, and symlink or junction escapes
-are rejected.
+FLUJO data directory or configured screenshot root. A file that already exists
+there is replaced once the new one is complete, so give every picture you want
+to keep its own name. Paths outside those folders, links or junctions that lead
+out of them, drive-relative paths (`C:name.png`), and Windows device names such
+as `NUL` are rejected. The same rules hold for the `outputPath` of a recording.
 
 Screenshot results include the artifact ID, SHA-256, capture timestamp, CSS
 viewport, DPR, encoded PNG dimensions, and page/session metadata. When the

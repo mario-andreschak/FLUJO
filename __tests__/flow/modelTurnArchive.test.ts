@@ -12,6 +12,7 @@ import {
   archiveModelDispatch,
   deleteModelTurnArchive,
   readModelTurnMedia,
+  readModelTurnSnapshotResponse,
   readModelTurnSnapshot,
   updateModelDispatchOutcome,
 } from '@/backend/execution/flow/modelTurnArchive';
@@ -81,6 +82,14 @@ describe('modelTurnArchive', () => {
     expect(await fs.readdir(path.join(tempDir, 'failed_outcome'))).toEqual([`${entry.id}.v2.json.gz`]);
     await updateModelDispatchOutcome('failed_outcome', entry.id, 'cancelled');
     expect((await readModelTurnSnapshot('failed_outcome', entry.id))?.entry.outcome).toBe('cancelled');
+  });
+
+  it('knows no turn under an id that cannot be one', async () => {
+    for (const id of ['turn.json', '../other', 'a b', '']) {
+      await expect(readModelTurnSnapshot('conversation', id)).resolves.toBeUndefined();
+      await expect(readModelTurnSnapshotResponse('conversation', id)).resolves.toBeUndefined();
+      await expect(readModelTurnMedia('conversation', id, 'media')).resolves.toBeUndefined();
+    }
   });
 
   it('reads and updates historical v1 snapshots without rewriting their format', async () => {
