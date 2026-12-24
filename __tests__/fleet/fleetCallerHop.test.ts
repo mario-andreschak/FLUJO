@@ -7,8 +7,8 @@
  */
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => null) }));
-jest.mock('@/backend/services/mcp/betaClient', () => ({
-  ...jest.requireActual('@/backend/services/mcp/betaClient'),
+jest.mock('@/backend/services/mcp/negotiatingClient', () => ({
+  ...jest.requireActual('@/backend/services/mcp/negotiatingClient'),
   usesNegotiatingClient: jest.fn(() => false),
 }));
 jest.mock('@/backend/utils/resolveGlobalVars', () => ({ resolveGlobalVars: jest.fn(async (value: unknown) => value) }));
@@ -54,7 +54,7 @@ import { POST as flujoServersRoute } from '@/app/api/mcp/flujo/servers/route';
 import { fleetWriteDenied } from '@/app/api/fleet/_access';
 import { mcpService } from '@/backend/services/mcp';
 import { callTool as dispatchToClient } from '@/backend/services/mcp/tools';
-import { FLEET_CALLER_HEADER, linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { actingAsPerson, FLEET_CALLER_HEADER, linkedMachineAtWork, linkedMachineCaller, linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { FLEET_CALLER_HEADER as SERVER_FLEET_CALLER_HEADER } from '../../mcp-servers/flujo/src/client';
 import { answerToolCall } from '../../mcp-servers/flujo/src/toolCall';
@@ -156,6 +156,20 @@ describe('FLUJO\'s route wrapper', () => {
     expect(await callerOf(await seen(request({ [FLEET_CALLER_HEADER]: OTHER })))).toBe(PEER);
     mockFleetPrincipal.mockResolvedValue({ kind: 'fleet', principal: { peerId: PEER, scopes: ['read', 'chat', 'impersonate'] } });
     expect(await callerOf(await seen(request()))).toBeNull();
+  });
+
+  it('notes AI work of a link that acts as the person without limiting it, and leaves the person\'s own clicks there alone (#1926)', async () => {
+    mockFleetPrincipal.mockResolvedValue({ kind: 'fleet', principal: { peerId: PEER, scopes: ['read', 'chat', 'manage', 'impersonate'] } });
+    const at = withWorkspaceRoute(async (_request: Request) => Response.json({ caller: linkedMachineCaller() ?? null, atWork: linkedMachineAtWork() ?? null, mark: linkedMachineMark() ?? null }));
+    const call = async (method: string, url: string, headers: Record<string, string> = {}) =>
+      (await at(new Request(`http://${HOST}${url}`, { method, headers: { host: HOST, ...headers } }))).json();
+
+    expect(await call('POST', '/v1/responses')).toEqual({ caller: null, atWork: PEER, mark: actingAsPerson(PEER) });
+    expect(await call('PUT', '/api/flow/a1')).toEqual({ caller: null, atWork: null, mark: null });
+    expect(await call('POST', '/v1/responses', { [FLEET_CALLER_HEADER]: OTHER })).toEqual({ caller: OTHER, atWork: OTHER, mark: OTHER });
+
+    mockFleetPrincipal.mockResolvedValue({ kind: 'none' });
+    expect(await call('PUT', '/api/flow/a1', { [FLEET_CALLER_HEADER]: actingAsPerson(PEER) })).toEqual({ caller: null, atWork: PEER, mark: actingAsPerson(PEER) });
   });
 });
 

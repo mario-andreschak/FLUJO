@@ -319,7 +319,7 @@ export async function prepareProviderWire(
   // the agentic loop, so bytes removed here are saved once per turn. Lossless
   // by default (schema bookkeeping keywords, titles that restate the property
   // name, template-literal indentation in descriptions); description CAPPING is
-  // applied only when the user opted in via `toolDescriptionMaxChars`. Pure
+  // applied only when somebody saved `toolDescriptionMaxChars`. Pure
   // function of its input, so the block stays byte-stable turn to turn (#89).
   if (sanitizedTools && sanitizedTools.length > 0) {
     const descriptionMaxChars = await toolDescriptionCap();

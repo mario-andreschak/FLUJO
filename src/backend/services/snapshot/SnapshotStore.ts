@@ -30,6 +30,12 @@ import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMut
 const log = createLogger('backend/services/snapshot/SnapshotStore');
 const REPOSITORY_ID = /^[a-f0-9]{16}$/i;
 const MIN_CAPTURE_FREE_BYTES = 64 * 1024 * 1024;
+/** States that are kept for as long as something needs them, not by their number or age. */
+export const LOOK_REFS = 'refs/flujo/looks/';
+
+const runtime = globalThis as typeof globalThis & { __flujoHeldSnapshots?: Map<string, WeakRef<object>> };
+/** States running work compares with, by id, each as long as its owner lives. */
+const held = runtime.__flujoHeldSnapshots ??= new Map();
 
 let snapshotRootForTests: string | null = null;
 let lastCleanupAt: string | undefined;
@@ -103,8 +109,7 @@ async function usageFor(root: string, id: string): Promise<SnapshotRepositoryUsa
     // Reject stores with broken refs, missing reachable objects, or invalid
     // packs before presenting them as usable snapshot history.
     await git.raw(['fsck', '--full', '--no-dangling']);
-    const count = (await git.raw(['rev-list', '--count', '--all'])).trim();
-    base.commitCount = Number.parseInt(count, 10) || 0;
+    base.commitCount = await countCommits(gitDir);
     const dates = (await git.raw([
       'log',
       '--all',
@@ -146,6 +151,22 @@ async function captureRefs(gitDir: string): Promise<CaptureRef[]> {
       ? [{ ref, sha, createdAt }]
       : [];
   });
+}
+
+/** The states retention no longer keeps. Those in `needed` stay and do not count. */
+function expiredRefs(refs: readonly CaptureRef[], needed: ReadonlySet<string>, policy: SnapshotRetentionPolicy, commitCount: number): CaptureRef[] {
+  const counted = refs.filter(item => !needed.has(item.sha) && !item.ref.startsWith(LOOK_REFS));
+  const kept = new Set(policy.maxCapturesPerRoot === 0 ? [] : counted.slice(-policy.maxCapturesPerRoot));
+  const now = Date.now();
+  return refs.filter(item => !needed.has(item.sha) && (
+    !kept.has(item)
+    || now - item.createdAt > policy.maxAgeMs
+    || (commitCount > policy.maxCapturesPerRoot && item.ref.startsWith('refs/flujo/legacy/'))
+  ));
+}
+
+async function countCommits(gitDir: string): Promise<number> {
+  return Number.parseInt((await gitForSnapshot(gitDir).raw(['rev-list', '--count', '--all'])).trim(), 10) || 0;
 }
 
 async function compactRepository(gitDir: string): Promise<void> {
@@ -236,23 +257,74 @@ export class SnapshotStore {
     }
   }
 
-  async usageAt(root: string = snapshotRoot()): Promise<SnapshotUsage> {
-    let ids: string[] = [];
+  /** Keeps the state `sha` through every cleanup until `letGo`, or until nothing uses `owner` any more. */
+  hold(sha: string, owner: object): void {
+    held.set(sha, new WeakRef(owner));
+  }
+
+  letGo(sha: string): void {
+    held.delete(sha);
+  }
+
+  /** States that running work or a note about another machine's changes (#1926) still needs. */
+  private async neededStates(): Promise<Set<string>> {
+    for (const [sha, owner] of held) if (!owner.deref()) held.delete(sha);
+    const { notedFileStates } = await import('@/backend/services/fleet/machineChanges');
+    return new Set([...held.keys(), ...await notedFileStates()]);
+  }
+
+  private async repositoryIds(root: string): Promise<string[]> {
     try {
-      ids = (await fs.readdir(root, { withFileTypes: true }))
+      return (await fs.readdir(root, { withFileTypes: true }))
         .filter((entry) => entry.isDirectory() && REPOSITORY_ID.test(entry.name))
-        .map((entry) => entry.name);
+        .map((entry) => entry.name)
+        .sort();
     } catch (error: unknown) {
       const code = typeof error === 'object' && error !== null && 'code' in error
         ? (error as { code?: unknown }).code
         : undefined;
       if (code !== 'ENOENT') log.warn('Could not enumerate snapshot store', { root, error });
+      return [];
     }
+  }
+
+  private async onDiskBytes(): Promise<number> {
+    let total = 0;
+    for (const id of await this.repositoryIds(snapshotRoot())) {
+      total += await directoryBytes(path.join(snapshotRoot(), id, 'git')).catch(() => 0);
+    }
+    return total;
+  }
+
+  /** Cleans up when something is there to clean. Finding that out does not check every stored file. Never throws. */
+  async cleanupWhenNeeded(): Promise<void> {
+    try {
+      const policy = await this.policy();
+      if (policy.enabled && policy.automaticCleanup && await this.withAccess('read', () => this.needsCleanup(policy))) await this.cleanup();
+    } catch (error) {
+      log.warn('snapshot cleanup failed', { error });
+    }
+  }
+
+  private async needsCleanup(policy: SnapshotRetentionPolicy): Promise<boolean> {
+    if (await this.onDiskBytes() > policy.maxBytes) return true;
+    const needed = await this.neededStates();
+    for (const id of await this.repositoryIds(snapshotRoot())) {
+      const gitDir = path.join(snapshotRoot(), id, 'git');
+      const refs = await captureRefs(gitDir).catch(() => []);
+      const commits = refs.every(item => item.ref.startsWith('refs/flujo/legacy/')) ? await countCommits(gitDir).catch(() => 0) : refs.length;
+      if (expiredRefs(refs, needed, policy, commits).length > 0 || (refs.length === 0 && commits > 0)) return true;
+    }
+    return false;
+  }
+
+  async usageAt(root: string = snapshotRoot()): Promise<SnapshotUsage> {
+    const ids = await this.repositoryIds(root);
     // Keep Git subprocess lifetime bounded. A large workspace may contain many
     // repositories; serial inventory avoids process spikes and makes every child
     // settle before the status request returns.
     const repositories: SnapshotRepositoryUsage[] = [];
-    for (const id of ids.sort()) repositories.push(await usageFor(root, id));
+    for (const id of ids) repositories.push(await usageFor(root, id));
     return {
       logicalBytes: repositories.reduce((sum, repository) => sum + repository.logicalBytes, 0),
       onDiskBytes: repositories.reduce((sum, repository) => sum + repository.onDiskBytes, 0),
@@ -314,6 +386,7 @@ export class SnapshotStore {
       }
 
       const before = await this.usage();
+      const needed = await this.neededStates();
       const now = Date.now();
       const deletedRepositoryIds: string[] = [];
       for (const repository of before.repositories) {
@@ -339,17 +412,7 @@ export class SnapshotStore {
           continue;
         }
 
-        const keepByCount = new Set(
-          policy.maxCapturesPerRoot === 0
-            ? []
-            : refs.slice(-policy.maxCapturesPerRoot).map(item => item.ref),
-        );
-        const remove = refs.filter(item => (
-          !keepByCount.has(item.ref)
-          || now - item.createdAt > policy.maxAgeMs
-          || (repository.commitCount > policy.maxCapturesPerRoot
-            && item.ref.startsWith('refs/flujo/legacy/'))
-        ));
+        const remove = expiredRefs(refs, needed, policy, repository.commitCount);
         const git = gitForSnapshot(gitDir);
         for (const item of remove) await git.raw(['update-ref', '-d', item.ref]);
 
@@ -358,24 +421,29 @@ export class SnapshotStore {
           await fs.rm(repositoryRoot, { recursive: true, force: true });
           deletedRepositoryIds.push(repository.id);
         } else if (remove.length > 0) {
-          await git.raw(['update-ref', 'HEAD', remaining[remaining.length - 1].sha]);
+          const newest = remaining.filter(item => !item.ref.startsWith(LOOK_REFS)).at(-1);
+          await git.raw(newest ? ['update-ref', 'HEAD', newest.sha] : ['update-ref', '-d', 'HEAD']);
+          await compactRepository(gitDir);
+        } else if (before.onDiskBytes > policy.maxBytes) {
           await compactRepository(gitDir);
         }
       }
 
       // Enforce the workspace byte ceiling by expiring oldest remaining refs one
-      // at a time. Each pass compacts before re-accounting actual on-disk bytes.
+      // at a time, those something still needs last. Each pass compacts before
+      // re-accounting actual on-disk bytes.
       let current = await this.usage();
       while (policy.enabled && current.onDiskBytes > policy.maxBytes) {
         let oldest: { repository: SnapshotRepositoryUsage; capture: CaptureRef } | undefined;
+        const lastToGo = (capture: CaptureRef) => (needed.has(capture.sha) ? now : 0) + capture.createdAt;
         for (const repository of current.repositories) {
           if (repository.health !== 'healthy' || !REPOSITORY_ID.test(repository.id)) continue;
           const refs = await captureRefs(
             path.join(snapshotRoot(), repository.id, 'git'),
           ).catch(() => []);
           if (refs.length <= 1) continue;
-          const capture = refs[0];
-          if (!oldest || capture.createdAt < oldest.capture.createdAt) {
+          const capture = refs.reduce((first, item) => lastToGo(item) < lastToGo(first) ? item : first);
+          if (!oldest || lastToGo(capture) < lastToGo(oldest.capture)) {
             oldest = { repository, capture };
           }
         }
@@ -424,21 +492,20 @@ export class SnapshotStore {
     const policy = await this.policy();
     if (!policy.enabled) return true;
 
-    let usage = await this.usage();
-    let free = await availableBytes(snapshotRoot());
-    if (usage.onDiskBytes <= policy.maxBytes && (free === undefined || free >= MIN_CAPTURE_FREE_BYTES)) {
-      return true;
-    }
+    const hasRoom = async () => await this.withAccess('read', () => this.onDiskBytes()) <= policy.maxBytes && await this.hasFreeSpace();
+    if (await hasRoom()) return true;
 
     await this.cleanup().catch((error) => {
       if (!(error instanceof SnapshotStoreBusyError)) {
         log.warn('Pre-capture snapshot cleanup failed', { error });
       }
     });
-    usage = await this.usage();
-    free = await availableBytes(snapshotRoot());
-    return usage.onDiskBytes <= policy.maxBytes
-      && (free === undefined || free >= MIN_CAPTURE_FREE_BYTES);
+    return hasRoom();
+  }
+
+  async hasFreeSpace(): Promise<boolean> {
+    const free = await availableBytes(snapshotRoot());
+    return free === undefined || free >= MIN_CAPTURE_FREE_BYTES;
   }
 }
 

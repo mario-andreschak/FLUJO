@@ -16,6 +16,7 @@ import KeyOffIcon from "@mui/icons-material/KeyOff";
 import PublicIcon from "@mui/icons-material/Public";
 import WidgetsIcon from "@mui/icons-material/Widgets";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import CopyLinkButton from "@/frontend/components/shared/CopyLinkButton";
 import CopyToTeamButton from "@/frontend/components/shared/CopyToTeamButton";
 import DataObjectIcon from "@mui/icons-material/DataObject";
@@ -27,6 +28,7 @@ import Spinner from "@/frontend/components/shared/Spinner";
 import FolderAssignMenu from "@/frontend/components/shared/FolderAssignMenu";
 import { mcpService } from "@/frontend/services/mcp";
 import { MCPStdioOAuthStatus, MCPServerConfig } from "@/shared/types/mcp";
+import { mcpAppsEnabled, mcpSkillsEnabled } from "@/shared/utils/mcpClientFeatures";
 import { buildSingleServerJson } from "@/utils/mcp/mcpFormats";
 import { getSelectedWorkspace, withWorkspaceUrl } from "@/frontend/utils/workspaceSelection";
 import TransportBadge from "./TransportBadge";
@@ -102,8 +104,6 @@ interface ServerCardProps {
   hasOAuthTokens?: boolean; // Whether the server has OAuth tokens that can be reset
   stdioOAuth?: MCPStdioOAuthStatus;
   exposeAsMcpServer?: boolean; // Whether this server is re-exposed at /mcp-proxy/<name> (#17A)
-  enableMcpApps?: boolean; // Whether this server may render interactive ui:// UI resources in chat (#97)
-  enableMcpSkills?: boolean; // Experimental SEP-2640 discovery and explicit loading (#492)
   updateInfo?: ServerUpdateInfo; // Git update status for locally cloned servers
   installCommand?: string; // Stored install command, re-run after a git update
   buildCommand?: string; // Stored build command, re-run after a git update
@@ -114,9 +114,9 @@ interface ServerCardProps {
   favorite?: boolean; // Favorite flag (#146): floats the card to the top
   onToggleFavorite?: () => void; // Toggle favorite. When omitted the star is hidden.
   /**
-   * Full server config, used to build a single-server, copy-to-clipboard MCP
-   * JSON via the shared exporter (#110). Optional: when absent the copy-JSON
-   * button falls back to the proxy-only shape derived from `name`.
+   * Full server config: the card shows the views and skills switches from it and
+   * builds the single-server MCP JSON to copy with it (#110). Pickers show
+   * neither and may leave it out.
    */
   serverConfig?: MCPServerConfig;
 }
@@ -156,8 +156,6 @@ const ServerCard: React.FC<ServerCardProps> = ({
   hasOAuthTokens = false,
   stdioOAuth,
   exposeAsMcpServer = false,
-  enableMcpApps = false,
-  enableMcpSkills = false,
   updateInfo,
   installCommand,
   buildCommand,
@@ -193,8 +191,8 @@ const ServerCard: React.FC<ServerCardProps> = ({
   // Local optimistic state for the "expose as MCP server" (#17A), "MCP Apps"
   // (#97) and skills toggles. Each starts over when the parent reloads configs.
   const [exposed, setExposed] = useStateFromProp(exposeAsMcpServer);
-  const [appsEnabled, setAppsEnabled] = useStateFromProp(enableMcpApps);
-  const [skillsEnabled, setSkillsEnabled] = useStateFromProp(enableMcpSkills);
+  const [appsEnabled, setAppsEnabled] = useStateFromProp(mcpAppsEnabled(serverConfig ?? {}));
+  const [skillsEnabled, setSkillsEnabled] = useStateFromProp(mcpSkillsEnabled(serverConfig ?? {}));
   const muiTheme = useTheme();
 
   useEffect(
@@ -867,6 +865,10 @@ const ServerCard: React.FC<ServerCardProps> = ({
             <TransportBadge transport={transport} size="small" compact={pickerMode} />
           </Box>
         </Box>
+
+        {!pickerMode && (
+          <Box sx={{ mb: 1, "&:empty": { display: "none" } }}><MachineChangeMark kind="app" itemId={name} /></Box>
+        )}
 
         {!pickerMode && (
           <Box onClick={(e) => e.stopPropagation()}>

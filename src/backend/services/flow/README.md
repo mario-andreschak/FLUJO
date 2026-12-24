@@ -93,7 +93,6 @@ stopped, then restarting to rebuild caches.
 
 ### Node and Edge Management
 
-- `createNode(type, position)`: Create a new node of the specified type at the given position
 - `createNewFlow(name?)`: Create a new flow with a default Start node
 - `createHistoryEntry(nodes, edges)`: Create a history entry for undo/redo functionality
 - `generateSampleFlow(name?)`: Generate sample flow data for testing
@@ -161,9 +160,6 @@ const saveResult = await flowService.saveFlow(newFlow);
 
 // Delete a flow
 const deleteResult = await flowService.deleteFlow('flow-id');
-
-// Create a new node
-const node = flowService.createNode('process', { x: 250, y: 150 });
 
 // Create a history entry for undo/redo
 const historyEntry = flowService.createHistoryEntry(flow.nodes, flow.edges);

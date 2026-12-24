@@ -5,7 +5,7 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({
   debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), verbose: jest.fn(),
 }) }));
-jest.mock('@/backend/services/mcp/betaClient', () => ({ isBetaClient: () => false }));
+jest.mock('@/backend/services/mcp/negotiatingClient', () => ({ isNegotiatingClient: () => false }));
 jest.mock('@/backend/services/mcp/config', () => ({ loadServerConfigs: jest.fn(async () => [{
   name: 'protected-fixture', transport: 'streamable', serverUrl: 'https://adapter-bundle.example.test/mcp', disabled: false,
 }]) }));

@@ -34,7 +34,7 @@ import PaletteRoundedIcon from '@mui/icons-material/PaletteRounded';
 import PrivacyTipRoundedIcon from '@mui/icons-material/PrivacyTipRounded';
 import PublicRoundedIcon from '@mui/icons-material/PublicRounded';
 import RocketLaunchRoundedIcon from '@mui/icons-material/RocketLaunchRounded';
-import ScienceRoundedIcon from '@mui/icons-material/ScienceRounded';
+import SpeedRoundedIcon from '@mui/icons-material/SpeedRounded';
 import SettingsSuggestRoundedIcon from '@mui/icons-material/SettingsSuggestRounded';
 import SystemUpdateAltRoundedIcon from '@mui/icons-material/SystemUpdateAltRounded';
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded';
@@ -45,7 +45,7 @@ import BackupSettings from './BackupSettings';
 import SpeechRecognitionSettings from './SpeechRecognitionSettings';
 import UpdateSettings from './UpdateSettings';
 import OnboardingSettings from './OnboardingSettings';
-import ExperimentalFeaturesSettings from './ExperimentalFeaturesSettings';
+import RunningAndLimitsSettings from './RunningAndLimitsSettings';
 import PrivacySettings from './PrivacySettings';
 import ModelAccessSettings from './ModelAccessSettings';
 import LanguageSettings from './LanguageSettings';
@@ -80,7 +80,7 @@ type SettingsSectionId =
   | 'onboarding'
   | 'updates'
   | 'privacy'
-  | 'experimental';
+  | 'limits';
 
 interface SettingsSection {
   id: SettingsSectionId;
@@ -225,11 +225,11 @@ const SETTINGS_SECTIONS: SettingsSection[] = [
     component: UltrateamSettings,
   },
   {
-    id: 'experimental',
-    titleKey: 'settings.section.experimental',
-    descriptionKey: 'settings.section.experimentalDescription',
-    icon: ScienceRoundedIcon,
-    component: ExperimentalFeaturesSettings,
+    id: 'limits',
+    titleKey: 'settings.section.limits',
+    descriptionKey: 'settings.section.limitsDescription',
+    icon: SpeedRoundedIcon,
+    component: RunningAndLimitsSettings,
   },
 ];
 
@@ -251,9 +251,12 @@ const SETTINGS_CATEGORIES: SettingsCategory[] = [
     id: 'advanced',
     titleKey: 'settings.category.advanced',
     descriptionKey: 'settings.category.advancedDescription',
-    sectionIds: ['modelAccess', 'folderAccess', 'runtimeEnv', 'globalEnv', 'mcpStartup', 'agentCapacity', 'ultrateam', 'experimental'],
+    sectionIds: ['modelAccess', 'folderAccess', 'runtimeEnv', 'globalEnv', 'mcpStartup', 'agentCapacity', 'ultrateam', 'limits'],
   },
 ];
+
+/** Sections that had another address until 3.51. */
+const FORMER_SECTION_IDS: Record<string, SettingsSectionId> = { experimental: 'limits' };
 
 const isSectionId = (value: string | undefined): value is SettingsSectionId => SETTINGS_SECTIONS.some((section) => section.id === value);
 
@@ -267,7 +270,8 @@ function showSectionInAddress(id: SettingsSectionId): void {
   window.history.replaceState(window.history.state, '', url);
 }
 
-export default function Settings({ initialSection }: { initialSection?: string } = {}) {
+export default function Settings({ initialSection: address }: { initialSection?: string } = {}) {
+  const initialSection = FORMER_SECTION_IDS[address ?? ''] ?? address;
   const theme = useTheme();
   const { t } = useI18n();
   const { settingsSaveProblem, dismissSettingsSaveProblem } = useStorage();

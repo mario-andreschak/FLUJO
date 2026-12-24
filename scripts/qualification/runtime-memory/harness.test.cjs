@@ -1,8 +1,8 @@
 'use strict';
 const { test } = require('node:test');
+const { testFolder } = require('./test-folder.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { PROFILE, profileSha256, harnessDigest, MiB, GiB, validatePlan: validatePlanBound, estimateStorage, inside,
   canonicalTextHash, sourceManifestHash, validateLaunchIdentity, readPilotEvidence, hash } = require('./profile.cjs');
@@ -207,12 +207,11 @@ test('network guard blocks non-loopback transports and runtime child creation be
   `, path.join(__dirname, 'network-guard.cjs')], { windowsHide: true });
 });
 test('evidence bounds and directory inventory do not silently truncate', async () => {
-  const root = fs.mkdtempSync(path.join(process.env.FLUJO_QUALIFICATION_TEST_EVIDENCE ?? os.tmpdir(), 'flujo-memory-harness-'));
+  const root = testFolder('flujo-memory-harness-');
     const log = new BoundedJsonl(path.join(root, 'records.jsonl'), 30);
     log.write({ count: 1 }); assert.throws(() => log.write({ content: 'x'.repeat(40) })); log.close(); log.close();
     assert.equal((await directoryBytes(root)).files, 1);
     assert(inside(root, path.join(root, 'records.jsonl'))); assert(!inside(root, path.join(root, '..', 'elsewhere')));
-  // Preserve fixtures for owner-directed flujo-bash cleanup after settlement.
 });
 test('real bounded loopback provider has deterministic retries, fixed counters, auth and no retained bodies', async () => {
   const provider = createProvider('fixture-token');
@@ -278,7 +277,7 @@ test('canonical manifests normalize line endings and bind both platforms, file s
 });
 
 test('launch preflight compares actual canonical files and installed dependency entries with pilot manifest', () => {
-  const root = fs.mkdtempSync(path.join(process.env.FLUJO_QUALIFICATION_TEST_EVIDENCE ?? os.tmpdir(), 'flujo-source-manifest-'));
+  const root = testFolder('flujo-source-manifest-');
   for (const directory of ['src', 'node_modules/typescript', 'node_modules/openai', 'node_modules/@modelcontextprotocol/ext-tasks']) fs.mkdirSync(path.join(root, directory), { recursive: true });
   fs.writeFileSync(path.join(root, 'package.json'), '{}');
   fs.writeFileSync(path.join(root, 'package-lock.json'), 'lock\r\n');
@@ -441,7 +440,7 @@ test('equipment receipts can never become pilot evidence even when marked comple
 });
 
 test('Linux plan inputs verify independently attested mirror bytes and ext4 provenance', () => {
-  const directory=fs.mkdtempSync(path.join(process.env.FLUJO_QUALIFICATION_TEST_EVIDENCE??os.tmpdir(),'flujo-mirror-'));
+  const directory=testFolder('flujo-mirror-');
   const [p,s]=platformFixtures({...pilot(),platform:'linux'},supervisor()), owner=ownership(p,s);
   const values={'runtime-receipt.json':p,'supervisor-receipt.json':s,'runtime-settled.json':{completed:true},'provider-settled.json':{active:0}};
   for(const name of receiptNames){

@@ -8,11 +8,19 @@ import path from 'node:path';
 import ts from 'typescript';
 import { FEATURES } from '@/config/features';
 import { ENVIRONMENT_ALLOWLIST } from '@/shared/environmentAllowlist';
-import { RETIRED_EXPERIMENTAL_SETTINGS } from '@/shared/config/retiredSettings';
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SOURCE = path.join(ROOT, 'src');
 const HOW_TO_FIX = 'Make the feature work without it: on by default, with an automatic fallback when it cannot work (#1449).';
+
+/** Switches #1449 removed; their features are on for everyone and fall back by themselves. */
+const RETIRED_SWITCHES = [
+  'harnessLabEnabled', 'showModelsWithoutToolCapabilities', 'flowBasedGenerator', 'claudeWarmProcess',
+  'codexModelCatalogCache', 'subflowToolInvocation', 'subflowDetachedInvocation', 'subflowSessions',
+  'mcpBetaProtocol', 'mcpListCache', 'lowLatencySaves', 'mcpRuntimeHomeIsolation', 'snapshotsEnabled',
+  'compactionEnabled', 'visualCompactionEnabled', 'visualCompactionToolResultsOnly',
+  'visualCompactionEvaluationMode', 'claudeSessionResume', 'autoUnloadOllamaModels',
+];
 
 /** Every on/off field the settings types may have, and why a person decides it. */
 const SETTINGS_SWITCHES: Record<string, string> = {
@@ -23,7 +31,7 @@ const SETTINGS_SWITCHES: Record<string, string> = {
   'TelemetrySettings.enabled': 'Privacy: the user decides whether usage counts leave the machine.',
   'TelemetrySettings.dailyNotice': 'Privacy: the user decides whether to see each daily report.',
   'NetworkSettings.allowAllMcpAppContent': 'Security: the owner widens what MCP Apps may load.',
-  'ExperimentalSettings.requireMcpAppLaunchClick': 'Security: the user wants every MCP App to wait for a click.',
+  'McpSettings.requireAppLaunchClick': 'Security: the user wants every MCP App to wait for a click.',
   'ModelAccessSettings.directModelCalls': 'Security: the owner can close direct model calls on the API.',
   'ModelAccessSettings.quickChat': 'Security: the owner can close Quick Chat and what is built on it.',
   'McpSettings.lazyStart': 'The user trades start-up time for first-use time.',
@@ -130,8 +138,7 @@ describe('no feature switches (#1449)', () => {
   });
 
   it('never brings a retired setting back into the settings types', () => {
-    const returned = RETIRED_EXPERIMENTAL_SETTINGS
-      .filter((name) => settingsBooleans().includes(`ExperimentalSettings.${name}`));
-    expect(returned).toEqual([]);
+    const names = settingsBooleans().map((name) => name.split('.')[1]);
+    expect(RETIRED_SWITCHES.filter((name) => names.includes(name))).toEqual([]);
   });
 });

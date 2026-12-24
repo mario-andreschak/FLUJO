@@ -15,8 +15,10 @@
  */
 import path from 'path';
 import { promises as fs } from 'fs';
+import type { MachineChangeView } from '@/shared/types/fleet';
 import { Flow } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
+import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
 import {
   saveCollectionItem,
   loadCollectionItem,
@@ -36,6 +38,8 @@ export interface FlowVersionRecord {
   savedAt: number;
   /** The complete superseded definition. */
   flow: Flow;
+  /** The linked machine whose work made this version (#1926); left out when the person here saved it. */
+  changedBy?: MachineChangeView['by'][number];
 }
 
 export interface FlowVersionSummary {
@@ -44,6 +48,7 @@ export interface FlowVersionSummary {
   name: string;
   nodeCount: number;
   edgeCount: number;
+  changedBy?: FlowVersionRecord['changedBy'];
 }
 
 export const MAX_VERSIONS_PER_FLOW = 25;
@@ -64,7 +69,7 @@ function newVersionId(savedAt: number): string {
  * Archive a superseded flow definition. Returns the new version id, or null
  * when archiving failed (best-effort — never throws).
  */
-export async function archiveFlowVersion(previous: Flow): Promise<string | null> {
+export async function archiveFlowVersion(previous: Flow, changedBy: FlowVersionRecord['changedBy'] | null = null): Promise<string | null> {
   try {
     const collection = versionsCollection(previous.id);
     const savedAt = Date.now();
@@ -75,6 +80,7 @@ export async function archiveFlowVersion(previous: Flow): Promise<string | null>
       flowId: canonicalPrevious.id,
       savedAt,
       flow: canonicalPrevious,
+      ...(changedBy ? { changedBy } : {}),
     };
     await saveCollectionItem(collection, versionId, record);
     await pruneOldVersions(previous.id);
@@ -112,6 +118,7 @@ export async function listFlowVersions(flowId: string): Promise<FlowVersionSumma
       name: r.flow?.name ?? 'unknown',
       nodeCount: r.flow?.nodes?.length ?? 0,
       edgeCount: r.flow?.edges?.length ?? 0,
+      ...(r.changedBy ? { changedBy: r.changedBy } : {}),
     }));
 }
 
@@ -123,7 +130,7 @@ export async function getFlowVersion(flowId: string, versionId: string): Promise
       null,
     );
     return record
-      ? { ...record, flow: FlowSnapshotSchema.parse(record.flow) }
+      ? { ...record, flow: withSavedSessionScopes(FlowSnapshotSchema.parse(record.flow)) }
       : null;
   } catch (error) {
     log.debug(`getFlowVersion: could not load ${flowId}/${versionId}`, error);

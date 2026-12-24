@@ -2,8 +2,10 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
+import type { MachineChangeView } from '@/shared/types/fleet';
 import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { Edge } from '@xyflow/react';
+import { NEW_SUBFLOW_PROPERTIES } from '@/shared/utils/subflowSessions';
 import { createLogger } from '@/utils/logger';
 import { baseRevisionHeaders, editConflictFrom, flowRevision, type EditConflict } from '@/frontend/services/sharedItems';
 import type {
@@ -32,6 +34,8 @@ export interface FlowVersionSummary {
   name: string;
   nodeCount: number;
   edgeCount: number;
+  /** The linked machine whose work saved this version; absent for the person's own. */
+  changedBy?: MachineChangeView['by'][number];
 }
 
 /** One archived flow version with its full definition. */
@@ -728,10 +732,7 @@ class FlowService {
             : type === 'human'
             ? { mode: 'approval', prompt: '' }
             : type === 'subflow'
-            ? {
-                resultPresentation: 'separate',
-                sessionScope: 'per-key',
-              }
+            ? { ...NEW_SUBFLOW_PROPERTIES }
             : {},
       },
     };
