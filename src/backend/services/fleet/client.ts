@@ -20,7 +20,7 @@ import { pullingFetch } from './pull';
 import { reportLinkProblem, reportLinkReached } from './reachReports';
 import { forgetRelayPauses, pauseRelay, relayPaused, startRelayCall } from './relayPauses';
 import {
-  carriesSecrets, CHECK_TIMEOUT_MS, machineCardAnswers, newRouteNotes, noteAddressFailed, sendDirect, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
+  carriesSecrets, CHECK_TIMEOUT_MS, machineCardAnswers, newRouteNotes, noteAddressFailed, sendDirect, tryBegins, usableAddresses, type RouteCall, type RouteNotes, type RouteStage,
 } from './routes';
 import { normalizeFleetPath } from './scopes';
 import { signFleetRequest } from './signing';
@@ -482,6 +482,7 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
  */
 async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>, timeoutMs: number, signal: AbortSignal | undefined,
   idempotent: boolean, notes: RouteNotes, relayCall: RelayCall): Promise<Delivered> {
+  notes.since = tryBegins();
   const rpc: FleetRpcRequest = { id: randomUUID(), ...base };
   const body = JSON.stringify(rpc);
   const relayed = JSON.stringify({ ...rpc, relayTo: link.machineId });
