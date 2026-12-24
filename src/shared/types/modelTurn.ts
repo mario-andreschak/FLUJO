@@ -27,7 +27,7 @@ export interface ModelTurnIndexEntry {
   canonicalMessageCount: number;
   wireMessageCount: number;
   mediaCount: number;
-  archiveVersion: 1 | 2;
+  archiveVersion: 1 | 2 | 3;
 }
 
 export type ModelTurnMediaKind = 'image' | 'audio' | 'video' | 'file';
@@ -74,7 +74,7 @@ export interface ArchivedMediaParameter {
 }
 
 export interface ModelTurnSnapshot {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   entry: ModelTurnIndexEntry;
   /** Lossless node-threaded conversation immediately before wire shaping. */
   canonicalMessages: FlujoChatMessage[];
@@ -98,7 +98,7 @@ export interface ModelTurnSnapshot {
   contextCompaction?: ContextCompactionDiagnostic;
 }
 
-/** V2 dispatch inputs are immutable; only this small companion file changes. */
+/** The outcome of a version 2 request, which lies in a small file beside it. */
 export interface ModelTurnOutcomeRecord {
   version: 1;
   archiveVersion: 2;
@@ -109,7 +109,6 @@ export interface ModelTurnOutcomeRecord {
 
 export const MODEL_TURN_OUTCOME_MAX_BYTES = 1024;
 
-/** Validate identity before overlaying an outcome on an immutable dispatch. */
 export function parseModelTurnOutcomeRecord(
   value: unknown,
   conversationId: string,
