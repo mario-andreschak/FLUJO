@@ -131,3 +131,20 @@ it('tries a failed read again with longer pauses, but not while nobody sees the 
   await passTime(0);
   expect(read).toHaveBeenCalledTimes(5);
 });
+
+it.each<[string, () => void]>([
+  ['FLUJO answers on the connection again', () => stream.open()[0].hello()],
+  ['something changed', () => stream.open()[0].changed('chats')],
+])('does not wait out the long pause after failed reads when %s', async (_what, word) => {
+  const read = jest.fn(async () => { throw new Error('not now'); });
+  render(<Piece topics={['chats']} read={read} />);
+  await act(async () => { stream.open()[0].hello(); });
+  await stream.quiet(125_000, passTime);
+  const failed = read.mock.calls.length;
+  read.mockResolvedValue(undefined as never);
+  await act(async () => { word(); });
+  await passTime(0);
+  expect(read).toHaveBeenCalledTimes(failed + 1);
+  await stream.quiet(120_000, passTime);
+  expect(read).toHaveBeenCalledTimes(failed + 1);
+});

@@ -13,6 +13,8 @@ import { hearChanges, type HeardWord } from './changeConnection';
 interface Watcher {
   topics: () => readonly ChangeTopic[];
   changed: () => void;
+  readSoon: () => void;
+  reachable: () => void;
   seen: () => void;
 }
 
@@ -54,6 +56,7 @@ function hear(word: HeardWord): void {
       patience = word.data.pingEvery * 2;
       failures = 0;
       waitForAWord();
+      for (const watcher of [...watchers]) watcher.reachable();
       return;
     case 'unchanged': {
       const missed = Date.now() - upToDateAt + ON_ITS_WAY_MS;
@@ -85,7 +88,7 @@ function close(): void {
 function broke(): void {
   close();
   timer = setTimeout(() => {
-    if (failures > 1) tell(CHANGE_TOPICS);
+    if (failures > 1) for (const watcher of [...watchers]) watcher.readSoon();
     open();
   }, pauseAfter(failures, FIRST_PAUSE_MS));
   failures += 1;
@@ -116,8 +119,8 @@ function watchWindow(): () => void {
 
 /**
  * Calls `read` now and after each change of one of the `topics` it is about then: never while its last call still runs,
- * and at most once in `apartMs`; changes in between lead to one more call. When `read` fails or
- * answers `false` it is called again after longer and longer pauses. Returns the function that ends it.
+ * and at most once in `apartMs`; changes in between lead to one more call. When `read` fails or answers `false` it is
+ * called again after longer and longer pauses, which end when FLUJO is heard again. Returns the function that ends it.
  */
 export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => unknown, apartMs: number): () => void {
   let startedAt = 0;
@@ -139,9 +142,9 @@ export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => u
     }
     running = false;
     failed = answer === false ? failed + 1 : 0;
-    if (again || failed > 0) changed();
+    if (again || failed > 0) readSoon();
   };
-  const changed = () => {
+  const readSoon = () => {
     if (ended) return;
     if (running) {
       again = true;
@@ -153,12 +156,21 @@ export function keepUpToDate(topics: () => readonly ChangeTopic[], read: () => u
       else void run();
     }, Math.max(0, startedAt + pauseAfter(Math.max(0, failed - 1), apartMs) - Date.now()));
   };
+  const changed = () => {
+    failed = 0;
+    clearTimeout(next);
+    next = undefined;
+    readSoon();
+  };
+  const reachable = () => {
+    if (failed > 0) changed();
+  };
   const seen = () => {
     if (!waitsToBeSeen) return;
     waitsToBeSeen = false;
-    changed();
+    readSoon();
   };
-  const watcher: Watcher = { topics, changed, seen };
+  const watcher: Watcher = { topics, changed, readSoon, reachable, seen };
   if (watchers.size === 0) {
     upToDateAt = Date.now();
     failures = 0;
