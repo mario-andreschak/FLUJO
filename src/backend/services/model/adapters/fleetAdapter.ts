@@ -255,7 +255,7 @@ class FleetTurn {
 
   /** One step message: the text written before it and its tool calls. */
   step(calls: Array<{ id: string; name: string; arguments: string; destination?: ToolDestination }>): void {
-    const destinations: NonNullable<FlujoChatMessage['mcpToolCalls']> = {};
+    const destinations: Record<string, ToolDestination> = {};
     for (const call of calls) if (call.destination) destinations[call.id] = call.destination;
     this.lastStep = {
       id: this.segmentId,

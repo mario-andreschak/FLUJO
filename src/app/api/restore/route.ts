@@ -5,12 +5,11 @@ import path from 'path';
 import JSZip from 'jszip';
 import {
   assertSafeCollectionId,
-  loadCollectionItem,
   loadItem,
-  saveCollectionItem,
   saveItem,
 } from '@/utils/storage/backend';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { loadConversationFileMetadata, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
@@ -244,7 +243,7 @@ async function POST_handler(request: NextRequest) {
       for (const { conversationId } of conversationRestorePlan) {
         // Failure to inspect the destination is an authority failure, not a
         // malformed archive entry that may be skipped before other writes.
-        const existing = await loadCollectionItem<Record<string, unknown> | null>('conversations', conversationId, null);
+        const existing = await loadConversationFileMetadata<Record<string, unknown>>(conversationId);
         if (isPersonaConversationSnapshot(existing)) {
           return NextResponse.json(
             { error: 'Restore cannot overwrite an existing Persona conversation.' },
@@ -271,11 +270,7 @@ async function POST_handler(request: NextRequest) {
         } catch {
           continue;
         }
-        const existing = await loadCollectionItem<Record<string, unknown> | null>(
-          'conversations',
-          conversationId,
-          null,
-        );
+        const existing = await loadConversationFileMetadata<Record<string, unknown>>(conversationId);
         if (isPersonaConversationSnapshot(existing)) {
           return NextResponse.json(
             { error: 'Restore cannot overwrite an existing Persona conversation.' },
@@ -343,7 +338,7 @@ async function POST_handler(request: NextRequest) {
 
     for (const { conversationId, conversation } of conversationRestorePlan) {
       try {
-        await saveCollectionItem('conversations', conversationId, conversation);
+        await restoreConversationFile(conversationId, conversation);
         unmarkConversationDeleted(conversationId);
         await refreshConversationInIndex(conversationId);
         selectionResults.chatHistory.restored++;
