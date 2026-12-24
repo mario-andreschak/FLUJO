@@ -35,6 +35,9 @@ function listedTurn(value: unknown): ListedTurn[] {
   return typeof turn.id !== 'string' || !turn.id ? [] : [{ id: turn.id, status: String(turn.status), error: turn.error,
     items: Array.isArray(turn.items) ? turn.items.map(fields) : [] }];
 }
+/** One input Codex works on in order: each prompt of the person, one after the other. */
+const joinedInput = (prompts: (string | UserInput[])[]) => prompts.flatMap((prompt): UserInput[] =>
+  typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt);
 const transportUnavailable = (error: unknown) => error instanceof Error && error.message === 'Owned Codex app-server transport is unavailable.';
 
 /** Ordinary owned stdio. Native Originals retain their separate admission host.
@@ -73,7 +76,7 @@ export function createCodexAppServerThread(input: {
   if (input.fork && input.resumeThreadId) throw new Error('Codex cannot fork and resume in the same dispatch.');
   const owner = Object.freeze({});
   let child: Child | undefined, threadId = input.resumeThreadId, activeTurnId: string | undefined;
-  let childCloseProof: Promise<void> | undefined;
+  const closeProofs: Promise<void>[] = [];
   let closed = false, running = false, reconnecting = false;
   let awaitingAsyncInput = false;
   let closing: Promise<void> | undefined;
@@ -98,9 +101,20 @@ export function createCodexAppServerThread(input: {
   let runtimeVersion: string | undefined;
   let resumedTurnIds = new Set<string>();
   const endedTurns = new Set<string>();
-  /** Steers whose answer was lost with the connection, settled once the
-   * reconnect has looked their client ids up. */
-  const unconfirmedSteers = new Map<string, (found: boolean | Error) => void>();
+  /** Steers Codex has not shown in its turn yet, by client id. After a lost
+   * connection their ids are looked up: one Codex accepted but did not keep is
+   * sent once more, one it never accepted goes back to the pending inbox. */
+  const openSteers = new Map<string, { prompt: string | UserInput[]; accepted: boolean; settle(found: boolean | Error): void }>();
+  const settleSteer = (clientId: string, found: boolean | Error) => {
+    openSteers.get(clientId)?.settle(found);
+    openSteers.delete(clientId);
+  };
+  const settleAllSteers = (reason: string) => { for (const clientId of [...openSteers.keys()]) settleSteer(clientId, new Error(reason)); };
+  const takeUndeliveredSteers = () => {
+    const prompts = [...openSteers.values()].map(steer => steer.prompt);
+    openSteers.clear();
+    return prompts;
+  };
   const enqueue = (message: Notification) => {
     // Legacy/diagnostic notifications are not consumed by this adapter. Do not
     // let their duplicate output exhaust the bounded application-event queue.
@@ -162,7 +176,7 @@ export function createCodexAppServerThread(input: {
       env: input.env, cwd: input.options.workingDirectory!, owner, signal: lifecycle.signal,
       register: async registration => {
         assertCodexOwnedProcessRegistration(registration, owner);
-        childCloseProof = registration.close;
+        closeProofs.push(registration.close);
       },
       // A connection FLUJO replaces is told to stop first; the transport
       // delivers nothing from it after that.
@@ -290,8 +304,7 @@ export function createCodexAppServerThread(input: {
     activeTurnId = undefined;
     wake?.();
     lifecycle.abort();
-    for (const settle of unconfirmedSteers.values()) settle(new Error('Codex conversation closed before the steering input was confirmed.'));
-    unconfirmedSteers.clear();
+    settleAllSteers('Codex conversation closed before the steering input was confirmed.');
     closing = (async () => {
       // Birth/admission owns a child before open() returns it. Drain that owner
       // before reporting closure, even when cancellation interrupts admission.
@@ -305,8 +318,8 @@ export function createCodexAppServerThread(input: {
   };
   return Object.freeze({
     close,
-    /** Settles once Codex and everything it left running ended; undefined when it never started. */
-    whenClosed: () => childCloseProof ?? child?.registration.close,
+    /** Settles once every Codex of this run and everything it left running ended; undefined when it never started. */
+    whenClosed: () => closeProofs.length ? Promise.all(closeProofs).then(() => undefined) : undefined,
     usage: () => totalUsage,
     /** True when Codex never reported this turn's totals, or reported some FLUJO cannot read. */
     usageUnknown: () => usageUnknown,
@@ -322,14 +335,17 @@ export function createCodexAppServerThread(input: {
     async steer(prompt: string | UserInput[]): Promise<boolean> {
       if (!child || !threadId || !activeTurnId || closed || awaitingAsyncInput || reconnecting) return false;
       const expectedTurnId = activeTurnId, clientUserMessageId = randomUUID();
+      const lookedUp = new Promise<boolean | Error>(settle => openSteers.set(clientUserMessageId, { prompt, accepted: false, settle }));
       try {
         await child.request('turn/steer', { threadId, expectedTurnId, input: wireInput(prompt), clientUserMessageId });
+        const steer = openSteers.get(clientUserMessageId);
+        if (steer) steer.accepted = true;
         return true;
       } catch (error) {
-        if (error instanceof CodexAppServerRpcError) return false;
+        if (error instanceof CodexAppServerRpcError) { openSteers.delete(clientUserMessageId); return false; }
         if (running && !closed && transportUnavailable(error)) {
           // The running turn reconnects and tells whether Codex has this input.
-          const found = await new Promise<boolean | Error>(settle => unconfirmedSteers.set(clientUserMessageId, settle));
+          const found = await lookedUp;
           if (typeof found === 'boolean') return found;
           error = found;
         }
@@ -400,7 +416,7 @@ export function createCodexAppServerThread(input: {
               throw new Error('Codex lost its connection again, so FLUJO could not confirm what Codex received. FLUJO did not send the input again.');
             }
             await Promise.race([reconnect(), stopped]);
-            const wanted = new Set([...clientIds, ...unconfirmedSteers.keys()]);
+            const wanted = new Set([...clientIds, ...openSteers.keys()]);
             const found = new Set<string>();
             let turn: ListedTurn | undefined;
             for (const candidate of listedTurns) for (const item of candidate.items) {
@@ -408,8 +424,7 @@ export function createCodexAppServerThread(input: {
               found.add(item.clientId);
               if (item.clientId === clientIds[0]) turn = candidate;
             }
-            for (const [clientId, settle] of unconfirmedSteers) settle(found.has(clientId));
-            unconfirmedSteers.clear();
+            for (const [clientId, steer] of [...openSteers]) if (found.has(clientId) || !steer.accepted) settleSteer(clientId, found.has(clientId));
             return { turn, found };
           };
           turns: while (true) {
@@ -432,6 +447,7 @@ export function createCodexAppServerThread(input: {
             let currentTurnId: string | undefined;
             let recovered: ListedTurn | undefined;
             let carry: { clientId: string } | undefined;
+            const carryIds = new Set<unknown>();
             const carryLost = () => { if (carry) { carry = undefined; input.onNotResumable?.(); } };
             /** Resolve a drop: the turn Codex holds for this input, or one
              * resend of an input Codex confirmed it does not have. */
@@ -440,6 +456,7 @@ export function createCodexAppServerThread(input: {
                 const { turn, found } = await confirm([clientUserMessageId, ...(carry ? [carry.clientId] : [])]);
                 if (carry && !found.has(carry.clientId)) carryLost();
                 if (turn) { recovered = turn; currentTurnId = turn.id; return; }
+                if (openSteers.size) nextInput = joinedInput([nextInput, ...takeUndeliveredSteers()]);
                 try { currentTurnId = id(record(record(await turnStart()).turn).id); return; } catch (error) {
                   if (!isDrop(error)) throw error;
                 }
@@ -456,6 +473,12 @@ export function createCodexAppServerThread(input: {
             let pendingQuestion: { text: string; questions: unknown[] } | undefined;
             /** Codex wrote its final answer, and nothing it did since says otherwise. */
             let answered = false;
+            /** Judges live items and the items of a turn looked up after a lost connection alike, in their order. */
+            const judge = (item: Record<string, unknown>) => {
+              if (item.type === 'agentMessage') answered ||= item.phase === 'final_answer';
+              // Codex answers new input and new results again; the carry is no question.
+              else if (item.type === 'mcpToolCall' || (item.type === 'userMessage' && !carryIds.has(item.clientId))) answered = false;
+            };
             let usageSeen = false;
             let reportedError: unknown;
             /** The turn has to end now: Codex was told so, or reported an error it does not retry. */
@@ -475,16 +498,19 @@ export function createCodexAppServerThread(input: {
                 recovered = undefined;
                 activeTurnId = undefined;
                 resumedTurnIds.add(turn.id);
+                answered = false;
                 for (const item of turn.items) {
-                  if (item.type !== 'agentMessage' || typeof item.text !== 'string' || item.questions != null) continue;
-                  if (item.phase === 'final_answer') answered = true;
+                  if (item.type !== 'agentMessage') { judge(item); continue; }
+                  if (typeof item.text !== 'string' || item.questions != null) continue;
+                  judge(item);
                   const itemId = typeof item.id === 'string' && item.id ? item.id : randomUUID();
                   if (endedItems.has(endedItem(itemId))) continue;
                   endedItems.add(endedItem(itemId));
                   messageText.delete(itemId);
                   yield messageItem('item.completed', itemId, item.text, item.phase);
                 }
-                if (turn.status === 'completed' || answered) {
+                const undelivered = takeUndeliveredSteers();
+                if (!undelivered.length && (turn.status === 'completed' || answered)) {
                   if (turn.status === 'completed') completedTurnId = turn.id;
                   else input.onNotResumable?.();
                   // The reconnect replays this turn's totals when Codex has them;
@@ -502,11 +528,11 @@ export function createCodexAppServerThread(input: {
                   finished = true;
                   break turns;
                 }
-                if (turn.status !== 'interrupted' && turn.status !== 'failed') {
+                if (!['completed', 'interrupted', 'failed'].includes(turn.status)) {
                   throw new Error('Codex still reports this turn as running elsewhere, so FLUJO could not confirm it. FLUJO did not send the input again.');
                 }
                 if (turnCount >= maxTurns) throw new Error('Codex reached the flow turn limit before the interrupted answer could continue.');
-                nextInput = CODEX_CONTINUE_AFTER_DROP;
+                nextInput = joinedInput([...(turn.status === 'completed' || answered ? [] : [CODEX_CONTINUE_AFTER_DROP]), ...undelivered]);
                 messageText.clear();
                 continue turns;
               }
@@ -525,7 +551,7 @@ export function createCodexAppServerThread(input: {
                 options.signal?.throwIfAborted();
                 if (closed) throw new Error('Codex conversation closed before completion.');
                 if (woke === DROPPED && !queue.length) {
-                  if (pendingQuestion || reportedError !== undefined || (answered && !unconfirmedSteers.size)) end = { status: 'lost' };
+                  if (pendingQuestion || reportedError !== undefined || (answered && !openSteers.size)) end = { status: 'lost' };
                   else {
                     await settleDrop();
                     activeTools.clear();
@@ -579,22 +605,22 @@ export function createCodexAppServerThread(input: {
                       if (!activeTools.size) {
                         mustEnd = true;
                         if (!endedTurns.has(currentTurnId!)) {
-                          try { await child!.request('turn/interrupt', { threadId, turnId: currentTurnId }, 5000); }
+                          try { await Promise.race([child!.request('turn/interrupt', { threadId, turnId: currentTurnId }, 5000), stopped]); }
                           catch (error) {
                             // A received rejection can race natural completion. Anything else
                             // leaves the turn unclear, and ending Codex ends it for certain.
-                            if (!(error instanceof CodexAppServerRpcError)) child!.registration.requestStop();
+                            if (!(error instanceof CodexAppServerRpcError) && !cancelled()) child!.registration.requestStop();
                           }
                         }
                       }
                       questionController.signal.throwIfAborted();
                       continue;
                     }
-                    if (!starts && item.phase === 'final_answer') answered = true;
+                    if (!starts) judge(item);
                     if (starts) messageText.set(itemId, item.text); else messageText.delete(itemId);
                     yield messageItem(type, itemId, item.text, item.phase);
                   } else if (item.type === 'mcpToolCall') {
-                    if (starts) { activeTools.add(itemId); answered = false; } else activeTools.delete(itemId);
+                    if (starts) { activeTools.add(itemId); judge(item); } else activeTools.delete(itemId);
                     yield { type, item: { ...item, id: itemId, type: 'mcp_tool_call',
                       status: starts ? 'in_progress' : item.status === 'failed' ? 'failed' : 'completed' } } as ThreadEvent;
                   } else if (item.type === 'contextCompaction') {
@@ -605,18 +631,20 @@ export function createCodexAppServerThread(input: {
                     const text = starts && !carry ? input.compactionCarry?.() : undefined;
                     if (text) {
                       carry = { clientId: randomUUID() };
+                      carryIds.add(carry.clientId);
                       try {
-                        await child!.request('turn/steer', { threadId, expectedTurnId: currentTurnId,
-                          input: wireInput(text), clientUserMessageId: carry.clientId });
+                        await Promise.race([child!.request('turn/steer', { threadId, expectedTurnId: currentTurnId,
+                          input: wireInput(text), clientUserMessageId: carry.clientId }), stopped]);
                       } catch (error) {
                         if (error instanceof CodexAppServerRpcError) carryLost();
                         else if (!isDrop(error)) throw error;
                       }
                     }
                   } else if (item.type === 'userMessage') {
-                    // Codex answers new input again; the carry is no question.
-                    if (carry && item.clientId === carry.clientId) { if (starts) carry = undefined; }
-                    else if (starts) answered = false;
+                    if (!starts) continue;
+                    judge(item);
+                    if (carry && item.clientId === carry.clientId) carry = undefined;
+                    if (typeof item.clientId === 'string') settleSteer(item.clientId, true);
                   } else if (item.type !== 'reasoning') {
                     note(`item ${typeof item.type === 'string' && /^[a-zA-Z]\w{0,63}$/.test(item.type) ? item.type : 'without a name'}`);
                   }
@@ -684,8 +712,7 @@ export function createCodexAppServerThread(input: {
           options.signal?.removeEventListener('abort', abort);
           running = false;
           awaitingAsyncInput = false;
-          for (const settle of unconfirmedSteers.values()) settle(new Error('Codex turn ended before the steering input was confirmed.'));
-          unconfirmedSteers.clear();
+          settleAllSteers('Codex turn ended before the steering input was confirmed.');
           if (!finished || options.signal?.aborted || activeTurnId) {
             const ending = close();
             // Whoever stopped the turn does not wait for the programs to end.

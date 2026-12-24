@@ -205,6 +205,56 @@ it.each(['refused', 'never used'])('marks the thread unusable when Codex compact
   expect(onNotResumable).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ['its standing instructions', 'turn/steer', { id: 'c1', type: 'contextCompaction' }],
+  ['the end of a turn with a question', 'turn/interrupt', { id: 'q1', type: 'agentMessage', text: 'Which?', delivery: 'async', questions: [{ title: 'Which?' }] }],
+])('Stop is immediate while Codex does not react to %s', async (_name, unanswered, item) => {
+  const controller = new AbortController();
+  fakeProcesses((method, params, fake) => {
+    if (method === 'turn/start') {
+      setImmediate(() => fake.emit(item.type === 'agentMessage' ? 'item/completed' : 'item/started', { turnId: 'turn-1', item }));
+      return { turn: { id: 'turn-1' } };
+    }
+    if (method === unanswered || method === 'turn/interrupt') {
+      if (method === unanswered) setImmediate(() => controller.abort());
+      return new Promise(() => {});
+    }
+    return base()(method, params, fake);
+  });
+  const thread = make({ compactionCarry: () => 'carry', onAsyncQuestion: async () => ({ action: 'decline' }) });
+  const { events } = await thread.runStreamed('input', { signal: controller.signal });
+  await expect((async () => { for await (const _event of events) { /* drain */ } })()).rejects.toThrow('aborted');
+  processes[0].drop();
+  await thread.close();
+});
+
+it('is closed only when everything of every Codex it started has ended', async () => {
+  let clientId = '';
+  const helpers: (() => void)[] = [];
+  fakeProcesses((method, params, fake) => {
+    if (method !== 'turn/start') return base()(method, params, fake);
+    clientId = params.clientUserMessageId as string;
+    setImmediate(() => fake.drop());
+    return { turn: { id: 'turn-1' } };
+  }, (method, params, fake) => base([{ id: 'turn-1', status: 'completed', items: [{ type: 'userMessage', id: 'u1', clientId }] }])(method, params, fake));
+  const start = jest.mocked(startOwnedCodexAppServer).getMockImplementation()!;
+  jest.mocked(startOwnedCodexAppServer).mockImplementation(async input => {
+    await input.register({ close: new Promise<void>(resolve => { helpers.push(resolve); }) } as Parameters<typeof input.register>[0]);
+    return start(input);
+  });
+  const thread = make();
+  await drain(thread);
+  await thread.close();
+  let closed = false;
+  const closing = thread.whenClosed()!.then(() => { closed = true; });
+  expect(helpers).toHaveLength(2);
+  helpers[1]();
+  await new Promise(resolve => setImmediate(resolve));
+  expect(closed).toBe(false);
+  helpers[0]();
+  await closing;
+});
+
 it('starts once more when the first start-up connection is lost before anything was sent', async () => {
   fakeProcesses(
     (method, params, fake) => {
@@ -384,25 +434,72 @@ describe('a finished answer is never lost', () => {
     expect(thread.usageUnknown()).toBe(!counted);
   });
 
-  it('an earlier answer does not stand in for the one to a message sent in between', async () => {
-    let clientId = '';
-    fakeProcesses((method, params, fake) => {
-      if (method !== 'turn/start') return base()(method, params, fake);
-      clientId = params.clientUserMessageId as string;
-      setImmediate(() => {
-        fake.emit('item/completed', { turnId: 'turn-1', item: { ...answer, text: 'First answer.' } });
-        fake.emit('item/started', { turnId: 'turn-1', item: { id: 'user-2', type: 'userMessage', clientId: 'steered' } });
-        fake.drop();
-      });
-      return { turn: { id: 'turn-1' } };
-    }, (method, params, fake) => {
-      if (method !== 'turn/start') return base([{ id: 'turn-1', status: 'interrupted', items: [
-        { id: 'user-1', type: 'userMessage', clientId }, { ...answer, text: 'First answer.', phase: 'commentary' }] }])(method, params, fake);
+  describe('an earlier answer does not stand in for the one to what came after it', () => {
+    const first = { ...answer, text: 'First answer.' };
+    const isAnsweredAgain = (events: Awaited<ReturnType<typeof drain>>) => {
+      expect(events.filter(event => event.type === 'item.completed' && event.item?.text).map(event => event.item?.text)).toEqual(['First answer.', 'Second answer.']);
+      expect(events.at(-1)?.type).toBe('turn.completed');
+      expect(turnStarts()).toHaveLength(2);
+      return (turnStarts()[1].input as { text: string }[]).map(part => part.text);
+    };
+    const secondCodex = (items: () => unknown[]): Handler => (method, params, fake) => {
+      if (method !== 'turn/start') return base([{ id: 'turn-1', status: 'interrupted',
+        items: [{ id: 'user-1', type: 'userMessage', clientId: processes[0].sent.find(([sent]) => sent === 'turn/start')![1].clientUserMessageId }, first, ...items()] }])(method, params, fake);
       completeTurn(fake, 'turn-2', 'Second answer.');
       return { turn: { id: 'turn-2' } };
+    };
+
+    it.each([
+      ['a message', { id: 'user-2', type: 'userMessage', clientId: 'steered' }],
+      ['a tool call', { ...tool, status: 'inProgress' }],
+    ])('%s Codex had begun with', async (_name, item) => {
+      fakeProcesses(codexSends((send, fake) => {
+        send('item/completed', { item: first });
+        send('item/started', { item });
+        fake.drop();
+      }), secondCodex(() => [item]));
+      expect(isAnsweredAgain(await drain(make()))).toEqual([CODEX_CONTINUE_AFTER_DROP]);
     });
-    const events = await drain(make());
-    expect(events.filter(event => event.type === 'item.completed').map(event => event.item?.text)).toEqual(['First answer.', 'Second answer.']);
+
+    it.each([
+      ['its reply was lost, Codex has it', false, true, true, [CODEX_CONTINUE_AFTER_DROP]],
+      ['Codex took it and has it', true, true, true, [CODEX_CONTINUE_AFTER_DROP]],
+      ['Codex took it and lost it', true, false, true, ['also this']],
+    ])('a message sent right before the connection ended: %s', async (_name, replied, recorded, taken, sentNext) => {
+      let steerId: unknown;
+      fakeProcesses((method, params, fake) => {
+        if (method !== 'turn/steer') return codexSends(send => send('item/completed', { item: first }))(method, params, fake);
+        steerId = params.clientUserMessageId;
+        setImmediate(() => fake.drop());
+        return replied ? { turnId: 'turn-1' } : new Promise(() => {});
+      }, secondCodex(() => recorded ? [{ id: 'user-2', type: 'userMessage', clientId: steerId }] : []));
+      const thread = make(), { events } = await thread.runStreamed('input', {});
+      const seen: Awaited<ReturnType<typeof drain>> = [];
+      let steered: Promise<boolean> | undefined;
+      for await (const event of events) {
+        seen.push(event as typeof seen[number]);
+        if (event.type === 'item.completed') steered ??= thread.steer('also this');
+      }
+      expect(await steered).toBe(taken);
+      expect(isAnsweredAgain(seen)).toEqual(sentNext);
+    });
+
+    it('but a message Codex never got goes back, and the answer counts', async () => {
+      fakeProcesses((method, params, fake) => {
+        if (method !== 'turn/steer') return codexSends(send => send('item/completed', { item: first }))(method, params, fake);
+        setImmediate(() => fake.drop());
+        return new Promise(() => {});
+      }, secondCodex(() => []));
+      const thread = make(), { events } = await thread.runStreamed('input', {});
+      let steered: Promise<boolean> | undefined, last = '';
+      for await (const event of events) {
+        last = event.type;
+        if (event.type === 'item.completed') steered ??= thread.steer('also this');
+      }
+      expect(await steered).toBe(false);
+      expect(last).toBe('turn.completed');
+      expect(turnStarts()).toHaveLength(1);
+    });
   });
 
   it.each(['failed', 'interrupted'])('counts when Codex calls the turn %s after its last answer', async status => {

@@ -7,7 +7,9 @@ one. Each ended the run over something that only surprised FLUJO, and none of th
 protected the person.
 
 - When the AI says the turn is over, or its connection ends right after the last
-  answer, the answer counts.
+  answer, the answer counts. An answer from before a newer message of the person or
+  a newer tool call is not the last one, also when FLUJO looks the turn up after a
+  lost connection.
 - A tool call without an answer is written down as "not known, it may already have
   taken effect" (`answerOpenToolCalls`), right behind the call. A late answer is
   ignored. The call's running work is told to stop.

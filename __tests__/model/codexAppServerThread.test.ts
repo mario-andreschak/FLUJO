@@ -261,8 +261,11 @@ it('retains branded registration close proof when admission rejects before retur
   });
   const thread = make(), { events } = await thread.runStreamed('input', {});
   await expect(events.next()).rejects.toBe(failure);
-  expect(thread.whenClosed()).toBe(proof);
-  closed(); await expect(thread.whenClosed()).resolves.toBeUndefined();
+  let ended = false;
+  const whenClosed = thread.whenClosed()!.then(() => { ended = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  expect(ended).toBe(false);
+  closed(); await whenClosed;
 });
 
 it('routes only an opted-in direct question for the owned active turn', async () => {
