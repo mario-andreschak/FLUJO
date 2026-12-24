@@ -149,7 +149,7 @@ async function storeModel(transfer: FleetTransferItem, from: string): Promise<Ou
   if (!result.success) {
     throw FleetError.of('INVALID_REQUEST', 'This model could not be saved here.', { detail: result.error, action: 'Fix the model on the sending machine, then copy again.' });
   }
-  return { name: model.displayName || model.name };
+  return { name: model.displayName || model.name, ...(result.keyNeeded ? { notice: result.keyNeeded } : {}) };
 }
 
 /** Secret values left out on the sender keep the value this machine already has. */

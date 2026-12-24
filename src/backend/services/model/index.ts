@@ -23,7 +23,6 @@ import {
   normalizeReasoningEffortOptions,
   validateModelConfiguration,
 } from '@/shared/types/model/provider';
-import { MASKED_API_KEY } from '@/shared/types/constants';
 import {
   encryptApiKey,
   decryptApiKey,
@@ -38,7 +37,7 @@ import {
   getProviderFromBaseUrl
 } from './provider';
 import { modelCache, filterModels } from './cache';
-import { sameCatalogueEndpoint } from './catalogueDestination';
+import { keyForDestination, keyNeededMessage, type KeyRequest } from './storedKey';
 import { testModelConnection } from './testConnection';
 import { ModelTestResult } from '@/shared/types/model/response';
 import { getCompletionAdapter, type ModelCaller } from './adapters';
@@ -69,6 +68,14 @@ import { newRecordId } from '@/shared/recordId';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
 import { HOSTED_CUSTOMER_REFUSED, assertHostedCustomerMayRun, hostedCustomerModelRefusal } from '@/backend/services/security/hostedCustomer';
+
+/** What a save may carry beside the model itself; neither is stored. */
+type ModelToSave = Model & {
+  /** Copy the stored key of this model (a duplicate). */
+  credentialSourceId?: unknown;
+  /** The person chose the key's workspace variable for this address. */
+  keyChosenHere?: unknown;
+};
 
 function catalogWriteFailure(error: unknown): ModelServiceResponse {
   return {
@@ -276,8 +283,14 @@ class ModelService {
       // point that prevents an unencrypted key from being written to disk. A duplicate
       // arrives with the masked placeholder and names its source: its stored key is
       // copied server-side, so the browser never holds it (#1278).
-      const { credentialSourceId, ...incoming } = model as Model & { credentialSourceId?: unknown };
-      const credentialSource = typeof credentialSourceId === 'string' ? models.find(item => item.id === credentialSourceId) : undefined;
+      const { credentialSourceId, keyChosenHere, ...incoming } = model as ModelToSave;
+      const { ApiKey, keyNeeded } = await this.resolveApiKeyForSave({
+        given: incoming.ApiKey ?? '',
+        chosenHere: keyChosenHere === true,
+        source: typeof credentialSourceId === 'string' ? models.find(item => item.id === credentialSourceId) : undefined,
+        wanted: incoming,
+        models,
+      });
       const normalizedEffortOptions = normalizeReasoningEffortOptions(incoming.reasoningEffortOptions);
       const modelToSave: Model = {
         ...incoming,
@@ -286,7 +299,7 @@ class ModelService {
         ...(normalizedEffortOptions.ok && normalizedEffortOptions.value
           ? { reasoningEffortOptions: normalizedEffortOptions.value } : {}),
         ...(incoming.reasoningEffortWire ? { reasoningEffortWire: incoming.reasoningEffortWire } : {}),
-        ApiKey: await this.resolveApiKeyForSave(incoming.ApiKey, credentialSource?.ApiKey)
+        ApiKey,
       };
       if (!modelToSave.reasoningEffort) delete modelToSave.reasoningEffort;
       if (!modelToSave.reasoningEffortOptions?.length) delete modelToSave.reasoningEffortOptions;
@@ -294,7 +307,7 @@ class ModelService {
 
       await saveItem(StorageKey.MODELS, [...models, modelToSave]);
 
-      return { success: true, model: modelToSave };
+      return { success: true, model: modelToSave, ...(keyNeeded ? { keyNeeded } : {}) };
     } catch (error) {
       log.warn('addModel: Failed to add model:', error);
       return { 
@@ -308,7 +321,9 @@ class ModelService {
    * Decide what to persist for a model's API key on save.
    *
    * The frontend never holds the real key (the API adapter masks it), so it cannot send it
-   * back. This resolves the incoming value against the existing stored key:
+   * back. A stored key asked to go to another origin or provider stays home: the rest is
+   * saved, the key is empty and `keyNeeded` says so (see storedKey.ts). Otherwise this
+   * resolves the incoming value against the existing stored key:
    *   - masked placeholder  -> keep the existing stored key unchanged (the key was not edited)
    *   - "${global:VAR}"      -> store the reference verbatim; it is not a secret and is
    *                             resolved+decrypted on demand at use time
@@ -319,12 +334,16 @@ class ModelService {
    * This is the single authoritative place that prevents the masked placeholder from ever
    * overwriting (and destroying) a real stored key.
    */
-  private async resolveApiKeyForSave(incomingApiKey: string | undefined, existingApiKey: string | undefined): Promise<string> {
-    let incoming = incomingApiKey ?? '';
+  private async resolveApiKeyForSave(request: KeyRequest): Promise<{ ApiKey: string; keyNeeded?: string }> {
+    const { key, savedFor } = keyForDestination(request);
+    if (!savedFor) return { ApiKey: await this.keyToStore(key) };
+    // Ollama takes any key, so nobody has to enter one.
+    return request.wanted.provider === 'ollama'
+      ? { ApiKey: await this.keyToStore('ollama') }
+      : { ApiKey: '', keyNeeded: keyNeededMessage(savedFor) };
+  }
 
-    if (incoming === MASKED_API_KEY) {
-      incoming = existingApiKey ?? '';
-    }
+  private async keyToStore(incoming: string): Promise<string> {
     if (incoming.startsWith('${global:')) {
       return incoming;
     }
@@ -412,9 +431,10 @@ class ModelService {
   }
 
   private async updateModelWithinLease(
-    model: Model,
+    requested: Model,
     maySave: (existing: Model, next: Model) => boolean = () => true,
   ): Promise<ModelOperationResponse> {
+    const { keyChosenHere, ...model } = requested as ModelToSave;
     log.debug('updateModel: Entering method');
     try {
       log.debug('updateModel: validating model metadata', {
@@ -504,7 +524,10 @@ class ModelService {
       // Resolve the API key against the existing stored value. Critically, a masked
       // placeholder coming from the frontend means "unchanged" and must preserve the
       // existing key rather than be encrypted on top of it.
-      updatedModel.ApiKey = await this.resolveApiKeyForSave(model.ApiKey, existingModel.ApiKey);
+      const { ApiKey, keyNeeded } = await this.resolveApiKeyForSave({
+        given: model.ApiKey ?? '', chosenHere: keyChosenHere === true, source: existingModel, wanted: updatedModel, models,
+      });
+      updatedModel.ApiKey = ApiKey;
       const ownerBindingError = validateOwnerCredentialBinding(updatedModel);
       if (ownerBindingError) return { success: false, error: ownerBindingError };
       if (isOwnerCredentialBoundModel(updatedModel) && resolveCompletionAdapterRoute(updatedModel) !== 'openai') {
@@ -529,7 +552,7 @@ class ModelService {
         displayName: updatedModel.displayName
       });
       
-      return { success: true, model: updatedModel };
+      return { success: true, model: updatedModel, ...(keyNeeded ? { keyNeeded } : {}) };
     } catch (error) {
       // Log detailed error
       log.error('updateModel: Failed to update model', { 
@@ -673,6 +696,7 @@ class ModelService {
     searchTerm?: string,
     apiKey?: string,
     profileId?: string,
+    keyChosenHere?: boolean,
   ): Promise<NormalizedModel[]> {
     log.debug('fetchProviderModels: Fetching provider catalogue', {
       hasModelId: Boolean(modelId),
@@ -693,14 +717,11 @@ class ModelService {
         return [];
       }
 
-      let storedModel: Model | undefined;
-      if (modelId) {
-        const models = await this.loadModels();
-        storedModel = models.find(model => model.id === modelId);
-        if (storedModel && hasOwnerBoundFallbackMember(storedModel, models)) {
-          ownerTransportRequired = true;
-          throw new Error('Owner-bound models require an authorized model-step transport.');
-        }
+      const models = await this.loadModels();
+      const storedModel = modelId ? models.find(model => model.id === modelId) : undefined;
+      if (storedModel && hasOwnerBoundFallbackMember(storedModel, models)) {
+        ownerTransportRequired = true;
+        throw new Error('Owner-bound models require an authorized model-step transport.');
       }
       if (storedModel && isOwnerCredentialBoundModel(storedModel)) {
         ownerTransportRequired = true;
@@ -714,29 +735,30 @@ class ModelService {
       if (hostedCustomerModelRefusal({ provider, adapter })) return [];
       const usesNativeGemini = provider === 'gemini' && adapter === 'gemini';
       const usesCodex = provider === 'codex' && adapter === 'codex-cli';
+      const keyToUse = (given: string | undefined) => keyForDestination({
+        given, chosenHere: keyChosenHere, source: storedModel, wanted: { provider, adapter, baseUrl }, models,
+      });
 
       if (provider === 'antigravity-cli' && adapter === 'antigravity-cli') {
         if (baseUrl.trim()) return [];
-        const supplied = apiKey !== undefined && apiKey !== MASKED_API_KEY;
-        if (!supplied && storedModel && storedModel.provider !== 'antigravity-cli') return [];
-        const selected = supplied ? apiKey : storedModel?.ApiKey;
-        const key = selected?.trim() ? await resolveAndDecryptApiKey(selected) : '';
-        if (selected?.trim() && (!key?.trim() || key.includes('${global:'))) throw new Error('Could not resolve the selected Antigravity API key.');
-        const models = await fetchAntigravityCliModels(key || '');
-        return searchTerm?.trim() ? filterModels(models, searchTerm) : models;
+        const { key: selected, savedFor } = keyToUse(apiKey);
+        if (savedFor) return [];
+        const key = selected.trim() ? await resolveAndDecryptApiKey(selected) : '';
+        if (selected.trim() && (!key?.trim() || key.includes('${global:'))) throw new Error('Could not resolve the selected Antigravity API key.');
+        const listed = await fetchAntigravityCliModels(key || '');
+        return searchTerm?.trim() ? filterModels(listed, searchTerm) : listed;
       }
 
       if (usesCodex) {
         // Subscription discovery cannot send a stored key to an edited endpoint.
         if (baseUrl.trim()) return [];
-        const suppliedKey = apiKey && apiKey !== MASKED_API_KEY ? await resolveAndDecryptApiKey(apiKey) : null;
-        const savedKey = !suppliedKey && storedModel?.provider === 'codex'
-          ? await resolveAndDecryptApiKey(storedModel.ApiKey) : null;
+        const { key: selected } = keyToUse(apiKey || undefined);
+        const key = selected ? await resolveAndDecryptApiKey(selected) : null;
         // Explicit API-billed connections use their API catalogue, never the subscription login.
-        const models = suppliedKey || savedKey
-          ? await fetchModelsFromProvider('openai', 'https://api.openai.com/v1', suppliedKey || savedKey, 'openai')
+        const listed = key
+          ? await fetchModelsFromProvider('openai', 'https://api.openai.com/v1', key, 'openai')
           : await fetchCodexModels();
-        return searchTerm?.trim() ? filterModels(models, searchTerm) : models;
+        return searchTerm?.trim() ? filterModels(listed, searchTerm) : listed;
       }
 
       if (!baseUrl.trim() && !usesNativeGemini) {
@@ -750,28 +772,10 @@ class ModelService {
 
       // Resolve the credential before consulting the cache because catalogue
       // visibility can vary by account. Only its cache-lifetime keyed fingerprint enters the key.
-      let resolvedApiKey: string | null = null;
-      if (apiKey && apiKey !== MASKED_API_KEY) {
-        resolvedApiKey = await resolveAndDecryptApiKey(apiKey);
-        log.debug('Using directly supplied API key for provider fetch');
-      } else if (storedModel) {
-        const storedProvider = storedModel.provider ?? getProviderFromBaseUrl(storedModel.baseUrl ?? '');
-        const storedNativeGemini = storedProvider === 'gemini' && storedModel.adapter === 'gemini';
-        // A masked/missing key cannot authorize sending the stored credential to
-        // an unsaved URL or another native provider. Native Gemini's SDK has a
-        // fixed destination; HTTP-compatible adapters share the saved endpoint.
-        if (provider !== storedProvider || usesNativeGemini !== storedNativeGemini
-          || (!usesNativeGemini && !sameCatalogueEndpoint(storedModel.baseUrl, baseUrl))) {
-          log.warn('Stored catalogue credential cannot be reused for a changed destination or provider');
-          return [];
-        }
-        resolvedApiKey = await resolveAndDecryptApiKey(storedModel.ApiKey);
-        log.debug('Resolved stored API key for provider fetch');
-      } else if (modelId) {
-        log.warn(`Model with ID ${modelId} not found for API key resolution`);
-      } else {
-        log.warn('Provider fetch will be unauthenticated');
-      }
+      const { key: selected, savedFor } = keyToUse(apiKey || undefined);
+      if (savedFor) log.info('The stored key belongs to another destination; listing models without it');
+      if (!selected) log.debug('Provider fetch will be unauthenticated', { modelFound: Boolean(storedModel) });
+      const resolvedApiKey = selected ? await resolveAndDecryptApiKey(selected) : null;
 
       const credentialFingerprint = modelCache.credentialFingerprint(resolvedApiKey ?? '');
       const cacheIdentity = {
@@ -840,10 +844,11 @@ class ModelService {
     apiKey?: string;
     provider?: ModelProvider;
     adapter?: ModelAdapter;
+    keyChosenHere?: boolean;
   }): Promise<ModelTestResult> {
     const { modelId, apiKey } = params;
+    const models = await this.loadModels();
     if (modelId) {
-      const models = await this.loadModels();
       const selected = models.find(model => model.id === modelId);
       if (selected && (isOwnerCredentialBoundModel(selected) || hasOwnerBoundFallbackMember(selected, models))) {
         throw new Error('Owner-bound models require an authorized model-step transport.');
@@ -855,14 +860,8 @@ class ModelService {
     let provider = params.provider;
     let adapter = params.adapter;
     let storedModel: Model | null = null;
-    let resolvedApiKey: string | null = null;
 
-    if (apiKey && apiKey !== MASKED_API_KEY) {
-      resolvedApiKey = await resolveAndDecryptApiKey(apiKey);
-    }
-
-    // Fill in any missing fields (and the key, if no usable one was supplied)
-    // from the stored model record.
+    // Fill in any missing fields from the stored model record.
     if (modelId) {
       storedModel = await this.getModel(modelId);
       if (storedModel) {
@@ -889,9 +888,6 @@ class ModelService {
         baseUrl = baseUrl || storedModel.baseUrl;
         provider = provider || storedModel.provider;
         adapter = adapter || storedModel.adapter;
-        if (apiKey === undefined || apiKey === MASKED_API_KEY) {
-          resolvedApiKey = await resolveAndDecryptApiKey(storedModel.ApiKey);
-        }
       }
     }
 
@@ -900,14 +896,22 @@ class ModelService {
     }
     adapter = resolveModelAdapter(provider, adapter);
     assertHostedCustomerMayRun({ provider, adapter });
+    const { key: configuredKey, savedFor } = keyForDestination({
+      given: apiKey, chosenHere: params.keyChosenHere === true, source: storedModel ?? undefined,
+      wanted: { provider, adapter, baseUrl }, models,
+    });
+    if (savedFor) {
+      const skipped = { ok: false, skipped: true, durationMs: 0, content: 'Not sent: the key for this address is missing.' };
+      return { ok: false, model: modelName, baseUrl, provider, sdk: skipped, axios: skipped, diagnosis: keyNeededMessage(savedFor) };
+    }
+    let resolvedApiKey = configuredKey ? await resolveAndDecryptApiKey(configuredKey) : null;
     if (adapter === 'antigravity-cli' && resolvedApiKey?.includes('${global:')) {
       throw new Error('Could not resolve the selected Antigravity API key.');
     }
     if (!resolvedApiKey) {
-      const configuredKey = apiKey !== undefined && apiKey !== MASKED_API_KEY ? apiKey : storedModel?.ApiKey;
       // Empty-key CLI models use the operator's local login. A failed key
       // binding/decryption must still fail rather than selecting another account.
-      if (supportsLocalModelAuth(adapter) && !configuredKey?.trim()) {
+      if (supportsLocalModelAuth(adapter) && !configuredKey.trim()) {
         resolvedApiKey = '';
       } else {
         throw new Error('Could not resolve an API key for this model');

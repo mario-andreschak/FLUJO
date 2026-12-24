@@ -23,6 +23,8 @@ export interface ModelListResponse extends ModelServiceResponse {
  */
 export interface ModelOperationResponse extends ModelServiceResponse {
   model?: Model;
+  /** The model was saved without its key, because the stored key belongs to another address: what to tell the person. */
+  keyNeeded?: string;
 }
 
 /**

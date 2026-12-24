@@ -2001,6 +2001,7 @@ async function installModel(
   if (existing) {
     const res = await modelService.updateModel({ ...existing, ...fields, id: existing.id } as Model);
     if (res.success) {
+      disabledNote ??= res.keyNeeded;
       ledgerEntities.models[displayName] = existing.id;
       const ref: InstallEntityRef = { type: 'model', name: displayName, id: existing.id };
       if (disabledNote) summary.disabled.push({ ...ref, note: disabledNote });
@@ -2014,6 +2015,7 @@ async function installModel(
   const id = uuidv4();
   const res = await modelService.addModel({ id, ...fields } as Model);
   if (res.success) {
+    disabledNote ??= res.keyNeeded;
     ledgerEntities.models[displayName] = id;
     ledgerCreated.models.push(id);
     const ref: InstallEntityRef = { type: 'model', name: displayName, id };
