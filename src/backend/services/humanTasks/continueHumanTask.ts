@@ -18,8 +18,9 @@ import type { HumanTaskDecision, SharedState } from '@/backend/execution/flow/ty
 import { getPendingApproval, putPendingApproval, removePendingApproval } from '@/backend/services/scheduler/pendingApprovals';
 import { updateRunRecord } from '@/backend/services/scheduler/runHistory';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
+import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
-import type { HumanAnswer } from '@/utils/shared/humanStep';
+import { isPastDeadline, type HumanAnswer } from '@/utils/shared/humanStep';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
 
 const log = createLogger('backend/services/humanTasks/continueHumanTask');
@@ -56,7 +57,7 @@ function outputText(state: SharedState | undefined): string | undefined {
 }
 
 /** Bring a scheduled run's history and approval inbox up to date after it went on. */
-async function reconcileScheduledRun(conversationId: string): Promise<void> {
+export async function reconcileScheduledRun(conversationId: string): Promise<void> {
   const entry = await getPendingApproval(conversationId);
   if (!entry || entry.terminalPublication) return;
   const finalState = await loadConversationState(conversationId);
@@ -79,12 +80,12 @@ async function reconcileScheduledRun(conversationId: string): Promise<void> {
   await removePendingApproval(conversationId);
 }
 
-/** The sub-flow parent that waits for this child, if it still does. */
+/** The sub-flow parent that waits for this child, if it still does. It can be at work on the answer of another child. */
 async function waitingParentOf(state: SharedState | undefined, conversationId: string): Promise<SharedState | undefined> {
   const parentId = state?.parentRunId ?? state?.parentConversationId;
   if (!parentId) return undefined;
   const parent = await loadConversationState(parentId).catch(() => undefined);
-  return parent?.status === 'awaiting_tool_approval'
+  return parent && ['awaiting_tool_approval', 'running'].includes(parent.status ?? '')
     && delegatedHumanTasks(parent).some((task) => task.conversationId === conversationId) ? parent : undefined;
 }
 
@@ -187,7 +188,7 @@ export async function continueWaitingParent(
 ): Promise<HumanTaskContinuation> {
   const result = await withConversationExecutionLock(rootId, async (): Promise<HumanTaskContinuation> => {
     const parent = await loadConversationState(rootId);
-    if (!parent || parent.status !== 'awaiting_tool_approval') return { status: 'idle' };
+    if (!parent || parent.status !== 'awaiting_tool_approval' || isWaitingForPerson(parent)) return { status: 'idle' };
     const waits = delegatedHumanTasks(parent);
     if (waits.length === 0) return { status: 'idle' };
     if (parent.personaArchived) return { status: 'blocked', reason: 'An anonymized Persona archive is read-only.' };
@@ -294,7 +295,7 @@ export async function continueHumanTask(
       if (!persona) recordAnswer(state, task.requestId, options.answer);
     }
 
-    const overdue = !task.decision && options.expire === true && now.getTime() >= Date.parse(task.expiresAt);
+    const overdue = !task.decision && options.expire === true && isPastDeadline(task, now);
     if (!task.decision && !overdue && !(persona && options.answer)) return { status: 'idle' };
     const waiting = state.status === 'awaiting_tool_approval'
       && !!state.pendingToolCalls?.some((call) => call.id === task.toolCallId);

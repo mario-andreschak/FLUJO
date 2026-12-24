@@ -59,7 +59,7 @@ import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import { withSubflowOutputConsumption } from '../subflowOutputBudget';
-import type { ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
+import type { LocalToolCall, ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -307,11 +307,11 @@ export class ModelHandler {
       followSetting: !(input.executionExtensionContext || input.nativeOriginalHost || input.personaAttribution || input.unattended),
       stepRequiresApproval: stepApprovalTools.length > 0 ? stepRequiresApproval : undefined,
       onApprovalRequired: input.onApprovalRequired,
-      signal: input.signal ?? input.executionAuthority?.signal,
+      signal: input.signal ?? input.executionAuthority?.signal, askedBy: { conversationId, runId },
     });
 
     const live = createLiveModelProjection({
-      emit, conversationId, nodeId, durableContext, executionAuthority: input.executionAuthority,
+      emit, conversationId, nodeId, durableContext, executionAuthority: input.executionAuthority, signal: input.signal,
     });
     const { liveMessageIds, onTranscriptMessage, onModelDelta, onToolProgress } = live;
     const finishLiveProjection = live.finish;
@@ -800,10 +800,10 @@ export class ModelHandler {
           ? Object.fromEntries(
               Object.entries(recoveryExecutors).map(([toolName, executor]) => [
                 toolName,
-                async (args: Record<string, unknown>): Promise<unknown> => {
+                async (args: Record<string, unknown>, call: LocalToolCall): Promise<unknown> => {
                   await opts?.beforeToolDispatch?.();
                   attemptProducedOutput = true;
-                  const result = await executor(args);
+                  const result = await executor(args, call);
                   await assertFlowExecutionCurrent(opts?.durableContext ?? {});
                   return result;
                 },

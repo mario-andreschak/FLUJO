@@ -3,6 +3,7 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isHumanTaskOpen } from '@/backend/execution/flow/humanTask';
+import { isPastDeadline } from '@/utils/shared/humanStep';
 import { continueHumanTask } from './continueHumanTask';
 import {
   listHumanTaskEntries,
@@ -59,7 +60,7 @@ export async function sweepHumanTasks(
   try {
     for (const entry of await listHumanTaskEntries()) {
       if (entry.status !== 'waiting' && entry.status !== 'decided') continue;
-      const due = options.full === true || entry.status === 'decided' || now.getTime() >= Date.parse(entry.expiresAt);
+      const due = options.full === true || entry.status === 'decided' || isPastDeadline(entry, now);
       if (!due) continue;
       try {
         const result = await continueHumanTask(entry.conversationId, { requestId: entry.requestId, expire: true, now });

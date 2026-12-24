@@ -14,6 +14,7 @@ import {
   acceptOutcome,
   checkHumanAnswer,
   declineOutcome,
+  isPastDeadline,
   type HumanAnswer,
   type HumanOutcome,
   type HumanTaskCallArguments,
@@ -56,7 +57,9 @@ export function humanTaskDigest(task: HumanTaskState): string {
 
 /** The pending call a waiting step shows, carrying its view, digest and deadline. */
 export function humanTaskCall(task: HumanTaskState): FlujoFunctionToolCall {
-  const args: HumanTaskCallArguments = { ...humanTaskView(task), digest: task.digest, expiresAt: task.expiresAt };
+  const args: HumanTaskCallArguments = {
+    ...humanTaskView(task), digest: task.digest, ...(task.expiresAt ? { expiresAt: task.expiresAt } : {}),
+  };
   return { id: task.toolCallId, type: 'function', function: { name: HUMAN_STEP_TOOL_NAME, arguments: JSON.stringify(args) } };
 }
 
@@ -146,7 +149,7 @@ export function decideHumanTask(state: Pick<SharedState, 'humanTask'>, input: Hu
       ? { kind: 'repeat', receipt: receiptOf(task, task.decision) }
       : { kind: 'refused', status: 409, error: 'This step already has a different answer.' };
   }
-  if (now.getTime() >= Date.parse(task.expiresAt)) {
+  if (isPastDeadline(task, now)) {
     return { kind: 'refused', status: 410, error: 'This step timed out before the answer arrived.' };
   }
   task.decision = {
@@ -163,7 +166,7 @@ export function decideHumanTask(state: Pick<SharedState, 'humanTask'>, input: Hu
 /** Record a time-out on a step whose deadline passed with no answer. Never approves. */
 export function expireHumanTask(state: Pick<SharedState, 'humanTask'>, now: Date = new Date()): HumanTaskReceipt | undefined {
   const task = state.humanTask;
-  if (!task || task.decision || now.getTime() < Date.parse(task.expiresAt)) return undefined;
+  if (!task || task.decision || !isPastDeadline(task, now)) return undefined;
   task.decision = { decisionId: randomUUID(), outcome: 'timed_out', decidedAt: now.toISOString(), channel: 'expiry' };
   return receiptOf(task, task.decision);
 }
