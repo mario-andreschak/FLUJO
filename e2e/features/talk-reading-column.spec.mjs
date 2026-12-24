@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
+import { closeNotices, lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
 
 let environment;
 
@@ -19,6 +19,7 @@ test.afterAll(async () => {
 
 async function open(page, demo) {
   await page.addInitScript(lookAtEveryPicture);
+  await closeNotices(page);
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await page.waitForTimeout(500);
@@ -38,7 +39,7 @@ async function turnWheel(page, by) {
   }).toBe(0);
 }
 
-test('nothing that is added below or above moves what the person reads', async ({ page }) => {
+test('answers that arrive below do not move what the person reads, and the button leads to them', async ({ page }) => {
   await open(page, 'pages');
   await isAtEnd(page);
   await turnWheel(page, -900);
@@ -54,7 +55,7 @@ test('nothing that is added below or above moves what the person reads', async (
   await expect(page.getByText(/^New answer 20\./)).toBeInViewport();
 });
 
-test('the way back through 5,000 messages is smooth, holds only what is near, and keeps the focus', async ({ page }) => {
+test('older messages that load above never move what the person reads: 5,000 of them, only the near ones held, the focus kept', async ({ page }) => {
   await open(page, 'pages');
   await isAtEnd(page);
   await turnWheel(page, -600);
@@ -180,8 +181,8 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   await open(page, 'huge');
   await isAtEnd(page);
   await page.evaluate(() => {
-    const { scroller, watch, lineOf } = window.look;
-    window.stopLooking = watch(scroller().firstElementChild, rect => rect.bottom - lineOf('bottom') <= 1);
+    const { scroller, watch } = window.look;
+    window.stopLooking = watch(scroller().firstElementChild, (rect, column) => rect.bottom - column.bottom <= 1);
     window.said = [];
     new MutationObserver(() => window.said.push(performance.now()))
       .observe(document.querySelector('[role="log"]'), { childList: true, characterData: true, subtree: true });
