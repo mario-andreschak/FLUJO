@@ -20,7 +20,6 @@ import {
   getInstallOptions,
   missingRequiredInputs,
   type InstallOption,
-  type ManualLaunchOption,
   type RegistryServer
 } from '@/utils/mcp/registry';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
@@ -58,16 +57,6 @@ export interface UseRegistryInstall {
     option: InstallOption,
     envDefaults?: Record<string, string>
   ) => string[];
-  /**
-   * Launch-and-connect (#392): persist the entry as an ordinary HTTP server with
-   * its `launch` spec attached. No auto test run — nothing is listening until
-   * the user starts the process themselves.
-   */
-  configureAsRemote: (
-    server: RegistryServer,
-    option: ManualLaunchOption,
-    envDefaults?: Record<string, string>
-  ) => void;
   missingFor: (option: InstallOption, envDefaults?: Record<string, string>) => string[];
 }
 
@@ -107,15 +96,6 @@ export function useRegistryInstall({ requireTrust, onHandoff }: UseRegistryInsta
     [buildConfig, close, onHandoff]
   );
 
-  const configureAsRemote = useCallback(
-    (server: RegistryServer, option: ManualLaunchOption, envDefaults?: Record<string, string>) => {
-      const config = buildConfig(server, option, envDefaults);
-      close();
-      onHandoff?.({ to: 'configure', config });
-    },
-    [buildConfig, close, onHandoff]
-  );
-
   const missingFor = useCallback(
     (option: InstallOption, envDefaults?: Record<string, string>) =>
       missingRequiredInputs(option, envDefaults),
@@ -131,7 +111,6 @@ export function useRegistryInstall({ requireTrust, onHandoff }: UseRegistryInsta
     open,
     close,
     install,
-    configureAsRemote,
     missingFor
   };
 }

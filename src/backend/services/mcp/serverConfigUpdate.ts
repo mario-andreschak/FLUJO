@@ -57,6 +57,11 @@ function freeNames(asked: string, others: readonly MCPServerConfig[]): Pick<MCPS
   return { name, givenName: name === asked ? undefined : asked };
 }
 
+/** What a page adds to an app while showing it. None of it belongs to the saved config. */
+const SHOWN_ONLY = ['shownName', 'status', 'error', 'stderrOutput', 'stdioOAuth', 'tools', 'path'];
+const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) =>
+  Object.fromEntries(Object.entries(config).filter(([field]) => !SHOWN_ONLY.includes(field))) as T;
+
 /**
  * Update an MCP server configuration
  */
@@ -174,8 +179,7 @@ async function saveUpdate(
   options: UpdateServerConfigOptions,
   turn: ServerConfigTurn,
 ): Promise<SavedUpdate | MCPServiceResponse> {
-  updates = { ...updates };
-  delete updates.shownName;
+  updates = withoutShownState(updates);
   delete updates.givenName;
 
   // Load all configs from storage
@@ -278,11 +282,7 @@ async function saveUpdate(
   }
 
   // Update the config with the protected values.
-  let updatedConfig: MCPServerConfig = { ...config };
-  updatedConfig = {
-    ...config,
-    ...updates,
-  } as MCPServerConfig;
+  const updatedConfig = { ...withoutShownState(config), ...updates } as MCPServerConfig;
   const refused = await launchChangeRefused(config, updatedConfig);
   if (refused) return refused;
 

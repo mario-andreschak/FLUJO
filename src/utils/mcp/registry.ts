@@ -11,14 +11,11 @@
  * ServerModal's ConfigureTab can finalize (fill in required env vars, test,
  * save) — the same handoff the GitHub/Remote/Reference tabs use.
  *
- * A third shape exists (#392): packages whose `transport.type` is
- * `streamable-http` / `sse` — you launch them locally but talk to them over
- * HTTP. FLUJO does not own that process lifecycle yet, so those surface as
- * `manual-launch` options: visible, with the exact command line to run and the
- * loopback URL to connect to, but never executed by FLUJO.
+ * A package may also run here and answer over HTTP (`streamable-http` / `sse`, #392); it becomes a stdio config
+ * with an `http` address.
  */
 
-import { MCPServerConfig, EnvVarValue, MCPServerIcon, MCPServerSource, MCPLaunchSpec } from '@/shared/types/mcp/mcp';
+import { MCPServerConfig, MCPStdioConfig, EnvVarValue, MCPServerIcon, MCPServerSource, MCPProgramHttpEndpoint } from '@/shared/types/mcp/mcp';
 import { mergeMcpValues, plainMcpValues } from './values';
 
 // ---------------------------------------------------------------------------
@@ -53,7 +50,7 @@ export interface RegistryPackage {
   version?: string;
   registryBaseUrl?: string;
   runtimeHint?: string;
-  transport?: { type?: string; url?: string };
+  transport?: { type?: string; url?: string; headers?: RegistryKeyValueInput[] };
   runtimeArguments?: RegistryArgument[];
   packageArguments?: RegistryArgument[];
   environmentVariables?: RegistryKeyValueInput[];
@@ -134,41 +131,10 @@ export interface RegistryListResponse {
 // Install options
 // ---------------------------------------------------------------------------
 
-/**
- * A registry package that exposes an HTTP endpoint when run locally (#392).
- * FLUJO can describe it exactly — command line and loopback URL — but does not
- * start it (Phase 2). The UI renders these disabled-but-visible with a copyable
- * run command, so users can see the entry instead of it silently vanishing.
- */
-export interface ManualLaunchOption {
-  kind: 'manual-launch';
-  label: string;
-  pkg: RegistryPackage;
-  /** How FLUJO would talk to it once the user has started it. */
-  transport: 'streamable' | 'sse';
-  /** Loopback-verified endpoint, absent when the template could not be resolved safely. */
-  resolvedUrl?: string;
-  /** Why `resolvedUrl` is absent, when it is. */
-  urlError?: 'missing-url' | 'unresolved-placeholder' | 'non-loopback' | 'invalid-url';
-  /** Human detail for `urlError` (unbound placeholder name, rejected host, …). */
-  urlErrorDetail?: string;
-  /** The exact command line the user must run themselves. Displayed, NEVER executed. */
-  runLine: string;
-}
-
 export type InstallOption =
-  | { kind: 'package'; label: string; pkg: RegistryPackage }
-  | { kind: 'remote'; label: string; remote: RegistryRemote }
-  | ManualLaunchOption;
-
-/**
- * True for options FLUJO can install without the user starting anything by
- * hand. Headless install paths (registryInstall, the MCP assistant) filter on
- * this so a `manual-launch` entry is never silently chosen for them.
- */
-export function isAutoInstallable(option: InstallOption): boolean {
-  return option.kind !== 'manual-launch';
-}
+  /** `http` is where the program answers when it speaks HTTP instead of stdio. */
+  | { kind: 'package'; label: string; pkg: RegistryPackage; http?: MCPProgramHttpEndpoint }
+  | { kind: 'remote'; label: string; remote: RegistryRemote };
 
 const PACKAGE_RUNNERS: Record<string, string> = {
   npm: 'npx',
@@ -190,45 +156,10 @@ export function registryTypeLabel(registryType: string): string {
   return REGISTRY_TYPE_LABELS[registryType] || registryType;
 }
 
-/**
- * Why FLUJO can (or cannot) one-click install a registry package. A bare
- * boolean loses the distinction between "we have no idea how to run this" and
- * "we know exactly how to run it, we just don't own the process yet" — and the
- * UI needs that distinction to degrade gracefully instead of hiding the entry.
- */
-export type PackageSupport =
-  | { supported: true }
-  | {
-      supported: false;
-      reason:
-        | 'no-identifier'
-        | 'unknown-runner'
-        /** Launch locally, connect over HTTP (#392) — describable, not yet spawnable. */
-        | 'launch-and-connect'
-        | 'unknown-transport';
-    };
-
-export function packageSupport(pkg: RegistryPackage): PackageSupport {
-  // A package we can only run if we know a runner for its registry type
-  // (or the publisher told us one explicitly via runtimeHint).
-  if (!pkg.identifier) return { supported: false, reason: 'no-identifier' };
-  if (!PACKAGE_RUNNERS[pkg.registryType] && !pkg.runtimeHint) {
-    return { supported: false, reason: 'unknown-runner' };
-  }
-  const transportType = pkg.transport?.type;
-  if (!transportType || transportType === 'stdio') return { supported: true };
-  // Packages that expose an HTTP endpoint when run locally need a
-  // spawn-then-poll flow FLUJO doesn't have yet; they are surfaced as
-  // manual-launch options rather than dropped.
-  if (transportType === 'streamable-http' || transportType === 'sse') {
-    return { supported: false, reason: 'launch-and-connect' };
-  }
-  return { supported: false, reason: 'unknown-transport' };
-}
-
-/** Thin boolean wrapper over {@link packageSupport}. */
+/** A package can only be run with a known program for its registry type, or one the publisher names (`runtimeHint`). */
 export function isPackageSupported(pkg: RegistryPackage): boolean {
-  return packageSupport(pkg).supported;
+  if (!pkg.identifier || (!PACKAGE_RUNNERS[pkg.registryType] && !pkg.runtimeHint)) return false;
+  return ['stdio', 'streamable-http', 'sse'].includes(pkg.transport?.type || 'stdio');
 }
 
 function isRemoteSupported(remote: RegistryRemote): boolean {
@@ -236,79 +167,28 @@ function isRemoteSupported(remote: RegistryRemote): boolean {
 }
 
 /**
- * Quote a token for display in a copyable shell command line. Anything outside
- * the conventional "safe" set is quoted — including `<`/`>`, which appear in the
- * `<PLACEHOLDER>` values we render and would otherwise be shell redirections.
- */
-function shellToken(token: string): string {
-  if (token !== '' && /^[A-Za-z0-9_@%+=:,./-]+$/.test(token)) return token;
-  return `"${token.replace(/(["$`\\])/g, '\\$1')}"`;
-}
-
-/** The exact command line a user would type to start a manual-launch package. */
-export function runCommandLine(command: string, args: string[]): string {
-  return [command, ...args].map(shellToken).join(' ');
-}
-
-/** Build the `manual-launch` option for a launch-and-connect package (#392). */
-function manualLaunchOption(pkg: RegistryPackage): ManualLaunchOption {
-  // Display form: the user's shell has none of the config env, so the command
-  // line must carry the values itself (see `envFlags: 'inline'`).
-  const { command, args } = packageCommandAndArgs(pkg, { envFlags: 'inline' });
-  const transport: 'streamable' | 'sse' = pkg.transport?.type === 'sse' ? 'sse' : 'streamable';
-  const template = pkg.transport?.url;
-  const base: ManualLaunchOption = {
-    kind: 'manual-launch',
-    label: `${registryTypeLabel(pkg.registryType)}: ${pkg.identifier} (manual start)`,
-    pkg,
-    transport,
-    runLine: runCommandLine(command, args)
-  };
-  if (!template) return { ...base, urlError: 'missing-url', urlErrorDetail: 'no transport.url declared' };
-  const resolution = resolveTransportUrl(template, {
-    env: environmentBindings(pkg.environmentVariables),
-    args: {
-      ...argumentBindings(pkg.runtimeArguments),
-      ...argumentBindings(pkg.packageArguments)
-    }
-  });
-  if ('url' in resolution) return { ...base, resolvedUrl: resolution.url };
-  return { ...base, urlError: resolution.error, urlErrorDetail: resolution.detail };
-}
-
-/**
- * All install options for a registry entry: packages first, then hosted
- * remotes, then launch-and-connect packages the user must start themselves.
- * Entries FLUJO genuinely cannot describe (unknown package type, unknown
- * transport, unknown remote type) are still omitted.
+ * All install options for a registry entry: packages first, then hosted remotes, then packages that answer over HTTP.
+ * Entries FLUJO cannot run (unknown package type, unknown transport, no usable address) are left out.
  */
 export function getInstallOptions(server: RegistryServer): InstallOption[] {
-  const options: InstallOption[] = [];
-  const manual: InstallOption[] = [];
-  for (const pkg of server.packages ?? []) {
-    const support = packageSupport(pkg);
-    if (support.supported) {
-      options.push({
-        kind: 'package',
-        label: `${registryTypeLabel(pkg.registryType)}: ${pkg.identifier}`,
-        pkg
-      });
-    } else if (support.reason === 'launch-and-connect') {
-      manual.push(manualLaunchOption(pkg));
+  const packages: InstallOption[] = [];
+  const overHttp: InstallOption[] = [];
+  const remotes = (server.remotes ?? []).filter(isRemoteSupported);
+  for (const pkg of (server.packages ?? []).filter(isPackageSupported)) {
+    const label = `${registryTypeLabel(pkg.registryType)}: ${pkg.identifier}`;
+    if (!pkg.transport?.type || pkg.transport.type === 'stdio') {
+      packages.push({ kind: 'package', label, pkg });
+      continue;
     }
+    const program = httpProgramOf(pkg);
+    if (program && 'http' in program) overHttp.push({ kind: 'package', label, ...program });
+    else if (program && !remotes.some(remote => remote.url === program.url)) remotes.push(program);
   }
-  for (const remote of server.remotes ?? []) {
-    if (isRemoteSupported(remote)) {
-      options.push({
-        kind: 'remote',
-        label: `Remote (${remote.type === 'sse' ? 'SSE' : 'Streamable HTTP'}): ${remote.url}`,
-        remote
-      });
-    }
-  }
-  // Manual-launch entries come last: every existing caller that just takes
-  // options[0] keeps preferring something FLUJO can actually install.
-  return [...options, ...manual];
+  return [...packages, ...remotes.map((remote): InstallOption => ({
+    kind: 'remote',
+    label: `Remote (${remote.type === 'sse' ? 'SSE' : 'Streamable HTTP'}): ${remote.url}`,
+    remote,
+  })), ...overHttp];
 }
 
 // ---------------------------------------------------------------------------
@@ -417,95 +297,93 @@ function argumentsToTokens(args?: RegistryArgument[]): string[] {
   return (args ?? []).flatMap(argumentToTokens);
 }
 
-/**
- * Name → value map for NAMED arguments, preserving what `argumentsToTokens()`
- * necessarily destroys (it flattens `--port 8088` into a token vector). Needed
- * to resolve `{--port}` style URL templates. Deliberately a sibling: the token
- * function has callers and tests that depend on its exact behaviour.
- */
-export function argumentBindings(args?: RegistryArgument[]): Record<string, string> {
-  const bindings: Record<string, string> = {};
-  for (const arg of args ?? []) {
-    if (arg.type !== 'named' || !arg.name) continue;
-    const value = arg.value ?? arg.default;
-    if (value === undefined || value === '') continue;
-    bindings[arg.name] = value;
-  }
-  return bindings;
-}
-
-/** Name → value map for declared environment variables (`value ?? default`). */
-export function environmentBindings(vars?: RegistryKeyValueInput[]): Record<string, string> {
-  const bindings: Record<string, string> = {};
-  for (const v of vars ?? []) {
-    if (!v.name) continue;
-    const value = v.value ?? v.default;
-    if (value === undefined || value === '') continue;
-    bindings[v.name] = value;
-  }
-  return bindings;
-}
-
-export type TransportUrlResolution =
-  | { url: string }
-  | { error: 'unresolved-placeholder' | 'non-loopback' | 'invalid-url'; detail: string };
-
-/**
- * Loopback per RFC 5735 / RFC 4291: `localhost`, the whole 127.0.0.0/8 block,
- * and `::1`. `URL.hostname` brackets IPv6 literals, so strip those first.
- */
+/** Loopback: `localhost`, the whole 127.0.0.0/8 block and `::1`. */
 function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
-  if (host === 'localhost' || host === '::1' || host === '0:0:0:0:0:0:0:1') return true;
-  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (!match) return false;
-  const octets = match.slice(1, 5).map(Number);
-  if (octets.some(octet => octet > 255)) return false;
-  return octets[0] === 127;
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host === '::1' || /^127(\.\d{1,3}){3}$/.test(host);
 }
 
+const FREE_PORT = '${port}';
+const ADDRESS = /^(https?:\/\/)(\[[^\]]+\]|\{[^{}]+\}|[^:/?#{}]+)(?::(\d+|\{[^{}]+\}))?([/?#].*)?$/i;
+const PLACEHOLDER = /\{([^{}]+)\}/g;
+const placeholderName = (token: string | undefined) => token?.match(/^\{([^{}]+)\}$/)?.[1];
+
 /**
- * Resolve a registry `Package.transport.url` template against the entry's own
- * declarations. `{DEVICESHELF_API_PORT}` binds against environment-variable
- * names, `{--host}` / `{--port}` against named-argument names.
- *
- * SECURITY (#392): a launch-and-connect entry means "FLUJO starts this process
- * on your machine". A live scan of the registry found publishers templating
- * this field to PUBLIC endpoints, which would point a config the user believes
- * is local at a third party. Any host that is not loopback is therefore
- * rejected outright; such entries fall back to the plain remote path, which
- * carries the marketplace trust gate.
+ * How FLUJO runs a package that answers over HTTP: the package on a port of its own (`${port}`, see
+ * MCPProgramHttpEndpoint) and its address. Publishers write the address with the names of their own arguments and
+ * variables, `http://localhost:{PORT}/mcp` or `http://{--host}:{--port}/mcp`. Some give an address on the internet
+ * instead: that is a hosted server, not a program on this computer.
  */
-export function resolveTransportUrl(
-  urlTemplate: string,
-  bindings: { env: Record<string, string>; args: Record<string, string> }
-): TransportUrlResolution {
-  const unbound: string[] = [];
-  const substituted = urlTemplate.replace(/\{([^{}]+)\}/g, (_match, name: string) => {
-    const value = bindings.args[name] ?? bindings.env[name];
-    if (value === undefined || value === '') {
-      unbound.push(name);
-      return '';
-    }
-    return value;
-  });
-  if (unbound.length > 0) {
-    return { error: 'unresolved-placeholder', detail: unbound.join(', ') };
+function httpProgramOf(given: RegistryPackage): { pkg: RegistryPackage; http: MCPProgramHttpEndpoint } | RegistryRemote | null {
+  const address = given.transport?.url?.match(ADDRESS);
+  if (!address) return null;
+  const [, protocol, hostToken, portToken, rest = ''] = address;
+  const pkg = structuredClone(given);
+  const runtimeArguments = pkg.runtimeArguments ??= [];
+  const variables = pkg.environmentVariables ??= [];
+  const inputs: Array<{ name?: string; value?: string; default?: string }> = [
+    ...pkg.packageArguments ?? [], ...runtimeArguments, ...variables,
+  ];
+  const inputOf = (token: string | undefined) => {
+    const name = placeholderName(token);
+    return name === undefined ? undefined : inputs.find(input => input.name === name);
+  };
+  const valueOf = (input: { value?: string; default?: string } | undefined) => input?.value || input?.default;
+  const hostInput = inputOf(hostToken);
+  const host = placeholderName(hostToken) ? valueOf(hostInput) : hostToken;
+  if (!host) return null;
+  if (!isLoopbackHost(host) && host !== '0.0.0.0') {
+    const url = given.transport!.url!;
+    return url.includes('{') ? null : { type: given.transport!.type!, url, headers: given.transport!.headers };
   }
 
-  let parsed: URL;
-  try {
-    parsed = new URL(substituted);
-  } catch {
-    return { error: 'invalid-url', detail: substituted };
-  }
-  if (!/^https?:$/.test(parsed.protocol)) {
-    return { error: 'invalid-url', detail: substituted };
-  }
-  if (!isLoopbackHost(parsed.hostname)) {
-    return { error: 'non-loopback', detail: parsed.hostname };
-  }
-  return { url: parsed.toString() };
+  const fromEnvironment = (name: string, secret: boolean, required: boolean) => {
+    const variable = name.replace(/[^a-z0-9]+/gi, '_').replace(/^_+/, '').toUpperCase();
+    const declared = variables.find(input => input.name.toUpperCase() === variable);
+    if (declared) declared.isRequired ||= required;
+    else variables.push({ name: variable, isRequired: required, isSecret: secret });
+    return `\${env:${declared?.name ?? variable}}`;
+  };
+  const fillIn = (text: string, secret: boolean) => text.replace(PLACEHOLDER, (_match, name: string) => {
+    const value = name.startsWith('-') ? valueOf(inputOf(`{${name}}`)) : undefined;
+    return value ?? fromEnvironment(name, secret, true);
+  });
+
+  const declaredPort = placeholderName(portToken) ? valueOf(inputOf(portToken)) : portToken;
+  const portInput = inputOf(portToken)
+    ?? inputs.find(input => declaredPort && /port/i.test(input.name ?? '') && valueOf(input) === declaredPort);
+  const portVariable = variables.find(input => input === portInput)?.name;
+  let port = portInput ? FREE_PORT : declaredPort;
+  const inContainer = pkg.registryType === 'oci'
+    && !runtimeArguments.some(({ name, value }) => /^--net(work)?(=host)?$/.test(name ?? value ?? '') && /host/.test(`${name}${value}`));
+  if (inContainer && (portInput || declaredPort)) {
+    const isMapping = ({ name }: RegistryArgument) => name === '-p' || name === '--publish';
+    const mapped = runtimeArguments.filter(isMapping)
+      .map(input => (valueOf(input) ?? '').replace(/\/\w+$/, '').split(':'))
+      .find(parts => parts.at(-2) === declaredPort)?.at(-1);
+    if (portInput && !declaredPort) portInput.value = FREE_PORT;
+    if (hostInput && isLoopbackHost(host)) hostInput.value = '0.0.0.0';
+    const inside = mapped ?? (portVariable ? `\${env:${portVariable}}` : declaredPort ?? FREE_PORT);
+    pkg.runtimeArguments = [
+      ...runtimeArguments.filter(input => !isMapping(input) || !(valueOf(input) ?? '').includes(`${declaredPort}:`)),
+      { type: 'named', name: '-p', value: `127.0.0.1:${FREE_PORT}:${inside}` },
+    ];
+    port = FREE_PORT;
+  } else if (portInput) {
+    portInput.value = FREE_PORT;
+    if (portVariable) port = `\${env:${portVariable}}`;
+  } else if (portToken && !port) return null;
+
+  const headers = Object.fromEntries((given.transport?.headers ?? []).filter(header => header.name).map(header => [header.name,
+    valueOf(header) ? fillIn(valueOf(header)!, true) : fromEnvironment(`header ${header.name}`, true, Boolean(header.isRequired))]));
+  return {
+    pkg,
+    http: {
+      url: `${protocol}${host === '0.0.0.0' ? 'localhost' : host}${port ? `:${port}` : ''}${fillIn(rest, false)}`,
+      type: given.transport?.type === 'sse' ? 'sse' : 'streamable',
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    },
+  };
 }
 
 function buildEnvRecord(vars?: RegistryKeyValueInput[]): Record<string, EnvVarValue> {
@@ -566,45 +444,8 @@ function ociImage(pkg: RegistryPackage): string {
   return !hasTagOrDigest && pkg.version ? `${pkg.identifier}:${pkg.version}` : pkg.identifier;
 }
 
-/**
- * The runner command + argument vector for a package, shared by the stdio
- * builder and the launch-and-connect builder so both describe the *same*
- * process (one FLUJO spawns, one the user spawns).
- */
-/**
- * Env flags for a command line a HUMAN copies and runs (#392 manual launch).
- *
- * The pass-through form (`-e NAME`) only works when the process that runs
- * docker already has NAME in its environment — true when FLUJO spawns it with
- * the config env, false for a user pasting the line into a shell, where a bare
- * `-e PORT` silently never reaches the container. So the displayed line inlines
- * the value the registry declared, and shows an explicit `<NAME>` placeholder
- * where there is nothing to inline. Secrets are NEVER inlined: they are the
- * user's to supply, and a copyable command is a very easy way to leak one.
- */
-function inlineEnvFlags(vars?: RegistryKeyValueInput[]): string[] {
-  const flags: string[] = [];
-  for (const v of vars ?? []) {
-    if (!v.name) continue;
-    const value = v.value ?? v.default;
-    const inlineable = !v.isSecret && value !== undefined && value !== '';
-    flags.push('-e', `${v.name}=${inlineable ? value : `<${v.name}>`}`);
-  }
-  return flags;
-}
-
-function packageCommandAndArgs(
-  pkg: RegistryPackage,
-  options: {
-    /**
-     * `passthrough` (default) names env vars only (`-e NAME`) so the values in
-     * the server config — which the user can still edit afterwards — stay the
-     * single source of truth for the process FLUJO spawns. `inline` renders a
-     * self-contained line for display/copying.
-     */
-    envFlags?: 'passthrough' | 'inline';
-  } = {}
-): {
+/** The program and arguments that run a package. */
+function packageCommandAndArgs(pkg: RegistryPackage): {
   command: string;
   args: string[];
   env: Record<string, EnvVarValue>;
@@ -626,10 +467,7 @@ function packageCommandAndArgs(
       // docker run -i --rm [runtime args] [-e VAR ...] image [package args]
       // Env vars are declared with bare -e flags so the values FLUJO passes to
       // the spawned docker process (from the config's env) reach the container.
-      const envFlags =
-        options.envFlags === 'inline'
-          ? inlineEnvFlags(pkg.environmentVariables)
-          : Object.keys(env).flatMap(name => ['-e', name]);
+      const envFlags = Object.keys(env).flatMap(name => ['-e', name]);
       const base = runtimeTokens[0] === 'run' ? [] : ['run', '-i', '--rm'];
       args = [...base, ...runtimeTokens, ...envFlags, ociImage(pkg), ...packageTokens];
       break;
@@ -646,7 +484,10 @@ function packageCommandAndArgs(
   return { command, args, env };
 }
 
-function buildPackageConfig(server: RegistryServer, pkg: RegistryPackage): Partial<MCPServerConfig> {
+function buildPackageConfig(
+  server: RegistryServer,
+  { pkg, http }: Extract<InstallOption, { kind: 'package' }>,
+): Partial<MCPServerConfig> {
   const { command, args, env } = packageCommandAndArgs(pkg);
   const base = baseConfig(server);
   return {
@@ -654,6 +495,7 @@ function buildPackageConfig(server: RegistryServer, pkg: RegistryPackage): Parti
     transport: 'stdio',
     command,
     args,
+    ...(http ? { http } : {}),
     env,
     // Registry packages have no checkout, but still get a dedicated workspace
     // root. Package runners such as npx/uvx launch from a private runtime cwd (see
@@ -662,36 +504,16 @@ function buildPackageConfig(server: RegistryServer, pkg: RegistryPackage): Parti
   } as Partial<MCPServerConfig>;
 }
 
-/**
- * Launch-and-connect config (#392): an ordinary streamable/sse config whose
- * `launch` field records the process that has to be running behind it.
- *
- * Phase 1 produces and PERSISTS this shape; nothing spawns it. `serverUrl` is
- * empty when the registry's URL template could not be resolved to a verified
- * loopback endpoint — the user fills it in in the Configure tab, exactly as
- * with any other placeholder the registry left behind.
- */
-function buildLaunchAndConnectConfig(
-  server: RegistryServer,
-  option: ManualLaunchOption
-): Partial<MCPServerConfig> {
-  const { command, args, env } = packageCommandAndArgs(option.pkg);
-  const base = baseConfig(server);
-  const launch: MCPLaunchSpec = {
-    command,
-    ...(args.length > 0 ? { args } : {}),
-    ...(Object.keys(env).length > 0 ? { env } : {})
-  };
-  return {
-    ...base,
-    transport: option.transport,
-    serverUrl: option.resolvedUrl ?? '',
-    headers: {},
-    env,
-    launch,
-    // Keep the user-facing server root distinct from the future launcher cwd.
-    rootPath: `mcp-servers/${base.name}`
-  } as Partial<MCPServerConfig>;
+/** An app whose program the person starts by hand (`launch`), turned into one FLUJO starts; null when that is not possible. */
+export function startedByFlujo(config: MCPServerConfig): MCPStdioConfig | null {
+  if ((config.transport !== 'streamable' && config.transport !== 'sse') || !config.launch) return null;
+  const { launch, serverUrl, headers, transport: type, ...rest } = config;
+  if (!URL.canParse(serverUrl) || Object.keys(headers ?? {}).length > 0) return null;
+  const { hostname, port } = new URL(serverUrl);
+  if (!isLoopbackHost(hostname)) return null;
+  const args = [...launch.args ?? []];
+  if (port && args[0] === 'run' && !args.some(arg => /^(-p|--publish|--net)/.test(arg))) args.splice(1, 0, '-p', `127.0.0.1:${port}:${port}`);
+  return { ...rest, transport: 'stdio', command: launch.command, args, http: { url: serverUrl, type } } as MCPStdioConfig;
 }
 
 function buildRemoteConfig(server: RegistryServer, remote: RegistryRemote): Partial<MCPServerConfig> {
@@ -726,10 +548,8 @@ export function buildConfigFromOption(
   option: InstallOption
 ): Partial<MCPServerConfig> {
   const config = option.kind === 'package'
-    ? buildPackageConfig(server, option.pkg)
-    : option.kind === 'manual-launch'
-      ? buildLaunchAndConnectConfig(server, option)
-      : buildRemoteConfig(server, option.remote);
+    ? buildPackageConfig(server, option)
+    : buildRemoteConfig(server, option.remote);
   // Install-origin (#193): every server built from a registry entry carries a
   // `registry` source so package export can serialize it by reference. Both the
   // Marketplace and Spotlight tabs (and the headless installRegistryServer) funnel
@@ -737,12 +557,13 @@ export function buildConfigFromOption(
   const version = option.kind === 'remote'
     ? server.version
     : (option.pkg.version ?? server.version);
+  const requiredValues = requiredInputNames(option);
   const source: MCPServerSource = {
     type: 'registry',
     registryName: server.name,
     ...(version ? { version } : {}),
   };
-  return { ...config, source } as Partial<MCPServerConfig>;
+  return { ...config, ...(requiredValues.length > 0 ? { requiredValues } : {}), source } as Partial<MCPServerConfig>;
 }
 
 // ---------------------------------------------------------------------------
@@ -768,7 +589,7 @@ export interface ResolvedInstallPlan {
   command?: string;
   /** Untruncated argument vector as it would be spawned. */
   args?: string[];
-  /** Endpoint for remote transports. */
+  /** Where a remote server, or a local program that speaks HTTP, answers. */
   serverUrl?: string;
   /**
    * Multi-command sources (notably GitHub) list every reviewed execution step.
@@ -820,7 +641,9 @@ export function resolvedPlanFrom(
     command?: string;
     args?: string[];
     serverUrl?: string;
+    http?: MCPProgramHttpEndpoint;
   };
+  const address = config.serverUrl || config.http?.url;
   const transport = (config.transport ?? 'stdio') as 'stdio' | 'streamable' | 'sse';
   return {
     registryName,
@@ -829,7 +652,7 @@ export function resolvedPlanFrom(
     transport,
     ...(config.command ? { command: config.command } : {}),
     ...(Array.isArray(config.args) ? { args: config.args } : {}),
-    ...(config.serverUrl ? { serverUrl: config.serverUrl } : {}),
+    ...(address ? { serverUrl: address } : {}),
     requiredEnvNames: requiredInputNames(option),
     verificationStatus,
   };

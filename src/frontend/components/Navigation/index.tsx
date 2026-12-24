@@ -116,6 +116,7 @@ const navItems: NavItem[] = [
         icon: GroupsRounded,
       },
       { type: 'link', label: 'harness.title', path: '/harness', tour: 'nav-harness', icon: AutoFixHighRounded },
+      { type: 'link', label: 'nav.packages', path: '/packages', tour: 'nav-packages', icon: Inventory2Rounded },
       { type: 'link', label: 'nav.help', path: '/docs', tour: 'nav-docs', icon: MenuBookRounded },
       { type: 'link', label: 'nav.settings', path: '/settings', tour: 'nav-settings', icon: SettingsRounded },
       {
@@ -134,14 +135,6 @@ const navItems: NavItem[] = [
         icon: AutoStoriesRounded,
         experimental: true,
         parent: '/personas',
-      },
-      {
-        type: 'link',
-        label: 'nav.packages',
-        path: '/packages',
-        tour: 'nav-packages',
-        icon: Inventory2Rounded,
-        experimental: true,        
       },
       {
         type: 'link',
