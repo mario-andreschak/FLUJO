@@ -724,6 +724,7 @@ describe('backup → restore round-trip', () => {
       conversationId: 'protected-persona',
       messages: [{ role: 'user', content: 'overwrite attempt' }],
     }));
+    zip.file('storage/history.json', JSON.stringify([{ id: 'protected-persona', title: 'Older entry' }]));
 
     const before = new Set(conversationFiles.keys());
     const response = await callRestore(
@@ -737,6 +738,7 @@ describe('backup → restore round-trip', () => {
     const restored = [...conversationFiles.entries()].filter(([id]) => !before.has(id));
     expect(restored).toHaveLength(1);
     expect(restored[0][1]).toMatchObject({ conversationId: restored[0][0], messages: [{ content: 'overwrite attempt' }] });
+    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.CHAT_HISTORY, [{ id: restored[0][0], title: 'Older entry' }]);
   });
 
   it('restores legacy history entries beside a modern Persona conversation that has the same id', async () => {

@@ -132,21 +132,6 @@ function stripTimestamps(flow: Flow): string {
   return JSON.stringify(rest);
 }
 
-/**
- * Agents that got equal names before each had a name for programs get theirs once,
- * in their file, so it stays when one of the others is renamed or deleted.
- */
-async function storeMissingProgramNames(): Promise<void> {
-  const stored = await listCollectionItemsWithStats<Flow>(FLOWS_COLLECTION);
-  const named = withApiNames(stored.map(({ item }) => item), flow => flow.name);
-  await Promise.all(named.map((flow, index) => {
-    const { item, mtimeMs } = stored[index];
-    if (flow === item) return undefined;
-    const savedAt = Math.floor(mtimeMs);
-    return saveCollectionItem(FLOWS_COLLECTION, flow.id, { createdAt: savedAt, updatedAt: savedAt, ...flow });
-  }));
-}
-
 // Run the one-time migration from the legacy single-file array to per-flow
 // files. Guarded by a global promise so concurrent callers share one run; on
 // failure the guard is cleared so a later call can retry (the migration is
@@ -162,7 +147,6 @@ async function ensureFlowsMigrated(): Promise<void> {
   const migration = (async () => {
       try {
         await migrateArrayFileToCollection<Flow>(StorageKey.FLOWS, FLOWS_COLLECTION, (f) => f.id);
-        await storeMissingProgramNames();
       } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) throw error;
         log.error('Flow storage migration failed', error);
@@ -211,36 +195,66 @@ export class FlowService { // Add export keyword here
    */
   async loadFlows(): Promise<Flow[]> {
     try {
-      // Try to use cache first
-      if (this.flowsCache) {
-        log.debug('Using cached flows');
-        return this.refreshOwnedFlows(this.flowsCache);
+      const { flows, newlyNamed } = await this.cachedFlows();
+      if (newlyNamed.length) {
+        void withWorkspaceMutation(() => withFlowMutationLock(() => this.storeProgramNames(newlyNamed)))
+          .catch(error => log.warn('Could not save the names for programs of agents with equal names; the next start tries again', error));
       }
-
-      log.debug('Loading flows from storage');
-      await ensureFlowsMigrated();
-      // Backfill server-managed timestamps for legacy flows (#108): flows saved
-      // before createdAt/updatedAt existed have neither, so derive them from the
-      // file's mtime (mirroring the conversations route). Read-only/in-memory —
-      // the next real save persists the values; files are not rewritten here.
-      const raw = await listCollectionItemsWithStats<Flow>(FLOWS_COLLECTION);
-      const flows = raw.map(({ item, mtimeMs }) => {
-        const canonical = canonicalizeFlow(item);
-        if (canonical.createdAt != null && canonical.updatedAt != null) return canonical;
-        const ts = Math.floor(mtimeMs);
-        return {
-          ...canonical,
-          createdAt: canonical.createdAt ?? ts,
-          updatedAt: canonical.updatedAt ?? ts,
-        };
-      });
-      this.flowsCache = withApiNames(flows, flow => flow.name);
-      log.info('Loaded flows from storage', { count: flows.length });
-      return this.refreshOwnedFlows(this.flowsCache);
+      return this.refreshOwnedFlows(flows);
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) throw error;
       log.error('Failed to load flows', error);
       return [];
+    }
+  }
+
+  /** The flows, read unless they are cached, and those that got a name for programs only now. */
+  private async cachedFlows(): Promise<{ flows: Flow[]; newlyNamed: Flow[] }> {
+    if (this.flowsCache) {
+      log.debug('Using cached flows');
+      return { flows: this.flowsCache, newlyNamed: [] };
+    }
+
+    log.debug('Loading flows from storage');
+    await ensureFlowsMigrated();
+    // Backfill server-managed timestamps for legacy flows (#108): flows saved
+    // before createdAt/updatedAt existed have neither, so derive them from the
+    // file's mtime (mirroring the conversations route). Read-only/in-memory —
+    // the next real save persists the values; files are not rewritten here.
+    const raw = await listCollectionItemsWithStats<Flow>(FLOWS_COLLECTION);
+    const stored = raw.map(({ item, mtimeMs }) => {
+      const canonical = canonicalizeFlow(item);
+      if (canonical.createdAt != null && canonical.updatedAt != null) return canonical;
+      const ts = Math.floor(mtimeMs);
+      return {
+        ...canonical,
+        createdAt: canonical.createdAt ?? ts,
+        updatedAt: canonical.updatedAt ?? ts,
+      };
+    });
+    const flows = withApiNames(stored, flow => flow.name);
+    this.flowsCache = flows;
+    log.info('Loaded flows from storage', { count: flows.length });
+    return { flows, newlyNamed: flows.filter((flow, index) => flow !== stored[index]) };
+  }
+
+  /** Agents that got equal names before each had one for programs keep the one loading gave them, also when another is renamed or deleted. */
+  private async storeProgramNames(named: readonly Flow[]): Promise<void> {
+    for (const { id, name, apiName, createdAt, updatedAt } of named) {
+      const stored = await loadCollectionItem<Flow | null>(FLOWS_COLLECTION, id, null);
+      if (stored && stored.name === name && !stored.apiName) {
+        await saveCollectionItem(FLOWS_COLLECTION, id, { createdAt, updatedAt, ...stored, apiName });
+      }
+    }
+  }
+
+  /** Part of every save and delete, whose lock it runs in: afterwards the others no longer show who had the plain name. */
+  private async keepProgramNames(): Promise<void> {
+    try {
+      await this.storeProgramNames((await this.cachedFlows()).newlyNamed);
+    } catch (error) {
+      if (error instanceof BundledFlujoWorkloadError) throw error;
+      log.warn('Could not save the names for programs of agents with equal names', error);
     }
   }
 
@@ -359,6 +373,7 @@ export class FlowService { // Add export keyword here
       }
 
       if (flow && !await this.ownerExists(flow)) return null;
+      if (flow && cached?.apiName && !flow.apiName && cached.name === flow.name) flow.apiName = cached.apiName;
 
       // Refresh the shared cache entry, but only when a cache already exists —
       // never build a partial one-item cache that loadFlows would then trust.
@@ -510,6 +525,7 @@ export class FlowService { // Add export keyword here
           throw new Error('The Flow owner is missing or being deleted.');
         }
       }
+      await this.keepProgramNames();
       flow.apiName = apiNameToStore(flow, await this.loadFlows(), item => item.name);
       if (!flow.apiName) delete flow.apiName;
 
@@ -801,6 +817,7 @@ export class FlowService { // Add export keyword here
       log.debug(`Deleting flow: ${flowId}`);
       await ensureFlowsMigrated();
       const previous = await readStoredFlow(flowId);
+      await this.keepProgramNames();
 
       // Remove only this flow's file.
       await deleteCollectionItem(FLOWS_COLLECTION, flowId);

@@ -50,11 +50,11 @@ it('agents that had equal names before keep a name another one already had, and 
   await runWithWorkspace('older', async () => {
     await ensureWorkspaceDirs();
     for (const [id, name] of [['a', 'Research'], ['b', 'Research'], ['c', 'Research-2']]) await saveCollectionItem('flows', id, flow(id, name));
-    expect(flowApiName((await flowService.getFlow('b'))!)).toBe('Research-3');
     expect(await names()).toEqual({ a: ['Research', 'Research'], b: ['Research', 'Research-3'], c: ['Research-2', 'Research-2'] });
     await flowService.deleteFlow('a');
+    await flowService.saveFlow(flow('d', 'Other'));
     global.__flujo_flowsCacheByWorkspace?.clear();
-    expect(await names()).toEqual({ b: ['Research', 'Research-3'], c: ['Research-2', 'Research-2'] });
+    expect(await names()).toEqual({ b: ['Research', 'Research-3'], c: ['Research-2', 'Research-2'], d: ['Other', 'Other'] });
   });
 });
 

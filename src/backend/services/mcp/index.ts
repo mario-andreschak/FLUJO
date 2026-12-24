@@ -54,15 +54,14 @@ import {
   markConnectFailed,
   markConnected,
   touchRuntime,
-  hasPinnedWork,
   waitUntilUnused,
 } from "./lifecycleCoordinator";
 import {
   acquireLease,
   closeAfterRunningCalls,
-  mayRunBeside,
   getPoolDiagnostics,
   pinServer,
+  staysWhileInUse,
   unpinServer,
   type AcquireResult,
 } from "./mcpLeasePool";
@@ -1536,8 +1535,7 @@ export class MCPService {
       const unused = await waitUntilUnused(serverName);
       const current = this.getClient(serverName);
       if (current !== expectedClient) return current ? { success: true } : this.connectServer(serverName);
-      // An open App keeps its session in this connection, and some apps may not run twice: they are asked again instead of replaced.
-      if (!unused && (hasPinnedWork(serverName) || !mayRunBeside(serverName, await this.getServerConfig(serverName)))) return { success: true };
+      if (!unused && staysWhileInUse(serverName, await this.getServerConfig(serverName))) return { success: true };
     }
     log.info(
       `forceReconnect: Forcing fresh connection for server ${serverName}`,

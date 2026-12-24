@@ -274,8 +274,8 @@ async function POST_handler(request: NextRequest) {
     for (const { selection, storageKey, archivePath, data } of storageRestorePlan) {
       try {
         if (storageKey === StorageKey.FLOWS) {
-          const entries = data as unknown[];
-          const flows = entries.filter(isRecord) as unknown as Flow[];
+          const entries = data as Flow[];
+          const flows = entries.filter(isRecord);
           selectionResults[selection].failed += entries.length - flows.length;
           for (const result of await flowService.restoreFlows(flows)) {
             if (result.success) {

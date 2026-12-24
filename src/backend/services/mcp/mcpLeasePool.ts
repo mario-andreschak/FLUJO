@@ -28,6 +28,7 @@ import {
   addLease,
   addPin,
   getRuntime,
+  hasPinnedWork,
   hasWorkToInterrupt,
   holdRuntime,
   listAllRuntimes,
@@ -155,6 +156,10 @@ function callEnded(client: Client): void {
 /** An isolated or protected app is never started a second time beside its first connection. */
 export const mayRunBeside = (serverName: string, config: MCPServerConfig | null | undefined): boolean =>
   config?.isolation === undefined && !isProtectedExecutionServer(serverName);
+
+/** An open App keeps its session in the connection, and some apps may not run twice: such a connection is not replaced while in use. */
+export const staysWhileInUse = (serverName: string, config: MCPServerConfig | null | undefined): boolean =>
+  hasPinnedWork(serverName) || !mayRunBeside(serverName, config);
 
 /** False when the caller closes `client` now: nothing runs on it, or it may not stay beside a new one. Otherwise its last call closes it. */
 export function closeAfterRunningCalls(
