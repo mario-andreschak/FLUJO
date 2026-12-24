@@ -63,9 +63,9 @@ describe('in a low window', () => {
     element.getBoundingClientRect = () => new DOMRect(64, 300, 512, 36);
     element.scrollIntoView = jest.fn();
     document.body.append(element);
-    const middle = { top: window.innerHeight / 2, left: 64, width: 512, height: 36 };
+    const middle = { top: window.innerHeight / 2, left: 0, width: window.innerWidth, height: 36 };
     const card = document.createElement('div');
-    Object.defineProperty(card, 'offsetHeight', { value: window.innerHeight / 2 });
+    Object.defineProperty(card, 'offsetHeight', { value: window.innerHeight / 2 - 10 });
     const { result } = renderHook(() => useCardPlacement('#low', middle, 'top'));
     expect(element.scrollIntoView).not.toHaveBeenCalled();
     act(() => result.current.cardRef(card));
