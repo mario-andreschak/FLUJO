@@ -261,7 +261,7 @@ it.each([['comes', 'agent', 'memory'], ['goes', 'memory', 'agent']] as const)(
     await chats.setup(chat, { answerer: people[before] });
     chats.toolsToUse = [{ name: 'question', args: { questions: [{ prompt: 'Which colour?', options: ['Blue', 'Red'] }] } }];
     const first = chats.send(chat, 'Paint it.', to[before]);
-    await waitUntil(async () => (await loadConversationState(chat))?.pendingInputs?.length, { waitingFor: 'the question' });
+    await waitUntil(async () => Boolean((await loadConversationState(chat))?.pendingInputs?.length), { waitingFor: 'the question' });
     await chats.setup(chat, { answerer: people[after] });
     await chats.ask(chat, 'Leave it as it is.', to[after]);
     expect((await first).status).toBe(200);
