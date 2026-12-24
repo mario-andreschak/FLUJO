@@ -39,8 +39,9 @@ export const DEFAULT_CONVERSATION_TITLE = 'New Conversation';
  * UI was localized (even in English, where the label is "New conversation" with
  * a lowercase "c"), so nearly every chat kept its placeholder title forever.
  *
- * Keep in sync with `chat.page.newTitle` in `src/frontend/i18n/catalogs/chat.ts`
- * — `__tests__/chat/conversationTitle.test.ts` fails if a locale drifts.
+ * Keep in sync with `chat.page.newTitle` and `chat.page.quickChat` in
+ * `src/frontend/i18n/catalogs/chat.ts` — `__tests__/shared/conversationTitle.test.ts`
+ * fails if a locale drifts.
  */
 export const PLACEHOLDER_CONVERSATION_TITLES: readonly string[] = [
   DEFAULT_CONVERSATION_TITLE,
@@ -51,6 +52,12 @@ export const PLACEHOLDER_CONVERSATION_TITLES: readonly string[] = [
   'Nuova conversazione',
   'Nova conversa',
   '新对话',
+  'Quick chat',
+  'Chat rápido',
+  'Schnell-Chat',
+  'Discussion rapide',
+  'Chat rapido',
+  '快速聊天',
 ];
 
 /** Whitespace/case-insensitive normalization used for placeholder matching. */

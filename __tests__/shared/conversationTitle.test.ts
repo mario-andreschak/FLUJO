@@ -70,10 +70,10 @@ describe('isDefaultConversationTitle', () => {
     expect(isDefaultConversationTitle('New conversation')).toBe(true);
   });
 
-  it('recognizes every localized chat.page.newTitle variant', () => {
+  it.each(['chat.page.newTitle', 'chat.page.quickChat'] as const)('recognizes every localized %s variant', (key) => {
     // Guard against locale drift: any newly added/changed translation of the
     // "new conversation" label must also be accepted by the auto-title gate.
-    const localized = chatMessageRows['chat.page.newTitle'];
+    const localized = chatMessageRows[key];
     expect(localized.length).toBeGreaterThan(1);
     for (const label of localized) {
       expect(isDefaultConversationTitle(label)).toBe(true);
