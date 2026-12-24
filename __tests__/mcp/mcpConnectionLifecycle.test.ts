@@ -21,6 +21,7 @@
  * ladder itself runs against real programs in "a tool server behind a wrapper".
  */
 import type { ChildProcess } from "child_process";
+import { ProcessTree } from "../../bin/process-tree.mjs";
 import { EventEmitter, once } from "events";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -367,6 +368,8 @@ describe.each([["v1", createStdioTransport], ["v2", createBetaTransport]] as con
       const wrapper = (transport as unknown as { _process: ChildProcess })._process;
       pids = [wrapper.pid!, ...await started];
       expect(pids.filter(runs)).toHaveLength(3);
+      // FLUJO looks as soon as the tool answers, and this later look ends after that one.
+      await new ProcessTree(wrapper.pid!).look();
       return { transport, wrapper, client: { transport, close: () => transport.close() } as unknown as Client };
     }
 

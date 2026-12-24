@@ -1,5 +1,6 @@
 import { execFile, spawnSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 
 /**
  * Without a start time nothing is known about the program just now, only that it may still run.
@@ -25,7 +26,10 @@ async function programFromProc(pid) {
 async function programsFromProc() {
   /** @type {Program[]} */
   const programs = [];
-  for (const entry of await readdir('/proc')) if (/^\d+$/.test(entry)) programs.push(...await programFromProc(Number(entry)));
+  const pids = (await readdir('/proc')).filter((entry) => /^\d+$/.test(entry)).values();
+  await Promise.all(Array.from({ length: availableParallelism() }, async () => {
+    for (const pid of pids) programs.push(...await programFromProc(Number(pid)));
+  }));
   return programs;
 }
 
