@@ -21,6 +21,7 @@ import GroupAddOutlinedIcon from '@mui/icons-material/GroupAddOutlined';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isMultiUserMode, type SharedItemKind } from '@/frontend/services/sharedItems';
 import { copyToWorkspace, listCopyTargets, type CopyDependency, type CopyResult, type CopyTarget } from '@/frontend/services/teamCopy';
+import type { Translator } from '@/frontend/i18n/core';
 
 /**
  * "Copy to a team workspace" (#575). Shows nothing unless sign-in for several
@@ -29,11 +30,11 @@ import { copyToWorkspace, listCopyTargets, type CopyDependency, type CopyResult,
  * to enter in the team workspace and which other items the copy still needs.
  */
 
-const KIND_WORDS: Readonly<Record<SharedItemKind, string>> = {
-  flow: 'flow',
-  model: 'model',
-  'mcp-server': 'MCP server',
-};
+const KIND_KEYS = {
+  flow: 'teamCopy.kind.flow',
+  model: 'teamCopy.kind.model',
+  'mcp-server': 'teamCopy.kind.app',
+} as const;
 
 type Step =
   | { kind: 'loading' }
@@ -42,18 +43,23 @@ type Step =
   | { kind: 'done'; result: CopyResult }
   | { kind: 'failed'; message: string; dependencies: readonly CopyDependency[]; targets: CopyTarget[] };
 
-function targetLabel(target: CopyTarget): string {
-  if (target.ownerType === 'team') return target.teamName ? `Team ${target.teamName}: ${target.workspace}` : `Team workspace: ${target.workspace}`;
-  if (target.mine) return `Your workspace: ${target.workspace}`;
-  return `Workspace: ${target.workspace}`;
+function targetLabel(target: CopyTarget, t: Translator): string {
+  if (target.ownerType === 'team') {
+    return target.teamName
+      ? t('teamCopy.target.namedTeam', { team: target.teamName, workspace: target.workspace })
+      : t('teamCopy.target.team', { workspace: target.workspace });
+  }
+  if (target.mine) return t('teamCopy.target.yours', { workspace: target.workspace });
+  return t('teamCopy.target.workspace', { workspace: target.workspace });
 }
 
 function DependencyList({ items }: { items: readonly CopyDependency[] }) {
+  const { t } = useI18n();
   return (
     <Box component="ul" sx={{ m: 0, pl: 3 }}>
       {items.map(item => (
         <li key={`${item.kind}:${item.id}`}>
-          <Typography variant="body2">{item.name} ({KIND_WORDS[item.kind]})</Typography>
+          <Typography variant="body2">{item.name} ({t(KIND_KEYS[item.kind])})</Typography>
         </li>
       ))}
     </Box>
@@ -87,8 +93,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
 
   if (!enabled) return null;
 
-  const words = KIND_WORDS[kind];
-  const title = 'Copy to a team workspace';
+  const title = t('teamCopy.title');
 
   const load = () => {
     active.current?.abort();
@@ -104,7 +109,7 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        setStep({ kind: 'failed', message: error instanceof Error ? error.message : 'Something went wrong. Try again.', dependencies: [], targets: [] });
+        setStep({ kind: 'failed', message: error instanceof Error ? error.message : t('teamCopy.failed'), dependencies: [], targets: [] });
       });
   };
 
@@ -139,27 +144,26 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
         </IconButton>
       </Tooltip>
       <Dialog open={open} onClose={close} fullWidth maxWidth="sm" aria-labelledby={`copy-to-team-${kind}-${itemId}`}>
-        <DialogTitle id={`copy-to-team-${kind}-${itemId}`}>Copy “{itemName}” to another workspace</DialogTitle>
+        <DialogTitle id={`copy-to-team-${kind}-${itemId}`}>{t('teamCopy.dialogTitle', { name: itemName })}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
-            {step.kind === 'loading' && <Typography role="status">Loading the workspaces you can change…</Typography>}
+            {step.kind === 'loading' && <Typography role="status">{t('teamCopy.loading')}</Typography>}
 
             {(step.kind === 'choose' || step.kind === 'copying' || step.kind === 'failed') && targets.length > 0 && (
               <>
                 <Alert severity="info">
-                  Keys, passwords and sign-ins are not copied. After copying, enter the team&apos;s own values in the
-                  team workspace. Your own keys stay in your workspace.
+                  {t('teamCopy.secrets')}
                 </Alert>
-                <TextField select label="Copy into" value={target} disabled={step.kind === 'copying'}
+                <TextField select label={t('teamCopy.copyInto')} value={target} disabled={step.kind === 'copying'}
                   slotProps={{ select: { native: true } }} onChange={event => setTarget(event.target.value)}>
-                  {targets.map(item => <option key={item.workspace} value={item.workspace}>{targetLabel(item)}</option>)}
+                  {targets.map(item => <option key={item.workspace} value={item.workspace}>{targetLabel(item, t)}</option>) }
                 </TextField>
               </>
             )}
 
             {step.kind === 'choose' && targets.length === 0 && (
               <Alert severity="info">
-                There is no other workspace you can change. Ask an admin or a team owner to add you to a team as a member.
+                {t('teamCopy.noTargets')}
               </Alert>
             )}
 
@@ -175,12 +179,12 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
             {step.kind === 'done' && (
               <>
                 <Alert severity="success" role="status">
-                  Copied the {words} as “{step.result.copied.name}” into {step.result.targetWorkspace}.
-                  {kind === 'mcp-server' && ' It is turned off there until someone turns it on.'}
+                  {t('teamCopy.copied', { name: step.result.copied.name, workspace: step.result.targetWorkspace })}
+                  {kind === 'mcp-server' ? ` ${t('teamCopy.appOff')}` : null}
                 </Alert>
                 {step.result.missingValues.length > 0 && (
                   <Stack spacing={1}>
-                    <Typography variant="subtitle2" component="h3">Enter these in the team workspace</Typography>
+                    <Typography variant="subtitle2" component="h3">{t('teamCopy.enterValues')}</Typography>
                     <Box component="ul" sx={{ m: 0, pl: 3 }}>
                       {step.result.missingValues.map(item => (
                         <li key={item.field}>
@@ -193,13 +197,13 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
                 {step.result.missingDependencies.length > 0 && (
                   <Stack spacing={1}>
                     <Typography variant="subtitle2" component="h3">
-                      This {words} uses these, which the team workspace does not have yet. Copy them too:
+                      {t('teamCopy.missingDependencies')}
                     </Typography>
                     <DependencyList items={step.result.missingDependencies} />
                   </Stack>
                 )}
                 {step.result.missingValues.length === 0 && step.result.missingDependencies.length === 0 && (
-                  <Typography variant="body2">Nothing else is needed. It is ready to use there.</Typography>
+                  <Typography variant="body2">{t('teamCopy.ready')}</Typography>
                 )}
               </>
             )}
@@ -207,16 +211,16 @@ export default function CopyToTeamButton({ kind, itemId, itemName, size = 'small
         </DialogContent>
         <DialogActions>
           {step.kind === 'done'
-            ? <Button onClick={close} variant="contained">Done</Button>
+            ? <Button onClick={close} variant="contained">{t('teamCopy.done')}</Button>
             : (
               <>
-                <Button onClick={close} disabled={step.kind === 'copying'}>Cancel</Button>
+                <Button onClick={close} disabled={step.kind === 'copying'}>{t('common.cancel')}</Button>
                 {step.kind === 'failed' && targets.length === 0
-                  ? <Button onClick={load}>Try again</Button>
+                  ? <Button onClick={load}>{t('common.tryAgain')}</Button>
                   : (
                     <Button variant="contained" disabled={(step.kind !== 'choose' && step.kind !== 'failed') || !target}
                       onClick={() => void copy(targets)}>
-                      {step.kind === 'copying' ? 'Copying…' : 'Copy'}
+                      {t(step.kind === 'copying' ? 'teamCopy.copying' : 'teamCopy.copy')}
                     </Button>
                   )}
               </>

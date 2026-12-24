@@ -232,7 +232,9 @@ export default function ReachSettings() {
                 {view.addresses.map((entry) => (
                   <li key={entry.address}>
                     <Typography variant="caption" sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>{entry.address}</Typography>
-                    <Typography variant="caption" color="text.secondary"> · {t(KIND_KEYS[entry.kind])}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {' · '}{t(KIND_KEYS[entry.kind])}{entry.kind === 'network' && entry.address.startsWith('https:') && ` · ${t('fleet.address.encrypted')}`}
+                    </Typography>
                   </li>
                 ))}
               </Box>

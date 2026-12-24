@@ -5,11 +5,15 @@ import '@testing-library/jest-dom';
 
 import LivingWorldGate from '@/frontend/components/AmbientWorld/LivingWorldGate';
 
+let mockPathname = '/';
 const mockTheme = {
-  livingWorldEnabled: true,
+  landscapeMode: 'start' as 'off' | 'start' | 'everywhere',
   themeHydrated: true,
-  visualStyle: 'modern' as 'modern' | 'legacy',
 };
+
+jest.mock('next/navigation', () => ({
+  usePathname: () => mockPathname,
+}));
 
 jest.mock('@/frontend/lazy', () => {
   const dynamicRiverWorldStub = jest.fn(() => <div data-living-world-stub />);
@@ -31,42 +35,39 @@ describe('Living Watershed lazy gate', () => {
   afterEach(() => {
     cleanup();
     mockDynamicRiverWorld.mockClear();
-    mockTheme.livingWorldEnabled = true;
+    mockPathname = '/';
+    mockTheme.landscapeMode = 'start';
     mockTheme.themeHydrated = true;
-    mockTheme.visualStyle = 'modern';
   });
 
-  it('does not mount the dynamic renderer before the theme hydrates', () => {
+  it('does not mount before the appearance preference hydrates', () => {
     mockTheme.themeHydrated = false;
-
     const { container } = render(<LivingWorldGate />);
-
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows the default landscape only on the start page', () => {
+    const start = render(<LivingWorldGate />);
+    expect(start.container.querySelector('[data-living-world-stub]')).toBeInTheDocument();
+    start.unmount();
+
+    mockDynamicRiverWorld.mockClear();
+    mockPathname = '/settings';
+    const settings = render(<LivingWorldGate />);
+    expect(settings.container).toBeEmptyDOMElement();
     expect(mockDynamicRiverWorld).not.toHaveBeenCalled();
   });
 
-  it('does not mount the dynamic renderer when the landscape preference is off', () => {
-    mockTheme.livingWorldEnabled = false;
-
+  it('can show around every ordinary page', () => {
+    mockPathname = '/models';
+    mockTheme.landscapeMode = 'everywhere';
     const { container } = render(<LivingWorldGate />);
-
-    expect(container).toBeEmptyDOMElement();
-    expect(mockDynamicRiverWorld).not.toHaveBeenCalled();
-  });
-
-  it('does not mount the dynamic renderer for the legacy visual style', () => {
-    mockTheme.visualStyle = 'legacy';
-
-    const { container } = render(<LivingWorldGate />);
-
-    expect(container).toBeEmptyDOMElement();
-    expect(mockDynamicRiverWorld).not.toHaveBeenCalled();
-  });
-
-  it('mounts the dynamic renderer for the default-on hydrated Modern theme', () => {
-    const { container } = render(<LivingWorldGate />);
-
     expect(container.querySelector('[data-living-world-stub]')).toBeInTheDocument();
-    expect(mockDynamicRiverWorld).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays off on every page when switched off', () => {
+    mockTheme.landscapeMode = 'off';
+    const { container } = render(<LivingWorldGate />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

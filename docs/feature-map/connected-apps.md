@@ -18,7 +18,7 @@ Here the user gives agents extra abilities by connecting apps (MCP tool servers)
 - `connected-apps-bulk`: "Select", then "Select all" and enable or disable several servers at once.
 - `connected-apps-import-export`: "Import" and "Export" menus, each offering several config formats ("<name> format").
 - `connected-apps-bundle-install`: drop an MCP bundle file (`.mcpb`, or the older `.dxt`) anywhere on the page ("Drop the .mcpb file to install it"), or choose "Import" → "MCP bundle file (.mcpb)…". The dialog "Install an MCP bundle" (or "Update <name>" when that bundle is installed) shows the name, author, "What it will run", "Trust", "Works on", "Tools it lists", "Name in FLUJO" and "Settings". "Trust" shows one of three signature states: "Signed and checked" (who signed it and which authority vouches for them), "Signature not valid" (the reason; "Install" is off) or "Not signed" (a note; installing is allowed). Secret settings are password fields; folder and file settings have a "Choose folder"/"Choose file" button that opens FLUJO's folder browser, and typing the path still works. "Install" refuses a folder or file that does not exist, is the wrong kind, or lies in FLUJO's own key folder. Nothing is unpacked or started before "Install"/"Update". The bundle goes to `mcp-servers/mcpb/<name>` in the workspace; deleting the server deletes that folder.
-- `connected-apps-apps-dashboard`: "MCP Apps Dashboard" button (accessible name "Open MCP Apps Dashboard").
+- `connected-apps-apps-dashboard`: "MCP Apps Dashboard" button (accessible name "Open MCP Apps Dashboard"). "Open app" beside an app's preview opens it in a window that stays while the person goes to other pages.
 - `connected-apps-client-features`: each card's switches "Expose to external apps", "Render interactive apps" and "MCP Skills" sit under "Show advanced options" on the card, folded until opened (an exposed app keeps its address and copy buttons in view below); "Render interactive apps" and "MCP Skills" are on unless turned off; "Edit app" → "Allow this tool to ask you questions" (elicitation: forms and links) is on too. Apps run in an isolated or host-trusted setup keep these off until switched on.
 - `connected-apps-journey`: first-run guide "Your first AI + app agent" with "Inspect and test tools", "Open simple builder" (straight into the simple builder) and "Hide this guide".
 
@@ -47,7 +47,6 @@ Preconditions: a throwaway instance from the verify-flujo skill. Testing a real 
 
 ## Gotchas
 
-- With the "Legacy" look (Settings → Appearance), the main button reads "Add app" and opens the setup dialog straight away instead of the wizard.
 - Each driver command is a fresh browser session; dialogs do not survive between commands. Use `steps` or the `?server=` link.
 - While no app is connected, the first-run guide shows a second "Connect App" button; both open the same wizard.
 - Clicking a disabled server's card does nothing and its name button is off; enable it first.
