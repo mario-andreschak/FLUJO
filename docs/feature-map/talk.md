@@ -1,6 +1,6 @@
 # Chats
 
-Routes: `/chat`. `/chat/new` is the next chat page as far as it is built: a new chat, or with `?conversation=<id>` a chat. Nothing links to it yet. `/chat/new?demo=<name>` shows made-up chats in its reading column, for tests.
+Routes: `/chat`. `/chat/new` is the next chat page as far as it is built: a new chat, or a chat with `/chat/new?conversation=<id>`. Nothing links to it yet. `/chat/new?demo=<name>` shows made-up chats in its reading column, for tests.
 
 Here a user chats. They can talk to one of their saved agents, or start a Quick Chat straight with an AI model, which finds connected apps and saved agents on its own. A "Conversations" sidebar lists past chats; they can be searched, filtered, pinned, renamed, stopped or deleted. While a chat runs, the user can watch the steps the agent carried out, approve tool use, attach files of almost any kind, and open a debugger.
 
