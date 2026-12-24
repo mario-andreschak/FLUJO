@@ -130,8 +130,10 @@ describe('saving an app', () => {
     expect(await mcpService.updateServerConfig('files', { favorite: true })).toMatchObject({ success: false, isGone: true });
   });
 
-  it('still counts a switch as saved when the app could not connect', async () => {
-    fetchMock.mockResolvedValueOnce(jsonResponse(500, { error: 'connect failed' }));
-    expect(await mcpService.updateServerConfig('files', { disabled: false })).toMatchObject({ success: true });
+  it.each([true, false])('counts a switch as saved when it was, although connecting failed: %s', async wasSaved => {
+    const saved = { name: 'files', disabled: !wasSaved };
+    fetchMock.mockResolvedValueOnce(jsonResponse(500, { error: 'connect failed' })).mockResolvedValueOnce(jsonResponse(200, [saved]));
+    expect(await mcpService.updateServerConfig('files', { disabled: false }))
+      .toMatchObject(wasSaved ? { success: true, data: saved } : { success: false, isRefused: false, error: 'connect failed' });
   });
 });
