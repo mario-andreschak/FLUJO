@@ -222,6 +222,6 @@ describe('the drawn part of a long chat', () => {
     expect(firstDrawn(container)).toBe('m51');
 
     rerender(chatView(messages(112), false));
-    expect(firstDrawn(container)).toBe('m53');
+    expect(firstDrawn(container)).toBe('m63');
   });
 });

@@ -26,6 +26,7 @@ import { LocalOnlyConversationIds } from './localOnlyConversations';
 import { startSidebarRefresh } from './sidebarRefresh';
 import { withDeadline } from './deadline';
 import { useBatchedCallback, useInterval, useTimeout } from '@/frontend/hooks/timing';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import { useKeyChange, useKeyedState } from './hooks/useKeyedState';
 import { readWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { CONVERSATION_PINS_PREFERENCE } from '@/utils/shared/conversationPins';
@@ -430,6 +431,7 @@ const Chat: React.FC = () => {
   const [isLoadingDetails, setIsLoadingDetails] = useState<boolean>(false);
   const [isLoadingFullTranscript, setIsLoadingFullTranscript] = useState<boolean>(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
+  const [finishedChatReads, setFinishedChatReads] = useState(0);
 
   // Currently selected conversation ID (persisted)
   const [currentConversationId, setCurrentConversationIdStored] = useLocalStorage<string | null>(
@@ -685,6 +687,12 @@ const Chat: React.FC = () => {
   // must not disarm it (#577).
   const debuggerArmedForNextSendRef = useRef(false);
   const runRequestsRef = useRef(new RunRequests());
+  /** Messages this page sent that the server has not shown to have yet. */
+  const unconfirmedMessageIdsRef = useRef(new Set<string>());
+  const confirmMessages = useCallback((messages: { id: string }[]) => {
+    for (const { id } of messages) unconfirmedMessageIdsRef.current.delete(id);
+  }, []);
+  const latestDetailedConversationRef = useLatest(detailedConversation);
   // An attach is in flight (wildcard breakpoint armed, waiting for the loop to
   // reach its next node) — drives the panel's spinner caption.
   const [debugAttaching, setDebugAttaching] = useState<boolean>(false);
@@ -1312,9 +1320,10 @@ const Chat: React.FC = () => {
       let conversation = await chatService.getConversation(id, {
         messageLimit: CHAT_HYDRATION_MESSAGE_LIMIT,
       });
-      if (loadedWhenAsked && refreshLeavesGap(loadedWhenAsked, conversation)) {
+      if (loadedWhenAsked && refreshLeavesGap(loadedWhenAsked, conversation, unconfirmedMessageIdsRef.current)) {
         conversation = await chatService.getConversation(id);
       }
+      confirmMessages(conversation.messages);
 
       // Guard against an out-of-order response: if the user switched to a
       // different conversation while this request was in flight, a late reply
@@ -1326,10 +1335,10 @@ const Chat: React.FC = () => {
         });
         return;
       }
-      setDetailsError(null);
       // The person sent or edited something meanwhile: this answer is older
       // than what they see, and the end of the new run refreshes the chat.
       if (loadedWhenAsked && runRequestsRef.current.newestSeq(id) !== newestRunWhenAsked) return;
+      setDetailsError(null);
 
       if (
         conversation.mcpAppContexts !== undefined
@@ -1341,7 +1350,9 @@ const Chat: React.FC = () => {
         );
       }
       setDetailedConversation(current => (
-        current?.id === id ? mergeRefreshedChat(current, conversation, loadedWhenAsked) : conversation
+        current?.id === id
+          ? mergeRefreshedChat(current, conversation, loadedWhenAsked, unconfirmedMessageIdsRef.current)
+          : conversation
       ));
       hydratePendingInputs(id, conversation.pendingInputs, inputSnapshotGeneration);
       // After a reload or a restart no live stream can show this prompt again, and
@@ -1405,6 +1416,7 @@ const Chat: React.FC = () => {
       if (currentConversationIdRef.current === id) {
         setIsLoadingDetails(false);
       }
+      setFinishedChatReads(count => count + 1);
     }
   });
 
@@ -1414,6 +1426,7 @@ const Chat: React.FC = () => {
     setIsLoadingFullTranscript(true);
     try {
       const conversation = await chatService.getConversation(id);
+      confirmMessages(conversation.messages);
       if (currentConversationIdRef.current !== id) return;
       setDetailedConversation(current => {
         if (!current || current.id !== id) return current;
@@ -1444,7 +1457,13 @@ const Chat: React.FC = () => {
     } finally {
       setIsLoadingFullTranscript(false);
     }
-  }, [isLoadingFullTranscript, t]);
+  }, [confirmMessages, isLoadingFullTranscript, t]);
+
+  const readWholeChat = async (chat: Conversation): Promise<Conversation> => {
+    const whole = await chatService.getConversation(chat.id);
+    confirmMessages(whole.messages);
+    return mergeRefreshedChat(chat, whole, chat, unconfirmedMessageIdsRef.current);
+  };
 
   // Switching conversations: drop any approval prompt belonging to the previous
   // one so it can't linger on the newly-viewed conversation. The correct prompt
@@ -1471,7 +1490,7 @@ const Chat: React.FC = () => {
   const retryLoadingChat = () => {
     if (currentConversationId) void fetchDetailedConversation(currentConversationId);
   };
-  useInterval(retryLoadingChat, detailsError ? CHAT_REFRESH_RETRY_MS : null);
+  useTimeout(retryLoadingChat, detailsError ? CHAT_REFRESH_RETRY_MS : null, finishedChatReads);
 
   // Treat the first message snapshot for a conversation as passive hydration.
   // Only result ids appended after that baseline are eligible for the default
@@ -1590,7 +1609,7 @@ const Chat: React.FC = () => {
   const conversationUnavailable = Boolean(
     detailedConversation?.personaArchived
     || currentConversationSummary?.personaArchived
-  ) || isLoadingDetails || !(
+  ) || !viewedConversation || !(
     detailedConversation?.personaId
     || currentConversationSummary?.personaId
     || detailedConversation?.flowId
@@ -2140,6 +2159,18 @@ const Chat: React.FC = () => {
     );
   }, []);
 
+  const showSentMessage = (conversationId: string, message: ChatMessage) => {
+    unconfirmedMessageIdsRef.current.add(message.id);
+    setDetailedConversation(current => (
+      current?.id === conversationId && !current.messages.some(({ id }) => id === message.id)
+        ? { ...current, messages: [...current.messages, message], updatedAt: message.timestamp }
+        : current
+    ));
+    setConversationList(prevList => prevList.map(conversation => (
+      conversation.id === conversationId ? { ...conversation, updatedAt: message.timestamp } : conversation
+    )).sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt)));
+  };
+
   // --- Live execution event stream (SSE) ---
   // Tool progress commits at most every TOOL_PROGRESS_COMMIT_INTERVAL_MS; the newest event wins.
   const enqueueToolProgress = useBatchedCallback<Extract<ExecutionEvent, { type: 'tool:progress' }>>((events) => {
@@ -2411,6 +2442,7 @@ const Chat: React.FC = () => {
       case 'message': {
         const incoming = event.message as ChatMessage;
         touch({});
+        confirmMessages([incoming]);
         setDetailedConversation(prev => {
           if (!prev || prev.id !== event.conversationId) return prev;
           const idx = prev.messages.findIndex(m => m.id === incoming.id);
@@ -2700,7 +2732,7 @@ const Chat: React.FC = () => {
         touch({});
         break;
     }
-  }, [enqueueModelDelta, enqueueToolProgress, fetchDetailedConversation, fetchConversations, flushModelDeltas, flushToolProgress, markConvRunning, patchConversationStatus, markConversationStopped, refreshPendingInputs, refreshWorkflows, releaseLiveView, t]);
+  }, [confirmMessages, enqueueModelDelta, enqueueToolProgress, fetchDetailedConversation, fetchConversations, flushModelDeltas, flushToolProgress, markConvRunning, patchConversationStatus, markConversationStopped, refreshPendingInputs, refreshWorkflows, releaseLiveView, t]);
 
   // The stream lost its place (a reset, or the browser gave up reconnecting).
   // Reload the chat: a confirmed run the server reports finished is let go
@@ -3240,11 +3272,7 @@ const Chat: React.FC = () => {
             content,
             timestamp: sentAt,
           };
-          setDetailedConversation(current => (
-            current?.id === convId && !current.messages.some(message => message.id === messageId)
-              ? { ...current, messages: [...current.messages, steeringMessage] }
-              : current
-          ));
+          showSentMessage(convId, steeringMessage);
           log.debug('Run in progress — injected steering message into the live run', {
             conversationId: convId,
             messageId,
@@ -3275,20 +3303,31 @@ const Chat: React.FC = () => {
       }
     }
 
-    log.debug('Sending message', { conversationId: detailedConversation.id, contentLength: content.length, attachmentsCount: attachments.length });
+    const latestConversation = latestDetailedConversationRef.current;
+    const conversation = latestConversation?.id === detailedConversation.id ? latestConversation : detailedConversation;
+
+    // A Persona draft intentionally has no Flow selected; metadata.personaId
+    // routes it through the trusted dispatcher instead.
+    if (!conversation.personaId && !conversation.flowId) {
+      setError(t('chat.page.chooseAgent'));
+      emitBigTutorialEvent({ type: 'chat-run-status', conversationId: conversation.id, status: 'error' });
+      return;
+    }
+
+    log.debug('Sending message', { conversationId: conversation.id, contentLength: content.length, attachmentsCount: attachments.length });
 
     // Determine the appropriate processNodeId for the user message
     let nodeIdToAssign: string | undefined = undefined;
-    const existingMessages = detailedConversation.messages;
+    const existingMessages = conversation.messages;
     const isFirstUserMessage = !existingMessages.some(msg => msg.role === 'user');
-    const currentFlowId = detailedConversation.flowId;
+    const currentFlowId = conversation.flowId;
 
     // A queued message carries the node pick captured at enqueue time; a live
     // send reads the current one-shot nodeOverride state (and clears it).
     const manualNode = opts?.fromQueue ? (opts.nodeOverride ?? null) : nodeOverride;
     // Persona targeting resolves its immutable Behavior only inside the
     // trusted dispatcher. The browser must not infer a Flow or node authority.
-    if (detailedConversation.personaId) {
+    if (conversation.personaId) {
       if (!opts?.fromQueue) setNodeOverride(null);
     } else if (manualNode) {
       // The user manually picked a node in the chat input's node picker: the
@@ -3355,35 +3394,12 @@ const Chat: React.FC = () => {
       processNodeId: nodeIdToAssign // Assign the determined processNodeId
     };
 
-    // Optimistically update detailed conversation state
-    const updatedDetailedConv = {
-      ...detailedConversation,
-      messages: [...detailedConversation.messages, userMessage]
-    };
-    updateDetailedConversationState(updatedDetailedConv); // Use the callback
+    showSentMessage(conversation.id, userMessage);
 
-    // A Persona draft intentionally has no Flow selected; metadata.personaId
-    // routes it through the trusted dispatcher instead.
-    if (updatedDetailedConv.personaId || updatedDetailedConv.flowId) {
-      const turnMcpSkillSelections = opts?.fromQueue
-        ? opts.mcpSkillSelections
-        : selectedMcpSkillSelections;
-      const success = await sendToChatCompletions(updatedDetailedConv, {
-        appendMessage: userMessage,
-        mcpSkillSelections: turnMcpSkillSelections,
-      });
-      // Refresh conversation list after successful send? Only if title/timestamp changed significantly.
-      // The backend updates the timestamp, so the list will re-sort on next fetch.
-      // Let's skip explicit refetch here unless needed.
-      // if (success) {
-      //   await fetchConversations(currentConversationId); // Refetch list, keeping current selection
-      // }
-    } else {
-      setError(t('chat.page.chooseAgent'));
-      emitBigTutorialEvent({ type: 'chat-run-status', conversationId: updatedDetailedConv.id, status: 'error' });
-      // Revert optimistic update?
-       setDetailedConversation(detailedConversation); // Revert to previous detailed state
-    }
+    await sendToChatCompletions({ ...conversation, messages: [...existingMessages, userMessage] }, {
+      appendMessage: userMessage,
+      mcpSkillSelections: opts?.fromQueue ? opts.mcpSkillSelections : selectedMcpSkillSelections,
+    });
   };
 
   // Handle a conversation run response (from the OpenAI completion call, or the
@@ -3440,17 +3456,7 @@ const Chat: React.FC = () => {
       setLoadingConversationId(null);
       closeEventStream();
       stopPolling(); // Stop any active polling
-      // Update detailed conversation from debug state if needed (e.g., messages)
-      setDetailedConversation(prev => {
-        if (prev?.id === conversationId && debugState.messages) {
-          // Avoid unnecessary updates if messages haven't changed
-          if (JSON.stringify(prev.messages) !== JSON.stringify(debugState.messages)) {
-             log.debug("Updating detailed conversation messages from debug state");
-             return { ...prev, messages: debugState.messages, updatedAt: debugState.updatedAt };
-          }
-        }
-        return prev;
-      });
+      void fetchDetailedConversation(conversationId);
       // Update conversation list status, title, and flowId from debug state
       setConversationList(prevList => prevList.map(c =>
         c.id === conversationId
@@ -3619,7 +3625,7 @@ const Chat: React.FC = () => {
     // operation so a bounded UI snapshot can never truncate server history.
     if (!options?.appendMessage && conversation.transcriptWindow?.truncated) {
       try {
-        conversation = await chatService.getConversation(conversation.id);
+        conversation = await readWholeChat(conversation);
       } catch (error) {
         log.error('Could not hydrate history required for transcript mutation', {
           conversationId: conversation.id,
@@ -3913,6 +3919,7 @@ const Chat: React.FC = () => {
       // The send failed — if the conversation was client-only (unsent split),
       // re-shield it so the list poll doesn't wipe it before a retry.
       if (wasLocalOnly) localOnlyConversationIdsRef.current.add(conversation.id);
+      void fetchDetailedConversation(conversation.id);
 
     } finally {
       // Don't set isLoading false here if polling might still be needed
@@ -4235,7 +4242,7 @@ const Chat: React.FC = () => {
     let baseConversation = detailedConversation;
     if (baseConversation.transcriptWindow?.truncated) {
       try {
-        baseConversation = await chatService.getConversation(baseConversation.id);
+        baseConversation = await readWholeChat(baseConversation);
       } catch (error) {
         log.error('Could not load full transcript before editing', {
           conversationId: baseConversation.id,
@@ -5964,7 +5971,10 @@ const Chat: React.FC = () => {
                 onToggleDisabled={toggleMessageDisabled}
                 onSplitConversation={splitConversationAtMessage}
                 onSplitConversationFromHere={splitConversationFromMessage}
-                onRevertToHere={() => fetchDetailedConversation(detailedConversation.id)}
+                onRevertToHere={() => {
+                  confirmMessages(detailedConversation.messages);
+                  void fetchDetailedConversation(detailedConversation.id);
+                }}
                 onBeginEditMessage={beginEditMessage} // "Edit" opens the input editor
                 onApproveToolCall={handleApproveToolCall}
                 onRejectToolCall={handleRejectToolCall}

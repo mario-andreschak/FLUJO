@@ -77,6 +77,22 @@ describe('putting a refresh into the chat on screen', () => {
     expect(ids(mergeRefreshedChat(loaded, chat(1, 3), loaded))).toEqual(idRange(1, 3));
   });
 
+  it('keeps a message the server never had in its place until the server has it', () => {
+    const unsent = { id: 'unsent', content: 'Never arrived' };
+    const unconfirmed = new Set([unsent.id]);
+    const loaded = { ...chat(1, 4), messages: [...messages(1, 3), unsent, ...messages(4, 4)] };
+
+    expect(ids(mergeRefreshedChat(loaded, chat(1, 5), loaded, unconfirmed))).toEqual(['m1', 'm2', 'm3', 'unsent', 'm4', 'm5']);
+    expect(ids(mergeRefreshedChat(loaded, chat(1, 5), loaded))).toEqual(idRange(1, 5));
+    expect(ids(mergeRefreshedChat({ messages: [unsent, ...messages(1, 1)] }, chat(1, 2), loaded, unconfirmed))).toEqual(['unsent', 'm1', 'm2']);
+
+    const newest = chat(4, 6);
+    expect(refreshLeavesGap(loaded, newest, unconfirmed)).toBe(false);
+    const merged = mergeRefreshedChat(loaded, newest, loaded, unconfirmed);
+    expect(ids(merged)).toEqual(['m1', 'm2', 'm3', 'unsent', 'm4', 'm5', 'm6']);
+    expect(merged.transcriptWindow).toMatchObject({ truncated: false, loadedCount: 6, totalCount: 6 });
+  });
+
   it('notices messages missing between the loaded ones and the refresh', () => {
     expect(refreshLeavesGap(chat(1, 200), chat(301, 500))).toBe(true);
     expect(refreshLeavesGap({ ...chat(1, 200), messages: [...messages(1, 200), ...messages(500, 500)] }, chat(301, 500))).toBe(true);

@@ -335,6 +335,19 @@ describe('refreshing the chat on screen', () => {
     } finally { view.unmount(); }
   });
 
+  it('keeps the message box off while a chat that never loaded is tried again', async () => {
+    mockGetConversation.mockRejectedValue(new Error('offline'));
+    const view = render(<Chat />);
+    try {
+      expect(await screen.findByText(`Could not load conversation ${CONVERSATION_ID}.`)).toBeInTheDocument();
+
+      mockGetConversation.mockReturnValue(new Promise(() => undefined));
+      await waitSeconds(6);
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+      expect(screen.getByText(`Could not load conversation ${CONVERSATION_ID}.`)).toBeInTheDocument();
+    } finally { view.unmount(); }
+  });
+
   it('opens a chat by itself once the server can be read again', async () => {
     mockGetConversation.mockRejectedValue(new Error('offline'));
     const view = render(<Chat />);
@@ -360,8 +373,10 @@ describe('refreshing the chat on screen', () => {
       await waitFor(() => expect(chatStatus()).toBe('completed'));
       expect(shownMessages()).toEqual([...messageRange(201, 400), 'Next question']);
 
-      await answer(longChat(203, 402, 'completed'));
-      expect(shownMessages()).toEqual(messageRange(201, 402));
+      const finishedChat = longChat(203, 402, 'completed');
+      finishedChat.messages[198] = mockStartCompletion.mock.calls[0][0].messages[0];
+      await answer(finishedChat);
+      expect(shownMessages()).toEqual([...messageRange(201, 400), 'Next question', 'Message 402']);
     } finally { view.unmount(); }
   });
 
@@ -374,6 +389,117 @@ describe('refreshing the chat on screen', () => {
       await answer(longChat(201, 400, 'completed'));
       expect(shownMessages()).toEqual([...messageRange(201, 400), 'Next question']);
       expect(chatStatus()).toBe('running');
+    } finally { view.unmount(); }
+  });
+
+  it('keeps a message the server has not stored yet when the chat is read again', async () => {
+    const view = await joinRunningChat();
+    try {
+      mockGetConversation.mockRejectedValue(new Error('offline'));
+      await finishRun();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+      await waitFor(() => expect(mockStartCompletion).toHaveBeenCalledTimes(1));
+      expect(shownMessages()).toContain('Next question');
+      mockGetConversation.mockResolvedValue(longChat(203, 402, 'completed'));
+      await waitSeconds(6);
+      expect(shownMessages()).toEqual([...messageRange(201, 402), 'Next question']);
+    } finally { view.unmount(); }
+  });
+
+  it('keeps a message that could not be sent when the chat is read again', async () => {
+    const view = await joinRunningChat();
+    try {
+      mockGetConversation.mockRejectedValue(new Error('offline'));
+      mockStartCompletion.mockRejectedValue(new Error('offline'));
+      await finishRun();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+      await waitFor(() => expect(mockStartCompletion).toHaveBeenCalledTimes(1));
+      expect(shownMessages()).toContain('Next question');
+      mockGetConversation.mockResolvedValue(longChat(203, 402, 'completed'));
+      await waitSeconds(6);
+      expect(shownMessages()).toContain('Next question');
+    } finally { view.unmount(); }
+  });
+
+  it('waits for the running read before it tries again', async () => {
+    const view = await joinRunningChat();
+    try {
+      mockListConversations.mockResolvedValue([{ ...running, status: 'completed' }]);
+      mockGetConversation.mockRejectedValue(new Error('offline'));
+      await finishRun();
+      mockGetConversation.mockClear();
+      mockGetConversation.mockReturnValue(new Promise(() => undefined));
+      await waitSeconds(60);
+      expect(mockGetConversation).toHaveBeenCalledTimes(1);
+    } finally { view.unmount(); }
+  });
+
+  it('keeps the finished answer when a message just missed the end of the run', async () => {
+    const { chatService } = jest.requireMock('@/frontend/services/chat');
+    const view = await joinRunningChat();
+    try {
+      let reply!: (value: unknown) => void;
+      chatService.injectMessage.mockReturnValueOnce(new Promise(resolve => { reply = resolve; }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+      mockGetConversation.mockResolvedValue(longChat(203, 402, 'completed'));
+      await finishRun();
+      expect(shownMessages()).toEqual(messageRange(201, 402));
+      await act(async () => reply({ delivered: false }));
+      await waitFor(() => expect(mockStartCompletion).toHaveBeenCalledTimes(1));
+      expect(shownMessages()).toEqual([...messageRange(201, 402), 'Next question']);
+    } finally { view.unmount(); }
+  });
+
+  it('reads the newest messages after a send that failed, also when an earlier read was overtaken by it', async () => {
+    const view = await joinRunningChat();
+    try {
+      const answer = answersLater();
+      await finishRun();
+      let failSend!: (error: Error) => void;
+      mockStartCompletion.mockReturnValue(new Promise((_resolve, reject) => { failSend = reject; }));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+      await waitFor(() => expect(mockStartCompletion).toHaveBeenCalledTimes(1));
+      await answer(longChat(203, 402, 'completed'));
+      expect(shownMessages()).toEqual([...messageRange(201, 400), 'Next question']);
+
+      mockGetConversation.mockResolvedValue(longChat(203, 402, 'completed'));
+      await act(async () => failSend(new Error('offline')));
+      expect(shownMessages()).toEqual([...messageRange(201, 402), 'Next question']);
+    } finally { view.unmount(); }
+  });
+
+  it('sends a message that failed before along when the chat is retried', async () => {
+    mockListConversations.mockResolvedValue([{ ...running, status: 'completed' }]);
+    mockGetConversation.mockResolvedValue(longChat(201, 400, 'completed'));
+    mockStartCompletion.mockRejectedValueOnce(new Error('offline'));
+    const view = render(<Chat />);
+    try {
+      await waitFor(() => expect(shownMessages()).toEqual(messageRange(201, 400)));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+      mockGetConversation.mockResolvedValue(longChat(1, 400, 'completed'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(mockStartCompletion).toHaveBeenCalledTimes(2));
+
+      const { messages } = mockStartCompletion.mock.calls[1][0];
+      expect(messages).toHaveLength(401);
+      expect(messages[400]).toMatchObject({ role: 'user', content: 'Next question' });
+    } finally { view.unmount(); }
+  });
+
+  it('keeps loaded messages when the run stops in the debugger', async () => {
+    mockListConversations.mockResolvedValue([{ ...running, status: 'completed' }]);
+    mockGetConversation.mockResolvedValue(longChat(201, 400, 'completed'));
+    mockStartCompletion.mockResolvedValue({
+      id: 'reply', status: 'paused_debug', conversation_id: CONVERSATION_ID,
+      debugState: { updatedAt: 5, status: 'paused_debug', trackingInfo: { nodeExecutionTracker: [] }, messages: longChat(395, 401).messages },
+    });
+    const view = render(<Chat />);
+    try {
+      await waitFor(() => expect(shownMessages()).toEqual(messageRange(201, 400)));
+      mockGetConversation.mockResolvedValue(longChat(202, 401, 'paused_debug'));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+      await waitFor(() => expect(chatStatus()).toBe('paused_debug'));
+      expect(shownMessages()).toEqual([...messageRange(201, 401), 'Next question']);
     } finally { view.unmount(); }
   });
 });

@@ -1952,14 +1952,14 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
     : -1;
   const anchorNeededVisible = anchorIndex === -1 ? 0 : totalCount - anchorIndex;
   if (anchorNeededVisible > visibleCount) setVisibleCount(anchorNeededVisible);
-  const hiddenCount = Math.max(0, totalCount - visibleCount);
+  const [firstShownId, setFirstShownId] = useKeyedState<string | undefined>(conversationId, undefined);
+  const firstShownIndex = keepFirstVisible && totalCount > 0
+    ? messages.findIndex((message) => message.id === firstShownId)
+    : -1;
+  const windowStart = Math.max(0, totalCount - visibleCount);
+  const hiddenCount = firstShownIndex === -1 ? windowStart : Math.min(firstShownIndex, windowStart);
   const firstVisibleId = totalCount > 0 ? messages[hiddenCount].id : undefined;
-  const [firstShownId, setFirstShownId] = useKeyedState<string | undefined>(conversationId, firstVisibleId);
-  if (firstShownId !== firstVisibleId) {
-    const firstShownIndex = keepFirstVisible ? messages.findIndex((message) => message.id === firstShownId) : -1;
-    if (firstShownIndex !== -1 && firstShownIndex < hiddenCount) setVisibleCount(totalCount - firstShownIndex);
-    else setFirstShownId(firstVisibleId);
-  }
+  if (firstShownId !== firstVisibleId) setFirstShownId(firstVisibleId);
   const visibleMessages = useMemo(
     () => (Array.isArray(messages) ? (hiddenCount > 0 ? messages.slice(hiddenCount) : messages) : []),
     [messages, hiddenCount]
@@ -2159,7 +2159,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
             startIcon={isLoadingEarlierMessages ? <CircularProgress size={14} /> : undefined}
             onClick={() => {
               if (hiddenCount > 0) {
-                setVisibleCount(count => count + MESSAGES_WINDOW_STEP);
+                setVisibleCount(totalCount - hiddenCount + MESSAGES_WINDOW_STEP);
               } else {
                 onLoadEarlierMessages?.();
               }
