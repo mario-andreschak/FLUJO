@@ -99,15 +99,15 @@ export function assertFirstUseJourneyJob(workflow) {
   }
 }
 /**
- * A macOS machine costs GitHub ten times a Linux one, so the full check runs its macOS rows only on a release tag;
- * nights and branches run the other rows. Spelled exactly the way verify-full.yml writes it.
+ * The full check runs its macOS rows on main and on a release tag, so a release is cut only from a commit that passed on
+ * a Mac too. A run on a branch leaves them out: GitHub has few Macs. Spelled exactly the way verify-full.yml writes it.
  */
-export const releaseTagMatrix = (onTag) => {
-  const always = onTag.filter(os => os !== 'macos-latest');
-  return `\${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '${JSON.stringify(onTag)}' || '${JSON.stringify(always)}') }}`;
+export const macRowsMatrix = (withMac) => {
+  const onBranches = withMac.filter(os => os !== 'macos-latest');
+  return `\${{ fromJSON((github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && '${JSON.stringify(withMac)}' || '${JSON.stringify(onBranches)}') }}`;
 };
-const MAC_AND_WINDOWS = releaseTagMatrix(['macos-latest', 'windows-latest']);
-const LINUX_AND_MAC = releaseTagMatrix(['ubuntu-latest', 'macos-latest']);
+const MAC_AND_WINDOWS = macRowsMatrix(['macos-latest', 'windows-latest']);
+const LINUX_AND_MAC = macRowsMatrix(['ubuntu-latest', 'macos-latest']);
 
 const ANTIGRAVITY_INSTALL ="node -e \"require('./bin/antigravity-runtime.cjs').resolveBinary().then(binary => console.log(binary))\"";
 const ANTIGRAVITY_SUITE = 'node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/antigravityCliIntegration.test.ts';

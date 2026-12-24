@@ -9,6 +9,7 @@ import {
   cancelLandedPullRequestCheck, DEFERRED_EXIT_CODE, followBudget, followMoves, inFlightDecision, landVersionCommit, readInFlight, readReleaseWorkflow, RELEASE_REPOSITORY,
   resumeRelease, staleRecordReason, startReleaseRun, watchRelease,
 } from './release-github.mjs';
+import { proveMain, RED_EXIT_CODE, WAITING_EXIT_CODE } from './release-readiness.mjs';
 import { readReleaseState, writeReleaseState } from './release-state.mjs';
 
 /** npm 11 writes the lockfile the way CI checks it, whatever npm this computer has. */
@@ -20,10 +21,12 @@ const run = (command) => execSync(command, { encoding: 'utf8', stdio: ['ignore',
 const show = (command) => { console.log(`\n> ${command}`); execSync(command, { stdio: 'inherit' }); };
 const gh = (command, args, options = {}) => {
   if (command !== 'gh') throw new Error('Only GitHub CLI commands are accepted here.');
-  const result = spawnSync(command, args, { encoding: 'utf8', windowsHide: true, timeout: 60_000, ...options });
+  const result = spawnSync(command, args, { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024, ...options });
   if (result.error || result.status !== 0) throw result.error ?? new Error(String(result.stderr || `GitHub command failed (${result.status}).`));
   return typeof result.stdout === 'string' ? result.stdout.trim() : '';
 };
+/** Reads checks with the workflow's own token: the release app may not read why a job failed, and its token lasts an hour. */
+const readChecks = (command, args) => gh(command, args, process.env.RELEASE_CHECKS_TOKEN ? { env: { ...process.env, GH_TOKEN: process.env.RELEASE_CHECKS_TOKEN } } : {});
 const git = (args) => {
   const result = spawnSync('git', args, { encoding: 'utf8', windowsHide: true, timeout: 120_000 });
   if (result.error || result.status !== 0) throw result.error ?? new Error(String(result.stderr || `git ${args[0]} failed (${result.status}).`));
@@ -50,7 +53,7 @@ function printReleased(identity) {
 }
 
 async function main() {
-  const { dryRun, bump, help, resume, watch } = parseReleaseArguments(process.argv.slice(2), process.env);
+  const { dryRun, bump, help, resume, unproven, watch } = parseReleaseArguments(process.argv.slice(2), process.env);
   if (help) { console.log(releaseUsage); return; }
   if (run('git rev-parse --abbrev-ref HEAD') !== 'main') throw new Error('Releases must be cut from main.');
   if (run('git status --porcelain') !== '') throw new Error('The working tree is not clean; commit or stash all changes first.');
@@ -109,6 +112,19 @@ async function main() {
       if (decision.action === 'continue') {
         state = { sha: head, version: manifestVersion(), landed: true };
       } else {
+        if (unproven) {
+          console.log('Cutting without a proven main (--unproven). Publishing still requires main\'s own check of the version commit.');
+        } else {
+          const proof = await proveMain({ run: readChecks, write: gh, continuing: process.env.RELEASE_CONTINUES === 'true' });
+          console.log(proof.message);
+          if (proof.state !== 'proven') {
+            process.exitCode = proof.state === 'red' ? RED_EXIT_CODE : WAITING_EXIT_CODE;
+            if (process.env.GITHUB_ACTIONS !== 'true') console.log(`To let GitHub wait and cut it by itself: gh workflow run release-cadence.yml --repo ${RELEASE_REPOSITORY} -f bump=${bump === 'patch' ? 'patch' : 'minor'}`);
+            return;
+          }
+          run('git fetch origin main "+refs/tags/v*:refs/tags/v*"');
+          catchUpWithMain();
+        }
         show('npm run build:mcp');
         show(`${NPM} version ${bump} --no-git-tag-version`);
         const version = manifestVersion();

@@ -534,6 +534,17 @@ sleep() { :; }
   }
 });
 
+test('the full check runs its Mac rows on main and on a release tag, and leaves them out on a branch', () => {
+  const { jobs } = readWorkflows()['verify.yml'];
+  for (const id of ['antigravity-cli', 'claude-code', 'system-key-store', 'contributor-guide']) {
+    const expression = jobs[id].strategy.matrix.os.replace(/^\$\{\{|\}\}$/g, '');
+    const systems = ref => new Function('github', 'startsWith', 'fromJSON', `return ${expression}`)({ ref }, (text, start) => text.startsWith(start), JSON.parse);
+    assert.ok(systems('refs/heads/main').includes('macos-latest'), `${id} on main`);
+    assert.deepEqual(systems('refs/tags/v3.52.0'), systems('refs/heads/main'), id);
+    assert.deepEqual(systems('refs/heads/try-something'), systems('refs/heads/main').filter(os => os !== 'macos-latest'), id);
+  }
+});
+
 const antigravityJob = files => files['verify.yml'].jobs['antigravity-cli'];
 const antigravityStep = (files, prefix) => antigravityJob(files).steps.find(step => step.run?.startsWith(prefix));
 const journeyJob = files => files['verify.yml'].jobs['first-use-journey'];
@@ -585,6 +596,9 @@ for (const [label, change, expected] of [
     journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).if = 'success()';
   }, /first-use journey/],
   ['a missing bundled Claude Code job', files => { delete files['verify.yml'].jobs['claude-code']; }, /bundled Claude Code suites/],
+  ['a Claude Code job that leaves macOS out on main', files => {
+    claudeCodeJob(files).strategy.matrix.os = claudeCodeJob(files).strategy.matrix.os.replace("github.ref == 'refs/heads/main' || ", '');
+  }, /bundled Claude Code suites/],
   ['a Claude Code job without macOS', files => { claudeCodeJob(files).strategy.matrix.os = ['windows-latest']; }, /bundled Claude Code suites/],
   ['a skipped Claude Code job', files => { claudeCodeJob(files).if = 'false'; }, /bundled Claude Code suites/],
   ['an optional Claude Code suite', files => { claudeCodeJob(files).steps.at(-1)['continue-on-error'] = true; }, /bundled Claude Code suites/],

@@ -158,6 +158,27 @@ test('an intentional release reaches the intercepted version boundary without ru
   assert.ok(!result.commands.some((command) => /^npm (whoami|view .* maintainers)/.test(command)));
 });
 
+test('no version is raised before main is proven: the missing full check is started, a red main is named (docs/npm-release.md)', (t) => {
+  const missing = runRelease(t, ['patch'], { ...RELEASED, RELEASE_TEST_FULL_CHECK: 'running' });
+  assert.equal(missing.status, 4, missing.stderr);
+  assert.match(missing.stdout, /No full check has passed on main in the last day, so nothing is cut yet[\s\S]*gh workflow run release-cadence\.yml .* -f bump=patch/);
+  const red = runRelease(t, ['patch'], { ...RELEASED, RELEASE_TEST_FULL_CHECK: 'failure' });
+  assert.equal(red.status, 5, red.stderr);
+  assert.match(red.stdout, /Main is red, so nothing is cut\. The full check at aaaaaaaa failed/);
+  for (const result of [missing, red]) {
+    assert.ok(!result.commands.some(attemptedPublish));
+    assert.ok(!result.commands.includes('npm run build:mcp'));
+  }
+});
+
+test('--unproven lets a person cut an urgent fix from a red main, and only that', (t) => {
+  const result = runRelease(t, ['patch', '--unproven'], { ...RELEASED, RELEASE_TEST_FULL_CHECK: 'failure' });
+  assert.match(result.stdout, /Cutting without a proven main \(--unproven\)\. Publishing still requires main's own check/);
+  assert.deepEqual(result.commands.filter(attemptedPublish), [BUMP]);
+  assert.throws(() => parseReleaseArguments(['--unproven', '--dry-run'], {}), /only applies to cutting a new version/);
+  assert.throws(() => parseReleaseArguments(['--resume', '123', '--unproven'], {}), /only applies to cutting a new version/);
+});
+
 for (const side of ['RELEASE_TEST_FETCH_ORIGIN', 'RELEASE_TEST_PUSH_ORIGIN']) {
   test(`unofficial ${side} stops release before authentication, fetch, build or publication`, (t) => {
     const result = runRelease(t, ['patch'], { [side]: 'https://github.com/other/FLUJO.git' });
@@ -168,7 +189,7 @@ for (const side of ['RELEASE_TEST_FETCH_ORIGIN', 'RELEASE_TEST_PUSH_ORIGIN']) {
 }
 
 test('default and explicit releases retain version selection', () => {
-  assert.deepEqual(parseReleaseArguments([], {}), { bump: 'minor', dryRun: false, help: false, resume: null, watch: false });
+  assert.deepEqual(parseReleaseArguments([], {}), { bump: 'minor', dryRun: false, help: false, resume: null, unproven: false, watch: false });
   for (const bump of ['patch', 'minor', 'major', '1.2.3']) assert.equal(parseReleaseArguments([bump], {}).bump, bump);
   for (const setting of ['', 'false', 'FALSE', '0']) {
     assert.equal(parseReleaseArguments([], { npm_config_dry_run: setting }).dryRun, false);
@@ -178,7 +199,7 @@ test('default and explicit releases retain version selection', () => {
 
 test('resume selects the original workflow run without selecting a new version', () => {
   assert.deepEqual(parseReleaseArguments(['--resume', '123456'], {}), {
-    bump: 'minor', dryRun: false, help: false, resume: '123456', watch: false,
+    bump: 'minor', dryRun: false, help: false, resume: '123456', unproven: false, watch: false,
   });
 });
 
