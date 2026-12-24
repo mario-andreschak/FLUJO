@@ -15,7 +15,7 @@
 // `--mode start` (the default) needs a production build of this checkout. Keep the pictures outside the repository.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
+import { gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { OWNER_WRITE, call, newSealSecret, startInstance, stopInstance, stopOnSignal, waitReady } from './fleet-instances.mjs';
 import { STUB_MODEL_ID, startStubModel } from './first-journey/stub-model.mjs';
 
@@ -99,7 +99,6 @@ async function openFleet(browser, instance, viewport) {
   const phone = viewport === PHONE;
   const context = await browser.newContext({ viewport, locale: 'en-US', deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, colorScheme: 'dark' });
   const page = await context.newPage();
-  await closeSharingNoticeWhenShown(page);
   await gotoWithRetry(page, `${instance.baseUrl}/fleet`, log);
   await settle(page, log);
   await page.getByTestId('fleet-page').waitFor({ timeout: WAIT });
@@ -249,7 +248,6 @@ async function desktopProof(browser, a, b) {
 
     const appsPage = await context.newPage();
     try {
-      await closeSharingNoticeWhenShown(appsPage);
       await gotoWithRetry(appsPage, `${a.baseUrl}/mcp`, log);
       await settle(appsPage, log);
       const appHeading = appsPage.getByText(shownToolName, { exact: true }).first();

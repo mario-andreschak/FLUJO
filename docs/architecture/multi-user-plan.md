@@ -223,7 +223,7 @@ FLUJO](../guides/multi-user.md)). Where it differs from the steps below:
   data, and leaving the proxy matcher as it was keeps single-user page loads
   untouched. Every API, `/v1` and MCP request is still checked twice: in
   `src/proxy.ts` and in `withWorkspaceRoute`.
-- The admin page is the "Users and sign-in" section in Settings
+- The admin page is the group "People" in Settings
   (`settings-users` in the feature map). The audit view is not built yet;
   `<data>/accounts/audit.jsonl` is readable on the server.
 - Personas and waves act for the workspace owner. Schedules and triggers act for
@@ -271,7 +271,7 @@ below:
   `/api/accounts/teams` (an `account` route; every change checks the team).
   Team workspaces come from `POST /api/workspaces` with `teamId`; admins give an
   existing workspace to a team with `PUT /api/accounts/users` and
-  `ownerType: 'team'`. UI: the Teams panel in Settings → Users and sign-in.
+  `ownerType: 'team'`. UI: the Teams panel in Settings → People.
 - **Shared items live in `src/backend/services/sharedItems/`** (one folder
   instead of separate `editLocks/` and `history/`): `editLeases.ts` (in-memory
   leases, `/api/edit-locks`), `guard.ts` (the version check and change

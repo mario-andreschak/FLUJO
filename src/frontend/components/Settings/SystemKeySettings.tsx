@@ -1,10 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Box, Button, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Box, TextField, Typography } from '@mui/material';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { TranslationKey } from '@/frontend/i18n';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 
 export type SystemKeyStoreKind = 'windows' | 'macos' | 'linux';
 
@@ -80,12 +82,7 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
   const download = () => {
     if (!recoveryKey) return;
     const text = `FLUJO recovery key\n\n${recoveryKey}\n\nKeep this private. It opens the saved keys of this FLUJO.\n`;
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'flujo-recovery-key.txt';
-    link.click();
-    URL.revokeObjectURL(url);
+    saveAsFile(new Blob([text], { type: 'text/plain' }), 'flujo-recovery-key.txt');
   };
 
   const markSaved = async () => {
@@ -94,8 +91,8 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
   };
 
   return (
-    <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
-      <Typography variant="subtitle1" gutterBottom sx={{ fontWeight: 'bold' }}>{t('settings.systemKey.recoveryTitle')}</Typography>
+    <Box sx={{ py: 1.5 }}>
+      <Typography component="h3" variant="h3" gutterBottom>{t('settings.systemKey.recoveryTitle')}</Typography>
       <Alert severity={isSaved ? 'info' : 'warning'} sx={{ mb: 2 }}>
         {t(isSaved ? 'settings.systemKey.recoverySaved' : 'settings.systemKey.recoveryNotSaved', { store })}
       </Alert>
@@ -108,23 +105,23 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
           sx={{ mb: 2 }}
         />
       )}
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <Button variant="outlined" disabled={busy} onClick={() => void reveal()}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ml: -1.5 }}>
+        <QuietButton disabled={busy} onClick={() => void reveal()}>
           {t(recoveryKey ? 'settings.systemKey.hide' : 'settings.systemKey.show')}
-        </Button>
-        {recoveryKey && <Button onClick={() => void copy()}>{t('settings.systemKey.copy')}</Button>}
-        {recoveryKey && <Button onClick={download}>{t('settings.systemKey.download')}</Button>}
+        </QuietButton>
+        {recoveryKey && <QuietButton onClick={() => void copy()}>{t('settings.systemKey.copy')}</QuietButton>}
+        {recoveryKey && <QuietButton onClick={download}>{t('settings.systemKey.download')}</QuietButton>}
         {recoveryKey && !isSaved && (
-          <Button variant="contained" disabled={busy} onClick={() => void markSaved()}>{t('settings.systemKey.markSaved')}</Button>
+          <QuietButton disabled={busy} onClick={() => void markSaved()}>{t('settings.systemKey.markSaved')}</QuietButton>
         )}
-      </Stack>
+      </Box>
       {notice && <Alert severity={notice.severity} sx={{ mt: 2 }} role={notice.severity === 'error' ? 'alert' : 'status'}>{t(notice.key)}</Alert>}
-    </Paper>
+    </Box>
   );
 }
 
 /**
- * Settings → Encryption: how the system key protects saved credentials (#1443),
+ * How the system key protects saved credentials (#1443),
  * the recovery key, and what to do when this computer offers no protected
  * store. Shows nothing for password or operator protection.
  */
@@ -137,21 +134,23 @@ export default function SystemKeySettings({ protection, locked, status }: {
   if (protection === 'os-store') {
     const store = t(STORE_NAME_KEYS[status?.keptIn ?? status?.available ?? 'windows']);
     return (
-      <Box sx={{ mb: 3 }}>
+      <>
         {locked ? (
           <Alert severity="error" sx={{ mb: 2 }}>
             {t('settings.systemKey.locked')} {status?.problem ?? ''}
           </Alert>
         ) : (
-          <Alert severity="success" sx={{ mb: 2 }}>{t('settings.systemKey.help', { store })}</Alert>
+          <Typography color="textSecondary">{t('settings.systemKey.help', { store })}</Typography>
         )}
         {!locked && <RecoveryKeyPanel store={store} saved={status?.recoveryKeySaved === true} />}
-        <Typography variant="body2" color="text.secondary">{t('settings.systemKey.passwordInstead')}</Typography>
-      </Box>
+      </>
     );
   }
-  if (protection !== 'legacy-default' && protection !== 'uninitialized') return null;
-  if (!status?.available) return <Alert severity="warning" sx={{ mb: 3 }}>{t('settings.systemKey.unavailableHere')}</Alert>;
-  if (protection === 'uninitialized') return null;
-  return <Alert severity="info" sx={{ mb: 3 }}>{t('settings.systemKey.movePending', { store: t(STORE_NAME_KEYS[status.available]) })}</Alert>;
+  if (protection === 'uninitialized' && !status?.available) {
+    return <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.systemKey.unavailableHere')}</Alert>;
+  }
+  if (protection !== 'legacy-default') return null;
+  return status?.available
+    ? <Alert severity="info" sx={{ mb: 1 }}>{t('settings.systemKey.movePending', { store: t(STORE_NAME_KEYS[status.available]) })}</Alert>
+    : <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.encryption.migrationRequired')}</Alert>;
 }

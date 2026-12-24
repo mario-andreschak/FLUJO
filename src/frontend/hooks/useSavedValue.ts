@@ -7,7 +7,7 @@ import { useLatest } from './useLatest';
 export interface SavedValue<T> {
   value: T;
   change: (value: T) => void;
-  /** Saves now instead of after a pause in typing. */
+  /** Saves now. Call it when the field is left. */
   flush: () => void;
   /** Why the last try failed. What was typed stays, and is tried again when that can help. */
   failure: unknown;
@@ -17,20 +17,22 @@ const nothing = () => undefined;
 
 /**
  * A value that saves itself: shown at once, stored after a pause in typing, on leaving the field and on leaving
- * the page. Until that has worked it is kept under its key, also while the field is not on the page.
+ * the page, or only on leaving with `onlyWhenLeft`. Until that has worked it is kept under its key, also while the field is not on the page.
  */
 export function useSavedValue<T>(
   key: string,
   stored: T,
   save: (value: T) => Promise<unknown>,
   ready: (value: T) => boolean = () => true,
+  onlyWhenLeft = false,
 ): SavedValue<T> {
   const draft = useSyncExternalStore(unsavedValues.watch, () => unsavedValues.get(key), nothing) as UnsavedValue<T> | undefined;
   const latest = useLatest({ save, ready });
   const way = useMemo(() => ({
     save: (value: T) => latest.current.save(value),
     ready: (value: T) => latest.current.ready(value),
-  }), [latest]);
+    onlyWhenLeft,
+  }), [latest, onlyWhenLeft]);
   useLayoutEffect(() => unsavedValues.show(key, way), [key, way]);
   const change = useCallback((value: T) => unsavedValues.change(key, value, way), [key, way]);
   const flush = useCallback(() => unsavedValues.flush(key), [key]);

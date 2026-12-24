@@ -231,6 +231,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/storage-usage` | GET, POST | [source](../../src/app/api/storage-usage/route.ts) |
 | `/api/team-copy` | GET, POST | [source](../../src/app/api/team-copy/route.ts) |
 | `/api/telemetry/daily-active` | GET, POST | [source](../../src/app/api/telemetry/daily-active/route.ts) |
+| `/api/telemetry/daily-active/notice` | GET, POST | [source](../../src/app/api/telemetry/daily-active/notice/route.ts) |
 | `/api/tickets` | DELETE, GET, POST | [source](../../src/app/api/tickets/route.ts) |
 | `/api/tickets/{id}` | DELETE, GET, PATCH | [source](../../src/app/api/tickets/[id]/route.ts) |
 | `/api/tool-result-limit` | GET, PATCH | [source](../../src/app/api/tool-result-limit/route.ts) |

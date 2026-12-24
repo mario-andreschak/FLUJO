@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Paper, TextField, Typography } from '@mui/material';
+import { Alert, Box, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, TextField, Typography } from '@mui/material';
+import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { getSelectedWorkspace, isValidWorkspaceName, onWorkspaceChanged, workspacePageUrl } from '@/frontend/utils/workspaceSelection';
 import { PERSONA_RECOVERY_MAX_ARCHIVE_BYTES, type PersonaRecoveryBackupSummary, type PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 
 const dialogActionsSx = {
   flexDirection: { xs: 'column', sm: 'row' }, alignItems: { xs: 'stretch', sm: 'center' }, gap: 1,
@@ -42,7 +44,7 @@ export default function PersonaRecoverySettings() {
   const inputRef = useRef<HTMLInputElement>(null);
   const prepareRef = useRef<HTMLButtonElement>(null);
   const inspectRef = useRef<HTMLButtonElement>(null);
-  const restoredLinkRef = useRef<HTMLAnchorElement>(null);
+  const restoredLinkRef = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const dialogWorkspaceRef = useRef<string | null>(null);
   const requestRef = useRef<{ controller: AbortController; generation: number } | null>(null);
@@ -117,12 +119,7 @@ export default function PersonaRecoverySettings() {
   });
   const download = () => {
     if (!backup) return;
-    const url = URL.createObjectURL(backup.blob);
-    const link = document.createElement('a');
-    link.href = url; link.download = `flujo-persona-recovery-${backup.summary.captureId}.zip`;
-    document.body.appendChild(link); link.click(); link.remove();
-    // The click has handed the file to the browser's download, like every other download here.
-    URL.revokeObjectURL(url);
+    saveAsFile(backup.blob, `flujo-persona-recovery-${backup.summary.captureId}.zip`);
     setBackup(null);
   };
   const contents = (counts: Record<string, number>) => t('settings.personaRecovery.contents', {
@@ -140,17 +137,15 @@ export default function PersonaRecoverySettings() {
     if (dialogWorkspaceRef.current === getSelectedWorkspace() && target?.isConnected) target.focus();
   };
 
-  return <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 3, minWidth: 0 }}>
-    <Typography variant="h6" component="h3" gutterBottom>{t('settings.personaRecovery.title')}</Typography>
-    <Typography sx={{ mb: 2 }}>{t('settings.personaRecovery.description')}</Typography>
+  return <>
+    <Typography sx={{ mb: 1 }}>{t('settings.personaRecovery.description')}</Typography>
     <Alert severity="warning" sx={{ mb: 2 }}>{t('settings.personaRecovery.sensitive')}</Alert>
     <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{t('settings.personaRecovery.exclusions')}</Typography>
-    <Button ref={prepareRef} variant="contained" disabled={busy} onClick={() => void prepare()}>{t('settings.personaRecovery.prepare')}</Button>
-    <Divider sx={{ my: 3 }} />
-    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
-      <Button type="button" variant="outlined" disabled={busy} onClick={() => inputRef.current?.click()}>
+    <QuietButton ref={prepareRef} disabled={busy} onClick={() => void prepare()} sx={{ ml: -1.5 }}>{t('settings.personaRecovery.prepare')}</QuietButton>
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, mt: 2, '& > button': { ml: -1.5 } }}>
+      <QuietButton disabled={busy} onClick={() => inputRef.current?.click()}>
         {t('settings.personaRecovery.chooseFile')}
-      </Button>
+      </QuietButton>
       <input ref={inputRef} type="file" accept=".zip,application/zip" hidden disabled={busy} onChange={(event) => {
           setFile(event.target.files?.[0] ?? null); setPreview(null); setRestored(null); setError(null);
       }} />
@@ -158,7 +153,7 @@ export default function PersonaRecoverySettings() {
       <TextField fullWidth label={t('settings.personaRecovery.destination')} value={destination} disabled={busy}
         helperText={t('settings.personaRecovery.destinationHelp')} slotProps={{ htmlInput: { maxLength: 64 } }}
         onChange={(event) => { setDestination(event.target.value); setPreview(null); setRestored(null); }} />
-      <Button ref={inspectRef} variant="outlined" disabled={busy || !file || !destinationValid} onClick={() => void inspect()}>{t('settings.personaRecovery.inspect')}</Button>
+      <QuietButton ref={inspectRef} disabled={busy || !file || !destinationValid} onClick={() => void inspect()}>{t('settings.personaRecovery.inspect')}</QuietButton>
     </Box>
     {busy && <Box role="status" sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 2 }}>
       <CircularProgress size={20} aria-label={t('settings.personaRecovery.working')} />
@@ -168,7 +163,7 @@ export default function PersonaRecoverySettings() {
     {error && !preview && <Alert ref={errorRef} tabIndex={-1} aria-live="off" severity="error" sx={{ mt: 2 }}>{error}</Alert>}
     {restored && <Alert severity="success" sx={{ mt: 2, overflowWrap: 'anywhere' }}>
       {t('settings.personaRecovery.success', { workspace: restored })}
-      <Box sx={{ mt: 1 }}><Button ref={restoredLinkRef} href={workspacePageUrl(restored)}>{t('settings.personaRecovery.open')}</Button></Box>
+      <Box sx={{ mt: 1 }}><QuietButton ref={restoredLinkRef} href={workspacePageUrl(restored)}>{t('settings.personaRecovery.open')}</QuietButton></Box>
     </Alert>}
     <Dialog open={backup !== null} onClose={() => setBackup(null)} disableRestoreFocus
       slotProps={{ transition: { onExited: () => restoreDialogFocus(prepareRef.current) } }}
@@ -179,7 +174,7 @@ export default function PersonaRecoverySettings() {
         {!!backup?.summary.counts.conversationLogSequenceAnomalies && <Alert severity="info" sx={{ mb: 2 }}>{t('settings.personaRecovery.historyNotice')}</Alert>}
         <Alert severity="warning">{t('settings.personaRecovery.sensitive')}</Alert>
       </DialogContent>
-      <DialogActions disableSpacing sx={dialogActionsSx}><Button onClick={() => setBackup(null)}>{t('common.cancel')}</Button><Button variant="contained" onClick={download}>{t('settings.personaRecovery.download')}</Button></DialogActions>
+      <DialogActions disableSpacing sx={dialogActionsSx}><QuietButton onClick={() => setBackup(null)}>{t('common.cancel')}</QuietButton><MainButton onClick={download}>{t('settings.personaRecovery.download')}</MainButton></DialogActions>
     </Dialog>
     <Dialog open={preview !== null} onClose={() => { if (!busy) setPreview(null); }} disableRestoreFocus
       slotProps={{ transition: { onExited: () => restoreDialogFocus(restoredLinkRef.current ?? inspectRef.current) } }}
@@ -197,7 +192,7 @@ export default function PersonaRecoverySettings() {
         {busy && <Typography role="status" sx={{ mt: 2 }}>{t('settings.personaRecovery.working')}</Typography>}
         {error && preview && <Alert ref={errorRef} tabIndex={-1} aria-live="off" severity="error" sx={{ mt: 2 }}>{error}</Alert>}
       </DialogContent>
-      <DialogActions disableSpacing sx={dialogActionsSx}><Button disabled={busy} onClick={() => setPreview(null)}>{t('common.cancel')}</Button><Button disabled={busy} variant="contained" onClick={() => void restore()}>{t('settings.personaRecovery.restore')}</Button></DialogActions>
+      <DialogActions disableSpacing sx={dialogActionsSx}><QuietButton disabled={busy} onClick={() => setPreview(null)}>{t('common.cancel')}</QuietButton><MainButton disabled={busy} onClick={() => void restore()}>{t('settings.personaRecovery.restore')}</MainButton></DialogActions>
     </Dialog>
-  </Paper>;
+  </>;
 }

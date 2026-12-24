@@ -25,7 +25,7 @@ Declared CSP origins are normalized and constrained to supported HTTP(S) origins
 
 External links are limited to safe HTTP(S) URLs. App-originated tool calls and resource reads pass through host authorization. FLUJO never fills in global variables (`${global:NAME}`) in what an App sends: the server gets the text as written, so an App cannot read a stored key. App-provided model context is treated as untrusted, validated, size-bounded, and applied to later turns using last-write-wins semantics.
 
-Localhost and plain-HTTP Local Network installs work without sandbox configuration. For a hosted HTTPS deployment, choose **Settings → Network access → Public** and optionally configure a wildcard sandbox hostname as described below, or keep Localhost mode behind your own signed-in front door ([see below](#localhost-mode-behind-a-trusted-front-door)). See [Network exposure](../../../README.md#network-exposure).
+Localhost and plain-HTTP Local Network installs work without sandbox configuration. For a hosted HTTPS deployment, choose "The internet" under **Settings → Privacy and access → Who can open FLUJO** and optionally configure a wildcard sandbox hostname as described below, or keep Localhost mode behind your own signed-in front door ([see below](#localhost-mode-behind-a-trusted-front-door)). See [Network exposure](../../../README.md#network-exposure).
 
 ### Per-app sandbox origins
 
@@ -33,7 +33,7 @@ If a local App restarts on a new port, choose **Reload app**. FLUJO reads its cu
 
 Every App gets a stable browser origin derived from its workspace and verified resource identity. On a local install, Apps use `http://<originKey>.localhost:4201`; all of those hostnames resolve to one loopback listener, but the browser keeps their storage partitions separate. FLUJO does not recycle ports into another App's origin and does not fall back to a shared origin.
 
-Behind HTTPS, FLUJO first tries the same host name on port `4201` over HTTPS. When that does not answer, the chat says so and leads to **Settings > Network access > Address for app views**. A hosted deployment can set the same address as `FLUJO_MCP_APP_SANDBOX_PUBLIC_URL`, which wins over the field. It is an HTTP(S) URL whose hostname contains the literal placeholder `{app}` as one complete DNS label, for example:
+Behind HTTPS, FLUJO first tries the same host name on port `4201` over HTTPS. When that does not answer, the chat says so and leads to **Settings → Privacy and access → Address for app views**. A hosted deployment can set the same address as `FLUJO_MCP_APP_SANDBOX_PUBLIC_URL`, which wins over the field. It is an HTTP(S) URL whose hostname contains the literal placeholder `{app}` as one complete DNS label, for example:
 
 ```
 FLUJO_MCP_APP_SANDBOX_PUBLIC_URL=https://{app}.sandbox.example.com/sandbox.html

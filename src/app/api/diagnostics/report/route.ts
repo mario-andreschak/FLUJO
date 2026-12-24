@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/diagnostics/report
- * The diagnostic report for Settings → Privacy & usage. It is only returned to
+ * The diagnostic report for Help. It is only returned to
  * the page that asked; FLUJO never sends it anywhere.
  */
 async function GET_handler(_request: Request) {

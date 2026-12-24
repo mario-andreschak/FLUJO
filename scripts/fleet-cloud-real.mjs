@@ -29,7 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { closeSharingNoticeWhenShown, freePort, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
+import { freePort, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { oneLine, pathOn } from './fleet-proof.mjs';
 import { seedCredentials } from './harness-eval/run.mjs';
 
@@ -810,7 +810,6 @@ async function proof(check) {
   try {
     const context = await browser.newContext({ viewport: DESKTOP, locale: 'en-US', colorScheme: 'dark' });
     const page = await context.newPage();
-    await closeSharingNoticeWhenShown(page);
     await gotoWithRetry(page, `${base}/fleet?workspace=${WORKSPACE}`, log);
     await settle(page, log).catch((error) => log(`! ${error.message}`));
     await page.getByTestId('fleet-page').waitFor({ timeout: 180_000 });

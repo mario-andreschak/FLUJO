@@ -77,15 +77,7 @@ export const systemKeyMessageRows = {
     'O FLUJO coloca sozinho suas chaves salvas sob a proteção do sistema ({store}). Se este aviso continuar, o FLUJO tenta de novo em segundo plano; nada se perde enquanto isso.',
     'FLUJO 会自动把你保存的密钥交由{store}保护。如果此提示一直存在，FLUJO 会在后台继续尝试；期间不会丢失任何内容。',
   ],
-  'settings.systemKey.passwordInstead': [
-    'Prefer a password you type yourself? Use “Migrate stored credentials” below and leave the current passphrase empty.',
-    '¿Prefieres una contraseña que escribas tú? Usa “Migrar credenciales guardadas” abajo y deja vacía la frase actual.',
-    'Lieber ein Passwort, das du selbst eingibst? Nutze unten „Gespeicherte Zugangsdaten migrieren“ und lass die aktuelle Passphrase leer.',
-    'Vous préférez un mot de passe que vous tapez vous-même ? Utilisez « Migrer les identifiants stockés » ci-dessous et laissez la phrase actuelle vide.',
-    'Preferisci una password da digitare tu? Usa “Migra credenziali salvate” qui sotto e lascia vuota la passphrase attuale.',
-    'Prefere uma senha digitada por você? Use “Migrar credenciais salvas” abaixo e deixe a frase atual vazia.',
-    '更想使用自己输入的密码？请使用下方的“迁移存储的凭据”，并将当前密码短语留空。',
-  ],
+  'settings.systemKey.passwordInstead': ['Would you rather type a password? Open “Lock saved keys anew” below and leave the current password empty.', '¿Prefieres escribir una contraseña? Abre «Cerrar de nuevo las claves guardadas» más abajo y deja vacía la contraseña actual.', 'Willst du lieber ein Passwort eintippen? Öffne unten „Gespeicherte Schlüssel neu verschließen“ und lass das jetzige Passwort leer.', 'Vous préférez saisir un mot de passe ? Ouvrez « Reverrouiller les clés enregistrées » ci-dessous et laissez le mot de passe actuel vide.', 'Preferisci scrivere una password? Apri «Chiudi di nuovo le chiavi salvate» qui sotto e lascia vuota la password attuale.', 'Prefere digitar uma senha? Abra “Trancar de novo as chaves salvas” abaixo e deixe a senha atual vazia.', '更想自己输入密码？请打开下方的“重新锁定已保存的密钥”，并将当前密码留空。'],
   'encryption.systemKey.description': [
     'Your saved keys are protected by a key that {store} keeps for FLUJO, but FLUJO could not get it. FLUJO keeps trying on its own. You can also unlock with your recovery key.',
     'Tus claves guardadas están protegidas por una clave que {store} guarda para FLUJO, pero FLUJO no pudo obtenerla. FLUJO sigue intentándolo solo. También puedes desbloquear con tu clave de recuperación.',

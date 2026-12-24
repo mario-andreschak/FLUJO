@@ -239,6 +239,13 @@ export async function adoptFirstModelForDefaultAgent(
   return true;
 }
 
+/** For whoever connected an AI before FLUJO came with an agent: it answers with the first one that can. */
+export async function adoptSavedModelForDefaultAgent(): Promise<void> {
+  const { modelService } = await import('@/backend/services/model');
+  const model = (await modelService.loadModels()).find(({ supportsTools }) => supportsTools !== false);
+  if (model) await adoptFirstModelForDefaultAgent(model);
+}
+
 function withProcessVersion(flow: Flow, processId: string, version: number, changeNode: (node: Flow['nodes'][number]) => Flow['nodes'][number]): Flow {
   return {
     ...flow,

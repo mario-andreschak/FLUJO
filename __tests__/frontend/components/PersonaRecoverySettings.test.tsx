@@ -23,7 +23,7 @@ const preview = {
 function chooseFile(size = 4) {
   const file = new File([new Uint8Array(size)], 'persona-backup.zip', { type: 'application/zip' });
   fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
-  fireEvent.change(screen.getByRole('textbox', { name: 'New workspace name' }), { target: { value: 'restored-workspace' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Name of the new workspace' }), { target: { value: 'restored-workspace' } });
   return file;
 }
 
@@ -37,7 +37,7 @@ describe('Persona recovery owner review', () => {
 
   it('opens file selection from a native keyboard-accessible button', () => {
     render(<PersonaRecoverySettings />);
-    const button = screen.getByRole('button', { name: 'Choose Persona recovery file' });
+    const button = screen.getByRole('button', { name: 'Choose a file to open' });
     expect(button.tagName).toBe('BUTTON');
     const click = jest.spyOn(document.querySelector('input[type="file"]') as HTMLInputElement, 'click').mockImplementation(() => undefined);
     fireEvent.click(button);
@@ -50,31 +50,31 @@ describe('Persona recovery owner review', () => {
     let finish!: (value: unknown) => void;
     fetchMock.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     render(<PersonaRecoverySettings />);
-    expect(screen.getByText(/contains private data and is not encrypted/)).toBeInTheDocument();
+    expect(screen.getByText(/The file is private and not locked/)).toBeInTheDocument();
     const file = chooseFile();
-    fireEvent.click(screen.getByRole('button', { name: 'Preview recovery' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Preview recovery' });
-    expect(within(dialog).getByText(/Nothing resumes automatically/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Look inside' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Look inside' });
+    expect(within(dialog).getByText(/Nothing starts by itself/)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore into new workspace' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open as a new workspace' }));
     expect(within(dialog).getByRole('status')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(fetchMock.mock.calls[1][1]).toMatchObject({ body: file, headers: { 'x-persona-recovery-preview': 'reviewed-token', 'x-persona-recovery-action': 'restore' } });
     await act(async () => finish(response({ workspace: 'restored-workspace' })));
-    expect(await screen.findByRole('link', { name: 'Open restored workspace' })).toHaveAttribute('href', '/settings?workspace=restored-workspace');
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Open restored workspace' })).toHaveFocus());
+    expect(await screen.findByRole('link', { name: 'Open this workspace' })).toHaveAttribute('href', '/settings?workspace=restored-workspace');
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Open this workspace' })).toHaveFocus());
   });
 
   it('allows cancelling preview without publishing and rejects an empty file before upload', async () => {
     fetchMock.mockResolvedValueOnce(response(preview));
     render(<PersonaRecoverySettings />); chooseFile();
-    fireEvent.click(screen.getByRole('button', { name: 'Preview recovery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Look inside' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Preview recovery' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Look inside' })).toHaveFocus();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    chooseFile(0); fireEvent.click(screen.getByRole('button', { name: 'Preview recovery' }));
-    expect(await screen.findByText(/Choose a non-empty Persona recovery ZIP/)).toBeInTheDocument();
+    chooseFile(0); fireEvent.click(screen.getByRole('button', { name: 'Look inside' }));
+    expect(await screen.findByText(/Choose a file made here/)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -82,18 +82,18 @@ describe('Persona recovery owner review', () => {
     let finish!: (value: unknown) => void;
     fetchMock.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     render(<PersonaRecoverySettings />); chooseFile();
-    fireEvent.click(screen.getByRole('button', { name: 'Preview recovery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Look inside' }));
     act(() => { selected = 'other-workspace'; workspaceChanged(selected); });
     expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
     await act(async () => finish(response(preview)));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'New workspace name' })).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: 'Name of the new workspace' })).toHaveValue('');
     expect(screen.queryByText('persona-backup.zip')).not.toBeInTheDocument();
   });
 
   it('refocuses the same local validation message on every retry', async () => {
     render(<PersonaRecoverySettings />); chooseFile(0);
-    const inspect = screen.getByRole('button', { name: 'Preview recovery' });
+    const inspect = screen.getByRole('button', { name: 'Look inside' });
     inspect.focus(); fireEvent.click(inspect);
     const message = translate('en', 'settings.personaRecovery.fileLimit');
     expect((await screen.findByText(message)).closest('[role="alert"]')).toHaveFocus();
@@ -102,7 +102,7 @@ describe('Persona recovery owner review', () => {
     await act(async () => { fireEvent.click(inspect); });
     expect(screen.getByText(message).closest('[role="alert"]')).toHaveFocus();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByRole('textbox', { name: 'New workspace name' })).toHaveValue('restored-workspace');
+    expect(screen.getByRole('textbox', { name: 'Name of the new workspace' })).toHaveValue('restored-workspace');
   });
 
   it('shows a backup summary before creating a download', async () => {
@@ -112,24 +112,24 @@ describe('Persona recovery owner review', () => {
     })) } });
     const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     render(<PersonaRecoverySettings />);
-    fireEvent.click(screen.getByRole('button', { name: 'Prepare Persona backup' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make the file' }));
     const dialog = await screen.findByRole('dialog');
     expect(click).not.toHaveBeenCalled(); expect(URL.createObjectURL).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Download recovery backup' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save the file' }));
     expect(URL.createObjectURL).toHaveBeenCalledWith(blob); expect(click).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Prepare Persona backup' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make the file' })).toHaveFocus());
     click.mockRestore();
   });
 
   it('does not move focus back to a trigger after switching workspaces with a dialog open', async () => {
     fetchMock.mockResolvedValueOnce(response(preview));
     render(<PersonaRecoverySettings />); chooseFile();
-    fireEvent.click(screen.getByRole('button', { name: 'Preview recovery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Look inside' }));
     await screen.findByRole('dialog');
     act(() => { selected = 'other-workspace'; workspaceChanged(selected); });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Prepare Persona backup' })).not.toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Preview recovery' })).not.toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Make the file' })).not.toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Look inside' })).not.toHaveFocus();
   });
 
   it.each(SUPPORTED_LOCALES)('retains upload choices and offers a localized retry after a rejected ZIP in $code', async ({ code }) => {
@@ -170,7 +170,7 @@ describe('Persona recovery owner review', () => {
   ] as const)('gives actionable localized guidance for HTTP %s', async (status, key) => {
     fetchMock.mockResolvedValueOnce({ ok: false, status, json: async () => ({ error: 'Raw backend diagnostic' }) });
     render(<PersonaRecoverySettings />); chooseFile();
-    fireEvent.click(screen.getByRole('button', { name: 'Preview recovery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Look inside' }));
     expect((await screen.findByText(translate('en', key))).closest('[role="alert"]')).toHaveFocus();
     expect(screen.queryByText('Raw backend diagnostic')).not.toBeInTheDocument();
   });
@@ -179,9 +179,9 @@ describe('Persona recovery owner review', () => {
     fetchMock.mockResolvedValueOnce(response(preview));
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     render(<PersonaRecoverySettings />); chooseFile();
-    fireEvent.click(screen.getByRole('button', { name: 'Preview recovery' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Look inside' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore into new workspace' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open as a new workspace' }));
     const errors = await screen.findAllByText(translate('en', 'settings.personaRecovery.restoreFailed'));
     expect(errors).toHaveLength(1);
     expect(errors[0].closest('[role="alert"]')).toHaveFocus();
@@ -189,8 +189,8 @@ describe('Persona recovery owner review', () => {
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Preview recovery' })).toHaveFocus();
-    expect(screen.getByRole('textbox', { name: 'New workspace name' })).toHaveValue('restored-workspace');
+    expect(screen.getByRole('button', { name: 'Look inside' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Name of the new workspace' })).toHaveValue('restored-workspace');
   });
 
   it.each([

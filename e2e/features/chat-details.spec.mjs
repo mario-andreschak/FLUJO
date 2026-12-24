@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
 import { answerForDetails } from './detailsServer.mjs';
-import { closeNotices, lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
+import { lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
 
 let environment;
 
