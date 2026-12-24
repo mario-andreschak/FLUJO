@@ -71,7 +71,7 @@ The `First-use journey` job of `.github/workflows/verify-full.yml` builds FLUJO
 with `npm run build`, starts that production build on a fresh data folder with
 the memory capped at 4 GB, and walks the newcomer path with
 `npm run journey:first-use` on a desktop and a phone screen: connect and test an
-AI, inspect and test an app's tool, build an agent in the simple builder, run it
+AI, inspect and test an app's tool, build an agent on its page, run it
 with a tool approval, read its executed steps, then reuse the agent through
 `/v1` and the app through its MCP proxy from an outside MCP client. A free local
 stand-in AI answers, so no account or key is needed.

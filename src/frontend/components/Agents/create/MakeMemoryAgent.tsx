@@ -9,8 +9,6 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
 import type { PersonaCreationDraftPayload, PublicRole } from '@/shared/types/enduringAgent';
 
-const LONGEST_NAME = 160;
-
 const suggestedApps = (template: PublicRole | undefined) => template?.suggestedApps.filter(({ status }) => status !== 'missing').map(({ mcpServerName }) => mcpServerName) ?? [];
 
 export interface MakeMemoryAgentProps {
@@ -61,7 +59,7 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, ap
         const apps = payload.appsEdited ? payload.appRefs : suggestedApps(template);
         return (
           <Stack component="form" spacing={2.5} onSubmit={event => { event.preventDefault(); void make(choices); }}>
-            <Field autoFocus label={t('agents.memory.name')} value={name} slotProps={{ htmlInput: { maxLength: LONGEST_NAME } }} onChange={event => onChange({ name: event.target.value })} />
+            <Field autoFocus label={t('agents.memory.name')} value={name} onChange={event => onChange({ name: event.target.value })} />
             <Field multiline minRows={3} label={t('agents.memory.what')} help={t('agents.memory.what.help')} value={mission} onChange={event => onChange({ mission: event.target.value })} />
             <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
               <div style={{ width: '100%' }}>

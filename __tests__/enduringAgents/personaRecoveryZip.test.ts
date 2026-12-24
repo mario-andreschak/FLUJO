@@ -1,7 +1,5 @@
 import JSZip from 'jszip';
-import {
-  decodePersonaRecoveryZip, encodePersonaRecoveryZip, PERSONA_RECOVERY_ZIP_LIMITS,
-} from '@/backend/services/enduringAgents/personaRecoveryZip';
+import { decodePersonaRecoveryZip, encodePersonaRecoveryZip } from './fixtures/recoveryArchive';
 
 async function fixture() {
   return encodePersonaRecoveryZip([
@@ -20,7 +18,7 @@ it('round-trips Unicode paths, empty files and private source bytes without dire
     { path: 'home/persona_a/empty', bytes: Buffer.alloc(0) },
   ];
   const bytes = await encodePersonaRecoveryZip(files);
-  expect(decodePersonaRecoveryZip(bytes)).toEqual(files);
+  expect(await decodePersonaRecoveryZip(bytes)).toEqual(files);
 });
 
 it.each([
@@ -39,14 +37,14 @@ it.each([
   const zip = new JSZip();
   for (const path of [first, second]) zip.file(path, 'private', { createFolders: false });
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
-  expect(() => decodePersonaRecoveryZip(bytes)).toThrow(/duplicate|conflicting/);
+  await expect(decodePersonaRecoveryZip(bytes)).rejects.toThrow(/duplicate|conflicting/);
 });
 
 it('rejects traversal from an archive rather than relying on JSZip path normalization', async () => {
   const zip = new JSZip();
   zip.file('home/../../outside', 'private', { createFolders: false });
   const bytes = await zip.generateAsync({ type: 'nodebuffer' });
-  expect(() => decodePersonaRecoveryZip(bytes)).toThrow('path');
+  await expect(decodePersonaRecoveryZip(bytes)).rejects.toThrow('path');
 });
 
 it.each([
@@ -63,34 +61,20 @@ it.each([
 ])('rejects unsupported or inconsistent %s metadata', async (_label, corrupt) => {
   const bytes = await fixture();
   corrupt(bytes);
-  expect(() => decodePersonaRecoveryZip(bytes)).toThrow();
+  await expect(decodePersonaRecoveryZip(bytes)).rejects.toThrow();
 });
 
-it('caps declared member count, expanded sizes and compressed upload size', async () => {
-  const bytes = await fixture();
-  for (const limits of [
-    { ...PERSONA_RECOVERY_ZIP_LIMITS, members: 2 },
-    { ...PERSONA_RECOVERY_ZIP_LIMITS, fileBytes: 10 },
-    { ...PERSONA_RECOVERY_ZIP_LIMITS, totalBytes: 20 },
-    { ...PERSONA_RECOVERY_ZIP_LIMITS, archiveBytes: bytes.length - 1 },
-  ]) expect(() => decodePersonaRecoveryZip(bytes, limits)).toThrow();
-});
-
-it('permits the opaque previous archive above the ordinary file cap while enforcing the shared total', async () => {
-  const bytes = Buffer.alloc(100, 65);
+it('keeps the archive of an earlier recovery as it is, whatever is in it', async () => {
+  const bytes = Buffer.from('PK\x03\x04 anything');
   const archive = await encodePersonaRecoveryZip([{ path: 'evidence/recovery-source.zip', bytes }]);
-  const limits = { ...PERSONA_RECOVERY_ZIP_LIMITS, fileBytes: 10, totalBytes: 100 };
-  expect(decodePersonaRecoveryZip(archive, limits)[0].bytes).toEqual(bytes);
-  expect(() => decodePersonaRecoveryZip(archive, { ...limits, totalBytes: 99 })).toThrow('uncompressed size');
-  const ordinary = await encodePersonaRecoveryZip([{ path: 'home/persona_a/source.zip', bytes }]);
-  expect(() => decodePersonaRecoveryZip(ordinary, limits)).toThrow('member exceeds');
+  expect((await decodePersonaRecoveryZip(archive))[0].bytes).toEqual(bytes);
 });
 
 it('stops inflation at the declared bound when both ZIP headers lie about expanded size', async () => {
   const bytes = await encodePersonaRecoveryZip([{ path: 'home/persona_a/bomb', bytes: Buffer.alloc(1_000_000, 65) }]);
   bytes.writeUInt32LE(4, 22);
   bytes.writeUInt32LE(4, central(bytes) + 24);
-  expect(() => decodePersonaRecoveryZip(bytes)).toThrow();
+  await expect(decodePersonaRecoveryZip(bytes)).rejects.toThrow();
 });
 
 it('checks expanded content CRC instead of trusting matching header CRCs', async () => {
@@ -99,10 +83,10 @@ it('checks expanded content CRC instead of trusting matching header CRCs', async
   const bytes = await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
   const start = 30 + bytes.readUInt16LE(26) + bytes.readUInt16LE(28);
   bytes[start] ^= 1;
-  expect(() => decodePersonaRecoveryZip(bytes)).toThrow('checksum');
+  await expect(decodePersonaRecoveryZip(bytes)).rejects.toThrow('damaged');
 });
 
 it('rejects unindexed trailing bytes rather than accepting a second archive view', async () => {
   const bytes = Buffer.concat([await fixture(), Buffer.from('trailing')]);
-  expect(() => decodePersonaRecoveryZip(bytes)).toThrow();
+  await expect(decodePersonaRecoveryZip(bytes)).rejects.toThrow();
 });

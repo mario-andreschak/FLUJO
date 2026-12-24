@@ -1,7 +1,9 @@
 import { Cron } from 'croner';
 import {
+  AutomationReason,
   McpPollTriggerConfig,
   PlannedExecutionState,
+  RunCause,
   RunRecordStatus,
 } from '@/shared/types/plannedExecution';
 import { intervalMsToCron } from '@/utils/shared/cron';
@@ -12,6 +14,7 @@ import {
   evaluateNewItems,
   evaluateOnChange,
   hashResult,
+  MAX_PENDING_DELIVERY_FAILURES,
   PollEvaluation,
 } from './pollEvaluators';
 
@@ -41,11 +44,12 @@ export interface McpPollDeps {
    */
   onFire: (payload: {
     summary: string;
+    cause: RunCause;
     context: unknown;
     /** Stable identity of the normalized observed result/change. */
     deliveryId: string;
   }) => Promise<{ status: RunRecordStatus; conditionRejected?: boolean }>;
-  onError: (message: string) => void;
+  onError: (message: string, reason?: AutomationReason) => void;
   /**
    * Called after every successful poll+evaluation (fired or not), so a stale
    * trigger error (e.g. the startup race while servers are still connecting)
@@ -116,7 +120,7 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
         await deps.saveState(evaluation.newState);
       }
       if (evaluation.error) {
-        deps.onError(evaluation.error);
+        deps.onError(evaluation.error, evaluation.reason);
       } else if (!evaluation.fire) {
         deps.onSuccess?.();
       } else {
@@ -129,6 +133,7 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
         };
         const { status, conditionRejected } = await deps.onFire({
           summary: `Watched tool: ${evaluation.summary ?? 'condition met'}`,
+          cause: { kind: 'mcp-poll', from: config.serverName, found: 'condition', ...evaluation.cause },
           context: fireContext,
           deliveryId: `mcp-poll-${hashResult({
             context: fireContext,
@@ -156,7 +161,7 @@ export function armMcpPoll(config: McpPollTriggerConfig, deps: McpPollDeps): Arm
             saveState: deps.saveState,
           });
           if (giveUpError) {
-            deps.onError(giveUpError);
+            deps.onError(giveUpError, { kind: 'gave-up', tries: MAX_PENDING_DELIVERY_FAILURES });
           }
         }
       }

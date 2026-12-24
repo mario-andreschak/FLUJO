@@ -3,9 +3,11 @@ import { globalMessageRows } from './catalogs/global';
 import { sharedMessageRows } from './catalogs/shared';
 import { settingsMessageRows } from './catalogs/settings';
 import { systemKeyMessageRows } from './catalogs/systemKey';
-import { wavesMessageRows } from './catalogs/waves';
 import { modelsMessageRows } from './catalogs/models';
 import { automationsMessageRows } from './catalogs/automations';
+import { automationFormMessageRows } from './catalogs/automationForm';
+import { automationPageMessageRows } from './catalogs/automationPage';
+import { automationWordsMessageRows } from './catalogs/automationWords';
 import { packagesMessageRows } from './catalogs/packages';
 import { mcpMessageRows } from './catalogs/mcp';
 import { mcpBundleMessageRows } from './catalogs/mcpBundles';
@@ -89,7 +91,7 @@ const messageRows = {
   'nav.agents': ['Agents', 'Agentes', 'Agenten', 'Agents', 'Agenti', 'Agentes', '智能体'],
   'nav.talk': ['Chats', 'Chats', 'Chats', 'Discussions', 'Chat', 'Chats', '对话'],
   'nav.more': ['More', 'Más', 'Mehr', 'Plus', 'Altro', 'Mais', '更多'],
-  'nav.automations': ['Automations', 'Automatizaciones', 'Automatisierungen', 'Automatisations', 'Automazioni', 'Automações', '自动化'],
+  'nav.automations': ['Automations', 'Automatizaciones', 'Automationen', 'Automatisations', 'Automazioni', 'Automações', '自动化'],
   'nav.packages': ['Packages', 'Paquetes', 'Pakete', 'Paquets', 'Pacchetti', 'Pacotes', '软件包'],
   'nav.chainChat': ['Chain Chat', 'Chat en cadena', 'Ketten-Chat', 'Chat en chaîne', 'Chat a catena', 'Chat em cadeia', '对话链'],
   'nav.help': ['Help', 'Ayuda', 'Hilfe', 'Aide', 'Aiuto', 'Ajuda', '帮助'],
@@ -195,10 +197,9 @@ const messageRows = {
   'home.connectAi.open': ['Open AI models', 'Abrir modelos de IA', 'KI-Modelle öffnen', 'Ouvrir les modèles d’IA', 'Apri i modelli di IA', 'Abrir modelos de IA', '打开 AI 模型'],
   'home.connectAi.action': ['Connect AI', 'Conectar IA', 'KI verbinden', 'Connecter l’IA', 'Collega IA', 'Conectar IA', '连接 AI'],
   'home.agent.title': ['Create an agent', 'Crea un agente', 'Erstelle einen Agenten', 'Créez un agent', 'Crea un agente', 'Crie um agente', '创建智能体'],
-  'home.agent.description': ['Name it and add its job one plain-language step at a time in the simple builder.', 'Ponle un nombre y añade su trabajo paso a paso con lenguaje sencillo en el editor sencillo.', 'Gib ihm einen Namen und beschreibe seine Aufgabe Schritt für Schritt im einfachen Editor.', 'Donnez-lui un nom et décrivez son travail étape par étape dans l’éditeur simple.', 'Dagli un nome e aggiungi il suo compito, un passaggio alla volta, nell’editor semplice.', 'Dê um nome e adicione sua tarefa passo a passo no editor simples.', '为它命名，然后在简单编辑器中用自然语言逐步添加任务。'],
+  'home.agent.description': ['Say in your own words what it should do, and try it at once.', 'Di con tus palabras lo que debe hacer y pruébalo enseguida.', 'Sag in deinen Worten, was er tun soll, und probiere ihn gleich aus.', 'Dites avec vos mots ce qu’il doit faire et essayez-le tout de suite.', 'Di’ con parole tue che cosa deve fare e provalo subito.', 'Diga com suas palavras o que ele deve fazer e teste na hora.', '用自己的话说出它该做什么，并马上试用。'],
   'home.agent.builtInIncluded': ['FLUJO agent included', 'Agente FLUJO incluido', 'FLUJO-Agent enthalten', 'Agent FLUJO inclus', 'Agente FLUJO incluso', 'Agente FLUJO incluído', '已内置 FLUJO 智能体'],
   'home.agent.another': ['Create another', 'Crear otro', 'Weiteren erstellen', 'En créer un autre', 'Creane un altro', 'Criar outro', '再创建一个'],
-  'home.agent.openBuilder': ['Open simple builder', 'Abrir editor sencillo', 'Einfachen Editor öffnen', 'Ouvrir l’éditeur simple', 'Apri editor semplice', 'Abrir editor simples', '打开简单编辑器'],
   'home.agent.connectFirst': ['Connect AI first', 'Conecta la IA primero', 'Zuerst KI verbinden', 'Connectez d’abord l’IA', 'Prima collega l’IA', 'Conecte a IA primeiro', '请先连接 AI'],
   'home.talk.title': ['Talk to your agent', 'Habla con tu agente', 'Sprich mit deinem Agenten', 'Parlez à votre agent', 'Parla con il tuo agente', 'Converse com seu agente', '与你的智能体对话'],
   'home.talk.description': ['Use it in a familiar chat. Return to its recipe whenever you want to improve it.', 'Úsalo en un chat familiar. Vuelve a su receta cuando quieras mejorarlo.', 'Nutze ihn in einem vertrauten Chat. Kehre jederzeit zu seinem Rezept zurück, um ihn zu verbessern.', 'Utilisez-le dans un chat familier. Revenez à sa recette dès que vous souhaitez l’améliorer.', 'Usalo in una chat familiare. Torna alla sua ricetta ogni volta che vuoi migliorarlo.', 'Use-o em um chat familiar. Volte à receita sempre que quiser melhorá-lo.', '在熟悉的聊天界面中使用它。想改进时，随时返回它的配方。'],
@@ -229,10 +230,12 @@ const messageRows = {
   ...sharedMessageRows,
   ...settingsMessageRows,
   ...systemKeyMessageRows,
-  ...wavesMessageRows,
   ...usageMessageRows,
   ...modelsMessageRows,
   ...automationsMessageRows,
+  ...automationFormMessageRows,
+  ...automationPageMessageRows,
+  ...automationWordsMessageRows,
   ...packagesMessageRows,
   ...mcpMessageRows,
   ...mcpBundleMessageRows,

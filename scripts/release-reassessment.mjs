@@ -354,7 +354,7 @@ function judgeChecks(inputs) {
     'scripts/check-docs-claims.mjs');
   add('docs-limits-visible', 'Are experimental capabilities and unsupported profiles marked in README and project status?', 'source-check',
     visibilityProblems.length ? 'not-met' : 'met',
-    (visibilityProblems.length ? visibilityProblems.map((problem) => problem.detail).join(' ') : 'Agents with memory, Meetings and Waves are marked experimental; shared or team use is named as not supported.') + sourceNote,
+    (visibilityProblems.length ? visibilityProblems.map((problem) => problem.detail).join(' ') : 'Agents with memory and Meetings are marked experimental; shared or team use is named as not supported.') + sourceNote,
     'scripts/check-docs-claims.mjs');
   const published = evidence.publishedAt.slice(0, 10);
   add('status-page-current', 'Was the scorecard status page checked on or after the release date?', 'source-check',

@@ -33,9 +33,8 @@ describe('first MCP-to-agent navigation', () => {
     render(<McpAgentJourney servers={[]} onConnect={onConnect} onInspect={onInspect} />);
     openGuide();
     expect(screen.getByRole('link', { name: 'AI models' })).toHaveAttribute('href', '/models');
-    // The guide's own words say "Open the simple builder", so the button lands there in one click.
-    expect(screen.getByRole('link', { name: 'Open simple builder' })).toHaveAttribute('href', '/flows?create=assistant');
-    expect(screen.getByText(/^Open the simple builder/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New agent' })).toHaveAttribute('href', '/flows?new=agent');
+    expect(screen.getByText(/^Open Agents, make a new agent/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/docs');
     expect(screen.getByRole('button', { name: 'Inspect and test tools' })).toBeDisabled();
     expect(onConnect).not.toHaveBeenCalled();

@@ -13,10 +13,12 @@ export class UploadDiskFullError extends Error {
 export const pause = (milliseconds: number) => new Promise<void>(resolve => { setTimeout(resolve, milliseconds); });
 
 /** While FLUJO cannot be reached at all the upload waits for it; an error it answers with counts as a try. */
-async function sendPart(url: string, part: Blob): Promise<number> {
+async function sendPart(url: string, part: Blob, signal?: AbortSignal): Promise<number> {
   for (let attempt = 0, answers = 0; ; attempt++) {
+    signal?.throwIfAborted();
     const response = await fetch(url, {
       method: 'PUT',
+      signal,
       headers: { 'Content-Type': 'application/octet-stream' },
       body: part,
     }).catch(() => undefined);
@@ -33,20 +35,28 @@ export function discardUpload(id: string): void {
   void fetch(`/api/uploads/${id}`, { method: 'DELETE' }).catch(() => undefined);
 }
 
+interface UploadOptions {
+  /** The id of an earlier try, which goes on where it stopped. A failed try stays there for the next one. */
+  id?: string;
+  signal?: AbortSignal;
+  onProgress?: (received: number) => void;
+}
+
 /**
  * Sends a file of any size to FLUJO and returns the id other requests name it
  * by. A part that got lost on the way is sent again.
  */
-export async function uploadInParts(file: Blob, query = ''): Promise<string> {
-  const id = uuidv4();
+export async function uploadInParts(file: Blob, query = '', { id: earlierId, signal, onProgress }: UploadOptions = {}): Promise<string> {
+  const id = earlierId ?? uuidv4();
   let received = 0;
   try {
     do {
       const url = `/api/uploads/${id}?offset=${received}&size=${file.size}${query}`;
-      received = await sendPart(url, file.slice(received, received + PART_BYTES));
+      received = await sendPart(url, file.slice(received, received + PART_BYTES), signal);
+      onProgress?.(received);
     } while (received < file.size);
   } catch (error) {
-    discardUpload(id);
+    if (!earlierId) discardUpload(id);
     throw error;
   }
   return id;

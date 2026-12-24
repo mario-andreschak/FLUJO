@@ -39,7 +39,6 @@ import {
   SatelliteAltRounded,
   SettingsRounded,
   ScienceRounded,
-  WavesRounded,
 } from '@mui/icons-material';
 import { ElementType, Fragment, Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -53,7 +52,6 @@ import CopyLinkButton from '@/frontend/components/shared/CopyLinkButton';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTheme } from '@/frontend/contexts/ThemeContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { interceptNavigation } from '@/frontend/utils/navigationGuard';
 import { createQuickActionToken, emitNewChatRequest, newChatPath } from '@/frontend/utils/quickActions';
 import { createLogger } from '@/utils/logger';
 
@@ -95,7 +93,7 @@ const navItems: NavItem[] = [
         type: 'link',
         label: 'nav.automations',
         path: '/automation/triggers',
-        aliases: ['/executions'],
+        aliases: ['/executions', '/automation/waves', '/waves'],
         tour: 'nav-executions',
         icon: BoltRounded,
       },
@@ -117,15 +115,6 @@ const navItems: NavItem[] = [
         icon: BubbleChartRounded,
         experimental: true,
       },
-      {
-        type: 'link',
-        label: 'waves.title',
-        path: '/automation/waves',
-        aliases: ['/waves'],
-        tour: 'nav-waves',
-        icon: WavesRounded,
-        experimental: true,
-      },
     ],
   },
 ];
@@ -143,7 +132,7 @@ interface NavigationEntriesProps {
   items: NavItem[];
   pathname: string;
   mobile?: boolean;
-  onNavigate: (href: string) => (event: React.MouseEvent) => void;
+  onNavigate?: () => void;
 }
 
 const drawerSubheaderSx = {
@@ -172,7 +161,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate }: Navi
           href={item.path}
           aria-current={active ? 'page' : undefined}
           data-tour={item.tour}
-          onClick={onNavigate(item.path)}
+          onClick={onNavigate}
           selected={active}
           sx={{
             mx: 1,
@@ -214,7 +203,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate }: Navi
         href={item.path}
         aria-current={active ? 'page' : undefined}
         data-tour={item.tour}
-        onClick={onNavigate(item.path)}
+        onClick={onNavigate}
         sx={{
           position: 'relative',
           display: 'inline-flex',
@@ -291,7 +280,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate }: Navi
             href={landingPage.path}
             aria-current={isActive(landingPage, pathname) ? 'page' : undefined}
             data-tour={landingPage.tour}
-            onClick={onNavigate(landingPage.path)}
+            onClick={onNavigate}
             sx={{
               position: 'relative',
               display: 'inline-flex',
@@ -406,27 +395,6 @@ export default function Navigation() {
     return () => document.documentElement.classList.remove('has-app-subnav');
   }, [hasActiveNavGroup]);
 
-  const handleNavClick = (href: string) => (event: React.MouseEvent) => {
-    if (
-      event.defaultPrevented ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey ||
-      event.button !== 0
-    ) {
-      return;
-    }
-    if (interceptNavigation(() => router.push(href))) {
-      event.preventDefault();
-    }
-  };
-
-  const handleDrawerNavClick = (href: string) => (event: React.MouseEvent) => {
-    setDrawerOpen(false);
-    handleNavClick(href)(event);
-  };
-
   const handleDrawerEntered = () => {
     const paper = drawerRef.current;
     const active = paper?.ownerDocument.activeElement;
@@ -447,8 +415,7 @@ export default function Navigation() {
       return;
     }
 
-    const href = newChatPath(token);
-    if (!interceptNavigation(() => router.push(href))) router.push(href);
+    router.push(newChatPath(token));
   };
 
   return (
@@ -480,7 +447,6 @@ export default function Navigation() {
           component={Link}
           className="living-watershed-brand"
           href="/"
-          onClick={handleNavClick('/')}
           aria-label={t('nav.homeAria')}
           sx={{
             display: 'flex',
@@ -542,7 +508,6 @@ export default function Navigation() {
             <NavigationEntries
               items={navItems}
               pathname={pathname}
-              onNavigate={handleNavClick}
             />
           </Box>
         )}
@@ -647,7 +612,6 @@ export default function Navigation() {
                   iconPosition="start"
                   label={t(child.label)}
                   data-tour={child.tour}
-                  onClick={handleNavClick(child.path)}
                   sx={{ minHeight: 'var(--subnav-height)', py: 0 }}
                 />
               );
@@ -668,7 +632,7 @@ export default function Navigation() {
                   href={child.path}
                   selected={isActive(child, pathname)}
                   data-tour={child.tour}
-                  onClick={(event: React.MouseEvent) => { setExperimentalAnchor(null); handleNavClick(child.path)(event); }}
+                  onClick={() => setExperimentalAnchor(null)}
                   sx={{ pl: 2 }}
                 >
                   <ListItemIcon><Icon fontSize="small" /></ListItemIcon>
@@ -712,7 +676,7 @@ export default function Navigation() {
             component={Link}
             className="living-watershed-brand"
             href="/"
-            onClick={handleDrawerNavClick('/')}
+            onClick={() => setDrawerOpen(false)}
             sx={{ display: 'flex', alignItems: 'center', gap: 1.2, color: 'text.primary', textDecoration: 'none' }}
           >
             <Box
@@ -761,7 +725,7 @@ export default function Navigation() {
             items={navItems}
             pathname={pathname}
             mobile
-            onNavigate={handleDrawerNavClick}
+            onNavigate={() => setDrawerOpen(false)}
           />
         </List>
 

@@ -8,7 +8,7 @@ The start page walks a new user through three steps in order: connect an AI, cre
 
 - `home-setup-steps`: the "Getting started" area with three cards: "Connect your AI", "Create an agent", "Talk to your agent". Later cards stay greyed out until the earlier step is done.
 - `home-connect-ai`: step 1 button. "Connect AI" when no model is saved (opens AI models with "Add an AI"), "Test model" once a model is saved, "Open AI models" when the saved models could not be checked.
-- `home-create-agent`: step 2 button. "Connect AI first" (disabled) until a model exists, then "Open simple builder", then "Create another".
+- `home-create-agent`: step 2 button. "Connect AI first" (disabled) until a model exists, then "New agent", then "Create another".
 - `home-talk`: step 3 button. "Finish AI setup first" or "Create an agent first" (disabled), then "Start talking" (opens Chats).
 - `home-dismiss-card`: close buttons on each card, for example "Dismiss Connect your AI card" and "Dismiss connected apps notice". Dismissals are saved.
 - `home-connected-apps-card`: "Connected Apps are optional" card with a "Connected Apps" link to `/mcp`.
@@ -39,7 +39,7 @@ Preconditions: a throwaway instance from the verify-flujo skill (`launch`); no m
 
 - The tour auto-starts on `/` until it is closed or finished once; its overlay sits on top of the page and can catch clicks.
 - The tour opens a step's page only when it moves to that step. Following a highlighted button to another page (for example "Connect AI") ends the tour like "Skip tour" instead of sending you back.
-- On a fresh instance step 2 says "FLUJO agent included" and still offers "Open simple builder": only agents the person made count as "created". The built-in "FLUJO" agent takes the first AI you connect (unless you chose another for it), so "Start talking" works right after step 1.
+- On a fresh instance step 2 says "FLUJO agent included" and still offers "New agent": only agents the person made count as "created". The built-in "FLUJO" agent takes the first AI you connect (unless you chose another for it), so "Start talking" works right after step 1.
 - Step 1 says "Saved", not "tested". Saving a model does not prove it works; use "Test model" on AI models.
 - When all three steps are done (a saved AI, an own agent, a chat), the steps go away and the page asks "What do you want to do?" with "Start talking". Replaying the guide shows the steps while it runs.
 - Dismissing a card is saved in settings and survives reloads. Replaying the tour can bring the setup cards back.

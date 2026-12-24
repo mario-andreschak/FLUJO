@@ -33,13 +33,6 @@ export function getGuidedSubagentLinks(nodes: FlowNode[], edges: Edge[]): Guided
   return links;
 }
 
-export function isCanonicalGuidedSubagent(node: FlowNode): boolean {
-  const properties = node.data.properties ?? {};
-  return node.data.type === 'subflow'
-    && properties.inputMode === 'isolated'
-    && properties.outputMode === 'final-only';
-}
-
 /** Apply the execution contract used by the Guided step-agent picker. */
 export function configureGuidedSubagentNode(node: FlowNode, agent: Pick<Flow, 'id' | 'name' | 'description'>): FlowNode {
   return {

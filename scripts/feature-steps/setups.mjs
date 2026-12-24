@@ -339,6 +339,30 @@ export const SETUPS = {
       expect(persona.composition.coreFlowRef === 'research', `Jim should still work with Research, but has ${persona.composition.coreFlowRef}.`);
     },
   },
+  'automations-list.json': {
+    provides: 'the local stand-in model, which the built-in FLUJO agent adopts as its AI',
+    async before({ baseUrl, stub }) {
+      await connectStubModel({ baseUrl, stub });
+      return {};
+    },
+    async after({ baseUrl }) {
+      const { executions = [], paused } = await api(baseUrl, '/api/planned-executions');
+      const automation = executions.find(({ execution }) => execution.name === 'Morning news');
+      expect(automation?.execution.enabled && !paused, 'The automation "Morning news" should be back and switched on.');
+      expect(automation.lastRun?.status === 'completed', `Its last run should be done, but is ${automation.lastRun?.status}.`);
+    },
+  },
+  'automations-day-and-map.json': {
+    provides: 'an automation "Morning news" that asks the built-in FLUJO agent every day at 08:00',
+    async before({ baseUrl }) {
+      const flows = await api(baseUrl, '/api/flow');
+      const flujo = (Array.isArray(flows) ? flows : flows.flows).find(({ name }) => name === 'FLUJO');
+      const { execution } = await api(baseUrl, '/api/planned-executions', {
+        name: 'Morning news', enabled: true, flowId: flujo.id, prompt: 'Say good morning.', trigger: { type: 'schedule', cron: '0 8 * * *' },
+      });
+      return { cleanup: () => api(baseUrl, `/api/planned-executions/${execution.id}`, undefined, 'DELETE') };
+    },
+  },
   'packages-install-and-use.json': {
     provides: 'the stand-in model, a small online app that needs a key, and a local stand-in registry with 45 packages, '
       + 'one of which ("Weather package") brings an agent that uses this app',

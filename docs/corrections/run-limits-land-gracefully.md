@@ -19,4 +19,4 @@ Enforced by:
 - `__tests__/flow/runPassGuard.test.ts` (long tool work without a step limit runs until done, a step limit lands there; steps passing the turn back and forth stop at the run limit with a summary)
 - `__tests__/flow/gracefulCapLanding.test.ts`
 - `__tests__/model/antigravityAcpTurn.test.ts` (300 tool calls in one answer are one round)
-- `__tests__/frontend/components/ExecutionCardCappedRun.test.tsx`
+- `__tests__/frontend/automations/automationState.test.ts`

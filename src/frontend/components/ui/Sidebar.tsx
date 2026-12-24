@@ -2,7 +2,7 @@
 
 import React, { useLayoutEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { Tooltip, useMediaQuery } from '@mui/material';
 import AccessTimeRounded from '@mui/icons-material/AccessTimeRounded';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
@@ -17,7 +17,6 @@ import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import { interceptNavigation } from '@/frontend/utils/navigationGuard';
 import { useFrame } from './AppFrame';
 import styles from './Sidebar.module.css';
 
@@ -66,7 +65,6 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
 }) {
   const { t } = useI18n();
   const frame = useFrame();
-  const router = useRouter();
   const pathname = usePathname();
   return (
     <ul className={className}>
@@ -78,11 +76,7 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
               className={styles.place}
               aria-current={pathname === path || pathname.startsWith(`${path}/`) ? 'page' : undefined}
               aria-label={iconsOnly ? t(name) : undefined}
-              onClick={event => {
-                if (!isPlainClick(event)) return;
-                if (interceptNavigation(() => router.push(path))) event.preventDefault();
-                frame?.done();
-              }}
+              onClick={event => { if (isPlainClick(event)) frame?.done(); }}
             >
               {onIcons && <Icon aria-hidden />}
               {!iconsOnly && <span>{t(name)}</span>}

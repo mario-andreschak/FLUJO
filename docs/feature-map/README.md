@@ -185,8 +185,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Agents](agents.md): the list of all agents, making a new one, and the page of one agent.
 - [Chats](talk.md): chat with a saved agent, or Quick Chat straight with a model.
 - [Fleet](fleet.md): every FLUJO you can reach on one map: link machines, start cloud FLUJOs, watch swarms.
-- [Automations](automations.md): triggers that run agents on their own (also at `/executions`).
-- [Waves](waves.md): a read-only picture of what automations will run and how they connect.
+- [Automations](automations.md): agents that work by themselves, as a list, over a day and as a map (also at `/executions` and `/waves`).
 - [Meetings](meetings.md): several agents discussing a question in rounds.
 - [Agents with memory](personas.md): agents that stay, remember and work on their own tasks.
 - [Templates for agents](roles.md): written descriptions an agent starts from.

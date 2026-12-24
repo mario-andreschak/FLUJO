@@ -38,6 +38,8 @@ export interface WorkerBootstrapStatus {
   state: 'not-started' | 'restoring' | 'locked' | 'installing' | 'ready' | 'error';
   workspace?: string;
   archiveSha256?: string;
+  restoredBytes?: number;
+  totalBytes?: number;
   error?: string;
   servers?: PublishedWorkerMcpServers;
 }

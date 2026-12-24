@@ -311,7 +311,7 @@ const agentOtherStepsMessageRows = {
   'agentEdit.app.presets.help': ['A value you set here is always used. The AI does not see it and cannot change it.', 'El valor que pongas aquí se usa siempre. La IA no lo ve ni puede cambiarlo.', 'Ein Wert, den du hier setzt, gilt immer. Die KI sieht ihn nicht und kann ihn nicht ändern.', 'Une valeur fixée ici est toujours utilisée. L’IA ne la voit pas et ne peut pas la changer.', 'Un valore impostato qui viene sempre usato. L’IA non lo vede e non può cambiarlo.', 'Um valor definido aqui é sempre usado. A IA não o vê nem pode alterá-lo.', '在此设置的值会始终使用。AI 看不到，也无法更改。'],
 
   'agentEdit.automation.none': ['The automation of this step does not exist any more.', 'La automatización de este paso ya no existe.', 'Die Automation zu diesem Schritt gibt es nicht mehr.', 'L’automatisation de cette étape n’existe plus.', 'L’automazione di questo passo non esiste più.', 'A automação deste passo não existe mais.', '此步骤的自动化已不存在。'],
-  'agentEdit.automation.open': ['Open automations', 'Abrir automatizaciones', 'Automationen öffnen', 'Ouvrir les automatisations', 'Apri le automazioni', 'Abrir automações', '打开自动化'],
+  'agentEdit.automation.open': ['Open the automation', 'Abrir la automatización', 'Automation öffnen', 'Ouvrir l’automatisation', 'Apri l’automazione', 'Abrir a automação', '打开自动化'],
 
   'agentEdit.file.from': ['Where it comes from', 'De dónde viene', 'Woher sie kommt', 'D’où il vient', 'Da dove viene', 'De onde vem', '来源'],
   'agentEdit.file.from.step': ['A step of this agent', 'Un paso de este agente', 'Ein Schritt dieses Agenten', 'Une étape de cet agent', 'Un passo di questo agente', 'Um passo deste agente', '此智能体的步骤'],

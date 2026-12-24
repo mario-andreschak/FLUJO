@@ -65,7 +65,7 @@
         "__tests__/mcp/quality/orchestrator.test.ts",
         "__tests__/mcp/installBestAssistedTool.test.ts",
         "__tests__/mcp/assistedDiscoveryBody.test.ts",
-        "__tests__/frontend/components/DayViewMiniMonth.test.tsx",
+        "__tests__/frontend/automations/monthGrid.test.tsx",
         "__tests__/frontend/components/ChatHistory.test.tsx",
         "__tests__/frontend/components/AgentWithMemory/AgentTasks.test.tsx",
         "__tests__/frontend/components/AgentWithMemory/GoalLimits.test.tsx",

@@ -18,9 +18,6 @@ describe('Living Watershed scene map', () => {
     ['/flows', 'flows'],
     ['/chat', 'chat'],
     ['/automation/triggers', 'automations'],
-    ['/executions', 'automations'],
-    ['/automation/waves', 'waves'],
-    ['/waves', 'waves'],
     ['/personas/persona-1', 'flows'],
     ['/statistics', 'statistics'],
     ['/docs', 'docs'],
@@ -32,7 +29,6 @@ describe('Living Watershed scene map', () => {
   it('keeps nested pages at their closest landmark', () => {
     expect(resolveRiverScene('/models/new')).toBe(RIVER_SCENES.models);
     expect(resolveRiverScene('/automation/triggers/next-run')).toBe(RIVER_SCENES.automations);
-    expect(resolveRiverScene('/automation/waves/history')).toBe(RIVER_SCENES.waves);
     expect(resolveRiverScene('/docs/api/reference')).toBe(RIVER_SCENES.docs);
   });
 

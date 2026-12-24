@@ -39,6 +39,8 @@ export interface PlannedExecutionListEntry {
 }
 
 export interface PlannedExecutionListResponse {
+  /** The time zone of the computer where FLUJO runs. */
+  timezone?: string;
   paused: boolean;
   executions: PlannedExecutionListEntry[];
 }
@@ -49,6 +51,15 @@ export interface SchedulePreviewResult {
   nextRuns: string[];
   /** Preview could not be checked; this does not mean the schedule is invalid. */
   unavailable?: boolean;
+}
+
+export interface SaveAnswer {
+  success: boolean;
+  execution?: PlannedExecution;
+  status?: PlannedExecutionStatus;
+  error?: string;
+  /** One with this id is saved already. */
+  exists?: boolean;
 }
 
 export type PlannedExecutionInput = Omit<
@@ -106,18 +117,21 @@ class PlannedExecutionsService {
 
   async create(
     input: PlannedExecutionInput
-  ): Promise<{ success: boolean; execution?: PlannedExecution; error?: string }> {
+  ): Promise<SaveAnswer> {
     try {
-      const response = await fetch('/api/planned-executions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
+      return await withRequestDeadline(async (signal) => {
+        const response = await fetch('/api/planned-executions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(input),
+          signal,
+        });
+        const body = await response.json();
+        if (!response.ok) {
+          return { success: false, exists: response.status === 409, error: body?.error || `HTTP ${response.status}` };
+        }
+        return { success: true, execution: body.execution, status: body.status };
       });
-      const body = await response.json();
-      if (!response.ok) {
-        return { success: false, error: body?.error || `HTTP ${response.status}` };
-      }
-      return { success: true, execution: body.execution };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
     }
@@ -126,18 +140,21 @@ class PlannedExecutionsService {
   async update(
     id: string,
     patch: PlannedExecutionPatch
-  ): Promise<{ success: boolean; execution?: PlannedExecution; error?: string }> {
+  ): Promise<SaveAnswer> {
     try {
-      const response = await fetch(`/api/planned-executions/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
+      return await withRequestDeadline(async (signal) => {
+        const response = await fetch(`/api/planned-executions/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(patch),
+          signal,
+        });
+        const body = await response.json();
+        if (!response.ok) {
+          return { success: false, error: body?.error || `HTTP ${response.status}` };
+        }
+        return { success: true, execution: body.execution, status: body.status };
       });
-      const body = await response.json();
-      if (!response.ok) {
-        return { success: false, error: body?.error || `HTTP ${response.status}` };
-      }
-      return { success: true, execution: body.execution };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
     }

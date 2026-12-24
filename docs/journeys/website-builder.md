@@ -153,7 +153,7 @@ Open **More** to explore other ways to use your agents. Some entries are marked 
 | **Meetings** — experimental | Bring several agents into a discussion around a shared brief |
 | **Automations** | Run a saved agent on a schedule or event, then check its run history; keep the FLUJO server running |
 | **Personas** — experimental | Give an ongoing helper context, memory and goals; review its work and pause it when needed |
-| **Waves** — experimental | Explore planned work and timing; forecasts do not establish what actually ran |
+| **Automations → Day and Map** | See planned work and its timing; the last runs of an automation show what really ran |
 
 [Capabilities and limits](../start-here/capabilities.md) · [Everyday automation](../start-here/using-flujo.md#schedule-work-after-a-manual-run-succeeds) · [Maya's Persona example](persona.md)
 

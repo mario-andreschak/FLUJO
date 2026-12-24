@@ -245,13 +245,13 @@ export const packagedBehaviorTemplateSchema = RoleBehaviorSlotSchema.extend({
 
 export const packagedRoleTemplateSchema = z.object({
   definition: RoleDefinitionSchema,
-  versions: z.array(RoleVersionSchema).min(1).max(1_000),
+  versions: z.array(RoleVersionSchema).min(1),
 }).strict();
 
 export const packagedPersonaTemplateSchema = z.object({
-  name: z.string().trim().min(1).max(160),
+  name: z.string().trim().min(1),
   roleVersionId: z.string().min(1),
-  mission: z.string().trim().max(20_000).optional(),
+  mission: z.string().trim().optional(),
   presentation: PersonaPresentationSchema.optional(),
   autonomyLevel: z.enum(PERSONA_AUTONOMY_LEVELS),
   interruptionPolicy: z.enum(PERSONA_INTERRUPTION_POLICIES),
@@ -306,9 +306,9 @@ export const flujoPackageSchema = z
     mcpServers: z.array(packagedMcpServerSchema),
     flows: z.array(packagedFlowSchema),
     plannedExecutions: z.array(packagedPlannedExecutionSchema),
-    roleTemplates: z.array(packagedRoleTemplateSchema).max(1_000).optional(),
-    behaviorTemplates: z.array(packagedBehaviorTemplateSchema).max(10_000).optional(),
-    personaTemplates: z.array(packagedPersonaTemplateSchema).max(1_000).optional(),
+    roleTemplates: z.array(packagedRoleTemplateSchema).optional(),
+    behaviorTemplates: z.array(packagedBehaviorTemplateSchema).optional(),
+    personaTemplates: z.array(packagedPersonaTemplateSchema).optional(),
   })
   .superRefine((pkg, ctx) => {
     // Backstop: no encrypted ciphertext may ride along anywhere.

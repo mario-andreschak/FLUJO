@@ -120,8 +120,8 @@ export const STAGES = [
     title: 'Build an agent on its page and chat with it',
     async run({ page, baseUrl, log, notes }) {
       await openNavigationTo(page, baseUrl, log);
-      // With the bundled FLUJO agent, Home may offer "Create another" instead of "Open simple builder".
-      const create = link(page, /^(Open simple builder|Create another)$/);
+      // With the bundled FLUJO agent, Home may offer "Create another" instead of "New agent".
+      const create = link(page, /^(New agent|Create another)$/);
       notes.createAgentLabel = (await create.innerText()).trim();
       await create.click();
       const agent = { name: NAMES.agent, instructions: NAMES.goal, app: NAMES.app };

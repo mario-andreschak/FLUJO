@@ -11,8 +11,6 @@ import type { PublicRole } from '@/shared/types/enduringAgent';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { appLabel } from '../steps/editor';
 
-const LONGEST = { name: 160, prompt: 20_000 };
-
 /** A new template, or another version of one. Agents made from it before keep the version they have. */
 export default function TemplateForm({ template, apps, onSaved, onCancel }: {
   template?: PublicRole;
@@ -35,8 +33,8 @@ export default function TemplateForm({ template, apps, onSaved, onCancel }: {
 
   return (
     <Stack component="form" spacing={2.5} onSubmit={event => { event.preventDefault(); void doing.run(save, onSaved); }}>
-      <Field autoFocus label={t('agents.templates.name')} value={name} slotProps={{ htmlInput: { maxLength: LONGEST.name } }} onChange={event => setName(event.target.value)} />
-      <Field multiline minRows={6} label={t('agents.templates.prompt')} help={t('agents.templates.prompt.help')} value={prompt} slotProps={{ htmlInput: { maxLength: LONGEST.prompt } }} onChange={event => setPrompt(event.target.value)} />
+      <Field autoFocus label={t('agents.templates.name')} value={name} onChange={event => setName(event.target.value)} />
+      <Field multiline minRows={6} label={t('agents.templates.prompt')} help={t('agents.templates.prompt.help')} value={prompt} onChange={event => setPrompt(event.target.value)} />
       {choices.length > 0 && (
         <Field
           select

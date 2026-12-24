@@ -20,7 +20,7 @@ export function useDeletion<Item>({ deleteOne, nameOf, severalText, reload }: {
   deleteOne: (item: Item) => Promise<DeletedAnswer>;
   nameOf: (item: Item) => string;
   severalText: (count: number) => string;
-  reload: () => void | Promise<void>;
+  reload: () => void | Promise<unknown>;
 }) {
   const { t } = useI18n();
   const { messageOf } = useDeletedNotices();

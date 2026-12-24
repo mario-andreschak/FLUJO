@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { mcpService } from '@/frontend/services/mcp';
+import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
 import { rolesService } from '@/frontend/services/roles';
 import { trashService } from '@/frontend/services/trash';
 import type { PersonaCreationDraftPayload } from '@/shared/types/enduringAgent';
@@ -204,6 +205,17 @@ describe('the page of an agent', () => {
     renderAgents({ agents: [], address: page });
     expect(await screen.findByText('This agent does not exist any more')).toBeInTheDocument();
     expect(button('Bring back')).toBeInTheDocument();
+  });
+});
+
+describe('a step that starts the agent by itself', () => {
+  it('says when in the words of the page Automations and leads to that automation', async () => {
+    const execution = { id: 'morning', name: 'Morning news', enabled: true, flowId: 'report', prompt: '', trigger: { type: 'schedule', cron: '0 9 * * *' } };
+    jest.spyOn(plannedExecutionsService, 'list').mockResolvedValue({ executions: [{ execution }] } as unknown as Awaited<ReturnType<typeof plannedExecutionsService.list>>);
+    const agent = report();
+    renderAgents({ agents: [{ ...agent, nodes: [...agent.nodes, step('morning-step', 'trigger', { executionId: 'morning' })] }], address: '/flows?flow=report&mode=edit&step=morning-step' });
+    expect(await screen.findByText(/^Morning news: every day at 9:00/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the automation' })).toHaveAttribute('href', '/automation/triggers?automation=morning');
   });
 });
 

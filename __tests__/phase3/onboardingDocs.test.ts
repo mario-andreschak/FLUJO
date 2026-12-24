@@ -23,7 +23,7 @@ describe('onboarding tour steps (#4)', () => {
     }
   });
 
-  it('takes a paced path through AI setup before the simple builder and Talk', () => {
+  it('takes a paced path through AI setup before Agents and Talk', () => {
     expect(TOUR_STEPS.map(({ id, path, route, target }) => ({ id, path, route, target }))).toEqual([
       {
         id: 'manage-ai-setup',

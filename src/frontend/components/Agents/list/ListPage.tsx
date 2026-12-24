@@ -181,7 +181,7 @@ export default function ListPage({ navigation, list, memory, models, actions }: 
             {sections.length === 0 && <Typography color="textSecondary" sx={{ px: 2, py: 3 }}>{t(search ? 'ui.list.nothingFound' : 'agents.noneWithMemory')}</Typography>}
             <AgentList key={`${view}:${search}`} sections={sections} at={at} openId={open?.id} chosen={chosen} hrefOf={agent => navigation.hrefOf({ agent })} onSelect={select} onGoOn={goOn} />
             {chosen && (
-              <ChosenBar count={chosen.size} onDone={() => setChosen(undefined)}>
+              <ChosenBar count={chosen.size} onAll={() => setChosen(new Set(inView.map(({ id }) => id)))} onDone={() => setChosen(undefined)}>
                 <ForChosen items={items.filter(({ id }) => chosen.has(id))} folders={folders} actions={actions} onDone={() => setChosen(undefined)} />
               </ChosenBar>
             )}

@@ -1,4 +1,4 @@
-/** Read-only FACTORY snapshot shown by the Wave Observatory. */
+/** Read-only FACTORY snapshot shown by "Teams at work". */
 export interface FactoryObservatorySnapshot {
   factoryId: string;
   observedAt: string;

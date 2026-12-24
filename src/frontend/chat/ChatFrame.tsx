@@ -3,7 +3,6 @@
 import { useCallback, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AppFrame, UndoToast } from '@/frontend/components/ui';
-import { interceptNavigation } from '@/frontend/utils/navigationGuard';
 import { CHAT_PAGE, chatAddress } from './addresses';
 import { ChatColumn, useChatsThatNeedYou, useListView, useUndo } from './list';
 import { ChatStoreProvider } from './store/react';
@@ -18,13 +17,10 @@ export function FrameWithChats({ children }: { children: ReactNode }) {
 
   const open = useCallback((chatId?: string) => {
     const address = chatAddress(chatId);
-    const go = () => {
-      if (window.location.pathname !== CHAT_PAGE) router.push(address);
-      else if (`${window.location.pathname}${window.location.search}` !== address) {
-        window.history.pushState(null, '', address);
-      }
-    };
-    if (!interceptNavigation(go)) go();
+    if (window.location.pathname !== CHAT_PAGE) router.push(address);
+    else if (`${window.location.pathname}${window.location.search}` !== address) {
+      window.history.pushState(null, '', address);
+    }
   }, [router]);
 
   return (

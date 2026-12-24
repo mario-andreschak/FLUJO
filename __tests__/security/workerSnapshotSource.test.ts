@@ -104,7 +104,7 @@ describe('explicit private worker snapshot-source admission', () => {
   });
 
   it('bounds body bytes rather than UTF-16 character count', async () => {
-    const response = await runWithWorkspace('source', () => POST(request({ body: JSON.stringify({ other: '�'.repeat(9000) }) })));
+    const response = await runWithWorkspace('source', () => POST(request({ body: JSON.stringify({ other: '�'.repeat(6_000_000) }) })));
     expect(response.status).toBe(400);
     expect(await response.text()).toContain('too large');
     expect(snapshotCoordinator.begin).not.toHaveBeenCalled();
@@ -113,7 +113,7 @@ describe('explicit private worker snapshot-source admission', () => {
   it('cancels an oversized streamed body before parsing or capture', async () => {
     let cancelled = false;
     const body = new ReadableStream<Uint8Array>({
-      start(controller) { controller.enqueue(new Uint8Array(16 * 1024 + 1)); },
+      start(controller) { controller.enqueue(new Uint8Array(16 * 1024 ** 2 + 1)); },
       cancel() { cancelled = true; },
     });
     const req = new Request('http://source.internal/api/snapshot/begin?workspace=source', {
