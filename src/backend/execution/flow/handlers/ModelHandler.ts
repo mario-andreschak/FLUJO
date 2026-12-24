@@ -88,7 +88,7 @@ import { extractProviderErrorDetails, shapeCompletionError } from './providerErr
 import type { GenerateCompletionOptions } from './modelCompletionContract';
 import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
-import { buildWireContext } from '../context/wireContext';
+import { buildWireContext, prepareNextFold, type WireContextDeps, type WireContextStep } from '../context/wireContext';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
@@ -109,8 +109,6 @@ const log = createLogger('backend/flow/execution/handlers/ModelHandler'
 // isCancelled flag. The flag lives in process memory (set by the cancel route),
 // so polling is cheap; 250ms keeps Stop feeling immediate.
 const CANCEL_POLL_MS = 250;
-
-type WireContextArgs = Parameters<typeof buildWireContext> extends [unknown, ...infer Rest] ? Rest : never;
 
 export class ModelHandler {
   /** MCP Apps (#97): the `ui://` resource a tool links to. See resolveToolUiLink in toolCallProcessing.ts. */
@@ -202,15 +200,10 @@ export class ModelHandler {
     });
   }
 
-  /** The request for one step, from the conversation's turn checkpoint. See context/wireContext.ts. */
-  private static buildWireContext(
-    ...args: WireContextArgs
-  ): ReturnType<typeof buildWireContext> {
-    return buildWireContext({
-      generateCompletion: (...completion) => ModelHandler.generateCompletion(...completion),
-      isConversationCancelled: conversationId => ModelHandler.isConversationCancelled(conversationId),
-    }, ...args);
-  }
+  private static readonly wireContextDeps: WireContextDeps = {
+    generateCompletion: (...completion) => ModelHandler.generateCompletion(...completion),
+    isConversationCancelled: conversationId => ModelHandler.isConversationCancelled(conversationId),
+  };
 
   /**
    * Call model with tool support - performs a SINGLE API call.
@@ -367,21 +360,15 @@ export class ModelHandler {
     // the provider wire; the canonical `messages` array remains the base for returned/persisted output.
     const projectedMessages = stripHandoffPlumbing(wireMessages ?? messages);
     const onSessionEvent = live.modelStatusSink({ nodeId, nodeName }, shouldAbort);
-    const compaction = input.executionExtensionContext ? undefined : await ModelHandler.buildWireContext(
-      projectedMessages,
-      conversationId,
-      nodeId,
-      wireMessages ? 'node-projected' : 'full-history',
-      { id: modelId, name: modelTechnicalName, provider: modelCompactionProvider, adapter: modelAdapter, contextWindow: modelContextWindow,
+    const wireStep: WireContextStep | undefined = input.executionExtensionContext ? undefined : {
+      conversationId, nodeId, view: wireMessages ? 'node-projected' : 'full-history',
+      model: { id: modelId, name: modelTechnicalName, provider: modelCompactionProvider, adapter: modelAdapter, contextWindow: modelContextWindow,
         compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent },
-      effectiveMaxTokens,
-      { compactionMode, compactionKeepTokens },
-      durableContext,
-      tools,
-      input.modelCatalogAdmission,
-      shouldAbort,
-      active => onSessionEvent(contextCompactionStatus(active)),
-    );
+      maxTokens: effectiveMaxTokens, nodeCompaction: { compactionMode, compactionKeepTokens },
+      tools, modelCatalogAdmission: input.modelCatalogAdmission, durableContext, shouldAbort,
+    };
+    const compaction = wireStep && await buildWireContext(ModelHandler.wireContextDeps, wireStep, projectedMessages,
+      active => onSessionEvent(contextCompactionStatus(active)));
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
     });
@@ -484,9 +471,14 @@ export class ModelHandler {
       };
     }
 
-    return materializeModelTurn({
+    const turn = await materializeModelTurn({
       modelId, conversationId, nodeId, messages, toolNameMap, durableContext, emit, liveMessageIds, effectiveMaxTurns,
     }, response.value);
+    if (wireStep && turn.success) {
+      prepareNextFold(ModelHandler.wireContextDeps, wireStep,
+        [...projectedMessages, ...stripHandoffPlumbing(turn.value.messages.slice(messages.length))]);
+    }
+    return turn;
   }
 
   /**
