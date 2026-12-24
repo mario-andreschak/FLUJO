@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ticketService } from '@/frontend/services/ticket';
 import { createLogger } from '@/utils/logger';
-import { ticketLabelText } from '@/frontend/utils/ticketText';
+import { deletedTicketsName, ticketLabelText } from '@/frontend/utils/ticketText';
 import type { Ticket, TicketStatus } from '@/shared/types/ticket';
 
 import { TicketCard } from './TicketCard';
@@ -122,7 +122,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
     if (!ids.length) return;
     try {
       const result = await ticketService.deleteTickets(ids);
-      if (result.undoId) showDeleted({ trashId: result.undoId });
+      if (result.undoId) showDeleted(deletedTicketsName(items, ids, t), { trashId: result.undoId });
       if (result.errors > 0) setError(t('tickets.toast.actionFailed'));
       setSelected((current) => current.filter((id) => !ids.includes(id)));
       await load();

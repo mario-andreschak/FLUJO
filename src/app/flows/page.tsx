@@ -505,7 +505,7 @@ const FlowsPage = () => {
         setSelectedFlow(null);
         router.replace('/flows');
       }
-      if (result.deleted) showDeleted(result.deleted);
+      if (result.deleted) showDeleted(flows.find(({ id }) => id === flowId)?.name ?? flowId, result.deleted);
     } finally {
       deletingFlowIdsRef.current.delete(flowId);
     }

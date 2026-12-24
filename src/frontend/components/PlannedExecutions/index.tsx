@@ -232,7 +232,7 @@ const PlannedExecutionsManager = () => {
       const result = await plannedExecutionsService.delete(execution.id);
       if (!result.success) throw new Error(result.error || 'Delete failed');
       setEntries((current) => current.filter((entry) => entry.execution.id !== execution.id));
-      if (result.undoId) showDeleted({ trashId: result.undoId });
+      if (result.undoId) showDeleted(execution.name, { trashId: result.undoId });
     } catch (error) {
       log.warn('Failed to delete automation', error);
       setToggleError(t('automations.list.deleteFailed'));

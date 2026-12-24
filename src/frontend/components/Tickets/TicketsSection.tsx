@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ticketService } from '@/frontend/services/ticket';
+import { deletedTicketsName } from '@/frontend/utils/ticketText';
 import { createLogger } from '@/utils/logger';
 import type { Ticket } from '@/shared/types/ticket';
 
@@ -74,7 +75,7 @@ export function TicketsSection() {
   const removeTicket = async (id: string) => {
     try {
       const result = await ticketService.deleteTicket(id);
-      if (result.undoId) showDeleted({ trashId: result.undoId });
+      if (result.undoId) showDeleted(deletedTicketsName(items, [id], t), { trashId: result.undoId });
       await load();
     } catch (deleteError) {
       log.warn('Failed to delete ticket', deleteError);
