@@ -555,12 +555,13 @@ describe('meeting Persona reservation coordinator', () => {
     try {
       const abortController = new AbortController();
       const heartbeat = startMeetingPersonaHeartbeat([reservation()], abortController);
-      renewMock.mockImplementationOnce(async () => {
-        await new Promise(resolve => setTimeout(resolve, 20_000));
-        return renewed();
-      }).mockRejectedValue(Object.assign(new Error('file is busy'), { code: 'EBUSY' }));
+      let save!: () => void;
+      renewMock.mockReturnValueOnce(new Promise(resolve => { save = () => resolve(renewed()); }))
+        .mockRejectedValue(Object.assign(new Error('file is busy'), { code: 'EBUSY' }));
 
-      await jest.advanceTimersByTimeAsync(5_000 + 20_000 + MEETING_PERSONA_LEASE_TTL_MS - 1);
+      await jest.advanceTimersByTimeAsync(25_000);
+      save();
+      await jest.advanceTimersByTimeAsync(MEETING_PERSONA_LEASE_TTL_MS - 1);
       expect(heartbeat.lost()).toBe(false);
       await jest.advanceTimersByTimeAsync(1);
       expect(heartbeat.lost()).toBe(true);
