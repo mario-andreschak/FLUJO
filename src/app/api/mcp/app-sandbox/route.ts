@@ -12,6 +12,7 @@ import {
   ensureSandboxForOriginKey,
   registerSandboxHostOrigin,
   sandboxAllowAllContent,
+  sandboxUrlFitsPage,
 } from '@/backend/mcpApps/sandboxServer';
 
 /**
@@ -26,10 +27,10 @@ import {
  *
  * Local requests use `http://<originKey>.localhost:<port>/sandbox.html` on a
  * shared listener. Plain-HTTP LAN requests automatically reuse the requested
- * hostname on the sandbox port; hosted HTTPS installs provide
- * FLUJO_MCP_APP_SANDBOX_PUBLIC_URL as either a per-app `{app}` hostname
- * template or a single shared sandbox origin (the app key then travels in the
- * authenticated URL, mirroring the LAN fallback).
+ * hostname on the sandbox port; HTTPS requests do the
+ * same over HTTPS unless an address for app views is set (in Settings or
+ * FLUJO_MCP_APP_SANDBOX_PUBLIC_URL): a per-app `{app}` hostname template or a
+ * single shared sandbox origin, where the app key travels in the URL.
  *
  * Response shape:
  *   - port: Port number for the sandbox listener
@@ -163,30 +164,19 @@ async function GET_handler(request: NextRequest) {
 
   const hostOrigin = externalOrigin(request);
   const publicUrl = deriveSandboxPublicUrl(hostOrigin, sandboxResult.port, originKey);
-  if (!publicUrl) {
+  if (!publicUrl || !sandboxUrlFitsPage(publicUrl, hostOrigin)) {
     return NextResponse.json(
       {
-        error: 'No sandbox origin is reachable from this HTTPS host. Set '
-          + 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL to a per-app "{app}" hostname '
-          + 'template or to a single shared sandbox origin.',
+        error: 'App views cannot be shown from the address of this page.',
+        code: 'app-view-address',
       },
       { status: 503, headers: { 'Cache-Control': 'no-store', Pragma: 'no-cache' } },
     );
   }
 
-  // Validate that the sandbox URL origin differs from the request origin
-  // (enforces foreign-origin isolation).
   let shared = false;
   try {
     const sandboxUrl = new URL(publicUrl);
-    const sandboxUrlOrigin = sandboxUrl.origin;
-    const requestOrigin = new URL(hostOrigin).origin;
-    if (sandboxUrlOrigin === requestOrigin) {
-      return NextResponse.json(
-        { error: 'Sandbox origin must differ from host origin' },
-        { status: 500, headers: { 'Cache-Control': 'no-store' } },
-      );
-    }
     shared = !sandboxUrl.hostname.toLowerCase().split('.').includes(originKey);
     if (shared && sandboxUrl.searchParams.get('originKey') !== originKey) {
       return NextResponse.json(
