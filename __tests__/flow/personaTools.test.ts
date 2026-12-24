@@ -337,10 +337,26 @@ describe('authored Persona tools', () => {
     expect(executionAuthority.assertCurrent).toHaveBeenCalledTimes(2);
     expect(searchPersonaMemoryMock).toHaveBeenCalledWith('persona_test', {
       query: 'release',
-      limit: 5,
+      limit: 6,
+      offset: 0,
       coreOnly: false,
       statuses: ['active'],
     });
+  });
+
+  it('gives recall a way to the rest', async () => {
+    const context = { executionAuthority: authority(), personaAttribution: {
+      personaId: 'persona_test', activityId: 'activity_test', behaviorRevisionId: 'revision_test' } };
+    const notes = Array.from({ length: 120 }, (_, index) => ({ item: { id: `note-${index}` } }));
+    searchPersonaMemoryMock.mockImplementation(async (_id, { offset, limit }) => notes.slice(offset, offset + limit));
+    const seen: string[] = [];
+    for (let offset: number | undefined = 0; offset !== undefined;) {
+      const { data } = await executePersonaTool('recall', { limit: 50, offset, core_only: true }, context) as {
+        data: { memories: typeof notes; next_offset?: number } };
+      seen.push(...data.memories.map(({ item }) => item.id));
+      offset = data.next_offset;
+    }
+    expect(seen).toEqual(notes.map(({ item }) => item.id));
   });
 
   it('turns a reusable lesson into a reviewable improvement under the live fence', async () => {

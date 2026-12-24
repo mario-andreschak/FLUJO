@@ -38,20 +38,15 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
     if (rawOrder !== null && rawOrder !== 'review') {
       return NextResponse.json({ error: 'Invalid memory order.' }, { status: 400 });
     }
-    if (rawLimit !== null && !/^[1-9]\d*$/.test(rawLimit)) {
-      return NextResponse.json({ error: 'Memory limit must be an integer from 1 to 200.' }, {
-        status: 400,
-      });
+    const rawOffset = request.nextUrl.searchParams.get('offset');
+    if ((rawLimit !== null && !/^[1-9]\d{0,8}$/.test(rawLimit)) || (rawOffset !== null && !/^\d{1,9}$/.test(rawOffset))) {
+      return NextResponse.json({ error: 'limit and offset must be whole numbers, and limit at least 1.' }, { status: 400 });
     }
-    const limit = rawLimit === null ? undefined : Number(rawLimit);
-    if (limit !== undefined && (limit < 1 || limit > 200)) {
-      return NextResponse.json({ error: 'Memory limit must be an integer from 1 to 200.' }, {
-        status: 400,
-      });
-    }
+    const limit = rawLimit === null ? rawOrder === 'review' ? 20 : 50 : Number(rawLimit);
+    const offset = Number(rawOffset ?? 0);
     const statuses = listParam(request.nextUrl.searchParams.get('status'), MEMORY_STATUSES)
       ?? [...MEMORY_STATUSES];
-    return NextResponse.json(await searchPersonaMemory(personaId, {
+    const found = await searchPersonaMemory(personaId, {
       query: request.nextUrl.searchParams.get('q') ?? undefined,
       kinds: listParam(request.nextUrl.searchParams.get('kind'), MEMORY_KINDS),
       scopes: listParam(request.nextUrl.searchParams.get('scope'), MEMORY_SCOPES),
@@ -59,8 +54,12 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
       trust: listParam(request.nextUrl.searchParams.get('trust'), MEMORY_TRUST_LEVELS),
       coreOnly: request.nextUrl.searchParams.get('coreOnly') === 'true',
       ...(rawOrder === 'review' ? { order: rawOrder } : {}),
-      ...(limit !== undefined ? { limit } : rawOrder === 'review' ? { limit: 20 } : {}),
-    }));
+      limit: limit + 1,
+      offset,
+    });
+    return NextResponse.json(found.slice(0, limit), {
+      headers: found.length > limit ? { 'X-Next-Offset': String(offset + limit) } : undefined,
+    });
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to search Persona memory', error);
