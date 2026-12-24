@@ -121,7 +121,7 @@ import {
   type OriginalOwnerCaptureInput,
 } from '@/backend/services/originalOwner/authority';
 import { captureOriginalOwnerAuthority } from '@/backend/services/originalOwner/producer';
-import { isTaskInterrupted, releaseInterruptedTask } from '@/backend/services/originalOwner/interrupted';
+import { closeSteps, isUncertain } from '@/backend/services/originalOwner/record';
 import { createOriginalOwnerNativeParent, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/nativeParent';
 import { createNativeSourceComposition } from '@/backend/execution/extensions/nativeSourceComposition';
 import { registerExecutionExtension, validateExecutionExtensionRun, executionProtectedServerConfig, executionExtensionSignal,
@@ -440,17 +440,18 @@ describe('production Native Parent using captured dispatcher authority', () => {
     root = genuineRoot(next); await captureOriginalOwnerAuthority(root, next);
     return { ...claim, runId: 'dispatch-2', rootConversationId: 'conversation-2' };
   }
+  const isInterrupted = () => book.steps.some(isUncertain);
   it('holds the task after a run was stopped in the middle, and lets it run again on the word of a person', async () => {
     await admit();
     const watch = await parent.transport.observe(context);
-    expect(await isTaskInterrupted('persona', 'task')).toBe(false);
+    expect(isInterrupted()).toBe(false);
     controller.abort(new Error('the owner stopped this run')); await watch.close();
-    expect(await isTaskInterrupted('persona', 'task')).toBe(true);
+    expect(isInterrupted()).toBe(true);
     const next = await nextRound();
     await expect(parent.transport.admit(authorization, next)).rejects.toThrow('original_owner_outcome_unresolved');
 
-    await releaseInterruptedTask('persona', 'task');
-    expect(await isTaskInterrupted('persona', 'task')).toBe(false);
+    closeSteps(book, isUncertain);
+    expect(isInterrupted()).toBe(false);
     await expect(parent.transport.admit(authorization, next)).resolves.toBeDefined();
   });
   it('lets another Parent go on with a task whose run was lost in the first one', async () => {
@@ -458,7 +459,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
     parent = await newParent();
     const next = await nextRound();
     await expect(parent.transport.admit(authorization, next)).rejects.toThrow('original_owner_outcome_unresolved');
-    await releaseInterruptedTask('persona', 'task');
+    closeSteps(book, isUncertain);
     await expect(parent.transport.admit(authorization, next)).resolves.toBeDefined();
   });
   const occupy = async () => {
@@ -477,7 +478,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
   it('opens the tool port for the next run when it was taken during the one before', async () => {
     const free = await occupy();
     await expect(admit()).rejects.toMatchObject({ code: 'EADDRINUSE' });
-    expect(await isTaskInterrupted('persona', 'task')).toBe(false);
+    expect(isInterrupted()).toBe(false);
     await free();
     await expect(parent.transport.admit(authorization, await nextRound())).resolves.toBeDefined();
     expect((await (await connect()).listTools()).tools).toHaveLength(4);
