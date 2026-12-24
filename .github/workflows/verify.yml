@@ -632,7 +632,7 @@ jobs:
 
   verification:
     name: verification
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, test-part, test-isolated-part]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

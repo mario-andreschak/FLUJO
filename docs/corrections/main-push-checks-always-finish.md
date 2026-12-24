@@ -18,6 +18,9 @@ What is guaranteed now:
   ends its check, running or waiting: `end-closed-pull-request-checks.yml` takes
   its place in the group and needs no machine. On Dec 24 nine checks of merged
   pull requests held main back for hours.
+- A cancelled run ends at once. Its last job, `verification`, used to run even
+  then (`always()`), so it first waited for a machine, looked failed, and kept
+  the newer run waiting. Now it is cancelled with its run (`!cancelled()`).
 - A pull request's group is its number. Two forks can use the same branch name,
   and must not end each other's checks.
 - No pull request can reach a main-side group. A pull request's group used to be

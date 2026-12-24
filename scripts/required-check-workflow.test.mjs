@@ -16,6 +16,7 @@ test('genuine main integration checks and manual broad workflow agree', () => {
 });
 for (const [label, mutate] of [
   ['extra status-only job', value => { value.jobs.other = structuredClone(value.jobs.verification); }],
+  ['verification that waits for a machine after its run was cancelled', value => { value.jobs.verification.if = 'always()'; }],
   ['skipped prerequisite', value => { value.jobs.test.if = 'false'; }],
   ['renamed check', value => { value.jobs.verification.name = 'optional'; }],
   ['tolerated failure', value => { value.jobs.verification['continue-on-error'] = true; }],

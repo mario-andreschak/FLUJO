@@ -139,9 +139,9 @@ export function assertRequiredCheckWorkflow(workflow) {
   });
   if (JSON.stringify([...names, workflow.jobs.verification.name]) !== JSON.stringify(REQUIRED_CHECK_NAMES)) throw new Error('Actual job names must match all twelve active required contexts.');
   const gate = workflow.jobs.verification;
-  if (gate.name !== 'verification' || gate.if !== 'always()' || gate['continue-on-error']
+  if (gate.name !== 'verification' || gate.if !== '${{ !cancelled() }}' || gate['continue-on-error']
       || JSON.stringify(gate.needs) !== JSON.stringify([...REQUIRED_JOB_IDS, ...GATED_JOB_IDS])
-      || !gate.steps?.some(step => step.run?.includes('assertFullDependencyResults') && step.if === undefined && !step['continue-on-error'])) throw new Error('Verification must fail closed over every real prerequisite.');
+      || !gate.steps?.some(step => step.run?.includes('assertFullDependencyResults') && step.if === undefined && !step['continue-on-error'])) throw new Error('Verification must fail closed over every real prerequisite, and end with its run instead of waiting for a machine: if: ${{ !cancelled() }}.');
   assertScannerWorkflowContract(workflow);
   assertTestParts(workflow);
 }

@@ -958,7 +958,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
     assertProductionQualificationJobs(workflow);
   }
   const gate = workflow.jobs.verification;
-  if (gate?.name !== 'verification' || gate.if !== 'always()'
+  if (gate?.name !== 'verification' || gate.if !== (mainIntegration ? QUALIFICATION_IF : 'always()')
       || JSON.stringify(gate.needs) !== JSON.stringify(mainIntegration ? [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS] : [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS, ...BROAD_ONLY_JOB_IDS])
       || gate['continue-on-error'] || !gate.steps.some((step) => step.run?.includes('assertFullDependencyResults') && step.if === undefined && !step['continue-on-error'])) {
     throw new Error('The required verification check must evaluate every prerequisite even after failures.');
