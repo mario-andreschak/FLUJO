@@ -1,90 +1,118 @@
-import type { ChatDraft } from '@/shared/types/chatPage';
+import { v4 as uuid } from 'uuid';
+import { detailOf, type Asking } from './asking';
+import type { Core } from './core';
+import { isEmptyDraft, type DeviceStorage } from './deviceStorage';
+import type { ChatDraft, DraftFile } from './state';
 
-export interface DraftDatabase {
-  readAll(): Promise<ChatDraft[]>;
-  put(draft: ChatDraft): Promise<void>;
-  delete(chat: string): Promise<void>;
+export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'files' | 'setup'>>;
+
+/** Two texts that are both wanted: nothing the person wrote is overwritten. */
+export function joinTexts(...texts: string[]): string {
+  return texts.filter(Boolean).join('\n\n');
 }
 
-export interface DraftChannel {
-  post(draft: ChatDraft): void;
-  subscribe(listener: (draft: ChatDraft) => void): () => void;
-  close(): void;
+interface Options {
+  core: Core;
+  device: DeviceStorage;
+  asking: Asking;
 }
 
-function unavailableDatabase(): DraftDatabase {
-  const unavailable = () => Promise.reject(new Error('IndexedDB is not available.'));
-  return {
-    readAll: unavailable,
-    put: unavailable,
-    delete: unavailable,
-  };
-}
+/** What stands in the message boxes. Every change goes to this device at once, one write at a time. */
+export function createDrafts({ core, device, asking }: Options) {
+  const drafts = new Map<string, ChatDraft>();
+  const files = new Map<string, Blob>();
+  const writing = new Set<string>();
+  const unsaved = new Set<string>();
+  let savedOnesAreRead = false;
 
-export function createIndexedDbDraftDatabase(factory: IDBFactory | undefined = globalThis.indexedDB): DraftDatabase {
-  if (!factory) return unavailableDatabase();
-
-  const opened = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = factory.open('flujo-chat-page', 1);
-    request.onupgradeneeded = () => {
-      const database = request.result;
-      if (!database.objectStoreNames.contains('drafts')) database.createObjectStore('drafts', { keyPath: 'chat' });
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('Could not open the draft database.'));
-  });
-
-  const complete = async (
-    mode: IDBTransactionMode,
-    run: (store: IDBObjectStore) => IDBRequest,
-  ): Promise<void> => {
-    const database = await opened;
-    await new Promise<void>((resolve, reject) => {
-      const transaction = database.transaction('drafts', mode);
-      const request = run(transaction.objectStore('drafts'));
-      request.onerror = () => reject(request.error ?? new Error('Could not write the draft.'));
-      transaction.oncomplete = () => resolve();
-      transaction.onerror = () => reject(transaction.error ?? new Error('Could not write the draft.'));
-      transaction.onabort = () => reject(transaction.error ?? new Error('Could not write the draft.'));
-    });
+  const keep = (draft: ChatDraft) => {
+    drafts.set(draft.chat, draft);
+    core.setLocal({ drafts: new Map([...drafts].filter(([, kept]) => !isEmptyDraft(kept))) });
   };
 
+  const write = (chat: string) => {
+    unsaved.delete(chat);
+    return device.putDraft(drafts.get(chat)!, files);
+  };
+
+  const save = async (chat: string) => {
+    unsaved.add(chat);
+    if (writing.has(chat) || !savedOnesAreRead) return;
+    writing.add(chat);
+    while (unsaved.has(chat)) {
+      await asking.until(() => write(chat), {
+        isFinal: () => false,
+        onTrouble: error => core.setProblem('draft', chat, error
+          ? { key: 'chat.draft.notSaved', detail: detailOf(error) }
+          : undefined),
+      });
+    }
+    writing.delete(chat);
+  };
+
+  const later = (chat: string) => Math.max(Date.now(), (drafts.get(chat)?.updatedAt ?? 0) + 1);
+
+  const change = (chat: string, next: DraftChange) => {
+    keep({ chat, text: '', files: [], ...drafts.get(chat), ...next, updatedAt: later(chat) });
+    void save(chat);
+  };
+
   return {
-    async readAll() {
-      const database = await opened;
-      return new Promise<ChatDraft[]>((resolve, reject) => {
-        const transaction = database.transaction('drafts', 'readonly');
-        const request = transaction.objectStore('drafts').getAll();
-        request.onsuccess = () => resolve(request.result as ChatDraft[]);
-        request.onerror = () => reject(request.error ?? new Error('Could not read the drafts.'));
-        transaction.onerror = () => reject(transaction.error ?? new Error('Could not read the drafts.'));
+    get: (chat: string) => drafts.get(chat),
+    change,
+    addFiles(chat: string, added: readonly File[]): DraftFile[] {
+      const described = added.map(file => ({ id: uuid(), name: file.name, size: file.size, type: file.type }));
+      described.forEach((file, index) => files.set(file.id, added[index]));
+      change(chat, { files: [...drafts.get(chat)?.files ?? [], ...described] });
+      return described;
+    },
+    /** Without `next` the file is taken out. */
+    changeFile(chat: string, fileId: string, next?: Partial<Omit<DraftFile, 'id'>>) {
+      const before = drafts.get(chat);
+      if (!before?.files.some(file => file.id === fileId)) return;
+      if (!next) files.delete(fileId);
+      change(chat, {
+        files: before.files.flatMap(file => file.id !== fileId ? [file] : next ? [{ ...file, ...next }] : []),
       });
     },
-    put: draft => complete('readwrite', store => store.put(draft)),
-    delete: chat => complete('readwrite', store => store.delete(chat)),
+    /** The chat was gone from this device and is back. */
+    saveAgain(chat: string) {
+      if (drafts.has(chat)) change(chat, {});
+    },
+    readFile: async (fileId: string) => files.get(fileId) ?? device.readFile(fileId),
+    /** The text goes out as a message, and the device keeps it there from now on. Returns the time of the message. */
+    empty(chat: string): number {
+      const at = later(chat);
+      for (const file of drafts.get(chat)?.files ?? []) files.delete(file.id);
+      unsaved.delete(chat);
+      keep({ chat, text: '', files: [], updatedAt: at });
+      return at;
+    },
+    /** What was in the boxes last time. Something typed before it was read stands behind it. */
+    takeSaved(saved: readonly ChatDraft[]) {
+      savedOnesAreRead = true;
+      for (const draft of saved) {
+        const typed = drafts.get(draft.chat);
+        if (typed) {
+          change(draft.chat, {
+            text: joinTexts(draft.text, typed.text),
+            files: [...draft.files, ...typed.files],
+            setup: typed.setup ?? draft.setup,
+          });
+        } else keep(draft);
+      }
+      for (const chat of unsaved) void save(chat);
+    },
+    /** Another window changed a draft: the newest one counts. */
+    takeNews(draft: ChatDraft) {
+      if (draft.updatedAt > (drafts.get(draft.chat)?.updatedAt ?? 0)) keep(draft);
+    },
+    /** Writes what is not on the device yet, without waiting for a write under way. */
+    flush() {
+      if (!savedOnesAreRead) return;
+      for (const chat of [...unsaved]) write(chat).catch(() => unsaved.add(chat));
+    },
   };
 }
 
-export function createDraftChannel(name = 'flujo-chat-drafts'): DraftChannel {
-  if (typeof BroadcastChannel === 'undefined') {
-    return {
-      post: () => undefined,
-      subscribe: () => () => undefined,
-      close: () => undefined,
-    };
-  }
-  const channel = new BroadcastChannel(name);
-  const listeners = new Set<(draft: ChatDraft) => void>();
-  channel.onmessage = event => {
-    const draft = event.data as ChatDraft;
-    for (const listener of listeners) listener(draft);
-  };
-  return {
-    post: draft => channel.postMessage(draft),
-    subscribe: listener => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    close: () => channel.close(),
-  };
-}
+export type Drafts = ReturnType<typeof createDrafts>;

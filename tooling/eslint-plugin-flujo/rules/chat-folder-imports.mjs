@@ -1,27 +1,24 @@
 import path from 'node:path';
 
-const CHAT_FOLDERS = new Set(['api', 'store', 'talk', 'box', 'list', 'details', 'setup']);
+const CHAT = '/src/frontend/chat/';
 
-function normalized(value) {
-  return value.replaceAll('\\', '/');
-}
-
-function folderFromFile(filename) {
-  const match = normalized(filename).match(/\/src\/frontend\/chat\/([^/]+)(?:\/|$)/);
-  return match && CHAT_FOLDERS.has(match[1]) ? match[1] : undefined;
+/** The folder under src/frontend/chat a file is in. Files beside the folders put them together and have none. */
+function folderOf(filename) {
+  const start = filename.indexOf(CHAT);
+  const [folder, ...rest] = start < 0 ? [] : filename.slice(start + CHAT.length).split('/');
+  return rest.length ? folder : undefined;
 }
 
 function targetFolder(filename, source) {
-  const alias = source.match(/^@\/frontend\/chat\/([^/]+)/);
-  if (alias && CHAT_FOLDERS.has(alias[1])) return alias[1];
-  if (!source.startsWith('.')) return undefined;
-  const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(normalized(filename)), source));
-  return folderFromFile(resolved);
+  const target = source.startsWith('.')
+    ? path.posix.join(path.posix.dirname(filename), source)
+    : source.replace(/^@\//, '/src/');
+  return folderOf(`${target}/`);
 }
 
-function typeOnly(node) {
-  return node.importKind === 'type'
-    || (node.specifiers.length > 0 && node.specifiers.every(specifier => specifier.importKind === 'type'));
+function onlyTypes({ importKind, exportKind, specifiers = [] }) {
+  return importKind === 'type' || exportKind === 'type'
+    || (specifiers.length > 0 && specifiers.every(item => item.importKind === 'type' || item.exportKind === 'type'));
 }
 
 const chatFolderImports = {
@@ -36,25 +33,23 @@ const chatFolderImports = {
     },
   },
   create(context) {
-    const owner = folderFromFile(context.filename);
+    const filename = context.filename.replaceAll('\\', '/');
+    const owner = folderOf(filename);
     if (!owner) return {};
+    const check = node => {
+      const source = node.source?.value;
+      if (typeof source !== 'string') return;
+      const target = targetFolder(filename, source);
+      if (!target || target === owner || (target === 'store' && owner !== 'api')) return;
+      if (owner === 'api') context.report({ node, messageId: 'apiOwnsServerOnly' });
+      else if (target !== 'api') context.report({ node, messageId: 'siblingFeature' });
+      else if (owner !== 'store' && !onlyTypes(node)) context.report({ node, messageId: 'apiTypesOnly' });
+    };
     return {
-      ImportDeclaration(node) {
-        const source = node.source.value;
-        if (typeof source !== 'string') return;
-        const target = targetFolder(context.filename, source);
-        if (!target || target === owner) return;
-        if (owner === 'api') {
-          context.report({ node, messageId: 'apiOwnsServerOnly' });
-          return;
-        }
-        if (target === 'store') return;
-        if (target === 'api') {
-          if (!typeOnly(node)) context.report({ node, messageId: 'apiTypesOnly' });
-          return;
-        }
-        context.report({ node, messageId: 'siblingFeature' });
-      },
+      ImportDeclaration: check,
+      ExportNamedDeclaration: check,
+      ExportAllDeclaration: check,
+      ImportExpression: check,
     };
   },
 };

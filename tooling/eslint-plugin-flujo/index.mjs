@@ -27,7 +27,7 @@ import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
 import visuallyHiddenFromMui from './rules/visually-hidden-from-mui.mjs';
 
-const plugin = {
+export default {
   meta: { name: 'eslint-plugin-flujo' },
   rules: {
     'action-icons-from-table': actionIconsFromTable,
@@ -58,5 +58,3 @@ const plugin = {
     'visually-hidden-from-mui': visuallyHiddenFromMui,
   },
 };
-
-export default plugin;

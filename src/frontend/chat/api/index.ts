@@ -2,35 +2,26 @@
 
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type {
-  ChatListResponse,
-  ChatPageStreamEvent,
+  AnsweredMatter,
+  ChangeAnswer,
+  ChatHelper,
+  ChatListAnswer,
+  ChatListQuery,
+  ChatMarks,
+  ChatPageStreamRequest,
+  ChatPageWord,
   ChatSetup,
   ChatSnapshot,
-  ConversationListItem,
-  Matter,
   MatterAnswer,
-  MessagePage,
-  OutboxEntry,
+  MattersAnswer,
+  MessagePageAnswer,
+  SendAnswer,
   SendMessage,
 } from '@/shared/types/chatPage';
 
-export interface ChatListQuery {
-  view?: 'active' | 'archived' | 'all' | 'deleted';
-  state?: string;
-  agent?: string;
-  ai?: string;
-  folder?: string;
-  machine?: string;
-  from?: number;
-  to?: number;
-  q?: string;
+export interface ListPageQuery extends ChatListQuery {
   limit?: number;
   cursor?: string;
-}
-
-export interface OpenChatQuery {
-  limit?: number;
-  around?: string;
 }
 
 export interface MessagePageQuery {
@@ -40,196 +31,131 @@ export interface MessagePageQuery {
   limit?: number;
 }
 
-export interface ChatPageStreamRequest {
-  list: number;
-  chat?: string;
-  from?: number;
+export interface MessagePatch {
+  text?: string;
+  when?: 'now' | 'after';
 }
 
 export interface ChatPageStreamHandlers {
-  onEvent(event: ChatPageStreamEvent): void;
-  onDisconnect(): void;
-  onOpen?(): void;
-}
-
-export interface ChatPageStream {
-  close(): void;
+  onWord(word: ChatPageWord): void;
+  /** The line is down, for whatever reason, and stays down. */
+  onLost(): void;
 }
 
 export interface ChatPageApi {
-  list(query?: ChatListQuery): Promise<ChatListResponse>;
-  openChat(chatId: string, query?: OpenChatQuery): Promise<ChatSnapshot>;
-  messages(chatId: string, query: MessagePageQuery): Promise<MessagePage>;
-  sendMessage(chatId: string, message: SendMessage): Promise<{ entry: OutboxEntry; row: ConversationListItem }>;
-  patchMessage(
-    chatId: string,
-    clientId: string,
-    patch: { text?: string; when?: 'now' | 'after' },
-  ): Promise<{ entry: OutboxEntry; row: ConversationListItem }>;
-  deleteMessage(
-    chatId: string,
-    clientId: string,
-  ): Promise<{ entries: OutboxEntry[]; row: ConversationListItem }>;
-  stopChat(chatId: string): Promise<{ row: ConversationListItem }>;
-  updateSetup(chatId: string, setup: ChatSetup): Promise<{ setup: ChatSetup; row: ConversationListItem }>;
-  needsYou(): Promise<{ version: number; matters: Matter[] }>;
-  answerMatter(matterId: string, answer: MatterAnswer): Promise<{ accepted: boolean; answer: MatterAnswer }>;
-  renameChat(chatId: string, title: string): Promise<ConversationListItem>;
-  deleteChat(chatId: string): Promise<void>;
-  stream(request: ChatPageStreamRequest, handlers: ChatPageStreamHandlers): ChatPageStream;
+  list(query: ListPageQuery): Promise<ChatListAnswer>;
+  helpers(chatId: string): Promise<ChatHelper[]>;
+  openChat(chatId: string, query: Pick<MessagePageQuery, 'around' | 'limit'>): Promise<ChatSnapshot>;
+  messages(chatId: string, query: MessagePageQuery): Promise<MessagePageAnswer>;
+  sendMessage(chatId: string, message: SendMessage): Promise<SendAnswer>;
+  patchMessage(chatId: string, clientId: string, patch: MessagePatch): Promise<ChangeAnswer>;
+  deleteMessage(chatId: string, clientId: string): Promise<ChangeAnswer>;
+  stopChat(chatId: string): Promise<ChangeAnswer>;
+  changeSetup(chatId: string, setup: ChatSetup): Promise<ChangeAnswer>;
+  renameChat(chatId: string, title: string): Promise<ChangeAnswer>;
+  markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
+  deleteChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
+  restoreChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
+  needsYou(): Promise<MattersAnswer>;
+  answerMatter(matterId: string, answer: MatterAnswer): Promise<AnsweredMatter>;
+  /** Opens the stream and returns what closes it. The handlers are called later, never before it returns. */
+  stream(request: ChatPageStreamRequest, handlers: ChatPageStreamHandlers): () => void;
 }
 
 export class ChatPageApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly body: unknown,
   ) {
     super(message);
     this.name = 'ChatPageApiError';
   }
 }
 
-export interface ChatPageApiOptions {
-  fetcher?: typeof fetch;
-  eventSource?: (url: string) => EventSource;
-}
+const words = Object.keys({
+  hello: 0,
+  ping: 0,
+  list: 0,
+  matters: 0,
+  chat: 0,
+  'chat-reset': 0,
+  outbox: 0,
+  setup: 0,
+} satisfies Record<ChatPageWord['type'], 0>);
 
-const conversations = '/v1/chat/conversations';
-
-function queryString(values: object): string {
+function withQuery(path: string, values: object): string {
   const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(values as Record<string, string | number | undefined>)) {
+  for (const [key, value] of Object.entries(values)) {
     if (value !== undefined) query.set(key, String(value));
   }
   const text = query.toString();
-  return text ? `?${text}` : '';
+  return text ? `${path}?${text}` : path;
 }
 
-async function responseBody<Value>(response: Response): Promise<Value> {
-  if (response.status === 204) return undefined as Value;
+async function answerOf<Value>(response: Response): Promise<Value> {
+  if (response.ok) return await response.json() as Value;
   const text = await response.text();
-  let body: unknown;
+  let said: string | undefined;
   try {
-    body = text ? JSON.parse(text) : undefined;
+    const body = JSON.parse(text) as { error?: unknown; message?: unknown } | null;
+    said = [body?.error, body?.message].find((value): value is string => typeof value === 'string');
   } catch {
-    body = text;
+    said = text;
   }
-  if (!response.ok) {
-    const record = body && typeof body === 'object' ? body as Record<string, unknown> : undefined;
-    const message = typeof record?.error === 'string'
-      ? record.error
-      : typeof record?.message === 'string'
-        ? record.message
-        : `Request failed with status ${response.status}`;
-    throw new ChatPageApiError(message, response.status, body);
-  }
-  return body as Value;
+  throw new ChatPageApiError(said || `HTTP ${response.status}`, response.status);
 }
 
-export function createChatPageApi(options: ChatPageApiOptions = {}): ChatPageApi {
-  const fetcher = options.fetcher ?? fetch;
-  const makeEventSource = options.eventSource ?? (url => new EventSource(url));
-
-  const request = async <Value>(path: string, init?: RequestInit): Promise<Value> => {
-    const response = await fetcher(withWorkspaceUrl(path), {
+export function createChatPageApi(): ChatPageApi {
+  const ask = async <Value>(path: string, method = 'GET', body?: unknown): Promise<Value> => answerOf<Value>(
+    await fetch(withWorkspaceUrl(path), {
+      method,
       cache: 'no-store',
-      ...init,
-    });
-    return responseBody<Value>(response);
-  };
+      ...(body === undefined ? {} : {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    }),
+  );
+  const chats = '/v1/chat/conversations';
+  const chat = (chatId: string) => `${chats}/${encodeURIComponent(chatId)}`;
+  const message = (chatId: string, clientId: string) => `${chat(chatId)}/messages/${encodeURIComponent(clientId)}`;
 
   return {
-    list: query => request<ChatListResponse>(`${conversations}/list${queryString(query ?? {})}`),
-    openChat: (chatId, query = {}) => request<ChatSnapshot>(
-      `${conversations}/${encodeURIComponent(chatId)}/open${queryString(query)}`,
-    ),
-    messages: (chatId, query) => request<MessagePage>(
-      `${conversations}/${encodeURIComponent(chatId)}/messages${queryString(query)}`,
-    ),
-    sendMessage: (chatId, message) => request(
-      `${conversations}/${encodeURIComponent(chatId)}/messages`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(message),
-      },
-    ),
-    patchMessage: (chatId, clientId, patch) => request(
-      `${conversations}/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(clientId)}`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      },
-    ),
-    deleteMessage: (chatId, clientId) => request(
-      `${conversations}/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(clientId)}`,
-      { method: 'DELETE' },
-    ),
-    stopChat: chatId => request(
-      `${conversations}/${encodeURIComponent(chatId)}/stop`,
-      { method: 'POST' },
-    ),
-    updateSetup: (chatId, setup) => request(
-      `${conversations}/${encodeURIComponent(chatId)}/setup`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(setup),
-      },
-    ),
-    needsYou: () => request('/api/needs-you'),
-    answerMatter: (matterId, answer) => request(
-      `/api/needs-you/${encodeURIComponent(matterId)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(answer),
-      },
-    ),
-    renameChat: (chatId, title) => request(
-      `${conversations}/${encodeURIComponent(chatId)}`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title }),
-      },
-    ),
-    deleteChat: chatId => request(
-      `${conversations}/${encodeURIComponent(chatId)}`,
-      { method: 'DELETE' },
-    ),
-    stream: (streamRequest, handlers) => {
-      const source = makeEventSource(withWorkspaceUrl(
-        `/v1/chat/stream${queryString(streamRequest)}`,
-      ));
-      const eventNames: ChatPageStreamEvent['type'][] = [
-        'list',
-        'list-reset',
-        'matters',
-        'chat',
-        'chat-reset',
-        'outbox',
-        'ping',
-      ];
-      for (const name of eventNames) {
-        source.addEventListener(name, event => {
+    list: query => ask(withQuery(`${chats}/list`, query)),
+    helpers: async chatId => (await ask<{ children: ChatHelper[] }>(`${chat(chatId)}/helpers`)).children,
+    openChat: (chatId, query) => ask(withQuery(`${chat(chatId)}/open`, query)),
+    messages: (chatId, query) => ask(withQuery(`${chat(chatId)}/messages`, query)),
+    sendMessage: (chatId, sent) => ask(`${chat(chatId)}/messages`, 'POST', sent),
+    patchMessage: (chatId, clientId, patch) => ask(message(chatId, clientId), 'PATCH', patch),
+    deleteMessage: (chatId, clientId) => ask(message(chatId, clientId), 'DELETE'),
+    stopChat: chatId => ask(`${chat(chatId)}/stop`, 'POST'),
+    changeSetup: (chatId, setup) => ask(`${chat(chatId)}/setup`, 'PATCH', setup),
+    renameChat: (chatId, title) => ask(chat(chatId), 'PATCH', { title }),
+    markChats: (ids, marks) => ask(`${chats}/marks`, 'PATCH', { updates: ids.map(id => ({ id, marks })) }),
+    deleteChats: ids => ask(`${chats}/delete`, 'POST', { ids }),
+    restoreChats: ids => ask(`${chats}/restore`, 'POST', { ids }),
+    needsYou: () => ask('/api/needs-you'),
+    answerMatter: (matterId, answer) => ask(`/api/needs-you/${encodeURIComponent(matterId)}`, 'POST', answer),
+    stream(request, handlers) {
+      const source = new EventSource(withWorkspaceUrl(withQuery('/v1/chat/stream', request)));
+      const lost = () => {
+        source.close();
+        handlers.onLost();
+      };
+      source.onerror = lost;
+      for (const type of words) {
+        source.addEventListener(type, event => {
+          let data: unknown;
           try {
-            const data = JSON.parse((event as MessageEvent<string>).data) as unknown;
-            handlers.onEvent({ type: name, data } as ChatPageStreamEvent);
+            data = JSON.parse((event as MessageEvent<string>).data);
           } catch {
-            handlers.onDisconnect();
+            lost();
+            return;
           }
+          handlers.onWord({ type, data } as ChatPageWord);
         });
       }
-      source.onopen = () => handlers.onOpen?.();
-      source.onerror = () => {
-        if (source.readyState === EventSource.CLOSED) handlers.onDisconnect();
-      };
-      return {
-        close: () => source.close(),
-      };
+      return () => source.close();
     },
   };
 }

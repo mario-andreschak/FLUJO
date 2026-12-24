@@ -1,0 +1,94 @@
+/** The answer to a request may still come, but nobody waits for it: the connection it went over is gone. */
+class ConnectionRenewed extends Error {}
+
+const FIRST_PAUSE_MS = 500;
+const LONGEST_PAUSE_MS = 30_000;
+/** Answers that mean "not now". */
+const notNow = new Set([401, 408, 423, 425, 429, 502, 503, 504]);
+
+export function statusOf(error: unknown): number | undefined {
+  const status = (error as { status?: unknown } | undefined)?.status;
+  return typeof status === 'number' ? status : undefined;
+}
+
+/** The server got the request and said no. Without an answer, or while it restarts, nobody said no. */
+export function isRefusal(error: unknown): boolean {
+  const status = statusOf(error);
+  return status !== undefined && !notNow.has(status);
+}
+
+export function isGone(error: unknown): boolean {
+  const status = statusOf(error);
+  return status === 404 || status === 410;
+}
+
+export function detailOf(error: unknown): string | undefined {
+  return error instanceof Error ? error.message : undefined;
+}
+
+export interface AskOptions {
+  /** Which errors end the asking. */
+  isFinal: (error: unknown) => boolean;
+  /** Called with every error that is followed by another try, and without one when a later try got an answer. */
+  onTrouble?: (error?: unknown) => void;
+}
+
+/**
+ * Asks the server until there is an answer, with longer and longer pauses. Everything the page asks for may be asked
+ * twice: the server gives the same answer again.
+ */
+export function createAsking() {
+  const sleeping = new Set<() => void>();
+  const waiting = new Set<(reason: ConnectionRenewed) => void>();
+
+  const pause = (attempt: number) => new Promise<void>(resolve => {
+    const wake = () => {
+      clearTimeout(timer);
+      sleeping.delete(wake);
+      resolve();
+    };
+    const length = Math.min(LONGEST_PAUSE_MS, FIRST_PAUSE_MS * 2 ** attempt);
+    const timer = setTimeout(wake, length * (0.75 + Math.random() / 2));
+    sleeping.add(wake);
+  });
+
+  const once = <Value>(request: () => Promise<Value>) => new Promise<Value>((resolve, reject) => {
+    waiting.add(reject);
+    request().then(resolve, reject).finally(() => waiting.delete(reject));
+  });
+
+  const until = async <Value>(request: () => Promise<Value>, { isFinal, onTrouble }: AskOptions): Promise<Value> => {
+    let troubled = false;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const answer = await once(request);
+        if (troubled) onTrouble?.();
+        return answer;
+      } catch (error) {
+        if (error instanceof ConnectionRenewed) continue;
+        if (isFinal(error)) throw error;
+        troubled = true;
+        onTrouble?.(error);
+        await pause(attempt);
+      }
+    }
+  };
+
+  /** The network or the person is back: whoever pauses tries again at once. */
+  const wake = () => {
+    for (const goOn of [...sleeping]) goOn();
+  };
+
+  return {
+    until,
+    pause,
+    wake,
+    /** The connection broke and is back. A request from before may never be answered, so it is asked again. */
+    renew() {
+      wake();
+      for (const giveUp of [...waiting]) giveUp(new ConnectionRenewed());
+    },
+  };
+}
+
+export type Asking = ReturnType<typeof createAsking>;
