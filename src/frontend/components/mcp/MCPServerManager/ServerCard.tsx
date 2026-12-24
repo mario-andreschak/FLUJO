@@ -16,6 +16,7 @@ import KeyOffIcon from "@mui/icons-material/KeyOff";
 import PublicIcon from "@mui/icons-material/Public";
 import WidgetsIcon from "@mui/icons-material/Widgets";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import CopyLinkButton from "@/frontend/components/shared/CopyLinkButton";
 import CopyToTeamButton from "@/frontend/components/shared/CopyToTeamButton";
 import DataObjectIcon from "@mui/icons-material/DataObject";
@@ -867,6 +868,10 @@ const ServerCard: React.FC<ServerCardProps> = ({
             <TransportBadge transport={transport} size="small" compact={pickerMode} />
           </Box>
         </Box>
+
+        {!pickerMode && (
+          <Box sx={{ mb: 1, "&:empty": { display: "none" } }}><MachineChangeMark kind="app" itemId={name} /></Box>
+        )}
 
         {!pickerMode && (
           <Box onClick={(e) => e.stopPropagation()}>

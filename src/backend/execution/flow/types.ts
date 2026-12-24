@@ -1249,6 +1249,8 @@ export interface SharedState extends DebuggerStateView {
      * inherited by the runs it starts. Set on every entry by the pre-run checks.
      */
     modelCaller?: ModelCaller;
+    /** The mark of the linked machine that set this run going, set on every entry beside `modelCaller`. */
+    linkedMachine?: string;
     /** Who wrote each run variable, for conditions that demand a source. */
     variableSources?: Record<string, RecordedVariableSource>;
     /** The connected tools model steps may use, from the latest decision. */
