@@ -9,7 +9,7 @@ const mockUpdateSettings = jest.fn();
 let mockSettings: Record<string, unknown> = {};
 
 jest.mock('@/frontend/contexts/StorageContext', () => ({
-  useStorage: () => ({ settings: mockSettings, settingsHydrated: true, updateSettings: mockUpdateSettings }),
+  useStorage: () => ({ settings: mockSettings, settingsHydrated: true, updateSettings: async (change: (now: unknown) => unknown) => mockUpdateSettings(change(mockSettings)) }),
 }));
 
 import FolderAccessSettings from '@/frontend/components/Settings/FolderAccessSettings';

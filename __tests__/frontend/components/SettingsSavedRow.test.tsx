@@ -39,6 +39,22 @@ it('keeps a choice and tries again while FLUJO does not answer', async () => {
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+it('saves typed text only when the person is finished with it', async () => {
+  const save = jest.fn().mockResolvedValue(undefined);
+  const { unmount } = render(<TextRow name="typed" label="Address" stored="" save={save} />);
+  const field = screen.getByRole('textbox', { name: 'Address' });
+  fireEvent.change(field, { target: { value: 'https://mine' } });
+  await pass(60_000);
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: 'Enter' });
+  await pass(0);
+  expect(save).toHaveBeenLastCalledWith('https://mine');
+  fireEvent.change(field, { target: { value: 'https://mine.example.com' } });
+  unmount();
+  await pass(0);
+  expect(save).toHaveBeenLastCalledWith('https://mine.example.com');
+});
+
 it('keeps typed text that was refused, so it can be corrected', async () => {
   const save = jest.fn().mockRejectedValue(refusal(400));
   render(<TextRow name="d" label="Address" stored="" save={save} />);

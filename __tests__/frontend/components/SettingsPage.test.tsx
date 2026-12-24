@@ -7,8 +7,11 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import Settings from '@/frontend/components/Settings';
 import { SECTIONS } from '@/frontend/components/Settings/sections';
+import { translate } from '@/frontend/i18n';
 import { chooseOption } from '../../helpers/chooseOption';
 
+const mockStorage = { isLoading: false };
+jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => mockStorage }));
 let mockAddress = '';
 jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mockAddress) }));
 
@@ -18,7 +21,9 @@ function mockPart(name: string) {
 jest.mock('@/frontend/components/Settings/AccessSettings', () => mockPart('access'));
 jest.mock('@/frontend/components/Settings/AgentCapacitySettings', () => mockPart('agentCapacity'));
 jest.mock('@/frontend/components/Settings/AppearanceSettings', () => mockPart('appearance'));
-jest.mock('@/frontend/components/Settings/AppsKeptReadySettings', () => mockPart('mcpStartup'));
+jest.mock('@/frontend/components/Settings/AppsKeptReadySettings', () => ({
+  ...jest.requireActual('@/frontend/components/Settings/AppsKeptReadySettings'), ...mockPart('mcpStartup'),
+}));
 jest.mock('@/frontend/components/Settings/CreateBackupSettings', () => mockPart('backup'));
 jest.mock('@/frontend/components/Settings/EncryptionSettings', () => mockPart('encryption'));
 jest.mock('@/frontend/components/Settings/FileStatesSettings', () => mockPart('fileStates'));
@@ -39,10 +44,15 @@ jest.mock('@/frontend/components/Settings/UserAccountsSettings', () => mockPart(
 const page = () => <I18nProvider><Settings /></I18nProvider>;
 const headings = () => screen.queryAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
 const search = (text: string) => act(async () => {
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), { target: { value: text } });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } });
 });
 
+const originalFetch = global.fetch;
+afterAll(() => { global.fetch = originalFetch; });
 beforeEach(() => {
+  mockStorage.isLoading = false;
+  window.localStorage.clear();
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => [{ name: 'acme-crm', shownName: 'Acme' }] })) as never;
   mockAddress = '';
   Element.prototype.scrollIntoView = jest.fn();
 });
@@ -101,6 +111,44 @@ it('finds a setting in every group by what stands in it, unfolded, and says how 
   await search('dark');
   expect(headings()).toEqual(['Appearance']);
   expect(screen.getByRole('status')).toHaveTextContent('1 match');
+});
+
+const titleOf = (id: string, locale: 'en' | 'de') => translate(locale, SECTIONS.find((section) => section.id === id)!.title);
+
+it.each([
+  ['en', 'dark mode', 'appearance'], ['en', 'language', 'appearance'], ['en', 'version', 'updates'], ['en', 'microphone', 'speech'],
+  ['en', 'folder access', 'folderAccess'], ['en', 'network access', 'network'], ['en', 'passphrase', 'encryption'], ['en', 'telemetry', 'privacy'],
+  ['en', 'disk space', 'storageUsage'], ['en', 'snapshots', 'fileStates'], ['en', 'export', 'backup'], ['en', 'import', 'restore'],
+  ['en', 'new computer', 'transfer'], ['en', 'login', 'users'], ['en', 'multiple users', 'users'], ['en', 'parallel', 'agentCapacity'], ['en', 'tool server startup', 'mcpStartup'],
+  ['en', 'context management', 'limits'], ['en', 'factory', 'ultrateam'], ['en', 'global variables', 'globalEnv'],
+  ['en', 'environment variables', 'runtimeEnv'], ['en', 'FLUJO_FS_ROOTS', 'runtimeEnv'], ['en', 'certificate', 'runtimeEnv'], ['en', 'acme', 'mcpStartup'],
+  ['de', 'Dunkelmodus', 'appearance'], ['de', 'Benachrichtigungen', 'chatNotes'], ['de', 'Netzwerkzugriff', 'network'], ['de', 'Verschlüsselung', 'encryption'],
+  ['de', 'Datenschutz', 'privacy'], ['de', 'Festplatte', 'storageUsage'], ['de', 'Datensicherung', 'backup'], ['de', 'Konten', 'users'],
+  ['de', 'Umgebungsvariablen', 'runtimeEnv'], ['de', 'globale Variablen', 'globalEnv'], ['de', 'Kontext', 'limits'], ['de', 'dark mode', 'appearance'],
+] as const)('finds in %s with "%s" the section %s', async (locale, query, id) => {
+  window.localStorage.setItem('flujo-locale', locale);
+  render(page());
+  await search(query);
+  expect(headings()).toContain(titleOf(id, locale));
+});
+
+it('leads to what people look for here although it stands somewhere else', async () => {
+  render(page());
+  await search('tutorial');
+  expect(headings()).toEqual(['Somewhere else in FLUJO']);
+  expect(screen.getByRole('link', { name: 'Tour through FLUJO' })).toHaveAttribute('href', '/docs#tour');
+  await search('ollama api key');
+  expect(screen.getByRole('link', { name: 'Your AI models' })).toHaveAttribute('href', '/models');
+});
+
+it('draws no setting before the saved ones are known, then leads to the addressed one', () => {
+  mockStorage.isLoading = true;
+  mockAddress = 'section=updates';
+  const { rerender } = render(page());
+  expect(headings()).toEqual([]);
+  mockStorage.isLoading = false;
+  rerender(page());
+  expect(document.getElementById('updates')).toHaveFocus();
 });
 
 it('says so when nothing fits and goes back to the group', async () => {

@@ -34,24 +34,26 @@ function Decisions() {
     <Box sx={{ borderTop: 1, borderColor: 'divider', pt: 1.75 }}>
       <Typography component="h3" sx={{ fontWeight: 570 }}>{t('settings.appViews.decisions')}</Typography>
       <WhenRead from={reading}>
-        {({ entries = [] }) => (entries.length === 0 ? <Typography variant="body2" color="textSecondary">{t('settings.appViews.none')}</Typography> : (
-    <LongList items={entries} itemKey={keyOf} label={t('settings.appViews.decisions')}>
-      {(entry) => (
-        <ChoiceRow
-          name={`app-view/${keyOf(entry)}`}
-          label={entry.serverName}
-          description={entry.uri}
-          stored={entry.decision === 'deny-always' ? 'deny-always' : 'allow-always'}
-          save={(decision) => save(entry, decision)}
-          options={[
-            { value: 'allow-always', label: t('settings.appViews.open') },
-            { value: 'deny-always', label: t('settings.appViews.keepClosed') },
-            { value: ASK_AGAIN, label: t('settings.appViews.askAgain') },
-          ]}
-        />
-      )}
-    </LongList>
-        ))}
+        {({ entries = [] }) => (entries.length === 0
+          ? <Typography variant="body2" color="textSecondary">{t('settings.appViews.none')}</Typography>
+          : (
+            <LongList items={entries} itemKey={keyOf} label={t('settings.appViews.decisions')}>
+              {(entry) => (
+                <ChoiceRow
+                  name={`app-view/${keyOf(entry)}`}
+                  label={entry.serverName}
+                  description={entry.uri}
+                  stored={entry.decision === 'deny-always' ? 'deny-always' : 'allow-always'}
+                  save={(decision) => save(entry, decision)}
+                  options={[
+                    { value: 'allow-always', label: t('settings.appViews.open') },
+                    { value: 'deny-always', label: t('settings.appViews.keepClosed') },
+                    { value: ASK_AGAIN, label: t('settings.appViews.askAgain') },
+                  ]}
+                />
+              )}
+            </LongList>
+          ))}
       </WhenRead>
     </Box>
   );

@@ -340,8 +340,7 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
           {title ?? t('mcp.env.title', { server: shownName || serverName })}
         </Typography>
         <Button
-          variant="contained"
-          color="primary"
+          variant="text"
           size="small"
           startIcon={<AddIcon />}
           onClick={handleAddVariable}

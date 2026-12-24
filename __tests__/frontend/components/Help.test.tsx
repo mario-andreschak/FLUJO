@@ -3,19 +3,28 @@ import Help from '@/frontend/components/Help';
 
 const mockRouter = { push: jest.fn(), replace: jest.fn() };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter, usePathname: () => '/docs' }));
-const mockSendMessage = jest.fn();
-jest.mock('@/frontend/chat/api', () => ({ createChatPageApi: () => ({ sendMessage: mockSendMessage }) }));
-jest.mock('@/frontend/components/BugReport/BugReportButton', () => ({ __esModule: true, default: () => <button>Report a bug</button> }));
+const mockCreate = jest.fn();
+jest.mock('@/frontend/services/chat', () => ({ chatService: { createConversation: (...sent: unknown[]) => mockCreate(...sent) } }));
+const mockModels = jest.fn();
+jest.mock('@/frontend/services/model', () => ({ modelService: { tryLoadModels: () => mockModels() } }));
+jest.mock('@/frontend/components/BugReport/BugReportButton', () => ({ __esModule: true, default: () => <button>Report a problem</button> }));
 const mockTour = {
   startTour: jest.fn(), canStartTour: true, startBigTutorial: jest.fn(), resumeBigTutorial: jest.fn(), restartBigTutorial: jest.fn(),
   bigTutorialProgress: { status: 'not-started' }, isBigTutorialActive: false,
 };
 jest.mock('@/frontend/contexts/TourContext', () => ({ useTour: () => mockTour }));
 
+const originalFetch = global.fetch;
+const answers = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCreate.mockResolvedValue({});
+  mockModels.mockResolvedValue([{ id: 'one', name: 'One', supportsTools: true }]);
+  answers.mockResolvedValue({ ok: true });
+  global.fetch = answers as never;
   window.location.hash = '';
 });
+afterAll(() => { global.fetch = originalFetch; });
 
 const ask = (text: string) => {
   const box = screen.getByRole('textbox', { name: 'Ask FLUJO' });
@@ -24,25 +33,38 @@ const ask = (text: string) => {
 };
 
 it('starts a chat with the helper of FLUJO and opens it', async () => {
-  mockSendMessage.mockResolvedValue({});
   render(<Help />);
   expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
   await ask(' How do I add an app? ');
-  const [chat, message] = mockSendMessage.mock.calls[0];
-  expect(message).toMatchObject({
-    text: 'How do I add an app?', setup: { answerer: { kind: 'agent', id: 'default-agent-flujo' } },
+  const [chat] = mockCreate.mock.calls[0];
+  expect(chat).toMatchObject({ title: 'How do I add an app?', flowId: 'default-agent-flujo' });
+  const [address, sent] = answers.mock.calls[0];
+  expect(address).toBe('/v1/chat/completions');
+  expect(JSON.parse(sent.body)).toMatchObject({
+    messages: [{ role: 'user', content: 'How do I add an app?' }], metadata: { conversationId: chat.id, appendMessages: 'true' },
   });
-  expect(mockRouter.push).toHaveBeenCalledWith(`/chat?conversation=${chat}`);
+  expect(mockRouter.push).toHaveBeenCalledWith(`/chat?conversation=${chat.id}`);
 });
 
 it('keeps the question when it did not get through', async () => {
-  mockSendMessage.mockRejectedValue(new Error('offline'));
+  answers.mockResolvedValueOnce({ ok: false, status: 503 });
   render(<Help />);
   await ask('How do I add an app?');
   expect(screen.getByRole('alert')).toHaveTextContent('It is still here');
   expect(screen.getByRole('textbox', { name: 'Ask FLUJO' })).toHaveValue('How do I add an app?');
   expect(screen.getByRole('button', { name: 'Ask' })).toBeEnabled();
   expect(mockRouter.push).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Ask' })); });
+  expect(mockCreate).toHaveBeenCalledTimes(1);
+  expect(mockRouter.push).toHaveBeenCalledTimes(1);
+});
+
+it('leads to adding an AI model while none can answer', async () => {
+  mockModels.mockResolvedValue([{ id: 'one', name: 'One', supportsTools: false }]);
+  render(<Help />);
+  expect(await screen.findByText(/FLUJO needs an AI model that thinks/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Add an AI model' })).toHaveAttribute('href', '/models?add=1');
+  expect(screen.queryByRole('textbox', { name: 'Ask FLUJO' })).not.toBeInTheDocument();
 });
 
 it('has five guides for the first week that lead to the page they are about', () => {

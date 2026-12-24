@@ -5,7 +5,10 @@ import { chooseOption } from '../../helpers/chooseOption';
 let mockMcp: Record<string, unknown>;
 const mockUpdateSettings = jest.fn(async (_settings: unknown) => undefined);
 jest.mock('@/frontend/contexts/StorageContext', () => ({
-  useStorage: () => ({ settings: { speech: { enabled: true }, mcp: mockMcp }, updateSettings: mockUpdateSettings }),
+  useStorage: () => {
+    const settings = { speech: { enabled: true }, mcp: mockMcp };
+    return { settings, updateSettings: (change: (now: unknown) => unknown) => mockUpdateSettings(change(settings)) };
+  },
 }));
 
 const originalFetch = global.fetch;

@@ -10,7 +10,7 @@ let settingsValue: any = { speech: { enabled: true } };
 jest.mock('@/frontend/contexts/StorageContext', () => ({
   useStorage: () => ({
     settings: settingsValue,
-    updateSettings,
+    updateSettings: async (change: (now: unknown) => unknown) => updateSettings(change(settingsValue)),
   }),
 }));
 

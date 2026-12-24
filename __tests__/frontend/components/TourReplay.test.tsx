@@ -56,8 +56,11 @@ function Workspace({ initialSettings, initialPath = '/docs', hydrationSettings }
   const [path, setPath] = useState(initialPath);
   const [settingsHydrated, setSettingsHydrated] = useState(!hydrationSettings);
   const [isLoading, setIsLoading] = useState(!!hydrationSettings);
-  const updateSettings = useCallback(async (nextSettings: Settings) => {
+  const updateSettings = useCallback(async (change: (now: Settings) => Settings) => {
+    const nextSettings = change(mockLatestSettings);
+    if (nextSettings === mockLatestSettings) return;
     await mockPersist(nextSettings);
+    mockLatestSettings = nextSettings;
     setSettings(nextSettings);
   }, []);
   mockLatestSettings = settings;

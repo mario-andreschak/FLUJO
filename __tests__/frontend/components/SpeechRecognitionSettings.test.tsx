@@ -10,7 +10,7 @@ const mockLoad = jest.fn();
 let mockStorage: { settings: Record<string, unknown>; settingsHydrated: boolean };
 
 jest.mock('@/frontend/contexts/StorageContext', () => ({
-  useStorage: () => ({ ...mockStorage, updateSettings: mockUpdateSettings }),
+  useStorage: () => ({ ...mockStorage, updateSettings: (change: (now: unknown) => unknown) => mockUpdateSettings(change(mockStorage.settings)) }),
 }));
 jest.mock('@/frontend/services/model', () => ({
   modelService: { tryLoadModels: () => mockLoad() },
