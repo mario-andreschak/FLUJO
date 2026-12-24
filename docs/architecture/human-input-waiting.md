@@ -22,7 +22,7 @@ history.
 | Claude, Codex and Antigravity with their own tool loop | The program waits in its tool call, with its own time limit switched off or at its maximum. If it lets go of the call anyway, the chat is parked. | Parked |
 | A helper (a sub-flow step, or an agent an AI calls as a tool) | The helper asks in its own chat, and the chats that wait for it show the same card. They wait as long as the helper. | The answer goes to the helper. Its result becomes the result of the parent's call or step, and the parent goes on. |
 | A Persona | Like the AI it uses | Its Activity waits. The answer resumes it through the dispatcher. |
-| A person in a meeting | The meeting waits for that turn | The meeting is paused in the middle of its round. The answer is written in the participant's chat; the round starts again when somebody continues the meeting. |
+| An agent in a meeting, or one that gives a second opinion | The meeting waits for that turn | The round ends without this participant, and a meeting is paused. The answer goes to the participant's own chat; the next round starts when somebody continues the meeting. |
 | An automation, or a flow an outside app started | Nobody watches it, so its run ends at once when it only waits. Its next start and the app do not wait for the person. A form still waits inside its tool. | Parked already |
 | A Human step | The run pauses at once; nothing keeps running | Still there |
 
