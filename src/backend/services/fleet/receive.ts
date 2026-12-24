@@ -5,7 +5,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
 import { MASKED_API_KEY } from '@/shared/types/constants';
-import { saveItem } from '@/utils/storage/backend';
+import { loadItem, saveItem } from '@/utils/storage/backend';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -17,6 +17,7 @@ import { recordFleetEvent } from './events';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink } from './links';
 import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS } from './copyRules';
+import { noteItemSave, settingContent } from './machineChanges';
 import { missingPrograms } from './programCheck';
 import { receiveCopiedLogin } from './loginRoaming';
 
@@ -52,7 +53,15 @@ interface Outcome {
   problem?: FleetProblem;
 }
 
-export async function receiveItems(principal: FleetPrincipal | null, body: unknown): Promise<FleetCopyResult> {
+export interface Delivery {
+  principal: FleetPrincipal;
+  request: FleetReceiveRequest;
+  /** What the sending machine is called here. */
+  from: string;
+}
+
+/** Things a linked machine sent, once it may add things here. */
+export async function openDelivery(principal: FleetPrincipal | null, body: unknown): Promise<Delivery> {
   if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can copy things here.');
   if (!principal.scopes.includes('manage')) {
     throw FleetError.of('SCOPE_DENIED', 'That machine may not add things here.', {
@@ -61,9 +70,15 @@ export async function receiveItems(principal: FleetPrincipal | null, body: unkno
   }
   const request = validate(body);
   const from = (await getLink(principal.peerId).catch(() => null))?.card.name ?? 'another machine';
+  return { principal, request, from };
+}
+
+export async function receiveItems(sender: FleetPrincipal | null, body: unknown): Promise<FleetCopyResult> {
+  const delivery = await openDelivery(sender, body);
+  const { principal, request, from } = delivery;
   const results = await runWithWorkspace(DEFAULT_WORKSPACE, async () => {
     const out: FleetCopyResultItem[] = [];
-    for (const transfer of request.items) out.push(await receiveOne(principal, request, transfer, from));
+    for (const transfer of request.items) out.push(await receiveOne(delivery, transfer));
     return out;
   });
   const stored = results.filter(result => result.ok).length;
@@ -72,7 +87,7 @@ export async function receiveItems(principal: FleetPrincipal | null, body: unkno
   return { results };
 }
 
-async function receiveOne(principal: FleetPrincipal, request: FleetReceiveRequest, transfer: FleetTransferItem, from: string): Promise<FleetCopyResultItem> {
+export async function receiveOne({ principal, request, from }: Delivery, transfer: FleetTransferItem): Promise<FleetCopyResultItem> {
   const base = {
     item: { kind: transfer.item.kind, id: transfer.item.id },
     name: transfer.name,
@@ -216,7 +231,9 @@ async function storeFlow(transfer: FleetTransferItem, from: string): Promise<Out
 async function storeSetting(transfer: FleetTransferItem): Promise<Outcome> {
   const key = COPYABLE_SETTINGS.find(candidate => candidate === transfer.item.id);
   if (!key) throw FleetError.of('INVALID_REQUEST', 'This setting cannot be copied here.', { detail: transfer.item.id });
+  const before = await loadItem<unknown>(key, null);
   await saveItem(key, transfer.data);
+  await noteItemSave('setting', { itemId: key, name: key, before: settingContent(before), after: settingContent(transfer.data) });
   return {};
 }
 

@@ -1,5 +1,5 @@
 import type {
-  FleetCopyableSettings, FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetTransferItem,
+  FleetCopyableSettings, FleetCopyItem, FleetCopyItemKind, FleetCopyRequest, FleetCopyResult, FleetCopyResultItem, FleetLinkRecord, FleetTransferItem,
 } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import type { MCPServerConfig } from '@/shared/types/mcp';
@@ -31,8 +31,8 @@ export { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS };
  */
 
 /** A copy goes over in parts of this many items, so any number of them arrives. */
-const ITEMS_PER_REQUEST = 100;
-const RECEIVE_TIMEOUT_MS = 120_000;
+export const ITEMS_PER_REQUEST = 100;
+export const RECEIVE_TIMEOUT_MS = 120_000;
 const KINDS: readonly FleetCopyItemKind[] = ['model', 'mcp-server', 'flow', 'persona', 'login', 'setting'];
 
 const ORDER: Record<FleetCopyItemKind, number> = { setting: 0, login: 1, model: 2, 'mcp-server': 3, flow: 4, persona: 5 };
@@ -239,17 +239,23 @@ async function gatherLogin(item: FleetCopyItem, withSecrets: boolean, catalog: C
   throw FleetError.of('INVALID_REQUEST', 'This login cannot be copied.', { detail: item.id, action: 'Copy "codex" or "claude:<model id>".' });
 }
 
-/** `POST /api/fleet/machines/[machineId]/copy`. */
-export async function copyToMachine(machineId: string, request: FleetCopyRequest): Promise<FleetCopyResult> {
+/** The link things are sent over, or why that machine takes none from this one. */
+export async function linkForCopy(machineId: string, withSecrets: boolean): Promise<{ link: FleetLinkRecord; name: string }> {
   const link = await getLink(machineId);
   if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
   const name = link.localName || link.card.name;
-  const needed = request.withSecrets ? 'logins' : 'manage';
-  if (!link.scopesHeld.includes('manage') || (request.withSecrets && !link.scopesHeld.includes('logins'))) {
+  const needed = withSecrets ? 'logins' : 'manage';
+  if (!link.scopesHeld.includes('manage') || (withSecrets && !link.scopesHeld.includes('logins'))) {
     throw FleetError.of('SCOPE_DENIED', `${name} does not allow this machine to ${needed === 'logins' ? 'send logins and keys' : 'add things'} there.`, {
       action: `On ${name}, open Fleet and allow "${needed}" for this machine.`,
     });
   }
+  return { link, name };
+}
+
+/** `POST /api/fleet/machines/[machineId]/copy`. */
+export async function copyToMachine(machineId: string, request: FleetCopyRequest): Promise<FleetCopyResult> {
+  const { name } = await linkForCopy(machineId, request.withSecrets);
   const { items, failures } = await gatherCopy(request);
   const delivered: FleetCopyResultItem[] = [];
   for (let from = 0; from < items.length; from += ITEMS_PER_REQUEST) {
