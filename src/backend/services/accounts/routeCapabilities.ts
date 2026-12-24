@@ -231,6 +231,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/telemetry/daily-active': 'admin', // installation-wide usage heartbeat
   '/api/tickets': 'workspace',
   '/api/tickets/[id]': 'workspace',
+  '/api/trash': 'workspace',
+  '/api/trash/[id]': 'workspace',
+  '/api/trash/[id]/restore': 'workspace',
   '/api/tool-result-limit': 'workspace', // the workspace's tool result size limit (#1226)
   '/api/transcription': 'workspace',
   '/api/ultrateam': 'workspace', // a chat's teams of agents and their boards (#1706)

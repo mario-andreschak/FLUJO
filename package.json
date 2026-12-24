@@ -195,7 +195,9 @@
     "fast-glob": "$fast-glob",
     "zod": "$zod",
     "postcss": "$postcss",
-    "postcss-selector-parser": "7.1.6",
+    "postcss-selector-parser": "^7.1.8",
+    "glob": "^14.0.9",
+    "minimatch@>=7": "^11.0.15",
     "parse5": "8.1.1",
     "sharp": "^0.35.5"
   },

@@ -12,6 +12,7 @@ let fixtureFlow: Flow;
 
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('@/utils/storage/backend'),
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => store),
   assertSafeCollectionId: jest.fn(),
   loadItem: jest.fn(async (key: string, fallback: unknown) => store.has(key)
     ? JSON.parse(JSON.stringify(store.get(key))) : fallback),

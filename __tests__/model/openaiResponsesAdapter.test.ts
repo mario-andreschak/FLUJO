@@ -33,6 +33,14 @@ jest.mock('@/utils/logger', () => {
   return { createLogger: () => log };
 });
 
+jest.mock('@/backend/services/statistics', () => {
+  const actual = jest.requireActual('@/backend/services/statistics');
+  return { ...actual, credentialFingerprint: jest.fn(actual.credentialFingerprint) };
+});
+
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import type OpenAI from 'openai';
 import {
   OpenAiResponsesAdapter,
@@ -46,6 +54,7 @@ import {
   forgetReasoning,
 } from '@/backend/services/model/adapters/openaiResponsesAdapter';
 import type { Model } from '@/shared/types/model';
+import { _setStatisticsDirForTests, credentialFingerprint } from '@/backend/services/statistics';
 import { runWithWorkspace } from '@/utils/workspace';
 import type { ResponsesSessionState } from '@/backend/services/model/adapters/responsesSessionState';
 
@@ -579,34 +588,34 @@ describe('reasoning ownership and projection invalidation (#1091)', () => {
   it('keeps workspace ownership across an asynchronous completion', async () => {
     const data = { model: model(), apiKey: 'fixture', messages: history(), ...session };
     const translated = fromResponse(responseWithToolCall() as never, model().name);
-    const pending = runWithWorkspace('reasoning-owner-a', () => prepareResponsesReasoning(data, 'openai-responses'));
+    const pending = await runWithWorkspace('reasoning-owner-a', () => prepareResponsesReasoning(data, 'openai-responses'));
     runWithWorkspace('reasoning-owner-b', () => pending.remember(translated.completion, translated.reasoning));
     const next = { ...data, messages: [...data.messages, translated.completion.choices[0].message] };
-    expect(runWithWorkspace('reasoning-owner-b', () => prepareResponsesReasoning(next, 'openai-responses').carried?.size)).toBe(0);
-    expect(runWithWorkspace('reasoning-owner-a', () => prepareResponsesReasoning(next, 'openai-responses').carried?.get('call_abc')))
+    expect((await runWithWorkspace('reasoning-owner-b', () => prepareResponsesReasoning(next, 'openai-responses'))).carried?.size).toBe(0);
+    expect((await runWithWorkspace('reasoning-owner-a', () => prepareResponsesReasoning(next, 'openai-responses'))).carried?.get('call_abc'))
       .toEqual(translated.reasoning);
   });
 
-  it.each(['route replacement', 'forget'])('ignores late completion after %s', kind => {
+  it.each(['route replacement', 'forget'])('ignores late completion after %s', async kind => {
     const data = { model: model(), apiKey: 'fixture', messages: history(), ...session };
-    const first = prepareResponsesReasoning(data, 'openai-responses');
-    if (kind === 'route replacement') prepareResponsesReasoning({ ...data, model: model('replacement') }, 'openai-responses');
+    const first = await prepareResponsesReasoning(data, 'openai-responses');
+    if (kind === 'route replacement') await prepareResponsesReasoning({ ...data, model: model('replacement') }, 'openai-responses');
     else forgetReasoning(session.conversationId, session.nodeId);
-    const current = prepareResponsesReasoning(data, 'openai-responses');
+    const current = await prepareResponsesReasoning(data, 'openai-responses');
     const translated = fromResponse(responseWithToolCall() as never, model().name);
     current.remember(translated.completion, [{ ...translated.reasoning[0], encrypted_content: 'CURRENT' }]);
     first.remember(translated.completion, translated.reasoning);
-    const next = prepareResponsesReasoning({ ...data, messages: [...data.messages, translated.completion.choices[0].message] }, 'openai-responses');
+    const next = await prepareResponsesReasoning({ ...data, messages: [...data.messages, translated.completion.choices[0].message] }, 'openai-responses');
     expect(next.carried?.get('call_abc')?.[0].encrypted_content).toBe('CURRENT');
   });
 
-  it('invalidates state when switching between the shared SDK adapters', () => {
+  it('invalidates state when switching between the shared SDK adapters', async () => {
     const data = { model: model(), apiKey: 'fixture', messages: history(), ...session };
-    const first = prepareResponsesReasoning(data, 'openrouter-agent');
+    const first = await prepareResponsesReasoning(data, 'openrouter-agent');
     const translated = fromResponse(responseWithToolCall() as never, model().name);
     first.remember(translated.completion, translated.reasoning);
-    expect(prepareResponsesReasoning({ ...data, messages: [...data.messages, translated.completion.choices[0].message] },
-      'openai-responses').carried?.size).toBe(0);
+    expect((await prepareResponsesReasoning({ ...data, messages: [...data.messages, translated.completion.choices[0].message] },
+      'openai-responses')).carried?.size).toBe(0);
   });
 });
 
@@ -646,6 +655,52 @@ describe('complete native output replay', () => {
     });
     expect((bodyOf(1).input as unknown[]).slice(1, 1 + output.length)).toEqual(output);
     expect(JSON.stringify(saved)).not.toContain('sk-test');
+  });
+
+  it('names the owner of a saved state differently in every installation, so a guessed key cannot be tried on a conversation file', async () => {
+    const ownerIn = async (statisticsDir: string) => {
+      const previous = _setStatisticsDirForTests(statisticsDir);
+      try {
+        __resetReasoningStore();
+        let saved: ResponsesSessionState | undefined;
+        await call(model(), history(), { ...session, apiKey: 'short-key',
+          onResponsesSessionChange: (value: ResponsesSessionState | undefined) => { saved = value; } });
+        return saved!.owner;
+      } finally {
+        _setStatisticsDirForTests(previous);
+      }
+    };
+    const root = await mkdtemp(path.join(tmpdir(), 'flujo-saved-owner-'));
+    try {
+      const owner = await ownerIn(path.join(root, 'a'));
+      await expect(ownerIn(path.join(root, 'a'))).resolves.toBe(owner);
+      await expect(ownerIn(path.join(root, 'b'))).resolves.not.toBe(owner);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('goes on with the canonical history, and saves nothing, while the installation key cannot be read', async () => {
+    const messages = history();
+    let saved: ResponsesSessionState | undefined;
+    const onResponsesSessionChange = (value: ResponsesSessionState | undefined) => { saved = value; };
+    const first = await call(model(), messages, { ...session, onResponsesSessionChange });
+    const before = structuredClone(saved);
+    messages.push(first.completion.choices[0].message, { role: 'tool', tool_call_id: 'call_abc', content: 'Sunny' });
+    jest.mocked(credentialFingerprint).mockRejectedValueOnce(new Error('EACCES'));
+    await call(model(), messages, { ...session, responsesSession: saved, onResponsesSessionChange });
+    expect(bodyOf(1).input).toEqual(toResponsesInput(messages));
+    expect(saved).toEqual(before);
+    await call(model(), messages, { ...session, responsesSession: saved, onResponsesSessionChange });
+    expect(JSON.stringify(bodyOf(2).input)).toContain('ENCRYPTED_BLOB');
+  });
+
+  it('keeps replaying for a server that needs no key', async () => {
+    const messages = history();
+    const first = await call(model(), messages, { ...session, apiKey: '' });
+    messages.push(first.completion.choices[0].message, { role: 'tool', tool_call_id: 'call_abc', content: 'Sunny' });
+    await call(model(), messages, { ...session, apiKey: '' });
+    expect(JSON.stringify(bodyOf(1).input)).toContain('ENCRYPTED_BLOB');
   });
 
   it.each([false, true])('replays compaction and hosted-tool output after restart with clean input fields (streaming=%s)', async streaming => {
@@ -712,13 +767,13 @@ describe('complete native output replay', () => {
     expect(bodyOf(1).input).toEqual(toResponsesInput(messages));
   });
 
-  it.each(['replacement', 'stop'])('fences late durable publication after %s', change => {
+  it.each(['replacement', 'stop'])('fences late durable publication after %s', async change => {
     const controller = new AbortController();
     const publish = jest.fn();
     const data = { model: model(), apiKey: 'sk-test', messages: history(), ...session,
       signal: controller.signal, onResponsesSessionChange: publish };
-    const first = prepareResponsesReasoning(data, 'openai-responses');
-    if (change === 'replacement') prepareResponsesReasoning(data, 'openai-responses');
+    const first = await prepareResponsesReasoning(data, 'openai-responses');
+    if (change === 'replacement') await prepareResponsesReasoning(data, 'openai-responses');
     else controller.abort();
     publish.mockClear();
     const response = responseWithToolCall({ output: nativeOutput() });
@@ -789,7 +844,7 @@ describe('complete native output replay', () => {
 
   it('invalidates a descendant when a late sibling replaces native input with identical canonical text', async () => {
     const messages = history();
-    const racing = prepareResponsesReasoning({ model: model(), apiKey: 'sk-test', messages, ...session }, 'openai-responses');
+    const racing = await prepareResponsesReasoning({ model: model(), apiKey: 'sk-test', messages, ...session }, 'openai-responses');
     const output = nativeOutput();
     mockResponsesCreate.mockResolvedValueOnce(responseWithToolCall({ output }));
     const first = await call(model(), messages, session);
