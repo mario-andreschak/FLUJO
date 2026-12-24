@@ -1,0 +1,98 @@
+import { followMatters } from '@/backend/services/pendingInputs/matterNews';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { ChatSnapshot, MessagePage } from '@/shared/types/chatPage';
+import type { FollowedEvent } from './chatNews';
+import { openOutbox, outboxEntries } from './chatOutbox';
+import { inOutboxLane } from './chatOutboxStore';
+import { ChatRequestError } from './chatRequestError';
+import { setupOf } from './chatSetup';
+import { chatRunOf } from './chatWork';
+import { ConversationMessageNotFoundError, type ConversationMessagePage, type ConversationMessagePageQuery } from './conversationFiles';
+import { openChats, rowMaker, type Chats } from './conversationList';
+import { currentSequence, warmConversationSequence } from './conversationLog';
+import { loadConversationMarks } from './conversationMarks';
+import { readConversationPage, type ConversationPage } from './conversationPage';
+import { getConversationStates } from './conversationStateRegistry';
+import { deletedConversations } from './conversationTrash';
+import { executionEventBus } from './engine/ExecutionEventBus';
+import { displayedMessage } from './shownMessages';
+
+export function messagePageOf({ messages, hasMoreBefore, hasMoreAfter }: ConversationMessagePage): MessagePage {
+  return {
+    messages,
+    ...(hasMoreBefore && messages.length ? { before: messages[0].id } : {}),
+    ...(hasMoreAfter && messages.length ? { after: messages[messages.length - 1].id } : {}),
+  };
+}
+
+/** One page of a talk. The place somebody asks for may be gone meanwhile; they get the newest messages then. */
+export async function readTalkPage(chat: string, query: ConversationMessagePageQuery): Promise<ConversationPage | undefined> {
+  try {
+    return await readConversationPage(chat, query);
+  } catch (error) {
+    if (!(error instanceof ConversationMessageNotFoundError)) throw error;
+    return readConversationPage(chat, { limit: query.limit });
+  }
+}
+
+/** The chat for this caller, or why there is none. */
+export async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
+  const chats = await openChats(personas);
+  if (chats.get(chat)) return chats;
+  if (!chats.isHidden(chat) && (await deletedConversations()).has(chat)) throw new ChatRequestError(410, 'This chat was deleted.');
+  throw new ChatRequestError(404, 'There is no such chat.');
+}
+
+const isRewrite = (event: FollowedEvent) => event.type === 'message:removed';
+
+function withNewer(messages: FlujoChatMessage[], news: FollowedEvent[]): FlujoChatMessage[] {
+  const all = new Map(messages.map(message => [message.id, message]));
+  for (const event of news) {
+    if (event.type === 'message' && !event.depth) all.set(event.message.id, displayedMessage(event.message));
+  }
+  return [...all.values()];
+}
+
+/**
+ * Everything a window needs to show a chat, as it is at one moment. What happens while the parts are read is heard and
+ * goes into the answer, so the numbers in `at` are true for all of it.
+ */
+export async function readChatSnapshot(
+  chat: string,
+  query: ConversationMessagePageQuery,
+  personas: boolean,
+): Promise<ChatSnapshot> {
+  await visibleChats(chat, personas);
+  await warmConversationSequence(chat);
+  await inOutboxLane(chat, () => openOutbox(chat));
+  let news: FollowedEvent[] = [];
+  const stop = executionEventBus.follow(chat, event => news.push(event));
+  try {
+    for (;;) {
+      news = [];
+      const page = await readTalkPage(chat, query);
+      if (!page) throw new ChatRequestError(404, 'There is no such chat.');
+      const setup = await setupOf(chat, page.state);
+      const matters = await followMatters();
+      const marks = await loadConversationMarks();
+      const chats = await visibleChats(chat, personas);
+      if (news.some(isRewrite)) continue;
+      const open = getConversationStates().get(chat)?.openMessage;
+      const run = chatRunOf(chat);
+      const talk = messagePageOf(page);
+      return {
+        ...talk,
+        messages: page.hasMoreAfter ? talk.messages : withNewer(talk.messages, news),
+        at: { list: chats.version, matters: matters.version, chat: currentSequence(chat) },
+        row: rowMaker(chats, marks)(chat),
+        setup: news.findLast(event => event.type === 'setup')?.setup ?? setup,
+        ...(open ? { open: { message: open } } : {}),
+        ...(run ? { run } : {}),
+        outbox: outboxEntries(chat),
+        matters: matters.of(chat),
+      };
+    }
+  } finally {
+    stop();
+  }
+}
