@@ -92,9 +92,9 @@ export function startsOfDay(cron: string, timezone: string | undefined, startAt:
   }
 }
 
-function patternOf({ trigger, schedule, timezone }: AutomationMapExecution) {
+function patternOf({ trigger, schedule, timezone }: AutomationMapExecution, ownZone: string | undefined) {
   const cron = schedule?.cron ?? ('cron' in trigger ? trigger.cron : undefined);
-  return cron ? { cron, timezone: schedule?.timezone ?? timezone ?? ('timezone' in trigger ? trigger.timezone : undefined) } : undefined;
+  return cron ? { cron, timezone: schedule?.timezone ?? timezone ?? ('timezone' in trigger ? trigger.timezone : undefined) ?? ownZone } : undefined;
 }
 
 /** Everything one automation may start, near ones first. */
@@ -130,7 +130,7 @@ export function planOfDay(data: AutomationMapResponse, day: Date | number, isSho
       onlyLooks: trigger.type === 'mcp-poll' || trigger.type === 'url-watch',
       isOff: !execution.enabled,
     };
-    const pattern = patternOf(execution);
+    const pattern = patternOf(execution, data.timezone);
     if (!pattern) {
       plan.waiting.push(automation);
       continue;

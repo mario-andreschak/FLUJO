@@ -1,0 +1,105 @@
+import { test, expect } from '@playwright/test';
+import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { closeNotice, cutOff } from './page-checks.mjs';
+
+let environment;
+
+const AUTOMATIONS = [
+  { id: 'news', name: 'Morning news', trigger: { type: 'schedule', cron: '0 8 * * *' }, prompt: 'Say good morning.' },
+  { id: 'invoices', name: 'New invoices from the shared folder of the accounting department', trigger: { type: 'file-watch', path: '/tmp/invoices', events: ['add'] }, folder: 'Office' },
+  { id: 'report', name: 'Weekly report', trigger: { type: 'webhook', token: 'only-in-this-check' }, enabled: false, overlapStrategy: 'skip', emergency: true },
+];
+
+test.beforeAll(async ({ playwright }) => {
+  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
+  const flujo = await playwright.request.newContext({ baseURL: environment.baseURL });
+  const flows = await (await flujo.get('/api/flow')).json();
+  const { id: flowId } = (Array.isArray(flows) ? flows : flows.flows).find(({ name }) => name === 'FLUJO');
+  for (const automation of AUTOMATIONS) {
+    expect((await flujo.post('/api/planned-executions', { data: { enabled: true, prompt: '', flowId, ...automation } })).ok()).toBe(true);
+  }
+  await flujo.dispose();
+});
+
+test.afterAll(async () => {
+  if (!environment) return;
+  try {
+    await environment.verifyServerSelection();
+  } finally {
+    await environment.close();
+  }
+});
+
+const PAGE = '/automation/triggers';
+const rows = page => page.locator('[data-automation-id]').getByRole('link');
+const open = async (page, address = PAGE) => {
+  await page.goto(`${environment.baseURL}${address}`);
+  await expect(page.locator('h1')).toBeAttached();
+};
+
+test('a person opens, switches, deletes and brings back an automation with the keyboard alone', async ({ page }) => {
+  await closeNotice(page);
+  await open(page);
+  await rows(page).filter({ hasText: 'Morning news' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/automation=news/);
+  const isOn = page.getByRole('switch', { name: 'Switched on' });
+  await isOn.focus();
+  await page.keyboard.press('Space');
+  await expect(isOn).not.toBeChecked();
+  await page.keyboard.press('Space');
+  await expect(isOn).toBeChecked();
+  await page.getByRole('button', { name: 'More for Morning news' }).focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Delete' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(rows(page).filter({ hasText: 'Morning news' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(rows(page).filter({ hasText: 'Morning news' })).toHaveCount(1);
+});
+
+test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
+  await closeNotice(page);
+  await open(page, '/executions?automation=report');
+  await expect(page).toHaveURL(/\/automation\/triggers\?automation=report$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Weekly report' })).toBeVisible();
+  for (const address of ['/waves', '/automation/waves']) {
+    await open(page, address);
+    await expect(page.getByRole('tab', { name: 'Day', selected: true })).toBeVisible();
+  }
+  await open(page);
+  await rows(page).filter({ hasText: 'Morning news' }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
+  await expect(rows(page).first()).toBeVisible();
+});
+
+test('a sheet that is closed too early brings everything back', async ({ page }) => {
+  await closeNotice(page);
+  await open(page, `${PAGE}?add=1`);
+  const form = page.getByRole('dialog', { name: 'New automation' });
+  await form.getByLabel('Message to the agent').fill('Read the news.');
+  await page.keyboard.press('Escape');
+  await expect(form).toBeHidden();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(form.getByLabel('Message to the agent')).toHaveValue('Read the news.');
+});
+
+for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {
+  test(`no text is cut at any width and at 200 % (${locale}, ${colorScheme})`, async ({ browser }, { project }) => {
+    const { width, height } = project.use.viewport;
+    for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
+      const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      await closeNotice(page);
+      for (const search of ['', '?automation=invoices', '?automation=report', '?add=1', '?edit=invoices', '?edit=report', '?view=day']) {
+        await open(page, `${PAGE}${search}`);
+        const folds = page.getByRole('dialog').getByRole('button', { expanded: false });
+        while (await folds.count()) await folds.first().click();
+        await expect.poll(() => cutOff(page), { message: `${search} at ${viewport.width}` }).toEqual([]);
+      }
+      await context.close();
+    }
+  });
+}

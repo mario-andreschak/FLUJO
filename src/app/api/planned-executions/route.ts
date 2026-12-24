@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { missingTargets } from '@/backend/services/scheduler/missingTargets';
+import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
 import { ensureBackendInitialized } from '@/backend/init';
 import { json } from './_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -12,9 +13,6 @@ import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecu
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/planned-executions/route');
-
-/** Schedules that name no time zone follow this one. */
-const OWN_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /**
  * GET /api/planned-executions

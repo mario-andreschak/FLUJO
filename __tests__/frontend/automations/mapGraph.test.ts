@@ -178,8 +178,8 @@ describe('simple Automation Playground graph', () => {
       entry('shared', ['Editorial'], ['wave-a', 'wave-b']),
     ]);
 
-    const simple = buildSimpleMap(data, null);
-    const expert = buildStepsMap(data, null);
+    const simple = buildSimpleMap(data, undefined);
+    const expert = buildStepsMap(data, undefined);
 
     expect(simple.flowNodeIds).toEqual(new Map([['shared', 'simple-flow:shared']]));
     expect(simple.nodes.filter((node) => node.id === 'simple-flow:shared')).toHaveLength(1);
@@ -194,7 +194,7 @@ describe('simple Automation Playground graph', () => {
       entry('shared', ['Alpha', 'Beta']),
     ]);
 
-    const graph = buildSimpleMap(data, null);
+    const graph = buildSimpleMap(data, undefined);
     const packages = nodesOfType(graph, 'mapPackage');
     const packageById = new Map(packages.map((node) => [node.id, node]));
 
@@ -236,7 +236,7 @@ describe('simple Automation Playground graph', () => {
       expect(rect.bottom).toBeLessThan(packageRect.bottom);
     }
 
-    const repeated = buildSimpleMap(data, null);
+    const repeated = buildSimpleMap(data, undefined);
     for (const flowNode of alphaFlows) {
       expect(repeated.nodes.find((node) => node.id === flowNode.id)?.position).toEqual(flowNode.position);
     }
@@ -244,7 +244,7 @@ describe('simple Automation Playground graph', () => {
       .toBeGreaterThan(alphaPackage.position.x);
   });
 
-  test('dedupes relation summaries and dims everything outside the active Wave', () => {
+  test('dedupes relation summaries and dims everything that does not follow', () => {
     const flows = [
       entry('a', ['Alpha'], ['wave-1']),
       entry('b', ['Alpha'], ['wave-1']),
@@ -260,7 +260,7 @@ describe('simple Automation Playground graph', () => {
       completionRelation('completion-duplicate', 'b', 'c', ['wave-2'], ['error']),
     ];
 
-    const graph = buildSimpleMap(automationMap(flows, relations), 'wave-1');
+    const graph = buildSimpleMap(automationMap(flows, relations), { flows: new Set(['a', 'b']), relations: new Set(['signal-duplicate', 'signal-other-topic']) });
 
     expect(graph.edges.map((edge) => edge.id)).toEqual([
       'simple-relation:signal%3Aa%3Ab%3Aready',
@@ -276,11 +276,9 @@ describe('simple Automation Playground graph', () => {
     ]);
     expect(graph.edges[2].data).toEqual({
       relationIds: ['subflow-first', 'subflow-duplicate'],
-      waveIds: ['wave-2'],
     });
     expect(graph.edges[3].data).toEqual({
       relationIds: ['completion-first', 'completion-duplicate'],
-      waveIds: ['wave-2'],
     });
 
     const activeSignal = graph.edges[0];
@@ -351,7 +349,7 @@ describe('expert Automation Playground graph', () => {
       [execution('consumer-execution', 'consumer', ['wave-1'], 'trigger')],
     );
 
-    const graph = buildStepsMap(data, 'wave-1');
+    const graph = buildStepsMap(data, { flows: new Set(['producer', 'consumer']), relations: new Set(['ready-link']) });
 
     expect(graph.nodes.some((node) => node.id === 'start')).toBe(false);
     expect(graph.nodes).toEqual(expect.arrayContaining([

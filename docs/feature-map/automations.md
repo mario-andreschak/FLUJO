@@ -58,5 +58,5 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - From about 1000 px on, the first automation is open beside the list without being in the address. Below that the list stands alone until a row is chosen.
 - The list reads itself again every 10 seconds (every 3 seconds while a run is going), the day and the map every 30 seconds. Wait for text instead of taking a snapshot straight away. FLUJO must keep running for automations to start.
 - The day and the map can be read only on the computer where FLUJO runs, or through its owner's sign-in proxy (`FLUJO_OWNER_GATE_TOKEN`, see `docs/features/factory-wave-observatory.md`). Elsewhere the page says so; the list works everywhere.
-- A map of more than 24 agents starts at its first ones instead of shrinking all of them; drag it, or use the buttons at the lower left.
+- A map of more than 24 agents starts at its first ones instead of shrinking all of them; drag it, or use the buttons at the lower left. Choosing a start moves the map to what follows from it.
 - With the FACTORY settings but FACTORY unreachable, the tab "Teams at work" stays and says "FACTORY is unavailable."

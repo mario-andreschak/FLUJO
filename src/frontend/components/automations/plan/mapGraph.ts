@@ -7,6 +7,7 @@ import type {
   AutomationMapRelation,
   AutomationMapResponse,
 } from '@/shared/types/waves/automationMap';
+import type { Followed } from './followed';
 import { computeAutoLayout } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/autoLayout';
 import { nodeSize } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/utils/layoutGeometry';
 
@@ -157,12 +158,12 @@ function buildGroups(
     });
 }
 
-function flowIsDimmed(entry: AutomationMapFlow, activeWaveId: string | null): boolean {
-  return Boolean(activeWaveId && !entry.waveIds.includes(activeWaveId));
+function flowIsDimmed(entry: AutomationMapFlow, followed: Followed | undefined): boolean {
+  return followed !== undefined && !followed.flows.has(entry.flow.id);
 }
 
-function relationIsDimmed(relation: AutomationMapRelation, activeWaveId: string | null): boolean {
-  return Boolean(activeWaveId && !relation.waveIds.includes(activeWaveId));
+function relationIsDimmed(relation: AutomationMapRelation, followed: Followed | undefined): boolean {
+  return followed !== undefined && !followed.relations.has(relation.id);
 }
 
 /** Lines take the text colour of the map, so they read in light and dark. */
@@ -230,7 +231,7 @@ function simpleRelationEndpoints(relation: AutomationMapRelation): [string, stri
 
 export function buildSimpleMap(
   data: AutomationMapResponse,
-  activeWaveId: string | null,
+  followed: Followed | undefined,
   isShown: IsShown = () => true,
   copy: MapGraphCopy = {},
 ): MapGraph {
@@ -247,7 +248,7 @@ export function buildSimpleMap(
       + Math.max(0, columns - 1) * SIMPLE_ROW_GAP;
     const height = PACKAGE_HEADER + PACKAGE_PADDING * 2 + rows * SIMPLE_CARD_HEIGHT
       + Math.max(0, rows - 1) * SIMPLE_ROW_GAP;
-    const anyActive = group.flowEntries.some((entry) => !flowIsDimmed(entry, activeWaveId));
+    const anyActive = group.flowEntries.some((entry) => !flowIsDimmed(entry, followed));
     nodes.push({
       id: `package:${group.id}`,
       type: 'mapPackage',
@@ -257,7 +258,7 @@ export function buildSimpleMap(
         subtitle: group.subtitle,
         width,
         height,
-        dimmed: Boolean(activeWaveId && !anyActive),
+        dimmed: !anyActive,
       } satisfies MapPackageData,
       style: { width, height, zIndex: -10 },
       selectable: false,
@@ -269,7 +270,7 @@ export function buildSimpleMap(
       const row = Math.floor(index / columns);
       const id = `simple-flow:${entry.flow.id}`;
       flowNodeIds.set(entry.flow.id, id);
-      const dimmed = flowIsDimmed(entry, activeWaveId);
+      const dimmed = flowIsDimmed(entry, followed);
       nodes.push({
         id,
         type: 'mapAgent',
@@ -287,7 +288,7 @@ export function buildSimpleMap(
           signalTopics: signalTopicsForFlow(data, entry.flow.id),
           subflowCount: outgoingSubflows(data, entry.flow.id),
           dimmed,
-          highlighted: Boolean(activeWaveId && !dimmed),
+          highlighted: followed !== undefined && !dimmed,
         } satisfies MapAgentData,
         style: { width: SIMPLE_CARD_WIDTH, height: SIMPLE_CARD_HEIGHT, zIndex: 5 },
         draggable: false,
@@ -325,8 +326,7 @@ export function buildSimpleMap(
       sourceHandle = 'relation-out-left';
       targetHandle = 'relation-in-right';
     }
-    const mergedWaveIds = [...new Set(groupedRelations.flatMap((item) => item.waveIds))].sort();
-    const dimmed = Boolean(activeWaveId && !mergedWaveIds.includes(activeWaveId));
+    const dimmed = groupedRelations.every((item) => relationIsDimmed(item, followed));
     let label = relationLabel(relation, copy);
     if (relation.kind === 'completion') {
       const on = [...new Set(groupedRelations.flatMap((item) => (
@@ -354,11 +354,11 @@ export function buildSimpleMap(
       ...LABEL,
       style: {
         stroke: LINE,
-        strokeWidth: dimmed ? 1 : activeWaveId ? 3 : 2,
+        strokeWidth: dimmed ? 1 : followed ? 3 : 2,
         opacity: dimmed ? 0.12 : 0.82,
       },
       markerEnd: { type: 'arrowclosed' as never, color: LINE },
-      data: { relationIds: groupedRelations.map((item) => item.id), waveIds: mergedWaveIds },
+      data: { relationIds: groupedRelations.map((item) => item.id) },
       selectable: true,
     });
   }
@@ -486,7 +486,7 @@ function relationAnchorPositions(
 
 export function buildStepsMap(
   data: AutomationMapResponse,
-  activeWaveId: string | null,
+  followed: Followed | undefined,
   isShown: IsShown = () => true,
   copy: MapGraphCopy = {},
 ): MapGraph {
@@ -532,7 +532,7 @@ export function buildStepsMap(
         + (rowHeights[row] - placement.height) / 2;
       placements.set(placement.entry.flow.id, placement);
     });
-    const anyActive = group.flowEntries.some((entry) => !flowIsDimmed(entry, activeWaveId));
+    const anyActive = group.flowEntries.some((entry) => !flowIsDimmed(entry, followed));
     nodes.push({
       id: `package:${group.id}`,
       type: 'mapPackage',
@@ -542,7 +542,7 @@ export function buildStepsMap(
         subtitle: group.subtitle,
         width: packageWidth,
         height: packageHeight,
-        dimmed: Boolean(activeWaveId && !anyActive),
+        dimmed: !anyActive,
       } satisfies MapPackageData,
       style: { width: packageWidth, height: packageHeight, zIndex: -10 },
       draggable: false,
@@ -553,7 +553,7 @@ export function buildStepsMap(
 
   for (const placement of placements.values()) {
     const { entry } = placement;
-    const dimmed = flowIsDimmed(entry, activeWaveId);
+    const dimmed = flowIsDimmed(entry, followed);
     const frameId = `expert-flow:${entry.flow.id}:frame`;
     flowNodeIds.set(entry.flow.id, frameId);
     nodes.push({
@@ -671,7 +671,7 @@ export function buildStepsMap(
       draggable: false,
       selectable: false,
     });
-    const dimmed = relationIsDimmed(relation, activeWaveId);
+    const dimmed = relationIsDimmed(relation, followed);
     edges.push({
       id: `expert-relation:${relation.id}`,
       source: sourceAnchorId,
@@ -682,9 +682,9 @@ export function buildStepsMap(
       animated: false,
       label: relationLabel(relation, copy),
       ...LABEL,
-      style: { stroke: LINE, strokeWidth: activeWaveId && !dimmed ? 3.2 : 2.2, opacity: dimmed ? 0.1 : 0.9 },
+      style: { stroke: LINE, strokeWidth: followed && !dimmed ? 3.2 : 2.2, opacity: dimmed ? 0.1 : 0.9 },
       markerEnd: { type: 'arrowclosed' as never, color: LINE },
-      data: { relationId: relation.id, waveIds: relation.waveIds },
+      data: { relationId: relation.id },
     });
   });
 

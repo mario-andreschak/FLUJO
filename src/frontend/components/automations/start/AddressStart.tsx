@@ -34,11 +34,11 @@ export default function AddressStart({ config, onChange, executionId, saved }: A
   const address = withWorkspaceUrl(`${window.location.origin}/api/webhooks/${encodeURIComponent(executionId)}`);
   return (
     <Stack useFlexGap spacing={1.5}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end', '& > :first-of-type': { flex: 1 } }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end', '& > div': { flex: 1 } }}>
         <Field label={t('automations.start.address')} value={address} slotProps={{ input: { readOnly: true } }} />
         <CopyButton key={address} text={address} label={t('automations.start.copy')} />
       </Stack>
-      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'flex-end', '& > :first-of-type': { flex: '1 1 160px' } }}>
+      <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'flex-end', '& > div': { flex: '1 1 160px' } }}>
         <Field label={t('automations.start.secret')} type="password" autoComplete="off" value={config.token} slotProps={{ input: { readOnly: true } }} />
         <CopyButton key={config.token} text={config.token} label={t('automations.start.copy')} />
         <QuietButton onClick={() => onChange({ ...config, token: uuid() })}>{t('automations.start.newSecret')}</QuietButton>

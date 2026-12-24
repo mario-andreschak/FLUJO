@@ -22,7 +22,7 @@ export default function FileStart({ config, onChange }: FileStartProps) {
   const [isPicking, setIsPicking] = useState(false);
   return (
     <Stack useFlexGap spacing={1.5}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end', '& > :first-of-type': { flex: 1 } }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end', '& > div': { flex: 1 } }}>
         <Field label={t('automations.start.folder')} value={config.path} onChange={event => onChange({ ...config, path: event.target.value })} />
         <QuietButton onClick={() => setIsPicking(true)} sx={{ flexShrink: 0 }}>{t('automations.start.choose')}</QuietButton>
       </Stack>

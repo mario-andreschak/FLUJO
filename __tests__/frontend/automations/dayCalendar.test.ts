@@ -39,6 +39,12 @@ it('tells apart starting and only looking, and uses the schedule of an older aut
   expect(plan.starts).toMatchObject([{ name: 'looks', onlyLooks: true }]);
 });
 
+it('goes by the clock of the computer FLUJO runs on when an automation names none', () => {
+  const at = (timezone?: string) => planOfDay({ ...mapOf([planned('a', { timezone })]), timezone: 'Asia/Tokyo' }, DAY).starts[0].at;
+  expect(new Date(at()).getUTCHours()).toBe(23);
+  expect(new Date(at('UTC')).getUTCHours()).toBe(8);
+});
+
 it('shows only the chosen packages, and a wrong pattern breaks nothing', () => {
   const data = mapOf([planned('a', { packageNames: ['news'] }), planned('b'), planned('broken', { trigger: { type: 'schedule', cron: 'nonsense' } })]);
   expect(planOfDay(data, DAY, packages => packages.includes('news')).starts.map(({ name }) => name)).toEqual(['a']);

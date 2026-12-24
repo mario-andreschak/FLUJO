@@ -69,7 +69,7 @@ function RunFacts({ record, execution, names, onRunAgain }: {
   const { state, text, detail, fix, technical } = runState(record, i18n, names);
   const keepsChats = execution.saveConversations || execution.approvalPolicy === 'pause';
   return (
-    <Stack spacing={2.5}>
+    <Stack useFlexGap spacing={2.5}>
       <div>
         {state ? <StatusLabel state={state} label={text} /> : <Typography component="span" variant="body2" sx={{ fontWeight: 570 }}>{text}</Typography>}
         {detail && <Typography color={state === 'failed' ? 'error' : undefined} sx={{ overflowWrap: 'anywhere' }}>{detail}</Typography>}

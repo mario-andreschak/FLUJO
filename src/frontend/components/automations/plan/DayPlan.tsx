@@ -104,7 +104,7 @@ export default function DayPlan({ map, chosenDay, onDay, isShown, filter, onOpen
         {plan.starts.length === 0 && <Typography color="textSecondary">{t('automations.plan.noStarts')}</Typography>}
         <GrowingList key={dayAt} items={lines} atLeast={isToday ? passed : 0}>
           {line => line === NOW ? (
-            <Stack key={NOW} component="li" direction="row" spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, color: 'primary.main', '&::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'primary.main' } }}>
+            <Stack key={NOW} component="li" direction="row" useFlexGap spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, color: 'primary.main', '&::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'primary.main' } }}>
               <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>{t('automations.plan.now', { time: clockText(now, i18n) })}</Typography>
             </Stack>
           ) : <PlannedRow key={line.key} automation={line} time={clockText(line.at, i18n)} isPast={line.at < now} {...row} />}

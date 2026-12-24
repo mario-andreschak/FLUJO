@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useMemo, useRef, type ReactNode } from 'react';
-import { Background, BackgroundVariant, Controls, ReactFlow, ReactFlowProvider, type ReactFlowInstance } from '@xyflow/react';
+import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Background, BackgroundVariant, Controls, getViewportForBounds, ReactFlow, ReactFlowProvider, type Rect, type ReactFlowInstance } from '@xyflow/react';
 import { Box, MenuItem, Stack, TextField, Typography, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { edgeTypes as agentEdgeTypes, nodeTypes as agentNodeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas';
@@ -11,7 +11,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback } from '@/frontend/hooks/timing';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
-import { buildSimpleMap, buildStepsMap, type IsShown, type MapMode } from './mapGraph';
+import { followedFrom } from './followed';
+import { buildSimpleMap, buildStepsMap, type IsShown, type MapGraph, type MapMode } from './mapGraph';
 import { MapActions, MapAgentFrameNode, MapAgentNode, MapPackageNode, MapRelationAnchorNode, MapTriggerNode, type MapActionsValue } from './MapNodes';
 
 const NODE_TYPES = {
@@ -28,6 +29,14 @@ const EDGE_TYPES = { ...agentEdgeTypes, flowEdge: agentEdgeTypes.custom };
 const MODES: readonly MapMode[] = ['simple', 'steps'];
 /** A map of more agents than this starts at its first ones: all together would be too small to read. */
 const READABLE_AT_ONCE = 24;
+const SMALLEST_READABLE = 0.6;
+
+function boundsOf({ nodes }: MapGraph, ids: readonly string[]): Rect {
+  const parts = nodes.filter(({ id }) => ids.includes(id)).map(({ position, style }) => ({ ...position, width: Number(style?.width), height: Number(style?.height) }));
+  const x = Math.min(...parts.map(part => part.x));
+  const y = Math.min(...parts.map(part => part.y));
+  return { x, y, width: Math.max(...parts.map(part => part.x + part.width)) - x, height: Math.max(...parts.map(part => part.y + part.height)) - y };
+}
 
 export interface AutomationMapProps {
   map: AutomationMapResponse;
@@ -44,8 +53,9 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
   const { t, tp } = useI18n();
   const isStill = useMediaQuery('(prefers-reduced-motion: reduce)');
   const drawing = useRef<ReactFlowInstance>(undefined);
-  const chainId = followedId ? map.executions.find(({ executionId }) => executionId === followedId)?.waveIds[0] ?? null : null;
-  const graph = useMemo(() => (mode === 'simple' ? buildSimpleMap : buildStepsMap)(map, chainId, isShown, {
+  const frame = useRef<HTMLDivElement>(null);
+  const followed = useMemo(() => followedId ? followedFrom(map, followedId) : undefined, [map, followedId]);
+  const graph = useMemo(() => (mode === 'simple' ? buildSimpleMap : buildStepsMap)(map, followed, isShown, {
     workspaceLabel: t('automations.plan.own'),
     workspaceDescription: '',
     sharedContentLabel: t('automations.map.shared'),
@@ -55,7 +65,7 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
     relationCompletedOrError: t('automations.map.always'),
     relationSubflow: t('automations.map.helper'),
     relationParallelSubflow: t('automations.map.helpers'),
-  }), [mode, map, chainId, isShown, t, tp]);
+  }), [mode, map, followed, isShown, t, tp]);
   const flowNames = useMemo(() => new Map(map.flows.map(({ flow }) => [flow.id, flow.name])), [map.flows]);
   const actions = useMemo<MapActionsValue>(() => ({
     followedId,
@@ -64,17 +74,28 @@ function Drawing({ map, isShown, mode, followedId, onFollow, whenOf }: Omit<Auto
   }), [followedId, onFollow, whenOf]);
   const isLarge = map.flows.length > READABLE_AT_ONCE;
 
+  /** All that follows, or only the agent at its beginning when all would be too small to read. */
+  const viewOf = (ids: readonly string[]) => {
+    const { clientWidth, clientHeight } = frame.current!;
+    const [all, first] = [ids, ids.slice(0, 1)].map(shown => getViewportForBounds(boundsOf(graph, shown), clientWidth, clientHeight, 0, 1, 0.1));
+    return all.zoom < SMALLEST_READABLE ? first : all;
+  };
+
   // Shows the whole map once its first parts have their size.
   const fit = useDebouncedCallback(() => {
     const duration = isStill ? 0 : 150;
-    if (isLarge) void drawing.current?.setViewport({ x: 24, y: 24, zoom: 1 }, { duration });
+    const ids = [...followed?.flows ?? []].map(id => graph.flowNodeIds.get(id)).filter(id => id !== undefined);
+    if (isLarge) void drawing.current?.setViewport(ids.length ? viewOf(ids) : { x: 24, y: 24, zoom: 1 }, { duration });
     else void drawing.current?.fitView({ padding: 0.1, maxZoom: 1, duration });
   }, 30);
+
+  useEffect(() => { if (isLarge && followedId) fit(); }, [isLarge, followedId, fit]);
 
   return (
     <FlowNamesContext.Provider value={flowNames}>
       <MapActions.Provider value={actions}>
         <ReactFlow
+          ref={frame}
           key={mode}
           nodes={graph.nodes}
           edges={graph.edges}
