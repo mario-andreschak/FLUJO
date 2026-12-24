@@ -128,6 +128,7 @@ const popupOf = async (page, press) => {
   const opening = page.context().waitForEvent('page', { timeout: WAIT });
   await press();
   const popup = await opening;
+  await closeSharingNoticeWhenShown(popup);
   await popup.waitForURL((url) => url.pathname.startsWith('/meetings'), { timeout: WAIT });
   return popup;
 };
