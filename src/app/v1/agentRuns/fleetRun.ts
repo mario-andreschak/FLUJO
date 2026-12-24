@@ -3,6 +3,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import {
   FLEET_STEP_RESULT_CHARS,
+  shortenedResultNote,
   type FleetAgentMark,
   type FleetAgentStatus,
   type FleetAgentStep,
@@ -58,10 +59,10 @@ function textOf(content: FlujoChatMessage['content']): string {
   return content.map(part => (part && typeof part === 'object' && 'text' in part && typeof part.text === 'string' ? part.text : '')).join('\n');
 }
 
-function shortened(text: string): string {
-  if (text.length <= FLEET_STEP_RESULT_CHARS) return text;
+function shortened(text: string): { content: string; dropped?: number } {
   const dropped = text.length - FLEET_STEP_RESULT_CHARS;
-  return `${text.slice(0, FLEET_STEP_RESULT_CHARS)}\n… ${dropped} more characters stay in the conversation on the machine that ran the tool.`;
+  if (dropped <= 0) return { content: text };
+  return { content: `${text.slice(0, FLEET_STEP_RESULT_CHARS)}${shortenedResultNote(dropped)}`, dropped };
 }
 
 /**
@@ -87,7 +88,7 @@ export function fleetAgentStep(message: FlujoChatMessage, isCallersTool: (name: 
     };
   }
   if (message.role === 'tool' && typeof message.tool_call_id === 'string') {
-    return { type: 'tool_result', toolCallId: message.tool_call_id, content: shortened(textOf(message.content)) };
+    return { type: 'tool_result', toolCallId: message.tool_call_id, ...shortened(textOf(message.content)) };
   }
   return null;
 }

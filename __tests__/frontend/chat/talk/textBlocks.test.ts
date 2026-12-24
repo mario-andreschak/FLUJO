@@ -77,6 +77,14 @@ describe('blocksOf', () => {
     });
   });
 
+  it('leaves the finished items of a long list as they are when an empty line comes between later ones', () => {
+    const text = `${many(at => `- item ${at}`, 100)}\n\n- the last item`;
+    const [{ whole, blocks }] = rendered([text]);
+    expect(blocks).toContain('<li>item 0</li>');
+    const withoutParagraphs = (html: string) => html.replace(/<li>\n<p>(.*?)<\/p>\n<\/li>/g, '<li>$1</li>');
+    expect(withoutParagraphs(blocks)).toBe(withoutParagraphs(whole));
+  });
+
   it.each(longBlocks.slice(0, 4))('changes only the last piece while a long %s grows', (kind, text) => {
     const lines = text.split('\n');
     let before: string[] = [];

@@ -1801,6 +1801,20 @@ default one.
     Fleet page." (`FLEET_CALLER_TOOLS_SINCE`) instead of answering without
     them. A machine without the Responses relay says it cannot run models for
     other machines.
+  - What FLUJO itself says in such a chat is saved as a code with its values
+    and shown in the language picked when the person reads it (#1967). A tool
+    result that stayed on the other machine, or came here shortened
+    (`flujo_dropped` on its `mcp_call` item), keeps its English text for the
+    AI and carries `fleetText` beside it; "Raw" in the opened step shows the
+    English text. A failure keeps its English message for outside apps and
+    carries `fleet` in the chat's error (`FleetErrorText`). What the other
+    machine gives as its reason shows under it in its own words. The Test
+    window of a model uses the same words (`fleet` on the check's error). Work
+    that goes on by itself, like a chat goal, tries again while the machine is
+    off, locked or out of contact, and waits for the person when the link or
+    the permission is gone (`PASSING_PROBLEMS`). A chat saved
+    before, and a result shortened by an older machine, show their English
+    text. The words are in `Chat/fleetTexts.ts`.
   - A Quick Chat of a Fleet model here adds no discovery tools, checklist or
     workflows of this machine and needs no FLUJO connection here: the model
     has those of its own machine. Apps the person adds still go along. It has
