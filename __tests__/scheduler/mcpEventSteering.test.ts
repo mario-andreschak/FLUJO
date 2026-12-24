@@ -177,11 +177,12 @@ describe('receiveMcpEvent with a conversation to steer', () => {
     let state: PlannedExecutionState = {};
     const scheduler = {
       get: jest.fn(async () => execution),
+      queueFire: jest.fn(async (_execution: PlannedExecution, _payload: unknown, runId = 'run') => ({
+        runId,
+        queuedAt: new Date(NOW).toISOString(),
+        completion: Promise.resolve({ status: 'completed' } as RunRecord),
+      })),
       isPaused: jest.fn(async (): Promise<boolean> => false),
-      isRunning: jest.fn((): boolean => false),
-      exclusiveGateFor: jest.fn((): 'queue' | 'skip' | 'error' | null => null),
-      fire: jest.fn(async () => ({ status: 'completed' } as RunRecord)),
-      admitPersonaFire: jest.fn(async () => ({ runId: 'run-p', completion: Promise.resolve() })),
     } satisfies McpEventScheduler;
     const steer = jest.fn(async () => outcome);
     const deps: McpEventDeliveryDeps = {
@@ -203,7 +204,7 @@ describe('receiveMcpEvent with a conversation to steer', () => {
     const { scheduler, steer, deps, input, getState } = setup({ kind: 'delivered', via: 'run' });
     const result = await receiveMcpEvent(deps, input);
     expect(result).toMatchObject({ status: 200, body: { accepted: true, steered: true } });
-    expect(scheduler.fire).not.toHaveBeenCalled();
+    expect(scheduler.queueFire).not.toHaveBeenCalled();
     expect(getState().seenIds).toEqual(['evt_9']);
     const sent = (steer.mock.calls[0] as unknown[])[0] as EventSteeringRequest;
     expect(sent.conversationId).toBe(CONVERSATION);
@@ -225,18 +226,27 @@ describe('receiveMcpEvent with a conversation to steer', () => {
     expect(new Set(ids).size).toBe(1);
   });
 
-  it('asks the sender to retry while the conversation is busy, and forgets nothing', async () => {
-    const { scheduler, deps, input, getState } = setup({ kind: 'busy', reason: 'not yet' });
+  it('writes the message for the busy conversation down before acknowledging', async () => {
+    const { scheduler, steer, deps, input, getState } = setup({ kind: 'busy', reason: 'not yet' });
     const result = await receiveMcpEvent(deps, input);
-    expect(result.status).toBe(503);
-    expect(result.retryAfterSeconds).toBeGreaterThan(0);
-    expect(scheduler.fire).not.toHaveBeenCalled();
-    expect(getState().seenIds).toBeUndefined();
+    expect(result.status).toBe(202);
+    expect(scheduler.queueFire).toHaveBeenCalledTimes(1);
+    expect(scheduler.queueFire).toHaveBeenCalledWith(execution, expect.anything(), expect.any(String), (steer.mock.calls[0] as unknown[])[0]);
+    expect(getState().seenIds).toEqual(['evt_9']);
   });
 
   it('starts a run as usual when the conversation is not running', async () => {
     const { scheduler, deps, input } = setup({ kind: 'not-running' });
     expect((await receiveMcpEvent(deps, input)).status).toBe(202);
-    expect(scheduler.fire).toHaveBeenCalledTimes(1);
+    expect(scheduler.queueFire).toHaveBeenCalledWith(execution, expect.anything(), expect.any(String), undefined);
+  });
+
+  it('leaves the conversation alone while automations are paused and keeps the event for later', async () => {
+    const { scheduler, steer, deps, input } = setup({ kind: 'delivered', via: 'run' });
+    scheduler.isPaused.mockResolvedValueOnce(true);
+    expect((await receiveMcpEvent(deps, input)).status).toBe(202);
+    expect(steer).not.toHaveBeenCalled();
+    expect(scheduler.queueFire).toHaveBeenCalledWith(
+      execution, expect.anything(), expect.any(String), expect.objectContaining({ conversationId: CONVERSATION }));
   });
 });

@@ -139,15 +139,15 @@ class PlannedExecutionsService {
     }
   }
 
-  async delete(id: string): Promise<{ success: boolean; error?: string }> {
+  async delete(id: string): Promise<{ success: boolean; undoId?: string; error?: string }> {
     try {
       return await withRequestDeadline(async (signal) => {
         const response = await fetch(`/api/planned-executions/${id}`, { method: 'DELETE', signal });
+        const body = await response.json().catch(() => null);
         if (!response.ok) {
-          const body = await response.json().catch(() => null);
           return { success: false, error: body?.error || `HTTP ${response.status}` };
         }
-        return { success: true };
+        return { success: true, undoId: typeof body?.undoId === 'string' ? body.undoId : undefined };
       });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
@@ -174,25 +174,29 @@ class PlannedExecutionsService {
     }
   }
 
-  async runNow(id: string): Promise<{
+  /** "Run now". With `interruptedRunId` it runs an interrupted run once more, with the data that run was given. */
+  async runNow(id: string, interruptedRunId?: string): Promise<{
     success: boolean;
-    record?: RunRecord;
+    runId?: string;
+    queuedAt?: string;
     error?: string;
-    alreadyRunning?: boolean;
     /** No answer came back, so the run may still be going (#1553). */
     lostContact?: boolean;
   }> {
     try {
-      const response = await fetch(`/api/planned-executions/${id}/run`, { method: 'POST' });
+      const response = await fetch(`/api/planned-executions/${id}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ wait: false, interruptedRunId }),
+      });
       const body = await response.json().catch(() => null);
       if (!response.ok) {
         return {
           success: false,
           error: body?.error || `HTTP ${response.status}`,
-          ...(body?.code === 'ALREADY_RUNNING' ? { alreadyRunning: true } : {}),
         };
       }
-      return { success: true, record: body.record };
+      return { success: true, runId: body.runId, queuedAt: body.queuedAt };
     } catch (error) {
       return { success: false, lostContact: true, error: error instanceof Error ? error.message : 'Request failed' };
     }
