@@ -129,7 +129,8 @@ it('saves under the new name what is saved, switched or restarted while an app g
   expect((await all).at(-1)).toBe('post');
   expect(fake.flujo.apps[0]).toMatchObject({ name: 'post', favorite: true, env: { KEY: 'us' } });
   expect(fake.restartServer.mock.calls).toEqual([['post']]);
-  expect(store.getView()).toMatchObject({ gone: undefined, problems: {} });
+  expect(store.getView().gone).toBeUndefined();
+  expect(store.getView().problems).toEqual({});
 });
 
 it('says that an app starts while it is switched on, and keeps the last known states when nobody answers', async () => {
