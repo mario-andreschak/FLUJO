@@ -80,7 +80,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  stopFleetRuntime();
+  await stopFleetRuntime();
   setFleetTransportForTests(undefined);
   setPairingTransportForTests(undefined);
   setRuntimeTransportForTests(undefined);

@@ -119,6 +119,11 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   if (global.__flujo_shutdown_promise) return global.__flujo_shutdown_promise;
   const promise = (async () => {
     log.info(`Shutting down backend services (${reason})`);
+    if (!isWorkerMode()) {
+      await import('@/backend/services/fleet/runtime')
+        .then(fleet => fleet.stopFleetRuntime())
+        .catch(error => log.warn('Could not stop Fleet:', error));
+    }
     if (isWorkerMode()) {
       await import('@/backend/services/workspace/workerMcpServers')
         .then(worker => worker.stopWorkerMcpRecheck())

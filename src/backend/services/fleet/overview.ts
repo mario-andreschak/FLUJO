@@ -11,7 +11,7 @@ import { lastIncomingFleetCallAt } from './activity';
 import { fleetJson, fleetReachability } from './client';
 import { FleetError, problemFrom } from './errors';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from './describeFreshness';
-import { recentFleetEvents, recordFleetEvent } from './events';
+import { recentFleetEvents, recordFleetEvent, startFleetEvents } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
 import { introductionsSoon, introductionsView } from './introductions';
 import { linkName, listLinks, updateLink } from './links';
@@ -345,7 +345,9 @@ export async function machineView(link: FleetLinkRecord, myPublicKey: string, op
   const description = peer?.value;
   const state: FleetMachineState = peer && !peer.problem
     ? 'online'
-    : managedState ?? (peer?.problem && ['PEER_UNREACHABLE', 'PEER_TIMEOUT'].includes(peer.problem.code) ? 'offline' : 'unknown');
+    : managedState ?? (peer?.problem?.code === 'PEER_UNREACHABLE'
+      ? 'offline'
+      : peer?.problem?.code === 'PEER_TIMEOUT' && peer.value ? 'online' : 'unknown');
   problem ??= peer?.problem;
   const reach = fleetReachability(link);
   return {
@@ -413,6 +415,7 @@ async function accountViews(): Promise<FleetProviderAccountView[]> {
 
 /** Everything the Fleet page shows. Peers are read in parallel, each bounded to 10 seconds and cached 30. */
 export async function getFleetOverview(options: { force?: boolean } = {}): Promise<FleetOverview> {
+  await startFleetEvents();
   const local = await describeThisMachine();
   const links = await listLinks();
   const [views, accounts, introductions, secrets] = await Promise.all([

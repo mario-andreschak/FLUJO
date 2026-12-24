@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { FleetEvent } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
-import { inFleetQueue, readFleetFile, writeFleetFile } from './store';
+import { DamagedFleetFileError, inFleetQueue, readFleetFile, writeFleetFile } from './store';
 
 type Listener = (event: FleetEvent) => void;
 
@@ -21,6 +21,7 @@ interface EventsFile {
 
 interface EventState {
   recent: FleetEvent[];
+  durable: FleetEvent[];
   listeners: Set<Listener>;
   loaded: boolean;
   dirty: boolean;
@@ -30,12 +31,17 @@ interface EventState {
 }
 
 const state = globalThis as typeof globalThis & { __flujoFleetEvents?: EventState };
-const events = (): EventState => (state.__flujoFleetEvents ??= {
-  recent: [],
-  listeners: new Set(),
-  loaded: false,
-  dirty: false,
-});
+const events = (): EventState => {
+  const current = (state.__flujoFleetEvents ??= {
+    recent: [],
+    durable: [],
+    listeners: new Set(),
+    loaded: false,
+    dirty: false,
+  });
+  current.durable ??= current.recent.filter(event => event.kind !== 'machine.step').slice(-KEEP);
+  return current;
+};
 
 function isFleetEvent(value: unknown): value is FleetEvent {
   if (!value || typeof value !== 'object') return false;
@@ -54,8 +60,13 @@ function parseEventsFile(value: unknown): EventsFile | null {
   return { version: 1, events: file.events.filter(event => event.kind !== 'machine.step').slice(-KEEP) };
 }
 
-function savedEvents(current: EventState): FleetEvent[] {
-  return current.recent.filter(event => event.kind !== 'machine.step').slice(-KEEP);
+function mergeEvents(saved: FleetEvent[], recorded: FleetEvent[]): FleetEvent[] {
+  const ids = new Set<string>();
+  return [...saved, ...recorded].filter(event => {
+    if (ids.has(event.id)) return false;
+    ids.add(event.id);
+    return true;
+  }).slice(-KEEP);
 }
 
 function scheduleSave(current: EventState): void {
@@ -71,7 +82,7 @@ function saveFleetEvents(current: EventState): Promise<void> {
   if (current.saving) return current.saving;
   if (!current.loaded || !current.dirty) return Promise.resolve();
   current.dirty = false;
-  const snapshot: EventsFile = { version: 1, events: savedEvents(current) };
+  const snapshot: EventsFile = { version: 1, events: current.durable.slice(-KEEP) };
   current.saving = inFleetQueue(EVENTS_FILE, () => writeFleetFile(EVENTS_FILE, snapshot))
     .catch(error => {
       current.dirty = true;
@@ -94,16 +105,13 @@ export async function startFleetEvents(): Promise<void> {
     try {
       saved = (await readFleetFile(EVENTS_FILE, parseEventsFile))?.events ?? [];
     } catch (error) {
+      if (!(error instanceof DamagedFleetFileError)) throw error;
       log.warn('Saved Fleet activity is damaged; starting with an empty activity list', error);
     }
-    const ids = new Set<string>();
-    current.recent = [...saved, ...current.recent].filter(event => {
-      if (ids.has(event.id)) return false;
-      ids.add(event.id);
-      return true;
-    }).slice(-KEEP);
+    current.durable = mergeEvents(saved, current.durable);
+    current.recent = mergeEvents(saved, current.recent);
     current.loaded = true;
-    if (current.recent.some(event => event.kind !== 'machine.step' && !saved.some(entry => entry.id === event.id))) {
+    if (current.durable.some(event => !saved.some(entry => entry.id === event.id))) {
       current.dirty = true;
       scheduleSave(current);
     }
@@ -133,9 +141,13 @@ export function recordFleetEvent(event: Omit<FleetEvent, 'id' | 'at'> & { at?: s
   const full: FleetEvent = { ...event, id: randomUUID(), at: event.at ?? new Date().toISOString() };
   current.recent.push(full);
   if (current.recent.length > KEEP) current.recent.splice(0, current.recent.length - KEEP);
-  if (current.loaded && full.kind !== 'machine.step') {
-    current.dirty = true;
-    scheduleSave(current);
+  if (full.kind !== 'machine.step') {
+    current.durable.push(full);
+    if (current.durable.length > KEEP) current.durable.splice(0, current.durable.length - KEEP);
+    if (current.loaded) {
+      current.dirty = true;
+      scheduleSave(current);
+    }
   }
   for (const listener of current.listeners) {
     queueMicrotask(() => {

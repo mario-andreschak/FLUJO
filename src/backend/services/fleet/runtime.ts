@@ -163,14 +163,16 @@ export async function startFleetRuntime(): Promise<void> {
 }
 
 /** Stops everything the runtime started (tests, and a FLUJO shutting down). */
-export function stopFleetRuntime(): void {
+export async function stopFleetRuntime(): Promise<void> {
   const state = shared();
   clearInterval(state.timer);
   state.timer = undefined;
   for (const unsubscribe of state.unsubscribe.splice(0)) unsubscribe();
   for (const machineId of runningInboxKeepers()) stopInboxKeeper(machineId);
   stopIntroductions();
-  void stopReach().catch(error => log.warn('Could not stop what lets other FLUJOs reach this one', error));
-  void stopFleetEvents().catch(error => log.warn('Could not save Fleet activity while stopping', error));
   state.started = false;
+  await Promise.all([
+    stopReach().catch(error => log.warn('Could not stop what lets other FLUJOs reach this one', error)),
+    stopFleetEvents().catch(error => log.warn('Could not save Fleet activity while stopping', error)),
+  ]);
 }

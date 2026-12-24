@@ -1414,11 +1414,15 @@ like every other owner write.
   next one.
 - Problems and activity lines name a linked machine the way this machine
   calls it (its name here, else its own name).
-- The activity list keeps its newest 500 lines in `fleet/events.json`, with
-  the same ids after a restart so an event stream can continue from its last
-  line. It saves a burst at most once every two seconds and when Fleet stops.
-  Steps shown while making a machine stay in memory only. A damaged activity
-  file starts as an empty list and is repaired by the next saved line.
+- The activity list keeps its newest 500 lasting lines in `fleet/events.json`,
+  with the same ids after a restart so an event stream can continue from its
+  last line. Steps shown while making a machine stay in memory only and never
+  consume those 500 saved places. The first overview and event stream wait for
+  the saved lines. A reconnect after a temporary step replays the kept window.
+  It saves a burst at most once every two seconds, and shutdown waits for the
+  final save. Confirmed damage starts as an empty list and is repaired by the
+  next saved line; a temporary read failure is tried again and cannot replace
+  the healthy file.
 - A machine no route reaches ("cannot be reached right now", or an open line
   this machine keeps there that cannot connect) is put on the activity list
   once, and once more as a `machine.reachable` event ("can be reached again")
