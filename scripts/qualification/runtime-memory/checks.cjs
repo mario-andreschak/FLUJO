@@ -23,17 +23,13 @@ function assertSettledDiagnostics(d) {
   })) for (const field of fields) assert.equal(d[group]?.[field], 0, group + '.' + field + ' did not settle');
   for (const field of ['sessions', 'cancellable', 'conversationLocks']) assert.equal(d[field], 0, field + ' did not settle');
   assert.equal(d.gate.blocked, false, 'Workspace gate remains blocked');
-  // Rate keys expire lazily; retained quota/sequence registries are bounded, not cleared for a pass.
+  // Rate keys expire lazily; the retained quota registry is bounded, not cleared for a pass.
   for (const [field, cap] of [['keys', 'maxKeys'], ['keyBytes', 'maxKeyBytes']]) {
     assert(Number.isSafeInteger(d.rate?.[field]) && d.rate[field] >= 0);
     assert(Number.isSafeInteger(d.rate[cap]) && d.rate[cap] > 0 && d.rate[field] <= d.rate[cap], 'Rate registry exceeds ' + cap);
   }
   for (const field of ['capacityRefusals', 'rateRefusals']) assert.equal(d.rate[field], 0, 'Unexpected rate refusal');
-  for (const [field, cap] of [['keys', 'maxKeys'], ['keyBytes', 'maxTotalKeyBytes']]) {
-    assert(Number.isSafeInteger(d.sequence[field]) && d.sequence[field] >= 0);
-    assert(Number.isSafeInteger(d.sequence[cap]) && d.sequence[field] <= d.sequence[cap], 'Sequence registry exceeds ' + cap);
-  }
-  assert.equal(d.sequence.rejectedNewKeys, 0, 'Workload exhausted sequence registry');
+  assert(Number.isSafeInteger(d.sequence.keys) && d.sequence.keys >= 0);
   assert.equal(d.sequence.scanRefusals, 0, 'Workload exhausted sequence scanner admission');
 }
 

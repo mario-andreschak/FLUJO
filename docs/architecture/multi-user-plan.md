@@ -226,8 +226,8 @@ FLUJO](../guides/multi-user.md)). Where it differs from the steps below:
 - The admin page is the "Users and sign-in" section in Settings
   (`settings-users` in the feature map). The audit view is not built yet;
   `<data>/accounts/audit.jsonl` is readable on the server.
-- Background work acts for the workspace owner only; storing `startedBy` per
-  schedule comes with teams (#575), where a removed member's automations matter.
+- Personas and waves act for the workspace owner. Schedules and triggers act for
+  the person who set them up (`startedBy`, stored since #575).
 - A paused automatic run is skipped, not queued, and nothing about the pause is
   stored, so it resumes at the next tick after the owner is turned on again.
 - The remote voice device keeps using the owner policy and is unavailable while
@@ -286,8 +286,9 @@ below:
   item routes are recorded. A change made another way (for example by an agent
   through the FLUJO MCP tools) is not in the history, so the next editor save
   over it is shown as a conflict: the safe side.
-- **`startedBy`** is stored on schedules and triggers (planned executions);
-  personas and waves still act for the workspace owner only.
+- **`startedBy`** is stored on schedules and triggers (planned executions),
+  which run with that person's rights; personas and waves still act for the
+  workspace owner only.
 - **Not yet proven in a running FLUJO with two browsers.** The supervisor's
   end-of-day run uses `scripts/check-multi-user.mjs`, which now includes the
   two-person team journey.

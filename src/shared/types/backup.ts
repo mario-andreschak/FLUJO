@@ -10,4 +10,6 @@ export interface RestoreResponse {
   status?: 'complete' | 'partial' | 'failed' | 'empty';
   selectionResults?: Record<string, RestoreSelectionResult>;
   error?: string;
+  /** `HOST_ACCESS_REQUIRED`: apps that run on the server computer were left out, because this person may not add or change them. */
+  code?: string;
 }

@@ -1560,6 +1560,30 @@ describe('CodexAdapter — tool bridging', () => {
     });
     expect(completion.choices[0].message.content).toBeNull();
   });
+
+  it('keeps accepting spawn handoffs beyond the old call count', async () => {
+    const handoffTool: OpenAI.ChatCompletionFunctionTool = {
+      type: 'function',
+      function: {
+        name: 'handoff_to_worker',
+        description: 'Start a worker',
+        parameters: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] },
+      },
+    };
+    runStreamedMock.mockImplementationOnce(async () => ({
+      events: (async function* () {
+        for (let index = 0; index < 33; index++) {
+          await capturedBridgeTools[0].handler({ task: `task-${index}` });
+          yield { type: 'turn.started' };
+        }
+        yield agentMessage('All workers are running.');
+        yield turnCompleted({ input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 });
+      })(),
+    }));
+
+    const { completion } = await new CodexAdapter().createCompletion(baseInput({ tools: [handoffTool] }));
+    expect(completion.choices[0].message.tool_calls).toHaveLength(33);
+  });
 });
 
 it('moves the allowance bar from plan limits Codex sends during an ordinary run, reading the account once', async () => {

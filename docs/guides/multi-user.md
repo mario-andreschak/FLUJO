@@ -85,6 +85,15 @@ Anyone who can do that can read every person's files. So only admins can, plus
 people an admin trusted with **host access** in Settings. Everyone else uses MCP
 servers in the isolated container profile or remote MCP servers.
 
+FLUJO later starts a saved local MCP server for other people too, also by
+itself. So only the same people may add one or change what it starts: its
+command, arguments, folder or environment. That also holds for copying one from
+another workspace, restoring an older version and restoring a backup: a backup
+restored by somebody without host access leaves the local MCP servers and their
+program files as they are and brings back the rest. Everybody who may edit the
+workspace can still rename a local MCP server, turn it off, move it to a folder
+or delete it.
+
 An Antigravity model without an API key runs on the Google sign-in of the
 server's Antigravity CLI, and Google does not allow sharing one person's
 Antigravity access. So only the first admin, who turned on sign-in, may run
@@ -97,15 +106,28 @@ everyone ([details](../features/models/antigravity-runtime.md#staying-within-goo
 
 ## Scheduled work
 
-Schedules, triggers and personas act for the workspace owner. When an admin
-turns an owner off, their automatic runs pause. They run again by themselves
-once the owner is turned on again, also after a restart.
+Schedules and triggers (webhooks, watched files, events and so on) act for the
+person who set them up: the last person who created or changed them. Moving one
+to another folder does not count. Deleting an agent or app and choosing a
+replacement for it counts as a change to every schedule and trigger that used
+it, so they act for the person who deleted it from then on. They start programs on the server computer
+only when that person has host access, whoever owns the workspace. "Run now"
+acts for the person who presses it. A Persona that is still busy does that work
+afterwards, with the rights of the workspace owner.
 
-A schedule or trigger also remembers who set it up (the last person who created
-or changed it). Its automatic runs pause while that person may not run things
-in the workspace any more (removed from the team, made a viewer, turned off)
-and run again by themselves once they may, or after someone who may changes it.
-A team workspace keeps running while at least one owner or member is active.
+Their automatic runs pause while that person may not run things in the
+workspace any more (removed from the team, made a viewer, turned off) and run
+again by themselves once they may, or after someone who may changes them.
+
+A team's schedules and triggers from before FLUJO remembered who set them up go
+on as they were, with the rights of the team's owners. The Automations page
+asks for somebody to take them over: "Take over" on the card makes them act for
+the person who presses it.
+
+Personas act for the workspace owner. When an admin turns an owner off, the
+automatic runs in their workspace pause. They run again by themselves once the
+owner is turned on again, also after a restart. A team workspace keeps running
+while at least one owner or member is active.
 
 ## Manage people on the server
 

@@ -314,15 +314,17 @@ export function computerSignInHolder(accounts: AccountsFile): AccountUser | unde
 
 /**
  * May the computer's own AI sign-in run now? Only for its holder: their own
- * request, or background work in their personal workspace. Background work in
- * a team workspace acts for several people, so it never may.
+ * request, or background work in their personal workspace that nobody else set
+ * up. Background work in a team workspace acts for several people, so it never
+ * may.
  */
 export function decideComputerSignInUse(accounts: AccountsFile | null, principal: AccountPrincipal | null | undefined,
-  workspace: string, now: number): boolean {
+  workspace: string, now: number, startedBy?: string): boolean {
   if (!accounts || !isMultiUserEnabled(accounts)) return true;
   const holder = computerSignInHolder(accounts);
   if (!holder) return false;
   if (principal) return activeUser(accounts, principal, now)?.id === holder.id;
+  if (startedBy && startedBy !== holder.id) return false;
   const owner = Object.prototype.hasOwnProperty.call(accounts.workspaces, workspace) ? accounts.workspaces[workspace] : undefined;
   return owner?.ownerType === 'user' && owner.ownerId === holder.id;
 }
