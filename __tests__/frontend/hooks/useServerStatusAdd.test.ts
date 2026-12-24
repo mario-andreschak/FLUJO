@@ -73,3 +73,19 @@ it('shows the new name at once when a person renames an app of another machine',
   await act(async () => { await result.current.updateServer({ ...saved, name: 'My GitHub' }, saved.name); });
   expect(result.current.servers[0]).toMatchObject({ name: 'My GitHub', shownName: undefined });
 });
+
+it('keeps the saved app when a person may not change what it starts (#1970)', async () => {
+  service.loadServerConfigs.mockResolvedValue([existing]);
+  service.getServerStatus.mockResolvedValue({ status: 'connected' } as never);
+  service.updateServerConfig.mockResolvedValue({ success: false, error: 'Ask an admin.', hostAccessRequired: true });
+  const { result } = await renderLoaded();
+
+  let updated: Awaited<ReturnType<typeof result.current.updateServer>> | undefined;
+  await act(async () => { updated = await result.current.updateServer({ ...existing, name: 'renamed', command: 'sh' } as MCPServerConfig, 'search'); });
+  expect(updated).toEqual({ ok: false, nameTaken: false, hostAccessRequired: true, error: 'Ask an admin.' });
+  expect(result.current.servers[0]).toMatchObject({ name: 'search', command: 'node', status: 'connected' });
+
+  await act(async () => { updated = await result.current.saveEnv('search', { KEY: 'other' }); });
+  expect(updated).toMatchObject({ ok: false, hostAccessRequired: true });
+  expect(result.current.servers[0]).toMatchObject({ env: { KEY: 'kept' } });
+});
