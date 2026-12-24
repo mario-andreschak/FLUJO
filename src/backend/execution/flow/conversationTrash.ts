@@ -63,17 +63,17 @@ async function inPublicationQueue(id: string, task: () => Promise<void>): Promis
   }
 }
 
-interface Part { path: string; queue(task: () => Promise<void>): Promise<void> }
+interface Part { files: string[]; queue(task: () => Promise<void>): Promise<void> }
 
 /** What belongs to a chat beside its state, each with the queue of the code that writes it. */
 function partsBeside(id: string): Part[] {
   return [
-    { path: summaryFile(id), queue: task => runInWriteChain(`conversation-summaries/${id}`, task) },
-    { path: path.join(CONVERSATION_FILE_FOLDERS.messages, id), queue: task => inPublicationQueue(id, task) },
-    { path: path.join(CONVERSATION_FILE_FOLDERS.logs, `${id}.jsonl`), queue: task => inPublicationQueue(id, task) },
-    { path: path.join('chat-projects', `${id}.json`), queue: task => runInWriteChain(`chat-projects/${id}`, task) },
-    { path: path.join('model-turns', id), queue: withWorkspaceMutation },
-    { path: path.join('run-resources', id), queue: task => withRunResourcesOf(id, task) },
+    { files: [summaryFile(id)], queue: task => runInWriteChain(`conversation-summaries/${id}`, task) },
+    { files: [path.join(CONVERSATION_FILE_FOLDERS.messages, id), path.join(CONVERSATION_FILE_FOLDERS.logs, `${id}.jsonl`)],
+      queue: task => inPublicationQueue(id, task) },
+    { files: [path.join('chat-projects', `${id}.json`)], queue: task => runInWriteChain(`chat-projects/${id}`, task) },
+    { files: [path.join('model-turns', id)], queue: withWorkspaceMutation },
+    { files: [path.join('run-resources', id)], queue: task => withRunResourcesOf(id, task) },
   ];
 }
 
@@ -140,8 +140,12 @@ export async function deletedConversations(): Promise<Map<string, DeletedConvers
 
 async function removePartsBeside(id: string): Promise<void> {
   for (const part of partsBeside(id)) {
-    await part.queue(() => retryTransientFileOperation(() => fs.rm(path.join(dbDir(), part.path), { recursive: true, force: true }),
-      { label: 'chat-trash-parts' }));
+    await part.queue(async () => {
+      for (const file of part.files) {
+        await retryTransientFileOperation(() => fs.rm(path.join(dbDir(), file), { recursive: true, force: true }),
+          { label: 'chat-trash-parts' });
+      }
+    });
   }
 }
 
@@ -179,10 +183,11 @@ export async function moveConversationToTrash(id: string, deletedAt: number): Pr
   removeConversationFromIndex(id);
   for (const part of partsBeside(id)) {
     try {
-      const from = path.join(dbDir(), part.path);
       await part.queue(async () => {
-        if (kept) await moveIfThere(from, path.join(folder!, part.path));
-        else await fs.rm(from, { recursive: true, force: true });
+        for (const file of part.files) {
+          if (kept) await moveIfThere(path.join(dbDir(), file), path.join(folder!, file));
+          else await fs.rm(path.join(dbDir(), file), { recursive: true, force: true });
+        }
       });
     } catch (error) {
       log.warn(`A part of the deleted chat ${id} stays behind until the trash is emptied.`, error);
@@ -199,12 +204,14 @@ async function putBack(record: TrashRecord, trash: Trash): Promise<void> {
   const { id } = record;
   const folder = path.join(trashDir(), record.folder);
   let kept = false;
-  for (const part of [...partsBeside(id), { path: stateFile(id), queue: (task: () => Promise<void>) => inPublicationQueue(id, task) }]) {
+  for (const part of [...partsBeside(id), { files: [stateFile(id)], queue: (task: () => Promise<void>) => inPublicationQueue(id, task) }]) {
     await part.queue(async () => {
-      const [from, to] = [path.join(folder, part.path), path.join(dbDir(), part.path)];
-      if (!await exists(from)) return;
-      if (await exists(to)) kept = await moveIfThere(to, path.join(folder, `replaced-${Date.now()}`, part.path)) || kept;
-      await moveIfThere(from, to);
+      for (const file of part.files) {
+        const [from, to] = [path.join(folder, file), path.join(dbDir(), file)];
+        if (!await exists(from)) continue;
+        if (await exists(to)) kept = await moveIfThere(to, path.join(folder, `replaced-${Date.now()}`, file)) || kept;
+        await moveIfThere(from, to);
+      }
     });
   }
   if (kept) return;
