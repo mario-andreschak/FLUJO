@@ -22,13 +22,13 @@ interface WaitingMessageProps {
 function WaitingMessage({ chatId, message, onEdit, onTakeBack, onGone }: WaitingMessageProps) {
   const { t, tp, formatNumber } = useI18n();
   const store = useChatActions();
-  const { clientId, files, when, state, problem, reason, uploaded } = message;
+  const { clientId, files, when, state, problem, uploaded } = message;
   const { text } = withNames(message.text);
   const words = text.replace(/\s+/g, ' ').trim() || (files ?? []).map(file => file.name).join(', ');
   const isFailed = state === 'failed';
   const remark = problem
     ? t(problem.key as TranslationKey)
-    : isFailed ? reason ?? t('chat.page.messageRefused') : undefined;
+    : isFailed ? t('chat.page.messageRefused') : undefined;
   const share = uploaded !== undefined && formatNumber(uploaded, { style: 'percent', maximumFractionDigits: 0 });
   return (
     <li className={styles.waiting}>

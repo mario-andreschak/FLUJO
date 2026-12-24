@@ -34,6 +34,27 @@ const isWorkingOn = (clientId: string) =>
   waitUntil(() => flujo.ai.isThinkingAbout(`${clientId} of ${chat}`), { waitingFor: `the AI to think about ${clientId}` });
 const finish = (clientId: string) => flujo.ai.goOn(`${clientId} of ${chat}`);
 const howOftenTold = (text: string) => flujo.ai.told.at(-1)!.split(text).length - 1;
+const outboxFile = () => flujo.inDb('chat-outbox', `${chat}.json`);
+const theAiAsks = (clientId: string) =>
+  flujo.ai.goOn(`${clientId} of ${chat}`, [{ name: 'question', args: { questions: [{ prompt: 'Go on?', options: ['Yes'] }] } }]);
+/** Like an app: what it shows goes along with the message. */
+const appContexts = { 'map::ui://map/view': { structuredContent: { place: 'Bogota' } } };
+
+const upload = async (name: string, content: string, type = 'text/plain') => {
+  const id = randomUUID();
+  const response = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, { method: 'PUT', body: content });
+  expect(response.status).toBe(200);
+  return response.json() as Promise<NonNullable<SendMessage['files']>[number]>;
+};
+
+const sendTheOldWay = (clientId: string) => fetch('/v1/chat/completions', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    model: 'flow-Agent', flujo: true, processNodeId: null, conversation_id: chat, stream: false, metadata: { flujo: 'true', conversationId: chat },
+    messages: [{ id: clientId, role: 'user', content: `${clientId} of ${chat}`, timestamp: Date.now() }],
+  }),
+});
 
 describe('the connection', () => {
   const everyStep: Cut[] = [
@@ -157,6 +178,37 @@ describe('a message for now', () => {
     expect(await later).toEqual({ action: 'decline' });
   });
 
+  it('is not held back by an older one that waits for work of its own', async () => {
+    flujo.ai.thinks = true;
+    await send('first');
+    await isWorkingOn('first');
+    await send('with-app', { when: 'now', appContexts });
+    await send('now', { when: 'now' });
+    await finish('first');
+    await isWorkingOn('now');
+    expect(await said()).toEqual(['first', 'now']);
+    await finish('now');
+    await isWorkingOn('with-app');
+    expect(await said()).toEqual(['first', 'now', 'with-app']);
+  });
+
+  it('takes the place of an answer, also behind one that was written before the question', async () => {
+    flujo.ai.thinks = true;
+    await send('first');
+    await isWorkingOn('first');
+    await send('with-app', { when: 'now', appContexts });
+    await theAiAsks('first');
+    await waitUntil(async () => (await open()).matters.length === 1, { waitingFor: 'the question' });
+    await flujo.restart();
+    expect(await waiting()).toEqual(['with-app waiting']);
+    expect((await open()).matters).toHaveLength(1);
+    await send('now', { when: 'now' });
+    await isWorkingOn('now');
+    expect(await said()).toEqual(['first', 'now']);
+    flujo.ai.finishAll();
+    await isSaid('first', 'now', 'with-app');
+  });
+
   it('can be taken back as long as the agent did not take it', async () => {
     flujo.ai.thinks = true;
     await send('first');
@@ -219,6 +271,75 @@ describe('a restart', () => {
     await finish('second');
     await isSaid('first', 'second');
   });
+});
+
+describe('a damaged file with what waits', () => {
+  const setAside = async () => (await fs.readdir(flujo.inDb('chat-outbox'))).filter(name => name.startsWith(`${chat}.json.corrupted.`));
+  const damage = () => fs.writeFile(outboxFile(), Buffer.alloc(300));
+
+  beforeEach(async () => {
+    await send('first');
+    await isSaid('first');
+    await flujo.rest();
+    await flujo.restart();
+    await fs.mkdir(flujo.inDb('chat-outbox'), { recursive: true });
+    await damage();
+  });
+
+  it('is set aside once, the person is told, and the chat goes on', async () => {
+    expect(await waiting()).toEqual([]);
+    expect(await setAside()).toHaveLength(1);
+    await send('second');
+    await isSaid('first', 'second');
+    await flujo.rest();
+    await flujo.restart();
+    expect(await said()).toEqual(['first', 'second']);
+    expect(await setAside()).toHaveLength(1);
+    const { ticketService } = flujo.part<typeof import('@/backend/services/ticket')>('backend/services/ticket');
+    const { items } = await ticketService.listTickets();
+    expect(items.filter(({ conversationId }) => conversationId === chat)).toEqual([
+      expect.objectContaining({ title: 'Waiting messages could not be read', message: expect.stringContaining((await setAside())[0]) }),
+    ]);
+  });
+
+  it('refuses no message', async () => {
+    await send('second');
+    await isSaid('first', 'second');
+  });
+
+  it('does not keep Stop from working, nor the chat from being deleted', async () => {
+    flujo.ai.thinks = true;
+    const answer = sendTheOldWay('old-way');
+    await isWorkingOn('old-way');
+    await flujo.api().stopChat(chat, { messages: ['old-way'] });
+    await answer;
+    await flujo.rest();
+    expect((await open()).row.recovery?.classification).toBe('cancelled');
+    await flujo.restart();
+    await damage();
+    await flujo.api().deleteChats([chat]);
+    await expect(open()).rejects.toMatchObject({ status: 410 });
+  });
+});
+
+it('Stop pressed while the work before is just ending keeps the message waiting', async () => {
+  flujo.ai.thinks = true;
+  await send('first');
+  await isWorkingOn('first');
+  await send('second');
+  const { withConversationExecutionLock } = flujo.part<typeof import('@/backend/execution/flow/conversationExecutionLock')>(
+    'backend/execution/flow/conversationExecutionLock');
+  const between = withConversationExecutionLock(chat, async () => {
+    expect((await open()).run).toBeUndefined();
+    await flujo.api().stopChat(chat, { messages: ['second'] });
+  });
+  await finish('first');
+  await between;
+  await flujo.rest();
+  expect(await said()).toEqual(['first']);
+  expect(await waiting()).toEqual(['second waiting']);
+  await send('third');
+  await isWorkingOn('third');
 });
 
 it('Stop ends work that is only about to begin', async () => {
@@ -296,13 +417,6 @@ describe('a full disk', () => {
 });
 
 describe('files', () => {
-  const upload = async (name: string, content: string, type = 'text/plain') => {
-    const id = randomUUID();
-    const response = await fetch(`/api/chat/attachments/${id}?${new URLSearchParams({ name, type })}`, { method: 'PUT', body: content });
-    expect(response.status).toBe(200);
-    return response.json() as Promise<NonNullable<SendMessage['files']>[number]>;
-  };
-
   it('go along by their name, once, and stay with the chat', async () => {
     const file = await upload('plan.txt', 'Dig the hole on Tuesday.');
     expect(file).toMatchObject({ name: 'plan.txt', size: 24, note: { code: 'text' } });
@@ -330,11 +444,93 @@ describe('files', () => {
     expect(flujo.ai.told.at(-1)).toContain(`The whole text is kept with this chat as ${entry.files![0].uri}`);
   });
 
+  it('keep nobody waiting while they are read', async () => {
+    flujo.ai.thinks = true;
+    await send('first');
+    await isWorkingOn('first');
+    const file = await upload('plan.txt', 'Dig the hole on Tuesday.');
+    let goOn: () => void = () => undefined;
+    const isRead = new Promise<void>(resolve => { goOn = resolve; });
+    let isBeingRead = false;
+    const { readFile } = fs;
+    jest.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof readFile>) => {
+      if (String(args[0]).includes(chat) && String(args[0]).includes(file.id)) {
+        isBeingRead = true;
+        await isRead;
+      }
+      return readFile(...args);
+    }) as typeof readFile);
+    await send('now', { when: 'now', files: [file] });
+    await waitUntil(() => isBeingRead, { waitingFor: 'the file to be read' });
+    expect(await waiting()).toEqual(['now waiting']);
+    await flujo.api().stopChat(chat, { messages: ['first'] });
+    await waitUntil(async () => (await open()).run === undefined, { waitingFor: 'the end of the work' });
+    goOn();
+    await flujo.rest();
+    expect(await said()).toEqual(['first']);
+    expect(await waiting()).toEqual(['now waiting']);
+  });
+
   it('that never arrived are named, and nothing is sent', async () => {
     const missing = { id: randomUUID(), name: 'lost.pdf' };
     await expect(send('first', { files: [missing] })).rejects.toMatchObject({ status: 400, message: 'lost.pdf is not here.' });
     await expect(open()).rejects.toMatchObject({ status: 404 });
   });
+});
+
+it('a file with what waits that cannot be read at this moment is tried again until its messages are delivered', async () => {
+  flujo.ai.thinks = true;
+  await send('first');
+  await isWorkingOn('first');
+  await send('second');
+  const { readFile } = fs;
+  let refusals = 3;
+  jest.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof readFile>) => {
+    if (refusals > 0 && String(args[0]) === outboxFile()) {
+      refusals -= 1;
+      throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' });
+    }
+    return readFile(...args);
+  }) as typeof readFile);
+  await flujo.restart();
+  await isWorkingOn('second');
+  expect(refusals).toBe(0);
+});
+
+it('a message the agent could not take says so, and the ones behind it wait, also after a restart', async () => {
+  flujo.ai.thinks = true;
+  await send('first');
+  await isWorkingOn('first');
+  await send('second', { files: [await upload('plan.txt', 'Dig the hole on Tuesday.')] });
+  await send('third');
+  await fs.rm(flujo.inDb('run-resources', chat), { recursive: true });
+  await finish('first');
+  await flujo.rest();
+  expect(await waiting()).toEqual(['second failed', 'third waiting']);
+  expect((await open()).outbox[0]).not.toHaveProperty('reason');
+  await flujo.restart();
+  await flujo.rest();
+  expect(await waiting()).toEqual(['second failed', 'third waiting']);
+  await flujo.api().deleteMessage(chat, 'second');
+  await isWorkingOn('third');
+  expect(await said()).toEqual(['first', 'third']);
+});
+
+it('a message works with the rights of the machine that sent it', async () => {
+  const { linkedMachineMark, runForLinkedMachine } = flujo.part<typeof import('@/backend/services/fleet/fleetCaller')>('backend/services/fleet/fleetCaller');
+  const { readChatNews } = flujo.part<typeof import('@/backend/execution/flow/chatNews')>('backend/execution/flow/chatNews');
+  const { sendMessage } = flujo.part<typeof import('@/backend/execution/flow/chatMessages')>('backend/execution/flow/chatMessages');
+  const machines: Array<string | undefined> = [];
+  readChatNews('test', event => {
+    if (event.type === 'run:start' && event.conversationId === chat) machines.push(linkedMachineMark());
+  });
+  flujo.ai.thinks = true;
+  await sendMessage(chat, message('mine'));
+  await isWorkingOn('mine');
+  await runForLinkedMachine('phone', () => sendMessage(chat, message('from-phone', { when: 'now' })));
+  await finish('mine');
+  await isWorkingOn('from-phone');
+  expect(machines).toEqual([undefined, 'phone']);
 });
 
 it('a message works for the person who sent it, also after a restart', async () => {
@@ -365,7 +561,7 @@ it('when the AI refuses, the message stays in the talk and the rest waits for th
   await isWorkingOn('first');
   await send('second');
   flujo.ai.refusesWith = 'This account has no money.';
-  await flujo.ai.goOn(`first of ${chat}`, [{ name: 'question', args: { questions: [{ prompt: 'Go on?', options: ['Yes'] }] } }]);
+  await theAiAsks('first');
   await waitUntil(async () => (await open()).matters.length === 1, { waitingFor: 'the question' });
   await flujo.api().answerMatter((await open()).matters[0].id, { action: 'answer', answers: [['Yes']] });
   await waitUntil(async () => (await open()).row.status === 'error', { waitingFor: 'the error' });
@@ -383,14 +579,7 @@ it('the way of the old chat page works beside it, and no message appears twice',
   await waitUntil(async () => (await open()).messages.length === 2, { waitingFor: 'the answer' });
   await flujo.rest();
   const { row } = await open();
-  const response = await fetch('/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'flow-Agent', flujo: true, processNodeId: null, conversation_id: chat, stream: false, metadata: { flujo: 'true', conversationId: chat },
-      messages: [{ id: 'old-way', role: 'user', content: `old-way of ${chat}`, timestamp: Date.now() }],
-    }),
-  });
+  const response = await sendTheOldWay('old-way');
   expect({ status: response.status, chat: row.id }).toEqual({ status: 200, chat });
   await send('third');
   await isSaid('first', 'old-way', 'third');

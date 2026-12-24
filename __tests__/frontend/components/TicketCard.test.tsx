@@ -255,12 +255,14 @@ describe('tickets FLUJO files itself (#2020)', () => {
 
   it.each(SUPPORTED_LOCALES.map(({ code }) => code))('leaves no gap and no English behind in %s', (locale) => {
     speak(locale);
-    const damaged = ticket({ title: 'Saved values could not be read', message: 'A file …', event: { kind: 'saved-values-damaged', file: 'C:\\db\\index.json.bak' } });
-    render(<><TicketCard ticket={{ ...problem, id: 'a' }} /><TicketCard ticket={damaged} /></>);
-    const [first, second] = screen.getAllByRole('article');
-    expect(second).toHaveTextContent('C:\\db\\index.json.bak');
-    expect(`${first.textContent}${second.textContent}`.replace('{agent}', '')).not.toMatch(/\{|\}|tickets\./);
-    if (locale !== 'en') expect(`${first.textContent}${second.textContent}`).not.toMatch(/nobody|went on|went around|could not|A step/);
+    const damaged = (['saved-values-damaged', 'waiting-messages-damaged'] as const).map(kind =>
+      ticket({ id: kind, title: 'It could not be read', message: 'A file …', event: { kind, file: 'C:\\db\\index.json.bak' } }));
+    render(<><TicketCard ticket={{ ...problem, id: 'a' }} />{damaged.map(one => <TicketCard key={one.id} ticket={one} />)}</>);
+    const [first, ...others] = screen.getAllByRole('article');
+    for (const other of others) expect(other).toHaveTextContent('C:\\db\\index.json.bak');
+    const said = [first, ...others].map(({ textContent }) => textContent).join('');
+    expect(said.replace('{agent}', '')).not.toMatch(/\{|\}|tickets\./);
+    if (locale !== 'en') expect(said).not.toMatch(/nobody|went on|went around|could not|A step/);
   });
 
   it('reports a bug in the English saved with the ticket, which the readers of the report understand', async () => {

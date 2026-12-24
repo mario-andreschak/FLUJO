@@ -86,6 +86,55 @@ describe('a helper that has ended', () => {
     await waitUntil(async () => (await flujo.api().openChat(helper, {})).run === undefined, { waitingFor: 'the helper to stop' });
     expect(await ask('subflow_send_message', { target: helper, message: 'And more.' })).toMatchObject({ success: false });
   });
+
+  it('says so when it cannot do what it was asked', async () => {
+    const helper = await helperThatEnded(`pay for ${chat}`);
+    flujo.ai.refusesWith = 'This account has no money.';
+    await ask('subflow_send_message', { target: helper, message: 'Pay again.' });
+    await waitUntil(() => flujo.ai.refusesWith === undefined, { waitingFor: 'the AI to refuse' });
+    await flujo.ai.goOn(`task of ${chat}`);
+    await hears('This agent could not finish.');
+  });
+});
+
+describe('what others bring', () => {
+  const bring = (id: string, kind: 'message' | 'completion') =>
+    flujo.part<typeof import('@/backend/execution/flow/chatMessages')>('backend/execution/flow/chatMessages').writeToAgent(chat, {
+      id, content: `${id} for ${chat}`, agentMessage: { senderConversationId: 'reader', senderName: 'Reader', recipientConversationId: chat, kind },
+    });
+  const waiting = async () => (await flujo.api().openChat(chat, {})).outbox.map(({ clientId, state }) => `${clientId} ${state}`);
+
+  it('waits in a chat the person stopped until they go on', async () => {
+    await flujo.api().stopChat(chat, { messages: ['task'] });
+    await flujo.rest();
+    await bring('result', 'completion');
+    await bring('question', 'message');
+    await flujo.rest();
+    expect(await waiting()).toEqual(['result waiting', 'question waiting']);
+    await flujo.restart();
+    await flujo.rest();
+    expect(await waiting()).toEqual(['result waiting', 'question waiting']);
+    await flujo.api().sendMessage(chat, { clientId: 'go-on', text: `go on ${chat}`, when: 'after' });
+    flujo.ai.finishAll();
+    await hears(`question for ${chat}`);
+    expect(await texts()).toEqual(expect.arrayContaining([`go on ${chat}`, `result for ${chat}`]));
+  });
+
+  it('wakes an agent that failed only when it is an instruction', async () => {
+    await flujo.ai.goOn(`task of ${chat}`);
+    await flujo.rest();
+    flujo.ai.refusesWith = 'This account has no money.';
+    await flujo.api().sendMessage(chat, { clientId: 'more', text: `more ${chat}`, when: 'after' });
+    await waitUntil(async () => (await flujo.api().openChat(chat, {})).row.status === 'error', { waitingFor: 'the error' });
+    await flujo.rest();
+    await bring('result', 'completion');
+    await flujo.rest();
+    expect(await waiting()).toEqual(['result waiting']);
+    await bring('order', 'message');
+    await isThinkingAbout(`order for ${chat}`);
+    flujo.ai.finishAll();
+    await hears(`result for ${chat}`);
+  });
 });
 
 it('a workflow gives its result to a chat that rests, and the agent answers', async () => {

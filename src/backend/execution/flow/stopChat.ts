@@ -2,6 +2,7 @@ import { cancelPersonaFlowDispatch } from '@/backend/services/enduringAgents/per
 import { clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { createLogger } from '@/utils/logger';
+import { stopStart } from './chatDelivery';
 import { holdMessages } from './chatOutbox';
 import { loadConversationFile } from './conversationFiles';
 import { FlowExecutor } from './FlowExecutor';
@@ -13,6 +14,14 @@ import { cancelAllToolCalls } from './toolCancelRegistry';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/stopChat');
+
+const UNDER_WAY = new Set<SharedState['status']>(['running', 'awaiting_tool_approval', 'paused_debug']);
+
+/** The work an agent with memory does in this chat, as its dispatcher knows it. */
+function attributedWork({ personaAttribution }: SharedState) {
+  const { personaId, activityId, behaviorRevisionId } = personaAttribution ?? {};
+  return personaId && activityId && behaviorRevisionId ? { personaId, activityId, behaviorRevisionId } : undefined;
+}
 
 export interface StopOutcome {
   status: number;
@@ -53,20 +62,14 @@ export async function stopChat(conversationId: string, requestId: string): Promi
   if (sharedState.personaArchived) {
     return { status: 409, body: { error: 'An anonymized Persona archive cannot be cancelled or resumed.' } };
   }
-  if (isPersonaOwnedConversationState(sharedState) && !sharedState.personaAttribution) {
-    return { status: 409, body: {
-      error: 'Persona conversation attribution is incomplete; refusing an unfenced cancellation.',
-    } };
-  }
-
-  if (sharedState.personaAttribution) {
-    const { personaId, activityId, behaviorRevisionId } = sharedState.personaAttribution;
-    if (!activityId || !behaviorRevisionId) {
+  if (isPersonaOwnedConversationState(sharedState)) {
+    if (UNDER_WAY.has(sharedState.status) && !attributedWork(sharedState)) {
       return { status: 409, body: {
         error: 'Persona conversation attribution is incomplete; refusing an unfenced cancellation.',
       } };
     }
-    await holdMessages(conversationId);
+    const held = holdMessages(conversationId);
+    const notBegun = stopStart(conversationId);
     // These registries are process-local wake/abort aids only. Durable state
     // finalization and Activity cancellation remain dispatcher-owned.
     clearSteeringInbox(conversationId);
@@ -76,20 +79,15 @@ export async function stopChat(conversationId: string, requestId: string): Promi
     if (listPendingToolCalls(conversationId).length > 0) {
       clearPendingApprovals(conversationId);
     }
+    await Promise.all([held, notBegun]);
+    const now = FlowExecutor.conversationStates.get(conversationId) ?? sharedState;
+    const work = UNDER_WAY.has(now.status) ? attributedWork(now) : undefined;
+    if (!work) return { status: 200, body: { success: true, message: 'Cancellation request processed.' } };
     const dispatch = await cancelPersonaFlowDispatch({
-      personaId,
-      activityId,
-      behaviorRevisionId,
+      ...work,
       conversationId,
       reason: 'Execution was cancelled by the user.',
     }, { waitForCompletion: true });
-    if (dispatch.state === 'error') {
-      return { status: 500, body: {
-        error: dispatch.error?.message ?? 'Persona cancellation failed.',
-        code: dispatch.error?.code ?? 'persona_dispatch_error',
-        dispatch_id: dispatch.id,
-      } };
-    }
     return { status: dispatch.state === 'cancelled' ? 200 : 202, body: {
       success: true,
       message: 'Cancellation request processed.',

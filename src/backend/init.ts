@@ -653,7 +653,7 @@ function startSecretDependentServices(): Promise<void> {
         log.error('Failed to start Persona Flow dispatcher:', error);
       }
 
-      void startChatDelivery().catch(error => log.warn('Messages that waited go out when their chat is opened:', error));
+      void startChatDelivery().catch(error => log.error('The messages that waited in chats were not looked for:', error));
 
       try {
         (await import('@/backend/services/harness/worker')).startHarnessWorker();

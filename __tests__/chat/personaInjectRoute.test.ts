@@ -27,6 +27,7 @@ jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({
 const mockSendMessage = jest.fn();
 jest.mock('@/backend/execution/flow/chatMessages', () => ({
   sendMessage: (...args: unknown[]) => mockSendMessage(...args),
+  sentMessageOf: (body: unknown) => body,
 }));
 
 const mockLoadItem = jest.fn();
