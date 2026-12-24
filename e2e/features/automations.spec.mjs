@@ -75,6 +75,22 @@ test('old addresses lead to the same places, and Back leads to the list', async 
   await expect(rows(page).first()).toBeVisible();
 });
 
+test('every sheet closed too early comes back, and its message never lies over the buttons of the next one', async ({ page }) => {
+  await closeNotice(page);
+  await open(page);
+  for (const text of ['First thought', 'Second thought']) {
+    await page.getByRole('button', { name: 'New automation', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'New automation' });
+    await sheet.getByLabel('Message to the agent').fill(text);
+    await sheet.getByRole('button', { name: 'Cancel' }).click({ timeout: 5_000 });
+    await expect(sheet).toHaveCount(0);
+  }
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toHaveCount(2);
+  await undo.first().click();
+  await expect(page.getByLabel('Message to the agent')).toHaveValue('First thought');
+});
+
 test('Back and Delete stay on the page after a change of the tab', async ({ page }) => {
   await closeNotice(page);
   await open(page);

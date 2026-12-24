@@ -10,6 +10,7 @@ import { EmptyState, MainButton, PageHead, QuietButton, TabbedContent, UndoToast
 import FactoryObservatoryPanel from '@/frontend/components/Waves/FactoryObservatoryPanel';
 import { useFactoryConfigured } from '@/frontend/components/Waves/useFactoryConfigured';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { plannedExecutionsService, type PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { ownZoneIfNot, whenText } from '@/frontend/utils/automationText';
 import { copyOf, draftOf } from './form/automationDraft';
@@ -46,6 +47,11 @@ export default function AutomationsPage() {
 
   const ownZone = ownZoneIfNot(timezone);
   const { editId, isAdding, copyOf: sourceId, openId } = address;
+  useResetOnChange(isAdding || editId !== undefined, isOpen => {
+    if (isOpen) return;
+    setResumed(undefined);
+    setNewId(uuid());
+  });
   const find = (id: string | undefined) => entries?.find(({ execution }) => execution.id === id)?.execution;
   const workOf = (): AutomationWork | undefined => {
     if (editId) {
@@ -68,8 +74,6 @@ export default function AutomationsPage() {
 
   const forgetLeft = useCallback((id: string) => setLeft(works => works.filter(unsaved => unsaved.id !== id)), []);
   const leave = useCallback((unsaved: AutomationWork) => {
-    setResumed(undefined);
-    setNewId(uuid());
     forgetLeft(unsaved.id);
     setLeft(works => [...works, unsaved]);
   }, [forgetLeft]);
@@ -84,8 +88,6 @@ export default function AutomationsPage() {
     void deletion.remove(entries?.filter(({ execution }) => ids.includes(execution.id)) ?? []);
   };
   const saved = (id: string) => {
-    setResumed(undefined);
-    setNewId(uuid());
     if (editId) address.closeForm();
     else address.openMade(id);
   };
