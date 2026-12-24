@@ -140,6 +140,23 @@ describe('teams on another machine', () => {
     }
   });
 
+  it('passes a changed task on, in full, and says when the other machine is too old for that (#1918)', async () => {
+    const text = 'Fix the login page. '.repeat(3_000);
+    expect(validateTeamChange({ action: 'change-task', taskId: 'part-1', text, acceptance: 'It opens', model: 'dropped' })).toEqual({ action: 'change-task', taskId: 'part-1', text, acceptance: 'It opens' });
+    expect(validateTeamChange({ action: 'change-task', taskId: 'part-1', name: null })).toEqual({ action: 'change-task', taskId: 'part-1', name: null });
+    expect(validateTeamChange({ action: 'change-task', taskId: 'part-1', takenBack: false })).toEqual({ action: 'change-task', taskId: 'part-1', takenBack: false });
+    for (const bad of [{ action: 'change-task', text: 'x' }, { action: 'change-task', taskId: 'part-1', text: 5 }, { action: 'change-task', taskId: 'part-1', takenBack: 'yes' }]) {
+      expect(() => validateTeamChange(bad)).toThrow(FleetError);
+    }
+    const refused = (detail: string) => jest.mocked(fleetJson).mockRejectedValueOnce(FleetError.of('PEER_REFUSED', 'The other machine refused the request.', { detail }));
+    refused('400: Send JSON with "action": pause, resume, stop or add-task {name, text}.');
+    await expect(changeTeamOn(MACHINE, TEAM, { action: 'change-task', taskId: 'part-1', takenBack: true })).rejects.toMatchObject({
+      problem: { code: 'VERSION_MISMATCH', message: 'GPU Box runs an older FLUJO that cannot make this change to a team yet.', action: 'Update FLUJO on GPU Box.' },
+    });
+    refused('409: The task was not changed: it is done.');
+    await expect(changeTeamOn(MACHINE, TEAM, { action: 'change-task', taskId: 'part-1', takenBack: true })).rejects.toMatchObject({ problem: { code: 'PEER_REFUSED' } });
+  });
+
   it('reads a page of the team\'s board events there', async () => {
     jest.mocked(fleetJson).mockResolvedValue({ events: [], cursor: 'ue1:9', more: false });
     expect(await teamEventsOn(MACHINE, TEAM, { after: 'ue1:3', limit: '1000' }, 'team-b')).toEqual({ events: [], cursor: 'ue1:9', more: false });

@@ -26,7 +26,7 @@ async function GET_handler(request: Request, { params }: Params) {
 
 /**
  * A change to a team on a linked machine, with the same bodies as `PATCH /api/ultrateam/[teamId]` there
- * (`FleetTeamChangeRequest`: message, add-task, pause, resume, stop, add-member, set-member, replace-member,
+ * (`FleetTeamChangeRequest`: message, add-task, change-task, pause, resume, stop, add-member, set-member, replace-member,
  * retire-member, stop-member). Answers the team as it is now. Only the owner's own page or tools may change it.
  */
 async function PATCH_handler(request: Request, { params }: Params) {

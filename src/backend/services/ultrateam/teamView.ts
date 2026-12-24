@@ -1,6 +1,7 @@
 import type { TeamEvent } from 'flujo-factory/team';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
+import { addTaskChanges } from './taskChanges';
 import { readUltrateamSummaryView } from './teamFleetSummary';
 import { busyUltrateamMembers, recentUltrateamEvents, runningTestsState, withUltrateamBoard } from './teamRunner';
 import type { UltrateamRecord } from './teamStore';
@@ -14,10 +15,11 @@ import type { UltrateamRecord } from './teamStore';
 const MESSAGES_SHOWN = 50;
 
 export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamView> {
-  const { view } = await withUltrateamBoard(
-    record.teamId,
-    (team) => readUltrateamSummaryView(record, team, busyUltrateamMembers(record.teamId), runningTestsState),
-  );
+  const view = await withUltrateamBoard(record.teamId, async (team) => {
+    const { view } = await readUltrateamSummaryView(record, team, busyUltrateamMembers(record.teamId), runningTestsState);
+    await addTaskChanges(view, team);
+    return view;
+  });
   const messages = (await recentUltrateamEvents(record.teamId))
     .filter((event): event is Extract<TeamEvent, { type: 'message_sent' }> => event.topic === 'message' && event.type === 'message_sent')
     // A team message is one row per recipient on the board; show it once.

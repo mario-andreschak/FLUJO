@@ -48,7 +48,8 @@ export const ULTRATEAM_GOAL_TASK = 'goal';
 export interface UltrateamViewTask {
   taskId: string;
   title: string;
-  assignee: string;
+  /** Left out while nobody has the task. */
+  assignee?: string;
   reviewer: string;
   status: string;
   column: 'todo' | 'doing' | 'review' | 'done';
@@ -65,6 +66,25 @@ export interface UltrateamViewTask {
   /** The reviewer's last words on the current hand-in. */
   reviewNote?: string;
   reviewAccepted?: boolean;
+  /** When it was last changed after it was given out. */
+  changedAt?: number;
+  /** Every change since it was given out, newest first. */
+  changes?: UltrateamTaskChange[];
+  /** The accepted task this one was made from, because its text was changed after it was done. */
+  madeFrom?: string;
+}
+
+/** One change of a task that was already given out (#1918). */
+export interface UltrateamTaskChange {
+  at: number | null;
+  /** The member who changed it; left out when the person or the team's chat did. */
+  by?: string;
+  what: Array<'given_out' | 'text' | 'assignee' | 'taken_back' | 'brought_back'>;
+  reason?: string;
+  /** Who got it, when it went to somebody. */
+  assignee?: string;
+  /** The text before this change, when the text changed. */
+  before?: { problem: string; acceptance: string };
 }
 
 export interface UltrateamViewMessage {
@@ -98,6 +118,8 @@ export interface UltrateamView {
   checklist?: string;
   members: UltrateamViewMember[];
   tasks: UltrateamViewTask[];
+  /** Tasks that are no longer to be done; each can be brought back. */
+  takenBack?: UltrateamViewTask[];
   messages: UltrateamViewMessage[];
   /** The tool calls and tests the team's chat asks the person about right now, by id. */
   waitingCalls?: string[];
@@ -160,6 +182,7 @@ export type UltrateamAction =
   | { action: 'stop-member'; member: string }
   | { action: 'message'; text: string; taskId?: string }
   | { action: 'add-task'; name: string; text: string }
+  | { action: 'change-task'; taskId: string; text?: string; acceptance?: string; name?: string | null; takenBack?: boolean }
   | { action: 'add-member'; member: UltrateamMemberInput }
   | { action: 'set-member'; name: string; model?: string | null; effort?: string | null; machineId?: string | null; instructions?: string | null }
   | { action: 'replace-member'; name: string; model?: string | null; effort?: string | null; machineId?: string | null }

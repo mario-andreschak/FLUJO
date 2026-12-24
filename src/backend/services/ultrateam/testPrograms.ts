@@ -2,8 +2,8 @@ import { endProcessGroup } from '@/utils/process/killProcessTree';
 import { endWindowsTree, windowsPrograms, windowsProgramsOf, type RunningProgram } from '@/utils/process/windowsPrograms';
 
 /**
- * Ends what a test started and left behind, such as a server. FACTORY's runner stops only the test's own program at
- * its time limit, and then waits for as long as a helper of that program keeps the output open.
+ * Ends what a test started and left behind, such as a server. FACTORY's runner ends a test with everything it started at
+ * its time limit; on Windows it leaves alone what a test that ended by itself left running.
  */
 
 /**

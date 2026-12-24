@@ -8,7 +8,7 @@ jest.mock('@/utils/http/localRequest', () => ({ assertLocalRequest: () => null }
 const service = {
   loadUltrateam: jest.fn(), viewUltrateam: jest.fn(), listUltrateams: jest.fn(), listChatUltrateams: jest.fn(),
   startUltrateamTeam: jest.fn(), pauseUltrateam: jest.fn(), resumeUltrateam: jest.fn(), stopUltrateam: jest.fn(), stopUltrateamMember: jest.fn(),
-  messageUltrateamLead: jest.fn(), addUltrateamMember: jest.fn(), addUltrateamTask: jest.fn(), setUltrateamMember: jest.fn(), replaceUltrateamMember: jest.fn(),
+  messageUltrateamLead: jest.fn(), addUltrateamMember: jest.fn(), addUltrateamTask: jest.fn(), changeUltrateamTask: jest.fn(), setUltrateamMember: jest.fn(), replaceUltrateamMember: jest.fn(),
   retireUltrateamMember: jest.fn(), pageUltrateamEvents: jest.fn(), listTeamModelChoices: jest.fn(), memberMachineChoices: jest.fn(),
 };
 jest.mock('@/backend/services/ultrateam', () => {
@@ -78,6 +78,7 @@ describe('the Ultrateam API', () => {
     [{ action: 'message', text: 'hi' }, 'messageUltrateamLead', [TEAM, 'hi', undefined]],
     [{ action: 'message', text: 'hi', taskId: 'part-1' }, 'messageUltrateamLead', [TEAM, 'hi', 'part-1']],
     [{ action: 'add-task', name: 'ana', text: 'Fix it' }, 'addUltrateamTask', [TEAM, { action: 'add-task', name: 'ana', text: 'Fix it' }]],
+    [{ action: 'change-task', taskId: 'part-1', name: null }, 'changeUltrateamTask', [TEAM, { action: 'change-task', taskId: 'part-1', name: null }]],
     [{ action: 'add-member', member: { name: 'bea' } }, 'addUltrateamMember', [TEAM, { role: 'builder', name: 'bea' }]],
     [{ action: 'set-member', name: 'ana', effort: 'high' }, 'setUltrateamMember', [TEAM, { action: 'set-member', name: 'ana', effort: 'high' }]],
     [{ action: 'replace-member', name: 'ana', model: 'm' }, 'replaceUltrateamMember', [TEAM, { action: 'replace-member', name: 'ana', model: 'm' }]],

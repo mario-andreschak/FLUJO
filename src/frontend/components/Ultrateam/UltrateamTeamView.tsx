@@ -187,7 +187,7 @@ export function UltrateamTeamView({ teamId, workspace, machineId, initialTab = '
           </Tabs>
           <Box role="tabpanel" id={`ultrateam-panel-${tab}`} aria-labelledby={`ultrateam-tab-${tab}`}>
             {tab === 'members' && <MembersTab team={view} act={act} busy={busy} machines={machines} machinesProblem={machinesProblem} />}
-            {tab === 'board' && <BoardTab team={view} act={act} busy={busy} />}
+            {tab === 'board' && <BoardTab team={view} act={act} busy={busy} machines={machines} />}
             {tab === 'messages' && <MessagesTab team={view} messages={messages} />}
             {tab === 'graph' && <GraphTab team={view} messages={messages} machines={machines.list} teamMachineName={machines.teamMachineName} />}
           </Box>

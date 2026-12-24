@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import {
-  addUltrateamMember, addUltrateamTask, loadUltrateam, memberMachineChoices, messageUltrateamLead, pauseUltrateam, replaceUltrateamMember, resumeUltrateam,
+  addUltrateamMember, addUltrateamTask, changeUltrateamTask, loadUltrateam, memberMachineChoices, messageUltrateamLead, pauseUltrateam, replaceUltrateamMember, resumeUltrateam,
   retireUltrateamMember, setUltrateamMember, stopUltrateam, stopUltrateamMember, viewUltrateam,
 } from '@/backend/services/ultrateam';
 import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
@@ -17,7 +17,7 @@ const log = createLogger('app/api/ultrateam/[teamId]');
 
 type Params = { params: Promise<{ teamId: string }> };
 const TEAM_ID = /^team-[a-z0-9]+-[a-f0-9]{8}$/;
-const ACTIONS = 'pause, resume, stop, stop-member {member}, message {text, taskId?}, add-task {name, text}, add-member {member}, set-member {name, model?, effort?, machineId?, instructions?}, replace-member {name, model?, effort?, machineId?} or retire-member {name}';
+const ACTIONS = 'pause, resume, stop, stop-member {member}, message {text, taskId?}, add-task {name, text}, change-task {taskId, text?, acceptance?, name?, takenBack?}, add-member {member}, set-member {name, model?, effort?, machineId?, instructions?}, replace-member {name, model?, effort?, machineId?} or retire-member {name}';
 
 async function admit(request: Request, { params }: Params): Promise<{ teamId: string } | NextResponse> {
   const locked = await assertUnlocked();
@@ -72,6 +72,7 @@ async function PATCH_handler(request: Request, context: Params) {
       }
       case 'message': await messageUltrateamLead(teamId, input.text, input.taskId); break;
       case 'add-task': await addUltrateamTask(teamId, input); break;
+      case 'change-task': await changeUltrateamTask(teamId, input); break;
       case 'add-member': changed = await addUltrateamMember(teamId, input.member && typeof input.member === 'object' ? { role: 'builder', ...input.member } : input.member); break;
       case 'set-member': changed = await setUltrateamMember(teamId, input); break;
       case 'replace-member': changed = await replaceUltrateamMember(teamId, input); break;

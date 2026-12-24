@@ -18,6 +18,7 @@ import { chatListMessageRows } from './catalogs/chatList';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { ultrateamMessageRows } from './catalogs/ultrateam';
+import { ultrateamTaskMessageRows } from './catalogs/ultrateamTasks';
 import { docsMessageRows } from './catalogs/docs';
 import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
@@ -270,6 +271,7 @@ const messageRows = {
   ...chatSetupMessageRows,
   ...chatSlashMessageRows,
   ...ultrateamMessageRows,
+  ...ultrateamTaskMessageRows,
   ...docsMessageRows,
   ...validationMessageRows,
   ...ticketsMessageRows,

@@ -305,6 +305,51 @@ describe('the Ultrateam runner (#1706)', () => {
     } finally { jest.useRealTimers(); }
   });
 
+  describe('when a task changes while a member works on it (#1918)', () => {
+    const changed = (agentId: string, ended?: true) => board.listeners.at(-1)!({ events: [
+      { topic: 'task', type: 'task_changed', taskId: 'part-1', agentId, details: { revision: 1, what: ['text'], by: 'root', ...(ended ? { ended } : {}) }, at: '2026-12-24T10:00:00Z' },
+    ] });
+    const untilStopped = (result: Record<string, unknown>) => ({ signal }: { signal: AbortSignal }) => new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve({ childConversationId: 'c-ana', usage: { inputTokens: 7, outputTokens: 1 }, ...result }), { once: true });
+    });
+    const turns = () => startHelper.mock.calls.map(([request]) => request);
+
+    it('its turn ends, and it goes on in the same conversation with what the board says now', async () => {
+      records.set('team-t', record('team-t'));
+      board.waits.set('ana', [work()]);
+      board.pending.set('ana', { actions: work().actions });
+      startHelper.mockImplementationOnce(untilStopped({ status: 'cancelled' })).mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
+      await ensureUltrateamRunning(records.get('team-t')!);
+      await until(() => turns().length === 1);
+      changed('ana');
+      changed('rita', true);
+      expect(turns()[0].signal.aborted).toBe(false);
+      changed('ana', true);
+      await until(() => member('team-t', 'ana').occupantTurns === 1);
+      expect(turns()).toHaveLength(2);
+      expect(turns()[1]).toMatchObject({ childConversationId: 'c-ana', continueConversation: true, prompt: expect.stringMatching(/You are ana, one agent of a FACTORY team[\s\S]*claim part-1/) });
+      expect(records.get('team-t')!.status).toBe('working');
+      expect(member('team-t', 'ana')).toMatchObject({ turns: 2, failures: 0, usage: { inputTokens: 7, outputTokens: 1 } });
+      await stopUltrateam('team-t');
+    });
+
+    it('that is no failure of a member on another machine either', async () => {
+      records.set('team-o', record('team-o', (members) => members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'laptop-2', occupantTurns: 1, turns: 1 } : entry)));
+      board.waits.set('ana', [work()]);
+      board.pending.set('ana', { actions: work().actions });
+      runRemoteTurn.mockImplementationOnce((_machine: string, _request: unknown, signal: AbortSignal) => untilStopped({ status: 'cancelled' })({ signal }))
+        .mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
+      await ensureUltrateamRunning(records.get('team-o')!);
+      await until(() => runRemoteTurn.mock.calls.length === 1);
+      changed('ana', true);
+      await until(() => member('team-o', 'ana').occupantTurns === 2);
+      expect(runRemoteTurn.mock.calls[1][1]).toMatchObject({ childConversationId: 'c-ana', continueConversation: true });
+      expect(member('team-o', 'ana').lastError).toBeUndefined();
+      expect(records.get('team-o')!.status).toBe('working');
+      await stopUltrateam('team-o');
+    });
+  });
+
   it('knows which machine a member\'s running turn runs on (#1894)', async () => {
     records.set('team-z', record('team-z', (members) => members.map((entry) => entry.name === 'ana' ? { ...entry, machineId: 'laptop-2' } : entry)));
     board.waits.set('ana', [work()]);
@@ -324,6 +369,12 @@ describe('the Ultrateam runner (#1706)', () => {
     beforeEach(() => {
       handle.call.mockClear();
       records.set('team-l', record('team-l', (members) => [...members, { name: 'cy', role: 'builder', childConversationId: 'c-cy', turns: 0, retired: true }]));
+    });
+
+    it('get no task from another member either (#1918)', async () => {
+      await expect(callMemberBoardTool('team-l', handle, 'factory_change_task', { assignee: 'cy', taskId: 'part-9' })).rejects.toThrow(/cy left the team and takes no new work/);
+      await callMemberBoardTool('team-l', handle, 'factory_change_task', { assignee: 'ana', taskId: 'part-9' });
+      expect(handle.call).toHaveBeenCalledTimes(1);
     });
 
     it('get no new work: assigning to one is refused in plain words', async () => {

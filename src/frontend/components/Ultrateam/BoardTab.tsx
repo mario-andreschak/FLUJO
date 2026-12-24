@@ -6,12 +6,13 @@ import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
-import { ULTRATEAM_GOAL_TASK, type UltrateamView, type UltrateamViewTask } from '@/shared/types/ultrateam';
-import { LeadMessage, type Act } from './LeadMessage';
+import { ULTRATEAM_GOAL_TASK, type UltrateamViewTask } from '@/shared/types/ultrateam';
+import { LeadMessage } from './LeadMessage';
+import { useTaskChanges, type TaskChangesProps } from './TaskChanges';
 
 /**
  * The Board tab (#1870): the board's four columns; a task opens its details, rounds, checklist and the reviewer's note.
- * The person adds a task for a builder, and tells the lead about a task that should be different (#1918).
+ * The person adds a task for a builder, changes one, and tells the lead about one (#1918).
  */
 
 const COLUMNS: Array<{ id: UltrateamViewTask['column']; label: TranslationKey }> = [
@@ -78,7 +79,7 @@ const TaskDetails: React.FC<{ task: UltrateamViewTask; children?: React.ReactNod
   );
 };
 
-const AddTask: React.FC<{ builders: string[]; onClose: () => void; act: Act; busy: boolean }> = ({ builders, onClose, act, busy }) => {
+const AddTask: React.FC<{ builders: string[]; onClose: () => void; act: TaskChangesProps['act']; busy: boolean }> = ({ builders, onClose, act, busy }) => {
   const { t } = useI18n();
   const [text, setText] = useState('');
   const [name, setName] = useState(builders[0] ?? '');
@@ -101,8 +102,9 @@ const AddTask: React.FC<{ builders: string[]; onClose: () => void; act: Act; bus
   );
 };
 
-export const BoardTab: React.FC<{ team: UltrateamView; act: Act; busy: boolean }> = ({ team, act, busy }) => {
+export const BoardTab: React.FC<TaskChangesProps> = ({ team, act, busy, machines }) => {
   const { t } = useI18n();
+  const changes = useTaskChanges({ team, act, busy, machines });
   const [openTask, setOpenTask] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const live = team.status === 'working' || team.status === 'paused';
@@ -124,14 +126,15 @@ export const BoardTab: React.FC<{ team: UltrateamView; act: Act; busy: boolean }
               {tasks.map((task) => {
                 const open = openTask === task.taskId;
                 return (
-                  <Paper key={task.taskId} variant="outlined" sx={{ p: 0.75, mt: 0.75, borderRadius: 1.5 }}>
+                  <Paper key={task.taskId} variant="outlined" sx={{ p: 0.75, mt: 0.75, borderRadius: 1.5, overflowWrap: 'anywhere' }}>
+                    <Box sx={{ float: 'right' }}>{changes.menu(task)}</Box>
                     <Box component="button" type="button" aria-expanded={open} aria-label={`${t('ultrateam.task.details')}: ${taskName(task.taskId, t)}`}
                       onClick={() => setOpenTask(open ? null : task.taskId)}
                       sx={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
                       <Typography variant="caption" sx={{ display: 'block', fontWeight: 700 }}>{taskName(task.taskId, t)}</Typography>
                       <Typography variant="body2" sx={{ display: 'block' }}>{task.title}</Typography>
                       <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: 'wrap', mt: 0.5 }}>
-                        <Chip size="small" variant="outlined" label={t('ultrateam.task.by', { name: task.assignee })} />
+                        <Chip size="small" variant="outlined" label={task.assignee ? t('ultrateam.task.by', { name: task.assignee }) : t('ultrateam.task.nobody')} />
                         {task.round && task.round > 1 ? <Chip size="small" variant="outlined" label={t('ultrateam.task.round', { count: task.round })} /> : null}
                         {task.checklist ? <Chip size="small" variant="outlined" label={task.checklist} /> : null}
                         {task.column === 'review' && <Chip size="small" variant="outlined" label={t('ultrateam.task.reviewer', { name: task.reviewer })} />}
@@ -139,7 +142,8 @@ export const BoardTab: React.FC<{ team: UltrateamView; act: Act; busy: boolean }
                       </Stack>
                       {task.tests === 'declined' && <Typography variant="caption" color="text.secondary">{t('ultrateam.tests.declinedHint')}</Typography>}
                     </Box>
-                    <Collapse in={open} unmountOnExit><TaskDetails task={task}>{live && <LeadMessage act={act} busy={busy} taskId={task.taskId} />}</TaskDetails></Collapse>
+                    {changes.form(task)}
+                    <Collapse in={open} unmountOnExit><TaskDetails task={task}>{changes.about(task)}{live && <LeadMessage act={act} busy={busy} taskId={task.taskId} />}</TaskDetails></Collapse>
                   </Paper>
                 );
               })}
@@ -147,6 +151,7 @@ export const BoardTab: React.FC<{ team: UltrateamView; act: Act; busy: boolean }
           );
         })}
       </Box>
+      {changes.rest}
     </>
   );
 };

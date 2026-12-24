@@ -169,6 +169,11 @@ export async function mutateUltrateam(
   }
 }
 
+/** The team's goal is the text of its whole job on the board, also after that changed. */
+export async function keepUltrateamGoal(teamId: string, goal: string): Promise<void> {
+  await mutateUltrateam(teamId, (current) => current.goal === goal ? undefined : { ...current, goal });
+}
+
 export async function createUltrateamRecord(record: UltrateamRecord): Promise<void> {
   await teams.save(record.teamId, record);
 }

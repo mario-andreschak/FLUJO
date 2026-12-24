@@ -40,7 +40,7 @@ type Gate = VerificationGate;
 interface GateResult { runId: string; outcome: string; reason?: string | null; diagnosticsRef: string }
 export interface GatedTask {
   taskId: string;
-  assignee: string;
+  assignee: string | null;
   status: string;
   gates?: Gate[];
   candidate?: { id: string; source?: { kind?: string } } | null;
@@ -305,7 +305,8 @@ export class TeamGates {
   private async tellBuilder(task: GatedTask, gate: Gate, result: GateResult): Promise<void> {
     const output = await this.readOutput(result.diagnosticsRef).catch(() => '');
     const shown = output.length > OUTPUT_CHARACTERS ? `…${output.slice(-OUTPUT_CHARACTERS)}` : output;
-    await this.tell(task.assignee, task.taskId, [
+    const recipient = task.assignee ?? (await loadUltrateam(this.teamId))?.members.find((member) => member.role === 'lead')?.name;
+    if (recipient) await this.tell(recipient, task.taskId, [
       `The reviewer accepted ${task.taskId}, but its test "${gate.id}" ${result.outcome === 'timed_out' ? 'took too long and was stopped' : 'failed'}: ${commandLine(gate)}. ${result.reason ?? ''}`.trim(),
       ...(shown ? [`Its output:\n${shown}`, `The whole output: factory_artifact {action:"read", ref:"${result.diagnosticsRef}"} (base64).`] : []),
       'Fix it and hand in again. The test sees only the files you hand in.',

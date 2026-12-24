@@ -16,9 +16,11 @@ interface BoardTask extends Pick<GatedTask, 'gates' | 'verifications'> {
   taskId: string;
   problem: string;
   acceptance?: string;
-  assignee: string;
+  assignee: string | null;
   reviewerId: string;
   status: string;
+  changedAt?: number;
+  context?: { madeFrom?: { taskId: string } };
   parentTask?: string | null;
   candidate?: { id: string; round?: number } | null;
   checklist?: { summary: string; items?: Array<{ content: string; status: NonNullable<UltrateamViewTask['checklistItems']>[number]['status'] }> };
@@ -73,22 +75,23 @@ export async function readUltrateamSummaryView(
     };
   });
   const viewTasks: UltrateamViewTask[] = tasks.map((task) => ({
-    taskId: task.taskId, title: String(task.problem ?? '').split('\n')[0].slice(0, 200), assignee: task.assignee, reviewer: task.reviewerId,
+    taskId: task.taskId, title: String(task.problem ?? '').split('\n')[0].slice(0, 200), ...(task.assignee ? { assignee: task.assignee } : {}), reviewer: task.reviewerId,
     status: task.status, column: COLUMN[task.status] ?? 'todo', ...(task.parentTask ? { parentTask: task.parentTask } : {}),
     ...(task.checklist ? { checklist: task.checklist.summary } : {}), ...(task.candidate?.round ? { round: task.candidate.round } : {}),
     tests: testsOf(task, () => testsNow(record.teamId, task)),
-    ...(task.problem ? { problem: String(task.problem).slice(0, NOTE_CHARACTERS) } : {}),
-    ...(task.acceptance ? { acceptance: String(task.acceptance).slice(0, NOTE_CHARACTERS) } : {}),
+    ...(task.problem ? { problem: task.problem } : {}), ...(task.acceptance ? { acceptance: task.acceptance } : {}),
+    ...(task.changedAt ? { changedAt: task.changedAt } : {}), ...(task.context?.madeFrom ? { madeFrom: task.context.madeFrom.taskId } : {}),
     ...(task.checklist?.items?.length ? { checklistItems: task.checklist.items.map((item) => ({ content: item.content, status: item.status })) } : {}),
     ...(task.review ? { reviewAccepted: task.review.accepted, ...(task.review.rationale ? { reviewNote: task.review.rationale.slice(0, NOTE_CHARACTERS) } : {}) } : {}),
   }));
   const goal = viewTasks.find((task) => task.taskId === ULTRATEAM_GOAL_TASK);
+  const takenBack = viewTasks.filter((task) => task.status === 'cancelled');
   const view: UltrateamView = {
     teamId: record.teamId, conversationId: record.conversationId, ...(record.sink ? { sink: record.sink } : {}), ...(record.title ? { title: record.title } : {}), goal: record.goal, status: record.status,
     ...(record.pausedBy ? { pausedBy: record.pausedBy } : {}), createdAt: record.createdAt,
     ...(record.finishedAt ? { finishedAt: record.finishedAt } : {}), ...(record.result ? { result: record.result } : {}),
     ...(goal?.checklist ? { checklist: goal.checklist } : {}),
-    members, tasks: viewTasks, messages: [],
+    members, tasks: viewTasks.filter((task) => task.status !== 'cancelled'), ...(takenBack.length ? { takenBack } : {}), messages: [],
   };
   return { view, boardRead: Boolean(listed) };
 }
