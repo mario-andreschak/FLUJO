@@ -9,7 +9,7 @@ The start page walks a new user through three steps in order: connect an AI, cre
 - `home-setup-steps`: the "Getting started" area with three cards: "Connect your AI", "Create an agent", "Talk to your agent". Later cards stay greyed out until the earlier step is done.
 - `home-connect-ai`: step 1 button. "Connect AI" when no model is saved (opens AI Setup with the connection wizard), "Test model" once a model is saved, "Open AI setup" when the saved models could not be checked.
 - `home-create-agent`: step 2 button. "Connect AI first" (disabled) until a model exists, then "Open simple builder", then "Create another".
-- `home-talk`: step 3 button. "Finish AI setup first" or "Create an agent first" (disabled), then "Start talking" (opens Talk).
+- `home-talk`: step 3 button. "Finish AI setup first" or "Create an agent first" (disabled), then "Start talking" (opens Chats).
 - `home-dismiss-card`: close buttons on each card, for example "Dismiss Connect your AI card" and "Dismiss connected apps notice". Dismissals are saved.
 - `home-connected-apps-card`: "Connected Apps are optional" card with a "Connected Apps" link to `/mcp`.
 - `home-tickets`: "Tickets for you" section with "See all (N)". Hidden when there are no tickets. FLUJO files one itself when a file with saved values (`${kv:...}`) was damaged; the ticket says where the damaged file is kept. Opening `/?tickets=<label>` (for example from an automation run's "See the ticket on Home") opens the full list filtered to that label.

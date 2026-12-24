@@ -220,14 +220,16 @@ describe('CutText', () => {
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
   });
 
-  it('is ordinary text when the name fits', async () => {
+  it('is ordinary text when the name fits', () => {
+    jest.useFakeTimers();
     renderUi(<CutText>{NAME}</CutText>);
     const text = screen.getByText(NAME);
     setTextWidth(text, 120, 120);
     expect(text).not.toHaveAttribute('tabindex');
     fireEvent.mouseOver(text);
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+    act(() => { jest.advanceTimersByTime(5_000); });
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    jest.useRealTimers();
   });
 
   it('adds no second stop inside a row: focus on the row shows the name', async () => {

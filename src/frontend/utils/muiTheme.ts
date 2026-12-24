@@ -648,11 +648,15 @@ export function createAppTheme(mode: PaletteMode) {
   return theme;
 }
 
-const DOTTED_COLOURS = ['text.primary', 'text.secondary', 'text.disabled', ...(['primary', 'secondary', 'error', 'warning', 'success', 'info'] as const).flatMap(name => [`${name}.main`, `${name}.dark`, `${name}.light`])];
+const PALETTE_COLOURS = ['primary', 'secondary', 'error', 'warning', 'success', 'info'] as const;
+const SHADES = ['main', 'dark', 'light'] as const;
 
+/** `<Typography color="text.secondary">`: Material UI 9 knows only names without a dot and would show the ordinary text colour. */
 function dottedTextColours(palette: Palette) {
-  return DOTTED_COLOURS.map(color => {
-    const [group, shade] = color.split('.');
-    return { props: { color }, style: { color: (palette as unknown as Record<string, Record<string, string>>)[group][shade] } };
-  });
+  const { primary, secondary, disabled } = palette.text;
+  const colours: Record<string, string> = { 'text.primary': primary, 'text.secondary': secondary, 'text.disabled': disabled };
+  for (const name of PALETTE_COLOURS) {
+    for (const shade of SHADES) colours[`${name}.${shade}`] = palette[name][shade];
+  }
+  return Object.entries(colours).map(([name, color]) => ({ props: { color: name }, style: { color } }));
 }

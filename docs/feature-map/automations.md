@@ -2,7 +2,7 @@
 
 Routes: `/automation/triggers`, `/executions` (older address, same screen)
 
-On the Automations page a user makes an agent run by itself, without opening Talk: on a schedule, when a webhook URL is called, when files in a folder change, when an MCP tool server reports an event, when a watched tool's result changes, when a website changes, or when another agent finishes. Each trigger is a card the user can switch on or off, run now, edit, move to a folder, delete, and expand to see its run history. One page-wide switch pauses or resumes every trigger at once.
+On the Automations page a user makes an agent run by itself, without opening Chats: on a schedule, when a webhook URL is called, when files in a folder change, when an MCP tool server reports an event, when a watched tool's result changes, when a website changes, or when another agent finishes. Each trigger is a card the user can switch on or off, run now, edit, move to a folder, delete, and expand to see its run history. One page-wide switch pauses or resumes every trigger at once.
 
 ## Sub-features
 

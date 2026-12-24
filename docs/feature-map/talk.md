@@ -1,4 +1,4 @@
-# Talk
+# Chats
 
 Routes: `/chat`
 
@@ -7,7 +7,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 ## Sub-features
 
 - `talk-history`: the "Conversations" sidebar with search and filters, or "No conversations yet" / "Start a new conversation" when empty.
-- `talk-new-conversation`: "New chat" in the main navigation opens Talk with no conversation selected. The "New" button on Talk starts a chat with the last picked, favorite or first agent.
+- `talk-new-conversation`: the "New" button on the page and the "New chat" button in the top bar (on every page, and first in the menu of narrow windows) start a chat with the last picked, favorite or first agent.
 - `talk-choose-agent`: the "Select an agent, Persona or model" button opens a picker with "Agents", "Personas" and "Models" tabs (see `talk-choose-model`). With no agents it says "No agents available. Create an agent first."
 - `talk-choose-model`: the "Models" tab of that picker lists the connected AIs that can use tools, or "Connect an AI to start" with a "Connect AI" link. Choosing one starts a Quick Chat with it; inside a Quick Chat it switches that chat's AI. The picker button of a Quick Chat shows its AI's name and opens on this tab.
 - `talk-model-settings`: under the "Message" box a Quick Chat shows its AI ("Change model") and the settings that AI has: "Effort: …" or "Thinking level: …", "Standard" or "Priority (faster)" (Codex), and "Parameters" ("Creativity" and "Max output tokens", with "Reset to defaults" and "Apply"). On a phone they are in "Run options" under "Model & parameters". A changed setting is filled in colour, applies from the next message, stays after a reload, and changes neither the saved AI nor another chat; "Default" goes back to the AI's own setting. While a reply runs they are off ("You can change this when the reply is finished."). For Codex and Antigravity the effort list shows only the levels their own model list names.
@@ -36,7 +36,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 
 ## How to get to it (user POV)
 
-- Choose `Talk` in the top navigation (`data-tour="nav-chat"`). Choose `New chat` there to open Talk ready for a new conversation. Below 1200 px wide, first choose `Open navigation menu`.
+- Choose `Chats` in the top navigation (`data-tour="nav-chat"`); it opens the list and starts nothing. Below 1200 px wide, first choose `Open navigation menu`.
 - Open `http://127.0.0.1:<port>/chat`.
 - Choose `Use` on an agent card in Agents, or "Try it" / "Try my agent" in the agent editor.
 - Follow a chat link (`/chat?conversation=<id>`).

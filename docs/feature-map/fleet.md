@@ -25,7 +25,7 @@ Fleet shows every FLUJO this one can reach: this computer in the middle of a spa
 
 ## How to get to it (user POV)
 
-- Choose `Fleet` in the top navigation (`data-tour="nav-fleet"`), next to Talk.
+- Choose `Fleet` in the top navigation (`data-tour="nav-fleet"`), next to Chats.
 - On a window 1199 px wide or narrower, choose "Open navigation menu", then `Fleet`.
 - From Waves, open the FACTORY panel and choose "Open Fleet".
 - Open `http://127.0.0.1:<port>/fleet` directly.
