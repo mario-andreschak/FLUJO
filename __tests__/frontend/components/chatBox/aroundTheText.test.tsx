@@ -77,7 +77,7 @@ describe('who answers in a new chat', () => {
     const { store, unmount } = await openBox();
     await user.click(screen.getByRole('button', { name: 'Folder: No folder' }));
     await user.click(await option(/shop/));
-    expect(store.getState().drafts.get('new')?.setup).toEqual({ folder: { path: 'C:/work/shop', name: 'shop' } });
+    expect(store.getState().drafts.get('new')?.setup).toStrictEqual({ folder: { path: 'C:/work/shop', name: 'shop' } });
     unmount();
     answerRequests();
     await openBox();
@@ -154,9 +154,10 @@ it('keeps what goes on while the server is away, and asks again', async () => {
   jest.useFakeTimers();
   const runs = { runs: [{ status: 'running', helperCount: 12 }] };
   const goal = { goal: { text: 'All tests pass', state: 'active', rounds: 4 } };
-  answerRequests([], { '/a/goal': goal, '/a/workflows': new Error('away') });
+  answerRequests([], { '/a/goal': new Error('away') });
   await openBox({ server: openedChat(), chat: 'a' });
-  expect(await screen.findByText(/^Goal: /)).toBeInTheDocument();
+  answerRequests([], { '/a/goal': goal, '/a/workflows': new Error('away') });
+  expect(await screen.findByText(/^Goal: /, {}, { timeout: 5_000 })).toBeInTheDocument();
   answerRequests([], { '/a/goal': new Error('away'), '/a/workflows': runs });
   expect(await screen.findByText('12 helpers at work', {}, { timeout: 5_000 })).toBeInTheDocument();
   expect(screen.getByText(/^Goal: /)).toBeInTheDocument();

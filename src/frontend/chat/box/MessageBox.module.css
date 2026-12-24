@@ -270,11 +270,16 @@
 @media (min-width: 600px) {
   .dock[data-new] {
     max-width: 768px;
-    margin-bottom: auto;
   }
 
   .dock[data-new] .text {
     min-height: 72px;
+  }
+}
+
+@media (min-width: 600px) and (min-height: 480px) {
+  .dock[data-new] {
+    margin-bottom: auto;
   }
 }
 

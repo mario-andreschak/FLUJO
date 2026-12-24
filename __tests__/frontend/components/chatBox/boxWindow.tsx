@@ -28,13 +28,17 @@ const answers: Record<string, unknown> = {
 };
 const files = ['src/cart.ts', 'docs/cart.md'].map(path => ({ path: `C:/work/shop/${path}`, name: path.split('/')[1], isDirectory: false }));
 
-/** The file search answers line by line, and each line replaces the one before it. */
-function foundFiles(query: string) {
+/** The file search answers line by line, and each line replaces the one before it. The last one comes after `rest`. */
+function foundFiles(query: string, rest: unknown) {
   const items = files.filter(({ path }) => path.includes(query));
   const lines = [{ items: items.slice(0, 1), more: items.length > 1, done: false }, { items, more: false, done: true }]
     .map(line => new TextEncoder().encode(`${JSON.stringify(line)}\n`));
   return { ok: true, status: 200, body: { getReader: () => ({
-    read: async () => ({ value: lines[0], done: !lines.shift() }), releaseLock: () => undefined,
+    read: async () => {
+      if (lines.length === 1) await rest;
+      return { value: lines[0], done: !lines.shift() };
+    },
+    releaseLock: () => undefined,
   }) } } as unknown as Response;
 }
 
@@ -44,7 +48,7 @@ export function answerRequests(asked: Array<{ path: string; body: unknown }> = [
   global.fetch = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(String(address), 'http://localhost');
     if (init?.method && init.method !== 'GET') asked.push({ path: pathname, body: JSON.parse(String(init.body ?? 'null')) });
-    if (pathname === '/api/reference-search/files') return foundFiles(searchParams.get('q')!);
+    if (pathname === '/api/reference-search/files') return foundFiles(searchParams.get('q')!, known[pathname]);
     const answer = Object.entries(known).find(([path]) => pathname.endsWith(path))?.[1];
     if (answer instanceof Error) throw answer;
     const body = answer ?? { error: 'Nothing here' };

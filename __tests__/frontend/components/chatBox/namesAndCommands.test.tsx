@@ -37,9 +37,15 @@ describe('names and commands', () => {
 
   it('shows the files found so far, and then all of them', async () => {
     await openBox({ server: openedChat({ folder: { path: 'C:/work/shop', name: 'shop' } }), chat: 'a' });
+    let goOn!: () => void;
+    answerRequests([], { '/api/reference-search/files': new Promise<void>(resolve => { goOn = resolve; }) });
+    const names = () => screen.getAllByRole('option').map(item => item.textContent);
     await user.type('@cart');
+    await option(/src\/cart\.ts/);
+    expect(names()).toEqual(['src/cart.ts']);
+    goOn();
     await option(/docs\/cart\.md/);
-    expect(screen.getAllByRole('option').map(item => item.textContent)).toEqual(['src/cart.ts', 'docs/cart.md']);
+    expect(names()).toEqual(['src/cart.ts', 'docs/cart.md']);
   });
 
   it('an "@" that is no name leaves the sentence and Enter alone', async () => {
