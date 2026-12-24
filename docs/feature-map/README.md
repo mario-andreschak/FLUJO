@@ -121,8 +121,8 @@ production build and removes it afterwards. Evidence lands in
 ## Step files and the two-person journey
 
 `npm run journey:feature-steps` (after `npm run build`) runs every step file
-the entries name, on throwaway FLUJOs from the production build, in the order
-of the feature list. A bullet marked `(needs …)` gets its precondition from
+the entries name, each on its own throwaway FLUJO from the production build, in the
+order of the feature list, so no check sees what another one left behind. A bullet marked `(needs …)` gets its precondition from
 `scripts/feature-steps/setups.mjs` first (the local stand-in model, a launch
 setting such as `NODE_EXTRA_CA_CERTS`, saved agents, a Persona, a package
 from a local stand-in registry); the run fails when a step file needs

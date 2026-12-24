@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { loadPlan } from '../release-sweep/steps.mjs';
-import { MAP_DIR, instanceGroups, main, stepFileChecks } from './run.mjs';
+import { MAP_DIR, main, onItsOwnFlujo, stepFileChecks } from './run.mjs';
 import { SETUPS } from './setups.mjs';
 
 const check = (fields) => ({ id: `x/${fields.label ?? 'a'}`, entry: 'x', label: 'a', steps: [{ do: 'goto', route: '/x' }], ...fields });
@@ -38,13 +38,21 @@ test('bullets without a step file are left to the release sweep, and a step file
   assert.match(stepFileChecks(plan(manual), {}).problems[0], /is not a steps command/);
 });
 
-test('checks share a FLUJO when they need the same launch settings, the plain one first', () => {
-  const plain = { setup: {} };
-  const signed = { setup: { env: { NODE_EXTRA_CA_CERTS: 'ca.pem' } } };
-  const signedToo = { setup: { env: { NODE_EXTRA_CA_CERTS: 'ca.pem' } } };
-  const groups = instanceGroups([signed, plain, signedToo]);
-  assert.deepEqual(groups.map((group) => group.checks.length), [1, 2]);
-  assert.deepEqual(groups[0].env, {});
+test('every check gets a FLUJO of its own with its launch settings, stopped again even when the check breaks', async () => {
+  const seen = [];
+  const start = async ({ env, logFile }) => {
+    const instance = { baseUrl: `http://127.0.0.1:${seen.length + 1}/`, stopped: 0, env, logFile, async stop() { this.stopped += 1; } };
+    seen.push(instance);
+    return instance;
+  };
+  const tools = { start, evidenceDir: 'evidence', run: async (one, { baseUrl }) => { if (one.breaks) throw new Error('broken'); return baseUrl; } };
+  const first = await onItsOwnFlujo({ setup: {} }, 1, tools);
+  const second = await onItsOwnFlujo({ setup: { env: { FROM_ROOT: ({ root }) => path.basename(path.join(root, 'ca.pem')), PLAIN: 'yes' } } }, 2, tools);
+  assert.notEqual(first, second);
+  await assert.rejects(onItsOwnFlujo({ setup: {}, breaks: true }, 3, tools), /broken/);
+  assert.deepEqual(seen.map(({ env }) => env), [{}, { FROM_ROOT: 'ca.pem', PLAIN: 'yes' }, {}]);
+  assert.deepEqual(seen.map(({ stopped }) => stopped), [1, 1, 1]);
+  assert.equal(new Set(seen.map(({ logFile }) => logFile)).size, 3);
 });
 
 test('prints help without starting anything', async () => {

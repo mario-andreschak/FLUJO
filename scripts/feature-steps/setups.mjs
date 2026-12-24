@@ -110,16 +110,13 @@ function improvingPlan({ messages = [], tools = [] }) {
   return answer(`${system.includes(POLITE) ? 'Here you are, please.' : 'Here.'} ${result ?? ''}`);
 }
 
-/** The checks share a FLUJO: a Persona goes away after its own check, so the next one finds a single "Open desk". */
-const deletePersona = (baseUrl, id) => api(baseUrl, `/v1/personas/${id}`, undefined, 'DELETE');
-
 async function withMia({ baseUrl, stub }) {
   await connectStubModel({ baseUrl, stub });
   const role = await api(baseUrl, '/v1/roles', { name: 'Reader', prompt: 'You read books aloud.' });
   const { persona } = await api(baseUrl, '/v1/personas', {
     name: 'Mia', mission: 'Reads books aloud.', roleVersionId: role.currentVersionId, idempotencyKey: `feature-steps-mia-${Date.now()}`,
   });
-  return { personaId: persona.id, cleanup: () => deletePersona(baseUrl, persona.id) };
+  return { personaId: persona.id };
 }
 
 const WEATHER_PACKAGE = 'feature-check/weather';
@@ -159,8 +156,6 @@ async function weatherWorld({ baseUrl, stub, root }) {
   ]));
   await api(baseUrl, '/api/registry/settings', { baseUrl: registry.url });
   const cleanup = async () => {
-    const { packages } = await api(baseUrl, '/api/packages/installed');
-    if (packages.some((pkg) => pkg.packageName === 'Weather package')) await api(baseUrl, '/api/packages/uninstall', { packageName: 'Weather package' });
     for (const service of services) service.kill();
     await registry.close();
   };
@@ -264,11 +259,11 @@ export const SETUPS = {
     },
   },
   'agents-code-mode-live-output.json': {
-    provides: 'the stand-in model and an agent "Live output helper" whose AI step has code mode on over the built-in Bash app\'s `run` tool, removed again afterwards so later checks see `bash` used only by the built-in agent',
+    provides: 'the stand-in model and an agent "Live output helper" whose AI step has code mode on over the built-in Bash app\'s `run` tool',
     async before({ baseUrl, stub }) {
       await connectStubModel({ baseUrl, stub });
       await api(baseUrl, '/api/flow', codeModeAgent('live-output-helper', 'Live output helper', 'bash', ['run']));
-      return { cleanup: () => api(baseUrl, '/api/flow/live-output-helper', undefined, 'DELETE') };
+      return {};
     },
   },
   'personas-memory-bring-back.json': {
@@ -308,7 +303,7 @@ export const SETUPS = {
       });
       const role = await api(baseUrl, '/v1/roles', { name: 'Researcher', prompt: 'You research topics carefully and report back.' });
       const { persona } = await api(baseUrl, '/v1/personas', { name: 'Jim', roleVersionId: role.currentVersionId, idempotencyKey: 'feature-steps-jim' });
-      return { executionId: execution.id, personaId: persona.id, cleanup: () => deletePersona(baseUrl, persona.id) };
+      return { executionId: execution.id, personaId: persona.id };
     },
     async after({ baseUrl, prepared }) {
       expect(await flowById(baseUrl, 'research'), 'The agent "Research" did not come back after "Restore".');
