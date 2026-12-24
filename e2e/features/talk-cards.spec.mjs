@@ -82,7 +82,7 @@ test('words are found in a chat with 100,000 messages, and the place is loaded a
   const field = page.getByRole('searchbox', { name: 'Find in this chat' });
   await expect(field).toBeFocused();
   await expect(page.getByRole('search').getByRole('status')).toHaveText('25,000 messages');
-  await page.keyboard.type('question 77:');
+  await page.keyboard.type('"question 77:"');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('search').getByRole('status')).toHaveText('1 of 1');
   const place = talk(page).locator('[data-message]').filter({ hasText: 'Question 77: what' });
