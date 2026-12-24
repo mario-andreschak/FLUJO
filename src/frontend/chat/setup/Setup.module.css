@@ -15,6 +15,24 @@
   min-width: 0;
 }
 
+.above {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: var(--page);
+}
+
+.reason {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.reason summary {
+  cursor: pointer;
+}
+
 .pageHead {
   display: flex;
   align-items: center;
@@ -150,6 +168,13 @@
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .order button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .checkRow {

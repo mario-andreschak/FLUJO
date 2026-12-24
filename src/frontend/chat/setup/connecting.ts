@@ -1,3 +1,4 @@
+import isEqual from 'lodash/isEqual';
 import { v4 as uuid } from 'uuid';
 import { buildGuidedModels, type GuidedConnectionKind } from '@/frontend/components/models/connectionWizardCatalog';
 import { modelService } from '@/frontend/services/model';
@@ -38,20 +39,19 @@ export interface LocalAis {
 /** Ways to connect an AI. Each returns the AI that answers from then on. */
 export interface Connecting {
   subscriptions(): Promise<DetectedSubscription[]>;
-  /** Rejects with `NotSignedInError` when the person has to sign in first. */
-  connectSubscription(provider: SubscriptionProvider): Promise<Model>;
+  /** Nothing when the person has to sign in first. */
+  connectSubscription(provider: SubscriptionProvider): Promise<Model | undefined>;
   connectWithKey(kind: GuidedConnectionKind, values: KeyValues): Promise<Model>;
   computer(): Promise<SetupComputer>;
+  /** It can take minutes. Asked again meanwhile, it waits for the one that runs. */
   installClaude(): Promise<void>;
   /** Resolves when Antigravity on this computer is signed in to Google. */
   checkGoogleSignIn(): Promise<void>;
   localAis(): Promise<LocalAis>;
   connectLocal(name: string): Promise<Model>;
-  /** Makes an AI of several: the first one answers, the next one steps in when it cannot. */
+  /** An AI of several: the first one answers, the next one steps in when it cannot. Made once, however often it is asked for. */
   connectInOrder(models: readonly Model[]): Promise<Model>;
 }
-
-export class NotSignedInError extends Error {}
 
 const withoutEndSlash = (address = '') => address.replace(/\/+$/, '').toLowerCase();
 
@@ -77,14 +77,22 @@ const EVERYDAY: Partial<Record<GuidedConnectionKind, string>> = {
   'gemini-native': 'gemini-3.8-flash',
 };
 
+export async function allModels(): Promise<Model[]> {
+  const models = await modelService.tryLoadModels();
+  if (!models) throw new Error('The AI models could not be read.');
+  return models;
+}
+
+/** Antigravity would use a saved key instead of the sign-in the person has just chosen. */
+const mustDropKey = (known: Model) => known.provider === 'antigravity-cli' && Boolean(known.ApiKey);
+
 /** Saves the AIs of one connection. One that is there already gets the new key and keeps everything else. */
 async function save(wanted: readonly Model[], everyday?: string): Promise<Model> {
-  const saved = await modelService.tryLoadModels();
-  if (!saved) throw new Error('The AI models could not be read.');
+  const saved = await allModels();
   const connected: Model[] = [];
   for (const model of wanted) {
     const known = saved.find(candidate => isSameConnection(candidate, model));
-    if (known && !model.ApiKey?.trim()) {
+    if (known && !model.ApiKey?.trim() && !mustDropKey(known)) {
       connected.push(known);
       continue;
     }
@@ -98,7 +106,18 @@ async function save(wanted: readonly Model[], everyday?: string): Promise<Model>
   return connected.find(({ name }) => name === everyday) ?? connected[0];
 }
 
+async function installClaude(): Promise<void> {
+  const answer = await fetch('/api/setup/ai-cli', post({ tool: 'claude' }));
+  if (!answer.ok) await jsonOf(answer);
+  let result: { success: boolean; error?: string } = { success: false };
+  await readNdjsonStream(answer, event => {
+    if (event.type === 'result') result = event;
+  });
+  if (!result.success) throw new Error(result.error);
+}
+
 export function createConnecting(): Connecting {
+  let installing: Promise<void> | undefined;
   return {
     async subscriptions() {
       const answer = await jsonOf<SubscriptionDetectionResponse>(
@@ -109,7 +128,7 @@ export function createConnecting(): Connecting {
 
     async connectSubscription(provider) {
       const answer = await fetch('/api/model/subscriptions', post({ provider }));
-      if (answer.status === 409) throw new NotSignedInError();
+      if (answer.status === 409) return undefined;
       return save([(await jsonOf<SubscriptionModelSuggestion>(answer)).model]);
     },
 
@@ -122,14 +141,9 @@ export function createConnecting(): Connecting {
       return { canInstall: oneClickInstall, codexLogin: codex?.loginCommand };
     },
 
-    async installClaude() {
-      const answer = await fetch('/api/setup/ai-cli', post({ tool: 'claude' }));
-      if (!answer.ok) await jsonOf(answer);
-      let result: { success: boolean; error?: string } = { success: false };
-      await readNdjsonStream(answer, event => {
-        if (event.type === 'result') result = event;
-      });
-      if (!result.success) throw new Error(result.error);
+    installClaude() {
+      installing ??= installClaude().finally(() => { installing = undefined; });
+      return installing;
     },
 
     async checkGoogleSignIn() {
@@ -152,13 +166,16 @@ export function createConnecting(): Connecting {
     },
 
     async connectInOrder(models) {
-      const name = models.map(nameOfAi).join(' → ');
+      const modelIds = models.map(({ id }) => id);
+      const saved = await allModels();
+      const same = saved.find(({ fallbackPolicy }) => isEqual(fallbackPolicy?.modelIds, modelIds));
+      if (same) return same;
       const answer = await modelService.addModel({
         id: uuid(),
         name: `policy/${uuid()}`,
-        displayName: freeName(name, await modelService.loadModels()),
+        displayName: freeName(models.map(nameOfAi).join(' → '), saved),
         ApiKey: '',
-        fallbackPolicy: { modelIds: models.map(({ id }) => id), triggers: DEFAULT_FALLBACK_TRIGGERS },
+        fallbackPolicy: { modelIds, triggers: DEFAULT_FALLBACK_TRIGGERS },
       });
       if (!answer.success || !answer.model) throw new Error(answer.error);
       return answer.model;

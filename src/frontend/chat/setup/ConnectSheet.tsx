@@ -1,10 +1,9 @@
 'use client';
 
-import { Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Answerer } from './answerers';
 import { ConnectMenu, ConnectPage, useConnectionTitle, type Connection } from './ConnectPages';
-import { SheetPages, useSheetPages } from './sheetPages';
+import { SheetAt, SheetPages, useSheetPages } from './sheetPages';
 
 /** Every way to connect an AI, over the page. What the person typed stays where it is. */
 export function ConnectSheet({ at, onClose, onConnected }: {
@@ -15,9 +14,9 @@ export function ConnectSheet({ at, onClose, onConnected }: {
 }) {
   const { t } = useI18n();
   return (
-    <Sheet open={at !== undefined} title={t('chat.connect.title')} onClose={onClose}>
-      {at !== undefined && <Ways key={at} at={at} onConnected={onConnected} />}
-    </Sheet>
+    <SheetAt at={at} title={t('chat.connect.title')} onClose={onClose}>
+      {place => <Ways at={place} onConnected={onConnected} />}
+    </SheetAt>
   );
 }
 

@@ -8,11 +8,10 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
 import { answererOfAi, type Answerer } from './answerers';
 import type { Connection } from './ConnectPages';
-import { NotSignedInError } from './connecting';
 import { useSetupServices } from './services';
 import { ConnectFailed } from './SignInPages';
+import { useDoing } from './useDoing';
 import type { Loadable } from './useLoaded';
-import { useDoing } from './useSetup';
 import styles from './Setup.module.css';
 
 const programs: Record<SubscriptionProvider, { name: string; connection: Connection }> = {
@@ -44,13 +43,9 @@ export function FoundHere({ found, isSending = false, onUse, onConnect, children
 
   const use = (provider: SubscriptionProvider) => {
     setChosen(provider);
-    void connecting.run(async () => {
-      try {
-        onUse(answererOfAi(await connectSubscription(provider)));
-      } catch (error) {
-        if (!(error instanceof NotSignedInError)) throw error;
-        onConnect(programs[provider].connection);
-      }
+    void connecting.run(() => connectSubscription(provider), ai => {
+      if (ai) onUse(answererOfAi(ai));
+      else onConnect(programs[provider].connection);
     });
   };
   const here = [...found.value ?? []].sort((left, right) =>
@@ -84,10 +79,9 @@ export function FoundHere({ found, isSending = false, onUse, onConnect, children
             </li>
           );
         })}
-        {!found.value && !found.failed && (
+        {found.value || found.failed ? children : (
           <li role="status"><span className={styles.value}>{t('chat.connect.looking')}</span></li>
         )}
-        {children}
       </ul>
       <ConnectFailed reason={connecting.failed} />
     </>

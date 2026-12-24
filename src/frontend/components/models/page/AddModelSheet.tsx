@@ -10,8 +10,8 @@ import { FoundHere } from '@/frontend/chat/setup/FoundHere';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { SheetPages, useSheetPages } from '@/frontend/chat/setup/sheetPages';
 import { ConnectFailed } from '@/frontend/chat/setup/SignInPages';
+import { useDoing } from '@/frontend/chat/setup/useDoing';
 import type { Loadable } from '@/frontend/chat/setup/useLoaded';
-import { useDoing } from '@/frontend/chat/setup/useSetup';
 import { Field, ItemRow, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { modelService } from '@/frontend/services/model';
@@ -96,7 +96,7 @@ function Ways({ at, found, models, onAdded }: {
                   primary={t('aiModels.add.order')}
                   secondary={t('aiModels.add.orderAbout', { first: nameOfModel(first), then: nameOfModel(then) })}
                   trailing={<ChevronRightRounded fontSize="small" />}
-                  onSelect={() => void connecting.run(async () => onAdded((await connectInOrder([first, then])).id))}
+                  onSelect={() => void connecting.run(() => connectInOrder([first, then]), ({ id }) => onAdded(id))}
                 />
                 <ConnectFailed reason={connecting.failed} />
               </section>

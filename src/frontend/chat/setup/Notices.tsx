@@ -7,15 +7,15 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useReloadWhenServerReturns } from '@/frontend/hooks/useReloadWhenServerReturns';
 import { useSetupServices } from './services';
+import { useDoing } from './useDoing';
 import { useLoaded } from './useLoaded';
-import { useDoing } from './useSetup';
 
 /** What matters for the whole installation. Each stands here until it is settled. */
 export function Notices() {
   const { t } = useI18n();
   const { settings } = useStorage();
   const services = useSetupServices();
-  const isOpen = useLoaded(services.isOpenToOthers, 'password').value === true;
+  const hasNoPassword = useLoaded(services.hasNoPassword, 'password').value;
   const updateIsReady = useLoaded(services.updateIsReady, settings?.update?.checkOnStartup ? 'update' : null).value === true;
   const [state, setState] = useState<'ready' | 'restarting' | 'done'>('ready');
   const updating = useDoing();
@@ -23,7 +23,7 @@ export function Notices() {
 
   return (
     <>
-      {isOpen && (
+      {hasNoPassword && (
         <Alert severity="warning" action={<QuietButton href="/settings">{t('chat.start.setPassword')}</QuietButton>}>
           {t('chat.start.noPassword')}
         </Alert>
@@ -33,9 +33,8 @@ export function Notices() {
           severity="info"
           action={(
             <QuietButton
-             
               loading={updating.isBusy || state === 'restarting'}
-              onClick={() => void updating.run(async () => setState(await services.update() ? 'restarting' : 'done'))}
+              onClick={() => void updating.run(services.update, isRestarting => setState(isRestarting ? 'restarting' : 'done'))}
             >
               {t('chat.start.updateNow')}
             </QuietButton>

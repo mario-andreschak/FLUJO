@@ -7,28 +7,37 @@
   color: var(--text);
 }
 
-.notices {
-  display: flex;
-  width: 100%;
-  max-width: 768px;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0 auto;
-  padding: 0 24px;
-}
-
-.notices:not(:empty) {
-  padding-top: 16px;
+/* The box keeps its place. What comes and goes stands below it. */
+.page::before {
+  flex: 0 0 20%;
+  content: '';
 }
 
 .start {
   display: flex;
   width: 100%;
   max-width: 768px;
+  flex: none;
   flex-direction: column;
   align-items: center;
-  margin: auto;
+  margin: 0 auto;
   padding: 24px 24px 90px;
+}
+
+.notices {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notices:not(:empty) {
+  margin-top: 28px;
+}
+
+.waits.waits {
+  width: 100%;
+  margin-top: 14px;
 }
 
 .title {

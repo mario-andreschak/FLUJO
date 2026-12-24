@@ -1,11 +1,14 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import maxBy from 'lodash/maxBy';
+import omit from 'lodash/omit';
 import { readWorkspaceUiPreference, writeWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
-import type { ChatSetup } from '@/shared/types/chatPage';
+import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { answererOfAi, isFirstThisThenThat, isSomebody, NOBODY, type Answerer } from './answerers';
+import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
 import { useSetupServices, type SetupServices } from './services';
 import { useLoaded } from './useLoaded';
 
@@ -21,15 +24,20 @@ export interface SetupInHand {
   problem?: ChatProblem;
 }
 
-type LastSetup = Pick<ChatSetup, 'answerer' | 'folder' | 'level'>;
+type LastSetup = Partial<Pick<ChatSetup, 'answerer' | 'folder' | 'level'>>;
 
 const LAST_SETUP = 'flujo-ui:chat:last-setup';
 
-const readLastSetup = () => readWorkspaceUiPreference<LastSetup | undefined>(LAST_SETUP, undefined);
+const readLastSetup = () => readWorkspaceUiPreference<LastSetup>(LAST_SETUP, {});
 
-/** The next new chat starts with this. */
-export function rememberSetup({ answerer, folder, level }: ChatSetup): void {
-  writeWorkspaceUiPreference<LastSetup>(LAST_SETUP, { answerer, folder, level });
+/** The next new chat starts with this: with the newest version of an agent, and on the branch its folder is on then. */
+function remember(news: LastSetup): void {
+  const { answerer, folder, level } = { ...readLastSetup(), ...news };
+  writeWorkspaceUiPreference<LastSetup>(LAST_SETUP, {
+    answerer: answerer && omit(answerer, 'version'),
+    folder: folder && omit(folder, 'branch'),
+    level,
+  });
 }
 
 /** Another AI has other levels, and another agent other steps. */
@@ -38,77 +46,106 @@ function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {
   return { ...setup, ...(isAnother ? { options: undefined, newerVersion: undefined } : {}), ...change };
 }
 
-/** Who answers in a new chat: the last one, else the best connected AI. */
-async function whoAnswers({ ais, agents, agentsWithMemory }: SetupServices, last?: Answerer): Promise<Answerer> {
-  const isThere = async () => {
-    if (!last || !isSomebody(last)) return false;
-    if (last.kind === 'agent') return (await agents()).some(({ id }) => id === last.id);
-    if (last.kind === 'memory') return (await agentsWithMemory()).some(({ id }) => id === last.id);
-    return (await ais()).some(({ id }) => id === last.id);
-  };
-  if (last && await isThere()) return last;
+/** Somebody as this installation knows them now. When they are gone, or nobody was chosen: the best connected AI. */
+async function answererNow({ ais, agents, agentsWithMemory }: SetupServices, chosen: Answerer): Promise<Answerer> {
+  const isIt = ({ id }: { id: string }) => id === chosen.id;
+  if (chosen.kind === 'agent' || chosen.kind === 'memory') {
+    const same = (await (chosen.kind === 'agent' ? agents() : agentsWithMemory())).find(isIt);
+    if (same) return { ...chosen, name: same.name };
+  }
   const connected = await ais();
-  const best = connected.find(ai => !isFirstThisThenThat(ai)) ?? connected[0];
-  return best ? answererOfAi(best) : NOBODY;
+  const answers = connected.find(isIt) ?? connected.find(ai => !isFirstThisThenThat(ai)) ?? connected[0];
+  return answers ? answererOfAi(answers) : NOBODY;
 }
 
-export function useSetupOfNewChat(): SetupInHand & { isLookingForAnswerer: boolean } {
+/** Where a chat works as the installation knows it now, and the folder that one is a copy of. `null` when it is gone. */
+async function placeNow({ projects }: SetupServices, path: string): Promise<{ folder: Folder; project: Folder } | null> {
+  const project = projectOf(await projects(), path);
+  if (!project) return null;
+  const copy = isSamePath(project.path, path)
+    ? undefined
+    : project.git?.worktrees.find(worktree => isSamePath(worktree.path, path));
+  return { folder: copy ? folderAt(project, copy) : folderOf(project), project: folderOf(project) };
+}
+
+/** The chat this person started or used last. */
+const lastOwnChat = (rows: Iterable<ConversationListItem>) => maxBy(
+  [...rows].filter(({ source, parentConversationId, deletedAt }) =>
+    !parentConversationId && !deletedAt && (!source || source === 'chat')),
+  chatTimeOf,
+);
+
+export function useSetupOfNewChat(): SetupInHand & {
+  /** Whether an AI is connected is not known yet. */
+  isLooking: boolean;
+  /** The next new chat starts like this one. */
+  rememberSetup(): void;
+} {
   const services = useSetupServices();
-  const { changeDraft, getState } = useChatActions();
+  const { changeDraft, getState, setupOf } = useChatActions();
   const own = useChatStore(({ drafts }) => drafts.get(NEW_CHAT)?.setup);
-  const hasChats = useChatStore(({ list }) => list.total > 0);
+  const listIsRead = useChatStore(({ list }) => list.loaded);
   const [last] = useState(readLastSetup);
-  const found = useLoaded(useCallback(() => whoAnswers(services, last?.answerer), [services, last]), 'answerer');
 
-  const setup = useMemo((): ChatSetup => {
-    const answerer = own && isSomebody(own.answerer) ? own.answerer : found.value ?? NOBODY;
-    return { apps: [], folder: last?.folder, level: last?.level ?? (hasChats ? 'never' : 'matters'), ...own, answerer };
-  }, [own, found.value, last, hasChats]);
+  const usualLevel = useLoaded(useCallback(async () => {
+    const chat = lastOwnChat(getState().rows.values());
+    return chat ? (await setupOf(chat.id)).level : 'matters';
+  }, [getState, setupOf]), listIsRead && !last.level ? 'level' : null).value ?? 'matters';
+  const first = useMemo(
+    (): ChatSetup => ({ answerer: NOBODY, apps: [], level: usualLevel, ...last }),
+    [last, usualLevel],
+  );
+  const chosen = own ?? first;
+
+  const answerer = useLoaded(
+    useCallback((known: string) => answererNow(services, JSON.parse(known) as Answerer), [services]),
+    JSON.stringify(chosen.answerer),
+  ).value;
+  const place = useLoaded(
+    useCallback((path: string) => placeNow(services, path), [services]),
+    chosen.folder?.path ?? null,
+  ).value;
+
+  const asItIsNow = useCallback((setup: ChatSetup) => withChange(setup, {
+    ...(answerer && setup.answerer.id === chosen.answerer.id ? { answerer } : {}),
+    ...(place !== undefined && setup.folder?.path === chosen.folder?.path ? { folder: place?.folder } : {}),
+  }), [answerer, place, chosen]);
+  const setup = useMemo(() => asItIsNow(chosen), [asItIsNow, chosen]);
   const change = useCallback(async (next: SetupChange) => {
-    changeDraft(NEW_CHAT, { setup: withChange(getState().drafts.get(NEW_CHAT)?.setup ?? setup, next) });
+    const newest = getState().drafts.get(NEW_CHAT)?.setup ?? chosen;
+    changeDraft(NEW_CHAT, { setup: withChange(asItIsNow(newest), next) });
     return true;
-  }, [changeDraft, getState, setup]);
+  }, [changeDraft, getState, chosen, asItIsNow]);
 
-  return { setup, change, isWorking: false, isLookingForAnswerer: found.value === undefined && !found.failed };
+  return {
+    setup,
+    change,
+    isWorking: false,
+    isLooking: !isSomebody(setup.answerer) && answerer === undefined,
+    rememberSetup: () => remember({
+      ...setup,
+      folder: place?.project ?? (setup.folder?.path === last.folder?.path ? last.folder : undefined),
+    }),
+  };
 }
 
 /** `undefined` while the chat is not loaded. */
 export function useSetupOfChat(chatId: string): SetupInHand | undefined {
+  const services = useSetupServices();
   const { changeSetup, getState } = useChatActions();
   const setup = useChatStore(({ chats }) => chats.get(chatId)?.setup);
   const isWorking = useChatStore(({ chats }) => chats.get(chatId)?.run !== undefined);
   const problem = useChatStore(({ problems }) => problems.get(problemId('setup', chatId)));
   const change = useCallback(async (next: SetupChange) => {
     const now = getState().chats.get(chatId)?.setup;
-    if (!now) return false;
-    const changed = withChange(now, next);
-    rememberSetup(changed);
-    return changeSetup(chatId, changed);
-  }, [changeSetup, getState, chatId]);
+    if (!now || !await changeSetup(chatId, withChange(now, next))) return false;
+    if (next.answerer) remember({ answerer: next.answerer });
+    if (next.folder) placeNow(services, next.folder.path).then(place => remember({ folder: place?.project }), () => undefined);
+    else if ('folder' in next) remember({ folder: undefined });
+    return true;
+  }, [services, changeSetup, getState, chatId]);
   return useMemo(
     () => setup && { setup, change, isWorking, ...(problem ? { problem } : {}) },
     [setup, change, isWorking, problem],
   );
-}
-
-/** Words of a program do not belong in front of a person, but help whoever looks for the reason. */
-export const reasonOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
-
-/** Does something that can fail, and says that it runs or why it did not work. */
-export function useDoing(): {
-  isBusy: boolean;
-  failed?: string;
-  run(work: () => Promise<unknown>): Promise<void>;
-} {
-  const [state, setState] = useState<{ isBusy: boolean; failed?: string }>({ isBusy: false });
-  const run = useCallback(async (work: () => Promise<unknown>) => {
-    setState({ isBusy: true });
-    try {
-      await work();
-      setState({ isBusy: false });
-    } catch (error) {
-      setState({ isBusy: false, failed: reasonOf(error) });
-    }
-  }, []);
-  return { ...state, run };
 }

@@ -1,10 +1,10 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import omit from 'lodash/omit';
 import { Alert, Typography } from '@mui/material';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
-import { QuietButton, Sheet } from '@/frontend/components/ui';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -17,8 +17,9 @@ import { InOrder } from './InOrder';
 import { Instructions } from './Instructions';
 import { LevelChooser } from './LevelChooser';
 import { SaveAsAgent } from './SaveAsAgent';
-import { SheetPages, useSheetPages } from './sheetPages';
+import { SheetAt, SheetPages, useSheetPages } from './sheetPages';
 import { isSomebody, type Answerer } from './answerers';
+import { Situation } from './useDoing';
 import { useSetupOfChat, type SetupInHand } from './useSetup';
 import styles from './Setup.module.css';
 
@@ -63,16 +64,17 @@ const isAi = ({ kind }: Answerer) => kind === 'ai' || kind === 'choice';
 function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { at: SetupPlace }) {
   const { t } = useI18n();
   const pages = useSheetPages<Page>(ways[at].map(name => ({ name })));
-  const appsText = useAppsText();
+  const around = useContext(Situation);
   const titleOf = useConnectionTitle();
   const { answerer, apps, folder, level } = setup;
+  const appsText = useAppsText(apps);
   const options = setup.options ?? {};
   const isAgent = !isAi(answerer);
   const answers = (next: Answerer, steps: number) => {
     void change({ answerer: next });
     pages.back(steps);
   };
-  const optionsChange = (next: NonNullable<ChatSetup['options']>) => void change({ options: next });
+  const optionsChange = (next: NonNullable<ChatSetup['options']>) => change({ options: next });
 
   const title = (page: Page) => {
     switch (page.name) {
@@ -104,6 +106,7 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
       case 'apps': return (
         <AppsChooser
           apps={apps}
+          help={t(isAgent ? 'chat.setup.appsHelpOfAgent' : 'chat.setup.appsHelp')}
           onChange={next => void change({ apps: next })}
           onTools={({ server, name }) => pages.open({ name: 'tools', server, app: name })}
         />
@@ -114,7 +117,6 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
       case 'setup': return (
         <div className={styles.sheet}>
           {isWorking && <Typography color="textSecondary">{t('chat.setup.fromNextMessage')}</Typography>}
-          {problem && <Alert severity="error">{t(problem.key as TranslationKey)}</Alert>}
           <div>
             <OpenRow
               label={t('chat.setup.who')}
@@ -132,7 +134,11 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
                 </QuietButton>
               </div>
             )}
-            <OpenRow label={t('chat.setup.apps')} value={appsText(apps)} onOpen={() => pages.open({ name: 'apps' })} />
+            <OpenRow
+              label={t('chat.setup.apps')}
+              value={appsText ?? t(isAgent ? 'chat.setup.appsOfAgent' : 'chat.setup.appsWhenNeeded')}
+              onOpen={() => pages.open({ name: 'apps' })}
+            />
             <OpenRow
               label={t('chat.setup.folderAndBranch')}
               value={folder ? [folder.name, folder.branch].filter(Boolean).join(' · ') : t('chat.setup.noFolder')}
@@ -148,46 +154,59 @@ function SetupPages({ setup, change, isWorking, problem, at }: SetupInHand & { a
             <LevelChooser level={level} onChange={next => void change({ level: next })} />
           </Part>
           {isAi(answerer) && isSomebody(answerer) && (
-            <div>
-              <OptionsOfAi key={answerer.id} aiId={answerer.id} options={options} onChange={optionsChange} />
-            </div>
+            <>
+              <OpenRow
+                label={t('chat.setup.saveAsAgent')}
+                value={t('chat.setup.saveAsAgentHelp')}
+                onOpen={() => pages.open({ name: 'agent' })}
+              />
+              <div>
+                <OptionsOfAi key={answerer.id} aiId={answerer.id} options={options} onChange={optionsChange} />
+              </div>
+            </>
           )}
           {isAgent && <StartOf answerer={answerer} options={options} onChange={optionsChange} />}
-          {isAi(answerer) && isSomebody(answerer) && (
-            <OpenRow
-              label={t('chat.setup.saveAsAgent')}
-              value={t('chat.setup.saveAsAgentHelp')}
-              onOpen={() => pages.open({ name: 'agent' })}
-            />
-          )}
         </div>
       );
     }
   };
 
-  return <SheetPages of={pages} titleOf={title}>{content}</SheetPages>;
+  return (
+    <Situation value={JSON.stringify([around, answerer.id, folder?.path])}>
+      <SheetPages
+        of={pages}
+        titleOf={title}
+        above={problem && <Alert severity="error">{t(problem.key as TranslationKey)}</Alert>}
+      >
+        {content}
+      </SheetPages>
+    </Situation>
+  );
 }
 
 /** Everything one can set for a chat. A change is saved at once and counts from the next message. */
-export function SetupSheet({ at, onClose, ...inHand }: SetupInHand & {
+export function SetupSheet({ at, onClose, inHand }: {
+  /** Missing until the chat is loaded. */
+  inHand: SetupInHand | undefined;
   /** Closed when missing. */
   at: SetupPlace | undefined;
   onClose: () => void;
 }) {
   const { t } = useI18n();
   return (
-    <Sheet open={at !== undefined} title={t('chat.setup.title')} onClose={onClose}>
-      {at !== undefined && <SetupPages {...inHand} at={at} />}
-    </Sheet>
+    <SheetAt at={at} title={t('chat.setup.title')} onClose={onClose}>
+      {place => inHand
+        ? <SetupPages {...inHand} at={place} />
+        : <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>}
+    </SheetAt>
   );
 }
 
-/** The same sheet for a chat that is there. Nothing until the chat is loaded. */
+/** The same sheet for a chat that is there. */
 export function SetupSheetOfChat({ chatId, at, onClose }: {
   chatId: string;
   at: SetupPlace | undefined;
   onClose: () => void;
 }) {
-  const inHand = useSetupOfChat(chatId);
-  return inHand ? <SetupSheet {...inHand} at={at} onClose={onClose} /> : null;
+  return <SetupSheet inHand={useSetupOfChat(chatId)} at={at} onClose={onClose} />;
 }

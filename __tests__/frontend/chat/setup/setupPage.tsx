@@ -22,8 +22,9 @@ export async function showPart(part: ReactNode, { server = new StandInServer(), 
   services?: Partial<SetupServices>;
 } = {}) {
   const installation = { ...createDemoServices({ isNew }), ...services };
+  const network = new StandInNetwork(server);
   let store!: ChatStore;
-  const createStore = () => (store = createChatStore(new StandInNetwork(server).api(), new StandInDevice().storage()));
+  const createStore = () => (store = createChatStore(network.api(), new StandInDevice().storage()));
   const view = render(
     <I18nProvider>
       <SetupServicesContext value={installation}>
@@ -32,5 +33,18 @@ export async function showPart(part: ReactNode, { server = new StandInServer(), 
     </I18nProvider>,
   );
   await act(async () => { await new Promise(resolve => { setTimeout(resolve, 0); }); });
-  return { ...view, server, store, installation };
+  return { ...view, server, network, store, installation };
+}
+
+/** The network is back, so whoever waits to try again does it now. */
+export const tryAgainNow = () => act(async () => {
+  window.dispatchEvent(new Event('online'));
+  await new Promise(resolve => { setTimeout(resolve, 0); });
+});
+
+/** An answer of the installation that comes when the test lets it come. */
+export function heldAnswer<Value>() {
+  let give!: (value: Value) => void;
+  const answer = new Promise<Value>(resolve => { give = resolve; });
+  return { answer, give: (value: Value) => act(async () => give(value)) };
 }

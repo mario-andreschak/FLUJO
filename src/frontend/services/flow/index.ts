@@ -79,9 +79,27 @@ class FlowService {
     if (this.flowsCache) this.flowsCache = updateCache(this.flowsCache);
   }
 
-  /**
-   * Load all flows. A list asked for before a change was saved is asked for again.
-   */
+  /** Asks the server for all flows and rejects without an answer. A list asked for before a change was saved is asked for again. */
+  async readFlows(): Promise<Flow[]> {
+    let flows: Flow[];
+    let changesBefore: number;
+    do {
+      changesBefore = this.savedChanges;
+      const response = await fetch('/api/flow');
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to load flows');
+      }
+
+      flows = (await response.json()) as Flow[];
+    } while (changesBefore !== this.savedChanges);
+    log.debug('readFlows: Loaded flows from API', { count: flows.length });
+    this.flowsCache = flows;
+    return flows;
+  }
+
+  /** The flows this window knows, or those of the server. Without an answer: what is known, which may be nothing. */
   async loadFlows(options: { refresh?: boolean } = {}): Promise<Flow[]> {
     log.debug('loadFlows: Entering method');
     try {
@@ -91,22 +109,7 @@ class FlowService {
         return this.flowsCache;
       }
 
-      let flows: Flow[];
-      let changesBefore: number;
-      do {
-        changesBefore = this.savedChanges;
-        const response = await fetch('/api/flow');
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || 'Failed to load flows');
-        }
-
-        flows = (await response.json()) as Flow[];
-      } while (changesBefore !== this.savedChanges);
-      log.debug('loadFlows: Loaded flows from API', { count: flows.length });
-      this.flowsCache = flows;
-      return flows;
+      return await this.readFlows();
     } catch (error) {
       log.warn('loadFlows: Failed to load flows:', error);
       return this.flowsCache ?? [];

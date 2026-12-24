@@ -120,14 +120,29 @@ in the same lane as the messages of this chat, and counts from the next message.
 A setup without `answerer.version` is answered by the newest version of the
 agent, so "Use it" takes the version away.
 
-A new chat starts with who answered last, the last folder and the last level. An
-answerer that is gone is replaced by the best connected AI.
+A new chat starts with who answered last, the last folder and the last level, as
+this device remembers them. They stand there at once and are checked behind it,
+also in a draft: the name is refreshed, and an answerer that is gone is replaced
+by the best connected AI. The folder is the project itself and never the separate
+copy an earlier chat worked in. A device that remembers no level takes that of the
+newest own chat, else "Ask when it matters".
+
+What the setup reads (`useLoaded`) is asked for until there is an answer, with the
+pauses of the store. "Could not be read" and "there is none" are never the same:
+"Who should answer?" opens only when it is known that no AI is connected. A
+message sent before that waits and goes out with its words as they were.
+
+What takes long or can fail runs in `useDoing`. Its result changes the chat only
+while the part that asked is still open and the `Situation` around it is the same:
+the page of the sheet, who answers, and the folder. An AI that was connected, or a
+branch that was made, stays; it just does not undo what was chosen since.
 
 `StartPage` does not know the message box, only what it hands over
 (`BoxOfNewChat`): the setup, what to call when a chat was started, when nobody
 can answer, and when the person wants to see the setup. The box gives back how
 to focus it and how to send. So "Use and send" is the box sending, with the
-words that stand in it then.
+words that stand in it then. The box keeps its place: what comes and goes on this
+page stands below it.
 
 `SetupServices` is all the setup asks the installation for. Tests and the test
 pages `/chat/new?demo=start|first|setup|agent` put a made-up one in its place.

@@ -1,28 +1,48 @@
 'use client';
 
 import { useState } from 'react';
-import { Alert, Typography } from '@mui/material';
+import { Typography } from '@mui/material';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import FolderOutlined from '@mui/icons-material/FolderOutlined';
 import { ItemRow, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { folderName, type ProjectInfo } from '@/frontend/hooks/useProjects';
-import type { ChatSetup } from '@/shared/types/chatPage';
 import { BranchChooser } from './BranchChooser';
+import { Failed } from './Failed';
 import { FolderBrowser } from './FolderBrowser';
-import { isSamePath } from './paths';
+import { folderOf, projectOf, type Folder } from './folders';
 import { useSetupServices } from './services';
+import { useDoing } from './useDoing';
 import { Loaded, useLoaded } from './useLoaded';
-import { useDoing } from './useSetup';
 import styles from './Setup.module.css';
 
-type Folder = NonNullable<ChatSetup['folder']>;
-
-const folderOf = (project: ProjectInfo): Folder => ({
-  path: project.path,
-  name: project.name,
-  ...(project.git?.branch ? { branch: project.git.branch } : {}),
-});
+function AddFolder({ from, onAdded, onChosen, onCancel }: {
+  from: string;
+  onAdded: (projects: ProjectInfo[]) => void;
+  onChosen: (folder: Folder) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const { changeProjects } = useSetupServices();
+  const adding = useDoing();
+  const add = async (path: string): Promise<Folder> => {
+    const projects = await changeProjects('add', { path });
+    onAdded(projects);
+    const project = projectOf(projects, path);
+    return project ? folderOf(project) : { path, name: folderName(path) };
+  };
+  return (
+    <div className={styles.chooser}>
+      <FolderBrowser
+        from={from}
+        isBusy={adding.isBusy}
+        onCancel={onCancel}
+        onChoose={path => void adding.run(() => add(path), onChosen)}
+      />
+      <Failed reason={adding.failed}>{t('chat.setup.folderNotAdded')}</Failed>
+    </div>
+  );
+}
 
 export function FolderChooser({ folder, onChange }: {
   folder: Folder | undefined;
@@ -32,25 +52,19 @@ export function FolderChooser({ folder, onChange }: {
   const services = useSetupServices();
   const loaded = useLoaded(services.projects, 'folders');
   const [isBrowsing, setIsBrowsing] = useState(false);
-  const adding = useDoing();
   const mark = <CheckRounded color="primary" fontSize="small" />;
 
   if (isBrowsing) {
     return (
-      <div className={styles.chooser}>
-        <FolderBrowser
-          from={folder?.path ?? ''}
-          isBusy={adding.isBusy}
-          onCancel={() => setIsBrowsing(false)}
-          onChoose={path => void adding.run(async () => {
-            const project = (await services.changeProjects('add', { path })).find(added => isSamePath(added.path, path));
-            onChange(project ? folderOf(project) : { path, name: folderName(path) });
-            loaded.readAgain();
-            setIsBrowsing(false);
-          })}
-        />
-        {adding.failed !== undefined && <Alert severity="error">{t('chat.setup.folderNotAdded')}</Alert>}
-      </div>
+      <AddFolder
+        from={folder?.path ?? ''}
+        onAdded={loaded.take}
+        onChosen={chosen => {
+          onChange(chosen);
+          setIsBrowsing(false);
+        }}
+        onCancel={() => setIsBrowsing(false)}
+      />
     );
   }
 
@@ -58,9 +72,8 @@ export function FolderChooser({ folder, onChange }: {
     <div className={styles.chooser}>
       <Loaded from={loaded} failed={t('chat.setup.foldersNotLoaded')}>
         {projects => {
-          const project = folder && projects.find(({ path, git }) =>
-            isSamePath(path, folder.path) || git?.worktrees.some(worktree => isSamePath(worktree.path, folder.path)));
-          const others = folder && !project ? [{ ...folder, git: null }] : [];
+          const project = folder && projectOf(projects, folder.path);
+          const choices = folder && !project ? [...projects, { ...folder, git: null }] : projects;
           return (
             <>
               <div role="group" aria-label={t('chat.setup.folder')}>
@@ -71,8 +84,8 @@ export function FolderChooser({ folder, onChange }: {
                   trailing={folder ? undefined : mark}
                   onSelect={() => onChange(undefined)}
                 />
-                {[...projects, ...others].map(choice => {
-                  const isChosen = folder !== undefined && (choice === project || isSamePath(choice.path, folder.path));
+                {choices.map(choice => {
+                  const isChosen = folder !== undefined && choice.path === (project ?? folder).path;
                   return (
                     <ItemRow
                       key={choice.path}
@@ -89,11 +102,12 @@ export function FolderChooser({ folder, onChange }: {
               <QuietButton onClick={() => setIsBrowsing(true)}>{t('chat.setup.otherFolder')}</QuietButton>
               {folder && project?.git && (
                 <BranchChooser
+                  key={project.path}
                   folder={folder}
                   git={project.git}
-                  project={project.path}
+                  project={project}
                   onChange={onChange}
-                  onChanged={loaded.readAgain}
+                  onChanged={loaded.take}
                 />
               )}
             </>

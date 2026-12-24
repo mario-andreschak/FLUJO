@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { createConnecting, NotSignedInError } from '@/frontend/chat/setup/connecting';
+import { createConnecting } from '@/frontend/chat/setup/connecting';
 import { modelService } from '@/frontend/services/model';
 import type { Model } from '@/shared/types/model';
 
@@ -50,9 +50,9 @@ test('an AI with a name that is taken gets a free one', async () => {
 test('a sign-in that is missing is told apart from a failure', async () => {
   const { connectSubscription } = createConnecting();
   answerWith(409, { error: 'Sign in first' });
-  await expect(connectSubscription('codex')).rejects.toBeInstanceOf(NotSignedInError);
+  await expect(connectSubscription('codex')).resolves.toBeUndefined();
   answerWith(500, { error: 'It broke' });
-  await expect(connectSubscription('codex')).rejects.not.toBeInstanceOf(NotSignedInError);
+  await expect(connectSubscription('codex')).rejects.toThrow();
   expect(saved).toEqual([]);
 });
 
@@ -72,7 +72,47 @@ test('an order of AIs becomes one AI that asks them in this order', async () => 
   const ais = ['a', 'b'].map(id => ({ id, name: id, displayName: id.toUpperCase(), ApiKey: '' }));
   const first = await createConnecting().connectInOrder(ais);
   expect(first).toMatchObject({ displayName: 'A → B', fallbackPolicy: { modelIds: ['a', 'b'] } });
-  const second = await createConnecting().connectInOrder(ais);
-  expect(second.displayName).toBe('A → B (2)');
-  expect(second.name).not.toBe(first.name);
+  const other = await createConnecting().connectInOrder([...ais].reverse());
+  expect(other).toMatchObject({ displayName: 'B → A', fallbackPolicy: { modelIds: ['b', 'a'] } });
+  expect(other.name).not.toBe(first.name);
+});
+
+test('an order whose answer got lost is not made twice', async () => {
+  const ais = ['a', 'b'].map(id => ({ id, name: id, displayName: id.toUpperCase(), ApiKey: '' }));
+  service.addModel.mockImplementationOnce(async model => {
+    saved.push(model);
+    return { success: false, error: 'No connection' };
+  });
+  const { connectInOrder } = createConnecting();
+  await expect(connectInOrder(ais)).rejects.toThrow();
+  expect(await connectInOrder(ais)).toMatchObject({ displayName: 'A → B' });
+  expect(saved).toHaveLength(1);
+});
+
+test('a sign-in replaces an old key of Antigravity', async () => {
+  const { connectSubscription } = createConnecting();
+  const connect = () => {
+    answerWith(200, { model: { id: 'new', name: 'gemini', displayName: 'Gemini', provider: 'antigravity-cli', ApiKey: '' } });
+    return connectSubscription('antigravity-cli');
+  };
+  const first = await connect();
+  saved = saved.map(model => ({ ...model, ApiKey: 'masked', displayName: 'Mine' }));
+  await connect();
+  expect(saved).toEqual([expect.objectContaining({ id: first?.id, displayName: 'Mine', ApiKey: '' })]);
+});
+
+test('two that ask to install Claude Code wait for the same installation', async () => {
+  let finish!: () => void;
+  const isReady = new Promise<void>(resolve => { finish = resolve; });
+  global.fetch = jest.fn(async () => {
+    await isReady;
+    return new Response(`${JSON.stringify({ type: 'result', success: true })}\n`);
+  }) as typeof fetch;
+  const { installClaude } = createConnecting();
+  const both = [installClaude(), installClaude()];
+  finish();
+  await Promise.all(both);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await installClaude();
+  expect(fetch).toHaveBeenCalledTimes(2);
 });

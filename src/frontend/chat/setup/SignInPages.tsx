@@ -4,14 +4,15 @@ import { useCallback, useState } from 'react';
 import { Alert, Typography } from '@mui/material';
 import AntigravitySignInPanel, { type AntigravityAccountStatus } from '@/frontend/components/models/AntigravitySignInPanel';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { SubscriptionProvider } from '@/shared/types/model/subscriptions';
 import { answererOfAi, type Answerer } from './answerers';
-import { NotSignedInError } from './connecting';
+import { Failed } from './Failed';
 import { useSetupServices } from './services';
+import { useDoing } from './useDoing';
 import { useLoaded } from './useLoaded';
-import { useDoing } from './useSetup';
 import styles from './Setup.module.css';
 
 interface SignInProps {
@@ -30,7 +31,7 @@ function Command({ command }: { command: string }) {
         size="small"
         startIcon={<ActionIcon.Copy fontSize="small" />}
         aria-label={t('models.wizard.copyCommandAria', { command })}
-        onClick={() => void navigator.clipboard.writeText(command).then(() => setIsCopied(true), () => setIsCopied(false))}
+        onClick={() => void copyText(command).then(setIsCopied)}
       >
         {t(isCopied ? 'models.wizard.copied' : 'models.wizard.copyCommand')}
       </QuietButton>
@@ -43,27 +44,19 @@ function useSignInHere(provider: SubscriptionProvider, onConnected: SignInProps[
   const { connectSubscription } = useSetupServices();
   const [isMissing, setIsMissing] = useState(false);
   const connecting = useDoing();
-  const use = () => void connecting.run(async () => {
+  const use = () => {
     setIsMissing(false);
-    try {
-      onConnected(answererOfAi(await connectSubscription(provider)));
-    } catch (error) {
-      if (!(error instanceof NotSignedInError)) throw error;
-      setIsMissing(true);
-    }
-  });
+    void connecting.run(() => connectSubscription(provider), ai => {
+      if (ai) onConnected(answererOfAi(ai));
+      else setIsMissing(true);
+    });
+  };
   return { use, isMissing, connecting };
 }
 
 export function ConnectFailed({ reason }: { reason?: string }) {
   const { t } = useI18n();
-  if (reason === undefined) return null;
-  return (
-    <Alert severity="error">
-      {t('chat.connect.failed')}
-      {reason && <Typography component="div" variant="body2">{reason}</Typography>}
-    </Alert>
-  );
+  return <Failed reason={reason}>{t('chat.connect.failed')}</Failed>;
 }
 
 export function ClaudeSignIn({ onConnected }: SignInProps) {
@@ -75,6 +68,7 @@ export function ClaudeSignIn({ onConnected }: SignInProps) {
   const [isInstalled, setIsInstalled] = useState(false);
   const connecting = useDoing();
   const [apiKey, setApiKey] = useState('');
+  const [isAsked, setIsAsked] = useState(false);
   return (
     <div className={styles.sheet}>
       <Typography>{t('chat.connect.claudeCommand')}</Typography>
@@ -83,10 +77,7 @@ export function ClaudeSignIn({ onConnected }: SignInProps) {
         <div>
           <QuietButton
             loading={installing.isBusy}
-            onClick={() => void installing.run(async () => {
-              await services.installClaude();
-              setIsInstalled(true);
-            })}
+            onClick={() => void installing.run(services.installClaude, () => setIsInstalled(true))}
           >
             {t('chat.connect.installClaude')}
           </QuietButton>
@@ -98,9 +89,12 @@ export function ClaudeSignIn({ onConnected }: SignInProps) {
         className={styles.sheet}
         onSubmit={event => {
           event.preventDefault();
+          setIsAsked(true);
           if (!apiKey.trim()) return;
-          void connecting.run(async () =>
-            onConnected(answererOfAi(await services.connectWithKey('claude-subscription', { apiKey: apiKey.trim() }))));
+          void connecting.run(
+            () => services.connectWithKey('claude-subscription', { apiKey: apiKey.trim() }),
+            ai => onConnected(answererOfAi(ai)),
+          );
         }}
       >
         <Field
@@ -108,6 +102,7 @@ export function ClaudeSignIn({ onConnected }: SignInProps) {
           autoComplete="off"
           label={t('models.wizard.claude.key')}
           help={t('chat.connect.keyStays')}
+          error={isAsked && !apiKey.trim() ? t('chat.connect.missing') : undefined}
           value={apiKey}
           onChange={event => setApiKey(event.target.value)}
         />
@@ -130,7 +125,9 @@ export function ChatGptSignIn({ onConnected }: SignInProps) {
   return (
     <div className={styles.sheet}>
       <Typography>{t('chat.connect.chatgptCommand')}</Typography>
-      <Command command={computer.value?.codexLogin ?? commands.codex} />
+      {computer.value || computer.failed
+        ? <Command command={computer.value?.codexLogin ?? commands.codex} />
+        : <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>}
       <ConnectFailed reason={here.connecting.failed} />
       {here.isMissing && <Alert severity="info">{t('chat.connect.notSignedIn')}</Alert>}
       <div className={styles.actions}>
@@ -143,16 +140,15 @@ export function ChatGptSignIn({ onConnected }: SignInProps) {
 export function GoogleSignIn({ onConnected }: SignInProps) {
   const { t } = useI18n();
   const { checkGoogleSignIn } = useSetupServices();
-  const [round, setRound] = useState(0);
-  const read = useCallback(() => checkGoogleSignIn().then(
+  const checked = useLoaded(useCallback(() => checkGoogleSignIn().then(
     (): AntigravityAccountStatus => ({ kind: 'signed_in' }),
     (error: unknown): AntigravityAccountStatus => ({ kind: 'failed', error }),
-  ), [checkGoogleSignIn]);
-  const status = useLoaded(read, String(round)).value ?? { kind: 'loading' };
+  ), [checkGoogleSignIn]), 'google');
+  const status = checked.value && !checked.isReadingAgain ? checked.value : { kind: 'loading' as const };
   const here = useSignInHere('antigravity-cli', onConnected);
   return (
     <div className={styles.sheet}>
-      <AntigravitySignInPanel status={status} onChanged={() => setRound(count => count + 1)} />
+      <AntigravitySignInPanel status={status} onChanged={checked.readAgain} />
       <ConnectFailed reason={here.connecting.failed} />
       {here.isMissing && <Alert severity="info">{t('chat.connect.notSignedIn')}</Alert>}
       {status.kind === 'signed_in' && (
