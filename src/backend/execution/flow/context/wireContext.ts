@@ -186,7 +186,7 @@ function summaryWriter(
 
 /** A prepared fold still being written; a request that waits for it can call it off. */
 interface FoldInPreparation {
-  done: Promise<void>;
+  written: Promise<PreparedFold | undefined>;
   abandoned?: () => boolean;
 }
 
@@ -216,9 +216,9 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
   const key = workspaceCacheKey('fold-in-preparation', conversationId, scope);
   if (foldsInPreparation.has(key)) return;
 
-  const prepare = async () => {
+  const write = async (): Promise<PreparedFold | undefined> => {
     const settings = await foldSettings(step, source);
-    if (!settings) return;
+    if (!settings) return undefined;
     const modelIds = modelCatalogAdmission ? admissionModelIds(modelCatalogAdmission) : [model.id];
     const cancelled = () => (preparation.abandoned?.() ?? isModelCatalogEditWaiting(modelIds))
       || deps.isConversationCancelled(conversationId) || isConversationDeleted(conversationId)
@@ -229,38 +229,41 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
     const prepared = await prepareFold({ messages: source, previous: state.contextCheckpoints?.[scope], ...settings },
       isPreparedFold(existing) ? existing : undefined,
       { summarize: summaryWriter(deps, step, cost, cancelled, () => endsAt) });
-    if (!prepared || (!prepared.summary && cancelled())) return;
+    if (!prepared || (!prepared.summary && cancelled())) return undefined;
     log.info('Wrote the summary of the next fold ahead', { conversationId, nodeId, summarized: Boolean(prepared.summary), ms: cost.latencyMs });
-    await keepPreparedFold(conversationId, scope, { ...prepared, cost }, !savedByItsRunOnly);
+    const fold = { ...prepared, cost };
+    keepPreparedFold(getConversationStates().get(conversationId), scope, fold);
+    return fold;
   };
   const preparation: FoldInPreparation = {
-    done: outsideConversationExecutionLock(prepare)
-      .catch(error => log.warn('Could not prepare the next fold; the request that needs it writes its own summary', { conversationId, nodeId, error }))
-      .finally(() => foldsInPreparation.delete(key)),
+    written: write().finally(() => foldsInPreparation.delete(key)),
   };
   foldsInPreparation.set(key, preparation);
+  preparation.written
+    .then(fold => (fold && !savedByItsRunOnly ? savePreparedFold(conversationId, scope, fold) : undefined))
+    .catch(error => log.warn('Could not prepare the next fold; the request that needs it writes its own summary', { conversationId, nodeId, error }));
 }
 
-/** Puts a prepared fold into the chat unless its checkpoint moved on meanwhile, and saves it once no run is using the chat. */
-async function keepPreparedFold(conversationId: string, scope: string, prepared: PreparedFold, save: boolean): Promise<void> {
-  const keepIn = (state: SharedState | undefined): state is SharedState => {
-    if (!state || state.contextCheckpoints?.[scope]?.boundaryId !== prepared.after) return false;
-    state.preparedFolds = { ...state.preparedFolds, [scope]: prepared };
-    return true;
-  };
-  keepIn(getConversationStates().get(conversationId));
-  if (!save) return;
-  await withConversationExecutionLock(conversationId, async () => {
+/** Puts a prepared fold into the chat unless its checkpoint moved on meanwhile. */
+function keepPreparedFold(state: SharedState | undefined, scope: string, fold: PreparedFold): state is SharedState {
+  if (!state || state.contextCheckpoints?.[scope]?.boundaryId !== fold.after) return false;
+  state.preparedFolds = { ...state.preparedFolds, [scope]: fold };
+  return true;
+}
+
+/** Saves a prepared fold once no run is using the chat. */
+async function savePreparedFold(conversationId: string, scope: string, fold: PreparedFold): Promise<void> {
+  await outsideConversationExecutionLock(() => withConversationExecutionLock(conversationId, async () => {
     const [{ loadConversationState }, { persistConversationState }, { markTerminal }] = await Promise.all([
       import('@/backend/execution/flow/loadConversationState'),
       import('@/backend/execution/flow/persistConversationState'),
       import('@/backend/execution/flow/conversationStateCache'),
     ]);
     const state = await loadConversationState(conversationId);
-    if (!keepIn(state)) return;
+    if (!keepPreparedFold(state, scope, fold)) return;
     await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
     await markTerminal(conversationId, state, async () => undefined);
-  });
+  }));
 }
 
 /**
@@ -318,7 +321,7 @@ export async function buildWireContext(
       if (preparation) {
         waitForSummary();
         preparation.abandoned = cancelled;
-        await preparation.done;
+        await preparation.written.catch(() => undefined);
       }
       const prepared = state?.preparedFolds?.[scope];
       return isPreparedFold(prepared) ? prepared : undefined;

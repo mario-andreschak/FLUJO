@@ -135,7 +135,7 @@ it('is saved only once the run it began in has let go of the chat, and used by t
 });
 
 it('is waited for, not written twice, when the request that folds comes before it is ready', async () => {
-  open('waiting');
+  open('waiting', { status: 'running' });
   const near = chatOf(0.62);
   const summary = heldSummary();
   prepareNextFold(deps, step('waiting'), [...near, say('assistant', 'Done.')]);
@@ -143,10 +143,10 @@ it('is waited for, not written twice, when the request that folds comes before i
   prepareNextFold(deps, step('waiting'), [...near, say('assistant', 'Done.')]);
 
   const onCompacting = jest.fn();
-  const building = buildWireContext(deps, step('waiting'), chatOf(0.8, near), onCompacting);
+  const run = withConversationExecutionLock('waiting', () => buildWireContext(deps, step('waiting'), chatOf(0.8, near), onCompacting));
   await waitForCalls(onCompacting);
   summary.write('Just in time.');
-  expect((await building)!.checkpoint!.summary).toBe('Just in time.');
+  expect((await run)!.checkpoint!.summary).toBe('Just in time.');
   expect(generate).toHaveBeenCalledTimes(1);
   expect(onCompacting.mock.calls).toEqual([[true], [false]]);
 });
