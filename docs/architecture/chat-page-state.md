@@ -1,10 +1,11 @@
 # Chat page state contract
 
-The new chat page is built beside the current page in `src/frontend/chat` and
-opens at `/chat/new`, not at `/chat` yet. `usesNewFrame` in `addresses.ts` is the
-one place that says which addresses have the new left column. This page says how the new page, its parts and the
-server agree on what is shown. How the server keeps its
-side is in [Sending a message](./chat-sending.md).
+The chat page is in `src/frontend/chat`. It opens at `/` (Start, or a new chat)
+and at `/chat?conversation=…` (one chat), and its list stands in the left column
+of every page (`ChatFrame.tsx`). `src/frontend/utils/chatAddresses.ts` makes and
+reads its addresses. This page says how the parts of the chat page and the server
+agree on what is shown. How the server keeps its side is in
+[Sending a message](./chat-sending.md).
 
 ## Owners
 
@@ -55,8 +56,11 @@ because the person went back to an earlier message. So does `message:removed`
 with `fromChat`. Without it the message only left what the AI is sent, and it
 stays in the talk.
 
-A window has one stream for the list, the matters and the opened chat. Chats
-that were opened before stay in memory (ten, more on machines with much memory),
+A window has one stream for the list, the matters and the opened chat, on every
+page. A browser allows only a few open connections to one server, so windows that
+nobody looks at let go of theirs. One of them for each workspace keeps it (it
+holds a lock of the browser, `flujo-keeps-watch-over-chats`) and tells the news.
+When it closes, the browser hands the lock to the next one. Chats that were opened before stay in memory (ten, more on machines with much memory),
 are shown at once when the person comes back, and catch up from their number.
 
 Every error of the stream, and silence for two pings, ends it. It is opened

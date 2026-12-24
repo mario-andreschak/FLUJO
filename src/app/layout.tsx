@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import Script from "next/script";
 import "./globals.css";
 import "./living-watershed.css";
 import { createLogger } from '@/utils/logger';
@@ -65,13 +64,10 @@ export default async function RootLayout({
       style={{ colorScheme: 'light' }}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript + columnScript }} />
+      </head>
       <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
-        <Script id="flujo-theme" strategy="beforeInteractive">
-          {themeScript}
-        </Script>
-        <Script id="flujo-column" strategy="beforeInteractive">
-          {columnScript}
-        </Script>
         <title>FLUJO</title>
         <AppWrapper phoneHost={process.env.FLUJO_AVATAR_PHONE_HOST === '1'}>
           {children}

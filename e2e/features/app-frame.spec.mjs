@@ -1,0 +1,266 @@
+import { test, expect } from '@playwright/test';
+import { CHATS, MINUTE, openWithManyChats } from './manyChats.mjs';
+import { workWithoutBreak } from './workWithoutBreak.mjs';
+
+const PLACES = [
+  ['Agents', '/flows'], ['Automations', '/automation/triggers'], ['Apps', '/mcp'], ['AI models', '/models'],
+  ['Machines', '/fleet'], ['Usage', '/statistics'], ['Settings', '/settings'], ['Help', '/docs'],
+];
+const PAGES = [
+  '/', ...PLACES.map(([, path]) => path), '/personas', '/roles', '/harness', '/packages', '/automation/waves',
+  '/executions', '/meetings', '/chain-chat', '/chat', '/world', '/no-such-page',
+];
+const WORKING = 50;
+let environment;
+
+test.beforeAll(async () => {
+  test.setTimeout(10 * MINUTE);
+  environment = await openWithManyChats();
+});
+
+test.afterAll(async () => {
+  if (!environment) return;
+  try {
+    await environment.verifyServerSelection();
+  } finally {
+    await environment.close();
+  }
+});
+
+const isWide = page => page.viewportSize().width >= 1000;
+const rowOf = (page, id) => page.locator(`[data-chat="${id}"]`);
+const places = page => page.getByRole('navigation', { name: 'Pages', exact: true });
+const placeOf = (page, name) => page.getByRole('navigation').getByRole('link', { name, exact: true });
+const menuButton = page => page.getByRole('button', { name: /^Open the menu/ });
+const open = async (page, path) => {
+  await page.goto(environment.baseURL + path);
+  await expect(page.locator('main h1')).toBeVisible();
+};
+const openColumn = async page => {
+  if (!isWide(page)) await menuButton(page).click();
+  await expect(places(page)).toBeVisible();
+};
+const seen = page => page.evaluate(() => ({
+  title: document.title,
+  mains: document.querySelectorAll('main').length,
+  headings: document.querySelectorAll('h1').length,
+  tooWide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+}));
+
+test('every page stands in the one frame, with one title and one main part, and none is wider than its window', async ({ page }) => {
+  test.setTimeout(6 * MINUTE);
+  const { width, height } = page.viewportSize();
+  for (const zoom of [1, 2]) {
+    await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
+    for (const path of PAGES) {
+      await open(page, path);
+      await expect(isWide(page) ? places(page) : menuButton(page), path).toBeVisible();
+      await expect.poll(async () => ({ path, ...await seen(page) })).toEqual(
+        { path, title: expect.stringMatching(path === '/' ? /^\(1\) FLUJO$/ : /^\(1\) .*FLUJO$/), mains: 1, headings: 1, tooWide: 0 },
+      );
+    }
+  }
+});
+
+test('the column stays while the pages change: its place, its one connection, and nothing is asked again', async ({ page }) => {
+  test.skip(!isWide(page), 'There the column goes away with each choice.');
+  const asked = [];
+  page.on('request', request => {
+    const { pathname, search } = new URL(request.url());
+    if (pathname.startsWith('/v1/chat/')) asked.push(pathname + search);
+  });
+  await open(page, '/docs');
+  await expect(rowOf(page, 'chat-0')).toBeVisible();
+  await page.evaluate(() => {
+    window.columnOfStart = document.querySelector('nav').parentElement;
+    window.box = document.querySelector('[data-chat]').closest('nav ~ div');
+    window.box.scrollTop = 1_500;
+  });
+  await expect(rowOf(page, 'chat-0')).toHaveCount(0);
+  const streams = () => asked.filter(path => path.startsWith('/v1/chat/stream'));
+  await expect.poll(() => streams().length).toBe(1);
+  const before = new Set(asked);
+  for (const [name, path] of PLACES) {
+    await placeOf(page, name).click();
+    await expect(page).toHaveURL(environment.baseURL + path);
+    await expect(placeOf(page, name)).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('main h1')).toBeVisible();
+  }
+  expect(asked.slice(before.size).filter(path => before.has(path))).toEqual([]);
+  expect(streams()).toHaveLength(1);
+  expect(await page.evaluate(() => [window.columnOfStart.isConnected, window.box.isConnected, window.box.scrollTop]))
+    .toEqual([true, true, 1_500]);
+  await page.goBack();
+  await expect(placeOf(page, 'Settings')).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(`${environment.baseURL}/settings`);
+});
+
+test('a page is there within 100 ms', async ({ page }) => {
+  test.skip(!isWide(page), 'The same work as in a wide window, behind one more click.');
+  const asked = [];
+  page.on('request', request => { if (request.url().includes('_rsc=')) asked.push(new URL(request.url()).pathname); });
+  await open(page, '/docs');
+  await expect.poll(() => new Set(asked).size).toBeGreaterThanOrEqual(PLACES.length);
+  await page.waitForLoadState('networkidle');
+  const work = {};
+  for (const [name, path] of [...PLACES, ...PLACES]) {
+    const tasks = await workWithoutBreak(page, `async () => {
+      const link = [...document.querySelectorAll('nav a')].find(({ textContent }) => textContent === '${name}');
+      const before = document.querySelector('main').firstElementChild;
+      link.click();
+      while (before.isConnected || location.pathname !== '${path}') {
+        await new Promise(resolve => { requestAnimationFrame(resolve); });
+      }
+      await new Promise(resolve => { requestAnimationFrame(resolve); });
+    }`);
+    work[name] = tasks.reduce((sum, task) => sum + task, 0);
+    await page.waitForLoadState('networkidle');
+  }
+  test.info().annotations.push({ type: 'page change', description: `${JSON.stringify(work)} ms of work` });
+  for (const [name, ms] of Object.entries(work)) expect(ms, name).toBeLessThan(100);
+});
+
+test(`the column does nothing at rest with ${WORKING} chats that work, and typing in its search is quick`, async ({ page }) => {
+  test.skip(!isWide(page), 'The same list as in a wide window.');
+  await page.route('**/v1/chat/conversations/list*', async route => {
+    const response = await route.fetch();
+    const answer = await response.json();
+    if (!route.request().url().includes('cursor=') && answer.groups.working.length === 0) {
+      answer.groups.working = answer.rows.splice(0, WORKING).map(row => ({ ...row, status: 'running' }));
+    }
+    await route.fulfill({ response, json: answer });
+  });
+  await open(page, '/docs');
+  await expect(page.getByRole('heading', { name: 'Working' })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  await page.evaluate(() => {
+    window.changes = [];
+    new MutationObserver(records => window.changes.push(...records.map(({ type, target }) => `${type} ${target.textContent}`)))
+      .observe(document.querySelector('nav').parentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  const isOutOfSight = Array.from({ length: WORKING }, (_, index) => `chat-${5_000 + index}`);
+  let work;
+  try {
+    const rest = workWithoutBreak(page, async () => {
+      await new Promise(resolve => { setTimeout(resolve, 5_000); });
+    });
+    await Promise.all(isOutOfSight.map(id => environment.request(`/v1/chat/conversations/${id}`, { title: `${id}, at work` }, undefined, 'PATCH')));
+    work = await rest;
+    expect(await page.evaluate(() => window.changes)).toEqual([]);
+  } finally {
+    await Promise.all(isOutOfSight.map(id => environment.request(`/v1/chat/conversations/${id}`, { title: `Chat ${id.slice(5)}` }, undefined, 'PATCH')));
+  }
+  expect(work[0]).toBeLessThan(50);
+
+  await page.getByRole('button', { name: 'Search chats' }).click();
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  const typing = await workWithoutBreak(page, async () => {
+    const field = document.activeElement;
+    const { set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    for (const word of ['c', 'ch', 'cha', 'chat', 'chat ', 'chat 9', 'chat 98', 'chat 987']) {
+      set.call(field, word);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(resolve => { setTimeout(resolve, 80); });
+    }
+  });
+  await expect(rowOf(page, 'chat-987')).toBeVisible();
+  test.info().annotations.push({
+    type: 'column',
+    description: `5 s of rest with ${CHATS} chats and ${WORKING} changes out of sight: ${work.reduce((sum, task) => sum + task, 0)} ms of work; longest pause while typing: ${typing[0]} ms`,
+  });
+  expect(typing[0]).toBeLessThan(50);
+});
+
+test('the page stands where it belongs from its first picture on', async ({ page }) => {
+  test.skip(!isWide(page), 'Without a column beside the page nothing can move it.');
+  await page.addInitScript(() => {
+    window.edges = new Set();
+    window.colours = new Set();
+    const look = () => {
+      const loading = document.querySelector('.app-loading');
+      const main = document.querySelector('main');
+      if (loading || main) window.colours.add(getComputedStyle(document.body).backgroundColor);
+      if (loading) window.edges.add(parseFloat(getComputedStyle(loading).paddingLeft) - parseFloat(getComputedStyle(loading).paddingRight));
+      if (main) window.edges.add(Math.round(main.getBoundingClientRect().left));
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  const edges = async path => {
+    await open(page, path);
+    await expect(places(page)).toBeVisible();
+    return page.evaluate(() => [...window.edges]);
+  };
+  expect(await edges('/docs')).toEqual([264]);
+  await page.evaluate(() => window.localStorage.setItem('flujo-ui:frame:width', '384'));
+  expect(await edges('/docs')).toEqual([384]);
+  await page.getByRole('button', { name: 'Make the column narrow' }).click();
+  expect(await edges('/flows')).toEqual([57]);
+  expect(await edges('/world')).toEqual([57]);
+  await page.getByRole('button', { name: 'Make the column wide' }).click();
+  expect(await edges('/world')).toEqual([384]);
+  expect(await edges('/flows')).toEqual([57]);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await open(page, '/docs');
+  expect(await page.evaluate(() => [...window.colours])).toHaveLength(1);
+});
+
+test('with the keyboard alone: past the column to the page, and into the menu and out of it', async ({ page }) => {
+  await open(page, '/settings');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main')).toBeFocused();
+  await expect(page).toHaveURL(/\/settings/);
+  if (isWide(page)) return;
+
+  const button = page.getByRole('button', { name: 'Open the menu, 1 chat needs you' });
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('dialog', { name: 'Left column' });
+  await expect(menu).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await menu.getByRole('link', { name: 'Help' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/docs$/);
+  await expect(menu).toHaveCount(0);
+});
+
+test('a chat in the column opens on the page of the chats, and Back returns', async ({ page }) => {
+  await open(page, '/docs');
+  await openColumn(page);
+  await rowOf(page, 'chat-0').getByRole('link').click();
+  await expect(page).toHaveURL(/\/chat\?conversation=chat-0/);
+  await openColumn(page);
+  await expect(page.getByRole('button', { name: 'New chat' }).or(page.getByRole('link', { name: 'New chat' })).first()).toBeVisible();
+  await page.goto(`${environment.baseURL}/docs`);
+  await openColumn(page);
+  await placeOf(page, 'Agents').click();
+  await expect(page).toHaveURL(/\/flows$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/docs$/);
+});
+
+for (const [locale, colorScheme] of [['de', 'light'], ['fr', 'dark'], ['es', 'light'], ['it', 'dark'], ['pt', 'light'], ['zh', 'dark']]) {
+  test(`the names of the pages fit on every page (${locale}, ${colorScheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await page.addInitScript(value => window.localStorage.setItem('flujo.locale', value), locale);
+    const { width, height } = page.viewportSize();
+    for (const zoom of [1, 2]) {
+      await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
+      for (const path of ['/personas', '/automation/waves', '/statistics']) {
+        await open(page, path);
+        if (!isWide(page)) await page.locator('[data-menu-button]:visible').click();
+        await expect(page.locator('nav [aria-current="page"]')).toBeVisible();
+        const cut = await page.locator('nav').locator('a, span').evaluateAll(parts => parts
+          .filter(part => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline')
+          .map(({ textContent }) => textContent));
+        expect(cut, path).toEqual([]);
+      }
+    }
+  });
+}

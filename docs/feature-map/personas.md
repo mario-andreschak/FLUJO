@@ -25,8 +25,7 @@ A Persona is an agent with memory: a long-lived AI teammate made from a Role. It
 
 ## How to get to it (user POV)
 
-- On a wide window, choose "More" in the top navigation, then the "Experimental" tab in the row below, then "Personas" (`data-tour="nav-personas"`).
-- On a window 1199 px wide or narrower, choose "Open navigation menu", then "Personas" under the "Experimental" heading.
+- Choose "Agents" in the left column, then "With memory", which stands under it while one of its pages is open.
 - Open `http://127.0.0.1:<port>/personas`, or `/personas/<id>?area=tasks` to land on one part (`area` is one of `overview`, `setup`, `memory`, `tasks`, `history`). `section` leads further: `abilities`, `apps` or `suggestions` in the setup, `chats` in the history, a note id in the memory, a task id in the tasks. The old areas `behaviors`, `apps`, `conversations`, `improvements` and `settings` lead to their new places.
 
 ## Driving it with flujo-drive
