@@ -1,7 +1,5 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { connectStubModel } from '../../scripts/feature-steps/setups.mjs';
-import { STUB_FINAL_PREFIX, startStubModel } from '../../scripts/first-journey/stub-model.mjs';
 import { cutOff } from './cutOff.mjs';
 
 const GROUPS = ['general', 'notifications', 'access', 'storage', 'people', 'running'];
@@ -54,23 +52,6 @@ test('addresses of earlier versions lead to where things are now', async ({ page
   await expect(page).toHaveURL(/\/docs\/api#models$/);
   await open(page, '/settings?section=onboarding');
   await expect(page.getByRole('button', { name: 'Start the tour' })).toBeInViewport();
-});
-
-test('a question on the help page is answered in a chat', async ({ page }) => {
-  await open(page, '/docs');
-  await expect(page.getByRole('link', { name: 'Add an AI model' })).toBeVisible();
-  const stub = await startStubModel();
-  try {
-    await connectStubModel({ baseUrl: environment.baseURL, stub });
-    await page.reload();
-    await page.getByRole('textbox', { name: 'Ask FLUJO' }).fill('How do I add an app?');
-    await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/chat\?conversation=/);
-    await expect(page.getByText('How do I add an app?').filter({ visible: true }).first()).toBeVisible();
-    await expect(page.getByText(STUB_FINAL_PREFIX).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 });
-  } finally {
-    await stub.close();
-  }
 });
 
 for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {

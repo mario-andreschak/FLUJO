@@ -27,10 +27,10 @@ One page for a person who is stuck or new. At the top a question goes to FLUJO's
 
 ## Driving it with flujo-drive
 
-Preconditions: a throwaway instance from the verify-flujo skill. A real answer to a question needs an AI model.
+Preconditions: a throwaway instance from the verify-flujo skill. Both files need an AI model that can use tools; without one the page shows "Add an AI model" in place of the box.
 
 - **Walk the page**: `node scripts/flujo-drive.mjs steps /docs --file docs/feature-map/steps/help-page.json` → opens a guide, creates the report and goes to the list of addresses.
-- **Ask a question**: `steps /docs`: fill "Ask FLUJO", click button "Ask" → a chat opens with the question in it and FLUJO answers there. Needs an AI model.
+- **Ask a question**: `node scripts/flujo-drive.mjs steps /docs --file docs/feature-map/steps/help-ask.json` → a chat opens with the question in it and FLUJO answers there. Needs an AI model.
 - **Start the tour**: `steps /docs`: click button "Start the tour" → the guided tour appears.
 - **Read the reference**: `node scripts/flujo-drive.mjs text /docs/api` → the base address and every address with its group.
 - **Proof**: an ARIA snapshot and a screenshot of the page.

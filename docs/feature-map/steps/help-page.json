@@ -1,6 +1,6 @@
 [
   {"do": "wait-for", "role": "heading", "name": "Help", "timeout": 120000},
-  {"do": "wait-for", "role": "link", "name": "Add an AI model"},
+  {"do": "wait-for", "role": "textbox", "name": "Ask FLUJO"},
   {"do": "click", "role": "button", "name": "Connect an AI model"},
   {"do": "shot", "out": "help/guide.png"},
   {"do": "click", "role": "button", "name": "A report about this FLUJO, to send along"},

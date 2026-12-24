@@ -732,7 +732,7 @@ export async function runStep(page, step, baseUrl, log) {
       if (step.settle !== false) await settle(page, log);
       break;
     case 'fill':
-      await scopeOf(page, step).getByLabel(step.label, { exact: step.exact ?? false }).filter({ visible: true }).first().fill(step.value, { timeout });
+      await scopeOf(page, step).getByLabel(step.label, { exact: step.exact ?? false }).and(page.locator('input, textarea, [contenteditable]')).filter({ visible: true }).first().fill(step.value, { timeout });
       break;
     case 'select':
       await selectOption(page, step, log);
