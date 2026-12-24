@@ -185,7 +185,7 @@ async function endWithError(conversationId: string, error: unknown): Promise<voi
 async function startAnsweredRun(conversationId: string, onStart: () => void): Promise<void> {
   const waiting = await loadConversationState(conversationId);
   if (!waiting || !hasAllAnswers(waiting)) return;
-  await withWorkspaceRunAdmission({ runId: waiting.logicalRunId, superExclusive: waiting.superExclusive }, () => runWhenPlaceIsFree(conversationId, onStart));
+  await withWorkspaceRunAdmission({ conversationId, runId: waiting.logicalRunId, superExclusive: waiting.superExclusive }, () => runWhenPlaceIsFree(conversationId, onStart));
   await reconcileScheduledRun(conversationId);
 }
 

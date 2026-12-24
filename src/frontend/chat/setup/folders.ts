@@ -1,7 +1,14 @@
 import type { ProjectGitInfo, ProjectInfo } from '@/frontend/hooks/useProjects';
+import type { TranslationKey } from '@/frontend/i18n';
 import type { ChatSetup } from '@/shared/types/chatPage';
 
 export type Folder = NonNullable<ChatSetup['folder']>;
+
+/** Why agents cannot work in a folder. */
+export function folderTrouble({ missing, agentsCanWork }: Pick<ProjectInfo, 'missing' | 'agentsCanWork'>): TranslationKey | undefined {
+  if (missing) return 'chat.setup.folderMissing';
+  return agentsCanWork === false ? 'chat.setup.folderNotAllowed' : undefined;
+}
 
 const isOnWindows = (path: string) => /^(?:[a-z]:|\\\\)/i.test(path);
 

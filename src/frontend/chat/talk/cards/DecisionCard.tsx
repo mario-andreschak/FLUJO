@@ -1,6 +1,7 @@
 'use client';
 
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
@@ -21,16 +22,17 @@ const actions: Record<string, TranslationKey> = {
 
 /** Work stopped, and only the person can say how it goes on. */
 export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const { button, choice } = useOtherAi({
     chatId: matter.helper ?? matter.chat, onChanged: () => answer({ action: 'retry' }),
   });
   const { error, ai, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
   const kind = error?.errorClass;
+  const machine = fleetErrorWords(error?.fleet, t, locale);
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
-  const details = error && [error.message, error.code, error.httpStatus && `HTTP ${error.httpStatus}`].filter(Boolean).join('\n');
+  const details = error && [machine?.details ?? error.message, error.code, error.httpStatus && `HTTP ${error.httpStatus}`].filter(Boolean).join('\n');
   const canSignIn = kind === 'authentication' || kind === 'authorization' || kind === 'configuration';
   const [first, ...others] = matter.actions;
   const words = (action: string) => actions[action] ? t(actions[action]) : action;
@@ -38,8 +40,8 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     <AskCard
       from={from}
       tone={error ? 'failed' : 'needs-you'}
-      title={kind ? t(`chat.card.error.${kind}`) : matter.text}
-      why={kind ? t(`chat.card.errorHelp.${kind}`) : matter.why}
+      title={machine?.message ?? (kind ? t(`chat.card.error.${kind}`) : matter.text)}
+      why={machine ? machine.said : kind ? t(`chat.card.errorHelp.${kind}`) : matter.why}
       problem={problem}
       buttons={!choice && (
         <>

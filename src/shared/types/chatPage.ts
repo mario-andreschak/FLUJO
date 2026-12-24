@@ -4,7 +4,7 @@
  */
 import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import { holdsWords, searchWords } from '@/shared/utils/searchWords';
-import type { HumanTaskView } from '@/utils/shared/humanStep';
+import type { HumanTaskCallArguments } from '@/utils/shared/humanStep';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, QuestionPrompt, RecoveryRecord, TodoEventItem } from './execution/events';
@@ -324,7 +324,7 @@ export interface ChatRun {
   /** Set while the AI does not answer and FLUJO waits before it asks again. */
   retryAt?: number;
   /** What keeps the AI from going on with its answer. */
-  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent';
+  waitsFor?: 'room' | 'claude' | 'claude-limit' | 'antigravity' | 'antigravity-restart' | 'agent' | 'automation';
 }
 
 /**
@@ -400,7 +400,7 @@ export interface MatterOptions {
   approval: { tool: string; app?: string; arguments?: string };
   /** With `url` the app asks for something on that page instead of a form. */
   form: { app?: string; url?: string };
-  task: HumanTaskView & { digest: string };
+  task: HumanTaskCallArguments;
   /** Work that stopped: an error, or a step of which nobody knows whether it happened. */
   decision: { error?: NormalizedChatError; ai?: { id: string; name: string } } & Partial<MatterOptions['approval']>;
 }

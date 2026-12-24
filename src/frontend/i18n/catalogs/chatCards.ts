@@ -16,6 +16,7 @@ export const chatCardMessageRows = {
   'chat.card.questions': ['The AI has some questions', 'La IA tiene algunas preguntas', 'Die KI hat ein paar Fragen', 'L’IA a quelques questions', 'L’IA ha alcune domande', 'A IA tem algumas perguntas', 'AI 有几个问题'],
   'chat.card.ownAnswer': ['Or in your own words', 'O con tus palabras', 'Oder mit eigenen Worten', 'Ou avec vos propres mots', 'Oppure con parole tue', 'Ou com suas palavras', '或用你自己的话回答'],
   'chat.card.answerMissing': ['This question still needs an answer.', 'Esta pregunta aún necesita una respuesta.', 'Diese Frage braucht noch eine Antwort.', 'Cette question attend encore une réponse.', 'Questa domanda aspetta ancora una risposta.', 'Esta pergunta ainda precisa de uma resposta.', '这个问题还没有回答。'],
+  'chat.card.answerBy': ['Answer by {time}. After that it goes on without you.', 'Responde antes de {time}. Después sigue sin ti.', 'Antworte bis {time}. Danach geht es ohne dich weiter.', 'Répondez avant {time}. Ensuite, cela continue sans vous.', 'Rispondi entro {time}. Dopo si va avanti senza di te.', 'Responda até {time}. Depois disso, segue sem você.', '请在 {time} 前回答。之后将不再等待你的回答。'],
   'chat.card.dontAnswer': ['Don’t answer', 'No responder', 'Nicht beantworten', 'Ne pas répondre', 'Non rispondere', 'Não responder', '不回答'],
   'chat.card.changeText': ['You can change this text', 'Puedes cambiar este texto', 'Du kannst diesen Text ändern', 'Vous pouvez modifier ce texte', 'Puoi modificare questo testo', 'Você pode mudar este texto', '你可以修改这段文字'],
 

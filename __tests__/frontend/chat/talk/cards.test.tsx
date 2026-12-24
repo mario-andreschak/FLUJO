@@ -179,8 +179,9 @@ describe('what waits for the person', () => {
   it('answers a step of an agent with the text the person changed', async () => {
     const { given } = await withMatter({
       kind: 'task', title: 'Check the letter', text: 'Is it right?', actions: ['submit', 'decline'], helper: 'helper',
-      options: { requestId: 'r', nodeId: 'n', mode: 'edit', title: '', prompt: '', candidate: 'Dear', digest: 'd1' },
+      options: { requestId: 'r', nodeId: 'n', mode: 'edit', title: '', prompt: '', candidate: 'Dear', digest: 'd1', expiresAt: '2030-05-04T10:00:00Z' },
     });
+    expect(screen.getByText(/^Answer by May 4, 2030/)).toBeTruthy();
     expect(screen.getByText('A helper asks')).toBeTruthy();
     write(/^You can change this text/, 'Dear Anna');
     await click('Send');
@@ -199,6 +200,15 @@ describe('what waits for the person', () => {
     expect(within(card).getByText(/401 bad key/)).toBeTruthy();
     await click('Try again');
     expect(given()).toEqual({ action: 'retry' });
+  });
+
+  it('says in the language of the person what is wrong with another machine', async () => {
+    await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: 'raw words', errorClass: 'server', fleet: { code: 'run-failed', machineName: 'Office', said: 'No room' } } },
+    });
+    const card = screen.getByRole('region', { name: /Office/ });
+    expect(within(card).getByText(/No room/)).toBeTruthy();
   });
 
   it('goes on with another AI after an error, once the server has the change', async () => {

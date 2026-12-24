@@ -169,7 +169,6 @@ export default function BigTutorialOverlay() {
 
   const hasBack = !!step.back;
   const runFailed = Boolean(step.waitsForAnswer) && isAnswerMissing;
-  const waiting = waits;
   const titleText = resolveBigTutorialText(step.title, bigTutorialProgress);
   const bodyText = resolveBigTutorialText(step.body, bigTutorialProgress);
   const title = t(titleText.key, titleText.values);
@@ -255,7 +254,7 @@ export default function BigTutorialOverlay() {
             </Typography>
           ) : runFailed ? (
             <Button size="small" variant="contained" onClick={() => void backBigTutorial()}>{t('tour.big.retryQuestion')}</Button>
-          ) : waiting ? (
+          ) : waits ? (
             <Button size="small" disabled startIcon={<CircularProgress size={14} />}>{t('tour.big.waiting')}</Button>
           ) : step.action ? (
             <Button size="small" variant="contained" disabled={bigTutorialBusy} onClick={() => void runBigTutorialAction()}
@@ -274,7 +273,7 @@ export default function BigTutorialOverlay() {
           <Button size="small" color="inherit" onClick={() => setConfirmRestart(true)}>
             {t('tour.big.restart')}
           </Button>
-          <Button size="small" color="inherit" disabled={!step.next || bigTutorialBusy || waiting || step.action === 'start' || step.action === 'send-example'} onClick={() => void nextBigTutorial()}>
+          <Button size="small" color="inherit" disabled={!step.next || bigTutorialBusy || waits || step.action === 'start' || step.action === 'send-example'} onClick={() => void nextBigTutorial()}>
             {t('tour.big.skip')}
           </Button>
         </Box>

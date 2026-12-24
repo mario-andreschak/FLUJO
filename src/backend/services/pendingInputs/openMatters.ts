@@ -106,7 +106,7 @@ function mattersOf(conversationId: string, state: WaitingChat, waitingSince?: nu
   if (!task) return matters;
   return [...matters, {
     ...placeOf(conversationId, state), id: matterId(conversationId, task.requestId), kind: 'task', title: task.title, text: task.prompt, askedAt: Date.parse(task.createdAt),
-    options: { ...humanTaskView(task), digest: task.digest } satisfies MatterOptions['task'], actions: task.mode === 'approval' ? ['approve', 'reject'] : ['submit', 'decline'],
+    options: { ...humanTaskView(task), digest: task.digest, expiresAt: task.expiresAt } satisfies MatterOptions['task'], actions: task.mode === 'approval' ? ['approve', 'reject'] : ['submit', 'decline'],
   }];
 }
 

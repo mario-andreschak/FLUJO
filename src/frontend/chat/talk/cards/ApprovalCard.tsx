@@ -8,6 +8,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { SEND_KEYS, type SendKeysQuestion } from '@/shared/types/fleet';
 import { AskCard } from './Card';
+import { Deadline } from './Deadline';
 import { useMatter, useTyped } from './matterCards';
 import { toolRequestOf } from './request';
 import { RequestView } from './RequestView';
@@ -127,7 +128,7 @@ export function ApprovalCard({ matter }: { matter: Matter }) {
 /** A step of an agent waits for a yes or a no to its result. */
 export function TaskApprovalCard({ matter }: { matter: Matter }) {
   const { t } = useI18n();
-  const { candidate, digest } = matter.options as MatterOptions['task'];
+  const { candidate, digest, expiresAt } = matter.options as MatterOptions['task'];
   return (
     <Decide
       matter={matter}
@@ -137,6 +138,7 @@ export function TaskApprovalCard({ matter }: { matter: Matter }) {
       no={t('chat.approval.reject')}
       digest={digest}
     >
+      <Deadline at={expiresAt} />
       {candidate && <div className={styles.result} tabIndex={0}><RichText text={candidate} /></div>}
     </Decide>
   );

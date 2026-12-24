@@ -15,6 +15,7 @@ import { ChatHead } from './ChatHead';
 import { ChatWithDetails } from './ChatWithDetails';
 import { ChoicesOfBox } from './ChoicesOfBox';
 import { useDetails, type DetailsPart } from './details/place';
+import { FolderNote } from './setup/FolderNote';
 import { SetupSheetOfChat, type SetupPlace } from './setup/SetupSheet';
 import { useSetupOfChat } from './setup/useSetup';
 import { NEW_CHAT, problemId, stateOfChat } from './store';
@@ -121,6 +122,13 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOp
         <div className={styles.talk}>
           <TalkHere ref={talk} chatId={chatId} onOpen={onOpen} onMoved={onBecome} onWriteOn={writeOn} />
         </div>
+      )}
+      {inHand?.setup.folder && (
+        <FolderNote
+          className={styles.problem}
+          folder={inHand.setup.folder}
+          onChoose={() => (isStart ? start.openSetup : setSetupAt)('folder')}
+        />
       )}
       <MessageBox
         ref={box}

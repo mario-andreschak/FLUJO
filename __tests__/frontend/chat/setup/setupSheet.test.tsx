@@ -430,3 +430,29 @@ test('what could not be read says so and can be read again', async () => {
   expect(await sheet.findByRole('button', { name: 'Mail helper' })).toBeTruthy();
   expect(agents).toHaveBeenCalledTimes(2);
 });
+
+test('a folder that is gone says so, and it can be taken off the list', async () => {
+  const gone: ProjectInfo = { path: '/projects/old', name: 'old', git: null, missing: true };
+  const changeProjects = jest.fn(async () => ({ projects: [websiteOn('main')] }));
+  const { sheet, saved } = await openSetup({ folder: { path: '/projects/old', name: 'old' } }, {
+    projects: async () => [gone, websiteOn('main')], changeProjects,
+  });
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  expect((await sheet.findByRole('button', { name: /^old/ })).textContent).toMatch(/“\/projects\/old” cannot be found/);
+  fireEvent.click(sheet.getByRole('button', { name: 'Take “old” off this list' }));
+  await waitFor(() => expect(saved().folder).toBeUndefined());
+  expect(changeProjects).toHaveBeenCalledWith('remove', { path: '/projects/old' });
+  expect(sheet.queryByRole('button', { name: /^old/ })).toBeNull();
+});
+
+test('a separate copy can be deleted, and the chat goes back to the folder itself', async () => {
+  const changeProjects = jest.fn(async () => ({ projects: [websiteOn('main')] }));
+  const { sheet, saved } = await openSetup({ folder: { path: '/copies/idea', name: 'website', branch: 'idea' } }, {
+    projects: async () => [websiteOn('main', ['idea'])], changeProjects,
+  });
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Delete this copy, keep its branch' }));
+  await waitFor(() => expect(saved().folder).toEqual({ path: '/projects/website', name: 'website', branch: 'main' }));
+  expect(changeProjects).toHaveBeenCalledWith('removeWorktree', { path: '/projects/website', worktree: '/copies/idea' });
+  expect(sheet.queryByRole('button', { name: 'Delete this copy, keep its branch' })).toBeNull();
+});

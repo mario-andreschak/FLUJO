@@ -21,9 +21,6 @@ import { installOwnerFixture } from '../utils/ownerFixture';
 jest.mock('@/utils/encryption/lockGate', () => ({
   assertUnlocked: jest.fn(async () => undefined),
 }));
-// The route imports a frontend component module only for a type; stub it so the
-// test doesn't pull the React tree into a node test.
-jest.mock('@/frontend/components/Chat', () => ({}));
 
 type Route = typeof import('@/app/v1/chat/conversations/route');
 

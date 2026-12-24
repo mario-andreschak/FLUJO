@@ -11,6 +11,7 @@ import type { Matter, MatterAnswer, MatterOptions } from '@/shared/types/chatPag
 import { isSecretEnvVar } from '@/utils/shared/common';
 import type { HumanField } from '@/utils/shared/humanStep';
 import { AskCard } from './Card';
+import { Deadline } from './Deadline';
 import { FormField } from './FormField';
 import { useMatter, useTyped } from './matterCards';
 
@@ -37,10 +38,12 @@ interface FormProps {
   fields: readonly ElicitationField[];
   /** Keys of the fields for longer texts. */
   long?: readonly string[];
+  /** Until when it waits. */
+  until?: string;
   answerOf: (content: ElicitationContent) => MatterAnswer;
 }
 
-function Form({ matter, title, why, fields, long, answerOf }: FormProps) {
+function Form({ matter, title, why, fields, long, until, answerOf }: FormProps) {
   const { t } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const [kept, keep] = useTyped(matter, () => initialElicitationValues(fields));
@@ -73,6 +76,7 @@ function Form({ matter, title, why, fields, long, answerOf }: FormProps) {
         </>
       )}
     >
+      <Deadline at={until} />
       {fields.map(field => (
         <FormField
           key={field.key}
@@ -111,7 +115,7 @@ export function FormCard({ matter }: { matter: Matter }) {
 /** A step of an agent waits for answers of the person, or for a text they may change first. */
 export function TaskFormCard({ matter }: { matter: Matter }) {
   const { t } = useI18n();
-  const { mode, fields = [], candidate = '', digest } = matter.options as MatterOptions['task'];
+  const { mode, fields = [], candidate = '', digest, expiresAt } = matter.options as MatterOptions['task'];
   const asked = useMemo(() => mode === 'edit'
     ? [{ key: 'text', label: t('chat.card.changeText'), kind: 'text' as const, required: true, defaultValue: candidate }]
     : fields.map(fieldOf), [mode, fields, candidate, t]);
@@ -121,6 +125,7 @@ export function TaskFormCard({ matter }: { matter: Matter }) {
       title={matter.title || matter.text}
       why={matter.title ? matter.text : undefined}
       fields={asked}
+      until={expiresAt}
       long={mode === 'edit' ? ['text'] : fields.filter(({ type }) => type === 'longText').map(({ name }) => name)}
       answerOf={content => ({ action: 'submit', digest, value: mode === 'edit' ? content.text : content })}
     />

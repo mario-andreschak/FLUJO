@@ -58,14 +58,14 @@ describe('BigTutorialOverlay', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it.each(['wait-for-first-answer', 'wait-for-second-answer'])('keeps %s on failure and offers recovery instead of success', (stepId) => {
+  it.each(['wait-for-first-answer', 'wait-for-second-answer'])('keeps %s on failure and offers recovery instead of success', async (stepId) => {
     const back = jest.fn();
     mockUseTour.mockReturnValue(tutorialState({
       bigTutorialProgress: { status: 'active', stepId, conversationId: 'conversation-1' },
       backBigTutorial: back,
     }));
     render(<><div data-chat="conversation-1" data-state="failed" /><BigTutorialOverlay /></>);
-    expect(screen.getByRole('alert')).toHaveTextContent('could not finish');
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not finish');
     expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Retry question' }));
     expect(back).toHaveBeenCalledTimes(1);

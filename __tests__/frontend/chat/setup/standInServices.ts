@@ -57,6 +57,7 @@ export function standInServices({ isNew }: { isNew: boolean }): SetupServices {
   const copies: Copy[] = [];
   const projects = async () => [projectOn(branch, [...branches], [...copies])];
   return {
+    folderState: async () => ({ missing: false, agentsCanWork: true }),
     ais: async () => [...ais],
     agents: async () => [
       { id: 'agent-mail', name: 'Mail helper', description: 'Sorts the mail and drafts answers' },

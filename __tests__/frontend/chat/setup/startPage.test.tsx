@@ -503,3 +503,19 @@ test('three things that wait or go on stand on Start, the one that waits longest
   fireEvent.click(goesOn.getByRole('button', { name: 'Three' }));
   expect(opened()).toBe('Three');
 });
+
+test('a chat whose folder is gone says so until the folder is back, and offers another one', async () => {
+  const server = new StandInServer();
+  const folder = { path: '/projects/old', name: 'old' };
+  server.addChat({ id: 'trip', title: 'Trip', setup: { answerer: { kind: 'ai', id: 'claude', name: 'Claude' }, apps: [], level: 'ask', folder } });
+  const folderState = jest.fn(async () => ({ missing: true, agentsCanWork: true }));
+  window.history.replaceState(null, '', '/chat?conversation=trip');
+  await showPart(<ChatPage />, { server, services: { folderState } });
+  const note = await screen.findByText(/The folder “old” cannot be found/);
+  fireEvent.click(within(note).getByRole('button', { name: 'Choose a folder' }));
+  expect((await sheetOf('Setup of this chat')).getByRole('group', { name: 'Folder' })).toBeTruthy();
+
+  folderState.mockResolvedValue({ missing: false, agentsCanWork: true });
+  fireEvent.focus(window);
+  await waitFor(() => expect(screen.queryByText(/cannot be found/)).toBeNull());
+});

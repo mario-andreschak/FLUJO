@@ -26,6 +26,10 @@ export interface ProjectInfo {
   git: ProjectGitInfo | null;
   /** The folder has Git, but it could not be read this time. */
   gitFailed?: true;
+  /** The folder cannot be found: deleted, renamed or on a drive that is not connected. */
+  missing?: boolean;
+  /** False when folder restrictions keep the agents out of this folder. */
+  agentsCanWork?: boolean;
 }
 
 export interface ChatProjectInfo {

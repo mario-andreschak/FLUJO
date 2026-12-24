@@ -125,6 +125,7 @@ export interface RecoveryRecord {
  * a known position across runs and restarts (see conversationLog.allocateSeq).
  */
 export type ExecutionEventType =
+  | 'run:held'
   | 'run:start'
   | 'run:paused'
   | 'run:awaiting_approval'
@@ -206,6 +207,11 @@ export interface ExecutionEventBase {
   laneRun?: string;
 }
 
+/** An automation that runs alone holds this chat back. `over`: nobody waits for it any more. */
+export interface RunHeldEvent extends ExecutionEventBase {
+  type: 'run:held';
+  over?: true;
+}
 export interface RunStartEvent extends ExecutionEventBase {
   type: 'run:start';
   flowId: string;
@@ -670,6 +676,7 @@ export interface ErrorEvent extends ExecutionEventBase {
 }
 
 export type ExecutionEvent =
+  | RunHeldEvent
   | RunStartEvent
   | RunPausedEvent
   | RunAwaitingApprovalEvent

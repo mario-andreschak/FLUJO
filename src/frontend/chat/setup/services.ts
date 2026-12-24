@@ -63,6 +63,8 @@ export interface SetupServices extends Connecting {
   apps(): Promise<AppChoice[]>;
   toolsOf(server: string): Promise<ToolChoice[]>;
   projects(): Promise<ProjectInfo[]>;
+  /** Whether a chat can work in this folder. */
+  folderState(path: string): Promise<Pick<ProjectInfo, 'missing' | 'agentsCanWork'>>;
   /** The projects as they are then, and the separate copy when one was made. */
   changeProjects(action: ProjectAction, values: Record<string, unknown>): Promise<{ projects: ProjectInfo[]; worktree?: string }>;
   folder(path: string): Promise<FolderContent>;
@@ -137,6 +139,9 @@ export function createSetupServices(): SetupServices {
       return tools.map(({ name, description }) => ({ name, description }));
     },
 
+    async folderState(path) {
+      return jsonOf(await fetch(`/api/projects?${new URLSearchParams({ folder: path })}`, { cache: 'no-store' }));
+    },
     async projects() {
       return (await jsonOf<{ projects: ProjectInfo[] }>(await fetch('/api/projects', { cache: 'no-store' }))).projects;
     },

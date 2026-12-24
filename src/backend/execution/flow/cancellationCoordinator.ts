@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
@@ -198,16 +199,20 @@ export async function acquireWorkspaceRunBarrierWhenAvailable(
  * Persona's mailbox would otherwise stop the work ahead of it.
  */
 export async function withWorkspaceRunAdmission<T>(
-  input: { runId?: string; superExclusive?: boolean; signal?: AbortSignal },
+  input: { runId?: string; conversationId?: string; superExclusive?: boolean; signal?: AbortSignal },
   task: () => Promise<T>,
 ): Promise<T> {
-  const { signal } = input;
+  const { signal, conversationId } = input;
+  const tell = conversationId ? executionEventBus.emitterFor(conversationId) : undefined;
   const runId = input.runId ?? (input.superExclusive ? randomUUID() : undefined);
   const release = runId && input.superExclusive
     ? await acquireWorkspaceRunBarrierWhenAvailable(runId, signal)
     : undefined;
   try {
-    if (!letsIn(barriers.get(barrierKey()), runId)) await waitForWorkspaceRunAdmission(runId, signal);
+    if (!letsIn(barriers.get(barrierKey()), runId)) {
+      tell?.({ type: 'run:held' });
+      await waitForWorkspaceRunAdmission(runId, signal).finally(() => tell?.({ type: 'run:held', over: true }));
+    }
     const barrier = barriers.get(barrierKey());
     return await admittedUnder.run(letsIn(barrier, runId) ? barrier?.holderRunId : undefined, task);
   } finally {

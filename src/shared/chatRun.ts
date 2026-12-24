@@ -14,9 +14,10 @@ function waitOf({ kind, state }: ModelStatusEvent): ChatRun['waitsFor'] {
   return undefined;
 }
 
-/** A wait is over with the next thing that happens. */
+/** A wait is over with the next thing that happens. Only a run that begins says that one for an automation is over. */
 function goesOn(run: ChatRun | undefined, event: ExecutionEvent): ChatRun | undefined {
   if (run?.retryAt === undefined && run?.waitsFor === undefined) return run;
+  if (run.waitsFor === 'automation' && !event.type.startsWith('run:')) return run;
   if (event.type === 'recovery:retry' || (event.type === 'model:status' && event.kind === 'accounting')) return run;
   const { retryAt: _retryAt, waitsFor: _waitsFor, ...rest } = run;
   return rest;
@@ -55,6 +56,10 @@ export function chatRunAfter(before: ChatRun | undefined, event: ExecutionEvent)
   const run = goesOn(before, event);
   if (event.depth) return afterHelperEvent(run, event);
   switch (event.type) {
+    case 'run:held': {
+      if (event.over) return run?.id.startsWith('held-') ? undefined : run;
+      return { ...(run ?? { id: `held-${event.seq}`, startedAt: event.timestamp, steps: [] }), waitsFor: 'automation' };
+    }
     case 'run:start': return { id: `run-${event.seq}`, startedAt: event.timestamp, steps: [] };
     case 'run:done': return undefined;
     case 'recovery:retry': return run && { ...run, retryAt: event.retryAt };

@@ -31,6 +31,14 @@ describe('what a chat works on', () => {
     expect(after(...waits, status({ kind: 'status', state: 'working' }))).not.toHaveProperty('waitsFor');
   });
 
+  it('knows that an automation holds the chat back until a run begins or nobody waits any more', () => {
+    const held = { type: 'run:held' } as Facts;
+    expect(after(held, status({ kind: 'status', state: 'working' }))).toMatchObject({ waitsFor: 'automation', steps: [] });
+    expect(after(held, begun)).toEqual({ id: 'run-1', startedAt: 1, steps: [] });
+    expect(after(held, { type: 'run:held', over: true } as Facts)).toBeUndefined();
+    expect(after(begun, held, { type: 'run:held', over: true } as Facts)).toEqual({ id: 'run-0', startedAt: 0, steps: [] });
+  });
+
   it('keeps the last line a tool wrote while it works', () => {
     const call = { type: 'tool:call', toolCallId: 'a', name: 'bash__run', args: '{}' } as Facts;
     const says = (message: string) => ({ type: 'tool:progress', toolCallId: 'a', name: 'bash__run', progress: 1, message }) as Facts;
