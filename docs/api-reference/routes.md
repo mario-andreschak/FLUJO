@@ -101,13 +101,16 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/flow/generate` | POST | [source](../../src/app/api/flow/generate/route.ts) |
 | `/api/flow/generate/visual` | POST | [source](../../src/app/api/flow/generate/visual/route.ts) |
 | `/api/flow/improve` | POST | [source](../../src/app/api/flow/improve/route.ts) |
+| `/api/flow/list` | GET | [source](../../src/app/api/flow/list/route.ts) |
 | `/api/flow/model-agent` | POST | [source](../../src/app/api/flow/model-agent/route.ts) |
 | `/api/flow/prompt-renderer` | POST | [source](../../src/app/api/flow/prompt-renderer/route.ts) |
 | `/api/flow/quick-chat` | POST | [source](../../src/app/api/flow/quick-chat/route.ts) |
 | `/api/flow/repair` | POST | [source](../../src/app/api/flow/repair/route.ts) |
 | `/api/flow/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/flow/[id]/route.ts) |
+| `/api/flow/{id}/changes` | POST | [source](../../src/app/api/flow/[id]/changes/route.ts) |
 | `/api/flow/{id}/convert-process-to-subflow` | POST | [source](../../src/app/api/flow/[id]/convert-process-to-subflow/route.ts) |
 | `/api/flow/{id}/models` | GET | [source](../../src/app/api/flow/[id]/models/route.ts) |
+| `/api/flow/{id}/use` | GET | [source](../../src/app/api/flow/[id]/use/route.ts) |
 | `/api/flow/{id}/versions` | GET | [source](../../src/app/api/flow/[id]/versions/route.ts) |
 | `/api/flow/{id}/versions/{versionId}` | GET | [source](../../src/app/api/flow/[id]/versions/[versionId]/route.ts) |
 | `/api/git` | POST | [source](../../src/app/api/git/route.ts) |
@@ -173,7 +176,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/model/provider` | POST | [source](../../src/app/api/model/provider/route.ts) |
 | `/api/model/subscriptions` | GET, POST | [source](../../src/app/api/model/subscriptions/route.ts) |
 | `/api/model/test` | POST | [source](../../src/app/api/model/test/route.ts) |
-| `/api/model/{id}` | DELETE, GET, PUT | [source](../../src/app/api/model/[id]/route.ts) |
+| `/api/model/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/model/[id]/route.ts) |
 | `/api/network-exposure` | GET | [source](../../src/app/api/network-exposure/route.ts) |
 | `/api/oauth/callback` | GET, POST | [source](../../src/app/api/oauth/callback/route.ts) |
 | `/api/oauth/initiate` | POST | [source](../../src/app/api/oauth/initiate/route.ts) |
@@ -347,6 +350,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/personas/{personaId}/memories/{memoryId}/restore` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/restore/route.ts) |
 | `/v1/personas/{personaId}/runtime-recovery` | POST | [source](../../src/app/v1/personas/[personaId]/runtime-recovery/route.ts) |
 | `/v1/personas/{personaId}/storage-stats` | GET | [source](../../src/app/v1/personas/[personaId]/storage-stats/route.ts) |
+| `/v1/personas/{personaId}/versions` | GET, POST | [source](../../src/app/v1/personas/[personaId]/versions/route.ts) |
 | `/v1/personas/{personaId}/work-items` | GET, POST | [source](../../src/app/v1/personas/[personaId]/work-items/route.ts) |
 | `/v1/personas/{personaId}/work-items/promote-todo` | POST | [source](../../src/app/v1/personas/[personaId]/work-items/promote-todo/route.ts) |
 | `/v1/personas/{personaId}/work-items/{workItemId}` | DELETE, GET, PATCH | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/route.ts) |
