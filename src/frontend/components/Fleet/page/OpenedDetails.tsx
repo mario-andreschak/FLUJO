@@ -7,7 +7,7 @@ import type { FleetMachineCreationView, FleetProblem } from '@/shared/types/flee
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { a2aService } from '@/frontend/services/a2a';
 import { FLEET_API, made } from '../api';
-import { isBuilding } from '../creations';
+import { BUILDING_PREFIX, isBuilding } from '../creations';
 import FleetProblemAlert from '../FleetProblemAlert';
 import TeamDetails from '../teams/TeamDetails';
 import type { FactoryTreeState } from '../teams/useFactoryTree';
@@ -20,7 +20,7 @@ import ThisComputer from './ThisComputer';
 import type { MachinesAddress } from './useMachinesAddress';
 
 export const removedAgent = (id: string) => `outside:${id}`;
-export const removedBuild = (creationId: string) => `build:${creationId}`;
+const removedBuild = (creationId: string) => `build:${creationId}`;
 
 /** Whatever the person opened: this computer, another machine, one that is being made, a team or an agent of another program. */
 export default function OpenedDetails({ entry, page, address, creations, factoryTree, onAgentChanged, onAgentRemoved }: {
@@ -34,11 +34,11 @@ export default function OpenedDetails({ entry, page, address, creations, factory
 }) {
   const { t, formatList } = useI18n();
   const [failure, setFailure] = useState<FleetProblem | null>(null);
-  const { actions, unlessUndone, close, say } = page;
-  const showOnMap = () => address.showMap(true);
+  const { actions, unlessUndone, leave, say } = page;
+  const showOnMap = address.isMap ? undefined : () => address.showMap(true);
 
   const removeAgent = ({ id, name }: A2APeerView) => {
-    close();
+    leave(id);
     unlessUndone.add({
       id: removedAgent(id),
       message: t('fleet.outside.removed', { name }),
@@ -61,7 +61,7 @@ export default function OpenedDetails({ entry, page, address, creations, factory
       setFailure(result.problem);
       return;
     }
-    close();
+    leave(`${BUILDING_PREFIX}${creationId}`);
     say(t('fleet.panel.failedBuildRemoved', { name }));
     await page.refresh();
   };

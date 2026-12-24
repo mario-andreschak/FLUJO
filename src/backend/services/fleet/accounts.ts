@@ -201,9 +201,10 @@ function inBackground(accountId: string, read: Promise<unknown>): void {
  * (one read per account at a time); the answer never waits for it and says `reading` until the next overview read.
  */
 export async function accountViewsKeptFresh(now = Date.now()): Promise<FleetProviderAccountView[]> {
-  const file = await readFleetFile(FILE, checkFile, emptyFile);
+  const { accounts } = await readFleetFile(FILE, checkFile, emptyFile);
+  if (accounts.length === 0) return [];
   const machines = await machinesByAccount();
-  return file.accounts.map((account) => {
+  return accounts.map((account) => {
     const state = reads();
     const names = [account.accountId, ...(account.formerIds ?? [])].flatMap((id) => machines.get(id) ?? []).map(({ name }) => name);
     const view = { ...viewOf(account), ...(names.length > 0 ? { machines: names } : {}) };

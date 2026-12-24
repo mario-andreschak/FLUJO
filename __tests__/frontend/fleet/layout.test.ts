@@ -1,7 +1,4 @@
-import {
-  angleBetween, constellationRadius, layoutFleet, ringPhase, swarmNodeId, swarmsOf,
-  type FleetLayout, type MapMachineNode,
-} from '@/frontend/components/Fleet/layout';
+import { layoutFleet, swarmNodeId, type FleetLayout, type MapMachineNode } from '@/frontend/components/Fleet/layout';
 import { IDS, fleetFixture } from '../../fixtures/fleet/fleetFixture';
 
 const { overview } = fleetFixture(Date.parse('2026-12-20T10:00:00Z'));
@@ -11,7 +8,7 @@ const layout = layoutFleet(thisMachine, machines, swarms);
 const machineNodes = ({ nodes }: FleetLayout) => nodes.filter((node): node is MapMachineNode => node.kind === 'machine');
 const around = (all: FleetLayout) => machineNodes(all).filter(({ id }) => id !== all.centerId);
 const farOut = ({ x, y }: { x: number; y: number }) => Math.hypot(x, y);
-const angleOf = ({ x, y }: { x: number; y: number }) => Math.atan2(y, x);
+const fromStraightBelow = ({ x, y }: { x: number; y: number }) => Math.abs(Math.atan2(x, y));
 const onRing = (all: FleetLayout, radius: number) => around(all).filter((node) => Math.abs(farOut(node) - radius) < 0.01);
 
 describe('where everything stands on the map', () => {
@@ -36,8 +33,9 @@ describe('where everything stands on the map', () => {
   it('draws each team with every member around the one who leads, linked to its machine', () => {
     for (const { machineId, swarmId, members } of swarms) {
       const id = swarmNodeId(machineId, swarmId);
-      expect(layout.byId.get(id)).toMatchObject({ kind: 'swarm', r: constellationRadius(members.length) });
+      const team = layout.byId.get(id)!;
       const agents = layout.nodes.filter((node) => node.kind === 'agent' && node.swarmId === swarmId);
+      for (const agent of agents) expect(Math.hypot(agent.x - team.x, agent.y - team.y)).toBeLessThan(team.r);
       expect(agents).toHaveLength(members.length);
       expect(agents.filter((agent) => agent.kind === 'agent' && agent.lead)).toHaveLength(1);
       expect(layout.links).toContainEqual(expect.objectContaining({ kind: 'swarm', fromId: machineId, toId: id }));
@@ -52,15 +50,11 @@ describe('where everything stands on the map', () => {
   });
 
   it('puts no machine straight below this one, where its name is', () => {
-    for (const node of around(layout)) expect(angleBetween(angleOf(node), Math.PI / 2)).toBeGreaterThanOrEqual(0.4);
-    for (let ring = 0; ring < 6; ring += 1) {
-      for (let count = 1; count <= 7; count += 1) {
-        const phase = ringPhase(ring, count);
-        for (let index = 0; index < count; index += 1) {
-          expect(angleBetween(phase + (index / count) * Math.PI * 2, Math.PI / 2)).toBeGreaterThanOrEqual(0.4);
-        }
-      }
+    for (let count = 1; count <= 7; count += 1) {
+      const all = layoutFleet(thisMachine, Array.from({ length: count }, (_, index) => ({ ...machines[0], machineId: `m-${index}`, swarms: [] })), []);
+      for (const node of around(all)) expect(fromStraightBelow(node)).toBeGreaterThan(0.399);
     }
+    for (const node of around(layout)) expect(fromStraightBelow(node)).toBeGreaterThan(0.399);
   });
 
   it('hangs a team past the name of its machine', () => {
@@ -82,6 +76,7 @@ describe('where everything stands on the map', () => {
 
   it('lists a team once that the machine and the overview both tell about', () => {
     const laptop = machines.find(({ machineId }) => machineId === IDS.laptop)!;
-    expect(swarmsOf({ ...laptop, swarms: [swarms[2]] }, swarms).map(({ swarmId }) => swarmId)).toEqual(['team-docs']);
+    const { nodes } = layoutFleet(thisMachine, [{ ...laptop, swarms: [swarms[2]] }], swarms);
+    expect(nodes.flatMap((node) => (node.kind === 'swarm' && node.machineId === IDS.laptop ? [node.swarmId] : []))).toEqual(['team-docs']);
   });
 });

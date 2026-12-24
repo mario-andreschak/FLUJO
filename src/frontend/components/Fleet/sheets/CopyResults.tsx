@@ -19,7 +19,7 @@ function localItemOf(item: FleetCopyItem, items: LocalItems | null) {
  * The note for a copied item in the person's language when the page knows what it means (an Antigravity model, a
  * Claude login); otherwise the server's own words.
  */
-export function noticeText(entry: FleetCopyResultItem, items: LocalItems | null, t: Translator, locale: string): string | undefined {
+function noticeText(entry: FleetCopyResultItem, items: LocalItems | null, t: Translator, locale: string): string | undefined {
   if (!entry.notice) return undefined;
   if (locale === 'en') return entry.notice;
   const hint = localItemOf(entry.item, items)?.hint;

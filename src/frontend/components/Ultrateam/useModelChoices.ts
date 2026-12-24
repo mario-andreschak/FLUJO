@@ -11,7 +11,7 @@ export const TEAM_MACHINE = '';
  * Whose AIs to read for a member's machine: the team's own machine, this machine (no id), a machine linked here, or a
  * machine only the team's machine reaches (read through it).
  */
-export function modelSource(machineId: string, where: Pick<TeamMachines, 'place' | 'thisMachineId' | 'linkedHere'>): ModelSource {
+function modelSource(machineId: string, where: Pick<TeamMachines, 'place' | 'thisMachineId' | 'linkedHere'>): ModelSource {
   const host = where.place.machineId;
   if (machineId === TEAM_MACHINE) return host ? { machineId: host } : {};
   if (machineId === where.thisMachineId) return {};

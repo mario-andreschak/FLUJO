@@ -10,7 +10,6 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FleetMachineView, FleetRemoteResources } from '@/shared/types/fleet';
 import { SECOND_OPINION_TITLE } from '@/shared/types/meeting';
 import FleetProblemAlert from '../FleetProblemAlert';
-import { controlWhy } from '../fleetText';
 import { clock } from './machineWords';
 import { pathThere } from './thereLinks';
 import ThereRow from './ThereRow';
@@ -57,14 +56,13 @@ export default function WhatItHas({ machine, actions, there, onUseHere }: {
   const { t, formatNumber } = useI18n();
   const kindsOf = useKinds();
   const { resources, problem, isWaking, wake } = there;
-  const { open } = machine.controls;
+  const { open, wake: { available: canWake } } = machine.controls;
   const row = (thing: Omit<Thing, 'id'>): ReactNode => <ThereRow machine={machine} actions={actions} {...thing} />;
 
   const body = () => {
     if (resources) {
       return (
         <>
-          {!open.available && <Typography variant="body2" color="textSecondary">{controlWhy(open, t)}</Typography>}
           {kindsOf(resources).map(({ title, things, older = 0, allPath }) => {
             const count = things.length + older;
             const isMeetings = title === 'machines.has.meetings';
@@ -86,8 +84,8 @@ export default function WhatItHas({ machine, actions, there, onUseHere }: {
     if (machine.state === 'online' || isWaking) return <Spinner />;
     return (
       <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
-        <Typography variant="body2" color="textSecondary">{t('machines.has.asleep')}</Typography>
-        <QuietButton sx={{ ml: -1.5 }} onClick={() => { void wake(); }}>{t('machines.has.wake')}</QuietButton>
+        <Typography variant="body2" color="textSecondary">{t(canWake ? 'machines.has.asleep' : 'machines.has.away')}</Typography>
+        <QuietButton sx={{ ml: -1.5 }} onClick={() => { void wake(); }}>{t(canWake ? 'machines.has.wake' : 'ui.tryAgain')}</QuietButton>
       </Stack>
     );
   };

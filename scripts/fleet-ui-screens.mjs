@@ -100,6 +100,18 @@ async function choose(page, name, line) {
   await page.getByRole('menuitem', { name: line, exact: true }).click();
 }
 
+async function chooseSeveral(page) {
+  await page.getByRole('button', { name: 'More for this list' }).click();
+  await page.getByRole('menuitem', { name: 'Choose several' }).click();
+  for (const name of [/^Docker sandbox/, /^Fly edge/, /^Modal worker/]) await page.getByRole('checkbox', { name }).click();
+}
+
+/** As many machines as a small company has. */
+function manyMachines({ overview }) {
+  const [machine] = overview.machines;
+  overview.machines.push(...Array.from({ length: 40 }, (_, index) => ({ ...machine, machineId: `m_worker${index}`, name: `Fleet worker node ${String(index + 1).padStart(2, '0')}`, swarms: [] })));
+}
+
 async function copyWithSecrets(page) {
   await choose(page, 'Travel laptop', 'Copy to it');
   const sheet = page.getByRole('dialog', { name: 'Copy to Travel laptop' });
@@ -152,6 +164,8 @@ const SCENES = [
   { name: '03b-list-1024', viewport: { width: 1024, height: 768 } },
   { name: '04-list-phone', viewport: PHONE },
   { name: '04b-list-360', viewport: { width: 360, height: 780 } },
+  { name: '04c-choose-several', run: chooseSeveral },
+  { name: '04d-choose-several-phone', viewport: PHONE, run: chooseSeveral },
   { name: '05-machine-problem', at: machineAt('runpod') },
   { name: '06-machine', at: machineAt('laptop') },
   { name: '06a-machine-has', at: machineAt('laptop'), run: async (page) => { await folds(page, /^AI models/, /^Apps/, /^Meetings/); await page.getByRole('button', { name: /^AI models/ }).scrollIntoViewIfNeeded(); } },
@@ -171,6 +185,7 @@ const SCENES = [
   { name: '06g-in-step-phone', viewport: PHONE, at: machineAt('laptop'), options: { inStep: IN_STEP }, run: keepInStep },
   { name: '07-team', at: () => '?team=team-relaunch' },
   { name: '07a-team-members', at: () => '?team=team-relaunch', run: async (page) => { await folds(page, /^Members/, /^Messages/); await page.getByRole('button', { name: /^Members/ }).scrollIntoViewIfNeeded(); } },
+  { name: '07d-team-stopped', at: () => '?team=team-relaunch', run: async (page) => { await page.getByRole('region', { name: 'Website relaunch' }).getByRole('button', { name: 'More options' }).click(); await page.getByRole('menuitem', { name: 'Stop team' }).click(); await page.getByRole('button', { name: 'Undo' }).first().waitFor({ timeout: WAIT }); } },
   { name: '07b-team-elsewhere', at: ({ IDS }) => `?team=team-docs&on=${IDS.laptop}` },
   { name: '07c-factory-elsewhere', at: ({ IDS }) => `?team=fleet-nightly&on=${IDS.home}` },
   { name: '08-add', at: () => '?add=choose' },
@@ -252,6 +267,7 @@ const SCENES = [
     },
   },
   { name: '17-older-machine', at: machineAt('flyBackup') },
+  { name: '17e-choices-off', at: machineAt('flyBackup'), run: async (page) => { await page.getByRole('button', { name: 'More for Fly backup', exact: true }).click(); await page.getByRole('menu').waitFor({ timeout: WAIT }); } },
   { name: '17a-size', at: machineAt('flyEdge'), run: async (page) => { await choose(page, 'Fly edge', 'Change size'); } },
   { name: '17b-power', at: machineAt('flyEdge'), run: async (page) => { await choose(page, 'Fly edge', 'When it sleeps'); } },
   { name: '17c-delete', at: machineAt('flyEdge'), run: async (page) => { await choose(page, 'Fly edge', 'Delete'); await page.getByRole('dialog').waitFor({ timeout: WAIT }); } },
@@ -276,6 +292,8 @@ const SCENES = [
   { name: '30a-map-open', at: ({ IDS }) => `?view=map&machine=${IDS.flyEdge}` },
   { name: '30b-map-phone', viewport: PHONE, at: () => '?view=map' },
   { name: '30c-map-team', at: () => '?view=map&team=team-relaunch' },
+  { name: '30e-map-many', prepare: manyMachines, at: () => '?view=map' },
+  { name: '30f-map-many-phone', viewport: PHONE, prepare: manyMachines, at: () => '?view=map' },
   { name: '30d-map-alone', options: { empty: true }, at: () => '?view=map' },
 ];
 
@@ -294,6 +312,7 @@ async function main() {
   const browser = await loadChromium();
   const shoot = async (scene, attempt) => {
     const fixture = modules.fleetFixture();
+    scene.prepare?.(fixture);
     const mock = modules.createFleetMock(fixture, scene.options ?? {});
     const theme = scene.theme ?? options.theme ?? 'dark';
     const viewport = scene.viewport ?? DESKTOP;

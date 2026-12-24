@@ -5,11 +5,13 @@ import type { FleetProblem } from '@/shared/types/fleet';
 
 export interface Step {
   id: string;
+  /** What the page shows as done meanwhile, when it is more than `id`. */
+  covers?: readonly string[];
   /** Says it as done, beside Undo. */
   message: string;
   /** Really does it, once Undo is gone. Answers why it failed. */
   run: () => Promise<FleetProblem | undefined>;
-  undo?: () => void;
+  undo?: () => Promise<void>;
 }
 
 /**
@@ -17,8 +19,7 @@ export interface Step {
  * done when its Undo goes away or the person leaves the page.
  */
 export function useUnlessUndone(refresh: () => Promise<unknown>) {
-  const [steps, setSteps] = useState<Step[]>([]);
-  const [done, setDone] = useState<ReadonlySet<string>>(() => new Set());
+  const [shown, setShown] = useState<readonly { step: Step; isWaiting: boolean }[]>([]);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const waiting = useRef(new Map<string, Step>());
   const refreshNow = useLatest(refresh);
@@ -26,10 +27,10 @@ export function useUnlessUndone(refresh: () => Promise<unknown>) {
   const take = useCallback((id: string) => {
     const step = waiting.current.get(id);
     waiting.current.delete(id);
-    setSteps((now) => now.filter((entry) => entry.id !== id));
+    setShown((now) => now.map((entry) => (entry.step === step ? { step, isWaiting: false } : entry)));
     return step;
   }, []);
-  const showAgain = useCallback((id: string) => setDone((now) => new Set([...now].filter((entry) => entry !== id))), []);
+  const showAgain = useCallback((done: Step) => setShown((now) => now.filter(({ step }) => step !== done)), []);
 
   const finish = useCallback(async (id: string) => {
     const step = take(id);
@@ -37,7 +38,7 @@ export function useUnlessUndone(refresh: () => Promise<unknown>) {
     const failed = await step.run();
     if (failed) setProblem(failed);
     await refreshNow.current();
-    showAgain(id);
+    showAgain(step);
   }, [refreshNow, showAgain, take]);
 
   useEffect(() => {
@@ -52,19 +53,23 @@ export function useUnlessUndone(refresh: () => Promise<unknown>) {
   const add = useCallback((step: Step) => {
     waiting.current.set(step.id, step);
     setProblem(null);
-    setDone((now) => new Set(now).add(step.id));
-    setSteps((now) => [...now.filter(({ id }) => id !== step.id), step]);
+    setShown((now) => [...now.filter((entry) => entry.step.id !== step.id), { step, isWaiting: true }]);
   }, []);
-  const undo = useCallback((id: string) => {
-    take(id)?.undo?.();
-    showAgain(id);
+  const undo = useCallback(async (id: string) => {
+    const step = take(id);
+    if (!step) return;
+    if (step.undo) await step.undo();
+    showAgain(step);
   }, [showAgain, take]);
 
-  const toasts: UndoToastItem[] = steps.map(({ id, message }) => ({ id, message, onUndo: undo }));
+  const stepsThatWait = shown.flatMap(({ step, isWaiting }) => (isWaiting ? [step] : []));
   return {
     add,
-    isDone: (id: string) => done.has(id),
-    toasts,
+    undo,
+    isDone: (id: string) => shown.some(({ step }) => (step.covers ?? [step.id]).includes(id)),
+    /** It can still be undone. */
+    isWaiting: (id: string) => stepsThatWait.some((step) => step.id === id),
+    toasts: stepsThatWait.map(({ id, message }): UndoToastItem => ({ id, message, onUndo: undo })),
     dismiss: (id: string) => { void finish(id); },
     problem,
     forgetProblem: () => setProblem(null),

@@ -287,6 +287,19 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
         return { status: 200, body: { link: { ...fixture.linkAnswer.link, machineId: target.machineId, localName: name } } };
       }
     }
+    if (path === '/api/fleet/machines/actions' && method === 'POST') {
+      const results = (record.machineIds as string[]).map((machineId) => {
+        const { problem } = machine(machineId)!;
+        return record.action === 'wake' && problem ? { machineId, problem } : { machineId };
+      });
+      const done = new Set(results.filter(({ problem }) => !problem).map(({ machineId }) => machineId));
+      const changed = (entry: FleetMachineView): FleetMachineView[] => {
+        if (!done.has(entry.machineId)) return [entry];
+        return record.action === 'disconnect' ? [] : [{ ...entry, state: record.action === 'sleep' ? 'sleeping' : 'online' }];
+      };
+      overview = { ...overview, machines: overview.machines.flatMap(changed) };
+      return { status: 200, body: { results } };
+    }
     if (path === '/api/fleet/machines' && method === 'GET') {
       if (options.failMachinesInfo) return fleetFailure(500, { code: 'INTERNAL', message: 'The list of cloud machines could not be read.', at: now() });
       const sizes = options.runpodCpuOnly

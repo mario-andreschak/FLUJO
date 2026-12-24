@@ -33,9 +33,13 @@ export default function OutsideDetails({ agent, onChanged, onRemove }: { agent: 
 
   return (
     <Stack component="section" aria-labelledby={id} data-outside-agent={agent.id} spacing={2.5}>
-      <DetailsHead id={id} name={name} about={t('machines.outside.what')}>
+      <DetailsHead
+        id={id}
+        name={name}
+        about={t('machines.outside.what')}
+        menu={<MoreMenu label={t('machines.more', { name })} items={[{ key: 'remove', label: t('fleet.outside.remove'), onSelect: onRemove }]} />}
+      >
         <Button variant="outlined" color="inherit" disabled={isChecking} onClick={() => { void check(); }}>{t('fleet.outside.check')}</Button>
-        <MoreMenu label={t('machines.more', { name })} items={[{ key: 'remove', label: t('fleet.outside.remove'), onSelect: onRemove }]} />
       </DetailsHead>
       <Box aria-live="polite">
         {answers && <Typography variant="body2" color="success.main">{t('fleet.outside.checked', { name })}</Typography>}

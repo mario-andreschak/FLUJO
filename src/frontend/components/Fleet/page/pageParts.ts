@@ -17,8 +17,10 @@ export interface PageParts {
   unlessUndone: UnlessUndone;
   nameOf: (machineId: string) => string | null;
   open: (opened: Opened, part?: string) => void;
-  close: () => void;
-  refresh: (options?: { fresh?: boolean }) => Promise<unknown>;
+  /** Closes the details of something that is gone. */
+  leave: (id: string) => void;
+  /** Answers whether the machines could be read. */
+  refresh: (options?: { fresh?: boolean }) => Promise<boolean>;
   /** One quiet line at the top of the page. */
   say: (text: string) => void;
   openWindow: OpenWindow;

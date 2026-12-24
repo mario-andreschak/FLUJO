@@ -10,6 +10,8 @@ export interface PlaceData extends Record<string, unknown> {
   shown: Shown;
   href: string;
   isOpen: boolean;
+  /** This computer. */
+  isThis?: boolean;
   /** Room for the name, in the map's own size. */
   nameRoom: number;
   /** A team above its machine has its name above it, clear of the machine. */

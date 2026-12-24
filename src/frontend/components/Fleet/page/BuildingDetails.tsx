@@ -11,7 +11,7 @@ import FleetProblemAlert from '../FleetProblemAlert';
 import { PROVIDER_NAMES } from '../fleetText';
 
 /** A creation's progress from what the server reports and every live step event about it. */
-export function buildingProgress(creation: FleetMachineCreationView, events: readonly FleetEvent[]): CreationProgress {
+function buildingProgress(creation: FleetMachineCreationView, events: readonly FleetEvent[]): CreationProgress {
   const fromEvents = events.reduce((progress, event) => applyStepEvent(progress, event, creation.creationId), NO_PROGRESS);
   return applyCreationView(fromEvents, creation);
 }

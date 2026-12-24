@@ -21,10 +21,22 @@ const DOING: Record<FleetMachineAction['action'], TranslationKey> = {
 };
 const ACTIONS = Object.keys(DOING) as FleetMachineAction['action'][];
 
+/** What its state does not show by itself. */
+const DONE: Partial<Record<FleetMachineAction['action'], TranslationKey>> = {
+  restart: 'machines.did.restart',
+  update: 'machines.did.update',
+  resize: 'machines.did.resize',
+  'set-power': 'machines.did.setPower',
+  delete: 'machines.did.delete',
+};
+
+/** Longer than FLUJO itself works on it. */
+export const actionTimeoutMs = (action: FleetMachineAction['action']) => fleetActionLimitMs(action) + ANSWER_MARGIN_MS;
+
 export function useMachineActions(machine: FleetMachineView, page: PageParts) {
   const { t } = useI18n();
   const [problem, setProblem] = useState<FleetProblem | null>(null);
-  const { actions, unlessUndone, refresh, close, openWindow } = page;
+  const { actions, unlessUndone, refresh, leave, say, openWindow } = page;
   const { machineId, name } = machine;
   const key = (what: string) => `${machineId}:${what}`;
   const doing = ACTIONS.find((action) => actions.isPending(key(action)));
@@ -32,10 +44,13 @@ export function useMachineActions(machine: FleetMachineView, page: PageParts) {
   const act = async (action: FleetMachineAction): Promise<boolean> => {
     setProblem(null);
     const result = await actions.run<FleetMachineActionResult>(key(action.action), FLEET_API.machineAction(machineId), {
-      method: 'POST', body: action, timeoutMs: fleetActionLimitMs(action.action) + ANSWER_MARGIN_MS,
+      method: 'POST', body: action, timeoutMs: actionTimeoutMs(action.action),
     });
     if (!result.ok) setProblem(result.problem);
+    if (result.ok && action.action === 'delete') leave(machineId);
     await refresh();
+    const done = DONE[action.action];
+    if (result.ok && done) say(t(done, { name }));
     return result.ok;
   };
   const open = async (path?: string): Promise<boolean> => {
@@ -54,7 +69,7 @@ export function useMachineActions(machine: FleetMachineView, page: PageParts) {
     return result.ok;
   };
   const unlink = () => {
-    close();
+    leave(machineId);
     unlessUndone.add({
       id: machineId,
       message: t('machines.unlinked', { name }),

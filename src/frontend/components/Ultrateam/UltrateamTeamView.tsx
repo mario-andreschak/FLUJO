@@ -46,10 +46,14 @@ export function UltrateamTeamView({ teamId, workspace, machineId, isUntitled = f
   const members = team && t('machines.has.count', { kind: t('ultrateam.members'), count: formatNumber(team.members.length) });
   return (
     <Stack component="section" {...(isUntitled ? { 'aria-label': name } : { 'aria-labelledby': id })} data-ultrateam-view={teamId} spacing={2.5}>
-      <DetailsHead id={id} name={!isUntitled && name} about={about ?? (machineId && t('ultrateam.view.onMachine', { machine: machines.teamMachineName }))}>
+      <DetailsHead
+        id={id}
+        name={!isUntitled && name}
+        about={about ?? (machineId && t('ultrateam.view.onMachine', { machine: machines.teamMachineName }))}
+        menu={<MoreMenu label={t('ui.moreOptions')} items={[...(isLive ? [{ key: 'stop', label: t('ultrateam.action.stop'), onSelect: stop }] : []), ...more]} />}
+      >
         {team?.status === 'working' && <Button variant="outlined" color="inherit" disabled={isBusy} onClick={() => { void act({ action: 'pause' }); }}>{t('ultrateam.action.pause')}</Button>}
         {team?.status === 'paused' && <Button variant="outlined" color="inherit" disabled={isBusy} onClick={() => { void act({ action: 'resume' }); }}>{t('ultrateam.action.resume')}</Button>}
-        <MoreMenu label={t('ui.moreOptions')} items={[...(isLive ? [{ key: 'stop', label: t('ultrateam.action.stop'), onSelect: stop }] : []), ...more]} />
         {onClose && <QuietButton onClick={onClose}>{t('ui.close')}</QuietButton>}
       </DetailsHead>
       <Stack spacing={1}>

@@ -18,7 +18,9 @@ export interface MachineListProps {
   /** The entry whose details stand beside the list. */
   openKey?: string;
   hrefOf: (opened: Opened) => string;
-  onOpen: (opened: Opened) => void;
+  onSelect: (opened: Opened) => void;
+  /** Ids of machines, while several are chosen. */
+  chosen?: ReadonlySet<string>;
   search: string;
   onSearch: (search: string) => void;
   show: ShownPart;
@@ -26,7 +28,7 @@ export interface MachineListProps {
   more: MoreMenuItem[];
 }
 
-export default function MachineList({ sections, thisMachine, thisNote, nameOf, openKey, hrefOf, onOpen, search, onSearch, show, onShow, more }: MachineListProps) {
+export default function MachineList({ sections, thisMachine, thisNote, nameOf, openKey, hrefOf, onSelect, chosen, search, onSearch, show, onShow, more }: MachineListProps) {
   const { t } = useI18n();
   const lines = sections.flatMap(({ key, entries }): Line[] => [...(key === 'machines' ? [] : [{ heading: key }]), ...entries.map((entry) => ({ entry }))]);
   const openedIn = (line: Line) => ('entry' in line ? openedOf(line.entry, thisMachine.machineId) : undefined);
@@ -55,7 +57,7 @@ export default function MachineList({ sections, thisMachine, thisNote, nameOf, o
             const opened = openedOf(line.entry, thisMachine.machineId);
             return (
               <li key={keyOf(opened)}>
-                <EntryRow entry={line.entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={nameOf} href={hrefOf(opened)} isOpen={isOpen(opened)} onOpen={() => onOpen(opened)} />
+                <EntryRow entry={line.entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={nameOf} href={hrefOf(opened)} isOpen={isOpen(opened)} isChosen={chosen?.has(opened.id)} onSelect={() => onSelect(opened)} />
               </li>
             );
           }}

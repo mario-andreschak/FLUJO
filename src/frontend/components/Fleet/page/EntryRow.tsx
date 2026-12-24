@@ -1,6 +1,6 @@
 'use client';
 
-import { Box, Typography } from '@mui/material';
+import { Box, Checkbox, Typography } from '@mui/material';
 import { ItemRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetMachineView, FleetSwarmSummary } from '@/shared/types/fleet';
@@ -18,7 +18,9 @@ export interface EntryRowProps {
   nameOf: (machineId: string) => string | null;
   href: string;
   isOpen: boolean;
-  onOpen: () => void;
+  /** Set while several are chosen: a click chooses instead of opening. */
+  isChosen?: boolean;
+  onSelect: () => void;
 }
 
 function Name({ children }: { children: string }) {
@@ -55,7 +57,7 @@ function TeamStateIn({ team }: { team: FleetSwarmSummary }) {
   );
 }
 
-export default function EntryRow({ entry, thisMachine, thisNote, nameOf, href, isOpen, onOpen }: EntryRowProps) {
+export default function EntryRow({ entry, thisMachine, thisNote, nameOf, href, isOpen, isChosen, onSelect }: EntryRowProps) {
   const words = useI18n();
   const row = (() => {
     switch (entry.kind) {
@@ -80,10 +82,11 @@ export default function EntryRow({ entry, thisMachine, thisNote, nameOf, href, i
   return (
     <ItemRow
       roomy
-      href={href}
-      onSelect={onOpen}
-      selected={isOpen}
-      leading={<MachineIcon of={row.icon} />}
+      href={isChosen === undefined ? href : undefined}
+      checked={isChosen}
+      onSelect={onSelect}
+      selected={isChosen ?? isOpen}
+      leading={isChosen === undefined ? <MachineIcon of={row.icon} /> : <Checkbox aria-hidden="true" checked={isChosen} tabIndex={-1} slotProps={{ input: { tabIndex: -1 } }} sx={{ p: 0.75 }} />}
       primary={<Name>{row.name}</Name>}
       secondary={row.about}
       state={row.state}

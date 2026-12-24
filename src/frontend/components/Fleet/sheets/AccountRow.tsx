@@ -7,15 +7,16 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetAccountAnswer, FleetProblem, FleetProviderAccountView } from '@/shared/types/fleet';
 import { FLEET_API } from '../api';
 import FleetProblemAlert from '../FleetProblemAlert';
-import { PROVIDER_NAMES, relativeTime } from '../fleetText';
+import { PROVIDER_NAMES, dollars, relativeTime } from '../fleetText';
 import type { PageParts } from '../page/pageParts';
 import type { Words } from '../page/machineWords';
 
 const CHECK_TIMEOUT_MS = 60_000;
 
-function aboutAccount(account: FleetProviderAccountView, { t, formatNumber, localeInfo }: Words): string {
+function aboutAccount(account: FleetProviderAccountView, words: Words): string {
+  const { t, localeInfo } = words;
   const when = (iso?: string) => relativeTime(iso, localeInfo.languageTag, t);
-  const amount = account.balanceUsd === undefined ? null : formatNumber(account.balanceUsd, { style: 'currency', currency: 'USD' });
+  const amount = account.balanceUsd === undefined ? null : dollars(account.balanceUsd, words);
   const isBalanceOlder = Boolean(account.balanceReadAt && account.checkedAt && account.balanceReadAt < account.checkedAt);
   return [
     PROVIDER_NAMES[account.provider],

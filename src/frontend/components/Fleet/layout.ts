@@ -88,10 +88,10 @@ const NAME_ROOM = 240;
 const NAME_GAP = 8;
 
 export const swarmNodeId = (machineId: string, swarmId: string) => `swarm:${machineId}:${swarmId}`;
-export const agentNodeId = (machineId: string, swarmId: string, name: string) => `agent:${machineId}:${swarmId}:${name}`;
+const agentNodeId = (machineId: string, swarmId: string, name: string) => `agent:${machineId}:${swarmId}:${name}`;
 
 /** Radius of a swarm's constellation for its member count. */
-export function constellationRadius(members: number): number {
+function constellationRadius(members: number): number {
   if (members <= 1) return 14;
   return Math.min(46, 16 + members * 4.5);
 }
@@ -102,7 +102,7 @@ function isLead(member: FleetSwarmMemberSummary, index: number, members: FleetSw
 }
 
 /** Agents of a swarm around its centre: the lead in the middle, the others on a circle. */
-export function placeAgents(swarm: FleetSwarmSummary, center: Vec, machineId: string, swarmNode: string): MapAgentNode[] {
+function placeAgents(swarm: FleetSwarmSummary, center: Vec, machineId: string, swarmNode: string): MapAgentNode[] {
   const members = swarm.members;
   const radius = constellationRadius(members.length);
   const others = members.filter((member, index) => !isLead(member, index, members)).length;
@@ -141,7 +141,7 @@ function swarmReach(swarms: FleetSwarmSummary[], machineRadius: number): number 
 const labelClearance = (angle: number) => LABEL_ROOM * Math.max(0, Math.sin(angle));
 
 /** The smallest angle between two directions, 0…π. */
-export function angleBetween(a: number, b: number): number {
+function angleBetween(a: number, b: number): number {
   const turn = Math.PI * 2;
   const difference = (((a - b) % turn) + turn) % turn;
   return Math.min(difference, turn - difference);
@@ -151,7 +151,7 @@ export function angleBetween(a: number, b: number): number {
  * The first angle of a ring's machines. Rings start at different angles so machines don't line up behind the ones
  * on the ring inside; a machine is never put straight below the centre, where this machine's name is.
  */
-export function ringPhase(ringIndex: number, count: number, inside: number[] = []): number {
+function ringPhase(ringIndex: number, count: number, inside: number[] = []): number {
   const start = -Math.PI / 2 + ringIndex * 0.95 + (count === 1 ? 0.35 : 0);
   const below = Math.PI / 2;
   const score = (phase: number) => {
@@ -201,7 +201,7 @@ export function curveBetween(from: Vec, to: Vec, bend = 0.14): Vec {
 }
 
 /** The swarms a machine hosts: its own list and the overview's, each once. */
-export function swarmsOf(machine: FleetMachineView, allSwarms: FleetSwarmSummary[]): FleetSwarmSummary[] {
+function swarmsOf(machine: FleetMachineView, allSwarms: FleetSwarmSummary[]): FleetSwarmSummary[] {
   const seen = new Set<string>();
   const result: FleetSwarmSummary[] = [];
   for (const swarm of [...machine.swarms, ...allSwarms.filter((candidate) => candidate.machineId === machine.machineId)]) {

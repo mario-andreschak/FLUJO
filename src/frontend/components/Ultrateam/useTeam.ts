@@ -72,7 +72,7 @@ function useTeamMessages(teamId: string, place: TeamPlace, status: UltrateamView
  * The machines as the team's own machine sees them (#1894): for a team on a linked machine, the machines that machine
  * can place members on, named as it names them (this machine as this machine). Until it answers, only this machine.
  */
-export function teamMachines(
+function teamMachines(
   place: TeamPlace, fleet: { thisMachineId?: string; list: FleetMachineView[] }, thisMachine: string, hostMachines?: TeamMachine[],
 ): TeamMachines {
   const host = place.machineId;

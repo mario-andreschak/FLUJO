@@ -4,7 +4,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FleetAddressKind, FleetMachineView } from '@/shared/types/fleet';
 import { STEP_LABELS } from '../cloudSteps';
 import { isBuilding } from '../creations';
-import { PROVIDER_NAMES, STATE_KEYS, isOlderVersion, lastUsedAddress } from '../fleetText';
+import { PROVIDER_NAMES, STATE_KEYS, dollars, isOlderVersion, lastUsedAddress } from '../fleetText';
 import { problemWords } from '../problemWords';
 
 export type Words = Omit<ReturnType<typeof useI18n>, 'setLocale'>;
@@ -71,9 +71,10 @@ export function machineWhat(machine: FleetMachineView, words: Words, thisVersion
   return [...parts, isOlderVersion(machine.flujoVersion, thisVersion) && version].filter(Boolean).join(' · ');
 }
 
-function asleep({ cost }: FleetMachineView, { t, formatNumber }: Words): string {
+function asleep({ cost }: FleetMachineView, words: Words): string {
+  const { t } = words;
   const perMonth = cost?.sleepingPerMonthUsd;
-  if (perMonth) return t('machines.state.asleepCosts', { amount: formatNumber(perMonth, { style: 'currency', currency: 'USD' }) });
+  if (perMonth) return t('machines.state.asleepCosts', { amount: dollars(perMonth, words) });
   const isFree = perMonth === 0 || cost?.notes?.some(({ code }) => code === 'asleep-free' || code === 'runs-here');
   return t(isFree ? 'machines.state.asleepFree' : 'machines.state.asleep');
 }

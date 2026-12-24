@@ -1,7 +1,7 @@
 /** The page Machines (#1888) against recorded answers of every fleet route: its list, its address and its notices. */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
-import { FakeEventSource, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, t, writes } from '../../../fixtures/fleet/fleetPage';
+import { FakeEventSource, choose, closeToast, details, fixture, mock, noRow, openRow, openedAt, row, showPage, speak, startsWith, t, writes } from '../../../fixtures/fleet/fleetPage';
 
 const names = () => screen.getAllByRole('link', { hidden: true })
   .filter((link) => /^\/fleet\?/.test(link.getAttribute('href') ?? ''))
@@ -13,11 +13,11 @@ const pick = async (part: string) => {
 };
 
 describe('the list', () => {
-  it('names this computer first, then every machine by name, the teams at work and the agents of other programs', async () => {
+  it('names this computer first, then the machines that need a look, the others by name, the teams at work and the agents of other programs', async () => {
     showPage();
     await row('Paper reader');
     expect(names()).toEqual([
-      'This computer', 'Docker sandbox', 'Fly backup', 'Fly edge', 'Home server', 'Modal worker', 'RunPod GPU', 'Travel laptop',
+      'This computer', 'RunPod GPU', 'Docker sandbox', 'Fly backup', 'Fly edge', 'Home server', 'Modal worker', 'Travel laptop',
       'Website relaunch', 'Nightly checks', 'Docs translation', 'Paper reader',
     ]);
     expect(screen.getByRole('heading', { name: t('machines.section.teams') })).toBeInTheDocument();
@@ -106,6 +106,12 @@ describe('with nothing but this computer', () => {
     }
     expect(openedAt()).toBe('?add=choose');
   });
+
+  it('offers the button on the map too', async () => {
+    showPage({ empty: true, at: '?view=map' });
+    fireEvent.click(await screen.findByRole('button', { name: t('machines.page.add') }));
+    expect(await screen.findByRole('dialog', { name: t('machines.page.add') })).toBeInTheDocument();
+  });
 });
 
 describe('the address', () => {
@@ -130,6 +136,51 @@ describe('the address', () => {
   it('opens what a link leads to', async () => {
     showPage({ at: `?machine=${IDS.home}` });
     expect(await details('Home server')).toBeVisible();
+  });
+
+  const map = () => screen.findByRole('region', { name: t('fleet.map.label') });
+  const back = async () => { fireEvent.click(await screen.findByRole('button', { name: t('ui.back') })); };
+
+  it.each([
+    ['the map in its menu', () => choose(screen.getByRole('region', { name: 'Travel laptop' }), 'Travel laptop', t('machines.showOnMap'))],
+    ['the tab with the map', async () => { fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.map') })); }],
+  ])('shows the map with the open machine marked, not its details, after a click on %s', async (_what, showMap) => {
+    showPage();
+    await openRow('Travel laptop');
+    await showMap();
+    const place = within(await map()).getByRole('link', { name: startsWith('Travel laptop') });
+    expect(await map()).toBeVisible();
+    expect(place).toHaveAttribute('aria-current', 'true');
+    expect(screen.queryByRole('region', { name: 'Travel laptop' })).toBeNull();
+    fireEvent.click(place);
+    expect(await details('Travel laptop')).toBeVisible();
+    await back();
+    await waitFor(async () => expect(await map()).toBeVisible());
+    fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.list') }));
+    expect(await row('Travel laptop')).toBeVisible();
+  });
+
+  it('closes the details after somebody left "Add a machine" with the Back of the browser', async () => {
+    showPage();
+    await openRow('Travel laptop');
+    fireEvent.click(screen.getByRole('button', { name: t('machines.page.add') }));
+    await screen.findByRole('dialog', { name: t('machines.page.add') });
+    act(() => window.history.back());
+    await waitFor(() => expect(openedAt()).toBe(`?machine=${IDS.laptop}`));
+    await back();
+    await waitFor(() => expect(openedAt()).toBe(''));
+    expect(await row('Travel laptop')).toBeVisible();
+  });
+
+  it('stays on the map when the open machine is disconnected there', async () => {
+    showPage();
+    await openRow('Travel laptop');
+    fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.map') }));
+    fireEvent.click(within(await map()).getByRole('link', { name: startsWith('Travel laptop') }));
+    await choose(await details('Travel laptop'), 'Travel laptop', t('fleet.control.unlink'));
+    expect(openedAt()).toBe('?view=map');
+    expect(await map()).toBeVisible();
+    expect(screen.queryByText(t('magicLink.notFound'))).toBeNull();
   });
 
   it('says when what a link leads to is gone, and shows the list', async () => {

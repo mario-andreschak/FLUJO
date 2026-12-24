@@ -708,6 +708,15 @@ export const fleetMessageRows = {
     "Ela não aceita cópias deste computador. Permita lá “Mudar configurações”, em Máquinas, e também “Copiar logins” para chaves e logins.",
     "它不接受来自这台电脑的复制。请在那台机器的“机器”页面中允许“更改设置”；若要包含密钥和登录，还需允许“复制登录”。",
   ],
+  'fleet.control.why.noOperate': [
+    "It lets this computer start no teams. Allow “Run agents and teams” there, under Machines.",
+    "No deja que este ordenador inicie equipos. Permite allí «Iniciar agentes y equipos de IA», en Máquinas.",
+    "Von hier aus lassen sich dort keine Teams starten. Erlaube dort unter „Rechner“, „Agenten und Teams starten“.",
+    "Elle ne laisse pas cet ordinateur lancer des équipes. Autorisez là-bas « Lancer des agents et des équipes », dans Machines.",
+    "Non permette a questo computer di avviare team. Consenti lì “Avviare agenti e team”, in Macchine.",
+    "Ela não deixa este computador iniciar equipes. Permita lá “Iniciar agentes e equipes”, em Máquinas.",
+    "它不允许这台电脑启动团队。请在那台机器的“机器”页面中允许“运行智能体和团队”。",
+  ],
   'fleet.control.why.thisFlujo': [
     "This is the computer FLUJO runs on.",
     "Es el ordenador en el que funciona FLUJO.",

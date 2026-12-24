@@ -216,11 +216,11 @@ test('a link that finds nobody at the new machine\'s address for a moment is tri
 test('a link refused for good says what the new machine last wrote', async () => {
   mockAdapter.create.mockImplementation(async (_account: unknown, spec: { machineKey: string }) => ({ ref: refFor(spec.machineKey), address }));
   mockAdapter.logs.mockResolvedValue(['Workspace migration: FAILED', 'FLUJO data root must be a real directory']);
-  mockLinkWithInvite.mockRejectedValue(FleetError.of('PEER_REFUSED', 'The other machine refused the link.', { detail: '403: no' }));
+  mockLinkWithInvite.mockRejectedValue(FleetError.of('PEER_REFUSED', 'The other machine refused the connection.', { detail: '403: no' }));
   const { creationId } = await createCloudMachine(request);
   await settled(creationId);
   const [creation] = await listCreations();
-  expect(creation.problem).toMatchObject({ code: 'PEER_REFUSED', message: 'The other machine refused the link.' });
+  expect(creation.problem).toMatchObject({ code: 'PEER_REFUSED', message: 'The other machine refused the connection.' });
   expect(creation.problem?.detail).toContain('403: no');
   expect(creation.problem?.detail).toContain('FLUJO data root must be a real directory');
   expect(mockLinkWithInvite).toHaveBeenCalledTimes(1);

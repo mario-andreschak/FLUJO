@@ -14,6 +14,8 @@ export const FLEET_API = {
   linkPreview: '/api/fleet/links/preview',
   link: (machineId: string) => `/api/fleet/links/${id(machineId)}`,
   machines: '/api/fleet/machines',
+  /** One thing for several machines at once. */
+  machinesAction: '/api/fleet/machines/actions',
   machineAction: (machineId: string) => `/api/fleet/machines/${id(machineId)}/actions`,
   machineOpen: (machineId: string) => `/api/fleet/machines/${id(machineId)}/open`,
   /** `wake: false` only looks again and leaves a machine that went to sleep alone. */

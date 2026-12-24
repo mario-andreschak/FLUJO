@@ -18,7 +18,7 @@ describe('an invitation', () => {
     const sheet = await showAdd('invite');
     expect(await link(sheet)).toHaveValue(FIXTURE_INVITE_LINK);
     expect(within(sheet).getByRole('group', { name: WORDS })).toHaveTextContent(/cedar.*lantern.*quartz.*river/);
-    expect(within(sheet).getByText(/\d+:\d\d/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/\b(10:00|9:5\d)\b/)).toBeInTheDocument();
     expect(writes('/api/fleet/invites')[0].ownerHeader).toBe(true);
     fireEvent.click(within(sheet).getByRole('button', { name: t('fleet.invite.copy') }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(FIXTURE_INVITE_LINK));
@@ -92,6 +92,13 @@ describe('a pasted invitation', () => {
       expect(await within(sheet).findByRole('group', { name: WORDS })).toHaveTextContent(/cedar.*lantern.*quartz.*river/);
       return sheet;
     };
+
+    it('is connected all the same when the words are closed unread, and says so', async () => {
+      await connect();
+      fireEvent.click(screen.getByRole('button', { name: t('ui.close') }));
+      expect(await screen.findByText(t('machines.linked', { name: 'Office desktop' }))).toBeInTheDocument();
+      expect(await details('Office desktop')).toBeInTheDocument();
+    });
 
     it('has its words compared right after connecting', async () => {
       const sheet = await connect();

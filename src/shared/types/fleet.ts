@@ -503,6 +503,8 @@ export interface FleetProviderAccountView {
   failedRead?: { at: string; problem: FleetProblem };
   /** The provider is being asked again right now; the next overview read has the answer (#1976). */
   reading?: true;
+  /** Names of the machines made with it, also those still being made or cleaned up. */
+  machines?: string[];
 }
 
 export interface FleetEvent {
@@ -1038,6 +1040,20 @@ export const FLEET_SLOWEST_START_MS = 8 * 60_000;
  */
 export function fleetActionLimitMs(action: FleetMachineAction['action'], startMs: number = FLEET_SLOWEST_START_MS): number {
   return startMs + 10 * 60_000 + (action === 'update' ? 20 * 60_000 : 0);
+}
+
+export const FLEET_MACHINES_ACTIONS = ['update', 'wake', 'sleep', 'disconnect'] as const;
+export type FleetMachinesAction = typeof FLEET_MACHINES_ACTIONS[number];
+
+/** `POST /api/fleet/machines/actions` body. */
+export interface FleetMachinesActionRequest {
+  machineIds: string[];
+  action: FleetMachinesAction;
+}
+
+/** One line for each machine; `problem` says why it did not work on that one. */
+export interface FleetMachinesActionResult {
+  results: Array<{ machineId: string; problem?: FleetProblem }>;
 }
 
 /** `POST /api/fleet/machines/[machineId]/open` body: the page to show first (default `/`), e.g. `/chat?conversation=<id>`. */

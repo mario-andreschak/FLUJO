@@ -23,22 +23,19 @@ export function scopeText(scopes: readonly FleetScope[], { t, formatList }: Pick
 /** What a linked machine may do here. Each switch saves by itself. */
 function ScopeSwitches({ machine, page }: { machine: FleetMachineView; page: PageParts }) {
   const { t } = useI18n();
-  const [chosen, setChosen] = useState<readonly FleetScope[]>(machine.scopesGranted);
+  const [saving, setSaving] = useState<readonly FleetScope[] | null>(null);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const key = `${machine.machineId}:scopes`;
+  const chosen = saving ?? machine.scopesGranted;
 
   const choose = async (scope: FleetScope, isOn: boolean) => {
-    const before = chosen;
     const scopesGranted = FLEET_SCOPES.filter((entry) => (entry === scope ? isOn : chosen.includes(entry)));
-    setChosen(scopesGranted);
+    setSaving(scopesGranted);
     setProblem(null);
     const result = await page.actions.run(key, FLEET_API.link(machine.machineId), { method: 'PATCH', body: { scopesGranted } });
-    if (!result.ok) {
-      setChosen(before);
-      setProblem(result.problem);
-      return;
-    }
-    await page.refresh();
+    if (!result.ok) setProblem(result.problem);
+    else if (!(await page.refresh())) return;
+    setSaving((now) => (now === scopesGranted ? null : now));
   };
 
   return (
