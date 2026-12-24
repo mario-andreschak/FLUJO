@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import type { FleetOffers, FleetUseKind, FleetUseRequest, FleetUseResult } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import { fleetModelName, hasAutomaticFleetName, isAutomaticFleetDescription, FLEET_MODEL_PROVIDER } from '@/shared/fleetModels';
-import type { MCPStreamableConfig } from '@/shared/types/mcp';
+import type { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
+import { fleetServerKey, hasAutomaticFleetServerName } from '@/shared/fleetMcpServers';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -68,10 +69,18 @@ function distinctName(name: string, machineId: string, id: string, models: reado
   return taken(name) ? `${name} (${machineId.slice(2, 8)})` : name;
 }
 
-function safeServerName(server: string, machineName: string): string {
-  const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
-  return `${slug(server) || 'tools'}-on-${slug(machineName) || 'machine'}`.slice(0, 64);
+function distinctServerName(name: string, machineId: string, configs: readonly MCPServerConfig[]): string {
+  const taken = (candidate: string) => configs.some(config => same(config.name, candidate));
+  if (!taken(name)) return name;
+  const machine = machineId.replace(/^m_/, '').slice(0, 6) || 'machine';
+  for (let sequence = 1; ; sequence += 1) {
+    const suffix = sequence === 1 ? `-${machine}` : `-${machine}-${sequence}`;
+    const candidate = `${name.slice(0, Math.max(1, 64 - suffix.length))}${suffix.slice(-63)}`;
+    if (!taken(candidate)) return candidate;
+  }
 }
+
+const SERVER_NAME_TAKEN = new Error('Fleet app name taken');
 
 export async function makeUsableHere(machineId: string, request: FleetUseRequest): Promise<FleetUseResult> {
   const link = await getLink(machineId);
@@ -90,25 +99,43 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
     if (!server) {
       throw FleetError.of('INVALID_REQUEST', `${machineName} has no tool server called "${request.id}".`, { action: 'Pick one from that machine\'s list.' });
     }
-    const configs = await mcpService.loadServerConfigs();
-    const known = Array.isArray(configs) ? configs : [];
+    let configs = await mcpService.loadServerConfigs();
+    let known = Array.isArray(configs) ? configs : [];
     const route = { kind: 'tool-server', server: server.name } as const;
-    const pointing = known.find(config => 'serverUrl' in config && pointsAtRelay(config.serverUrl, machineId, route));
-    const name = pointing?.name ?? safeServerName(server.name, machineName);
-    const updated = Boolean(pointing) || known.some(config => config.name === name);
-    await withNewRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'tool-server', id: server.name }, async token => {
-      const config: Partial<MCPStreamableConfig> = {
-        name,
-        transport: 'streamable',
-        serverUrl: relayMcpUrl(machineId, server.name),
-        headers: { Authorization: { value: `Bearer ${token}`, metadata: { isSecret: true } } },
-        disabled: false,
-      };
-      const saved = await mcpService.updateServerConfig(name, config);
-      if ('error' in saved) {
-        throw FleetError.of('INTERNAL', 'The tool server could not be added here.', { detail: String(saved.error) });
+    let pointing = known.find(config => 'serverUrl' in config && pointsAtRelay(config.serverUrl, machineId, route));
+    let name = pointing?.name ?? distinctServerName(fleetServerKey(server.name, machineName), machineId, known);
+    let updated = Boolean(pointing);
+    for (;;) {
+      const fleet = pointing?.fleet
+        ?? (!pointing || hasAutomaticFleetServerName(pointing)
+          ? { machineId, offered: server.name, savedAs: name }
+          : undefined);
+      try {
+        await withNewRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'tool-server', id: server.name }, async token => {
+          const config: Partial<MCPStreamableConfig> = {
+            name,
+            transport: 'streamable',
+            serverUrl: relayMcpUrl(machineId, server.name),
+            headers: { Authorization: { value: `Bearer ${token}`, metadata: { isSecret: true } } },
+            disabled: false,
+            ...(fleet ? { fleet } : {}),
+          };
+          const saved = await mcpService.updateServerConfig(name, config, { createOnly: !pointing });
+          if ('error' in saved) {
+            if (!pointing && saved.statusCode === 409) throw SERVER_NAME_TAKEN;
+            throw FleetError.of('INTERNAL', 'The tool server could not be added here.', { detail: String(saved.error) });
+          }
+        });
+        break;
+      } catch (error) {
+        if (error !== SERVER_NAME_TAKEN) throw error;
+        configs = await mcpService.loadServerConfigs();
+        known = Array.isArray(configs) ? configs : [];
+        pointing = known.find(config => 'serverUrl' in config && pointsAtRelay(config.serverUrl, machineId, route));
+        name = pointing?.name ?? distinctServerName(fleetServerKey(server.name, machineName), machineId, known);
+        updated = Boolean(pointing);
       }
-    });
+    }
     recordFleetEvent({ kind: 'rpc', toMachineId: machineId, text: `Tool server "${server.name}" of ${machineName} is now usable here.` });
     return { kind: request.kind, machineId, localId: name, name, updated };
   }

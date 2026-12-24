@@ -108,8 +108,16 @@ export type MCPServerIcon = {
   theme?: 'light' | 'dark';
 };
 
+export type MCPFleetServerOrigin = {
+  machineId: string;
+  offered: string;
+  savedAs: string;
+};
+
 export type MCPManagerConfig = {
   name: string;
+  shownName?: string;
+  fleet?: MCPFleetServerOrigin;
   disabled: boolean;
   rootPath: string;
   env: Record<string, EnvVarValue>

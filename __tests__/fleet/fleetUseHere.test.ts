@@ -59,6 +59,7 @@ import { getLink } from '@/backend/services/fleet/links';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { FleetError } from '@/backend/services/fleet/errors';
+import { shownServerName } from '@/shared/fleetMcpServers';
 import { findOffered, makeUsableHere, validateUseRequest } from '@/backend/services/fleet/use';
 import { POST as responsesRelay } from '@/app/api/fleet/machines/[machineId]/v1/responses/route';
 import { GET as modelsRelay } from '@/app/api/fleet/machines/[machineId]/v1/models/route';
@@ -173,14 +174,73 @@ describe('makeUsableHere', () => {
     expect(second.name).toBe(`Qwen 3.5 · FLUJO (${OTHER.slice(2, 8)})`);
   });
 
-  it('adds another machine\'s tool server as a streamable tool server with a secret relay token', async () => {
+  it('adds another machine\'s app without putting an English "on" in its saved name', async () => {
     const result = await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'GitHub' });
-    expect(result).toMatchObject({ kind: 'tool-server', localId: 'github-on-gpu-box', updated: false });
-    expect(store.servers).toEqual([{
-      name: 'github-on-gpu-box', transport: 'streamable', disabled: false,
+    expect(result).toMatchObject({ kind: 'tool-server', localId: 'github-gpu-box', updated: false });
+    expect(store.servers).toEqual([expect.objectContaining({
+      name: 'github-gpu-box', transport: 'streamable', disabled: false,
       serverUrl: `http://127.0.0.1:4200/api/fleet/machines/${MACHINE}/mcp/github`,
       headers: { Authorization: { value: expect.stringMatching(/^Bearer flujo-fleet-relay-/), metadata: { isSecret: true } } },
-    }]);
+    })]);
+    expect(mcpService.updateServerConfig).toHaveBeenCalledWith(
+      'github-gpu-box',
+      expect.objectContaining({ name: 'github-gpu-box' }),
+      { createOnly: true },
+    );
+  });
+
+  it('keeps apps from two machines with the same name as separate saved entries', async () => {
+    jest.mocked(getLink).mockImplementation(async machineId => link(undefined, machineId, 'Studio PC'));
+    const first = await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    const second = await makeUsableHere(OTHER, { kind: 'tool-server', id: 'github' });
+
+    expect(first).toMatchObject({ localId: 'github-studio-pc', updated: false });
+    expect(second).toMatchObject({ localId: `github-studio-pc-${OTHER.slice(2, 8)}`, updated: false });
+    expect(store.servers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: first.localId, serverUrl: expect.stringContaining(`/machines/${MACHINE}/mcp/github`) }),
+      expect.objectContaining({ name: second.localId, serverUrl: expect.stringContaining(`/machines/${OTHER}/mcp/github`) }),
+    ]));
+  });
+
+  it('never replaces a hand-made app whose name matches the generated name', async () => {
+    store.servers = [{
+      name: 'github-gpu-box', transport: 'stdio', command: 'github-local', disabled: false,
+    }];
+    const result = await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+
+    expect(result).toMatchObject({ localId: `github-gpu-box-${MACHINE.slice(2, 8)}`, updated: false });
+    expect(store.servers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'github-gpu-box', command: 'github-local' }),
+      expect.objectContaining({ name: result.localId, serverUrl: expect.stringContaining(`/machines/${MACHINE}/mcp/github`) }),
+    ]));
+  });
+
+  it('heals a simultaneous name collision without replacing the app that won it', async () => {
+    jest.mocked(mcpService.updateServerConfig).mockImplementationOnce(async (name) => {
+      store.servers.push({ name, transport: 'stdio', command: 'already-saved', disabled: false });
+      return { success: false, error: 'That app name already exists.', statusCode: 409 };
+    });
+
+    const result = await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+
+    expect(result.localId).toBe(`github-gpu-box-${MACHINE.slice(2, 8)}`);
+    expect(store.servers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'github-gpu-box', command: 'already-saved' }),
+      expect.objectContaining({ name: result.localId, serverUrl: expect.stringContaining(`/machines/${MACHINE}/mcp/github`) }),
+    ]));
+  });
+
+  it('updates the same app when it already points at that machine and tool', async () => {
+    const first = await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+    const second = await makeUsableHere(MACHINE, { kind: 'tool-server', id: 'github' });
+
+    expect(second).toMatchObject({ localId: first.localId, updated: true });
+    expect(store.servers).toHaveLength(1);
+    expect(mcpService.updateServerConfig).toHaveBeenLastCalledWith(
+      first.localId,
+      expect.objectContaining({ name: first.localId }),
+      { createOnly: false },
+    );
   });
 
   it('says plainly what is missing', async () => {
@@ -206,6 +266,29 @@ describe('makeUsableHere', () => {
     } finally {
       if (exposure === undefined) delete process.env.FLUJO_EXPOSURE_MODE; else process.env.FLUJO_EXPOSURE_MODE = exposure;
     }
+  });
+});
+
+describe('app names from another machine', () => {
+  const relayUrl = `http://127.0.0.1:4200/api/fleet/machines/${MACHINE}/mcp/github`;
+
+  it('shows the current machine name for new and older automatic names', () => {
+    const renamedLink = link(undefined, MACHINE, 'Old machine', 'Rechner im Arbeitszimmer');
+    expect(shownServerName({
+      name: 'github-gpu-box',
+      serverUrl: relayUrl,
+      fleet: { machineId: MACHINE, offered: 'github', savedAs: 'github-gpu-box' },
+    }, [renamedLink])).toBe('github · Rechner im Arbeitszimmer');
+    expect(shownServerName({ name: 'github-on-old-machine', serverUrl: relayUrl }, [renamedLink]))
+      .toBe('github · Rechner im Arbeitszimmer');
+  });
+
+  it('keeps the name a person chose', () => {
+    expect(shownServerName({
+      name: 'My GitHub',
+      serverUrl: relayUrl,
+      fleet: { machineId: MACHINE, offered: 'github', savedAs: 'github-gpu-box' },
+    }, [link()])).toBe('My GitHub');
   });
 });
 
