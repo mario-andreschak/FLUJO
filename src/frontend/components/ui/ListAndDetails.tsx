@@ -9,6 +9,7 @@ import QuietButton from './QuietButton';
 /** For what only makes sense beside the details, such as the look of the open row. */
 export const SIDE_BY_SIDE = '@container (min-width: 640px)';
 const ONE_AT_A_TIME = '@container not (min-width: 640px)';
+const BELOW_THE_BAR = '(var(--app-bar-height) + var(--active-subnav-height))';
 
 export interface ListAndDetailsProps {
   list: React.ReactNode;
@@ -83,7 +84,7 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           <Box sx={{ mb: 1, [SIDE_BY_SIDE]: { display: 'none' } }}>
             <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack}>{t('ui.back')}</QuietButton>
           </Box>
-          <Box sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: 0, maxHeight: '100dvh', overflowY: 'auto', pr: 0.5 } }}>
+          <Box sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: `calc${BELOW_THE_BAR}`, maxHeight: `calc(100dvh - ${BELOW_THE_BAR})`, overflowY: 'auto', pr: 0.5 } }}>
             {details}
           </Box>
         </Box>

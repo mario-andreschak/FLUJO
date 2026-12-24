@@ -86,7 +86,7 @@ it('needs no key for a program on this computer, and says what is missing elsewh
   expect(await screen.findByText('Enter the key.')).toBeInTheDocument();
   expect(onSave).not.toHaveBeenCalled();
   chooseService('Ollama');
-  expect(await saved(onSave, 'Connect')).toMatchObject({ provider: 'ollama', baseUrl: 'http://localhost:11434/v1' });
+  expect(await saved(onSave, 'Connect')).toMatchObject({ provider: 'ollama', baseUrl: 'http://localhost:11434/v1', ApiKey: 'ollama' });
 });
 
 it('offers the sign-in with Google only while there is no key', async () => {

@@ -80,6 +80,14 @@ test('old addresses lead to the same places, and Back leads to the list', async 
   await expect(names(page).first()).toBeVisible();
 });
 
+test('an AI far down the list opens where the person is', async ({ page }) => {
+  await closeNotice(page);
+  await page.setViewportSize({ width: page.viewportSize().width, height: 300 });
+  await open(page);
+  await names(page).last().click();
+  await expect(page.locator('section h2')).toBeInViewport({ ratio: 1 });
+});
+
 for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {
   test(`no text is cut at any width and at 200 % (${locale}, ${colorScheme})`, async ({ browser }, { project }) => {
     const { width, height } = project.use.viewport;
