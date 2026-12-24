@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { hitsIn, placesOf, rangesOf } from '@/frontend/chat/talk/places/findWords';
 import { answers, asks, pagesOf, results } from './talkFixtures';
 

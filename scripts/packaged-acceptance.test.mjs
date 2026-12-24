@@ -520,7 +520,7 @@ for (const [mode, message] of [
     const directory = await sandbox(t);
     const port = await unusedPort();
     const report = await acceptance(t, directory, { candidate: fixtureTarget(directory, port, { mode }) });
-    assert.equal(outcome(report)['kill-during-backup'], 'passed');
+    assert.equal(outcome(report)['kill-during-backup'], 'passed', report.failure);
     assert.equal(outcome(report)['disk-full'], 'failed');
     assert.match(report.failure, message);
     await assert.rejects(readFile(path.join(directory, 'disk-full')), { code: 'ENOENT' });
