@@ -42,11 +42,11 @@ export interface RestoreResult {
   readonly entry: HistoryEntry | null;
 }
 
-function failure(kind: SharedItemKind, message: string | undefined): RestoreError {
+function failure(kind: SharedItemKind, message: string | undefined, status = 400, code = 'RESTORE_FAILED'): RestoreError {
   return new RestoreError(
     `The older version of this ${SHARED_ITEM_LABELS[kind]} could not be saved${message ? `: ${message}` : '.'}`,
-    400,
-    'RESTORE_FAILED',
+    status,
+    code,
   );
 }
 
@@ -81,7 +81,7 @@ async function saveModelVersion(itemId: string, merged: object,
 async function saveMcpVersion(itemId: string, merged: object): Promise<unknown> {
   const config: MCPServerConfig = { ...(merged as MCPServerConfig), name: itemId };
   const result = await mcpService.updateServerConfig(itemId, config);
-  if ('error' in result && result.error) throw failure('mcp-server', String(result.error));
+  if ('error' in result && result.error) throw failure('mcp-server', String(result.error), result.statusCode, result.errorCode);
   return loadSharedItem('mcp-server', itemId);
 }
 

@@ -179,6 +179,8 @@ interface ExecutionCardProps {
   onEdit: () => void;
   onDelete: () => void;
   onToggleEnabled: (execution: PlannedExecution, enabled: boolean) => void;
+  /** Saves the automation unchanged, so it acts for the person who presses this from now on. */
+  onTakeOver: (execution: PlannedExecution) => void;
   /** Existing folder names offered by the shared folder picker. */
   folders: string[];
   /** Assign or clear this execution's organizing folder. */
@@ -194,6 +196,7 @@ const ExecutionCard = ({
   onEdit,
   onDelete,
   onToggleEnabled,
+  onTakeOver,
   onSetFolder,
   onRanNow,
 }: ExecutionCardProps) => {
@@ -833,6 +836,20 @@ const ExecutionCard = ({
           </IconButton>
         </Tooltip>
       </Box>
+      )}
+
+      {entry.needsStarter && (
+        <Alert
+          severity="info"
+          sx={{ mx: modern ? 2 : 0, mb: 1, mt: modern ? 0 : 1 }}
+          action={(
+            <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => onTakeOver(execution)}>
+              {t('automations.card.takeOver')}
+            </Button>
+          )}
+        >
+          {t('automations.card.needsStarter')}
+        </Alert>
       )}
 
       {runError && (

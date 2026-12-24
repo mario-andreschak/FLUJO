@@ -53,8 +53,12 @@ jest.mock('@/frontend/components/mcp/MCPSkillsManager', () => ({
 
 jest.mock('@/frontend/components/mcp/MCPEnvManager/EnvEditor', () => ({
   __esModule: true,
-  default: () => <div />,
+  default: ({ onSave }: { onSave: (env: Record<string, string>) => Promise<void> }) => (
+    <button type="button" onClick={() => { onSave({ MODE: 'other' }).then(savedEnv, refusedEnv); }}>save env</button>
+  ),
 }));
+const savedEnv = jest.fn();
+const refusedEnv = jest.fn();
 
 jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   __esModule: true,
@@ -119,6 +123,23 @@ describe('ServerDetailsModal Escape handling (#1846)', () => {
       upperModal.remove();
     }
   });
+});
+
+it('says why the environment of an app was not saved (#1970)', async () => {
+  render(
+    <ServerDetailsModal
+      server={{ name: 'filesystem', shownName: undefined, status: 'connected', env: { MODE: 'safe' } }}
+      onClose={jest.fn()}
+      onSaveEnv={jest.fn(async () => ({ ok: false as const, nameTaken: false, hostAccessRequired: true }))}
+      onServerRestart={jest.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole('tab', { name: 'mcp.details.env' }));
+  fireEvent.click(screen.getByRole('button', { name: 'save env' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('mcp.server.hostAccessNeeded');
+  // The editor keeps what was typed and does not restart the app.
+  expect(refusedEnv).toHaveBeenCalled();
+  expect(savedEnv).not.toHaveBeenCalled();
 });
 
 describe('ToolTester focus preservation (#1846)', () => {

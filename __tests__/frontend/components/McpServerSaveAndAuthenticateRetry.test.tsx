@@ -41,7 +41,7 @@ describe('Save & Authenticate from the add dialog (#1551)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     addServerMock.mockResolvedValue({ ok: true });
-    updateServerMock.mockResolvedValue(true);
+    updateServerMock.mockResolvedValue({ ok: true });
     global.fetch = jest.fn(async () => ({
       ok: false,
       json: async () => ({ needsClientCredentials: true, error: 'Enter a client ID' }),
