@@ -190,7 +190,7 @@ support release acceptance. Its committed contracts cap total detailed runtime r
 at `2 × generated activities + 128`, uncompacted mailbox/Activity/dispatch/lease-history
 records at 500/200/200/50, final-to-baseline seven-day append median ratio at 2 with a
 20 ms floor and daily p95 strictly below 150 ms, final RSS growth at 256 MiB, and peak
-RSS at 768 MiB. This business-goal tier does not duplicate or infer those measurements;
+RSS at 256 MiB above the start of the run. This business-goal tier does not duplicate or infer those measurements;
 a missing, failed or `not_evaluated` companion soak criterion remains fatal.
 
 Neither tier alone justifies “99% unattended”; that population claim needs preregistered

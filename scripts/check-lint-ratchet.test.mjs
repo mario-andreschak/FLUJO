@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { describeGrowth, findGrowth, findNewFileEntries, parseNameStatus, rulesSwitchedOn } from './check-lint-ratchet.mjs';
+import { describeGrowth, findGrowth, findNewFileEntries, findRaisedTimeLimits, parseNameStatus, rulesSwitchedOn } from './check-lint-ratchet.mjs';
 
 const entry = (rules) => Object.fromEntries(Object.entries(rules).map(([rule, count]) => [rule, { count }]));
 
@@ -61,4 +61,15 @@ test('the failure message tells the reader to fix the code, not the list', () =>
   assert.match(message, /src\/a\.tsx {2}flujo\/no-raw-timers {2}0 -> 1/);
   assert.match(message, /Fix the new code instead/);
   assert.match(message, /--suppress-all/);
+});
+
+test('the share of the time one test may take can be lowered, never raised or dropped', () => {
+  const baseline = (maxTimePercent) => ({ stages: { default: { minTests: 1, maxTimePercent } } });
+  const base = baseline({ file: 2, test: 0.5 });
+  assert.deepEqual(findRaisedTimeLimits(base, baseline({ file: 1.5, test: 0.5 })), []);
+  assert.deepEqual(findRaisedTimeLimits(baseline(undefined), base), []);
+  assert.deepEqual(findRaisedTimeLimits(base, baseline({ file: 2.5 })), [
+    '  default  maxTimePercent.file  2 -> 2.5',
+    '  default  maxTimePercent.test  0.5 -> none',
+  ]);
 });

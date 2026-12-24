@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { toApiMessages } from '../buildNodeContext';
 import type { ArchiveRange } from './archive';
-import { charactersForShare, FillMeter, requestFill, type ContextBudget } from './budget';
+import { FillMeter, requestFill, type ContextBudget } from './budget';
+import { charactersForShare } from './charactersForShare';
 import { calibrateBudget } from './calibration';
 import {
   CONTEXT_AUTHORITY_INSTRUCTION,

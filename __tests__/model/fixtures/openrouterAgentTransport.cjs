@@ -3,21 +3,12 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const Module = require('node:module');
 const http = require('node:http');
 const assert = require('node:assert/strict');
 const root = path.resolve(process.argv[2]);
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'flujo-agent-transport-'));
 process.env.FLUJO_DATA_DIR = data;
-const ts = require(path.join(root, 'node_modules/typescript'));
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (request, parent, ...rest) {
-  if (request.startsWith('@/')) request = path.join(root, 'src', request.slice(2));
-  return resolve.call(this, request, parent, ...rest);
-};
-require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(fs.readFileSync(file, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-}).outputText, file);
+require('../../helpers/runSources.cjs');
 const { OpenRouterAgentAdapter } = require(path.join(root, 'src/backend/services/model/adapters/openrouterAgentAdapter.ts'));
 const { FlowExecutionAuthorityError } = require(path.join(root, 'src/backend/execution/flow/executionAuthority.ts'));
 const { ConversationSequenceSafetyError } = require(path.join(root, 'src/backend/execution/flow/conversationLogSequence.ts'));

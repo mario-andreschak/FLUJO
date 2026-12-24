@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { TalkOfChat } from '@/frontend/chat/talk/TalkOfChat';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';

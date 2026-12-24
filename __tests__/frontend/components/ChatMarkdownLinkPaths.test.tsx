@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 /**
  * Issue #402 — "links barely readable in modern light theme".
  *

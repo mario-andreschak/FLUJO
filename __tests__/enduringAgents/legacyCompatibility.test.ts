@@ -3,7 +3,7 @@ import legacyMeetingFixture from '../fixtures/enduringAgents/legacy-meeting-reco
 import legacyPlannedExecutionsFixture from '../fixtures/enduringAgents/legacy-planned-executions.json';
 import legacySharedStateFixture from '../fixtures/enduringAgents/legacy-shared-state.json';
 
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -91,12 +91,6 @@ jest.mock('@/utils/storage/backend', () => {
   };
 });
 
-jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
-  FlowExecutor: {
-    conversationStates: new Map<string, SharedState>(),
-  },
-}));
-
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
   recoverMessagesFromLog: jest.fn(async () => undefined),
   repairDanglingToolCalls: jest.fn(() => []),
@@ -150,7 +144,7 @@ function flowNodeProperties(flow: Flow, nodeId: string): Record<string, unknown>
 describe('pre-Persona persistence compatibility', () => {
   beforeEach(() => {
     mockPersistenceStore.clear();
-    FlowExecutor.conversationStates.clear();
+    getConversationStates().clear();
   });
 
   afterEach(() => {
@@ -207,7 +201,7 @@ describe('pre-Persona persistence compatibility', () => {
     await persistConversationState(storageKey, loaded!);
     expect(mockPersistenceStore.get(storageKey)).toEqual(fixture);
 
-    FlowExecutor.conversationStates.clear();
+    getConversationStates().clear();
     const reloaded = await loadConversationState('legacy-conversation');
     expect(reloaded).toEqual(fixture);
     expectPersonaLess(reloaded);
