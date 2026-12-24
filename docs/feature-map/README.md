@@ -193,7 +193,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Chain Chat](chain-chat.md): a read-only map of a conversation and the chats its sub-agents started.
 - [Statistics](statistics.md): how agents have been behaving: runs, success, tokens and time.
 - [World](world.md): a full-screen, playful front door with an animated companion.
-- [Harness Lab](harness-lab.md): improve an agent's instructions by experiment (experimental).
+- [Improve agents](improve-agents.md): test better instructions on examples, use them, go back.
 - [Help](help.md): API reference, tutorials and online guides.
 - [Settings](settings.md): access, security, look and feel, and experimental switches.
 - [Owner login](owner-login.md): signing in when owner sign-in is set up for remote access.
