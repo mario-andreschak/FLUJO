@@ -25,7 +25,7 @@ const UNWATCHED_ORIGINS = new Set(['schedule', 'trigger', 'subflow', 'mcp', 'int
 
 /** Distinct problems kept per run; a repeat raises the count of the one already kept. */
 const MAX_REPORTS_PER_RUN = 20;
-const MAX_DETAIL_CHARS = 2000;
+export const MAX_DETAIL_CHARS = 2000;
 
 export const REPORT_PROBLEM_REPLY =
   'Reported. The owner sees this after the run. Continue with what you can still do; ' +

@@ -18,7 +18,9 @@ export interface ProblemReport {
   /** What blocks the run, in the model's words, with secrets masked. */
   detail: string;
   /** A host message the app translates instead of showing `detail`. */
-  systemDetail?: { kind: 'step_circle'; step: string };
+  systemDetail?:
+    | { kind: 'step_circle'; step?: string }
+    | { kind: 'unanswered_question'; asked: string };
   /** Whether the model said it could keep going without a fix. */
   canContinue: boolean;
   /** The step that reported it. */
@@ -32,11 +34,17 @@ export interface ProblemReport {
 /** Characters of a report's detail kept in run history, which keeps many runs. */
 const HISTORY_DETAIL_CHARS = 500;
 
+const shortened = (text: string): string => text.length > HISTORY_DETAIL_CHARS ? `${text.slice(0, HISTORY_DETAIL_CHARS)}…` : text;
+
 /** Reports as run history keeps them: the same reports with shorter details. */
 export function problemReportsForHistory(reports: readonly ProblemReport[]): ProblemReport[] {
-  return reports.map((report) => report.detail.length > HISTORY_DETAIL_CHARS
-    ? { ...report, detail: `${report.detail.slice(0, HISTORY_DETAIL_CHARS)}…` }
-    : { ...report });
+  return reports.map(({ systemDetail, ...report }) => ({
+    ...report,
+    detail: shortened(report.detail),
+    ...(systemDetail ? {
+      systemDetail: systemDetail.kind === 'unanswered_question' ? { ...systemDetail, asked: shortened(systemDetail.asked) } : systemDetail,
+    } : {}),
+  }));
 }
 
 export function isProblemReportKind(value: unknown): value is ProblemReportKind {
