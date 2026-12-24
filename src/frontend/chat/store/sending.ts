@@ -7,7 +7,7 @@ import type { Changes } from './changes';
 import type { Chats } from './chats';
 import type { Core, OwnChange } from './core';
 import type { DeviceStorage, UnsentMessage } from './deviceStorage';
-import { joinTexts, type Drafts } from './drafts';
+import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { withNames, withWords } from './mentions';
 import { findMessage } from './messagePages';
@@ -92,6 +92,15 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     }
   };
 
+  const runOf = (chatId: string) => core.state.getState().chats.get(chatId)?.run?.id ?? null;
+
+  /** What the server has of a chat. */
+  const isPlaced = (chatId: string, clientId: string) => {
+    const content = core.server.content(chatId);
+    return content !== undefined
+      && (findMessage(content.pages, clientId) !== undefined || content.outbox.some(entry => entry.clientId === clientId));
+  };
+
   /** When this does not work, the message is sent again after a reload, and the server knows that it has it. */
   const forgotten = (clientId: string) => device.dropUnsent(clientId).catch(() => undefined);
 
@@ -100,10 +109,16 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     return forgotten(clientId);
   };
 
+  /** Its files stand in a box now. */
+  const movedToBox = async ({ clientId, files = [] }: UnsentMessage) => {
+    await uploads.hold(files);
+    await forgotten(clientId);
+  };
+
   const save = (message: UnsentMessage, draftOf?: string) => device.putUnsent(message, draftOf, uploads.bytes);
 
   const show = (message: UnsentMessage, asked: boolean): Sending => {
-    const { chat, clientId, text, files, when, createdAt, refused } = message;
+    const { chat, clientId, text, files, when, into, createdAt, refused } = message;
     const sending: Sending = {
       message,
       asked,
@@ -112,6 +127,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
         text,
         files: files?.map(referenceOf),
         when,
+        into,
         acceptedAt: createdAt,
         ...(refused ? { state: 'failed', problem: refused } : { state: 'sending' }),
       },
@@ -147,8 +163,9 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       .map(async file => ({ ...file, reference: await uploads.bring(file) })));
     sending.message = { ...sending.message, files };
     const message: SendMessage = {
-      ...omit(sending.message, 'chat', 'createdAt', 'refused', 'chatDeletedAt', 'files'),
+      ...omit(sending.message, 'chat', 'createdAt', 'refused', 'chatDeletedAt', 'files', 'into'),
       ...(files.length ? { files: files.map(({ reference }) => reference) } : {}),
+      skills: sending.message.skills?.map(({ key }) => key),
     };
     let reached = changes.mark([chat]);
     const { entry, at } = await asking.until(() => {
@@ -199,10 +216,11 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     const { text, mentions, skills, ...rest } = given;
     const message: UnsentMessage = {
       ...rest,
-      ...(skills?.length ? { skills: [...skills] } : {}),
+      ...(skills?.length ? { skills } : {}),
       text: withWords(text, mentions),
       clientId: uuid(),
       chat,
+      into: runOf(chat),
       createdAt: drafts.empty(box),
     };
     const sending = show(message, false);
@@ -222,18 +240,18 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     lanes: [workLane(chatId)],
     request: () => api.patchMessage(chatId, clientId, patch),
     about: 'message',
-    id: clientId,
+    id: chatId,
     refused: 'chat.page.marksNotSaved',
     refusedWith: { 409: 'chat.page.messageAlreadyDelivered' },
   });
 
-  /** The message leaves the talk. What the server may have of it is taken out there too. */
-  const takeOut = async (chatId: string, clientId: string) => {
+  /** The message leaves the talk. What the server may have of it is taken out there too. False when it stays. */
+  const takeOut = async (chatId: string, clientId: string, forget = dropped): Promise<boolean> => {
     const sending = onTheirWay.get(clientId);
     if (sending) {
       letGo(sending);
       core.publish();
-      void dropped(sending.message);
+      void forget(sending.message);
       if (!sending.asked) return true;
     }
     const answer = await changes.make({
@@ -245,12 +263,12 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       lanes: [workLane(chatId)],
       request: () => api.deleteMessage(chatId, clientId),
       about: 'message',
-      id: clientId,
+      id: chatId,
       refused: 'chat.page.marksNotSaved',
       refusedWith: { 409: 'chat.page.messageAlreadyDelivered' },
       whenGone: sending && { at: {} },
     });
-    return answer !== undefined || sending !== undefined;
+    return answer !== undefined || !isPlaced(chatId, clientId);
   };
 
   return {
@@ -259,12 +277,9 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
     letArrivedGo() {
       for (const sending of [...onTheirWay.values()]) {
         const { chat, clientId, refused } = sending.message;
-        const content = refused && core.server.content(chat);
-        if (!content) continue;
-        if (findMessage(content.pages, clientId) || content.outbox.some(entry => entry.clientId === clientId)) {
-          letGo(sending);
-          void dropped(sending.message);
-        }
+        if (!refused || !isPlaced(chat, clientId)) continue;
+        letGo(sending);
+        void dropped(sending.message);
       }
     },
     /** As long as the server may not have a chat, what is asked about it waits for the message that makes it. */
@@ -328,35 +343,38 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
         asking.wake();
         return;
       }
-      sending.message = { ...sending.message, refused: undefined };
-      showAgain(sending, { state: 'sending', problem: undefined });
+      const into = runOf(chatId);
+      sending.message = { ...sending.message, refused: undefined, into };
+      showAgain(sending, { state: 'sending', problem: undefined, into });
       core.publish();
       await deliver(sending, save(sending.message));
     },
     change,
-    takeOut,
+    takeOut: (chatId: string, clientId: string) => takeOut(chatId, clientId),
     /**
-     * Brings a message back into the box, in front of what stands there. Returns the box it is in: the one of the new
-     * chat when this message would have made its chat.
+     * Brings a message back into the box, in front of what stands there. It is there at once: the person writes on
+     * while the server is asked, and only when the agent has the message already it leaves the box again. Returns the
+     * box it is in: the one of the new chat when this message would have made its chat.
      */
     async edit(chatId: string, clientId: string): Promise<string | undefined> {
       const own = onTheirWay.get(clientId)?.message;
       const entry = core.state.getState().chats.get(chatId)?.outbox.find(item => item.clientId === clientId);
-      const message = own ?? (entry && { ...entry, files: entry.files?.map(draftFileOf), setup: undefined });
+      const message = own ?? (entry && { ...entry, files: entry.files?.map(draftFileOf), skills: undefined, setup: undefined });
       if (!message) return undefined;
-      const { files = [], setup } = message;
-      const held = await uploads.bytesOf(files);
-      if (!await takeOut(chatId, clientId)) return undefined;
-      for (const [file, blob] of held) uploads.take(file, blob);
-      const { text, mentions } = withNames(message.text);
-      const box = setup && !firstMessage(chatId) && !core.server.content(chatId) ? NEW_CHAT : chatId;
-      const draft = drafts.get(box);
-      drafts.change(box, {
-        text: joinTexts(text, draft?.text ?? ''),
-        mentions: { ...mentions, ...draft?.mentions },
-        files: [...files, ...draft?.files ?? []],
-        skills: own?.skills ?? draft?.skills,
-        setup: draft?.setup ?? setup,
+      const others = messagesTo(chatId).filter(sending => sending.message.clientId !== clientId);
+      const isNeverMade = message.setup !== undefined && !core.server.content(chatId)
+        && !others.some(sending => sending.message.setup);
+      const box = isNeverMade ? NEW_CHAT : chatId;
+      const written = {
+        words: message.text,
+        files: message.files,
+        skills: message.skills,
+        setup: isNeverMade ? message.setup : undefined,
+      };
+      if (isNeverMade) drafts.move(chatId, box);
+      drafts.putInFront(box, written);
+      void takeOut(chatId, clientId, movedToBox).then(isOut => {
+        if (!isOut) drafts.takeFromFront(box, written);
       });
       return box;
     },

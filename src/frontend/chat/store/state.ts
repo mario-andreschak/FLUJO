@@ -21,6 +21,8 @@ export interface ChatProblem {
 /** A message of this person that does not stand in the pages yet. */
 export interface OwnMessage extends Omit<OutboxEntry, 'state'> {
   state: 'sending' | OutboxEntry['state'];
+  /** The run it was sent into, or null when the agent did nothing then. Missing when only the server knows it. */
+  into?: string | null;
   /** How much of its files is on the server, from 0 to 1. Missing when all are there. */
   uploaded?: number;
   problem?: ChatProblem;
@@ -77,16 +79,27 @@ export interface FileUpload {
 /** What an `@name` in a text stands for, by the name: the words the AI gets for it. */
 export type Mentions = Readonly<Record<string, string>>;
 
+/** A skill the AI gets with a message. The server knows it by its key. */
+export interface DraftSkill {
+  key: string;
+  name: string;
+}
+
 export interface ChatDraft {
   chat: string;
   text: string;
   mentions?: Mentions;
   files: readonly DraftFile[];
-  /** Skills the AI gets with this message. */
-  skills?: readonly string[];
-  /** What is chosen so far. A chat needs somebody who answers. */
+  skills?: readonly DraftSkill[];
+  /** What the person chose for a new chat. For the rest a new chat begins as the last one did. */
   setup?: Partial<ChatSetup>;
+  /** Commands that are being tried, as they are sent. Those that did nothing come back into the text. */
+  commands?: readonly string[];
   updatedAt: number;
+}
+
+export function isEmptyDraft({ text, files, skills, setup, commands }: ChatDraft): boolean {
+  return !text && !files.length && !skills?.length && !setup && !commands?.length;
 }
 
 export interface ReadingPlace {
@@ -144,18 +157,26 @@ export function mattersOf(state: ChatPageState, chatId: string): Matter[] {
   return [...state.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId);
 }
 
-function standsInTalk(message: OwnMessage): boolean {
-  return message.state === 'delivered' || (message.when === 'now' && message.state !== 'waiting');
+type Outbox = Pick<ChatContent, 'outbox' | 'run'>;
+
+/**
+ * A message for an agent that works stands above the box until the agent takes it; any other one begins the work and
+ * stands in the talk. What the server says on its way does not count here, so a message never moves back and forth.
+ */
+function standsInTalk({ state, when, into, acceptedAt }: OwnMessage, run: ChatRun | undefined): boolean {
+  if (state === 'delivered' || when === 'after') return state === 'delivered';
+  if (!run) return true;
+  return into === undefined ? acceptedAt <= run.startedAt : into !== run.id;
 }
 
 /** Own messages at the end of the talk, until the server has placed them. */
-export function messagesAtTheEnd(chat: Pick<ChatContent, 'outbox'>): OwnMessage[] {
-  return chat.outbox.filter(standsInTalk);
+export function messagesAtTheEnd({ outbox, run }: Outbox): OwnMessage[] {
+  return outbox.filter(message => standsInTalk(message, run));
 }
 
-/** Own messages above the box: they wait until the agent is finished. */
-export function waitingMessages(chat: ChatContent): OwnMessage[] {
-  return chat.outbox.filter(message => !standsInTalk(message));
+/** Own messages above the box: the agent takes them at the next good moment, or when it is finished. */
+export function waitingMessages({ outbox, run }: Outbox): OwnMessage[] {
+  return outbox.filter(message => !standsInTalk(message, run));
 }
 
 /** The same message, with how far its files are. */

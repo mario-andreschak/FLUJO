@@ -1,6 +1,13 @@
-import { createChatStore, messagesAtTheEnd, NEW_CHAT, waitingMessages } from '@/frontend/chat/store';
+import {
+  createChatStore,
+  messagesAtTheEnd,
+  NEW_CHAT,
+  waitingMessages,
+  wordsForAddress,
+  type OwnMessage,
+} from '@/frontend/chat/store';
 import { chatStateOf } from '@/shared/types/chatPage';
-import { aWhile, openWindow, settle } from '../../chat/chatWindow';
+import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
 import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
@@ -45,7 +52,7 @@ describe('sending', () => {
     page.network.heldWords = [];
     page.store.send('a', { text: 'Hello', when: 'now' });
     await settle();
-    expect(page.own()).toEqual([['Hello', 'delivered']]);
+    expect(page.own()).toEqual([['Hello', 'waiting']]);
     page.network.deliver();
     await settle();
     expect(page.own()).toEqual([]);
@@ -227,6 +234,71 @@ describe('sending', () => {
   });
 });
 
+describe('the place of a message', () => {
+  /** Where the message stood in everything the page painted. */
+  function placesOf(page: ChatWindow, text: string): string[] {
+    const seen: string[] = [];
+    page.store.subscribe(() => {
+      const content = page.content()!;
+      const isIn = (messages: OwnMessage[]) => messages.some(message => message.text === text);
+      const place = page.texts().includes(text) || isIn(messagesAtTheEnd(content))
+        ? 'talk'
+        : isIn(waitingMessages(content)) ? 'above the box' : 'nowhere';
+      if (seen.at(-1) !== place) seen.push(place);
+    });
+    return seen;
+  }
+
+  it('is the talk from the first picture on, however long it takes until the agent begins', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const page = await openWindow(server, { chat: 'a' });
+    const seen = placesOf(page, 'Hello');
+    server.isFull = true;
+    page.store.send('a', { text: 'Hello', when: 'now' });
+    await settle();
+    expect(page.own()).toEqual([['Hello', 'waiting']]);
+    server.takeMessages('a');
+    await settle();
+    expect(page.texts()).toEqual(['Hello']);
+    expect(seen).toEqual(['talk']);
+  });
+
+  it.each([
+    ['takes it', (server: StandInServer) => server.takeMessages('a')],
+    ['is finished', (server: StandInServer) => server.finishRun('a')],
+  ])('is above the box from the first picture on while the agent works, until it %s', async (_name, goOn) => {
+    const { server, page } = await chatWithRun();
+    const seen = placesOf(page, 'And this');
+    server.isFull = true;
+    page.store.send('a', { text: 'And this', when: 'now' });
+    await settle();
+    expect(page.own()).toEqual([['And this', 'waiting']]);
+    goOn(server);
+    await settle();
+    expect(page.texts()).toEqual(['And this']);
+    expect(seen).toEqual(['above the box', 'talk']);
+  });
+
+  it.each([
+    ['the talk, as before', false, [['Hello'], []]],
+    ['above the box, as before', true, [[], ['Hello']]],
+  ])('is %s after a reload', async (_name, works, expected) => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    if (works) server.startRun('a');
+    const before = await openWindow(server, { chat: 'a' });
+    server.isFull = true;
+    before.store.send('a', { text: 'Hello', when: 'now' });
+    const placed = (page: ChatWindow) => [messagesAtTheEnd, waitingMessages]
+      .map(place => place(page.content()!).map(message => message.text));
+    expect(placed(before)).toEqual(expected);
+    await settle();
+    before.stop();
+    expect(placed(await openWindow(server, { chat: 'a', device: before.device }))).toEqual(expected);
+  });
+});
+
 describe('the first message of a new chat', () => {
   it('makes the chat and shows it at once', async () => {
     const server = new StandInServer();
@@ -318,6 +390,19 @@ describe('the first message of a new chat', () => {
     expect(page.state().list.order).toEqual([]);
     expect(page.state().chats.size).toBe(0);
     expect(page.device.unsent.size).toBe(0);
+  });
+
+  it('that is refused takes along what was typed in its chat since', async () => {
+    const page = await openWindow(new StandInServer());
+    page.network.refuseNext('sendMessage', 400);
+    const chat = page.store.startChat({ text: 'Hello', setup: standInSetup });
+    page.store.openChat(chat);
+    page.store.changeDraft(chat, { text: 'Typed since' });
+    await settle();
+    await page.store.editMessage(chat, page.content(chat)!.outbox[0].clientId);
+    await settle();
+    expect(page.state().drafts.get(NEW_CHAT)?.text).toBe('Hello\n\nTyped since');
+    expect([...page.device.drafts.keys()]).toEqual([NEW_CHAT]);
   });
 
   it('that is refused does not stop the next one from making the chat', async () => {
@@ -454,7 +539,46 @@ describe('a message that waits until the agent is finished', () => {
     page.network.deliver();
     await settle();
     expect(page.texts()).toEqual(['One']);
-    expect(page.state().problems.get(`message:${clientId}`)?.key).toBe('chat.page.messageAlreadyDelivered');
+    expect(page.state().problems.get('message:a')?.key).toBe('chat.page.messageAlreadyDelivered');
+  });
+
+  it('is in the box at once when it is edited without a connection, and only there', async () => {
+    const { server, page } = await chatWithRun();
+    page.store.send('a', { text: 'One', when: 'after' });
+    await settle();
+    page.network.offline = true;
+    void page.store.editMessage('a', page.content()!.outbox[0].clientId);
+    expect(page.state().drafts.get('a')?.text).toBe('One');
+    page.store.changeDraft('a', { text: 'One, but better' });
+    await settle();
+    expect(page.own()).toEqual([]);
+    expect(page.state().problems.get('message:a')?.key).toBe('chat.page.notSavedYet');
+    page.network.offline = false;
+    await settle(aWhile);
+    expect(server.talk('a').outbox).toEqual([]);
+    expect(page.state().drafts.get('a')?.text).toBe('One, but better');
+    expect(page.problems()).toEqual([]);
+  });
+
+  it('leaves the box again when it is edited and the agent has it already', async () => {
+    const { server, page } = await chatWithRun();
+    const reference = server.upload({ id: 'f', name: 'plan.pdf', type: 'application/pdf' }, 5);
+    page.store.send('a', {
+      text: 'One', when: 'after', files: [{ id: 'f', name: 'plan.pdf', type: 'application/pdf', size: 5, reference }],
+    });
+    page.store.changeDraft('a', { text: 'My next text' });
+    await settle();
+    const [{ clientId }] = page.content()!.outbox;
+    page.network.heldWords = [];
+    server.finishRun('a');
+    void page.store.editMessage('a', clientId);
+    expect(page.state().drafts.get('a')).toMatchObject({ text: 'One\n\nMy next text', files: [{ id: 'f' }] });
+    await settle();
+    expect(page.state().drafts.get('a')).toMatchObject({ text: 'My next text', files: [] });
+    expect(page.state().problems.get('message:a')?.key).toBe('chat.page.messageAlreadyDelivered');
+    page.network.deliver();
+    await settle();
+    expect(page.texts()).toEqual(['One']);
   });
 
   it('says that a change was not saved when the server had another reason', async () => {
@@ -464,7 +588,7 @@ describe('a message that waits until the agent is finished', () => {
     const [{ clientId }] = page.content()!.outbox;
     page.network.refuseNext('patchMessage', 500);
     await page.store.changeMessage('a', clientId, { text: 'Two' });
-    expect(page.state().problems.get(`message:${clientId}`)?.key).toBe('chat.page.marksNotSaved');
+    expect(page.state().problems.get('message:a')?.key).toBe('chat.page.marksNotSaved');
   });
 
   it('that the server could not deliver can be tried again', async () => {
@@ -491,6 +615,67 @@ describe('a message that waits until the agent is finished', () => {
     expect(page.own()).toEqual([]);
     expect(page.problems()).toEqual([]);
   });
+});
+
+describe('the text of a command', () => {
+  it('is not in the box while it is tried, and gone when it worked', async () => {
+    const page = await openWindow(new StandInServer());
+    page.store.changeDraft('a', { text: '/goal Ship it' });
+    let answer: (isDone: boolean) => void = () => undefined;
+    const tried = page.store.tryCommand('a', '/goal Ship it', () => new Promise(resolve => { answer = resolve; }));
+    expect(page.state().drafts.get('a')?.text).toBe('');
+    await settle();
+    answer(true);
+    await tried;
+    await settle();
+    expect(page.state().drafts.size).toBe(0);
+    expect(page.device.drafts.size).toBe(0);
+  });
+
+  it.each([
+    ['did nothing', async () => false],
+    ['broke off', async () => { throw new Error('No'); }],
+  ])('comes back in front of what was typed since when it %s', async (_name, work) => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const page = await openWindow(server, { chat: 'a' });
+    const words = `/goal Ask ${wordsForAddress('Sales', '/flows?flow=1')}`;
+    const tried = page.store.tryCommand('a', words, async () => {
+      await settle();
+      return work();
+    }).catch(() => undefined);
+    page.store.changeDraft('a', { text: 'Sent meanwhile' });
+    page.store.send('a', { text: 'Sent meanwhile', when: 'now' });
+    page.store.changeDraft('a', { text: 'Typed since' });
+    await tried;
+    expect(page.state().drafts.get('a')).toMatchObject({
+      text: '/goal Ask @Sales\n\nTyped since', mentions: { Sales: expect.any(String) },
+    });
+  });
+
+  it('is in the box again when the page ended while it was tried', async () => {
+    const before = await openWindow(new StandInServer());
+    void before.store.tryCommand('a', '/goal Ship it', () => new Promise(() => undefined));
+    before.store.changeDraft('a', { text: 'Typed since' });
+    await settle();
+    before.stop();
+    const after = await openWindow(new StandInServer(), { device: before.device });
+    expect(after.state().drafts.get('a')?.text).toBe('/goal Ship it\n\nTyped since');
+  });
+});
+
+it('the server gets the keys of the skills, and the box keeps their names', async () => {
+  const server = new StandInServer();
+  server.addChat({ id: 'a' });
+  const send = jest.spyOn(server, 'send');
+  const page = await openWindow(server, { chat: 'a' });
+  const skills = [{ key: 'crm/offers', name: 'Offers' }];
+  page.store.changeDraft('a', { text: 'Write one', skills });
+  await settle();
+  expect((await openWindow(server, { device: page.device })).state().drafts.get('a')?.skills).toEqual(skills);
+  page.store.send('a', { text: 'Write one', skills, when: 'now' });
+  await settle();
+  expect(send).toHaveBeenCalledWith('a', expect.objectContaining({ skills: ['crm/offers'] }));
 });
 
 describe('drafts', () => {

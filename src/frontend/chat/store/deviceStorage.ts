@@ -1,12 +1,21 @@
 import { signedInPerson } from '@/frontend/services/sharedItems';
 import { workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
 import type { SendMessage } from '@/shared/types/chatPage';
-import type { ChatDraft, ChatProblem, DraftFile, ReadingPlace } from './state';
+import {
+  isEmptyDraft,
+  type ChatDraft,
+  type ChatProblem,
+  type DraftFile,
+  type DraftSkill,
+  type OwnMessage,
+  type ReadingPlace,
+} from './state';
 
 /** A message the server has not taken yet. */
-export interface UnsentMessage extends Omit<SendMessage, 'files'> {
+export interface UnsentMessage extends Omit<SendMessage, 'files' | 'skills'>, Pick<OwnMessage, 'into'> {
   chat: string;
   files?: readonly DraftFile[];
+  skills?: readonly DraftSkill[];
   createdAt: number;
   /** Set when the server said no: then the person decides what happens with it. */
   refused?: ChatProblem;
@@ -36,10 +45,6 @@ export interface DeviceStorage {
   forgetChats(chatIds: readonly string[], deletedAt: number): Promise<void>;
   /** Tells what other windows change. Returns what ends it. */
   listen(onNews: (news: DeviceNews) => void): () => void;
-}
-
-export function isEmptyDraft(draft: ChatDraft): boolean {
-  return !draft.text && !draft.files.length && !draft.skills?.length && !draft.setup;
 }
 
 const stores = {

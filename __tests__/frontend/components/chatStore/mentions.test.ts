@@ -24,6 +24,14 @@ describe('names in a text', () => {
   });
 });
 
+it('two things of the same name still lead to two places after they were sent', () => {
+  const mentions = {
+    Plan: wordsForAddress('Plan', '/chat?conversation=1'), 'Plan (2)': wordsForAddress('Plan', '/chat?conversation=2'),
+  };
+  const text = 'Compare @Plan with @Plan (2), and @Plan again';
+  expect(withNames(withWords(text, mentions))).toEqual({ text, mentions });
+});
+
 describe('a message with names', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());

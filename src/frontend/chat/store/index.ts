@@ -17,7 +17,7 @@ import { createUploads } from './uploads';
 
 export * from './state';
 export type { DraftChange } from './drafts';
-export { withNames, withWords, wordsForAddress } from './mentions';
+export { freeName, withNames, withWords, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
 
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
@@ -240,6 +240,7 @@ export function createChatStore(
       drafts.removeFile(chat, fileId);
       core.publish();
     },
+    tryCommand: drafts.tryCommand,
     uploadDraftFileAgain: drafts.uploadAgain,
     readDraftFile: uploads.read,
 

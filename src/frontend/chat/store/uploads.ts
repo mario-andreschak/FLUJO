@@ -125,7 +125,6 @@ export function createUploads({ api, asking, core, device, onArrived }: Options)
     bytes: bytes as ReadonlyMap<string, Blob>,
     read,
     bring,
-    bytesOf,
     take(file: DraftFile, blob: Blob) {
       bytes.set(file.id, blob);
       void bring(file).catch(() => undefined);
