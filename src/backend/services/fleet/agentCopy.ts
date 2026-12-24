@@ -3,6 +3,7 @@ import { SEND_KEYS, type FleetAgentCall, type FleetTransferItem, type SendKeysQu
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { createLiveToolApproval, ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
+import { toolCallInFlightOf } from '@/backend/services/mcp/toolCallsInFlight';
 import { FleetError } from './errors';
 
 function askingRun({ run }: FleetAgentCall) {
@@ -19,20 +20,28 @@ export async function askToSendKeys(agent: FleetAgentCall, machine: string, item
   const keys = items.flatMap(item => (item.secrets ?? []).map(key => ({ of: item.name, key })));
   if (keys.length === 0) return;
   const state = askingRun(agent);
+  const run = { conversationId: state?.conversationId, runId: state?.logicalRunId };
+  const call = state && toolCallInFlightOf(run, 'fleet_copy');
   const approve = createLiveToolApproval({
     conversationId: state?.approvalConversationId ?? state?.conversationId,
+    askedBy: run,
     requireApproval: true,
     onApprovalRequired: state?.onApprovalRequired,
     signal: combineAbortSignals(signal, state?.abortSignal),
   })!;
+  const goOn = call?.pauseLimit();
   let allowed: boolean;
   try {
-    allowed = await approve({ id: randomUUID(), name: SEND_KEYS, args: { machine, keys } satisfies SendKeysQuestion, needsPerson: true });
+    allowed = await approve({
+      id: randomUUID(), name: SEND_KEYS, args: { machine, keys } satisfies SendKeysQuestion, needsPerson: true, forToolCallId: call?.toolCallId,
+    });
   } catch (error) {
     if (!(error instanceof ToolApprovalUnavailableError)) throw error;
     throw FleetError.of('INVALID_REQUEST', 'Keys leave this machine only when the person says yes, and nobody can be asked here. Nothing was copied.', {
       action: `Copy again without keys, or ask the person to copy it to ${machine} on the Fleet page.`,
     });
+  } finally {
+    goOn?.();
   }
   if (!allowed) {
     throw FleetError.of('INVALID_REQUEST', `The person did not allow these keys to go to ${machine}. Nothing was copied.`, {

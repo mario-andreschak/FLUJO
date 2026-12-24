@@ -101,7 +101,7 @@ describe('report_problem tool', () => {
       input: {}, conversationId: 'conv-2',
       tools: [{ type: 'function', function: { name: REPORT_PROBLEM_TOOL_NAME, description: '', parameters: {} } }],
     } as never);
-    const reply = await localToolExecutors?.[REPORT_PROBLEM_TOOL_NAME]({ kind: 'missing_input', detail: 'No CSV in the inbox folder.', can_continue: true });
+    const reply = await localToolExecutors?.[REPORT_PROBLEM_TOOL_NAME]({ kind: 'missing_input', detail: 'No CSV in the inbox folder.', can_continue: true }, { toolCallId: 'call' });
     expect(reply).toBe(REPORT_PROBLEM_REPLY);
     expect(mockStates.get('conv-2')?.problemReports?.[0]).toMatchObject({ kind: 'missing_input', canContinue: true });
   });

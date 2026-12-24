@@ -1,8 +1,21 @@
 import { SharedState } from './types';
+import { isWaitingForPerson, parkWaitingChat } from './pendingInputs';
 import { workspaceCacheKey } from '@/utils/workspace';
 
 /** Abort reason used when a background child stops making progress (a failure, not a user stop). */
 export const BACKGROUND_CHILD_STALLED_REASON = 'background-child-stalled';
+
+/** Abort reason of a run that waits for a person and gives back its place: the chat goes on once the answer is there. */
+export class RunParkedError extends Error {
+  constructor() {
+    super('This chat waits for a person. It goes on as soon as the answer is there.');
+    this.name = 'RunParkedError';
+  }
+}
+
+export function isParkAbortSignal(signal: AbortSignal | undefined): boolean {
+  return Boolean(signal?.aborted && signal.reason instanceof RunParkedError);
+}
 
 export function isStallAbortSignal(signal: AbortSignal | undefined): boolean {
   return Boolean(signal?.aborted && signal.reason === BACKGROUND_CHILD_STALLED_REASON);
@@ -12,15 +25,21 @@ export function isIntentionalCancellationAbort(signal: AbortSignal | undefined):
   return Boolean(signal?.aborted && signal.reason !== BACKGROUND_CHILD_STALLED_REASON);
 }
 
+/** A run that was stopped, or that still waits for a person, did not fail: no error is shown for it. */
+export function endsWithoutError(state: SharedState): boolean {
+  return Boolean(state.isCancelled) || isIntentionalCancellationAbort(state.abortSignal) || isWaitingForPerson(state);
+}
+
 export interface RunAbortGuard {
   isAborted(): boolean;
   wasCancelledByAncestor(): boolean;
   /**
    * `replaceOutcome` false keeps a failure the step already reported (for
    * example a cancelled tool call with its error code) instead of replacing it
-   * with the generic stop message, and leaves a stall to that failure.
+   * with the generic stop message, and leaves a stall to that failure. A run
+   * that failed while it waits for a person is parked with its open questions.
    */
-  reconcile(replaceOutcome?: boolean): 'cancelled' | 'stalled' | null;
+  reconcile(replaceOutcome?: boolean): 'cancelled' | 'stalled' | 'parked' | null;
 }
 
 function isFailureResponse(response: unknown): boolean {
@@ -42,7 +61,7 @@ export function createRunAbortGuard(
   let cancelledByAncestor = false;
   const isStalled = (): boolean => isStallAbortSignal(signal);
   const isCancelled = (): boolean => {
-    if (signal?.aborted) {
+    if (signal?.aborted && !isParkAbortSignal(signal)) {
       if (isStalled()) return false;
       sharedState.isCancelled = true;
       return true;
@@ -56,7 +75,7 @@ export function createRunAbortGuard(
     return false;
   };
   return {
-    isAborted: () => isCancelled() || isStalled(),
+    isAborted: () => isCancelled() || Boolean(signal?.aborted),
     wasCancelledByAncestor: () => cancelledByAncestor,
     reconcile: (replaceOutcome = true) => {
       if (isCancelled()) {
@@ -66,6 +85,10 @@ export function createRunAbortGuard(
         }
         sharedState.lastError = undefined;
         return 'cancelled';
+      }
+      if (isParkAbortSignal(signal) || (!replaceOutcome && isWaitingForPerson(sharedState))) {
+        parkWaitingChat(sharedState);
+        return 'parked';
       }
       if (replaceOutcome && isStalled()) {
         sharedState.isCancelled = false;

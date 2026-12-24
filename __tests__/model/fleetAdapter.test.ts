@@ -210,11 +210,17 @@ describe('the tools this chat offers', () => {
       { chunks: [delta('It says LOCAL-7.'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
     );
     const executed: unknown[] = [];
+    const contexts: unknown[] = [];
     const { result } = await run(fleetModel(), {
       tools: [localTool],
-      localToolExecutors: { local_tool: async args => { executed.push(args); return { content: [{ type: 'text', text: 'LOCAL-7' }] }; } },
+      localToolExecutors: { local_tool: async (args, context) => {
+        executed.push(args);
+        contexts.push(context);
+        return { content: [{ type: 'text', text: 'LOCAL-7' }] };
+      } },
     });
     expect(executed).toEqual([{ path: 'marker.txt' }]);
+    expect(contexts).toEqual([expect.objectContaining({ toolCallId: 'call_flujo_1' })]);
     expect(sent(1)).toMatchObject({
       previous_response_id: answered[0],
       input: [{ type: 'function_call_output', call_id: 'call_flujo_1', output: 'LOCAL-7' }],
@@ -386,8 +392,8 @@ describe('approvals and Stop', () => {
     machineAnswers({ chunks: callsBack({ id: 'call_flujo_7', name: 'local_tool', arguments: '{}' }), mark: { conversationId: 'b-1' } });
     jest.mocked(patientFetch).mockImplementationOnce(async () => new Response('{}', { status: 200 }));
     const stop = new AbortController();
-    const slow = async (_args: unknown, context?: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
-      context!.signal.addEventListener('abort', () => reject(context!.signal.reason), { once: true });
+    const slow = async (_args: unknown, context?: { signal?: AbortSignal; toolCallId?: string }) => new Promise((_resolve, reject) => {
+      context!.signal!.addEventListener('abort', () => reject(context!.signal!.reason), { once: true });
       stop.abort(new Error('Stopped'));
     });
     await expect(run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: slow }, signal: stop.signal })).rejects.toThrow('Stopped');
