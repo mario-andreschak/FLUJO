@@ -13,6 +13,7 @@ import {
 } from '@/shared/types/enduringAgent';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
@@ -145,9 +146,16 @@ function scrubPersonaDebugSnapshot(value: unknown, instruction: string | undefin
  * Remove identifying Persona metadata and rendered prompt copies while keeping
  * the user-visible transcript, authored Flow snapshot, evidence, and timestamps.
  * The durable archive bit preserves the original trusted-local/read-only
- * boundary without retaining an identifier.
+ * boundary without retaining an identifier. A conversation in which somebody
+ * else answers by now goes on; only the identifier leaves it. Without a
+ * `personaId` this holds for every Persona.
  */
-export function anonymizePersonaConversationState(state: SharedState): void {
+export function anonymizePersonaConversationState(state: SharedState, personaId?: string): void {
+  const leaves = (id: string | null | undefined) => typeof id === 'string' && (personaId === undefined || id === personaId);
+  if (leaves(state.nextSetup?.fields.personaTargetId)) delete state.nextSetup;
+  state.memoryAgents = state.memoryAgents?.map(id => leaves(id) ? '' : id);
+  const answersNow = personaId === undefined ? isAnsweredByPersona(state) : stateBelongsToPersona(state, personaId);
+  if (!answersNow && !state.personaArchived) return;
   const instruction = state.personaInstructionContext?.instruction;
   if (state.frozenSystemPrompts) {
     for (const [nodeId, prompt] of Object.entries(state.frozenSystemPrompts)) {
@@ -163,13 +171,6 @@ export function anonymizePersonaConversationState(state: SharedState): void {
   delete state.codexSessions;
   delete state.executionAuthority;
   state.personaArchived = true;
-}
-
-/** A conversation in which somebody else answers by now goes on; only the identifier leaves it. */
-function takePersonaOut(state: SharedState, personaId: string): void {
-  if (state.nextSetup?.fields.personaTargetId === personaId) delete state.nextSetup;
-  state.memoryAgents = state.memoryAgents?.map(id => id === personaId ? '' : id);
-  if (stateBelongsToPersona(state, personaId) || state.personaArchived) anonymizePersonaConversationState(state);
 }
 
 async function anonymizePersonaConversations(personaId: string): Promise<void> {
@@ -190,7 +191,7 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
       if (!namesPersona(current, personaId) && !current.personaArchived) return;
       durableIds.add(id);
       const archived = (await loadConversationFile<SharedState | undefined>(id, undefined))!;
-      takePersonaOut(archived, personaId);
+      anonymizePersonaConversationState(archived, personaId);
       await saveConversationFile(id, archived);
       await persistConversationSummaryStrict(id, archived);
       // Provider-wire snapshots can contain rendered identity/Core Memory even
@@ -200,7 +201,7 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
       await deleteModelTurnArchive(id);
 
       const live = liveStates.get(id);
-      if (live) takePersonaOut(live, personaId);
+      if (live) anonymizePersonaConversationState(live, personaId);
     });
   }
 
@@ -213,7 +214,7 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
     await withConversationExecutionLock(id, async () => {
       const state = liveStates.get(id);
       if (state && namesPersona(state, personaId)) {
-        takePersonaOut(state, personaId);
+        anonymizePersonaConversationState(state, personaId);
       }
     });
   }

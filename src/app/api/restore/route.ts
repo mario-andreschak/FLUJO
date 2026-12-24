@@ -71,12 +71,13 @@ function historyEntryId(entry: unknown): string | undefined {
   return [entry.conversationId, entry.id].find((id): id is string => typeof id === 'string');
 }
 
-/** Chats with an agent with memory come back to read: what a file says about that agent has no authority here. */
+/**
+ * What a file says about an agent with memory has no authority here: a chat it answers comes back to read, and one
+ * where somebody else answers by now without it.
+ */
 function onlyToRead<T>(conversation: T): T {
-  if (!isPersonaConversationSnapshot(conversation)) return conversation;
   const state = conversation as T & SharedState;
-  if (state.nextSetup?.fields.personaTargetId) delete state.nextSetup;
-  state.memoryAgents = state.memoryAgents?.map(() => '');
+  if (!isPersonaConversationSnapshot(conversation) && !state.nextSetup?.fields?.personaTargetId) return conversation;
   anonymizePersonaConversationState(state);
   if (!['completed', 'error', 'capped'].includes(String(state.status))) state.status = 'error';
   return state;
