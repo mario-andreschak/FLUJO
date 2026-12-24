@@ -70,7 +70,7 @@ export async function materializeModelTurn(
 
   const projectMcpToolCalls = (toolCalls: unknown): FlujoChatMessage['mcpToolCalls'] => {
     if (!Array.isArray(toolCalls)) return undefined;
-    const projected: NonNullable<FlujoChatMessage['mcpToolCalls']> = {};
+    const projected: Record<string, { serverName: string; toolName: string }> = {};
     for (const toolCall of toolCalls) {
       if (!toolCall || typeof toolCall !== 'object') continue;
       const call = toolCall as OpenAI.ChatCompletionMessageFunctionToolCall;

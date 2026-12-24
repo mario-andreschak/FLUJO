@@ -6,6 +6,7 @@ import type { TalkPart, TalkTurn } from '@/frontend/chat/talk/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, ChatSnapshot } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
+import { turnsCutBy } from '@/shared/utils/talkTurns';
 import { answers, asks, calls, pagesOf, results, says } from './talkFixtures';
 
 const turnsIn = (messages: FlujoChatMessage[], run?: ChatRun) => turnsOf(pagesOf(messages), run, []);
@@ -47,6 +48,15 @@ describe('turnsOf', () => {
     ];
     expect(stepsOf(turnsIn(messages)[0]).map(step => step.state)).toEqual(['failed', 'done', 'stopped']);
     expect(stepsOf(turnsIn(messages, run())[0]).map(step => step.state)).toEqual(['failed', 'done', 'working']);
+  });
+
+  it('says that a step failed when the server says so or the saved result does, also in the next picture', () => {
+    const messages = [asks('1'), calls('2', 'a'), results('3', 'a', 'No such file'), calls('4', 'b'), results('5', 'b', 'Error: no such file')];
+    const failed = { id: 'a', toolName: 'read_file', startedAt: 2000, endedAt: 3000, state: 'failed' as const };
+    expect(stepsOf(turnsIn(messages, run([failed]))[0]).map(step => step.state)).toEqual(['failed', 'failed']);
+    expect(stepsOf(turnsIn(messages)[0]).map(step => step.state)).toEqual(['done', 'failed']);
+    const fine = [asks('1'), calls('2', 'a'), results('3', 'a', '{"error":false}'), calls('4', 'b'), results('5', 'b', '{"error":""}')];
+    expect(stepsOf(turnsIn(fine)[0]).map(step => step.state)).toEqual(['done', 'done']);
   });
 
   it('pairs results with their calls when a chat repeats an id', () => {
@@ -203,7 +213,11 @@ describe('turns while the chat goes on', () => {
       expect(turns.slice(1 - before.length || turns.length).every((turn, at) => turn === before[at + 1])).toBe(true);
     }
     const withoutIds = (all: TalkTurn[]) => all.map(({ key, parts, ...turn }) => ({
-      ...turn, parts: parts.map(part => part.kind === 'steps' ? part.steps : part),
+      ...turn,
+      parts: parts.map(part => {
+        if (part.kind === 'steps') return part.steps;
+        return part.kind === 'slot' && part.slot.kind === 'files' ? part.slot.files : part;
+      }),
     }));
     expect(withoutIds(turns)).toEqual(withoutIds(whole));
     expect(new Set(turns.map(turn => turn.key)).size).toBe(turns.length);
@@ -214,8 +228,56 @@ describe('turns while the chat goes on', () => {
     const pages = [{ messages: all.slice(0, 2), after: '2' }, { messages: all.slice(5), before: '6' }];
     const [old, last] = turnsOf(pages, run(), []);
     expect([old.hasBegin, old.hasEnd, old.live]).toEqual([true, false, false]);
-    expect([last.hasBegin, last.hasEnd, last.live, last.afterGap, last.request]).toEqual([false, true, true, true, undefined]);
+    expect([last.hasBegin, last.hasEnd, last.live, last.request]).toEqual([false, true, true, undefined]);
+    expect(last.gapBefore).toEqual({ fromAbove: { side: 'after', messageId: '2' }, fromBelow: { side: 'before', messageId: '6' } });
     expect(turnsOf(pages.slice(0, 1), run(), [])[0].live).toBe(false);
+  });
+
+  it('is one turn also when the middle of its work is not loaded, and counts all of it', () => {
+    const file = { path: 'b.ts', status: 'M' };
+    const all = [
+      asks('1'), calls('2', 'a'), results('3', 'a'), calls('4', 'b'), results('5', 'b', 'ok', { changedFiles: [file] }),
+      calls('6', 'c'), results('7', 'c'), answers('8'),
+    ];
+    const cut = (from: number, to: number) => ({
+      messages: all.slice(from, to),
+      ...(from ? { before: all[from].id } : {}), ...(to < 8 ? { after: all[to - 1].id } : {}),
+      ...turnsCutBy(index => all[index], 8, from, to),
+    });
+    const [whole] = turnsIn(all);
+    const facts = ({ stepCount, files, isCounted, startedAt, endedAt }: TalkTurn) => ({ stepCount, files, isCounted, startedAt, endedAt });
+
+    const [end] = turnsOf([cut(5, 8)], undefined, []);
+    expect(facts(end)).toEqual(facts(whole));
+    expect(end.gapBefore).toEqual({ fromBelow: { side: 'around', messageId: '1' } });
+
+    const both = turnsOf([cut(0, 2), cut(5, 8)], undefined, [end]);
+    expect(both.map(({ key, hasBegin, hasEnd }) => [key, hasBegin, hasEnd])).toEqual([[end.key, true, true]]);
+    expect(facts(both[0])).toEqual(facts(whole));
+    expect(both[0].parts.flatMap(part => part.kind === 'steps' ? part.gaps : [])).toEqual([{
+      at: 1, steps: 1, fromAbove: { side: 'after', messageId: '2' }, fromBelow: { side: 'before', messageId: '6' },
+    }]);
+    expect(turnsOf([cut(0, 2)], undefined, [])[0].gapAfter).toEqual({ fromAbove: { side: 'around', messageId: '8' } });
+  });
+
+  it('does not take steps of the run for new ones when their messages are not loaded', () => {
+    const begin = { id: '1', at: 1000, steps: 5, files: [] };
+    const step = (id: string, startedAt: number) => ({ id, toolName: 'bash', startedAt, state: 'working' as const });
+    const [turn] = turnsOf([{ messages: [calls('12', 'f')], before: '12', begin }], run([step('b', 4000), step('f', 12_000), step('g', 13_000)]), []);
+    expect(stepsOf(turn).map(({ id }) => id)).toEqual(['f', 'g']);
+    expect(turn.stepCount).toBe(7);
+  });
+
+  it('keeps every step that did not change, so that thousands of them are not painted again for one more', () => {
+    const work = [asks('1'), ...Array.from({ length: 50 }, (_, at) => [
+      calls(`${2 * at + 2}`, `a${at}`, at % 9 ? 'read_file' : 'call_subflow_tester'),
+      results(`${2 * at + 3}`, `a${at}`, JSON.stringify({ lanes: [{ conversationId: `h${at}` }] })),
+    ]).flat()];
+    const first = turnsOf(pagesOf(work), run(), []);
+    const next = turnsOf(pagesOf([...work, calls('200', 'new')]), run(), first);
+    const steps = stepsOf(first[0]);
+    expect(stepsOf(next[0]).slice(0, steps.length).every((step, at) => step === steps[at])).toBe(true);
+    expect(stepsOf(next[0])).toHaveLength(51);
   });
 
   it('leaves out what helpers and the system said', () => {

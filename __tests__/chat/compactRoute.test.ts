@@ -18,6 +18,7 @@ const saveItemMock = jest.fn(async () => undefined);
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: (...a: unknown[]) => loadItemMock(...a),
   saveItem: (...a: unknown[]) => saveItemMock(...(a as [])),
+  assertSafeCollectionId: (id: string) => { if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('Unsafe id'); },
 }));
 jest.mock('@/backend/execution/flow/conversationContextInfo', () => ({
   buildContextInfo: jest.fn(async () => ({ contextWindow: 128_000 })),

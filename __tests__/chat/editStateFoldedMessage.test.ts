@@ -30,6 +30,7 @@ jest.mock('@/backend/execution/flow/persistConversationState', () => ({
 
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
   appendRawForState: jest.fn(async () => undefined),
+  warmConversationSequence: jest.fn(async () => undefined),
 }));
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({

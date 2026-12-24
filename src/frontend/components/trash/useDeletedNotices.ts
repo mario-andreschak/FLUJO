@@ -23,8 +23,8 @@ export function useDeletedNotices() {
     ].join(' ');
   }, [formatList, t, tp]);
 
-  const showDeleted = useCallback((deleted: Pick<DeletedSummary, 'trashId'> & Partial<DeletedSummary>) => {
-    setNotices((shown) => [...shown, { trashId: deleted.trashId, message: messageOf(deleted) }]);
+  const showDeleted = useCallback((name: string, deleted: Pick<DeletedSummary, 'trashId'> & Partial<DeletedSummary>) => {
+    setNotices((shown) => [...shown, { trashId: deleted.trashId, name, message: messageOf(deleted) }]);
   }, [messageOf]);
 
   const hideDeleted = useCallback((trashId: string) => {

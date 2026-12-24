@@ -29,7 +29,7 @@ it('keeps Undo while the person clicks elsewhere, and restores with it', async (
   mockFetch.mockResolvedValue(answer({ restored: true }));
   const onClose = jest.fn();
   const onRestored = jest.fn();
-  render(<TrashUndoToast notices={[{ trashId: 'trash-1', message: 'Deleted' }]} onClose={onClose} onRestored={onRestored} />);
+  render(<TrashUndoToast notices={[{ trashId: 'trash-1', name: 'Digest', message: 'Deleted' }]} onClose={onClose} onRestored={onRestored} />);
   // The click-away listener of the toast starts one turn after it opened.
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   fireEvent.click(document.body);
@@ -43,7 +43,7 @@ it('keeps Undo while the person clicks elsewhere, and restores with it', async (
 it('offers Undo for each of two quick deletes', async () => {
   mockFetch.mockResolvedValue(answer({ restored: true }));
   function Page() {
-    const [notices, setNotices] = useState([{ trashId: 'one', message: 'First' }, { trashId: 'two', message: 'Second' }]);
+    const [notices, setNotices] = useState([{ trashId: 'one', name: 'First', message: 'Deleted' }, { trashId: 'two', name: 'Second', message: 'Deleted' }]);
     return <TrashUndoToast notices={notices} onClose={(id) => setNotices((shown) => shown.filter(({ trashId }) => trashId !== id))} onRestored={jest.fn()} />;
   }
   render(<Page />);
@@ -57,7 +57,7 @@ it('offers Undo for each of two quick deletes', async () => {
 
 it('says when Undo did not work and still offers it', async () => {
   mockFetch.mockResolvedValue(answer({}, false));
-  render(<TrashUndoToast notices={[{ trashId: 'trash-1', message: 'Deleted' }]} onClose={jest.fn()} onRestored={jest.fn()} />);
+  render(<TrashUndoToast notices={[{ trashId: 'trash-1', name: 'Digest', message: 'Deleted' }]} onClose={jest.fn()} onRestored={jest.fn()} />);
   fireEvent.click(screen.getByRole('button', { name: 'ui.undo' }));
   expect(await screen.findByText('trash.restoreFailed')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'ui.undo' })).toBeEnabled();

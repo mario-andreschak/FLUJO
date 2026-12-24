@@ -99,7 +99,7 @@ export default function InstalledPackagesList() {
       const body = (await res.json()) as UninstallSummary & { error?: string };
       if (!res.ok) throw new Error(body.error ?? t('packages.installed.uninstallFailed', { status: res.status }));
       if (body.hasErrors) setLastResult(body);
-      if (body.deleted) showDeleted(body.deleted);
+      if (body.deleted) showDeleted(packageName, body.deleted);
       await load();
     } catch (err) {
       log.warn('Uninstall failed', err);

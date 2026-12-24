@@ -5,7 +5,7 @@ import type { FlowNode } from '@/shared/types/flow';
 const loadServerConfigs = jest.fn();
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: () => loadServerConfigs(), listServerTools: async () => ({ tools: [] }) } }));
 const saved = new Map<string, SharedState>();
-jest.mock('@/utils/storage/backend', () => ({ saveCollectionItem: async (_collection: string, id: string, state: SharedState) => { saved.set(id, state); } }));
+jest.mock('@/backend/execution/flow/conversationFiles', () => ({ saveConversationFile: async (id: string, state: SharedState) => { saved.set(id, state); } }));
 jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: async () => [
   { id: 'haiku', name: 'Haiku' }, { id: 'fleet:m:1', name: 'model-Haiku', provider: 'fleet', adapter: 'fleet' },
 ] } }));

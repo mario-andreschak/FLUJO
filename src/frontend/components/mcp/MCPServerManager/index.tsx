@@ -423,7 +423,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     try {
       const result = await deleteServer(serverName);
       if (result.status === 'failed') setDeleteError(result.error || t('mcp.delete.failed', { name: shownNameOf(serverName) }));
-      else if (result.deleted) showDeleted(result.deleted);
+      else if (result.deleted) showDeleted(shownNameOf(serverName), result.deleted);
     } finally {
       deletingServersRef.current.delete(serverName);
     }
