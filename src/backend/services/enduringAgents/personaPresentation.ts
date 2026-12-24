@@ -2,6 +2,7 @@ import type {
   PersonaActivity,
   PersonaActivitySourceKind,
   PersonaHistoryEntry,
+  PersonaMemoryUpkeepResult,
   PersonaMailboxItem,
   PersonaPresentationOrigin,
   PersonaPresentationOutcome,
@@ -103,12 +104,18 @@ function recordLinks(activity: PersonaActivity): PersonaPresentationRecordLink[]
   ];
 }
 
+interface ActivityResults {
+  resultByActivityId?: ReadonlyMap<string, string>;
+  memoryUpkeepByActivityId?: ReadonlyMap<string, PersonaMemoryUpkeepResult>;
+}
+
 function historyEntry(
   activity: PersonaActivity,
-  byWorkItemId?: ReadonlyMap<string, PersonaWorkItem>,
-  resultByActivityId?: ReadonlyMap<string, string>,
+  byWorkItemId: ReadonlyMap<string, PersonaWorkItem>,
+  { resultByActivityId, memoryUpkeepByActivityId }: ActivityResults,
 ): PersonaHistoryEntry {
   const resultSummary = resultByActivityId?.get(activity.id);
+  const memoryUpkeep = memoryUpkeepByActivityId?.get(activity.id);
   return {
     key: stableEnduringAgentId('history', {
       purpose: 'persona-history-presentation-v1',
@@ -124,6 +131,7 @@ function historyEntry(
       ? {}
       : { summaryKind: activity.kind }),
     ...(resultSummary ? { resultSummary } : {}),
+    ...(memoryUpkeep ? { memoryUpkeep } : {}),
     recordLinks: recordLinks(activity),
     advanced: {
       activityKind: activity.kind,
@@ -168,9 +176,8 @@ export function projectPersonaPresentation(
   options: {
     activeActivityId?: string;
     now?: number;
-    resultByActivityId?: ReadonlyMap<string, string>;
     interruptedTaskIds?: ReadonlySet<string>;
-  } = {},
+  } & ActivityResults = {},
 ): PersonaPresentationSummary {
   const now = options.now ?? Date.now();
   const byWorkItemId = new Map(bundle.workItems.map((item) => [item.id, item]));
@@ -196,7 +203,7 @@ export function projectPersonaPresentation(
       )),
   );
   const history = bundle.activities
-    .map((activity) => historyEntry(activity, byWorkItemId, options.resultByActivityId))
+    .map((activity) => historyEntry(activity, byWorkItemId, options))
     .sort((left, right) => right.occurredAt - left.occurredAt || left.key.localeCompare(right.key));
 
   const currentActivity = options.activeActivityId
@@ -205,7 +212,7 @@ export function projectPersonaPresentation(
       activity.status === 'running' || activity.status === 'waiting'
     ));
   const current = currentActivity
-    ? historyEntry(currentActivity, byWorkItemId, options.resultByActivityId)
+    ? historyEntry(currentActivity, byWorkItemId, options)
     : null;
   // An ongoing goal stays open across rounds. Its currently claimed assignment
   // is working, while separate queued child assignments still belong in Up next.
@@ -254,6 +261,7 @@ export function projectPersonaPresentation(
         .filter((id) => byWorkItemId.get(id)?.status !== 'completed')
         .map((id) => byWorkItemId.get(id)?.title ?? 'Unavailable task'),
       ...(options.interruptedTaskIds?.has(item.id) ? { interrupted: true as const } : {}),
+      ...(item.status === 'blocked' && item.goalControlState === 'paused' ? { paused: true as const } : {}),
       ...(item.completedAt !== undefined ? { completedAt: item.completedAt } : {}),
       ...(item.status === 'completed' && resultSummary ? { resultSummary } : {}),
       ...(links.length > 0 ? { recordLinks: links } : {}),
