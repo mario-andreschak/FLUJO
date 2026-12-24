@@ -57,12 +57,14 @@ export const user = {
   },
 };
 
-export async function openBox({ server = new StandInServer(), chat, device = new StandInDevice(), ...props }: {
+export async function openBox({ server = new StandInServer(), chat, device = new StandInDevice(), prepare, ...props }: {
   server?: StandInServer;
   chat?: string;
   device?: StandInDevice;
+  prepare?: (parts: { network: StandInNetwork }) => void;
 } & Omit<MessageBoxProps, 'chatId'> = {}) {
   const network = new StandInNetwork(server);
+  prepare?.({ network });
   const store: ChatStore = createChatStore(network.api(), device.storage());
   if (chat !== undefined) store.openChat(chat);
   const started: string[] = [];
@@ -81,7 +83,7 @@ export async function openBox({ server = new StandInServer(), chat, device = new
     );
   }
   const view = render(<ChatStoreProvider create={() => store}><Box /></ChatStoreProvider>);
-  if (chat !== undefined) await waitFor(() => expect(store.getState().chats.get(chat)?.setup).toBeDefined());
+  if (chat !== undefined && !network.held) await waitFor(() => expect(store.getState().chats.get(chat)?.setup).toBeDefined());
   else await act(async () => {});
   const talkOf = (id = chat ?? started[0]) => server.talk(id);
   return { server, network, device, store, started, talkOf, ...view };

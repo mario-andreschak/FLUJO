@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ChatBubbleOutlineRounded from '@mui/icons-material/ChatBubbleOutlineRounded';
 import ExtensionOutlined from '@mui/icons-material/ExtensionOutlined';
@@ -41,6 +41,11 @@ export function useSuggestions(options: Options) {
   const place = search && placeOf(search);
   if (closed !== undefined && place !== closed) setClosed(undefined);
   const isWanted = place !== undefined && place !== closed;
+  const { loadCommands } = commands;
+  const wantsCommand = isWanted && search?.sign === '/';
+  useEffect(() => {
+    if (wantsCommand) loadCommands();
+  }, [wantsCommand, loadCommands]);
   const { items, isSearching } = useMentions(isWanted && search?.sign === '@' ? search.query : undefined, folder);
 
   const found = useMemo((): Option[] => {

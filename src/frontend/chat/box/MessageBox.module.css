@@ -62,6 +62,10 @@
   resize: none;
 }
 
+.field.field:focus-visible {
+  outline: none;
+}
+
 .field::placeholder {
   overflow: hidden;
   color: var(--text-2);
@@ -246,6 +250,16 @@
   }
 }
 
+@media (min-width: 600px) {
+  .dock[data-new] {
+    max-width: 768px;
+  }
+
+  .dock[data-new] .field {
+    min-height: 72px;
+  }
+}
+
 @media (pointer: coarse) {
   .behind,
   .field {
@@ -262,8 +276,8 @@
   }
 
   .send.send {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
 
   .when.when {

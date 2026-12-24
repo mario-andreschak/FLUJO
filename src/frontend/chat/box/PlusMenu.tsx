@@ -81,7 +81,7 @@ export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, onClosed }: Plus
         aria-haspopup="menu"
         aria-expanded={button !== null}
         onClick={({ currentTarget }) => {
-          setNarrow([...currentTarget.parentElement!.children].some(({ clientWidth }) => clientWidth === 0));
+          setNarrow([...currentTarget.parentElement!.querySelectorAll('button')].some(({ clientWidth }) => clientWidth === 0));
           setButton(currentTarget);
         }}
       >

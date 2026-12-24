@@ -73,6 +73,10 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
   const files = draft?.files ?? [];
   const isWorking = chat?.run !== undefined;
   const isEmpty = !text.trim() && !files.length;
+  const troubles = files.flatMap(({ id, name }) => {
+    const problem = uploads.get(id)?.problem;
+    return problem ? [`${name}: ${t(problem.key as TranslationKey)}`] : [];
+  }).join(' ');
   const waiting = chat ? waitingMessages(chat).map(message => withUploads(message, uploads)) : [];
 
   const deliver = useCallback((words: string): string | undefined => {
@@ -222,11 +226,15 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
   };
 
   return (
-    <div className={styles.dock}>
+    <div className={styles.dock} data-new={chatId === undefined || undefined}>
       <Notes
         box={box}
         messageIds={chat?.outbox.map(message => message.clientId) ?? []}
-        note={remark ? { title: t(remark), isBad: remark === 'chat.box.noMicrophone' } : commands.note && {
+        note={remark ? {
+          title: t(remark),
+          isBad: remark === 'chat.box.noMicrophone',
+          link: remark === 'chat.box.noSpeechAi' ? { text: t('nav.settings'), href: '/settings' } : undefined,
+        } : commands.note && {
           ...commands.note,
           isBad: commands.note.tone === 'error',
         }}
@@ -295,7 +303,7 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
             </>
           )}
           <span className={styles.space} />
-          {isWorking && !isEmpty && <WhenChoice when={when} onChoose={setWhen} onClosed={focus} />}
+          {isWorking && !isEmpty && recorder.state === 'idle' && <WhenChoice when={when} onChoose={setWhen} onClosed={focus} />}
           <Voice recorder={recorder} />
           <SendButton
             stops={isWorking && isEmpty}
@@ -307,7 +315,7 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
         </div>
         {isDropping && <div className={styles.dropHere} aria-hidden="true">{t('chat.box.dropHere')}</div>}
       </div>
-      <div role="status" style={visuallyHidden}>{announcement}</div>
+      <div role="status" style={visuallyHidden}>{troubles || announcement}</div>
     </div>
   );
 }

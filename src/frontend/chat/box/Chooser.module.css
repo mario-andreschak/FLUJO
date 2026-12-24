@@ -9,21 +9,29 @@
   line-height: 20px;
 }
 
+.button.button svg {
+  width: 17px;
+  height: 17px;
+}
+
 .button.missing {
   color: var(--accent-text);
 }
 
 .paper.paper {
-  display: flex;
   width: min(360px, calc(100vw - 24px));
-  max-height: min(440px, 60dvh);
-  flex-direction: column;
   margin-top: -8px;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--raised);
   box-shadow: var(--overlay-shadow);
+}
+
+.content {
+  display: flex;
+  max-height: min(440px, 60dvh);
+  flex-direction: column;
 }
 
 .search {

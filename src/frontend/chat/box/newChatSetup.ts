@@ -28,7 +28,9 @@ export function useLastSetup(): Partial<ChatSetup> {
   return useMemo(() => parse(kept), [kept]);
 }
 
-export const rememberSetup = (setup: ChatSetup) => writeWorkspaceUiPreference(place, setup);
+export function rememberSetup({ answerer, folder, level }: Partial<ChatSetup>) {
+  writeWorkspaceUiPreference(place, { answerer, folder, level });
+}
 
 /** Everything a chat needs, once somebody is there who answers. */
 export function completeSetup(chosen: Partial<ChatSetup>): ChatSetup | undefined {

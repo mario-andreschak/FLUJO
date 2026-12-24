@@ -1,7 +1,7 @@
 'use client';
 
-import { useId, useRef, useState, type ReactNode } from 'react';
-import { InputBase, Popover } from '@mui/material';
+import { useCallback, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { InputBase, Popover, type PopoverActions } from '@mui/material';
 import { CutText, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isFound, type Option } from './options';
@@ -26,6 +26,9 @@ export function Choices({ label, options, remark, footer }: ChoicesProps) {
   const [search, setSearch] = useState('');
   const found = options.filter(option => isFound(search, option.name, option.note, option.group));
   const { index, mark, onKey } = useOptionKeys(found);
+  const press = (event: KeyboardEvent) => {
+    if (event.key !== 'Tab') onKey(event);
+  };
   const hasSearch = options.length >= worthSearching;
   return (
     <>
@@ -37,7 +40,7 @@ export function Choices({ label, options, remark, footer }: ChoicesProps) {
           value={search}
           placeholder={t('chat.box.searchChoices')}
           onChange={event => setSearch(event.target.value)}
-          onKeyDown={onKey}
+          onKeyDown={press}
           inputProps={{
             role: 'combobox',
             'aria-label': label,
@@ -55,7 +58,7 @@ export function Choices({ label, options, remark, footer }: ChoicesProps) {
           options={found}
           marked={index}
           onMark={mark}
-          onKeyDown={hasSearch ? undefined : onKey}
+          onKeyDown={hasSearch ? undefined : press}
         />
         {!found.length && !remark && <p className={styles.remark}>{t('chat.box.nothingFound')}</p>}
       </div>
@@ -83,6 +86,13 @@ export interface ChooserProps {
 /** One quiet button under the text. It opens its list in place, above the box, also where there is no room for the button. */
 export function Chooser({ label, value, icon, open, onOpen, onClose, className, isMissing, children }: ChooserProps) {
   const button = useRef<HTMLButtonElement>(null);
+  const popover = useRef<PopoverActions>(null);
+  const standAboveButton = useCallback((content: HTMLElement | null) => {
+    if (!content) return undefined;
+    const observer = new ResizeObserver(() => popover.current?.updatePosition());
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
   const place = () => button.current?.offsetParent ? button.current : button.current?.parentElement ?? null;
   return (
     <>
@@ -98,6 +108,7 @@ export function Chooser({ label, value, icon, open, onOpen, onClose, className, 
         <CutText component="span" variant="inherit">{value}</CutText>
       </QuietButton>
       <Popover
+        action={popover}
         open={open}
         onClose={onClose}
         anchorEl={place}
@@ -107,7 +118,7 @@ export function Chooser({ label, value, icon, open, onOpen, onClose, className, 
         disableRestoreFocus
         slotProps={{ paper: { className: styles.paper, 'aria-label': label, role: 'dialog' } }}
       >
-        {children}
+        <div ref={standAboveButton} className={styles.content}>{children}</div>
       </Popover>
     </>
   );

@@ -105,6 +105,10 @@
   font-size: 13px;
 }
 
+.part.part:first-child {
+  flex-shrink: 1000;
+}
+
 @media (pointer: coarse) {
   .icon.icon,
   .act.act {

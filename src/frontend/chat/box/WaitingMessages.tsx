@@ -29,7 +29,7 @@ function WaitingMessage({ chatId, message, onGone }: WaitingMessageProps) {
   return (
     <li className={styles.waiting}>
       <span className={styles.words}>
-        <CutText component="span" variant="inherit">{words}</CutText>
+        <CutText component="span" variant="inherit" lines={2}>{words}</CutText>
         {remark && <span className={styles.remark} role="status">{remark}</span>}
         {!remark && when === 'now' && <span className={styles.quiet}>{t('chat.box.waitsForGoodMoment')}</span>}
         {Boolean(text.trim() && files?.length) && <span className={styles.quiet}>{tp('chat.box.withFiles', files!.length)}</span>}

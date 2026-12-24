@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { rememberSetup } from '@/frontend/chat/box/newChatSetup';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { StandInDevice, StandInServer, standInSetup } from '../../chat/standInServer';
 import { answerRequests, messageField, openBox, user } from './boxWindow';
@@ -8,6 +9,7 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = jest.fn();
   URL.createObjectURL = jest.fn(() => 'blob:picture');
   URL.revokeObjectURL = jest.fn();
+  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
 beforeEach(() => {
   window.localStorage.clear();
@@ -62,6 +64,23 @@ describe('sending', () => {
 
     await openBox();
     expect(await screen.findByRole('button', { name: 'Who answers: Claude' })).toBeInTheDocument();
+  });
+
+  it('sends while the chat is still being read', async () => {
+    const server = openChat();
+    const { network } = await openBox({ server, chat: 'a', prepare: ({ network: way }) => { way.held = []; } });
+    await user.type('Early');
+    await user.press('Enter');
+    expect(messageField()).toHaveValue('');
+    await act(async () => network.release());
+    await waitFor(() => expect(said(server)).toEqual(['Early']));
+  });
+
+  it('does not begin a chat with an AI that is not connected any more', async () => {
+    rememberSetup({ answerer: { kind: 'ai', id: 'old', name: 'Old AI' }, level: 'never' });
+    await openBox();
+    expect(await screen.findByRole('button', { name: 'Who answers: Claude' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'When it asks you: Don’t ask' })).toBeInTheDocument();
   });
 
   it('asks who answers when no AI is there, and sends nothing by itself', async () => {
@@ -278,6 +297,8 @@ describe('what is chosen below the text', () => {
     await openBox({ server, chat: 'a' });
     await user.click(screen.getByRole('button', { name: 'When it asks you: Ask first' }));
     await user.press('ArrowDown');
+    await user.press('Tab');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
     await user.press('Enter');
     await waitFor(() => expect(server.talk('a').setup.level).toBe('matters'));
     await waitFor(() => expect(messageField()).toHaveFocus());
