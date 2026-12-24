@@ -246,7 +246,7 @@ export function eventsOfShownMessages(messages: readonly FlujoChatMessage[]): Ra
 
 /** The message as pages and outside programs get it. */
 export function displayedMessage(message: FlujoChatMessage): FlujoChatMessage {
-  if (message.outOfContext === undefined) return message;
-  const { outOfContext: _outOfContext, ...displayed } = message;
-  return displayed as FlujoChatMessage;
+  if (message.outOfContext === undefined && message.written === undefined) return message;
+  const { outOfContext: _outOfContext, written, ...displayed } = message;
+  return (written === undefined ? displayed : { ...displayed, content: written }) as FlujoChatMessage;
 }

@@ -75,6 +75,7 @@ export async function talkMessageOf(chat: string, waiting: WaitingMessage): Prom
   return {
     ...message,
     content: buildApiContent({ ...message, attachments }) as typeof message.content,
+    written: text,
     media: files.map(({ name, mimeType, href, uri }) => ({
       type: mediaTypeFromMime(mimeType), name, mimeType, url: href, resourceUri: uri,
     })),

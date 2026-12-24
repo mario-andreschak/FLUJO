@@ -20,6 +20,8 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
   appendAsOne: (state: unknown, raws: unknown[]) => appendAsOneMock(state, raws),
 }));
 
+jest.mock('@/backend/execution/flow/chatOutbox', () => ({ rememberTakenOut: jest.fn(async () => undefined) }));
+
 const loadConversationStateMock = jest.fn();
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({
   loadConversationState: (...args: unknown[]) => loadConversationStateMock(...args),

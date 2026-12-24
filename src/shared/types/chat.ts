@@ -220,6 +220,12 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
    */
   flujoNotice?: import('./flujoNotice').FlujoNoticeKind;
 
+  /**
+   * What the person wrote, on a message sent with files: `content` then also holds what the AI gets of them. Pages and
+   * outside programs get the person's words as `content` and the files as `media`.
+   */
+  written?: string;
+
   /** Latest model request's context. null explicitly means unavailable. */
   contextUsage?: import('./model/contextUsage').ModelContextUsage | null;
 

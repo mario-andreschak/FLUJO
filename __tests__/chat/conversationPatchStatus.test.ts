@@ -69,6 +69,7 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
   replaceConversationTranscript: (...args: [SharedState, SharedState['messages']]) =>
     mockReplaceConversationTranscript(...args),
 }));
+jest.mock('@/backend/execution/flow/chatSetup', () => ({ tellSetup: jest.fn(async () => undefined) }));
 jest.mock('@/backend/services/runResources', () => ({
   listRunResources: jest.fn(async () => []),
 }));
@@ -90,6 +91,7 @@ jest.mock('@/utils/storage/backend', () => ({
 }));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({
   openConversationIndex: async () => ({ get: () => undefined, helpersOf: () => [], ids: () => [] }),
+  touchConversationsInIndex: () => 1,
 }));
 jest.mock('@/backend/execution/flow/conversationTrash', () => ({
   moveConversationToTrash: jest.fn(async (id: string) => { delete stored[`conversations/${id}`]; }),

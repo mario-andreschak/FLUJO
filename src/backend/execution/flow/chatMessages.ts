@@ -74,7 +74,7 @@ async function livingChat(chat: string): Promise<SharedState | undefined> {
   return state;
 }
 
-const textOf = ({ content }: FlujoChatMessage): string => isText(content) ? content : '';
+const textOf = ({ content, written }: FlujoChatMessage): string => written ?? (isText(content) ? content : '');
 
 function deliveredEntry(sent: SendMessage, message: FlujoChatMessage): OutboxEntry {
   const { clientId, text, files, when } = sent;

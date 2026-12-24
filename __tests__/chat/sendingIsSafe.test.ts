@@ -268,6 +268,7 @@ describe('files', () => {
     expect(howOftenTold('Dig the hole on Tuesday.')).toBe(1);
     expect(howOftenTold('plan.txt')).toBeGreaterThan(0);
     const [sent] = (await open()).messages;
+    expect(sent.content).toBe(`first of ${chat}`);
     expect(sent.media).toEqual([expect.objectContaining({ name: 'plan.txt', url: entry.files![0].href })]);
     await flujo.restart();
     expect(await (await fetch(entry.files![0].href!)).text()).toBe('Dig the hole on Tuesday.');

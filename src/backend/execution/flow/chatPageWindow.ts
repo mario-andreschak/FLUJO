@@ -4,6 +4,7 @@ import { followChatList } from './chatListWindow';
 import type { FollowedEvent } from './chatNews';
 import { serverLife } from './conversationIndex';
 import { currentSequence, warmConversationSequence } from './conversationLog';
+import { displayedMessage } from './shownMessages';
 import { snapshotEventPayload } from './engine/eventPayload';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { EXECUTION_STREAM_LIMITS, type ExecutionStreamSession } from './engine/executionStream';
@@ -68,7 +69,7 @@ function wordOf(event: FollowedEvent, from: number): ChatPageWord {
   if (event.type === 'setup') return { type: 'setup', data: { chat, from, seq, setup: event.setup } };
   return event.type === 'rewrite' || !snapshotEventPayload(event)
     ? { type: 'chat-reset', data: { chat, from, seq } }
-    : { type: 'chat', data: { from, event } };
+    : { type: 'chat', data: { from, event: event.type === 'message' ? { ...event, message: displayedMessage(event.message) } : event } };
 }
 
 function missedIn(chat: string, asked: number | undefined, now: number): FollowedEvent[] | undefined {

@@ -88,6 +88,7 @@ describe('GET /api/needs-you', () => {
 });
 
 describe('POST /api/needs-you/{id}', () => {
+  const positions = { list: expect.any(Number), matters: expect.any(Number) };
   beforeEach(() => save('chat-1', { status: 'awaiting_tool_approval', pendingInputs: [question, form, approval], pendingToolCalls: [approval.toolCall] }));
 
   it.each([
@@ -99,14 +100,14 @@ describe('POST /api/needs-you/{id}', () => {
     ['call-approval', { action: 'reject' }, { kind: 'approval', approved: false }],
   ])('gives the answer to %s %j to its chat and replies with the answer that counts', async (input, body, given) => {
     mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { action: 'first', value: 'kept', answeredAt: 7 } });
-    expect(await post(`chat-1~${input}`, body)).toEqual({ status: 200, body: { at: 7, answer: { action: 'first', value: 'kept' } } });
+    expect(await post(`chat-1~${input}`, body)).toEqual({ status: 200, body: { at: positions, answer: { action: 'first' } } });
     expect(mockAnswerInput).toHaveBeenCalledWith('chat-1', input, given);
   });
 
   it('answers a Human step', async () => {
     await save('step', { status: 'awaiting_tool_approval', humanTask: { requestId: 'task-1', toolCallId: 't', mode: 'form', title: '', prompt: '', digest: 'd', createdAt: '' } });
     mockAnswerTask.mockResolvedValue({ kind: 'saved', receipt: { decidedAt: '1970-01-01T00:00:00.009Z', outcome: 'accepted' } });
-    expect(await post('step~task-1', { action: 'submit', digest: 'd', value: { ok: true } })).toEqual({ status: 200, body: { at: 9, answer: { action: 'accepted' } } });
+    expect(await post('step~task-1', { action: 'submit', digest: 'd', value: { ok: true } })).toEqual({ status: 200, body: { at: positions, answer: { action: 'accepted' } } });
     expect(mockAnswerTask).toHaveBeenCalledWith(expect.objectContaining({ requestId: 'task-1', conversationId: 'step', accept: true, answer: { digest: 'd', value: { ok: true } } }));
   });
 

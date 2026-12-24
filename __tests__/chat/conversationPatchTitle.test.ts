@@ -20,6 +20,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
 }));
 jest.mock('@/backend/services/flow', () => ({ flowService: {} }));
 jest.mock('@/backend/services/model', () => ({ modelService: {} }));
+jest.mock('@/backend/execution/flow/chatSetup', () => ({ tellSetup: jest.fn(async () => undefined) }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
   readConversationLog: jest.fn(),
   projectMessages: jest.fn(() => []),
