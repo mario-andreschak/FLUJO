@@ -1,6 +1,7 @@
 /**
  * @jest-environment node
  */
+import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -75,6 +76,17 @@ it('takes a chat with everything that belongs to it and brings it back as it was
   expect([await live(), await deleted()]).toEqual([['chat'], []]);
   expect((await server.index.openConversationIndex()).get('chat')!.finishedAt).toBe(5_000);
   await expect(fs.readdir(inDb('conversation-trash'))).resolves.toEqual([]);
+});
+
+it('forgets the responses that wait for a caller in the chat', async () => {
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 32);
+  const waiting = (chat: string) => inDb('..', 'waiting-responses', `${Date.now() + 60_000}-${digest('r')}-${digest(chat)}.jsonl.gz`);
+  const [mine, other] = [waiting('chat'), waiting('other')];
+  await fs.mkdir(path.dirname(mine), { recursive: true });
+  for (const file of [mine, other]) await fs.writeFile(file, '');
+  await saveChat(server, 'chat');
+  await remove('chat');
+  expect([await exists(mine), await exists(other)]).toEqual([false, true]);
 });
 
 it('answers the same request the same way again', async () => {

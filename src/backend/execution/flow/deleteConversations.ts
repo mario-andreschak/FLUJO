@@ -1,3 +1,4 @@
+import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import { listPersonaActivities } from '@/backend/services/enduringAgents';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
@@ -109,6 +110,7 @@ export async function deleteConversations(
         }
         FlowExecutor.conversationStates.delete(id);
         await moveConversationToTrash(id, deletedAt);
+        await forgetWaitingResponsesOf(id);
         FlowExecutor.clearFlowCache(quickChatFlowId(id));
         result.deleted.add(id);
       });
