@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import type { FleetCopyItem, FleetItemFingerprint, FleetKeptKind } from '@/shared/types/fleet';
+import { FLEET_KEPT_KINDS, type FleetCopyItem, type FleetCopyItemKind, type FleetItemFingerprint, type FleetKeptKind } from '@/shared/types/fleet';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
@@ -26,6 +26,13 @@ export type KeptItem = { item: FleetCopyItem & { kind: FleetKeptKind }; name: st
   | { kind: 'setting'; data: unknown }
 );
 
+/** An item as it is stored here or as it travels. */
+export interface ItemContent {
+  kind: FleetKeptKind;
+  data: unknown;
+}
+
+export const isKeptKind = (kind: FleetCopyItemKind): kind is FleetKeptKind => (FLEET_KEPT_KINDS as readonly string[]).includes(kind);
 export const itemKey = (item: FleetCopyItem) => `${item.kind}:${item.id}`;
 
 const modelItem = (data: Model): KeptItem => ({ kind: 'model', item: { kind: 'model', id: data.id }, name: data.displayName || data.name, data });
@@ -47,7 +54,7 @@ async function servers(): Promise<MCPServerConfig[]> {
  * Whether every machine has its own of this: an app that comes with FLUJO, an agent that belongs to an agent with
  * memory, and what "Use here" made to reach a third machine.
  */
-export function belongsToItsMachine({ kind, data }: Pick<KeptItem, 'kind' | 'data'>): boolean {
+export function belongsToItsMachine({ kind, data }: ItemContent): boolean {
   switch (kind) {
     case 'model': return (data as Model).provider === FLEET_MODEL_PROVIDER;
     case 'mcp-server': {
@@ -96,7 +103,7 @@ export async function readItem(item: FleetCopyItem): Promise<KeptItem | null> {
 }
 
 /** The parts of an item both machines share. Whether an app is switched on is each machine's own choice. */
-export async function sharedPart({ kind, data }: Pick<KeptItem, 'kind' | 'data'>, withKeys: boolean): Promise<unknown> {
+export async function sharedPart({ kind, data }: ItemContent, withKeys: boolean): Promise<unknown> {
   switch (kind) {
     case 'model': return (await shapeModel(data as Model, withKeys)).data;
     case 'mcp-server': {
@@ -109,7 +116,7 @@ export async function sharedPart({ kind, data }: Pick<KeptItem, 'kind' | 'data'>
 }
 
 /** Tells two states of an item apart without holding it: `salt` never leaves this FLUJO, so nobody can test keys against it. */
-export async function fingerprintOf(item: Pick<KeptItem, 'kind' | 'data'>, withKeys: boolean, salt: string): Promise<FleetItemFingerprint> {
+export async function fingerprintOf(item: ItemContent, withKeys: boolean, salt: string): Promise<FleetItemFingerprint> {
   const content = identityDigest(canonical(await sharedPart(item, false)));
   if (!withKeys) return { content };
   return { content, keys: createHmac('sha256', salt).update(canonical(await sharedPart(item, true))).digest('hex') };

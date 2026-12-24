@@ -1,9 +1,9 @@
-import { FLEET_KEPT_KINDS, type FleetInStepItem, type FleetInStepResult, type FleetInStepResultItem, type FleetLeftAloneReason } from '@/shared/types/fleet';
+import type { FleetInStepItem, FleetInStepResult, FleetInStepResultItem, FleetKeptKind, FleetLeftAloneReason } from '@/shared/types/fleet';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, problemFrom } from './errors';
 import { actingAsPerson, linkedMachineMark, runForLinkedMachine } from './fleetCaller';
-import { fingerprintOf, itemKey, readItem, sharedPart, unchangedSince, type KeptItem } from './inStepItems';
+import { fingerprintOf, isKeptKind, itemKey, readItem, sharedPart, unchangedSince, type KeptItem } from './inStepItems';
 import { changeKept, findKept, fingerprintSalt, readInStep } from './inStepStore';
 import type { FleetPrincipal } from './internalAuth';
 import { openDelivery, receiveOne, type Delivery } from './receive';
@@ -20,13 +20,13 @@ const isFingerprint = (value: unknown): boolean => {
   return typeof fingerprint?.content === 'string' && (fingerprint.keys === undefined || typeof fingerprint.keys === 'string');
 };
 
-function checkItem(item: FleetInStepItem): void {
-  if (!(FLEET_KEPT_KINDS as readonly string[]).includes(item.item.kind)) {
-    throw FleetError.of('INVALID_REQUEST', 'This kind of item cannot be kept in step.', { detail: item.item.kind });
-  }
+function checkedKind(item: FleetInStepItem): FleetKeptKind {
+  const { kind } = item.item;
+  if (!isKeptKind(kind)) throw FleetError.of('INVALID_REQUEST', 'This kind of item cannot be kept in step.', { detail: kind });
   if ((item.mine !== undefined && !isFingerprint(item.mine)) || (item.theirs !== undefined && !isFingerprint(item.theirs))) {
     throw FleetError.of('INVALID_REQUEST', 'The items to keep in step did not arrive complete.');
   }
+  return kind;
 }
 
 /**
@@ -52,12 +52,12 @@ async function noteAgreement(peerId: string, item: KeptItem, sent: FleetInStepIt
 async function receiveKept(delivery: Delivery, sent: FleetInStepItem, salt: string): Promise<FleetInStepResultItem> {
   const base = { item: sent.item, name: sent.name, ...(sent.neededBy ? { neededBy: sent.neededBy } : {}) };
   try {
-    checkItem(sent);
+    const kind = checkedKind(sent);
     const { withSecrets } = delivery.request;
     const current = await readItem(sent.item);
     if (current && sent.onlyIfMissing) return { ...base, ok: true };
     const before = current && await fingerprintOf(current, withSecrets, salt);
-    const arriving = await fingerprintOf({ kind: sent.item.kind, data: sent.data } as KeptItem, sent.carriesSecrets, salt);
+    const arriving = await fingerprintOf({ kind, data: sent.data }, sent.carriesSecrets, salt);
     if (current && before && unchangedSince(arriving, before)) {
       await noteAgreement(delivery.principal.peerId, current, sent, salt);
       return { ...base, ok: true, now: before };

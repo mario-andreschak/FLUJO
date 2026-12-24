@@ -16,7 +16,7 @@ import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, PASSING_PROBLEMS, problemFrom } from './errors';
 import { recordFleetEvent, subscribeFleetEvents } from './events';
 import { linkedMachineAtWork } from './fleetCaller';
-import { belongsToItsMachine, fingerprintOf, itemKey, listItems, type KeptItem } from './inStepItems';
+import { belongsToItsMachine, fingerprintOf, isKeptKind, itemKey, listItems, type KeptItem } from './inStepItems';
 import { changeInStep, changeKept, findKept, readInStep, type ItemRecord, type KeptMachine } from './inStepStore';
 import { getLink, linkName } from './links';
 import { describeManaged } from './machines';
@@ -227,8 +227,9 @@ async function send({ kept, salt, link, name, due }: Pass): Promise<FleetError |
   for (const transfer of gathered.items) {
     const key = itemKey(transfer.item);
     const entry = wanted.get(key);
-    const item = { ...transfer, kind: transfer.item.kind } as unknown as KeptItem;
-    if (!entry && (transfer.item.kind === 'login' || kept.kinds.includes(item.kind) || kept.items[key] || belongsToItsMachine(item))) continue;
+    if (!isKeptKind(transfer.item.kind)) continue;
+    const item = { kind: transfer.item.kind, data: transfer.data };
+    if (!entry && (kept.kinds.includes(item.kind) || kept.items[key] || belongsToItsMachine(item))) continue;
     const now = await fingerprintOf(item, kept.withKeys, salt);
     mine.set(key, now);
     items.push({
@@ -414,7 +415,7 @@ export async function keepInStepView(machineId: string): Promise<FleetKeepInStep
 
 function readChange(body: Record<string, unknown>): FleetKeepInStepChange {
   const { kinds, withKeys, replace } = body as FleetKeepInStepChange;
-  const validItem = (item: FleetCopyItem | null) => typeof item?.id === 'string' && (FLEET_KEPT_KINDS as readonly string[]).includes(item.kind);
+  const validItem = (item: FleetCopyItem | null) => typeof item?.id === 'string' && isKeptKind(item.kind);
   if ((kinds !== undefined && !(Array.isArray(kinds) && kinds.every(kind => FLEET_KEPT_KINDS.includes(kind))))
       || (withKeys !== undefined && typeof withKeys !== 'boolean')
       || (replace !== undefined && !(Array.isArray(replace) && replace.every(validItem)))) {

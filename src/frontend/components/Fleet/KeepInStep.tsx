@@ -10,7 +10,7 @@ import { useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { Question, QuietButton, SettingRow, StatusLabel } from '@/frontend/components/ui';
 import { DEFAULT_WORKSPACE, getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
-import { FLEET_API, fleetRequest } from './api';
+import { FLEET_API, fleetRequest, type FleetResult } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
 import { problemWords } from './problemWords';
 import { changedItem, KEPT_AS } from './settingNames';
@@ -44,21 +44,20 @@ export default function KeepInStep({ machine }: { machine: FleetMachineView }) {
   const ask = useCallback(async (change?: FleetKeepInStepChange) => {
     const round = ++newest.current;
     const result = await fleetRequest<FleetKeepInStepView>(FLEET_API.machineInStep(machineId), change ? { method: 'PATCH', body: change } : {}, translate.current);
-    if (round !== newest.current) return;
-    if (result.ok) {
-      setView(result.data);
-      setProblem(null);
-    } else {
-      setProblem(result.problem);
-    }
+    return round === newest.current ? result : null;
   }, [machineId, translate]);
+  const show = useCallback((result: FleetResult<FleetKeepInStepView> | null) => {
+    if (!result) return;
+    if (result.ok) setView(result.data);
+    setProblem(result.ok ? null : result.problem);
+  }, []);
 
-  useEffect(() => { void ask(); }, [ask, machine]);
-  useTimeout(() => { void ask(); }, view?.working && !saving ? LOOK_AGAIN_MS : null, view);
+  useEffect(() => { void ask().then(show); }, [ask, show, machine]);
+  useTimeout(() => { void ask().then(show); }, view?.working && !saving ? LOOK_AGAIN_MS : null, view);
 
   const save = async (change: FleetKeepInStepChange) => {
     setSaving(true);
-    await ask(change);
+    show(await ask(change));
     setSaving(false);
   };
   const choose = (kind: FleetKeptKind, on: boolean) => {
@@ -108,7 +107,7 @@ export default function KeepInStep({ machine }: { machine: FleetMachineView }) {
           )}
         </Box>
       )}
-      {problem && <Box sx={{ mt: 1 }}><FleetProblemAlert problem={problem} dense onRetry={() => { void ask(); }} /></Box>}
+      {problem && <Box sx={{ mt: 1 }}><FleetProblemAlert problem={problem} dense onRetry={() => { void ask().then(show); }} /></Box>}
       {view && active && (
         <Stack spacing={1.5} sx={{ mt: 1 }}>
           <Box role="status"><Status view={view} name={name} /></Box>
