@@ -163,7 +163,7 @@ export class ResponsesStreamBuilder {
       return this.end('failed', { code: 'server_error', message: 'The model reported an error before it finished.' });
     }
     if (fleetEnd?.status === 'failed') {
-      return this.end('failed', { code: 'server_error', message: 'The run on this machine stopped with an error before it answered.' });
+      return this.end('failed', { code: 'fleet_run_failed', message: 'The run on this machine stopped with an error before it answered.' });
     }
     if (fleetEnd) return this.end(fleetEnd.status, undefined, fleetEnd.incompleteReason);
     return this.finishReason === 'length' ? this.end('incomplete', undefined, 'max_output_tokens') : this.end('completed');

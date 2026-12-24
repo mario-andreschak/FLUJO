@@ -12,6 +12,7 @@ import {
 } from '@/backend/services/model/adapters/codexInputCompaction';
 import { isAntigravitySignInError } from '@/backend/services/model/adapters/antigravitySignIn';
 import { isAntigravityProblem } from '@/backend/services/model/adapters/antigravityAcpErrors';
+import { FleetModelError } from '@/backend/services/model/adapters/fleetModelError';
 import { HostedCustomerRefusal } from '@/backend/services/security/hostedCustomer';
 import {
   rethrowFlowExecutionAuthorityError,
@@ -181,6 +182,10 @@ export function shapeCompletionError(
   if (isAntigravityProblem(error)) {
     return { success: false, error: createModelError(error.code, error.message, modelId,
       undefined, { status: error.status, type: ANTIGRAVITY_ERROR_TYPES[error.status] ?? 'provider_error', param: 'model' }) };
+  }
+  if (error instanceof FleetModelError) {
+    return { success: false, error: createModelError(error.code, error.message, modelId,
+      undefined, { status: error.status, fleet: error.text }) };
   }
   if (error instanceof HostedCustomerRefusal) {
     return { success: false, error: createModelError(error.code, error.message, modelId,

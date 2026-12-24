@@ -1,3 +1,4 @@
+import type { FleetErrorText } from '@/shared/fleetModels';
 import type { StatisticsErrorClass } from '@/shared/types/statistics';
 
 /**
@@ -31,6 +32,8 @@ export interface NormalizedChatError {
   retryAfter?: string;
   /** Epoch ms when the error was normalized. */
   occurredAt?: number;
+  /** Why a model of another machine could not answer, for the person's language (#1967). */
+  fleet?: FleetErrorText;
   /** REDACTED provider body, for the collapsed "Details" expander. Never
    *  contains auth headers or key fragments — see normalizeError.ts. */
   details?: Record<string, unknown>;

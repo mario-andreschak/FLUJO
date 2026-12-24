@@ -1,6 +1,7 @@
 import type OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { FleetErrorCode } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 import {
   FLEET_AGENT_METADATA,
@@ -8,6 +9,8 @@ import {
   OLDER_MACHINE_TOOL_REFUSAL,
   fleetMachineOf,
   type FleetAgentStatus,
+  type FleetErrorText,
+  type FleetResultText,
   type FleetRunInfo,
   type FleetRunNotice,
 } from '@/shared/fleetModels';
@@ -17,6 +20,7 @@ import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
 import { assertEveryToolCanRun, isHandoffName, runCallerTool } from './fleetCallerTools';
+import { FleetModelError } from './fleetModelError';
 import { readFleetResponse, type FleetApprovalRequest, type FleetFunctionCall, type FleetResponseOutcome } from './fleetResponsesClient';
 import { modelCallerOf } from './modelCaller';
 import { createRecordedAt } from './recordedAt';
@@ -36,13 +40,6 @@ import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type C
  * here while that machine waits for this one (Stop, or a failure here) cancels the response there.
  */
 
-export class FleetModelError extends Error {
-  constructor(message: string, readonly status?: number, readonly code = 'fleet_model_failed') {
-    super(message);
-    this.name = 'FleetModelError';
-  }
-}
-
 /**
  * Why this call may not run a Fleet model, or null when it may. A Fleet model acts with this machine's link to
  * another machine, which is for the person on this machine (#1894): work a linked machine started never reaches this
@@ -54,11 +51,11 @@ export function fleetModelRefusal(input: Pick<CompletionInput, 'caller' | 'direc
   if (peer) {
     return new FleetModelError(`The linked machine ${peer} started this work, and a model that runs on another machine `
       + 'of this FLUJO\'s fleet is only for the person on this machine. Use the model on the machine it runs on, or '
-      + 'choose a model of this machine.', 403, 'fleet_model_not_for_linked_work');
+      + 'choose a model of this machine.', { code: 'not-for-linked-work' }, 403, 'fleet_model_not_for_linked_work');
   }
   if (modelCallerOf(input) === 'outside-app' && input.directCompletion) {
     return new FleetModelError('This model runs on another machine of this FLUJO\'s fleet. Other apps cannot use it '
-      + 'here: use the model on the machine it runs on, or choose another model.', 403, 'fleet_model_not_for_outside_apps');
+      + 'here: use the model on the machine it runs on, or choose another model.', { code: 'not-for-outside-apps' }, 403, 'fleet_model_not_for_outside_apps');
   }
   return null;
 }
@@ -138,24 +135,41 @@ async function thisMachineName(): Promise<string> {
 }
 
 interface Refusal {
-  message: string;
+  /** The reason given, or empty. */
+  said: string;
   code?: string;
+  /** The code is one of FLUJO's fleet problems. */
+  fleetProblem?: boolean;
 }
 
-async function refusalOf(response: Response, machineName: string): Promise<Refusal> {
+async function refusalOf(response: Response): Promise<Refusal> {
   const text = await response.text().catch(() => '');
   try {
     const body = JSON.parse(text) as { error?: unknown; problem?: unknown };
-    const error = (body.problem ?? body.error) as { message?: unknown; code?: unknown; action?: unknown } | string | undefined;
-    if (typeof error === 'string') return { message: error };
+    const error = (body.problem ?? body.error) as { message?: unknown; code?: unknown; type?: unknown; action?: unknown } | string | undefined;
+    if (typeof error === 'string') return { said: error };
     if (error && typeof error.message === 'string') {
       return {
-        message: typeof error.action === 'string' && error.action ? `${error.message} ${error.action}` : error.message,
-        ...(typeof error.code === 'string' ? { code: error.code } : {}),
+        said: typeof error.action === 'string' && error.action ? `${error.message} ${error.action}` : error.message,
+        ...(typeof error.code === 'string' ? { code: error.code, fleetProblem: Boolean(body.problem) || error.type === 'fleet_error' } : {}),
       };
     }
   } catch { /* not JSON: the text itself says what went wrong */ }
-  return { message: text.trim().slice(0, 400) || `${machineName} answered with status ${response.status}.` };
+  return { said: text.trim().slice(0, 400) };
+}
+
+/** Refusals of the other machine that have their own words here, by its code. */
+const REFUSAL_TEXTS: ReadonlyMap<string | undefined, 'not-offered' | 'tools-not-ready' | 'approval-gone'> = new Map([
+  ['model_not_found', 'not-offered'],
+  ['flow_not_found', 'not-offered'],
+  ['fleet_agent_unavailable', 'tools-not-ready'],
+  ['fleet_run_ended', 'approval-gone'],
+]);
+
+function refusalText({ said, code, fleetProblem }: Refusal, machineName: string): FleetErrorText {
+  if (fleetProblem) return { code: 'fleet-problem', problem: code as FleetErrorCode, said };
+  const known = REFUSAL_TEXTS.get(code);
+  return known ? { code: known, machineName } : { code: 'refused', machineName, ...(said ? { said } : {}) };
 }
 
 /** The other machine no longer keeps the response to continue (or never kept any): send the whole turn instead. */
@@ -267,21 +281,26 @@ class FleetTurn {
     })));
   }
 
-  result(toolCallId: string, content: string, ui?: FlujoChatMessage['ui']): void {
+  result(toolCallId: string, content: string, shown: Pick<FlujoChatMessage, 'ui' | 'fleetText'> = {}): void {
     this.unanswered.delete(toolCallId);
     this.record({
       id: `${this.namespace}_result_${toolCallId}`, timestamp: this.nextMessageTime(), role: 'tool', tool_call_id: toolCallId, content,
-      ...(ui ? { ui } : {}),
+      ...shown,
     });
   }
 
-  machineResult(toolCallId: string, content: string): void {
-    if (this.unanswered.has(toolCallId)) this.result(toolCallId, content);
+  machineResult(toolCallId: string, content: string, dropped?: number): void {
+    if (!this.unanswered.has(toolCallId)) return;
+    const fleetText: FleetResultText | undefined = dropped ? { code: 'result-shortened', machineName: this.machineName, dropped } : undefined;
+    this.result(toolCallId, content, fleetText ? { fleetText } : {});
   }
 
   /** Results that stayed on the other machine get a note, so every step has a result here. */
   closeSteps(): void {
-    for (const [toolCallId] of this.unanswered) this.result(toolCallId, `The result of this tool stayed on ${this.machineName}.`);
+    for (const [toolCallId] of this.unanswered) {
+      this.result(toolCallId, `The result of this tool stayed on ${this.machineName}.`,
+        { fleetText: { code: 'result-stayed', machineName: this.machineName } });
+    }
   }
 
   /** The flow's handoffs the model asked for, which the flow follows after this turn. */
@@ -309,11 +328,11 @@ export class FleetAdapter implements CompletionAdapter {
     if (refused) throw refused;
     const machineId = fleetMachineOf(model);
     if (!machineId) {
-      throw new FleetModelError('This model does not say which machine it runs on. Use it again from the Fleet page.', 400);
+      throw new FleetModelError('This model does not say which machine it runs on. Use it again from the Fleet page.', { code: 'no-machine' }, 400);
     }
     const machine = await machineNameOf(machineId);
     if (!machine) {
-      throw new FleetModelError('This FLUJO is no longer linked with the machine this model runs on. Link it again on the Fleet page, then use the model again.', 403, 'NOT_LINKED');
+      throw new FleetModelError('This FLUJO is no longer linked with the machine this model runs on. Link it again on the Fleet page, then use the model again.', { code: 'not-linked' }, 403, 'NOT_LINKED');
     }
     assertEveryToolCanRun(input);
     const machineName = machine.name;
@@ -350,12 +369,12 @@ export class FleetAdapter implements CompletionAdapter {
           body: JSON.stringify(body),
           ...(signal ? { signal } : {}),
         });
-        if (!response.ok) throw this.refusal(response.status, await refusalOf(response, machineName), machine, tools.length > 0);
+        if (!response.ok) throw this.refusal(response.status, await refusalOf(response), machine, tools.length > 0);
         waitingThere = undefined;
         const outcome = await readFleetResponse(response, {
           onText: text => turn.text(text),
           onStepCalls: calls => turn.machineSteps(calls),
-          onStepResult: (id, output) => turn.machineResult(id, output),
+          onStepResult: (id, output, dropped) => turn.machineResult(id, output, dropped),
         }, { stopUnmarked: needsMark });
         if (outcome.unmarked) throw this.needsUpdate(machine);
         return outcome;
@@ -392,7 +411,8 @@ export class FleetAdapter implements CompletionAdapter {
           }
           outcome = await continueWith(outcome.responseId, answers, null).catch(error => {
             if (error instanceof FleetModelError && SEND_WHOLE_TURN.has(error.code)) {
-              throw new FleetModelError(`${machineName} no longer waits for this approval. Send your message again to ask once more.`, 409, 'fleet_approval_gone');
+              throw new FleetModelError(`${machineName} no longer waits for this approval. Send your message again to ask once more.`,
+                { code: 'approval-gone', machineName }, 409, 'fleet_approval_gone');
             }
             throw error;
           });
@@ -459,7 +479,7 @@ export class FleetAdapter implements CompletionAdapter {
     for (const call of calls) {
       const outcome = await runCallerTool(input, call, runSignal);
       if (outcome.handoff) handoffs.push({ id: call.callId, ...outcome.handoff });
-      else turn.result(call.callId, outcome.recorded, outcome.ui);
+      else turn.result(call.callId, outcome.recorded, outcome.ui ? { ui: outcome.ui } : {});
       outputs.push({ type: 'function_call_output', call_id: call.callId, output: outcome.output });
     }
     return outputs;
@@ -487,22 +507,22 @@ export class FleetAdapter implements CompletionAdapter {
   /** An older machine that cannot run the tools this chat offers says so, instead of answering without them. */
   private needsUpdate(machine: { name: string }, status?: number): FleetModelError {
     return new FleetModelError(`${machine.name} needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the Fleet page.`,
-      status, 'fleet_machine_needs_update_for_tools');
+      { code: 'needs-update', machineName: machine.name, version: FLEET_CALLER_TOOLS_SINCE }, status, 'fleet_machine_needs_update_for_tools');
   }
 
   private refusal(status: number, refusal: Refusal, machine: { name: string; flujoVersion?: string }, offeredTools: boolean): FleetModelError {
     if (refusal.code === OLDER_MACHINE_TOOL_REFUSAL && offeredTools) return this.needsUpdate(machine, status);
     if (status === 404 && !refusal.code) {
       return new FleetModelError(`${machine.name} runs FLUJO ${machine.flujoVersion ?? 'in an older version'}, which cannot run models for other machines. Update it on the Fleet page.`,
-        status, 'fleet_machine_too_old');
+        { code: 'too-old', machineName: machine.name }, status, 'fleet_machine_too_old');
     }
-    return new FleetModelError(refusal.message, status, refusal.code);
+    return new FleetModelError(refusal.said || `${machine.name} answered with status ${status}.`, refusalText(refusal, machine.name), status, refusal.code);
   }
 
   private failed(outcome: FleetResponseOutcome, machineName: string): FleetModelError {
-    const failure = outcome.failure;
-    if (!failure || failure.code === 'fleet_run_failed') return new FleetModelError(`${machineName} stopped with an error before it answered.`);
-    return new FleetModelError(failure.message || `${machineName} could not answer.`, undefined, failure.code);
+    const said = outcome.failure?.code === 'fleet_run_failed' ? '' : outcome.failure?.message;
+    return new FleetModelError(said || `${machineName} stopped with an error before it answered.`,
+      { code: 'run-failed', machineName, ...(said ? { said } : {}) }, undefined, outcome.failure?.code);
   }
 
   /** Stop while the other machine waits for this one: its kept response is cancelled, so its run stops there too. */

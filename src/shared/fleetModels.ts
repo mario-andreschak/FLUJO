@@ -4,6 +4,7 @@
  * kept there; this FLUJO sends the chat over the Responses API and shows the answer. Shared by the model store, the
  * Fleet adapter, the machine that answers and the UI.
  */
+import type { FleetErrorCode } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
 
 /** Where a Fleet model runs, saved on the model by "Use here". */
@@ -170,7 +171,7 @@ export interface FleetAgentMark {
 /** `flujo_step`: one tool step the answering machine's agent took, in order. */
 export type FleetAgentStep =
   | { type: 'tool_call'; calls: Array<{ id: string; name: string; arguments: string; server?: string; tool?: string }> }
-  | { type: 'tool_result'; toolCallId: string; name?: string; content: string };
+  | { type: 'tool_result'; toolCallId: string; name?: string; content: string; /** Characters left out of `content`. */ dropped?: number };
 
 /**
  * `flujo_status` on the last chunk: how the run on the answering machine ended, or that it waits there for the tool
@@ -196,3 +197,28 @@ export interface FleetRunInfo {
 
 /** A tool result longer than this reaches the chat here shortened; the whole result stays on the other machine. */
 export const FLEET_STEP_RESULT_CHARS = 20_000;
+
+/** The English end of a shortened result, for the AI that reads it. */
+export function shortenedResultNote(dropped: number): string {
+  return `\n… ${dropped} more characters stay in the conversation on the machine that ran the tool.`;
+}
+
+/**
+ * Beside a tool result FLUJO wrote or shortened (#1967): the chat says it in the person's language. The result itself
+ * keeps its English text for the AI.
+ */
+export type FleetResultText =
+  | { code: 'result-stayed'; machineName: string }
+  | { code: 'result-shortened'; machineName: string; dropped: number };
+
+/**
+ * Why a Fleet model could not answer (#1967): the chat says it in the person's language. The error keeps its English
+ * message for outside apps. `said` is what the other machine gave as its reason, or, for `fleet-problem`, FLUJO's own
+ * English words.
+ */
+export type FleetErrorText =
+  | { code: 'not-for-linked-work' | 'not-for-outside-apps' | 'no-machine' | 'not-linked' }
+  | { code: 'too-old' | 'approval-gone' | 'not-offered' | 'tools-not-ready'; machineName: string }
+  | { code: 'needs-update'; machineName: string; version: string }
+  | { code: 'run-failed' | 'refused'; machineName: string; said?: string }
+  | { code: 'fleet-problem'; problem: FleetErrorCode; said: string };
