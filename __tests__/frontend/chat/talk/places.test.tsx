@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { actionsOf, choose, chooseAction, click, fieldOf, messageWith, openTalk, wait, write } from './openTalk';
 import { aWhile } from '../chatWindow';

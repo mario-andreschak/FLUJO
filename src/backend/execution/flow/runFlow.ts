@@ -52,8 +52,8 @@ import { emitErrorOnce, emitNormalizedErrorOnce, deriveLastErrorFromLastResponse
 import { flowService } from '@/backend/services/flow/index';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
+import { createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { CIRCLE_MESSAGE, startsInACircle } from '@/backend/execution/flow/flowCallChain';
-import { createRunAbortGuard, isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
@@ -95,7 +95,7 @@ import {
 } from './runDebugPause';
 import { accumulateUsage } from './runUsage';
 import { drainSteering } from './runSteeringDrain';
-import { decideHeldCallsLive, heldForApproval, stepRequiresApproval } from './runToolApproval';
+import { decideHeldCallsLive, heldForApproval, questionsLast, stepRequiresApproval, withoutWaitingCalls } from './runToolApproval';
 import { nodeBreakpoints } from '@/utils/shared/debugBreakpoints';
 import {
   applyToolRepeatGuard,
@@ -496,7 +496,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     else {
       // Own inline subflow output through its actual transcript publication,
       // including the new serialized tool strings in the parent checkpoint.
-      const messages: FlujoChatMessage[] = result.value.toolCallMessages.map(msg => ({
+      const messages: FlujoChatMessage[] = withoutWaitingCalls(result.value.toolCallMessages, sharedState, runtimeAbortSignal).map(msg => ({
         ...msg, id: crypto.randomUUID(), timestamp: Date.now(), processNodeId: sharedState.currentNodeId,
       }));
       sharedState.messages.push(...withToolRoundNotice(messages, sharedState, nodeTurnCounts));
@@ -1148,15 +1148,15 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   ? ordinaryToolCalls.filter((call) => !rejectedLive.has(call.id))
                   : ordinaryToolCalls;
                 log.info(`[flujo=true] Processing ${runnableCalls.length} tools internally for conv ${effectiveConvId}`);
-                const toolProcessingResult = await processToolCallsRecoverably({
-                  toolCalls: runnableCalls, toolNameMap: sharedState.toolNameMap, offeredToolNames: sharedState.offeredToolNames, emit,
+                const toolProcessingResult = await questionsLast(runnableCalls, (toolCalls) => processToolCallsRecoverably({
+                  toolCalls, toolNameMap: sharedState.toolNameMap, offeredToolNames: sharedState.offeredToolNames, emit,
                   conversationId: sharedState.ephemeral ? undefined : sharedState.conversationId,
                   runId: logicalRunId,
                   node: sharedState.currentNodeId ? { nodeId: sharedState.currentNodeId } : undefined,
                   shouldAbort: runAborted,
                   mcpNodes: sharedState.currentMCPNodes, // Issue #239: native resource tools
                   unattended: sharedState.unattended, // Issue #258
-                });
+                }));
 
                 if (!toolProcessingResult.success) {
                   log.error(`Internal tool processing failed for conv ${effectiveConvId}`, { error: toolProcessingResult.error });
@@ -1612,9 +1612,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       // Issue #383 (gap 1): this loop-level catch previously set lastResponse
       // but never emitted an `error` event, so a failure caught here (as
       // opposed to inside FlowExecutor.executeStep) was silent on a live run.
-      emitErrorOnce(sharedState, emit, loopError, {
-        nodeId: sharedState.currentNodeId,
-      });
+      if (!endsWithoutError(sharedState)) emitErrorOnce(sharedState, emit, loopError, { nodeId: sharedState.currentNodeId });
     }
   }
   if (currentAction === ERROR_ACTION) sequenceErrorCleanup = true;
@@ -1629,7 +1627,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     if (currentAction !== ERROR_ACTION) {
       log.info(`Abort (${endAbort}) set at run end for conv ${effectiveConvId}; reporting terminal outcome instead of '${sharedState.status}'.`);
     }
-    currentAction = ERROR_ACTION;
+    currentAction = endAbort === 'parked' ? STAY_ON_NODE_ACTION : ERROR_ACTION;
   }
 
   // Reconcile status with the terminal action BEFORE the final persist.
@@ -1688,7 +1686,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       if (accepted.type === 'message' && accepted.message.id) emittedMessageIds.add(accepted.message.id);
     });
     if (!sequenceFailure) terminalEmit(event);
-    if (!ephemeral) await flushConversationLog(effectiveConvId);
+    if (!sharedState.ephemeral) await flushConversationLog(effectiveConvId);
   };
   const terminalRecoveryEmit = input.emit ? undefined : publishTerminalEvent;
   if (finalStatus === 'error' && sharedState.lastError && !errorEventAdmitted && !sharedState.isCancelled) {
@@ -1835,7 +1833,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     sharedState.status === 'error' ||
     sharedState.status === 'capped';
   if (terminalStatus) {
-    if (finalSnapshotPersisted && !ephemeral && (sharedState.runDepth ?? 0) === 0) {
+    if (finalSnapshotPersisted && !sharedState.ephemeral && (sharedState.runDepth ?? 0) === 0) {
       try {
         await (await import('@/backend/services/harness/worker')).observeHarnessConversation(sharedState, { variables: harnessInitialVariables, source: input.source });
       } catch { log.warn('Harness evidence admission deferred after terminal persistence.'); }
@@ -1845,7 +1843,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       conversationId: sharedState.conversationId || effectiveConvId,
     });
     releaseRunOwnedWork(runOwnerScope, effectiveConvId, { bash: !getHarnessExecution() });
-    if (!isConversationDeleted(effectiveConvId) && !ephemeral) {
+    if (!isConversationDeleted(effectiveConvId) && !sharedState.ephemeral) {
       await traceSpan('terminal.markTerminal', () => markConversationTerminal(effectiveConvId, sharedState, async () => {
         // The snapshot above already succeeded in the normal case; only retry it
         // when that write failed, so persist-before-evict still holds.
@@ -1864,7 +1862,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   // reaches a terminal state so isolated/subflow runs don't accumulate.
   const cleanupEphemeral = () => {
     if (
-      ephemeral &&
+      sharedState.ephemeral &&
       (sharedState.status === 'completed' ||
         sharedState.status === 'error' ||
         sharedState.status === 'capped')

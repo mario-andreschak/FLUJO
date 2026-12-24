@@ -21,7 +21,9 @@ jest.mock('@/app/v1/agentRuns/waitingRuns', () => ({
   decideRunApprovals: jest.fn(async () => true),
   stopWaitingRun: jest.fn(async () => true),
 }));
-jest.mock('@/backend/services/model/clientTools/clientToolTurns', () => ({ cancelClientToolTurn: jest.fn(async () => false) }));
+jest.mock('@/backend/services/model/clientTools/clientToolTurns', () => ({
+  ...jest.requireActual<object>('@/backend/services/model/clientTools/clientToolTurns'), cancelClientToolTurn: jest.fn(async () => false),
+}));
 jest.mock('@/app/v1/chat/completions/externalChatContinuity', () => ({
   ...jest.requireActual('@/app/v1/chat/completions/externalChatContinuity'),
   beginExternalChatTurn: jest.fn(),

@@ -1,11 +1,12 @@
 'use client';
 
+import { useState } from 'react';
 import { MenuItem, Stack } from '@mui/material';
 import { Field } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlowNode } from '@/shared/types/flow';
 import {
-  DEFAULT_HUMAN_OUTPUT_VARIABLE, DEFAULT_HUMAN_TIMEOUT_MINUTES, MAX_HUMAN_TIMEOUT_MINUTES,
+  DEFAULT_HUMAN_OUTPUT_VARIABLE, MAX_HUMAN_TIMEOUT_MINUTES, humanTimeoutMinutes,
   type HumanNoChoice, type HumanStepMode, type HumanStepProperties,
 } from '@/utils/shared/humanStep';
 import { useStep } from '../editor';
@@ -72,8 +73,10 @@ export default function PersonStepForm({ step }: { step: FlowNode }) {
 export function PersonStepOptions({ step }: { step: FlowNode }) {
   const { t } = useI18n();
   const { person, set } = usePersonStep(step);
-  const minutes = person.timeoutMinutes ?? DEFAULT_HUMAN_TIMEOUT_MINUTES;
-  const unit = (Object.keys(UNITS) as Unit[]).find(key => minutes % UNITS[key] === 0) ?? 'minutes';
+  const minutes = humanTimeoutMinutes(person);
+  const hasLimit = minutes !== undefined;
+  const [chosenUnit, setChosenUnit] = useState<Unit>('days');
+  const unit = [chosenUnit, ...Object.keys(UNITS) as Unit[]].find(key => !hasLimit || minutes % UNITS[key] === 0) ?? 'minutes';
   const name = person.outputVariable ?? DEFAULT_HUMAN_OUTPUT_VARIABLE;
   const choices = [
     { value: 'stop', label: t('flows.human.choiceStop') },
@@ -85,28 +88,31 @@ export function PersonStepOptions({ step }: { step: FlowNode }) {
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
           <NumberValue
             label={t('flows.human.waitFor')}
+            help={t('flows.human.waitForHelp')}
             wrong={t('flows.human.issue.timeout')}
-            isRequired
             max={Math.floor(MAX_HUMAN_TIMEOUT_MINUTES / UNITS[unit])}
-            value={minutes / UNITS[unit]}
-            onChange={amount => set({ timeoutMinutes: (amount ?? 1) * UNITS[unit] })}
+            value={minutes && minutes / UNITS[unit]}
+            onChange={amount => set(amount ? { timeoutMinutes: amount * UNITS[unit] } : { timeoutMinutes: undefined, onTimeout: undefined, timedOutText: undefined })}
           />
           <Field select label={t('flows.human.waitUnit')} value={unit} onChange={event => {
             const next = event.target.value as Unit;
-            set({ timeoutMinutes: Math.min(minutes / UNITS[unit] * UNITS[next], MAX_HUMAN_TIMEOUT_MINUTES) });
+            setChosenUnit(next);
+            if (minutes) set({ timeoutMinutes: Math.min(minutes / UNITS[unit] * UNITS[next], MAX_HUMAN_TIMEOUT_MINUTES) });
           }}>
             {(Object.keys(UNITS) as Unit[]).map(key => <MenuItem key={key} value={key}>{t(`flows.human.unit.${key}`)}</MenuItem>)}
           </Field>
         </Stack>
+        {hasLimit && (
+          <Choice<HumanNoChoice> label={t('flows.human.onTimeout')} value={person.onTimeout ?? 'stop'} options={choices} onChange={next => set({ onTimeout: next === 'stop' ? undefined : next })} />
+        )}
+        {hasLimit && person.onTimeout !== 'continue' && (
+          <Field label={t('flows.human.timedOutText')} value={person.timedOutText ?? ''} placeholder={t('flows.human.timedOutTextDefault')} onChange={event => set({ timedOutText: event.target.value || undefined })} />
+        )}
       </Group>
       <Group title={t('agentEdit.person.otherwise')}>
         <Choice<HumanNoChoice> label={t('flows.human.onReject')} value={person.onReject ?? 'stop'} options={choices} onChange={next => set({ onReject: next === 'stop' ? undefined : next })} />
         {person.onReject !== 'continue' && (
           <Field label={t('flows.human.rejectedText')} value={person.rejectedText ?? ''} placeholder={t('flows.human.rejectedTextDefault')} onChange={event => set({ rejectedText: event.target.value || undefined })} />
-        )}
-        <Choice<HumanNoChoice> label={t('flows.human.onTimeout')} value={person.onTimeout ?? 'stop'} options={choices} onChange={next => set({ onTimeout: next === 'stop' ? undefined : next })} />
-        {person.onTimeout !== 'continue' && (
-          <Field label={t('flows.human.timedOutText')} value={person.timedOutText ?? ''} placeholder={t('flows.human.timedOutTextDefault')} onChange={event => set({ timedOutText: event.target.value || undefined })} />
         )}
       </Group>
       <Group title={t('agentEdit.saved.title')}>

@@ -11,8 +11,9 @@ import { cancelToolCall } from '../toolCancelRegistry';
  * so tool lists that never needed them stay unchanged. A handed-back call ends
  * with its run, and Stop cancels it like any running call.
  *
- * A call that waits for the person's yes is not handed back: the question would
- * vanish with the turn before the person could answer it.
+ * While the person is being asked something, no call is handed back and
+ * `wait_tool_call` goes on waiting: the question would vanish with the turn
+ * before the person could answer it.
  */
 
 export const HAND_BACK_AFTER_MS = 150_000;
@@ -39,6 +40,8 @@ interface RunningCall {
   done: boolean;
   content?: string;
   finished: Promise<void>;
+  /** Whether the person is being asked something that calls of this chat wait for. */
+  waitsForPerson: () => boolean;
 }
 
 const globalRegistry = globalThis as typeof globalThis & {
@@ -100,6 +103,15 @@ export function withHandBackProgress(conversationId: string, emit: EmitFn): Emit
   };
 }
 
+/** Calls `onEnd` after `ms`, and later while the person is being asked something. Returns how to stop it. */
+function limitWithoutPerson(ms: number, waitsForPerson: () => boolean, onEnd: () => void): () => void {
+  let timer = setTimeout(function check() {
+    if (waitsForPerson()) timer = setTimeout(check, ms);
+    else onEnd();
+  }, ms);
+  return () => clearTimeout(timer);
+}
+
 /**
  * Runs one tool call. Resolves when it finishes, or after `afterMs` with
  * `handedBack: true` while it keeps running; `contentOf` reads its tool
@@ -111,8 +123,7 @@ export async function runOrHandBack(options: {
   name: string;
   run: () => Promise<void>;
   contentOf: () => string;
-  /** Whether the person is being asked something this call waits for. */
-  waitsForPerson?: () => boolean;
+  waitsForPerson: () => boolean;
   afterMs?: number;
 }): Promise<{ handedBack: boolean }> {
   const { conversationId, toolCallId, name } = options;
@@ -124,6 +135,7 @@ export async function runOrHandBack(options: {
     handedBack: false,
     done: false,
     finished: Promise.resolve(),
+    waitsForPerson: options.waitsForPerson,
   };
   callsOf(conversationId).set(toolCallId, call);
   const running = options.run();
@@ -134,19 +146,13 @@ export async function runOrHandBack(options: {
     call.done = true;
     if (!call.handedBack) forget(conversationId, toolCallId);
   });
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopLimit: (() => void) | undefined;
   const after = options.afterMs ?? handBackAfter;
   const handBack = typeof after === 'number'
-    ? new Promise<'handedBack'>((resolve) => {
-        const check = () => {
-          if (options.waitsForPerson?.()) timer = setTimeout(check, after);
-          else resolve('handedBack');
-        };
-        timer = setTimeout(check, after);
-      })
+    ? new Promise<'handedBack'>((resolve) => { stopLimit = limitWithoutPerson(after, options.waitsForPerson, () => resolve('handedBack')); })
     : after().then(() => 'handedBack' as const);
   const settled = running.then(() => 'done' as const, () => 'done' as const);
-  const first = await Promise.race([settled, handBack]).finally(() => clearTimeout(timer));
+  const first = await Promise.race([settled, handBack]).finally(() => stopLimit?.());
   if (first === 'done' || call.done) {
     await running;
     return { handedBack: false };
@@ -227,17 +233,17 @@ export async function executeHandBackTool(
   }
 
   const timeoutSeconds = typeof args.timeout === 'number' && args.timeout > 0 ? args.timeout : DEFAULT_WAIT_SECONDS;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopLimit: (() => void) | undefined;
   let onAbort: (() => void) | undefined;
   await Promise.race([
     call.finished,
-    new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutSeconds * 1000); }),
+    new Promise<void>((resolve) => { stopLimit = limitWithoutPerson(timeoutSeconds * 1000, call.waitsForPerson, resolve); }),
     new Promise<void>((resolve) => {
       onAbort = resolve;
       signal?.addEventListener('abort', onAbort, { once: true });
     }),
   ]).finally(() => {
-    clearTimeout(timer);
+    stopLimit?.();
     if (onAbort) signal?.removeEventListener('abort', onAbort);
   });
   if (call.done) {
