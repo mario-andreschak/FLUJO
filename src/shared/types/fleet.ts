@@ -976,6 +976,8 @@ export interface FleetRemoteResources {
   personas: Array<{ id: string; name: string }>;
   /** Left out by machines on a FLUJO from before meetings were listed. */
   meetings?: Array<{ id: string; title: string; updatedAt?: string; running?: boolean }>;
+  /** How many chats and meetings there are besides the newest ones listed here. */
+  older?: { chats: number; meetings: number };
 }
 
 /** `POST /api/fleet/invites` body. The address defaults to this machine's first public address. */

@@ -165,6 +165,40 @@ describe('ConfigureTab run, save and troubleshooting behavior', () => {
     });
   });
 
+  it('asks for a missing key first and does not try to start without it', async () => {
+    renderTab({ autoTestRun: true }, { ...initialConfig, requiredValues: ['THE_KEY'] });
+    const field = screen.getByLabelText('THE_KEY');
+    expect(field).toHaveAttribute('type', 'password');
+    expect(handleRunMock).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: 'k' } });
+    expect(screen.getByLabelText('THE_KEY')).toHaveValue('k');
+  });
+
+  describe('an online app whose publisher says it needs an Authorization header', () => {
+    const online = {
+      name: 'reddit', transport: 'streamable', serverUrl: 'https://reddit.example/mcp', headers: { Authorization: '' }, env: {},
+      requiredValues: ['Authorization'], disabled: false, rootPath: 'mcp-servers/reddit', _buildCommand: '', _installCommand: '',
+    } as MCPServerConfig;
+
+    it('is tested at once, and not asked for the header any more when it answers without one', async () => {
+      const onAdd = jest.fn().mockResolvedValue({ ok: true });
+      handleSubmitMock.mockImplementation((_event: unknown, config: MCPServerConfig) => onAdd(config));
+      render(<ConfigureTab initialConfig={online} onAdd={onAdd} onClose={jest.fn()} autoTestRun />);
+      await waitFor(() => expect(handleRunMock).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByLabelText('Authorization')).not.toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.local.addServer' }));
+      await waitFor(() => expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ requiredValues: [] })));
+    });
+
+    it('keeps asking, next to signing in, when it answers that it wants to know who asks', async () => {
+      handleRunMock.mockImplementation(async (...args: unknown[]) => { (args[10] as (capable: boolean) => void)(true); });
+      renderTab({ autoTestRun: true, onSaveAndAuthenticate: jest.fn() }, online);
+      await waitFor(() => expect(handleRunMock).toHaveBeenCalledTimes(1));
+      expect(screen.getByLabelText('Authorization')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save and authenticate' })).toBeInTheDocument();
+    });
+  });
+
   describe('save intent', () => {
     beforeEach(() => {
       const { handleSubmit } = jest.requireActual<typeof import('@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/ConfigureTab/utils/formHandlers')>(

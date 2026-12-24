@@ -200,6 +200,8 @@ export const fleetMessageRows = {
   'fleet.resources.asleep': ['It is asleep. Looking inside wakes it up.', 'Está dormida. Mirar dentro la despierta.', 'Es schläft. Ein Blick hinein weckt es auf.', 'Il est en veille. Regarder dedans le réveille.', 'È in pausa. Guardare dentro lo sveglia.', 'Ela está dormindo. Olhar dentro a acorda.', '它正在休眠。查看内容会唤醒它。'],
   'fleet.resources.show': ['Wake it and show', 'Despertar y mostrar', 'Aufwecken und zeigen', 'Le réveiller et afficher', 'Sveglialo e mostra', 'Acordar e mostrar', '唤醒并显示'],
   'fleet.resources.loading': ['Asking {name}…', 'Preguntando a {name}…', '{name} wird gefragt…', 'Demande à {name}…', 'Chiedo a {name}…', 'Perguntando a {name}…', '正在询问 {name}…'],
+  'fleet.resources.older': ['Older ones: {count}', 'Anteriores: {count}', 'Ältere: {count}', 'Plus anciennes : {count}', 'Meno recenti: {count}', 'Mais antigas: {count}', '更早的：{count}'],
+  'fleet.resources.opensMachine': ['{name} (opens {machine})', '{name} (abre {machine})', '{name} (öffnet {machine})', '{name} (ouvre {machine})', '{name} (apre {machine})', '{name} (abre {machine})', '{name}（打开 {machine}）'],
   'fleet.resources.empty': ['Nothing here yet.', 'Aún no hay nada.', 'Noch nichts da.', 'Rien pour l’instant.', 'Ancora niente.', 'Nada aqui ainda.', '这里还没有内容。'],
   'fleet.resources.useHere': ['Use here', 'Usar aquí', 'Hier nutzen', 'Utiliser ici', 'Usa qui', 'Usar aqui', '在这里使用'],
   'fleet.resources.useHereNamed': ['Use {name} here', 'Usar {name} aquí', '{name} hier nutzen', 'Utiliser {name} ici', 'Usa {name} qui', 'Usar {name} aqui', '在这里使用 {name}'],

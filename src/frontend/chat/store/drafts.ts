@@ -1,27 +1,36 @@
+import partition from 'lodash/partition';
+import uniqBy from 'lodash/uniqBy';
 import { v4 as uuid } from 'uuid';
+import type { FileReference } from '@/shared/types/chatPage';
 import { detailOf, type Asking } from './asking';
 import type { Core } from './core';
-import { isEmptyDraft, type DeviceStorage } from './deviceStorage';
-import type { ChatDraft, DraftFile } from './state';
+import type { DeviceStorage } from './deviceStorage';
+import { withNames, withWords } from './mentions';
+import { isEmptyDraft, type ChatDraft, type DraftFile } from './state';
+import type { Uploads } from './uploads';
 
-export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'files' | 'setup'>>;
-export type DraftFileChange = Partial<Omit<DraftFile, 'id'>>;
+export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'mentions' | 'files' | 'skills' | 'setup'>>;
 
-/** Two texts that are both wanted: nothing the person wrote is overwritten. */
-export function joinTexts(...texts: string[]): string {
-  return texts.filter(Boolean).join('\n\n');
+/** What was written somewhere else, with its text as it is sent. */
+export interface WrittenBefore extends Pick<DraftChange, 'files' | 'skills' | 'setup'> {
+  words: string;
 }
+
+const gap = '\n\n';
+const joinTexts = (...texts: string[]) => texts.filter(Boolean).join(gap);
+const wordsOf = (draft: ChatDraft | undefined) => withWords(draft?.text ?? '', draft?.mentions);
+const withCommands = (draft: ChatDraft) => joinTexts(...draft.commands ?? [], wordsOf(draft));
 
 interface Options {
   core: Core;
   device: DeviceStorage;
   asking: Asking;
+  uploads: Uploads;
 }
 
 /** What stands in the message boxes. Every change goes to this device at once, one write at a time. */
-export function createDrafts({ core, device, asking }: Options) {
+export function createDrafts({ core, device, asking, uploads }: Options) {
   const drafts = new Map<string, ChatDraft>();
-  const files = new Map<string, Blob>();
   const writing = new Set<string>();
   const unsaved = new Set<string>();
   let savedOnesAreRead = false;
@@ -33,7 +42,7 @@ export function createDrafts({ core, device, asking }: Options) {
 
   const write = (chat: string) => {
     unsaved.delete(chat);
-    return device.putDraft(drafts.get(chat)!, files);
+    return device.putDraft(drafts.get(chat)!, uploads.bytes);
   };
 
   const save = async (chat: string) => {
@@ -53,54 +62,112 @@ export function createDrafts({ core, device, asking }: Options) {
 
   const later = (chat: string) => Math.max(Date.now(), (drafts.get(chat)?.updatedAt ?? 0) + 1);
 
-  const change = (chat: string, next: DraftChange) => {
+  const change = (chat: string, next: Partial<ChatDraft>) => {
     keep({ chat, text: '', files: [], ...drafts.get(chat), ...next, updatedAt: later(chat) });
     void save(chat);
   };
 
+  /** Both are wanted: nothing the person wrote is overwritten. */
+  const putInFront = (chat: string, { words, files = [], skills = [], setup }: WrittenBefore) => {
+    const draft = drafts.get(chat);
+    change(chat, {
+      ...withNames(joinTexts(words, wordsOf(draft))),
+      files: [...files, ...draft?.files ?? []],
+      skills: uniqBy([...skills, ...draft?.skills ?? []], 'key'),
+      setup: setup || draft?.setup ? { ...setup, ...draft?.setup } : undefined,
+    });
+    for (const file of files) uploads.bring(file).catch(() => undefined);
+  };
+
+  /** This text and these files belong somewhere else after all. What the person changed since then stays. */
+  const takeFromFront = (chat: string, { words, files = [] }: WrittenBefore) => {
+    const draft = drafts.get(chat);
+    const { text } = withNames(words);
+    if (!draft || (text && !`${draft.text}${gap}`.startsWith(`${text}${gap}`))) return;
+    const taken = new Set(files.map(file => file.id));
+    change(chat, {
+      text: text ? draft.text.slice(text.length + gap.length) : draft.text,
+      files: draft.files.filter(file => !taken.has(file.id)),
+    });
+  };
+
   return {
-    get: (chat: string) => drafts.get(chat),
     change,
+    putInFront,
+    takeFromFront,
+    isTrying: (chat: string) => Boolean(drafts.get(chat)?.commands?.length),
+    /** What the person wrote in one box goes to another one, with the commands that were being tried. */
+    move(from: string, to: string) {
+      const draft = drafts.get(from);
+      if (!draft || isEmptyDraft(draft)) return;
+      putInFront(to, { files: draft.files, skills: draft.skills, words: withCommands(draft) });
+      change(from, { text: '', files: [], skills: undefined, setup: undefined, commands: undefined });
+    },
+    /**
+     * The text of a command leaves the box while the command is tried. When it did nothing, or this page ended
+     * meanwhile, it stands there again, in front of what was typed since. Another window that was opened meanwhile takes
+     * it for one whose page ended.
+     */
+    async tryCommand(chat: string, words: string, work: () => Promise<boolean>) {
+      change(chat, { text: '', commands: [...drafts.get(chat)?.commands ?? [], words] });
+      core.publish();
+      let isDone = false;
+      try {
+        isDone = await work();
+      } finally {
+        const { commands = [] } = drafts.get(chat)!;
+        const isInText = !commands.includes(words);
+        if (!isInText) change(chat, { commands: commands.filter(command => command !== words) });
+        if (isDone && isInText) takeFromFront(chat, { words });
+        if (!isDone && !isInText) putInFront(chat, { words });
+        core.publish();
+      }
+    },
     addFiles(chat: string, added: readonly File[]): DraftFile[] {
       const described = added.map(file => ({ id: uuid(), name: file.name, size: file.size, type: file.type }));
-      described.forEach((file, index) => files.set(file.id, added[index]));
+      described.forEach((file, index) => uploads.take(file, added[index]));
       change(chat, { files: [...drafts.get(chat)?.files ?? [], ...described] });
       return described;
     },
-    /** Without `next` the file is taken out. */
-    changeFile(chat: string, fileId: string, next?: DraftFileChange) {
-      const before = drafts.get(chat);
-      if (!before?.files.some(file => file.id === fileId)) return;
-      if (!next) files.delete(fileId);
-      change(chat, {
-        files: before.files.flatMap(file => file.id !== fileId ? [file] : next ? [{ ...file, ...next }] : []),
-      });
+    removeFile(chat: string, fileId: string) {
+      const [taken, files] = partition(drafts.get(chat)?.files, file => file.id === fileId);
+      if (!taken.length) return;
+      uploads.drop(taken);
+      change(chat, { files });
+    },
+    uploadAgain(chat: string, fileId: string) {
+      const file = drafts.get(chat)?.files.find(({ id }) => id === fileId);
+      if (file) uploads.bring(file).catch(() => undefined);
+    },
+    /** The server has the file now. */
+    fileArrived(fileId: string, reference: FileReference) {
+      const draft = [...drafts.values()].find(({ files }) => files.some(file => file.id === fileId));
+      if (!draft) return;
+      change(draft.chat, { files: draft.files.map(file => file.id === fileId ? { ...file, reference } : file) });
     },
     /** This device may have something else for this box. */
     saveAgain(chat: string) {
       if (drafts.has(chat)) change(chat, {});
     },
-    readFile: async (fileId: string) => files.get(fileId) ?? device.readFile(fileId),
     /** The text goes out as a message, and the device keeps it there from now on. Returns the time of the message. */
     empty(chat: string): number {
       const at = later(chat);
-      for (const file of drafts.get(chat)?.files ?? []) files.delete(file.id);
+      const commands = drafts.get(chat)?.commands;
       unsaved.delete(chat);
-      keep({ chat, text: '', files: [], updatedAt: at });
+      keep({ chat, text: '', files: [], commands, updatedAt: at });
+      if (commands?.length) change(chat, {});
       return at;
     },
     /** What was in the boxes last time. Something typed before it was read stands behind it. */
     takeSaved(saved: readonly ChatDraft[]) {
       savedOnesAreRead = true;
       for (const draft of saved) {
-        const typed = drafts.get(draft.chat);
-        if (typed) {
-          change(draft.chat, {
-            text: joinTexts(draft.text, typed.text),
-            files: [...draft.files, ...typed.files],
-            setup: typed.setup ?? draft.setup,
-          });
-        } else keep(draft);
+        const { chat } = draft;
+        if (draft.commands?.length || drafts.has(chat)) putInFront(chat, { ...draft, words: withCommands(draft) });
+        else {
+          keep(draft);
+          for (const file of draft.files) uploads.bring(file).catch(() => undefined);
+        }
       }
       for (const chat of unsaved) void save(chat);
     },
