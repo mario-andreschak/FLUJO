@@ -120,7 +120,7 @@ function Details({ team, isReadOnly, changes, ask }: { team: FactoryFleet; isRea
       </Section>
       <div>
         <Fold title={count(t('ultrateam.members'), members.length)}><MembersByMachine team={team} ask={ask} /></Fold>
-        {controls && <Fold title={t('ultrateam.fleet.queue')}><FactoryQueue team={team} ask={ask} /></Fold>}
+        {controls && <Fold title={t('ultrateam.fleet.queue')}><FactoryQueue team={team} changes={changes} ask={ask} /></Fold>}
         {controls && <Fold title={t('machines.factory.settings')}><FactorySettings team={team} ask={ask} /></Fold>}
         <Fold title={count(t('ultrateam.messages'), messages.length)}>
           <GrowingList items={messages.toReversed()}>

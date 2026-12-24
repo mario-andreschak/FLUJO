@@ -7,11 +7,10 @@ import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FactoryFleet, FactoryFleetRequestKind } from '@/shared/types/factoryFleets';
 import { clock } from '../page/machineWords';
+import type { FactoryRequestFields } from './useFactoryRequests';
 
-/** Asks FACTORY for a change; false when it could not be sent. */
-export type Ask = (kind: FactoryFleetRequestKind, fields: Record<string, unknown>, label: string) => Promise<boolean>;
-
-const MAX_MACHINES = 256;
+/** Asks FACTORY for a change. */
+export type Ask = (kind: FactoryFleetRequestKind, fields: FactoryRequestFields, label: string) => Promise<void>;
 
 /** A value that is asked for with a button, or why it cannot be changed now. */
 function Changeable({ label, value, help, why, isValid, isLong, onChange }: {
@@ -53,7 +52,7 @@ export default function FactorySettings({ team, ask }: { team: FactoryFleet; ask
         value={planned}
         help={parked > 0 ? t('ultrateam.fleet.parked', { count: parked }) : undefined}
         why={whyNot('resize')}
-        isValid={(typed) => /^\d+$/.test(typed) && Number(typed) >= 1 && Number(typed) <= MAX_MACHINES}
+        isValid={(typed) => /^[1-9]\d*$/.test(typed)}
         onChange={(typed) => { void ask('resize', { machines: Number(typed) }, `${kind('resize')}: ${typed}`); }}
       />
       <Changeable

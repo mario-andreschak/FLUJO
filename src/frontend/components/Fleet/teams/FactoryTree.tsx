@@ -12,7 +12,7 @@ type Cell = FactoryObservatorySnapshot['cells'][number];
 const DEEPEST_SHOWN = 6;
 
 /** Each one below the one it works for. */
-export function treeOrder(cells: readonly Cell[]): Cell[] {
+function treeOrder(cells: readonly Cell[]): Cell[] {
   const below = Map.groupBy(cells, (cell) => cell.parentId);
   const ordered: Cell[] = [];
   const waiting = (below.get(null) ?? []).toReversed();
@@ -46,13 +46,14 @@ export default function FactoryTree({ tree: { snapshot, isStale } }: { tree: Fac
         <GrowingList items={cells}>
           {(cell) => {
             const count = tasksOf(cell);
+            const what = cell.status === 'retired' ? t('ultrateam.fleet.state.retired') : count > 0 && tp('machines.factory.tasks', count);
             return (
               <li key={cell.id}>
                 <Box sx={{ ml: Math.min(cell.depth, DEEPEST_SHOWN) * 2 - 1 }}>
                   <ItemRow
                     primary={cell.id}
                     secondary={[cell.role, cell.purpose].filter(Boolean).join(' · ')}
-                    state={count > 0 && <Typography component="span" variant="body2" color="textSecondary">{tp('machines.factory.tasks', count)}</Typography>}
+                    state={what && <Typography component="span" variant="body2" color="textSecondary">{what}</Typography>}
                   />
                 </Box>
               </li>

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Alert, Stack, Switch, Typography } from '@mui/material';
-import { Field, Fold, MainButton, SettingRow } from '@/frontend/components/ui';
+import { Field, Fold, MainButton, QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import type { FactoryFleetLinks, FactoryFleetSettingsView } from '@/shared/types/factoryFleets';
@@ -16,6 +16,8 @@ import { FACTORY_CONTROL_URL } from './useFactoryRequests';
 export default function FactoryConnection({ fleetIds = [], onSaved }: { fleetIds?: string[]; onSaved?: () => void }) {
   const { t } = useI18n();
   const [settings, setSettings] = useState<FactoryFleetSettingsView | null>(null);
+  const [isUnreadable, setIsUnreadable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [url, setUrl] = useState('');
   const [viewerToken, setViewerToken] = useState('');
   const [controlToken, setControlToken] = useState('');
@@ -37,10 +39,14 @@ export default function FactoryConnection({ fleetIds = [], onSaved }: { fleetIds
   useEffect(() => {
     let isCurrent = true;
     void fetch(`${FACTORY_CONTROL_URL}?settings`, { cache: 'no-store' })
-      .then(async (response) => { if (response.ok && isCurrent) show(await response.json() as FactoryFleetSettingsView); })
-      .catch(() => undefined);
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const view = await response.json() as FactoryFleetSettingsView;
+        if (isCurrent) show(view);
+      })
+      .catch(() => { if (isCurrent) setIsUnreadable(true); });
     return () => { isCurrent = false; };
-  }, []);
+  }, [attempt]);
 
   const save = async () => {
     setIsSaving(true);
@@ -99,8 +105,13 @@ export default function FactoryConnection({ fleetIds = [], onSaved }: { fleetIds
           <Stack spacing={2}>{linkField(team, 'policy', 'policy/my-models')}{linkField(team, 'repo', 'owner/repository')}</Stack>
         </Fold>
       ))}
+      {isUnreadable && (
+        <Alert severity="error" action={<QuietButton size="small" onClick={() => { setIsUnreadable(false); setAttempt((count) => count + 1); }}>{t('ui.tryAgain')}</QuietButton>}>
+          {t('ultrateam.fleet.connection.unread')}
+        </Alert>
+      )}
       {result && <Alert severity={result.isOk ? 'success' : 'error'}>{result.message}</Alert>}
-      <SheetButtons><MainButton type="submit" disabled={isSaving}>{t('ultrateam.fleet.save')}</MainButton></SheetButtons>
+      <SheetButtons><MainButton type="submit" disabled={isSaving || !settings}>{t('ultrateam.fleet.save')}</MainButton></SheetButtons>
     </Stack>
   );
 }
