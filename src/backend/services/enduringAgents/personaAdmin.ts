@@ -52,7 +52,7 @@ export async function updatePersonaSettings(
   return withPersonaDomainMutation(personaId, {
     ...(patch.roleVersionId !== undefined
       ? { nextRoleVersionId: patch.roleVersionId }
-      : {}),
+      : { whileWorking: true }),
   }, async ({ persona, updatePersona }) => {
     if (
       patch.expectedUpdatedAt !== undefined

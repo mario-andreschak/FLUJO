@@ -11,7 +11,6 @@ import {
   completePersonaActivity,
   correctMemory,
   createPersonaWorkItem,
-  deletePersonaWorkItem,
   forgetMemory,
   getCoreMemory,
   persistMemoryMaintenanceOutput,
@@ -98,6 +97,8 @@ describe('issue #415 phase 4 WorkItems', () => {
       await expect(createPersonaWorkItem({ personaId: persona.id, title: 'Forged attribution', createdByActivityId: claim.activity.id }))
         .rejects.toMatchObject({ code: 'PERSONA_DOMAIN_BUSY' });
       expect(await getPersonaWorkItem(persona.id, original.id)).toEqual(original);
+      await expect(updatePersonaWorkItem(persona.id, original.id, { title: 'Said by the person' }, { whileWorking: true }))
+        .resolves.toMatchObject({ title: 'Said by the person' });
       await commitWithPersonaActivityLease(fenceForClaim(claim), async () => undefined);
     });
   });
@@ -137,8 +138,6 @@ describe('issue #415 phase 4 WorkItems', () => {
       await expect(updatePersonaWorkItem(persona.id, dependent.id, {
         status: 'in_progress',
       })).rejects.toBeInstanceOf(PersonaDomainConflictError);
-      await expect(deletePersonaWorkItem(persona.id, dependency.id))
-        .rejects.toBeInstanceOf(PersonaDomainConflictError);
 
       const completedDependency = await updatePersonaWorkItem(persona.id, dependency.id, {
         status: 'completed',

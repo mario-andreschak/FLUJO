@@ -27,6 +27,7 @@ import {
   synchronizeAssignedWorkItemFromActivity,
   updatePersonaWorkItem,
 } from '@/backend/services/enduringAgents/workItems';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { getPersonaWorkItem } from '@/backend/services/enduringAgents/store';
 import type { PersonaActivity, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { runWithWorkspace } from '@/utils/workspace';
@@ -286,7 +287,7 @@ describe('Persona Task work controls', () => {
     });
   });
 
-  it('rejects ordinary complete, cancel, and delete mutations while work is active', async () => {
+  it('rejects ordinary complete and cancel mutations while work is active', async () => {
     await inFreshWorkspace(async () => {
       const { personaId, task } = await createTask('active-guards');
       listPersonaFlowDispatchesMock.mockResolvedValue([
@@ -297,9 +298,27 @@ describe('Persona Task work controls', () => {
         .rejects.toThrow('still active');
       await expect(updatePersonaWorkItem(personaId, task.id, { status: 'cancelled' }))
         .rejects.toThrow('Use Stop');
-      await expect(deletePersonaWorkItem(personaId, task.id))
-        .rejects.toThrow('Stop it before deleting');
       expect(await getPersonaWorkItem(task.personaId, task.id)).toMatchObject({ status: 'open' });
+    });
+  });
+
+  it('deletes a task that is being worked on by pausing it, and brings it back paused', async () => {
+    await inFreshWorkspace(async () => {
+      const { personaId, task } = await createTask('delete-running');
+      const next = await createPersonaWorkItem({ personaId, title: 'After it', dependencyIds: [task.id] });
+      listPersonaFlowDispatchesMock.mockResolvedValue([activeDispatch(personaId, task.id)]);
+      cancelPersonaFlowDispatchByIdMock.mockImplementation(async () => {
+        listPersonaFlowDispatchesMock.mockResolvedValue([]);
+      });
+
+      const entry = await deletePersonaWorkItem(personaId, task.id);
+      expect(cancelPersonaFlowDispatchByIdMock).toHaveBeenCalledTimes(1);
+      expect(await getPersonaWorkItem(personaId, task.id)).toBeNull();
+      expect(await getPersonaWorkItem(personaId, next.id)).toMatchObject({ dependencyIds: [] });
+
+      await restoreDeletedEntity(entry.id);
+      expect(await getPersonaWorkItem(personaId, task.id)).toMatchObject({ title: task.title, status: 'blocked' });
+      expect(await getPersonaWorkItem(personaId, next.id)).toMatchObject({ dependencyIds: [task.id] });
     });
   });
 });

@@ -219,6 +219,10 @@ export function assertActivationPolicy(
   }
 }
 
+function reviewDeadline(now: number, { candidateExpiryDays }: { candidateExpiryDays: number }): number | undefined {
+  return candidateExpiryDays > 0 ? now + candidateExpiryDays * 24 * 60 * 60 * 1000 : undefined;
+}
+
 async function createMemoryWithinMutation(
   input: CreateMemoryItemInput,
   options: MemoryMutationOptions,
@@ -231,10 +235,7 @@ async function createMemoryWithinMutation(
   const status: 'candidate' | 'active' = invokedByFlow ? 'candidate' : input.status ?? 'candidate';
   const refs = [...input.sourceRefs];
 
-  let expiresAt: number | undefined;
-  if (status === 'candidate' && settings.candidateExpiryDays > 0) {
-    expiresAt = now + (settings.candidateExpiryDays * 24 * 60 * 60 * 1000);
-  }
+  const expiresAt = status === 'candidate' ? reviewDeadline(now, settings) : undefined;
   if (activityId && !refs.some((ref) => ref.kind === 'activity' && ref.id === activityId)) {
     refs.push({ kind: 'activity', id: activityId, observedAt: now });
   }
@@ -938,6 +939,30 @@ export async function forgetMemory(
       status: 'forgotten',
       updatedAt: Math.max(Date.now(), item.updatedAt + 1),
     });
+  });
+}
+
+/**
+ * Brings a forgotten note back. A person who does that has looked at it, so it is remembered from now on;
+ * with `toReview`, and for text from outside, it goes back to the notes that wait for a look.
+ */
+export async function restoreMemory(
+  personaId: string,
+  memoryId: string,
+  options: PersonaDomainMutationOptions & { toReview?: boolean } = {},
+): Promise<MemoryItem> {
+  if (options.executionAuthority) {
+    throw new PersonaDomainConflictError('A model-run tool cannot bring back forgotten memory.');
+  }
+  return withPersonaDomainMutation(personaId, options, async () => {
+    const item = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
+    if (item.status !== 'forgotten') return item;
+    const { lifecycleReason: _reason, ...kept } = item;
+    const now = Date.now();
+    const updatedAt = Math.max(now, item.updatedAt + 1);
+    return saveMemoryItem(options.toReview || item.trust === 'external_untrusted'
+      ? { ...kept, status: 'candidate', expiresAt: reviewDeadline(now, await getMemorySettings()), updatedAt }
+      : { ...kept, status: 'active', reviewedAt: now, updatedAt });
   });
 }
 

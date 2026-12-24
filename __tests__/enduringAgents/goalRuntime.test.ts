@@ -44,6 +44,7 @@ import {
   synchronizeAssignedWorkItemFromActivity,
   updatePersonaWorkItem,
 } from '@/backend/services/enduringAgents/workItems';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { _setPersonaRuntimeClockForTests, getPersonaFilesystemClock } from '@/backend/services/enduringAgents/runtimeClock';
 import {
   assertPersonaActivityLease,
@@ -829,18 +830,20 @@ describe('ongoing Persona goal runtime', () => {
     });
   });
 
-  it('retains reserved goal records until they are stopped so startup can fence old deliveries', async () => {
+  it('deletes a goal and its reserved Task at once and brings both back paused', async () => {
     await inWorkspace(async () => {
       const { task } = await goal();
-      await expect(deletePersonaWorkItem(task.personaId, task.id)).rejects.toThrow('Stop this ongoing goal');
       const child = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Reserved child' });
       submitMock.mockRejectedValueOnce(new Error('Crash before durable dispatch creation'));
       await reconcilePersonaGoals(task.personaId);
-      expect(dispatches.size).toBe(0);
-      await expect(deletePersonaWorkItem(task.personaId, child.id)).rejects.toThrow('Stop this ongoing goal');
-      await controlPersonaWorkItem(task.personaId, task.id, 'stop');
-      await expect(deletePersonaWorkItem(task.personaId, child.id)).resolves.toBeUndefined();
-      await expect(deletePersonaWorkItem(task.personaId, task.id)).resolves.toBeUndefined();
+
+      const entry = await deletePersonaWorkItem(task.personaId, task.id);
+      expect(await getPersonaWorkItem(task.personaId, task.id)).toBeNull();
+      expect(await getPersonaWorkItem(task.personaId, child.id)).toBeNull();
+
+      await restoreDeletedEntity(entry.id);
+      expect((await current(task)).goal).toMatchObject({ state: 'paused' });
+      expect(await current(child)).toMatchObject({ parentGoalId: task.id });
     });
   });
 

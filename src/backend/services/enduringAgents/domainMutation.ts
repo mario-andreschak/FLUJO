@@ -46,6 +46,8 @@ export interface PersonaDomainMutationOptions {
   executionAuthority?: FlowExecutionAuthority;
   /** Administrative capability for one exact future-Activity Role selection. */
   nextRoleVersionId?: string;
+  /** The person's own change to one record: the Persona lock keeps it apart from a live Activity, so it need not wait for it. */
+  whileWorking?: boolean;
 }
 
 /**
@@ -82,7 +84,7 @@ export async function withPersonaDomainMutation<T>(
     if (!persona || await getPersonaDeletionTombstone(personaId)) {
       throw new PersonaDomainNotFoundError('Persona', personaId);
     }
-    const lease = await getPersonaLease(personaId);
+    const lease = options.whileWorking ? null : await getPersonaLease(personaId);
     if (lease?.status === 'active' && lease.expiresAt > Date.now()) {
       throw new PersonaDomainBusyError(personaId);
     }

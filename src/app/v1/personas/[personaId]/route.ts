@@ -9,6 +9,7 @@ import {
   deletePersona,
   listPersonaFlowDispatches,
   listPersonaRuntimeRecordsStrict,
+  movePersonaToTrash,
   pumpPersonaFlowDispatches,
   projectPersonaPresentation,
   readPersonaRuntimeSnapshot,
@@ -167,6 +168,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   }
 }
 
+/** Without a body the Persona goes to the trash; with a deletion preview's token it is erased for good. */
 async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const locked = await assertUnlocked({ openai: true }); if (locked) return locked;
@@ -176,7 +178,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   }
   const body = await readJsonBodyOr(request, null);
   try {
-    return NextResponse.json(await deletePersona(personaId, body));
+    return NextResponse.json(body ? await deletePersona(personaId, body) : await movePersonaToTrash(personaId));
   } catch (error) {
     if (error instanceof ZodError) {
       return NextResponse.json({ error: 'Invalid Persona deletion confirmation.' }, { status: 400 });

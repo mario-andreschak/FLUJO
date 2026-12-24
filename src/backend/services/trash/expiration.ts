@@ -1,3 +1,4 @@
+import type { Persona } from '@/shared/types/enduringAgent';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import type { StoredTrashItem } from './index';
 
@@ -6,5 +7,9 @@ export async function discardExpiredTrashPayload(item: StoredTrashItem): Promise
   if (item.kind === 'automation') {
     const { getSchedulerService } = await import('@/backend/services/scheduler');
     await getSchedulerService().forgetDeleted(item.payload as PlannedExecution);
+  }
+  if (item.kind === 'persona') {
+    const { erasePersonaFromTrash } = await import('@/backend/services/enduringAgents');
+    await erasePersonaFromTrash(item.payload as Persona);
   }
 }

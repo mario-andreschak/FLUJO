@@ -38,7 +38,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
     );
   }
   try {
-    return NextResponse.json(await resolveMemoryConflict(personaId, memoryId, parsed.data));
+    return NextResponse.json(await resolveMemoryConflict(personaId, memoryId, parsed.data, { whileWorking: true }));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to resolve Persona memory conflict', error);
