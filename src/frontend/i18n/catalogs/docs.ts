@@ -1,7 +1,6 @@
 import type { MessageRow } from '../schema';
 
 export const docsMessageRows = {
-  'docs.eyebrow': ['Reference', 'Referencia', 'Referenz', 'Référence', 'Riferimento', 'Referência', '参考'],
   'docs.title': ['API documentation', 'Documentación de la API', 'API-Dokumentation', 'Documentation de l’API', 'Documentazione API', 'Documentação da API', 'API 文档'],
   "docs.description": ["A curated HTTP reference for common integrations. The repository also includes a complete route inventory.","Una referencia HTTP seleccionada para integraciones habituales. El repositorio también incluye un inventario completo de rutas.","Eine kuratierte HTTP-Referenz für übliche Integrationen. Das Repository enthält außerdem ein vollständiges Routenverzeichnis.","Une référence HTTP sélectionnée pour les intégrations courantes. Le dépôt contient aussi un inventaire complet des routes.","Una guida HTTP selezionata per integrazioni comuni. Il repository include anche un inventario completo delle route.","Uma referência HTTP selecionada para integrações comuns. O repositório também inclui um inventário completo de rotas.","常见集成的精选 HTTP 参考。仓库还包含完整的路由清单。"],
   'docs.openApiDownload': ['Download OpenAPI 3.1 (JSON)', 'Descargar OpenAPI 3.1 (JSON)', 'OpenAPI 3.1 herunterladen (JSON)', 'Télécharger OpenAPI 3.1 (JSON)', 'Scarica OpenAPI 3.1 (JSON)', 'Baixar OpenAPI 3.1 (JSON)', '下载 OpenAPI 3.1（JSON）'],

@@ -191,7 +191,7 @@ describe('ProcessNodePropertiesModal issue #320 interactions', () => {
       y: 0,
       toJSON: () => ({}),
     });
-    const divider = screen.getByRole('separator', { name: 'Resize Task tools and prompt editor panes' });
+    const divider = screen.getByRole('separator', { name: 'Resize the task tools and prompt areas' });
     expect(divider).toHaveAttribute('aria-valuenow', '500');
 
     fireEvent.keyDown(divider, { key: 'Home' });

@@ -9,7 +9,6 @@ import {
   TextField, 
   InputAdornment, 
   Typography, 
-  Fade,
   Divider,
   Paper,
   IconButton,
@@ -47,8 +46,7 @@ import {
 import { FlowSortOption, deriveFlowSortGroup, sortFlowsFavoritesFirst } from '@/utils/shared/flowGrouping';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
-import ScrollNavCluster from '@/frontend/components/shared/ScrollNavCluster';
-import { useListScrollNav } from '@/frontend/hooks/useListScrollNav';
+import { useScrollRestoration } from '@/frontend/hooks/useScrollRestoration';
 import { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
 import type { FlowModelReplacementMap } from '@/utils/shared/flowModelReplacement';
@@ -274,9 +272,9 @@ const FlowDashboard = ({
   }, [flows, searchTerm, sortOption]);
 
   // Persist scroll position + back-to-top (#185); re-restore once the cards load.
-  const { ref: scrollRef, clusterProps: scrollNavProps } = useListScrollNav<HTMLDivElement>(
+  const { ref: scrollRef } = useScrollRestoration<HTMLDivElement>(
     'flujo-ui:scroll:flows',
-    { deps: [isLoading, filteredFlows.length], groupsEnabled: groupMode !== 'none' },
+    { deps: [isLoading, filteredFlows.length] },
   );
 
   // Distinct folders currently in use, for the "Move to folder" picker.
@@ -543,7 +541,6 @@ const FlowDashboard = ({
             groups.map((group) => (
               <CollapsibleCardSection
                 key={group.key}
-                groupKey={group.key}
                 label={group.label}
                 count={group.items.length}
                 expanded={!collapsedKeys.has(group.key)}
@@ -682,8 +679,6 @@ const FlowDashboard = ({
           <ListItemText primary={t('flows.sort.fewestSteps')} />
         </MenuItem>
       </Menu>
-
-      <ScrollNavCluster {...scrollNavProps} />
 
       {onReplaceModels && (
         <QuickChangeModelsDialog

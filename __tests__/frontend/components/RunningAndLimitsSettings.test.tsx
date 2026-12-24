@@ -11,6 +11,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 const mockUpdateSettings = jest.fn();
 let mockStorageValue: any = { settings: {}, settingsHydrated: true, updateSettings: mockUpdateSettings };
 let mockPathname = '/';
+const mockPush = jest.fn();
 const originalMatchMedia = window.matchMedia;
 
 function setCompactNavigation(compact: boolean) {
@@ -40,7 +41,7 @@ jest.mock('@/frontend/contexts/ThemeContext', () => ({
 }));
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: mockPush, replace: jest.fn() }),
   // #398: the navbar reads `?conversation=` to expose the open chat's magic link.
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -66,11 +67,13 @@ jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
 }));
 
 import Navigation, { COMPACT_NAVIGATION_QUERY } from '@/frontend/components/Navigation';
+import { subscribeNewChatRequests } from '@/frontend/utils/quickActions';
 import RunningAndLimitsSettings from '@/frontend/components/Settings/RunningAndLimitsSettings';
 
 describe('setup-first navigation (#184, #325, #1449)', () => {
   beforeEach(() => {
     mockUpdateSettings.mockClear();
+    mockPush.mockClear();
     mockPathname = '/';
     setCompactNavigation(false);
   });
@@ -94,7 +97,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
       'AI Setup',
       'Connected Apps',
       'Agents',
-      'Talk',
+      'Chats',
       'Fleet',
       'More',
     ]);
@@ -107,6 +110,40 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
       '/automation/triggers',
     ]);
     expect(within(primaryNavigation).getByRole('link', { name: 'Agents' })).toHaveAttribute('href', '/flows');
+  });
+
+  it('leads to the list of chats by a plain link and starts a new chat only by its own button', () => {
+    mockPathname = '/chat';
+    mockStorageValue = { settings: {}, settingsHydrated: true, updateSettings: mockUpdateSettings };
+    const newChatRequested = jest.fn();
+    const stopListening = subscribeNewChatRequests(newChatRequested);
+    render(<Navigation />);
+
+    const chats = screen.getByRole('link', { name: 'Chats' });
+    expect(chats).toHaveAttribute('href', '/chat');
+    expect(chats).toHaveAttribute('data-tour', 'nav-chat');
+    expect(chats).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(chats);
+    expect(newChatRequested).not.toHaveBeenCalled();
+
+    const newChat = screen.getByRole('button', { name: 'New chat' });
+    expect(newChat).not.toHaveAttribute('aria-current');
+    fireEvent.click(newChat);
+    expect(newChatRequested).toHaveBeenCalledTimes(1);
+    stopListening();
+  });
+
+  it('starts a new chat from another page and from the drawer', () => {
+    setCompactNavigation(true);
+    mockPathname = '/flows';
+    mockStorageValue = { settings: {}, settingsHydrated: true, updateSettings: mockUpdateSettings };
+    render(<Navigation />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open navigation menu' }));
+    const drawer = screen.getByRole('dialog', { name: 'Primary navigation' });
+    expect(within(drawer).getByRole('link', { name: 'Chats' })).toHaveAttribute('href', '/chat');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'New chat' }));
+    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/chat\?new=/));
   });
 
   it('shows every More destination without any switch, even before settings load', () => {
