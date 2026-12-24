@@ -84,7 +84,7 @@ test('the column stays while the pages change: its place, its one connection, an
     window.box.scrollTop = 1_500;
   });
   await expect(rowOf(page, 'chat-0')).toHaveCount(0);
-  const streams = () => asked.filter(path => path.startsWith('/v1/chat/stream'));
+  const streams = () => asked.filter(path => path.startsWith('/v1/chat/stream') && !path.includes('changes=only'));
   await expect.poll(() => streams().length).toBe(1);
   const before = new Set(asked);
   for (const [name, path] of PLACES) {
