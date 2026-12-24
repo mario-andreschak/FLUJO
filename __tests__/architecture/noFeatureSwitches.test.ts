@@ -29,7 +29,6 @@ const SETTINGS_SWITCHES: Record<string, string> = {
   'OnboardingSettings.completed': 'Records that the guided tour is done; not a switch.',
   'OnboardingSettings.dashboardCardsHidden': 'The user hid the start cards.',
   'TelemetrySettings.enabled': 'Privacy: the user decides whether usage counts leave the machine.',
-  'TelemetrySettings.dailyNotice': 'Privacy: the user decides whether to see each daily report.',
   'NetworkSettings.allowAllMcpAppContent': 'Security: the owner widens what MCP Apps may load.',
   'McpSettings.requireAppLaunchClick': 'Security: the user wants every MCP App to wait for a click.',
   'ModelAccessSettings.directModelCalls': 'Security: the owner can close direct model calls on the API.',

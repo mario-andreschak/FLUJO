@@ -1,0 +1,45 @@
+"use client";
+
+import React from 'react';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useTheme, type LandscapeMode, type ThemeMode } from '@/frontend/contexts/ThemeContext';
+import { SUPPORTED_LOCALES, type SupportedLocale } from '@/frontend/i18n';
+import { ChoiceRow } from './SavedRow';
+
+export default function AppearanceSettings() {
+  const { mode, landscapeMode, setMode, setLandscapeMode } = useTheme();
+  const { locale, setLocale, t } = useI18n();
+  return (
+    <>
+      <ChoiceRow<ThemeMode>
+        name="colours"
+        label={t('settings.theme.aria')}
+        stored={mode}
+        save={async (value) => setMode(value)}
+        options={[
+          { value: 'system', label: t('settings.theme.system') },
+          { value: 'light', label: t('settings.theme.light') },
+          { value: 'dark', label: t('settings.theme.dark') },
+        ]}
+      />
+      <ChoiceRow<LandscapeMode>
+        name="landscape"
+        label={t('settings.theme.landscape')}
+        stored={landscapeMode}
+        save={async (value) => setLandscapeMode(value)}
+        options={[
+          { value: 'off', label: t('settings.theme.landscapeOff') },
+          { value: 'start', label: t('settings.theme.landscapeStart') },
+          { value: 'everywhere', label: t('settings.theme.landscapeEverywhere') },
+        ]}
+      />
+      <ChoiceRow<SupportedLocale>
+        name="language"
+        label={t('language.title')}
+        stored={locale}
+        save={async (value) => setLocale(value)}
+        options={SUPPORTED_LOCALES.map(({ code, nativeName }) => ({ value: code, label: nativeName }))}
+      />
+    </>
+  );
+}

@@ -140,4 +140,5 @@ export const sharedMessageRows = {
   'ui.back': ['Back', 'Atrás', 'Zurück', 'Retour', 'Indietro', 'Voltar', '返回'],
   'ui.close': ['Close', 'Cerrar', 'Schließen', 'Fermer', 'Chiudi', 'Fechar', '关闭'],
   'ui.undo': ['Undo', 'Deshacer', 'Rückgängig', 'Annuler', 'Annulla', 'Desfazer', '撤销'],
+  'ui.showMore': ['Show more ({count})', 'Mostrar más ({count})', 'Mehr zeigen ({count})', 'Afficher plus ({count})', 'Mostra altro ({count})', 'Mostrar mais ({count})', '显示更多（{count}）'],
 } satisfies Record<string, MessageRow>;

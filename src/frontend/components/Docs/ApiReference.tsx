@@ -3,7 +3,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   Box,
-  Button,
   Chip,
   Container,
   Divider,
@@ -16,7 +15,7 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded';
 import { buildOpenApiDocument } from './openApi';
-import MenuBookRoundedIcon from '@mui/icons-material/MenuBookRounded';
+import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import {
   API_GROUPS,
   ApiEndpoint,
@@ -24,7 +23,8 @@ import {
   workspaceAwareEndpointPath,
   workspaceHeaderForReference,
 } from './apiReference';
-import PageHeader from '@/frontend/components/shared/PageHeader';
+import { saveAsFile } from '@/frontend/components/Settings/saveAsFile';
+import { PageHead, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
@@ -46,27 +46,14 @@ const GROUP_MESSAGE_KEYS = {
   system: { name: 'docs.group.system.name', description: 'docs.group.system.description' },
 } as const;
 
-const METHOD_COLORS: Record<HttpMethod, string> = {
-  GET: '#2e7d32',
-  POST: '#1565c0',
-  PUT: '#ed6c02',
-  PATCH: '#9c27b0',
-  DELETE: '#c62828',
-  OPTIONS: '#616161',
-};
-
 function MethodChip({ method }: { method: HttpMethod }) {
   return (
     <Chip
       label={method}
       size="small"
       sx={{
-        bgcolor: METHOD_COLORS[method],
-        color: '#fff',
-        fontWeight: 700,
+        fontWeight: 650,
         fontFamily: 'var(--font-geist-mono), monospace',
-        fontSize: '0.7rem',
-        height: 22,
       }}
     />
   );
@@ -173,7 +160,7 @@ function EndpointCard({ endpoint, workspace }: { endpoint: ApiEndpoint; workspac
 
 const readOrigin = () => window.location.origin;
 
-export default function Docs() {
+export default function ApiReference() {
   const { t } = useI18n();
   const workspace = getSelectedWorkspace();
   const workspaceHeader = workspaceHeaderForReference(workspace);
@@ -183,12 +170,7 @@ export default function Docs() {
 
   const downloadOpenApi = () => {
     const document_ = buildOpenApiDocument(API_GROUPS, origin || 'http://localhost:4200', 'current');
-    const url = URL.createObjectURL(new Blob([JSON.stringify(document_, null, 2)], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url; link.download = 'flujo-openapi.json';
-    link.click();
-    // The click has handed the file to the browser's download, like every other download here.
-    URL.revokeObjectURL(url);
+    saveAsFile(new Blob([JSON.stringify(document_, null, 2)], { type: 'application/json' }), 'flujo-openapi.json');
   };
 
   const filteredGroups = useMemo(() => {
@@ -209,14 +191,9 @@ export default function Docs() {
   };
 
   return (
-    <>
-      <PageHeader
-        title={t('docs.title')}
-        description={t('docs.description')}
-        icon={MenuBookRoundedIcon}
-        maxWidth={960}
-      />
-      <Container maxWidth="md" sx={{ py: { xs: 3, md: 5 } }}>
+    <Container maxWidth="md" sx={{ py: { xs: 2, md: 2.5 } }}>
+      <QuietButton href="/docs" startIcon={<ArrowBackRounded />} sx={{ ml: -1.5 }}>{t('help.title')}</QuietButton>
+      <Box sx={{ mb: 3 }}><PageHead title={t('docs.title')} description={t('docs.description')} /></Box>
 
       <Paper variant="outlined" sx={{ p: 2, mb: 3 }}>
         <Typography variant="subtitle2" gutterBottom>
@@ -233,9 +210,9 @@ export default function Docs() {
         </Typography>
         {/* The industry-standard export of this same reference (#1278). */}
         <Box sx={{ mt: 1.5, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-          <Button size="small" variant="outlined" startIcon={<DownloadRoundedIcon />} onClick={downloadOpenApi}>
+          <QuietButton startIcon={<DownloadRoundedIcon />} onClick={downloadOpenApi}>
             {t('docs.openApiDownload')}
-          </Button>
+          </QuietButton>
           <Typography variant="caption" color="text.secondary">{t('docs.openApiHelp')}</Typography>
         </Box>
         {workspaceHeader && (
@@ -303,7 +280,7 @@ export default function Docs() {
 
       {filteredGroups.map((group) => (
         <Box key={group.id} sx={{ mb: 4, scrollMarginTop: 96 }} id={group.id}>
-          <Typography variant="h6" gutterBottom>
+          <Typography component="h2" variant="h2" gutterBottom>
             {groupName(group)}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -323,7 +300,6 @@ export default function Docs() {
           {t('docs.security')}
         </MuiLink>
       </Typography>
-      </Container>
-    </>
+    </Container>
   );
 }

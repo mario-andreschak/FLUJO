@@ -4,11 +4,11 @@ import { promises as fs } from 'node:fs';
 import { EXPOSURE_MODE_ENV, getExposureMode } from '@/utils/http/exposureMode';
 import { getAppDir, getInstallMode } from '@/utils/paths';
 import {
+  isLiveAddressName,
   isSetByAdministrator,
   LIVE_ADDRESS_NAMES,
   RUNTIME_ENVIRONMENT_DEFINITIONS,
   RUNTIME_ENVIRONMENT_NAMES,
-  type LiveAddressName,
 } from '@/shared/runtimeEnvironment';
 
 const MANAGED_START = '# --- FLUJO managed runtime environment ---';
@@ -113,14 +113,21 @@ export async function writeRuntimeEnvironmentFile(values: Record<string, unknown
 
 export type SaveAddressResult = 'saved' | 'invalid' | 'set-by-administrator';
 
-/** Save one address and use it at once; an empty value goes back to the default. */
-export async function saveLiveAddress(name: LiveAddressName, value: string): Promise<SaveAddressResult> {
-  const address = value.trim();
-  if (address && !isHttpAddress(address.replace('{app}', 'app'))) return 'invalid';
-  const { configured } = await readRuntimeEnvironmentFile();
-  if (isSetByAdministrator(name, process.env, configured)) return 'set-by-administrator';
-  await writeRuntimeEnvironmentFile({ ...configured, [name]: address });
-  return 'saved';
+let earlierSave: Promise<unknown> = Promise.resolve();
+
+/** Save one value; an empty one goes back to the default. An address FLUJO reads on every use works at once. */
+export function saveRuntimeValue(name: string, value: string): Promise<SaveAddressResult> {
+  const save = earlierSave.then(async (): Promise<SaveAddressResult> => {
+    const text = value.trim();
+    const isLive = isLiveAddressName(name);
+    if (isLive && text && !isHttpAddress(text.replace('{app}', 'app'))) return 'invalid';
+    const { configured } = await readRuntimeEnvironmentFile();
+    if (isLive && isSetByAdministrator(name, process.env, configured)) return 'set-by-administrator';
+    await writeRuntimeEnvironmentFile({ ...configured, [name]: text });
+    return 'saved';
+  });
+  earlierSave = save.catch(() => undefined);
+  return save;
 }
 
 function isHttpAddress(value: string): boolean {

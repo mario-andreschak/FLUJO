@@ -38,10 +38,8 @@ import {
   MenuBookRounded,
   MenuRounded,
   MoreHorizRounded,
-  OpenInNewRounded,
   PeopleAltRounded,
   SatelliteAltRounded,
-  SchoolRounded,
   SettingsRounded,
   ScienceRounded,
   WavesRounded,
@@ -57,7 +55,6 @@ import LanguageMenu from '@/frontend/components/LanguageMenu';
 import CopyLinkButton from '@/frontend/components/shared/CopyLinkButton';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTheme } from '@/frontend/contexts/ThemeContext';
-import { useTour } from '@/frontend/contexts/TourContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { interceptNavigation } from '@/frontend/utils/navigationGuard';
 import { createQuickActionToken, emitNewChatRequest, newChatPath } from '@/frontend/utils/quickActions';
@@ -177,18 +174,6 @@ export const COMPACT_NAVIGATION_QUERY = '(max-width:1199px)';
 /** Between 1200 and 1439 px the links drop their icons so every language fits in one row. */
 const LAPTOP_LINK_SX = { '@media (max-width:1439px)': { px: 1, '& > .MuiSvgIcon-root': { display: 'none' } } };
 const EXPERIMENTAL_TAB = '__experimental';
-const DOCS_BASE = 'https://github.com/mario-andreschak/FLUJO/blob/main/';
-/** Per-page guides offered under Help → FLUJO help. */
-const PAGE_HELP: Array<{ label: TranslationKey; doc: string }> = [
-  { label: 'nav.aiSetup', doc: 'docs/features/models' },
-  { label: 'nav.connectedApps', doc: 'docs/features/mcp' },
-  { label: 'nav.agents', doc: 'docs/features/flows' },
-  { label: 'nav.talk', doc: 'docs/getting-started/README.md' },
-  { label: 'nav.fleet', doc: 'docs/features/fleet.md' },
-  { label: 'nav.automations', doc: 'docs/features/scheduled-occurrences.md' },
-  { label: 'harness.title', doc: 'docs/features/harness-lab.md' },
-];
-
 const isActive = (item: NavLink, pathname: string) =>
   pathname === item.path || pathname.startsWith(`${item.path}/`) || item.aliases?.includes(pathname) === true;
 
@@ -197,8 +182,6 @@ interface NavigationEntriesProps {
   pathname: string;
   mobile?: boolean;
   onNavigate: (href: string) => (event: React.MouseEvent) => void;
-  /** Mobile drawer only: start the guided tour from Help. */
-  onStartTour?: () => void;
 }
 
 const drawerSubheaderSx = {
@@ -211,7 +194,7 @@ const drawerSubheaderSx = {
   lineHeight: 2.4,
 } as const;
 
-function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStartTour }: NavigationEntriesProps) {
+function NavigationEntries({ items, pathname, mobile = false, onNavigate }: NavigationEntriesProps) {
   const { t } = useI18n();
 
   const renderLink = (item: NavLink, nested = false) => {
@@ -321,17 +304,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
               <ListSubheader component="div" disableSticky sx={drawerSubheaderSx}>
                 {t(item.label)}
               </ListSubheader>
-              {item.children.filter((child) => !child.experimental).map((child) => (
-                <Fragment key={child.path}>
-                  {child.path === HELP_PATH && onStartTour && (
-                    <ListItemButton onClick={onStartTour} sx={{ mx: 1, mb: 0.5, pl: 3, minHeight: 48 }}>
-                      <ListItemIcon sx={{ minWidth: 38, color: 'text.secondary' }}><SchoolRounded fontSize="small" /></ListItemIcon>
-                      <ListItemText primary={t('nav.helpTutorials')} />
-                    </ListItemButton>
-                  )}
-                  {renderLink(child.path === HELP_PATH ? { ...child, label: 'nav.helpApi' } : child, true)}
-                </Fragment>
-              ))}
+              {item.children.filter((child) => !child.experimental).map((child) => renderLink(child, true))}
               {experimental.length > 0 && (
                 <>
                   <ListSubheader component="div" disableSticky sx={drawerSubheaderSx}>
@@ -465,8 +438,6 @@ export default function Navigation() {
   }
   if (experimentalChildren.length > 0 && !subnavTabs.includes(EXPERIMENTAL_TAB)) subnavTabs.push(EXPERIMENTAL_TAB);
   const [experimentalAnchor, setExperimentalAnchor] = useState<HTMLElement | null>(null);
-  const [helpAnchor, setHelpAnchor] = useState<HTMLElement | null>(null);
-  const { startTour } = useTour();
 
   useEffect(() => {
     document.documentElement.classList.toggle('has-app-subnav', hasActiveNavGroup);
@@ -702,22 +673,6 @@ export default function Navigation() {
                 );
               }
               const Icon = child.icon;
-              if (child.path === HELP_PATH) {
-                return (
-                  <Tab
-                    key={child.path}
-                    value={child.path}
-                    icon={<Icon fontSize="small" />}
-                    iconPosition="start"
-                    label={t(child.label)}
-                    data-tour={child.tour}
-                    aria-haspopup="menu"
-                    aria-expanded={Boolean(helpAnchor)}
-                    onClick={(event) => setHelpAnchor(event.currentTarget)}
-                    sx={{ minHeight: 'var(--subnav-height)', py: 0 }}
-                  />
-                );
-              }
               return (
                 <Tab
                   key={child.path}
@@ -758,41 +713,6 @@ export default function Navigation() {
                 </MenuItem>
               );
             })}
-          </Menu>
-          <Menu
-            anchorEl={helpAnchor}
-            open={Boolean(helpAnchor)}
-            onClose={() => setHelpAnchor(null)}
-            slotProps={{ list: { 'aria-label': t('nav.help') } }}
-          >
-            <MenuItem
-              component={Link}
-              href={HELP_PATH}
-              selected={pathname === HELP_PATH}
-              onClick={(event: React.MouseEvent) => { setHelpAnchor(null); handleNavClick(HELP_PATH)(event); }}
-            >
-              <ListItemIcon><MenuBookRounded fontSize="small" /></ListItemIcon>
-              <ListItemText primary={t('nav.helpApi')} />
-            </MenuItem>
-            <MenuItem onClick={() => { setHelpAnchor(null); startTour(); }}>
-              <ListItemIcon><SchoolRounded fontSize="small" /></ListItemIcon>
-              <ListItemText primary={t('nav.helpTutorials')} />
-            </MenuItem>
-            <ListSubheader>{t('nav.helpPages')}</ListSubheader>
-            {PAGE_HELP.map((page) => (
-              <MenuItem
-                key={page.doc}
-                component="a"
-                href={`${DOCS_BASE}${page.doc}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setHelpAnchor(null)}
-                sx={{ pl: 4 }}
-              >
-                <ListItemText primary={t(page.label)} />
-                <OpenInNewRounded fontSize="inherit" sx={{ ml: 1, color: 'text.secondary' }} />
-              </MenuItem>
-            ))}
           </Menu>
         </Box>
       )}
@@ -879,7 +799,6 @@ export default function Navigation() {
             pathname={pathname}
             mobile
             onNavigate={handleDrawerNavClick}
-            onStartTour={() => { setDrawerOpen(false); startTour(); }}
           />
         </List>
 

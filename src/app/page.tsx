@@ -31,6 +31,7 @@ import { PageHead, QuietButton } from '@/frontend/components/ui';
 import FeedbackBanner from '@/frontend/components/FeedbackBanner';
 import { TicketsSection } from '@/frontend/components/Tickets/TicketsSection';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import UsageSignalNotice from '@/frontend/components/UsageSignalNotice';
 import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useTour } from '@/frontend/contexts/TourContext';
 import { chatService } from '@/frontend/services/chat';
@@ -312,6 +313,7 @@ export default function HomePage() {
     <Container maxWidth={false} disableGutters>
       <Box sx={{ width: 'min(100%, 1320px)', mx: 'auto', px: { xs: 2, sm: 3, lg: 5 }, pb: { xs: 7, md: 10 } }}>
         <Stack spacing={1.2} sx={{ pt: { xs: 2, md: 3 } }}>
+          <UsageSignalNotice />
           {updateNotice && (
             <Alert severity="info" action={updateNotice.pinned ? <Button color="inherit" size="small" href="https://github.com/mario-andreschak/FLUJO/releases/latest" target="_blank" rel="noreferrer">{t('settings.update.downloadInstaller')}</Button> : undefined}>
               {updateNotice.pinned ? t('settings.update.pinned') : updateNotice.message}

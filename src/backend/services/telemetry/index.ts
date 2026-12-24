@@ -3,6 +3,7 @@
  *
  * Privacy properties:
  * - default-on but locally configurable (opt-out);
+ * - nothing is sent before the person has seen the notice about it;
  * - one attempt per UTC day;
  * - a fresh random id every UTC day, so the collector cannot link activity
  *   across days;
@@ -15,7 +16,6 @@ import { DEFAULT_REGISTRY_URL } from '@/shared/types/registry';
 import {
   Settings,
   StorageKey,
-  TelemetrySettings,
 } from '@/shared/types/storage';
 import { getInstallMode } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
@@ -25,10 +25,6 @@ import { bindToCurrentWorkspace, getCurrentWorkspace } from '@/utils/workspace';
 const log = createLogger('backend/services/telemetry');
 const TELEMETRY_PATH = '/v1/telemetry/daily-active';
 const REQUEST_TIMEOUT_MS = 30_000;
-
-export const DEFAULT_TELEMETRY_SETTINGS: TelemetrySettings = {
-  enabled: true,
-};
 
 interface TelemetryState {
   dailyId?: string;
@@ -42,7 +38,6 @@ export interface DailyTelemetryResult {
   enabled: boolean;
   attempted: boolean;
   sent: boolean;
-  shouldNotify: boolean;
 }
 
 export interface DailyActivityCount {
@@ -97,44 +92,18 @@ export async function fetchDailyActivityCount(
   }
 }
 
-function normalizeSettings(settings: Settings): TelemetrySettings {
-  return {
-    enabled: settings.telemetry?.enabled !== false,
-    dailyNotice: settings.telemetry?.dailyNotice,
-  };
-}
-
 async function runDailyCheck(now: Date): Promise<DailyTelemetryResult> {
   const date = utcDateKey(now);
   const settings = await loadItem<Settings>(
     StorageKey.SPEECH_SETTINGS,
     { speech: { enabled: true } },
   );
-  const telemetry = normalizeSettings(settings);
-
-  if (!telemetry.enabled) {
-    return { enabled: false, attempted: false, sent: false, shouldNotify: false };
-  }
+  const quiet = { attempted: false, sent: false };
+  if (settings.telemetry?.enabled === false) return { ...quiet, enabled: false };
 
   const state = await loadItem<TelemetryState>(StorageKey.TELEMETRY_STATE, {});
-  const shouldNotify = telemetry.dailyNotice === true
-    ? state.lastNotificationDate !== date
-    : telemetry.dailyNotice === undefined && !state.lastNotificationDate;
-  const alreadyAttempted = state.lastAttemptDate === date;
-
-  if (shouldNotify) {
-    state.lastNotificationDate = date;
-  }
-
-  if (alreadyAttempted) {
-    if (shouldNotify) await saveItem(StorageKey.TELEMETRY_STATE, state);
-    return {
-      enabled: true,
-      attempted: false,
-      sent: state.lastSentDate === date,
-      shouldNotify,
-    };
-  }
+  if (!state.lastNotificationDate) return { ...quiet, enabled: true };
+  if (state.lastAttemptDate === date) return { ...quiet, enabled: true, sent: state.lastSentDate === date };
 
   if (state.dailyIdDate !== date || !state.dailyId) {
     state.dailyId = randomUUID();
@@ -189,8 +158,17 @@ async function runDailyCheck(now: Date): Promise<DailyTelemetryResult> {
     enabled: true,
     attempted: true,
     sent,
-    shouldNotify,
   };
+}
+
+export async function wasNoticeShown(): Promise<boolean> {
+  return Boolean((await loadItem<TelemetryState>(StorageKey.TELEMETRY_STATE, {})).lastNotificationDate);
+}
+
+/** The person has seen the notice, so counting may begin. */
+export async function noticeWasShown(now: Date = new Date()): Promise<void> {
+  const state = await loadItem<TelemetryState>(StorageKey.TELEMETRY_STATE, {});
+  await saveItem(StorageKey.TELEMETRY_STATE, { ...state, lastNotificationDate: utcDateKey(now) });
 }
 
 /**

@@ -1,185 +1,136 @@
 "use client";
 
 import React, { useState } from 'react';
-import {
-  Box,
-  Button,
-  FormControl,
-  FormControlLabel,
-  Switch,
-  Typography,
-  Alert,
-  CircularProgress
-} from '@mui/material';
-import { createLogger } from '@/utils/logger';
-import { useStorage } from '@/frontend/contexts/StorageContext';
+import { Alert, CircularProgress } from '@mui/material';
+import { MainButton, QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStorage } from '@/frontend/contexts/StorageContext';
 import { useReloadWhenServerReturns } from '@/frontend/hooks/useReloadWhenServerReturns';
+import { SwitchRow } from './SavedRow';
 
-const log = createLogger('frontend/components/Settings/UpdateSettings');
+const LATEST_VERSION = 'https://github.com/mario-andreschak/FLUJO/releases/latest';
 
 /** What each install that cannot update itself from this page is told instead. */
-const OTHER_UPDATE_WAYS = {
+const OTHER_WAYS = {
   container: 'settings.update.container',
   npm: 'settings.update.npm',
   desktop: 'settings.update.desktop',
+  pinned: 'settings.update.pinned',
   none: 'settings.update.notGit',
 } as const;
 
-const otherUpdateWay = (mode: string | null | undefined) =>
-  mode && mode in OTHER_UPDATE_WAYS ? OTHER_UPDATE_WAYS[mode as keyof typeof OTHER_UPDATE_WAYS] : null;
+interface UpdateAnswer {
+  success?: boolean;
+  updateMode?: string;
+  updateAvailable?: boolean;
+  isGitRepo?: boolean;
+  canApply?: boolean;
+  behindBy?: number;
+  currentVersion?: string;
+  sourceRef?: string;
+  revision?: string;
+  message?: string;
+  error?: string;
+  restarting?: boolean;
+}
+
+interface Outcome {
+  severity: 'success' | 'info' | 'warning' | 'error';
+  text: string;
+  next?: 'apply' | 'download';
+}
 
 export default function UpdateSettings() {
   const { settings, updateSettings } = useStorage();
   const { t, tp } = useI18n();
+  const [work, setWork] = useState<'checking' | 'applying' | 'restarting'>();
+  const [outcome, setOutcome] = useState<Outcome>();
+  useReloadWhenServerReturns(work === 'restarting');
 
-  const updateConfig = settings?.update || { checkOnStartup: false };
-
-  const [checking, setChecking] = useState(false);
-  const [applying, setApplying] = useState(false);
-  const [restarting, setRestarting] = useState(false);
-  useReloadWhenServerReturns(restarting);
-  const [status, setStatus] = useState<
-    { severity: 'success' | 'error' | 'info' | 'warning'; message: string } | null
-  >(null);
-  // How this install updates itself: 'git' (in-app pull), or one of OTHER_UPDATE_WAYS
-  // (self-update unavailable — the user pulls a new image, reinstalls the package and so on).
-  // Null until the first check; the in-app "Update now" action only applies to 'git'.
-  const [updateMode, setUpdateMode] = useState<string | null>(null);
-  const [updateAvailable, setUpdateAvailable] = useState(false);
-  const [source, setSource] = useState<{ ref: string; revision: string } | null>(null);
-  const canSelfUpdate = updateMode === 'git' && updateAvailable;
-  const otherWay = otherUpdateWay(updateMode);
-  const selfUpdateUnavailable = updateMode === 'pinned' || otherWay !== null;
-
-  const handleToggle = (event: React.ChangeEvent<HTMLInputElement>) => {
-    updateSettings({
-      ...settings,
-      update: {
-        ...updateConfig,
-        checkOnStartup: event.target.checked
-      }
-    });
-  };
-
-  const handleCheck = async () => {
-    setChecking(true);
-    setUpdateAvailable(false);
-    setStatus(null);
-    try {
-      const res = await fetch('/api/update');
-      const data = await res.json();
-      if (typeof data.updateMode === 'string') {
-        setUpdateMode(data.updateMode);
-      }
-      setSource(data.sourceRef && data.revision ? { ref: data.sourceRef, revision: data.revision.slice(0, 12) } : null);
-      if (!res.ok || data.success === false) {
-        setStatus({ severity: 'error', message: data.error || t('settings.update.checkFailed') });
-      } else if (data.updateMode === 'pinned') {
-        setStatus({ severity: 'info', message: t('settings.update.pinned') });
-      } else if (data.updateMode === 'blocked' || data.canApply === false && data.isGitRepo) {
-        setStatus({ severity: 'warning', message: data.message || t('settings.update.checkFailed') });
-      } else if (data.isGitRepo === false) {
-        setStatus({ severity: 'info', message: t(otherUpdateWay(data.updateMode) ?? 'settings.update.notGit') });
-      } else if (data.updateAvailable) {
-        setUpdateAvailable(true);
-        setStatus({
-          severity: 'warning',
-          message: tp('settings.update.available', data.behindBy),
-        });
-      } else {
-        setStatus({ severity: 'success', message: t('settings.update.current', { version: data.currentVersion }) });
-      }
-    } catch (error) {
-      log.error('Update check failed', error);
-      setStatus({ severity: 'error', message: t('settings.update.checkFailed') });
-    } finally {
-      setChecking(false);
+  const outcomeOf = (answer: UpdateAnswer): Outcome => {
+    const otherWay = OTHER_WAYS[answer.updateMode as keyof typeof OTHER_WAYS];
+    if (answer.success === false) return { severity: 'error', text: answer.error || t('settings.update.checkFailed') };
+    if (otherWay) return { severity: 'info', text: t(otherWay), next: answer.updateMode === 'pinned' ? 'download' : undefined };
+    if (answer.updateMode === 'blocked' || (answer.canApply === false && answer.isGitRepo)) {
+      return { severity: 'warning', text: answer.message || t('settings.update.checkFailed') };
     }
+    if (answer.isGitRepo === false) return { severity: 'info', text: t('settings.update.notGit') };
+    if (answer.updateAvailable) return { severity: 'info', text: tp('settings.update.available', answer.behindBy ?? 1), next: 'apply' };
+    return { severity: 'success', text: t('settings.update.current', { version: answer.currentVersion ?? '' }) };
   };
 
-  const handleApply = async () => {
-    if (!canSelfUpdate || checking || applying) return;
-    setApplying(true);
-    setUpdateAvailable(false);
-    setStatus({ severity: 'info', message: t('settings.update.progress') });
+  const check = async () => {
+    setWork('checking');
+    setOutcome(undefined);
     try {
-      const res = await fetch('/api/update', {
+      const response = await fetch('/api/update');
+      const answer = await response.json() as UpdateAnswer;
+      const next = outcomeOf(response.ok ? answer : { ...answer, success: false });
+      const source = answer.sourceRef && answer.revision
+        ? ` ${t('settings.update.source', { ref: answer.sourceRef, revision: answer.revision.slice(0, 12) })}`
+        : '';
+      setOutcome({ ...next, text: next.text + source });
+    } catch {
+      setOutcome({ severity: 'error', text: t('settings.update.checkFailed') });
+    }
+    setWork(undefined);
+  };
+
+  const apply = async () => {
+    setWork('applying');
+    setOutcome({ severity: 'info', text: t('settings.update.progress') });
+    try {
+      const response = await fetch('/api/update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'apply' })
+        body: JSON.stringify({ action: 'apply' }),
       });
-      const data = await res.json();
-      if (typeof data.updateMode === 'string') setUpdateMode(data.updateMode);
-      if (!res.ok || data.success === false) {
-        setStatus({ severity: 'error', message: data.error || t('home.updateFailed') });
-        setApplying(false);
-        return;
-      }
-      setStatus({ severity: 'success', message: data.message || t('settings.update.complete') });
-      if (data.restarting) {
-        // The server stops, rebuilds, and comes back up; the page reloads then.
-        setRestarting(true);
-      } else {
-        setApplying(false);
-      }
-    } catch (error) {
-      log.error('Update failed', error);
-      setStatus({ severity: 'error', message: t('home.updateFailed') });
-      setApplying(false);
+      const answer = await response.json() as UpdateAnswer;
+      const worked = response.ok && answer.success !== false;
+      setOutcome(worked
+        ? { severity: 'success', text: answer.message || t('settings.update.complete') }
+        : { severity: 'error', text: answer.error || t('home.updateFailed'), next: 'apply' });
+      setWork(worked && answer.restarting ? 'restarting' : undefined);
+    } catch {
+      setOutcome({ severity: 'error', text: t('home.updateFailed'), next: 'apply' });
+      setWork(undefined);
     }
   };
 
+  const isBusy = work !== undefined;
   return (
-    <Box sx={{ p: 2 }}>
-      <FormControl fullWidth sx={{ mb: 2 }}>
-        <FormControlLabel
-          control={
-            <Switch
-              checked={updateConfig.checkOnStartup}
-              onChange={handleToggle}
-              name="checkOnStartup"
-            />
-          }
-          label={t('settings.update.checkStartup')}
-        />
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {t('settings.update.checkDescription')}
-        </Typography>
-        {updateMode === null && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('settings.update.checkBeforeApply')}</Typography>}
-        {source && <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('settings.update.source', source)}</Typography>}
-        {otherWay && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-            {t(otherWay)}
-          </Typography>
+    <>
+      <SwitchRow
+        name="check-for-updates"
+        label={t('settings.update.checkStartup')}
+        stored={settings.update?.checkOnStartup === true}
+        save={(checkOnStartup) => updateSettings({ ...settings, update: { ...settings.update, checkOnStartup } })}
+      />
+      <SettingRow label={t('settings.update.version')} description={t('settings.update.versionHelp')}>
+        {({ id }) => (
+          <QuietButton
+            id={id}
+            onClick={() => void check()}
+            disabled={isBusy}
+            startIcon={work === 'checking' ? <CircularProgress size={16} aria-hidden /> : undefined}
+          >
+            {t('settings.update.checkNow')}
+          </QuietButton>
         )}
-      </FormControl>
-
-      <Box sx={{ display: 'flex', gap: 2, mb: 2 }}>
-        <Button variant="outlined" onClick={handleCheck} disabled={checking || applying}>
-          {checking ? <CircularProgress size={20} sx={{ mr: 1 }} /> : null}
-          {t('settings.update.checkNow')}
-        </Button>
-        {/* Only an install that can update itself offers the action; a pinned,
-            container or package install would show a button that never works (#1283). */}
-        {!selfUpdateUnavailable && (
-          <Button variant="contained" onClick={handleApply} disabled={checking || applying || !canSelfUpdate}>
-            {applying ? <CircularProgress size={20} sx={{ mr: 1 }} /> : null}
-            {t('home.updateNow')}
-          </Button>
-        )}
-        {updateMode === 'pinned' && (
-          <Button component="a" href="https://github.com/mario-andreschak/FLUJO/releases/latest" target="_blank" rel="noreferrer" variant="contained">
-            {t('settings.update.downloadInstaller')}
-          </Button>
-        )}
-      </Box>
-
-      {status && (
-        <Alert severity={status.severity} sx={{ mt: 1 }}>
-          {status.message}
+      </SettingRow>
+      {outcome && (
+        <Alert
+          severity={outcome.severity}
+          role={outcome.severity === 'error' ? 'alert' : 'status'}
+          action={outcome.next === 'apply' ? (
+            <MainButton onClick={() => void apply()} disabled={isBusy}>{t('home.updateNow')}</MainButton>
+          ) : outcome.next === 'download' ? (
+            <MainButton href={LATEST_VERSION} target="_blank" rel="noreferrer">{t('settings.update.downloadInstaller')}</MainButton>
+          ) : undefined}
+        >
+          {outcome.text}
         </Alert>
       )}
-    </Box>
+    </>
   );
 }

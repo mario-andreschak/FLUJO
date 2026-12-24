@@ -1,53 +1,33 @@
-'use client';
+"use client";
 
-import { Alert, Box, FormControl, FormControlLabel, Switch, Typography } from '@mui/material';
-import { useStorage } from '@/frontend/contexts/StorageContext';
+import React from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStorage } from '@/frontend/contexts/StorageContext';
+import type { Settings } from '@/shared/types/storage';
+import { SwitchRow } from './SavedRow';
 
-/** Per-workspace switches for reaching a model without a saved flow. */
+/** Whether an AI answers without an agent: for outside programs, and in chats. */
 export default function ModelAccessSettings() {
   const { settings, updateSettings } = useStorage();
   const { t } = useI18n();
-  const access = {
-    directModelCalls: settings.modelAccess?.directModelCalls !== false,
-    quickChat: settings.modelAccess?.quickChat !== false,
-  };
-  const update = (patch: Partial<typeof access>) =>
-    updateSettings({ ...settings, modelAccess: { ...access, ...patch } });
-
+  const access = settings.modelAccess;
+  const save = (change: Settings['modelAccess']) => updateSettings({ ...settings, modelAccess: { ...access, ...change } });
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <FormControl component="fieldset">
-        <FormControlLabel
-          control={
-            <Switch
-              checked={access.directModelCalls}
-              onChange={(event) => update({ directModelCalls: event.target.checked })}
-            />
-          }
-          label={t('settings.modelAccess.directLabel')}
-        />
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {t('settings.modelAccess.directDescription')}
-        </Typography>
-      </FormControl>
-
-      <FormControl component="fieldset">
-        <FormControlLabel
-          control={
-            <Switch
-              checked={access.quickChat}
-              onChange={(event) => update({ quickChat: event.target.checked })}
-            />
-          }
-          label={t('settings.modelAccess.quickLabel')}
-        />
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {t('settings.modelAccess.quickDescription')}
-        </Typography>
-      </FormControl>
-
-      <Alert severity="info">{t('settings.modelAccess.limit')}</Alert>
-    </Box>
+    <>
+      <SwitchRow
+        name="chat-without-agent"
+        label={t('settings.modelAccess.quickLabel')}
+        description={t('settings.modelAccess.quickDescription')}
+        stored={access?.quickChat !== false}
+        save={(quickChat) => save({ quickChat })}
+      />
+      <SwitchRow
+        name="programs-without-agent"
+        label={t('settings.modelAccess.directLabel')}
+        description={t('settings.modelAccess.directDescription')}
+        stored={access?.directModelCalls !== false}
+        save={(directModelCalls) => save({ directModelCalls })}
+      />
+    </>
   );
 }
