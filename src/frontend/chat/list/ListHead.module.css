@@ -150,7 +150,7 @@
   flex-wrap: wrap;
   gap: 0 2px;
   align-items: center;
-  margin: 8px -8px -8px;
+  margin: 8px -2px -8px -8px;
   padding: 6px 8px 6px 18px;
   border-top: 1px solid var(--line);
   background: var(--side);
@@ -162,7 +162,16 @@
   color: var(--text-2);
 }
 
+.choosing svg {
+  width: 20px;
+  height: 20px;
+}
+
 @media (pointer: coarse) {
+  .choosing {
+    margin-inline-end: -8px;
+  }
+
   .newChat,
   .icon,
   .search,

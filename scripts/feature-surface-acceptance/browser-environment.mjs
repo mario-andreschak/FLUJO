@@ -144,7 +144,8 @@ export function featureFixtureConfigurations(initialConnections, fixtureUrl) {
   }]));
 }
 
-export async function createFeatureBrowserEnvironment({ applicationRoot, port = 0, initialConnections = 'seeded' } = {}) {
+/** `seed` gets the empty data folder before FLUJO starts. */
+export async function createFeatureBrowserEnvironment({ applicationRoot, port = 0, initialConnections = 'seeded', seed } = {}) {
   if (!applicationRoot) throw new Error('Set FEATURE_BROWSER_APP_DIR to the coordinator-selected compiled candidate.');
   if (!Number.isInteger(port) || (port !== 0 && (port < 1024 || port > 65535))) throw new Error('Invalid feature browser port.');
   if (!['seeded', 'ui'].includes(initialConnections)) throw new Error('Expected seeded or ui initial connections.');
@@ -194,6 +195,7 @@ export async function createFeatureBrowserEnvironment({ applicationRoot, port = 
     }
   }
   try {
+    await seed?.(dataDir);
     fixture = await startHttpFixture();
     const selectedPort = port || await freePort();
     sandboxPort = await freePort();

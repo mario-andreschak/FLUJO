@@ -4,17 +4,17 @@ import React, { useLayoutEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Tooltip, useMediaQuery } from '@mui/material';
-import BoltOutlined from '@mui/icons-material/BoltOutlined';
+import AccessTimeRounded from '@mui/icons-material/AccessTimeRounded';
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
-import DevicesOutlined from '@mui/icons-material/DevicesOutlined';
-import ExtensionOutlined from '@mui/icons-material/ExtensionOutlined';
+import DashboardCustomizeOutlined from '@mui/icons-material/DashboardCustomizeOutlined';
 import HelpOutlineRounded from '@mui/icons-material/HelpOutlineRounded';
 import InsertChartOutlinedRounded from '@mui/icons-material/InsertChartOutlinedRounded';
-import MemoryOutlined from '@mui/icons-material/MemoryOutlined';
+import MonitorRounded from '@mui/icons-material/MonitorRounded';
+import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
 import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
-import SmartToyOutlined from '@mui/icons-material/SmartToyOutlined';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { interceptNavigation } from '@/frontend/utils/navigationGuard';
@@ -28,11 +28,11 @@ interface Place {
 }
 
 const places: Place[] = [
-  { name: 'frame.agents', path: '/flows', icon: SmartToyOutlined },
-  { name: 'frame.automations', path: '/automation/triggers', icon: BoltOutlined },
-  { name: 'frame.apps', path: '/mcp', icon: ExtensionOutlined },
-  { name: 'frame.models', path: '/models', icon: MemoryOutlined },
-  { name: 'frame.machines', path: '/fleet', icon: DevicesOutlined },
+  { name: 'frame.agents', path: '/flows', icon: PersonOutlineRounded },
+  { name: 'frame.automations', path: '/automation/triggers', icon: AccessTimeRounded },
+  { name: 'frame.apps', path: '/mcp', icon: DashboardCustomizeOutlined },
+  { name: 'frame.models', path: '/models', icon: AutoAwesomeOutlined },
+  { name: 'frame.machines', path: '/fleet', icon: MonitorRounded },
 ];
 const morePlaces: Place[] = [
   { name: 'frame.usage', path: '/statistics', icon: InsertChartOutlinedRounded },
@@ -40,8 +40,8 @@ const morePlaces: Place[] = [
   { name: 'frame.help', path: '/docs', icon: HelpOutlineRounded },
 ];
 
-/** A window so low that the places would leave no room for the chats: there they scroll away with them. */
-const LOW_WINDOW = '(max-height: 640px)';
+/** Where the places would leave little room for the chats, they scroll away with them. */
+const LITTLE_ROOM = '(max-height: 640px), (pointer: coarse)';
 
 /** A click that opens the page here, not in another tab or window. */
 export function isPlainClick(event: React.MouseEvent): boolean {
@@ -111,7 +111,7 @@ export interface SidebarProps {
 export default function Sidebar({ workspace, head, isSearching, children, start }: SidebarProps) {
   const { t } = useI18n();
   const frame = useFrame();
-  const isLow = useMediaQuery(LOW_WINDOW, { noSsr: true });
+  const scrollsAll = useMediaQuery(LITTLE_ROOM, { noSsr: true });
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
   const narrow = frame?.column === 'narrow';
   const scrolled = frame?.scrolled;
@@ -126,7 +126,7 @@ export default function Sidebar({ workspace, head, isSearching, children, start 
     ? [t('ui.close'), CloseRounded, frame.done] as const
     : [t(narrow ? 'frame.unfold' : 'frame.fold'), narrow ? ChevronRightRounded : ChevronLeftRounded, () => frame?.setNarrow(!narrow)] as const;
   const fold = frame && (
-    <Tooltip title={foldName} placement="right">
+    <Tooltip key="fold" title={foldName} placement="right">
       <button type="button" className={styles.fold} aria-label={foldName} onClick={onFold}>
         <FoldIcon aria-hidden />
       </button>
@@ -157,9 +157,9 @@ export default function Sidebar({ workspace, head, isSearching, children, start 
         {fold}
       </div>
       <div className={styles.head}>{head(false)}</div>
-      {!isLow && nav}
+      {!scrollsAll && nav}
       <div ref={setScroller} className={styles.scroller}>
-        {isLow && nav}
+        {scrollsAll && nav}
         {children(scroller)}
       </div>
       <nav aria-label={t('frame.morePlaces')}>

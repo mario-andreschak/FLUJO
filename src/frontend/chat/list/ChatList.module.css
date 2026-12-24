@@ -1,6 +1,7 @@
+/* The browser keeps a strip for the scroll bar at the right. */
 .region {
   position: relative;
-  padding: 8px;
+  padding: 8px 2px 8px 8px;
   color: var(--text);
 }
 
@@ -16,7 +17,7 @@
 
 .heading {
   display: flex;
-  gap: 6px;
+  gap: 0.3em;
   margin: 0;
   padding: 10px 10px 4px;
   color: var(--text-3);
@@ -47,7 +48,6 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-rows: 21px auto;
-  column-gap: 8px;
   align-items: center;
   align-content: center;
   padding: 0 10px;
@@ -75,11 +75,14 @@
   outline-offset: -2px;
 }
 
-.link ~ * {
+.title,
+.below,
+.end {
   pointer-events: none;
 }
 
-.link ~ .touchable {
+.row .touchable {
+  position: relative;
   z-index: 1;
   pointer-events: auto;
 }
@@ -88,7 +91,7 @@
   grid-column: 1;
   width: 16px;
   height: 16px;
-  margin: 0;
+  margin: 0 8px 0 0;
   accent-color: var(--accent);
 }
 
@@ -110,18 +113,26 @@
   grid-row: 1;
   grid-column: 3;
   display: flex;
-  gap: 8px;
   align-items: center;
   justify-content: flex-end;
+  margin-inline-start: 8px;
   color: var(--text-3);
   font-size: 12px;
   line-height: 21px;
   white-space: nowrap;
 }
 
-.second {
+.below {
   grid-row: 2;
-  grid-column: 2;
+  grid-column: 2 / -1;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.second {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-2);
   font-size: var(--font-small);
@@ -131,13 +142,12 @@
 }
 
 .helpers {
-  grid-row: 2;
-  grid-column: 3;
   display: inline-flex;
+  flex: none;
   gap: 2px;
   align-items: center;
-  margin: 0 -6px 0 0;
-  padding: 0 4px;
+  margin: 0 -4px;
+  padding: 0 0 0 4px;
   border: 0;
   border-radius: 6px;
   color: var(--text-2);
@@ -146,12 +156,6 @@
   line-height: 19px;
   white-space: nowrap;
   cursor: pointer;
-}
-
-.helpersAlone {
-  grid-column: 2 / -1;
-  justify-self: start;
-  margin: 0 0 0 -4px;
 }
 
 .helpers svg {
@@ -169,9 +173,10 @@
   grid-column: 3;
   display: none;
   place-items: center;
+  justify-self: end;
   width: 28px;
   height: 24px;
-  margin: -2px -6px -2px 0;
+  margin: -2px -6px -2px 8px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -199,7 +204,7 @@
 
 .row:hover .end,
 .link:focus-visible ~ .end,
-.row:has(.more:focus-visible) .end,
+.more:focus-visible ~ .end,
 .menuOpen .end {
   visibility: hidden;
 }
@@ -274,15 +279,18 @@
 }
 
 @media (pointer: coarse) {
+  .region {
+    padding-inline-end: 8px;
+  }
+
   .row {
-    column-gap: 4px;
     padding-inline-end: 48px;
   }
 
-  .more {
+  .row .more {
     position: absolute;
-    top: 0;
-    right: 0;
+    grid-area: auto;
+    inset: 0 0 0 auto;
     display: grid;
     width: 44px;
     height: 100%;
@@ -295,15 +303,13 @@
   }
 
   .helpers {
-    height: 28px;
-    min-height: 28px;
-    margin: 0;
+    min-height: 36px;
+    margin-block: -8.5px;
   }
 
   .checkbox {
     width: 20px;
     height: 20px;
-    margin-inline-end: 6px;
   }
 }
 

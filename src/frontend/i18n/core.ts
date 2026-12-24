@@ -1,3 +1,4 @@
+import memoize from 'lodash/memoize';
 import {
   catalogs,
   type PluralCategory,
@@ -43,13 +44,19 @@ export function formatNumber(
   return new Intl.NumberFormat(getLocaleInfo(locale).languageTag, options).format(value);
 }
 
+/** Making a format takes far longer than using it, and a list has a date in every row. */
+const dateFormatOf = memoize(
+  (languageTag: string, options?: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(languageTag, options),
+  (languageTag, options) => JSON.stringify([languageTag, options, new Date().getTimezoneOffset()]),
+);
+
 export function formatDate(
   locale: SupportedLocale,
   value: Date | number | string,
   options?: Intl.DateTimeFormatOptions,
 ): string {
   const date = value instanceof Date ? value : new Date(value);
-  return new Intl.DateTimeFormat(getLocaleInfo(locale).languageTag, options).format(date);
+  return dateFormatOf(getLocaleInfo(locale).languageTag, options).format(date);
 }
 
 export function formatList(

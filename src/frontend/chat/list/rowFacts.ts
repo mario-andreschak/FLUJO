@@ -55,7 +55,7 @@ export function startOfDay(time: number, daysAgo = 0): number {
   return new Date(day.getFullYear(), day.getMonth(), day.getDate() - daysAgo).getTime();
 }
 
-const clock = { hour: '2-digit', minute: '2-digit' } as const;
+const clock = { hour: 'numeric', minute: '2-digit' } as const;
 
 function sayFact(fact: RowFact, today: number, { t, formatDate }: I18n): string {
   switch (fact.kind) {

@@ -204,6 +204,63 @@ describe('deleting', () => {
   });
 });
 
+describe('emptying the trash', () => {
+  const withTrash = async () => {
+    const server = new StandInServer();
+    server.addChats(80);
+    for (let index = 0; index < 75; index += 1) server.changeRow(`chat-${index}`, { deletedAt: 5 });
+    const page = await openWindow(server);
+    page.store.showList({ view: 'deleted' });
+    await settle();
+    expect(page.state().list).toMatchObject({ total: 75, more: true });
+    return { server, page };
+  };
+
+  it('deletes all deleted chats for good, also those further down the list, and no other', async () => {
+    const { server, page } = await withTrash();
+    await page.store.emptyTrash();
+    await settle();
+    expect(server.wholeList({ view: 'deleted' })).toEqual([]);
+    expect(server.wholeList()).toHaveLength(5);
+    expect(page.state().list).toMatchObject({ order: [], total: 0 });
+  });
+
+  it('that is refused leaves them there and says so', async () => {
+    const { server, page } = await withTrash();
+    page.network.refuseNext('emptyTrash', 403);
+    await page.store.emptyTrash();
+    await settle();
+    expect(page.state().list.order).toEqual(server.wholeList({ view: 'deleted' }).slice(0, 60));
+    expect(page.problems()).toEqual(['delete']);
+  });
+});
+
+describe('a copy of a chat', () => {
+  const withTalk = async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a', messages: [{ id: 'm', role: 'user', content: 'Hello', timestamp: 1 }] });
+    return { server, page: await openWindow(server) };
+  };
+
+  it('has the whole talk and its own name', async () => {
+    const { server, page } = await withTalk();
+    expect(await page.store.copyChat('a', 'A (copy)')).toBe('a-copy');
+    await settle();
+    expect(page.state().rows.get('a-copy')?.title).toBe('A (copy)');
+    expect(server.talk('a-copy').messages).toEqual(server.talk('a').messages);
+  });
+
+  it('is asked for once: when nobody answers it is said, not tried again', async () => {
+    const { server, page } = await withTalk();
+    page.network.loseNextAnswer('copyChat');
+    expect(await page.store.copyChat('a', 'A (copy)')).toBeUndefined();
+    await settle(aWhile);
+    expect(page.network.count('copyChat')).toBe(1);
+    expect(server.wholeList()).toHaveLength(2);
+    expect(page.problems()).toEqual(['copy:a']);
+  });
+});
+
 describe('stopping', () => {
   it('shows at once and until the work is over', async () => {
     const server = new StandInServer();

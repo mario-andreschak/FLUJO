@@ -96,23 +96,23 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
       {renaming
         ? <NameField title={row.title} onEnd={title => onRename(id, title)} />
         : <span id={nameId} className={styles.title} data-part="title">{row.title}</span>}
-      <span id={`chat-${id}-sign`} className={styles.end}>
-        {sign !== undefined && signs[sign]}
-        {sign === undefined ? timeOf(row, startOfToday, i18n) : <span className="sr-only">{t(signName[sign])}</span>}
-      </span>
-      {second && <span id={`chat-${id}-second`} className={styles.second} data-part="second">{second}</span>}
-      {helpers > 0 && (
-        <button
-          type="button"
-          className={`${styles.helpers} ${styles.touchable} ${second ? '' : styles.helpersAlone}`}
-          tabIndex={reachable ? 0 : -1}
-          aria-expanded={props.helpersOpen}
-          aria-label={t('chat.list.showHelpers', { name: row.title })}
-          data-part="helpers"
-        >
-          {tp('chat.list.helpers', helpers)}
-          <ExpandMoreRounded aria-hidden />
-        </button>
+      {placed.twoLines && (
+        <span className={styles.below}>
+          {second && <span id={`chat-${id}-second`} className={styles.second} data-part="second">{second}</span>}
+          {helpers > 0 && (
+            <button
+              type="button"
+              className={`${styles.helpers} ${styles.touchable}`}
+              tabIndex={reachable ? 0 : -1}
+              aria-expanded={props.helpersOpen}
+              aria-label={t('chat.list.showHelpers', { name: row.title })}
+              data-part="helpers"
+            >
+              {tp('chat.list.helpers', helpers)}
+              <ExpandMoreRounded aria-hidden />
+            </button>
+          )}
+        </span>
       )}
       {!renaming && (
         <button
@@ -127,6 +127,10 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
           <MoreHorizRounded aria-hidden />
         </button>
       )}
+      <span id={`chat-${id}-sign`} className={styles.end}>
+        {sign !== undefined && signs[sign]}
+        {sign === undefined ? timeOf(row, startOfToday, i18n) : <span className="sr-only">{t(signName[sign])}</span>}
+      </span>
     </li>
   );
 });

@@ -1,9 +1,10 @@
 import isEqual from 'lodash/isEqual';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { shiftOf, type ListLayout, type PlacedRow } from './listLayout';
 
 /** Rows are drawn so far before they come into view, and new ones are added in steps of this size. */
-const AHEAD = 600;
+const AHEAD = 400;
 const STEP = 200;
 
 function lookAt(scroller: HTMLElement, list: HTMLElement) {
@@ -34,10 +35,11 @@ export function useListWindow(scroller: HTMLElement | null, layout: ListLayout) 
 
   useLayoutEffect(() => {
     if (!scroller || !list) return undefined;
+    // Drawn in the same picture as the scrolling: a jump to a far place never shows an empty list.
     const look = () => {
       const { from, to } = lookAt(scroller, list);
       const next = { from: Math.floor((from - AHEAD) / STEP) * STEP, to: Math.ceil((to + AHEAD) / STEP) * STEP };
-      setDrawn(now => isEqual(now, next) ? now : next);
+      flushSync(() => setDrawn(now => isEqual(now, next) ? now : next));
     };
     scroller.addEventListener('scroll', look, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(look);
