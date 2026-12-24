@@ -7,6 +7,7 @@ import Module, { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { provisionOwnerBootstrap } from './owner-bootstrap.mjs';
+import { readSavedChat } from './saved-chat.mjs';
 import { fixtureRuntimeEnvironment, observeOwnedCandidate, stopOwnedCandidate } from './feature-surface-acceptance/browser-environment.mjs';
 
 // Run through flujo-bash. The owner removes these private profiles after all
@@ -170,7 +171,7 @@ try {
       const result = await request('/v1/chat/completions', { model: 'flow-' + flow.name, stream: false,
         messages: [{ role: 'user', content }], metadata: { flujo: 'true', appendMessages: 'true', conversationId } });
       assert.equal(result.conversation_id, conversationId);
-      return JSON.parse(await fs.readFile(stateFile, 'utf8'));
+      return readSavedChat(path.join(profile, 'workspaces/default-workspace/db'), conversationId);
     };
     const first = await turn('Read the existing receipt.');
     const firstOutput = outputs.at(-1);

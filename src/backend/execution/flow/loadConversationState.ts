@@ -1,5 +1,6 @@
 import { FlowExecutor } from './FlowExecutor';
-import { withConversationSnapshot, assertSafeCollectionId } from '@/utils/storage/backend';
+import { assertSafeCollectionId } from '@/utils/storage/backend';
+import { withConversationFile } from './conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
 import { SharedState } from './types';
 import { recoverMessagesFromLog, repairDanglingToolCalls, appendRawForState } from './conversationLog';
@@ -21,7 +22,7 @@ const log = createLogger('backend/execution/flow/loadConversationState');
  * A Persona run or a protected run is only repaired by its owner. Without that owner's authority
  * its saved state may be read, but not replayed, reclassified or saved again.
  */
-export function mayRepairSavedState(state: SharedState): boolean {
+export function mayRepairSavedState(state: Omit<SharedState, 'messages'>): boolean {
   return (!state.personaAttribution || Boolean(state.executionAuthority))
     && (!isExecutionProtectedState(state) || Boolean(state.executionExtensionContext));
 }
@@ -59,7 +60,7 @@ export async function loadConversationStateReadOnly(
 
   let guardEligibilityFailed = false;
   try {
-    return await withConversationSnapshot<SharedState, Readonly<SharedState> | undefined>(conversationId, async state => {
+    return await withConversationFile<SharedState, Readonly<SharedState> | undefined>(conversationId, async state => {
       try { assertGuardEligibility?.(state); }
       catch (error) { guardEligibilityFailed = true; throw error; }
       await assertExecutionStateAccess(state, conversationId);
@@ -128,7 +129,7 @@ export async function loadConversationState(
 async function loadFromDurableStorage(conversationId: string): Promise<SharedState | undefined> {
   const storageKey = `conversations/${conversationId}` as StorageKey;
   try {
-    return await withConversationSnapshot<SharedState, SharedState | undefined>(conversationId, async (state, reservation) => {
+    return await withConversationFile<SharedState, SharedState | undefined>(conversationId, async state => {
       await assertExecutionStateAccess(state, conversationId);
       if (state) {
         log.debug('Loaded state from storage', { conversationId });
@@ -148,7 +149,7 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
         }
         // Per-step durability lives in the append-only log; the snapshot is only
         // written at run boundaries. Fold in anything the snapshot missed.
-        await recoverMessagesFromLog(state, reservation);
+        await recoverMessagesFromLog(state);
         // Saves from before #1877 still hold the summary cache of the old trimming chain.
         delete (state as { compactionState?: unknown }).compactionState;
         state.contextCheckpoints = validateContextCheckpoints(state.contextCheckpoints, state.messages);
