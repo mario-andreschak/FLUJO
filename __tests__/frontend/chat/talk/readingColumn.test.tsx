@@ -65,6 +65,33 @@ describe('ReadingColumn', () => {
     expect(screen.getByText('Ran npm test')).toBeTruthy();
   });
 
+  it('shows only the answer, or the work at once, to whoever wants that', () => {
+    const { onUnfold, change } = show({ shownWork: 'answer' });
+    expect(screen.getByText('All is well')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /1 step/ })).toBeNull();
+    change({ unfolded: new Set(['1']) });
+    expect(screen.getByText('Ran npm test')).toBeTruthy();
+
+    change({ shownWork: 'everything' });
+    expect(screen.getByText('Ran npm test')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /1 step/, expanded: true }));
+    expect(onUnfold).toHaveBeenLastCalledWith('closed:1', true);
+    change({ shownWork: 'everything', unfolded: new Set(['closed:1']) });
+    expect(screen.queryByText('Ran npm test')).toBeNull();
+  });
+
+  it('says in one line what goes on now to whoever wants only the answer', () => {
+    const pages = pagesOf([
+      asks('1', 'Look at it'), calls('2', 'a', 'bash__run', { command: 'npm test' }), results('3', 'a'),
+      calls('4', 'b', 'bash__run', { command: 'npm run lint' }),
+    ]);
+    const { change } = show({ pages, run: { id: 'run', startedAt: 1, steps: [] }, shownWork: 'answer' });
+    expect(screen.getByText(/npm run lint/)).toBeTruthy();
+    expect(screen.queryByText(/npm test/)).toBeNull();
+    change({ shownWork: 'normal' });
+    expect(screen.getByText(/npm test/)).toBeTruthy();
+  });
+
   it('gives every card its place', () => {
     const slots: TalkSlot[] = [];
     const matter = { kind: 'question', id: 'q' } as Partial<Matter> as Matter;

@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from 'react';
+import type { ShownWork } from '@/frontend/hooks/useShownWork';
 import type { FleetRunInfo } from '@/shared/fleetModels';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type {
@@ -153,6 +154,8 @@ export interface ReadingColumnProps {
   place?: ReadingPlace;
   /** Ids of the turns, blocks of steps and steps the person opened. */
   unfolded: ReadonlySet<string>;
+  /** How much of the work the person wants to see. */
+  shownWork?: ShownWork;
   /** The folder of the chat. Files in it are named by their path inside it. */
   folder?: string;
   /** The messages of helpers, by the id of their chat. */

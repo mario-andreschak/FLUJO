@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useShownWork } from '@/frontend/hooks/useShownWork';
 import { mattersOf, messagesAtTheEnd, problemId } from '../store';
 import { useChatActions, useChatStore, useWithUploads } from '../store/react';
 import { ReadingColumn } from './ReadingColumn';
@@ -26,6 +27,7 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
   const hasProblem = useChatStore(state => state.problems.has(problemId('chat', chatId)));
   const own = useWithUploads(useChatStore(state => messagesAtTheEnd(state.chats.get(chatId))));
   const { t } = useI18n();
+  const [shownWork] = useShownWork();
   const actions = useMemo(() => ({
     onReadBefore: (messageId: string) => void store.readBefore(chatId, messageId),
     onReadAfter: (messageId: string) => void store.readAfter(chatId, messageId),
@@ -54,6 +56,7 @@ export function TalkOfChat({ chatId, ...rest }: TalkOfChatProps) {
       isCatchingUp={chat.catchingUp}
       place={store.readingPlace(chatId)}
       unfolded={unfolded}
+      shownWork={shownWork}
       folder={chat.setup?.folder?.path}
       onlyForward={chat.setup?.answerer.kind === 'memory'}
     />

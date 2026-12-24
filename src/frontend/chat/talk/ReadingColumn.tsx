@@ -70,7 +70,7 @@ function DayMark({ at, today }: { at: number; today: string }) {
 /** The talk of one chat. The page gives every chat a column of its own with `key`. */
 export function ReadingColumn(props: ReadingColumnProps) {
   const {
-    ref, pages, open, run, stopping = false, own, matters, seen, isCatchingUp = false, place, unfolded, folder, helpers,
+    ref, pages, open, run, stopping = false, own, matters, seen, isCatchingUp = false, place, unfolded, shownWork, folder, helpers,
     editor, readAloud, copied, onlyForward, end, renderSlot, renderStep, onReadHelper, onUnfold, onAction,
   } = props;
   const { t, tp } = useI18n();
@@ -179,13 +179,14 @@ export function ReadingColumn(props: ReadingColumnProps) {
   }, [sentNow, sentBefore, goToEnd]);
 
   const talk = useMemo<TalkContextValue>(() => ({
-    unfolded, folder, helpers, editor, readAloud, copied, onlyForward, renderSlot, renderStep, onReadHelper, onAction,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, renderSlot, renderStep, onReadHelper, onAction,
     onUnfold(id, isOpen) {
       scroll.current?.hold();
       onUnfold(id, isOpen);
     },
   }), [
-    unfolded, folder, helpers, editor, readAloud, copied, onlyForward, renderSlot, renderStep, onReadHelper, onAction, onUnfold,
+    unfolded, shownWork, folder, helpers, editor, readAloud, copied, onlyForward, renderSlot, renderStep, onReadHelper, onAction,
+    onUnfold,
   ]);
 
   const written = useMemo(

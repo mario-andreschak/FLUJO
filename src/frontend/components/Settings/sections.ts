@@ -59,7 +59,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: 'appearance',
     group: 'general',
     title: 'settings.section.theme',
-    words: ['settings.theme.aria', 'settings.theme.dark', 'settings.theme.landscape', 'language.title', 'settings.words.appearance'],
+    words: ['settings.theme.aria', 'settings.theme.dark', 'settings.theme.landscape', 'settings.shownWork', 'language.title', 'settings.words.appearance'],
     Component: AppearanceSettings,
   },
   {

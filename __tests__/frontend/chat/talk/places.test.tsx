@@ -6,27 +6,28 @@ import { standInSetup } from '../standInServer';
 import { answers, asks } from './talkFixtures';
 
 describe('a place in the talk', () => {
-  const long = Array.from({ length: 200 }, (_, index) =>
+  const talkWith = (length: number) => Array.from({ length }, (_, index) =>
     index % 2 ? answers(`${index}`, `Answer ${index}`) : asks(`${index}`, `Question ${index}`));
+  const long = talkWith(200);
 
   it('is found in the whole chat, also where it is not loaded', async () => {
-    await openTalk(long);
+    await openTalk(talkWith(2000));
     expect(document.querySelector('[data-message="3"]')).toBeNull();
     fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
     await wait(300);
     const panel = within(screen.getByRole('search'));
-    expect(panel.getByRole('status').textContent).toBe('100 messages');
-    expect(panel.getAllByRole('listitem')[0].textContent).toMatch(/^Question 198/);
+    expect(panel.getByRole('status').textContent).toBe('1,000 messages');
+    expect(panel.getAllByRole('listitem')[0].textContent).toMatch(/^Question 1998/);
     expect(panel.getAllByRole('listitem')).toHaveLength(50);
     fireEvent.scroll(panel.getByRole('list'));
     expect(panel.getAllByRole('listitem')).toHaveLength(100);
     write('Find in this chat', 'answer 3');
     await wait(300);
-    expect(panel.getByRole('status').textContent).toBe('6 messages');
+    expect(panel.getByRole('status').textContent).toBe('56 messages');
     const field = fieldOf('Find in this chat');
     fireEvent.keyDown(field, { key: 'Enter', shiftKey: true });
     await wait(300);
-    expect(panel.getByRole('status').textContent).toBe('6 of 6');
+    expect(panel.getByRole('status').textContent).toBe('56 of 56');
     expect(document.querySelector('[data-message="3"]')).toBeTruthy();
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(screen.queryByRole('search')).toBeNull();

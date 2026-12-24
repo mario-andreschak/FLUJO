@@ -20,14 +20,23 @@ function idsOfWork(turn: TalkTurn): string[] {
   return [turn.key, ...turn.parts.flatMap(part => part.kind === 'steps' ? [part.id] : [])];
 }
 
-function WorkLine({ turn }: { turn: TalkTurn }) {
+/** Whoever wants to see everything finds the work opened, and closes what they do not want to see. */
+function useOpenedWork(turn: TalkTurn): [isOpen: boolean, toggle: () => void] {
+  const { unfolded, shownWork, onUnfold } = useTalk();
+  const unfold = useUnfold(idsOfWork(turn));
+  if (shownWork !== 'everything') return unfold;
+  const closed = `closed:${turn.key}`;
+  const isOpen = !unfolded.has(closed);
+  return [isOpen, () => onUnfold(closed, isOpen)];
+}
+
+function WorkLine({ turn, isOpen, onToggle }: { turn: TalkTurn; isOpen: boolean; onToggle: () => void }) {
   const { t, tp, formatNumber } = useI18n();
   const duration = useDuration();
-  const [isOpen, toggle] = useUnfold(idsOfWork(turn));
   const { stepCount, files, isCounted } = turn;
   const took = turn.endedAt - turn.startedAt;
   return (
-    <FoldLine isOpen={isOpen} onToggle={toggle}>
+    <FoldLine isOpen={isOpen} onToggle={onToggle}>
       {[
         ...(isCounted && took >= 1000 ? [t('chat.talk.worked', { duration: duration(took) })] : []),
         isCounted ? tp('chat.talk.stepCount', stepCount) : t('chat.talk.stepsAtLeast', { count: formatNumber(stepCount) }),
@@ -90,8 +99,9 @@ function withText(parts: readonly TalkPart[], message: FlujoChatMessage): TalkPa
 export const TurnView = memo(function TurnView({
   turn, open, run, isStopping, needsPerson, isFollowing, own, mark,
 }: TurnViewProps) {
-  const { unfolded, renderSlot } = useTalk();
-  const isOpen = idsOfWork(turn).some(id => unfolded.has(id));
+  const { shownWork, renderSlot } = useTalk();
+  const [isOpen, toggle] = useOpenedWork(turn);
+  const isOnlyAnswer = shownWork === 'answer';
   const [isFolded, setFolded] = useState(!turn.live);
   if (turn.live && isFolded) setFolded(false);
   if (!turn.live && !isFolded && isFollowing && !isOpen) setFolded(true);
@@ -109,8 +119,11 @@ export const TurnView = memo(function TurnView({
 
   const show = (part: TalkPart): ReactNode => {
     if (part.kind === 'slot') return renderSlot?.(part.slot);
+    if (part.kind === 'steps' && isOnlyAnswer && !isFolded) {
+      return !saysNow && part === lastSteps && <Steps steps={part.steps.slice(-1)} />;
+    }
     if (part.kind === 'steps') {
-      return isFolded
+      return isFolded || (shownWork === 'everything' && isOpen)
         ? <Steps {...part} />
         : <LastSteps
             {...part}
@@ -131,8 +144,8 @@ export const TurnView = memo(function TurnView({
           <MessageView message={turn.request} as="request" own={own} />
         </>
       )}
-      {isFolded && turn.stepCount > 0 && (
-        <div role="listitem" className={styles.work}><WorkLine turn={turn} /></div>
+      {isFolded && turn.stepCount > 0 && (isOpen || !isOnlyAnswer) && (
+        <div role="listitem" className={styles.work}><WorkLine turn={turn} isOpen={isOpen} onToggle={toggle} /></div>
       )}
       {parts.filter(part => !isFolded || turn.stepCount === 0 || isOpen || !isInWork(part)).map(part => {
         const shown = show(part);
