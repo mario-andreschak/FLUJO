@@ -31,10 +31,15 @@ it.each(['file_written', 'before_publish', 'published'] as const)('recovers a re
   );
   const workspaceRoot = path.join(environment.dataDir, 'workspaces');
   expect((await fs.readdir(workspaceRoot)).includes(destination)).toBe(checkpoint === 'published');
+  const unfinished = async () => (await fs.readdir(workspaceRoot)).filter((name) => name.startsWith('.persona-restore-'));
+  const reader = await startPersonaProcess(environment); clients.push(reader);
+  await reader.request({ type: 'removeAbandonedRecoveries' }, 30_000);
+  expect(await unfinished()).toHaveLength(checkpoint === 'published' ? 0 : 1);
   const exit = await writer.kill();
   expect(exit.code !== 0 || exit.signal !== null).toBe(true);
   expect(await pending).toBe('process exited');
-  const reader = await startPersonaProcess(environment); clients.push(reader);
+  await reader.request({ type: 'removeAbandonedRecoveries' }, 30_000);
+  expect(await unfinished()).toEqual([]);
   const restored = await reader.request<{ status: string }>({ type: 'restoreRecovery', archive: captured.archive, destination, previewToken }, 30_000);
   expect(restored.status).toBe(checkpoint === 'published' ? 'already_restored' : 'restored');
   const recoveredPersona = JSON.parse(await fs.readFile(path.join(workspaceRoot, destination, 'db/personas', `${created.persona.id}.json`), 'utf8'));
