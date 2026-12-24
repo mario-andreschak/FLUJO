@@ -643,7 +643,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
       });
     } finally { processors.mockRestore(); }
   }, 120_000);
-  it('ends every waiting tool call with the run, and the next run starts at once', async () => {
+  it('ends every waiting tool call with the run, and their places are free for another run at once', async () => {
     const command = (service: MCPService, extensionContext: ExecutionExtensionContext, text: string) => service.callTool(
       'seagulled-worker', 'worker_command', { command: text }, 300, undefined, undefined, undefined, 'model', undefined,
       undefined, extensionContext);
@@ -659,6 +659,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
 
     controller = new AbortController(); book.steps = []; book.runs = [];
     root = genuineRoot(); await captureOriginalOwnerAuthority(root, input());
+    await parent.close();
     parent = await newParent();
     await withWorkerService(async (service, extensionContext) => {
       const result = await command(service, extensionContext, book.enrollments[0].commands[0]);
