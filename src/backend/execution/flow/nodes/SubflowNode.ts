@@ -580,7 +580,7 @@ async function attachDurableInvocation(
  * variable's raw value. The value is split with the SAME `itemSplit` semantics
  * as map-over-list (`json-array` default, or `lines`), trimmed, de-duplicated
  * preserving first-seen order, empties dropped, an optional self-reference
- * removed (trivial-recursion guard — the depth cap still backstops), and capped
+ * removed (trivial-recursion guard — runFlow stops longer circles), and capped
  * at MAX_DYNAMIC_FANOUT_LANES. Pure: refuses oversized source work before parsing. Id
  * EXISTENCE is validated separately against the flows store in prep().
  */
@@ -798,7 +798,7 @@ function buildChildEmit(
  * the parent's lastResponse.
  *
  * Isolation: the subflow runs in ephemeral state (nothing persisted to the
- * conversations store) at runDepth+1, so runFlow's depth guard stops infinite
+ * conversations store) at runDepth+1, so runFlow's circle guard stops infinite
  * recursion.
  */
 export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, SubflowNodePrepResult, SubflowNodeExecResult> {

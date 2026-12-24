@@ -6,7 +6,6 @@ import { deleteRunResources, listRunResourceStoreIds } from '@/backend/services/
 import { normalizeStepToolResultLimit, type StepToolResultLimit, type StepToolResults } from '@/shared/toolResultLimit';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
-import { MAX_SUBFLOW_DEPTH } from './constants';
 import { getConversationStates } from './conversationStateRegistry';
 import type { SharedState } from './types';
 
@@ -48,8 +47,7 @@ export function toolResultStoreFor(
   if (!state.ephemeral) return state.conversationId || undefined;
   const visited = new Set<string>();
   let next = state.parentConversationId ?? state.parentRunId;
-  // The chain is bounded by the subflow depth cap; +1 for the top run.
-  for (let hops = 0; next && !visited.has(next) && hops <= MAX_SUBFLOW_DEPTH + 1; hops++) {
+  while (next && !visited.has(next)) {
     visited.add(next);
     const parent = states.get(next);
     if (!parent) break;

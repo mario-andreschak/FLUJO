@@ -4,12 +4,12 @@
  * Given a handoff *target* node, assemble a {@link HandoffNodeSummary} by
  * walking what the target actually does — its bound model, a snippet of its
  * prompt, the MCP servers/tools it can use — and, for a Subflow node, recursing
- * into the referenced flow (bounded by {@link MAX_SUBFLOW_DEPTH}). The pure
+ * into the referenced flow, each flow once. The pure
  * formatter in `@/shared/utils/handoffDescription` turns the summary into the
  * final string, so the FlowBuilder preview can reuse the exact same renderer.
  *
  * Guardrails (all confirmed for #38):
- *  - depth cap = MAX_SUBFLOW_DEPTH (the same ceiling runFlow enforces),
+ *  - a flow that comes up again below itself is named, not walked again,
  *  - a bound MCP server is enumerated ONLY when already connected — we never
  *    spawn/connect a server just to introspect it; an offline server is listed
  *    by name only,
@@ -21,7 +21,6 @@ import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { createLogger } from '@/utils/logger';
-import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
 import { verifyBehaviorDependencies } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { HandoffNodeSummary, HandoffServerSummary, formatHandoffDescription, formatFlowToolDescription, handoffDescriptionHeader, type HandoffToolUse } from '@/shared/utils/handoffDescription';
 
@@ -121,13 +120,11 @@ async function summariseServers(properties: Record<string, unknown>, caches: Bui
 }
 
 /**
- * Recursively summarise a node. `depth` is the current subflow nesting level
- * (0 = the handoff target itself). `visitedFlows` breaks cycles where a flow
+ * Recursively summarise a node. `visitedFlows` breaks cycles where a flow
  * references itself directly or transitively.
  */
 async function summariseNode(
   node: Pick<FlowNode, 'data'> & { type?: string },
-  depth: number,
   caches: BuildCaches,
   visitedFlows: Set<string>,
 ): Promise<HandoffNodeSummary> {
@@ -147,7 +144,7 @@ async function summariseNode(
       summary.subflowMissing = true;
       return summary;
     }
-    if (depth + 1 > MAX_SUBFLOW_DEPTH || visitedFlows.has(subflowId)) {
+    if (visitedFlows.has(subflowId)) {
       summary.depthCapReached = true;
       const flow = await loadFlow(subflowId, caches);
       summary.subflowName = flow?.name;
@@ -166,7 +163,7 @@ async function summariseNode(
     );
     summary.children = [];
     for (const child of childNodes) {
-      summary.children.push(await summariseNode(child, depth + 1, caches, nextVisited));
+      summary.children.push(await summariseNode(child, caches, nextVisited));
     }
     return summary;
   }
@@ -189,7 +186,7 @@ async function summariseNode(
  */
 export async function buildHandoffDescription(targetNode: FlowNode, pinnedParent?: Flow, use: HandoffToolUse = 'handoff'): Promise<string> {
   try {
-    const summary = await summariseNode(targetNode, 0, newCaches(pinnedParent), new Set());
+    const summary = await summariseNode(targetNode, newCaches(pinnedParent), new Set());
     return formatHandoffDescription(summary, use);
   } catch (err) {
     const label = targetNode.data?.label || 'Unknown Node';
@@ -217,7 +214,7 @@ export async function buildFlowToolDescription(flow: Flow): Promise<string> {
     );
     const children: HandoffNodeSummary[] = [];
     for (const child of childNodes) {
-      children.push(await summariseNode(child, 1, caches, visited));
+      children.push(await summariseNode(child, caches, visited));
     }
     return formatFlowToolDescription(flow.name, children);
   } catch (err) {
